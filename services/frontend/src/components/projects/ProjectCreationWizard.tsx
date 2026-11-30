@@ -44,6 +44,7 @@ import { extractFieldsFromLabelConfig } from '@/lib/labelConfig/fieldExtractor'
 import { canCreateInOrganization } from '@/lib/permissions/groupScope'
 import { defaultIconForKind } from '@/lib/projectKind'
 import { useProjectStore } from '@/stores/projectStore'
+import type { GradingReleaseMode } from '@/types/labelStudio'
 import { ArrowLeftIcon, ArrowRightIcon } from '@heroicons/react/24/outline'
 import { useRouter } from 'next/navigation'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -741,6 +742,7 @@ export function ProjectCreationWizard() {
       icon?: string | null
       organization_id?: string
       organization_group_id?: string | null
+      grading_release_mode: GradingReleaseMode
     } = {
       title: wizardData.title.trim(),
       description: wizardData.description.trim(),
@@ -750,6 +752,8 @@ export function ProjectCreationWizard() {
       kind:
         wizardData.projectKind === 'generic' ? null : wizardData.projectKind,
       icon: wizardData.icon.trim() || null,
+      grading_release_mode:
+        wizardData.settings.grading_release_mode ?? 'immediate',
     }
     if (wizardData.visibility === 'private') {
       createData.is_private = true
@@ -958,6 +962,7 @@ export function ProjectCreationWizard() {
       s.annotation_time_limit_enabled
     updatePayload.annotation_time_limit_seconds =
       s.annotation_time_limit_seconds
+    updatePayload.grading_release_mode = s.grading_release_mode ?? 'immediate'
     updatePayload.strict_timer_enabled = s.strict_timer_enabled
     updatePayload.window_start_at = s.window_start_at
     updatePayload.window_end_at = s.window_end_at

@@ -1,6 +1,7 @@
 'use client'
 
 import { AccessWindowFields } from '@/components/projects/AccessWindowFields'
+import { GradingReleaseModeChoice } from '@/components/projects/GradingReleaseModeChoice'
 import { Alert } from '@/components/shared/Alert'
 import { Input } from '@/components/shared/Input'
 import { Label } from '@/components/shared/Label'
@@ -292,6 +293,21 @@ export function StepSettings({
               </div>
             </>
           )}
+        </div>
+
+        {/* Release of automatic gradings */}
+        <div className="border-t border-zinc-200 pt-4 dark:border-zinc-700">
+          <Label>{t('project.settings.groups.release')}</Label>
+          <p className="mb-2 text-sm text-zinc-500 dark:text-zinc-400">
+            {t('project.gradingRelease.description')}
+          </p>
+          <GradingReleaseModeChoice
+            t={t}
+            value={settings.grading_release_mode ?? 'immediate'}
+            onChange={(grading_release_mode) =>
+              update({ grading_release_mode })
+            }
+          />
         </div>
 
         {/* Timed access window (annotate / generate / evaluate) */}

@@ -1013,6 +1013,41 @@ describe('Evaluation card', () => {
     expectOneSavedToast()
   })
 
+  it('shows the effective release mode and saves the chosen one', async () => {
+    const store = setStore({
+      currentProject: {
+        ...baseProject,
+        grading_release_mode: null,
+        effective_grading_release_mode: 'review',
+      },
+    })
+    render(<ProjectDetailPage params={params()} />)
+    await screen.findByTestId('config-card-project.evaluation.title')
+
+    jest.useFakeTimers()
+    const release = screen.getByTestId('evaluation-release-group')
+    const review = within(release).getByRole('radio', {
+      name: /project\.gradingRelease\.review\b/,
+    })
+    const immediate = within(release).getByRole('radio', {
+      name: /project\.gradingRelease\.immediate\b/,
+    })
+    // Nothing stored: the mode the configs imply is the one shown.
+    expect(review).toBeChecked()
+    expect(immediate).not.toBeChecked()
+
+    await act(async () => {
+      fireEvent.click(immediate)
+    })
+    expect(immediate).toBeChecked()
+    await flushAutosave()
+    expect(store.updateProject).toHaveBeenCalledTimes(1)
+    expect(store.updateProject).toHaveBeenCalledWith('proj-1', {
+      grading_release_mode: 'immediate',
+    })
+    expectOneSavedToast()
+  })
+
   it('warns once when a save reports configs that will grade nothing', async () => {
     ;(apiClient.get as jest.Mock).mockImplementation((url: string) => {
       if (url.includes('/evaluation-config')) {

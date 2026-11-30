@@ -280,8 +280,9 @@ class CellPick:
 
     ``current``: the best row the student may see (None when every row of
     the cell waits for its release). ``draft``: the best row waiting for its
-    release that is newer than ``current`` (None when there is none); a
-    draft older than the current row was overtaken and is history.
+    release that is not overtaken (None when there is none); a draft no
+    newer than a current row with a result was overtaken and is history,
+    while a newer failed row overtakes nothing.
     """
 
     current: Any = None
@@ -312,8 +313,8 @@ def pick_cells(
     out: Dict[CellKey, CellPick] = {}
     for key, (current, draft) in best.items():
         if draft is not None and current is not None:
-            draft_at = draft[0][2]
-            if draft_at <= current[0][2]:
+            current_has_result, current_at = current[0][1], current[0][2]
+            if current_has_result and draft[0][2] <= current_at:
                 draft = None
         out[key] = CellPick(
             current=current[1] if current is not None else None,

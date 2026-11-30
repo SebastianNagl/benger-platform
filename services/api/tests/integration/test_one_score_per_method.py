@@ -306,6 +306,39 @@ class TestCellModal:
         rows = {r["id"]: r["is_official"] for r in shown.json()["results"]}
         assert rows == {s["a_ref2"].id: True, s["b_row"].id: False}
 
+    @pytest.mark.asyncio
+    async def test_default_view_hides_the_waiting_draft_of_a_research_config(
+        self, async_test_client, async_test_db
+    ):
+        s = await _seed(async_test_db)
+        regrade = await _make_eval_run(async_test_db, s["project"], model_id="annotator:Student One")
+        held = {"review": {"status": "draft"}}
+        t2 = datetime.now(timezone.utc) - timedelta(minutes=5)
+        official_draft = await _make_task_evaluation(
+            async_test_db, regrade, s["task"], annotation=s["ann"],
+            field_name=f"{CFG_A}|human:loesung|task.bewertungsbogen", evaluation_config_id=CFG_A,
+            metrics={"llm_judge_custom": 0.4, "llm_judge_custom_details": held}, created_at=t2,
+        )
+        research_draft = await _make_task_evaluation(
+            async_test_db, regrade, s["task"], annotation=s["ann"],
+            field_name=f"{CFG_B}|human:loesung|task.musterloesung", evaluation_config_id=CFG_B,
+            metrics={"llm_judge_custom": 0.3, "llm_judge_custom_details": held}, created_at=t2,
+        )
+        await async_test_db.commit()
+        url = (
+            f"{BASE}/sample-result?task_id={s['task'].id}&model_id=annotator:Student One"
+            "&include_history=false"
+        )
+        with _grouped(), _as_user(s["owner"]):
+            hidden = await async_test_client.get(url + "&include_research=false")
+            shown = await async_test_client.get(url)
+        assert hidden.status_code == 200, hidden.text
+        drafts = {r["id"]: r["is_waiting_draft"] for r in hidden.json()["results"]}
+        assert drafts == {s["a_ref2"].id: False, official_draft.id: True}
+        assert {r["id"] for r in shown.json()["results"]} == {
+            s["a_ref2"].id, official_draft.id, s["b_row"].id, research_draft.id,
+        }
+
 
 @pytest.mark.integration
 class TestOfficialConfigWithoutAScore:

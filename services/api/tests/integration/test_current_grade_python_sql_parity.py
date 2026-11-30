@@ -69,6 +69,7 @@ CELLS = {
     "draft older than the current grade": (
         [(0, _judge(0.3, "draft")), (60, _judge(0.8))], (1, None),
     ),
+    "held draft before a failed retry": ([(0, _judge(0.5, "draft")), (10, FAILED)], (1, 0)),
     "feedback-only result before a failed retry": (
         [(0, _judge(None, "released", feedback_only=True)), (10, FAILED)], (0, None),
     ),

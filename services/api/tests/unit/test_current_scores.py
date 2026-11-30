@@ -314,6 +314,12 @@ class TestReleaseState:
         (pick,) = cs.pick_cells([draft, released], CONFIGS).values()
         assert pick.current["id"] == "r2" and pick.draft is None
 
+    def test_a_held_draft_before_a_failed_retry_still_waits(self):
+        draft = _review(_row("r1", field_name="human:loesung", minutes=0, score=0.5), "draft")
+        failed = _row("r2", field_name="human:loesung", minutes=10, score=None)
+        (pick,) = cs.pick_cells([draft, failed], CONFIGS).values()
+        assert (pick.current["id"], pick.draft["id"]) == ("r2", "r1")
+
     def test_a_waiting_feedback_only_judge_result_is_a_draft(self):
         released = _row("r1", field_name="human:loesung", minutes=0, score=0.8)
         feedback = _row("r2", field_name="human:loesung", minutes=60, score=None)

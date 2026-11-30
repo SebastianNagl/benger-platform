@@ -1509,8 +1509,19 @@ async def get_sample_result_by_task_model(
             return selection.is_official(_config_of(sr), submitter_of.get(sr.annotation_id))
 
         if not include_research and selection is not None:
+            shown_drafts = {
+                p.draft.id
+                for p in cell_picks
+                if p.draft is not None
+                and (
+                    (p.current is not None and str(p.current.id) in shown)
+                    or selection.is_official(
+                        _config_of(p.draft), submitter_of.get(p.draft.annotation_id)
+                    )
+                )
+            }
             sample_results = [
-                sr for sr in sample_results if str(sr.id) in shown or sr.id in draft_ids
+                sr for sr in sample_results if str(sr.id) in shown or sr.id in shown_drafts
             ]
 
         if not include_history:
