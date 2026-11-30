@@ -300,7 +300,7 @@ class TestReleaseState:
     def test_a_cell_with_only_a_draft_has_no_current_grade(self):
         draft = _review(_row("r1", field_name="human:loesung", score=0.5), "draft")
         assert cs.pick_current([draft], CONFIGS) == {}
-        assert [d["id"] for d in cs.waiting_drafts([draft], CONFIGS).values()] == ["r1"]
+        assert [p.draft["id"] for p in cs.pick_cells([draft], CONFIGS).values()] == ["r1"]
 
     def test_a_released_draft_becomes_current(self):
         old = _review(_row("r1", field_name="human:loesung", minutes=0, score=0.8), "released")
@@ -338,7 +338,7 @@ class TestReleaseState:
             "metrics": {"korrektur_peer": {"value": None, "details": {"feedback_only": True}}},
         }
         assert cs.current_row_ids([peer]) == {"peer"}
-        assert cs.waiting_drafts([peer]) == {}
+        assert [p.draft for p in cs.pick_cells([peer]).values()] == [None]
 
     def test_the_mirror_columns_give_the_same_pick_as_the_full_metrics(self):
         rows = [

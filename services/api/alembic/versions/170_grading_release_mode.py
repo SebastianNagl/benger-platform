@@ -19,9 +19,13 @@ its configs imply, by the rule of ``grading_basis.release_mode_from_configs``
 a config holds when ``auto_release`` is exactly ``false``, or, for
 ``llm_judge_feedback``, when it is not exactly ``true``. A project whose
 automatic configs all hold becomes ``review``, all release ``immediate``,
-and a project with both (mixed) ``review``; the migration logs how many
-projects were mixed. A project that already has a mode keeps it; one
-without automatic configs stays NULL and follows its configs.
+and a project with both (mixed) ``review``; the log line names the counts
+per mode and the number of mixed projects made ``review``, to check after
+deploy. A project that already has a mode keeps it; one without automatic
+configs stays NULL and follows its configs. No grading row is changed: a
+grade a student already received (released, or never held) stays visible
+and current, and only gradings written after the migration follow the
+project's mode.
 
 ``task_evaluation_metric_keys.review_status`` (``VARCHAR``, NULL for a row
 never held, ``released``, else the waiting status) and ``has_result``

@@ -8,6 +8,9 @@ kept verbatim in the migration), stored only where none is, NULL for a
 project without automatic configs, and mixed projects counted. The fill
 brings the two mirror columns of rows written before the trigger knew them
 in line, across batch boundaries, and ``downgrade()`` removes everything.
+A mixed project made ``review`` keeps every grade a student already
+received: the migration touches no grading row, only a grading written
+after it waits for the teacher.
 """
 
 from __future__ import annotations
@@ -23,6 +26,7 @@ from sqlalchemy import inspect, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
+import current_scores
 import grading_basis
 
 VERSIONS = os.path.normpath(
@@ -219,6 +223,94 @@ class TestMigration170:
         )
         assert [got[i] for i in ids] == [(status, result) for _m, status, result in shapes]
         assert mig.fill(conn, blocks=1) == 0
+
+    def test_a_mixed_project_keeps_the_grades_students_already_received(
+        self, test_db: Session
+    ):
+        from models import EvaluationJudgeRun, EvaluationRun, TaskEvaluation
+        from project_models import Project, Task
+
+        conn = test_db.get_bind()
+        user = _user(test_db)
+        evaluation_config = {"evaluation_configs": [HOLD, PLAIN]}
+        project = Project(id=str(uuid.uuid4()), title="mig170 mixed grades",
+                          created_by=user.id, evaluation_config=evaluation_config)
+        test_db.add(project)
+        test_db.flush()
+        task = Task(id=str(uuid.uuid4()), project_id=project.id, data={"text": "x"}, inner_id=1)
+        test_db.add(task)
+        test_db.flush()
+        base = datetime(2026, 11, 1, 9, 0, tzinfo=timezone.utc)
+
+        def _grading(config_id, metrics, minutes):
+            run = EvaluationRun(id=str(uuid.uuid4()), project_id=project.id, model_id="m",
+                                evaluation_type_ids=["x"], metrics={}, status="completed",
+                                created_by=user.id)
+            test_db.add(run)
+            test_db.flush()
+            judge = EvaluationJudgeRun(id=str(uuid.uuid4()), evaluation_id=run.id,
+                                       judge_model_id=None, run_index=0, status="completed")
+            test_db.add(judge)
+            test_db.flush()
+            row = TaskEvaluation(
+                id=f"mig170-{uuid.uuid4().hex[:8]}", evaluation_id=run.id,
+                judge_run_id=judge.id, task_id=task.id, evaluation_config_id=config_id,
+                field_name=f"{config_id}|human:loesung|task.musterloesung",
+                answer_type="text", ground_truth="x", prediction="x", metrics=metrics,
+                passed=True, created_at=base + timedelta(minutes=minutes),
+            )
+            test_db.add(row)
+            test_db.flush()
+            return row
+
+        never_held_metrics = {"llm_judge_custom": {"value": 0.8}}
+        released_metrics = {
+            "llm_judge_custom": {"value": 0.6, "details": {"review": {"status": "released"}}}
+        }
+        never_held = _grading("plain", never_held_metrics, 0)
+        released = _grading("hold", released_metrics, 0)
+        mig = _load()
+
+        mig.backfill_projects(conn)
+        mig.fill(conn)
+
+        test_db.expire_all()
+        assert _mode(conn, project.id) == "review"
+        assert never_held.metrics == never_held_metrics
+        assert released.metrics == released_metrics
+        mirror = dict(
+            conn.execute(
+                text(
+                    "SELECT task_evaluation_id, review_status FROM task_evaluation_metric_keys "
+                    "WHERE task_evaluation_id = ANY(:ids)"
+                ),
+                {"ids": [never_held.id, released.id]},
+            ).all()
+        )
+        assert mirror == {never_held.id: None, released.id: "released"}
+        configs = current_scores.configs_by_id(evaluation_config)
+        picks = current_scores.pick_cells([never_held, released], configs)
+        assert sorted(p.current.id for p in picks.values()) == sorted([never_held.id, released.id])
+        assert all(p.draft is None for p in picks.values())
+
+        # A grading written after the migration follows the project's mode.
+        mode = grading_basis.project_release_mode(project)
+        plain = next(
+            c for c in grading_basis.apply_release_mode(evaluation_config["evaluation_configs"], mode)
+            if c["id"] == "plain"
+        )
+        new = _grading(
+            "plain",
+            grading_basis.stamp_grading_basis(
+                {"llm_judge_custom": {"value": 0.3}}, plain, on_submit=True
+            ),
+            60,
+        )
+
+        picks = current_scores.pick_cells([never_held, released, new], configs)
+        cell = next(p for p in picks.values() if p.current.id == never_held.id)
+        assert cell.draft.id == new.id
+        assert current_scores.row_awaits_release(new)
 
     def test_downgrade_removes_everything_then_the_schema_step_rebuilds(self, test_db: Session):
         conn = test_db.get_bind()

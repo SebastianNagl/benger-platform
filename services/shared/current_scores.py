@@ -339,21 +339,6 @@ def pick_current(
     }
 
 
-def waiting_drafts(
-    rows: Iterable[Any],
-    configs_by_id: Optional[Mapping[str, Mapping[str, Any]]] = None,
-    *,
-    metrics_attr: str = "metrics",
-) -> Dict[CellKey, Any]:
-    """The waiting draft of every cell among ``rows`` that has one
-    (:func:`pick_cells`)."""
-    return {
-        key: pick.draft
-        for key, pick in pick_cells(rows, configs_by_id, metrics_attr=metrics_attr).items()
-        if pick.draft is not None
-    }
-
-
 def row_id(row: Any) -> Optional[str]:
     value = _get(row, "id")
     if value is None:

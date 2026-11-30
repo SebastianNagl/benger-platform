@@ -2369,8 +2369,7 @@ API change).
   - ``current_scores``: a row that waits for its release is never current.
     ``pick_cells`` returns ``CellPick(current, draft)`` per cell (the draft:
     the best waiting row not overtaken by a newer current row with a
-    result), ``pick_current`` and
-    ``waiting_drafts`` read it; ``row_review_status``, ``row_awaits_release``
+    result), ``pick_current`` reads it; ``row_review_status``, ``row_awaits_release``
     and ``row_has_result`` read a row's state from its full metrics or from
     the mirror columns. SQL: ``sql_review_status``, ``sql_has_result``,
     ``sql_awaits_release``; ``sql_current_rank_order`` takes the keyword
