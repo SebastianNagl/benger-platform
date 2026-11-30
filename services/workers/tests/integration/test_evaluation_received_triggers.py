@@ -53,7 +53,8 @@ def _judge_run(db, run):
     return judge_run
 
 
-def _grade(db, run, task_id, annotation_id=None, generation_id=None, metrics=None):
+def _grade(db, run, task_id, annotation_id=None, generation_id=None, metrics=None,
+           grading_origin=None):
     row = TaskEvaluation(
         id=str(uuid.uuid4()),
         evaluation_id=run.id,
@@ -67,6 +68,7 @@ def _grade(db, run, task_id, annotation_id=None, generation_id=None, metrics=Non
         prediction={"value": "Ja"},
         metrics=metrics or {"exact_match": 1.0},
         passed=True,
+        grading_origin=grading_origin,
     )
     db.add(row)
     db.commit()
@@ -330,9 +332,11 @@ class TestReleaseModeOfBatchRuns:
     """What a batch run's rows release and whom its notice tells, per
     project release mode (core 2.101): the worker stamps the bulk rows
     (``grading_basis.stamp_rows``) with the configs resolved for the project
-    (``apply_release_mode``), then finalize runs the batch notice."""
+    (``apply_release_mode``), then finalize runs the batch notice. A plain
+    batch row only fills a gap (``current_scores``): it tells its student only
+    when it became the current grading."""
 
-    def _run(self, db, make, mode, regrade):
+    def _run(self, db, make, mode, regrade, graded_on_submit=False):
         from grading_basis import apply_release_mode, stamp_rows
 
         starter = make["user"]("Teacher")
@@ -348,6 +352,9 @@ class TestReleaseModeOfBatchRuns:
             ],
             mode,
         )
+        if graded_on_submit:
+            submit_run = make["run"](project.id, starter.id, model_id="immediate",
+                                     status="completed")
         written = []
         for student, config_id, metrics in (
             (score_student, "c1", {"llm_judge_custom": {"value": 0.7, "details": {}}}),
@@ -355,11 +362,15 @@ class TestReleaseModeOfBatchRuns:
                 "value": None, "details": {"feedback_only": True}}}),
         ):
             annotation = make["annotation"](project.id, task.id, student.id, result=[])
+            if graded_on_submit:
+                _grade(db, submit_run, task.id, annotation_id=annotation.id,
+                       metrics={"llm_judge_custom": {"value": 0.9}}, grading_origin="submit")
             row = {"evaluation_config_id": config_id, "annotation_id": annotation.id,
                    "metrics": metrics}
             stamp_rows([row], configs, regrade=regrade)
             written.append(_grade(db, run, task.id, annotation_id=annotation.id,
-                                  metrics=row["metrics"]))
+                                  metrics=row["metrics"],
+                                  grading_origin=row["grading_origin"]))
 
         tasks._notify_batch_grading_received(db, run)
 
@@ -381,18 +392,35 @@ class TestReleaseModeOfBatchRuns:
         assert reviews == [released, released]
         assert [call["user_ids"] for call in recorded] == [sorted(s.id for s in students)]
 
-    def test_a_plain_batch_run_in_an_immediate_project_releases_nothing_and_notifies_nobody(
+    def test_a_plain_batch_run_over_graded_answers_notifies_nobody(
         self, db_conn, recorded, make
     ):
-        reviews, _ = self._run(db_conn, make, "immediate", regrade=False)
-        assert reviews == [None, None]
+        """Its rows are released but never replace the grading on submit, so
+        they are no student's grade and tell nobody."""
+        reviews, _ = self._run(db_conn, make, "immediate", regrade=False, graded_on_submit=True)
+        released = {"status": "released", "released_by": "judge", "reason": "batch"}
+        assert reviews == [released, released]
         assert recorded == []
 
-    @pytest.mark.parametrize("regrade", [True, False])
-    def test_a_review_project_writes_drafts_and_notifies_nobody(
-        self, db_conn, recorded, make, regrade
+    def test_a_plain_batch_run_that_fills_gaps_notifies_those_students(
+        self, db_conn, recorded, make
     ):
-        reviews, _ = self._run(db_conn, make, "review", regrade=regrade)
+        """Answers without any other grading: the batch rows become the
+        students' first grades (the feedback note too, released at once in
+        an immediate project) and are announced."""
+        reviews, students = self._run(db_conn, make, "immediate", regrade=False)
+        released = {"status": "released", "released_by": "judge", "reason": "batch"}
+        assert reviews == [released, released]
+        assert [call["user_ids"] for call in recorded] == [sorted(s.id for s in students)]
+
+    @pytest.mark.parametrize("regrade", [True, False])
+    @pytest.mark.parametrize("graded_on_submit", [True, False])
+    def test_a_review_project_writes_drafts_and_notifies_nobody(
+        self, db_conn, recorded, make, regrade, graded_on_submit
+    ):
+        reviews, _ = self._run(
+            db_conn, make, "review", regrade=regrade, graded_on_submit=graded_on_submit
+        )
         reason = "regrade" if regrade else "held"
         assert reviews == [{"status": "draft", "reason": reason}] * 2
         assert recorded == []

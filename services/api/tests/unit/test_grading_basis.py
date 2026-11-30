@@ -187,6 +187,46 @@ class TestStamp:
         assert "review" not in model["details"] and model["details"][FINGERPRINT_KEY]
         assert "details" not in unknown
 
+    def test_every_answer_row_records_its_origin(self):
+        """``grading_origin`` (core 2.101): ``regrade`` in a re-grade run,
+        else ``batch``; a model generation's row gets none, an answer row of
+        an unknown config does."""
+        for regrade, origin in ((True, "regrade"), (False, "batch")):
+            rows = [
+                {"evaluation_config_id": "c1", "annotation_id": "a", "metrics": {"llm_judge_custom": {"value": 1.0}}},
+                {"evaluation_config_id": "c1", "generation_id": "g", "metrics": {"llm_judge_custom": {"value": 1.0}}},
+                {"evaluation_config_id": "other", "annotation_id": "a", "metrics": {}},
+            ]
+            stamp_rows(rows, [_judge()], regrade=regrade)
+            assert [r.get("grading_origin") for r in rows] == [origin, None, origin]
+
+    def test_a_plain_batch_row_follows_the_release_mode(self):
+        """Immediate: released by the judge (reason ``batch``), whether or not
+        it becomes the student's grade (current_scores decides that).
+        Review: a held draft. A failed result and a model generation's row
+        get no review, and a review the writer stored stands."""
+        released = {"status": "released", "released_by": "judge", "reason": "batch"}
+        held = {"status": "draft", "reason": "held"}
+        for mode, review in (("immediate", released), ("review", held)):
+            (config,) = gb.apply_release_mode([_judge()], mode)
+            rows = [
+                {"evaluation_config_id": "c1", "annotation_id": "a", "metrics": {"llm_judge_custom": {"value": 0.4}}},
+                {"evaluation_config_id": "c1", "annotation_id": "b", "metrics": {"llm_judge_custom": None}},
+                {"evaluation_config_id": "c1", "generation_id": "g", "metrics": {"llm_judge_custom": {"value": 0.4}}},
+                {"evaluation_config_id": "c1", "annotation_id": "c", "metrics": {"llm_judge_custom": {
+                    "value": 0.4, "details": {"review": {"status": "draft", "reason": "own"}}}}},
+            ]
+            stamp_rows(rows, [config])
+            assert metric_details(rows[0]["metrics"], "llm_judge_custom")["review"] == review
+            assert "review" not in (metric_details(rows[1]["metrics"], "llm_judge_custom") or {})
+            assert "review" not in rows[2]["metrics"]["llm_judge_custom"]["details"]
+            assert rows[3]["metrics"]["llm_judge_custom"]["details"]["review"]["reason"] == "own"
+
+    def test_the_grading_on_submit_is_never_stamped_released(self):
+        (config,) = gb.apply_release_mode([_judge()], "immediate")
+        out = stamp_grading_basis({"llm_judge_custom": {"value": 0.4}}, config, on_submit=True)
+        assert "review" not in out["llm_judge_custom"]["details"]
+
 
 class TestHeldOnSubmit:
     """A config with ``auto_release: false`` holds its grading on submit

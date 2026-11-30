@@ -425,7 +425,13 @@ a result for its submission and evaluation config, see
 draft. `review_status` carries the row's release state (empty for a row never
 held, `released`, else the waiting status), and `is_waiting_draft` is true for
 the draft of its cell that waits for a teacher's release, shown next to the
-current score and never instead of it. The project's `grading_release_mode`
+current score and never instead of it. `grading_origin` says how a
+submission's grading came about (`submit`, `regrade` or `batch`; empty for
+model generations, human gradings and rows written before core 2.101) and
+travels with the row: a `batch` row of a plain batch run no teacher released
+never replaces another grading of its cell, it only fills a cell without
+one, and `is_batch_result` is true for such a row that is not the current
+score. The project's `grading_release_mode`
 (`immediate` or `review`) travels in `project`; an export without it imports
 as a project that follows its evaluation configs. `is_method_current` is true
 for the score the teacher views show for the row's evaluation method and submission: where an

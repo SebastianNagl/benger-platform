@@ -269,6 +269,7 @@ def _lite(row):
         "metrics": lite,
         "review_status": row_review_status(row["metrics"]),
         "has_result": cs.row_has_score(row["metrics"]),
+        "gap_fill_only": cs.gap_fill_only(row.get("grading_origin"), row["metrics"]),
     }
 
 
@@ -376,3 +377,128 @@ class TestFeedbackOnlyResults:
 
     def test_lite_metrics_with_the_mirror_columns_keep_the_feedback(self):
         assert cs.current_row_ids([_lite(r) for r in self._rows()], CONFIGS) == {"r1"}
+
+
+def _origin(row, origin):
+    return {**row, "grading_origin": origin}
+
+
+def _teacher_released(row):
+    blob = dict(row["metrics"]["llm_judge_custom"])
+    blob["details"] = {"review": {"status": "released", "released_by": "teacher"}}
+    return {**row, "metrics": {"llm_judge_custom": blob}}
+
+
+class TestPlainBatchRowsOnlyFillGaps:
+    """A plain batch run never replaces a student's grade (core 2.101): its
+    answer row (``grading_origin`` ``batch``) ranks below every on-submit,
+    re-grade, legacy or human row of its cell that carries a result, and is
+    current only where none does."""
+
+    BATCH_FIELD = f"{CFG}|human:loesung|task.musterloesung"
+
+    def test_a_newer_batch_row_does_not_replace_the_grading_on_submit(self):
+        submit = _origin(_row("s", field_name="human:loesung", minutes=0, score=0.8), "submit")
+        batch = _origin(_row("b", field_name=self.BATCH_FIELD, minutes=60, score=0.3), "batch")
+        assert cs.current_row_ids([submit, batch], CONFIGS) == {"s"}
+        (pick,) = cs.pick_cells([submit, batch], CONFIGS).values()
+        assert pick.draft is None
+        assert cs.is_batch_result(batch, {"s"})
+        assert not cs.is_batch_result(submit, {"s"})
+
+    def test_nor_a_legacy_row_without_an_origin(self):
+        legacy = _row("l", field_name="human:loesung", minutes=0, score=0.8)
+        batch = _origin(_row("b", field_name=self.BATCH_FIELD, minutes=60, score=0.3), "batch")
+        assert cs.current_row_ids([legacy, batch], CONFIGS) == {"l"}
+
+    def test_a_regrade_replaces_the_grade(self):
+        submit = _origin(_row("s", field_name="human:loesung", minutes=0, score=0.8), "submit")
+        regrade = _origin(_row("r", field_name=self.BATCH_FIELD, minutes=60, score=0.3), "regrade")
+        batch = _origin(_row("b", field_name=self.BATCH_FIELD, ann="a1", minutes=90, score=0.1), "batch")
+        batch["id"] = "b"
+        assert cs.current_row_ids([submit, regrade, batch], CONFIGS) == {"r"}
+
+    def test_a_batch_row_fills_a_cell_without_another_grade(self):
+        batch = _origin(_row("b", field_name=self.BATCH_FIELD, minutes=60, score=0.3), "batch")
+        assert cs.current_row_ids([batch], CONFIGS) == {"b"}
+        assert not cs.is_batch_result(batch, {"b"})
+
+    def test_a_failed_grading_on_submit_is_no_grade_so_a_batch_result_fills_it(self):
+        failed = _origin(_row("s", field_name="human:loesung", minutes=0, score=None), "submit")
+        batch = _origin(_row("b", field_name=self.BATCH_FIELD, minutes=60, score=0.3), "batch")
+        assert cs.current_row_ids([failed, batch], CONFIGS) == {"b"}
+
+    def test_a_failed_batch_row_never_replaces_a_failed_grading_on_submit(self):
+        failed = _origin(_row("s", field_name="human:loesung", minutes=0, score=None), "submit")
+        batch = _origin(_row("b", field_name=self.BATCH_FIELD, minutes=60, score=None), "batch")
+        assert cs.current_row_ids([failed, batch], CONFIGS) == {"s"}
+
+    def test_among_batch_rows_the_newest_wins(self):
+        old = _origin(_row("b1", field_name=self.BATCH_FIELD, minutes=0, score=0.3), "batch")
+        new = _origin(_row("b2", field_name=self.BATCH_FIELD, minutes=60, score=0.6), "batch")
+        assert cs.current_row_ids([old, new], CONFIGS) == {"b2"}
+
+    def test_a_batch_row_a_teacher_released_ranks_like_any_grading(self):
+        submit = _origin(_row("s", field_name="human:loesung", minutes=0, score=0.8), "submit")
+        released = _origin(
+            _teacher_released(_row("b", field_name=self.BATCH_FIELD, minutes=60, score=0.3)), "batch"
+        )
+        assert not cs.row_gap_fill_only(released)
+        assert cs.current_row_ids([submit, released], CONFIGS) == {"b"}
+
+    def test_a_batch_row_the_judge_released_still_only_fills_gaps(self):
+        submit = _origin(_row("s", field_name="human:loesung", minutes=0, score=0.8), "submit")
+        batch = _origin(_row("b", field_name=self.BATCH_FIELD, minutes=60, score=0.3), "batch")
+        blob = dict(batch["metrics"]["llm_judge_custom"])
+        blob["details"] = {"review": {"status": "released", "released_by": "judge", "reason": "batch"}}
+        batch = {**batch, "metrics": {"llm_judge_custom": blob}}
+        assert cs.row_gap_fill_only(batch)
+        assert cs.current_row_ids([submit, batch], CONFIGS) == {"s"}
+
+    def test_a_teacher_release_in_a_flat_details_sibling_counts(self):
+        flat = {"llm_judge_custom": 0.4, "llm_judge_custom_details": {
+            "review": {"status": "released", "released_by": "teacher"}}}
+        assert cs.released_by_teacher(flat)
+        assert not cs.gap_fill_only("batch", flat)
+        assert cs.gap_fill_only("batch", {"llm_judge_custom": 0.4})
+        assert not cs.gap_fill_only("submit", {"llm_judge_custom": 0.4})
+        assert not cs.gap_fill_only(None, {"llm_judge_custom": 0.4})
+
+    def test_a_batch_draft_in_a_review_project_waits_and_is_no_batch_result(self):
+        released = _origin(
+            _review(_row("s", field_name="human:loesung", minutes=0, score=0.8), "released"), "submit"
+        )
+        draft = _origin(
+            _review(_row("b", field_name=self.BATCH_FIELD, minutes=60, score=0.3), "draft"), "batch"
+        )
+        (pick,) = cs.pick_cells([released, draft], CONFIGS).values()
+        assert (pick.current["id"], pick.draft["id"]) == ("s", "b")
+        assert not cs.is_batch_result(draft, {"s"}, {"b"})
+
+    def test_the_mirror_columns_give_the_same_pick_as_the_full_metrics(self):
+        rows = [
+            _origin(_row("s", field_name="human:loesung", minutes=0, score=0.8), "submit"),
+            _origin(_row("b", field_name=self.BATCH_FIELD, minutes=60, score=0.3), "batch"),
+            _origin(_row("f", field_name="human:loesung", ann="a2", minutes=0, score=None), "submit"),
+            _origin(_row("g", field_name=self.BATCH_FIELD, ann="a2", minutes=60, score=0.5), "batch"),
+            _origin(_teacher_released(
+                _row("t", field_name=self.BATCH_FIELD, ann="a3", minutes=60, score=0.5)), "batch"),
+            _origin(_row("u", field_name="human:loesung", ann="a3", minutes=0, score=0.9), "submit"),
+        ]
+        full = cs.current_row_ids(rows, CONFIGS)
+        lite_rows = [_lite(r) for r in rows]
+        for r in lite_rows:
+            r.pop("grading_origin")
+        assert full == cs.current_row_ids(lite_rows, CONFIGS) == {"s", "g", "t"}
+
+    def test_the_sql_order_ranks_a_gap_fill_row_after_the_result_test(self):
+        from sqlalchemy import column
+
+        order = cs.sql_current_rank_order(
+            column("m"), column("c"), column("i"),
+            review_col=column("r"), has_result_col=column("h"), gap_fill_col=column("g"),
+        )
+        rendered = [str(o) for o in order]
+        assert rendered.index("h DESC") < next(
+            i for i, o in enumerate(rendered) if "coalesce(g" in o
+        ) < rendered.index("c DESC")

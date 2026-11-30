@@ -2429,6 +2429,14 @@ class TaskEvaluation(Base):
     created_by = Column(
         String, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
+    # How the grading of a submitted answer came about (migration 171, core
+    # 2.101): ``submit`` (the grading on submit), ``regrade`` (an explicit
+    # re-grade run) or ``batch`` (a plain batch run, "Evaluation starten" or
+    # a research run). NULL for a model generation's row, a human grading
+    # and every row written before 2.101. A ``batch`` row never replaces an
+    # on-submit or re-grade row as the current grading of its cell
+    # (``current_scores``, ``task_evaluation_gap_fill_only``).
+    grading_origin = Column(String(16), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     # Stamped on every ORM update (migration 106), so in-place grade changes
     # (human revisions, grade-scale recomputes) are detectable. NULL = the
@@ -2490,6 +2498,12 @@ class TaskEvaluationMetricKeys(Base):
     # successful feedback-only judge result).
     review_status = Column(String, nullable=True)
     has_result = Column(Boolean, nullable=False, server_default=sa.false())
+    # Migration 171: the row's ``grading_origin`` and
+    # ``task_evaluation_gap_fill_only(grading_origin, metrics)`` (a plain
+    # batch row a teacher has not released: it ranks below on-submit and
+    # re-grade rows, ``current_scores``).
+    grading_origin = Column(String(16), nullable=True)
+    gap_fill_only = Column(Boolean, nullable=False, server_default=sa.false())
 
 
 # The function that derives the keys and the triggers that keep
@@ -2513,8 +2527,15 @@ ALTER TABLE task_evaluation_metric_keys
     ADD COLUMN IF NOT EXISTS created_at TIMESTAMP WITH TIME ZONE,
     ADD COLUMN IF NOT EXISTS metrics_lite JSONB,
     ADD COLUMN IF NOT EXISTS review_status VARCHAR,
-    ADD COLUMN IF NOT EXISTS has_result BOOLEAN NOT NULL DEFAULT false
+    ADD COLUMN IF NOT EXISTS has_result BOOLEAN NOT NULL DEFAULT false,
+    ADD COLUMN IF NOT EXISTS grading_origin VARCHAR(16),
+    ADD COLUMN IF NOT EXISTS gap_fill_only BOOLEAN NOT NULL DEFAULT false
 """
+# Migration 171's column of ``task_evaluations``, for a long-lived test
+# database whose table create_all built before it.
+TASK_EVALUATIONS_GRADING_ORIGIN_COLUMN = (
+    "ALTER TABLE task_evaluations ADD COLUMN IF NOT EXISTS grading_origin VARCHAR(16)"
+)
 # The release state of a row, the SQL twin of
 # ``metric_filters.row_review_status``: per metric, the details of a blob
 # (``m[k].details``) and a flat ``<metric>_details`` sibling; a review with a
@@ -2544,6 +2565,30 @@ CREATE OR REPLACE FUNCTION task_evaluation_review_status(m jsonb) RETURNS varcha
     SELECT COALESCE(
         (SELECT min(status COLLATE "C") FROM s WHERE status <> 'released'),
         (SELECT 'released' FROM s WHERE status = 'released' LIMIT 1)
+    )
+$fn$ LANGUAGE sql IMMUTABLE PARALLEL SAFE
+"""
+# Whether a row may only fill a gap (migration 171), the SQL twin of
+# ``current_scores.gap_fill_only``: its ``grading_origin`` is ``batch`` and
+# no metric's details (a blob's ``details``, or a flat ``<metric>_details``
+# sibling) record a teacher's release (``review.status = "released"`` and
+# ``review.released_by = "teacher"``).
+TASK_EVALUATION_GAP_FILL_ONLY_FUNCTION = """
+CREATE OR REPLACE FUNCTION task_evaluation_gap_fill_only(origin varchar, m jsonb)
+RETURNS boolean AS $fn$
+    SELECT COALESCE(origin = 'batch', false) AND NOT EXISTS (
+        SELECT 1
+        FROM jsonb_each(CASE WHEN jsonb_typeof(m) = 'object' THEN m ELSE '{}'::jsonb END) AS j(k, v),
+        LATERAL (
+            SELECT v -> 'details' AS d
+            UNION ALL
+            SELECT v WHERE right(k, 8) = '_details'
+        ) x
+        WHERE jsonb_typeof(v) = 'object'
+          AND jsonb_typeof(x.d) = 'object'
+          AND jsonb_typeof(x.d -> 'review') = 'object'
+          AND x.d -> 'review' ->> 'status' = 'released'
+          AND x.d -> 'review' ->> 'released_by' = 'teacher'
     )
 $fn$ LANGUAGE sql IMMUTABLE PARALLEL SAFE
 """
@@ -2620,14 +2665,16 @@ BEGIN
         INSERT INTO task_evaluation_metric_keys (
             task_evaluation_id, evaluation_id, annotation_id, generation_id,
             evaluation_config_id, metric_keys, task_id, field_name, created_at,
-            metrics_lite, review_status, has_result
+            metrics_lite, review_status, has_result, grading_origin, gap_fill_only
         ) VALUES (
             NEW.id, NEW.evaluation_id, NEW.annotation_id, NEW.generation_id,
             NEW.evaluation_config_id, task_evaluation_metric_keys(NEW.metrics),
             NEW.task_id, NEW.field_name, NEW.created_at,
             task_evaluation_metrics_lite(NEW.metrics),
             task_evaluation_review_status(NEW.metrics),
-            task_evaluation_has_result(NEW.metrics)
+            task_evaluation_has_result(NEW.metrics),
+            NEW.grading_origin,
+            task_evaluation_gap_fill_only(NEW.grading_origin, NEW.metrics)
         )
         ON CONFLICT (task_evaluation_id) DO UPDATE SET
             evaluation_id = EXCLUDED.evaluation_id,
@@ -2640,7 +2687,9 @@ BEGIN
             created_at = EXCLUDED.created_at,
             metrics_lite = EXCLUDED.metrics_lite,
             review_status = EXCLUDED.review_status,
-            has_result = EXCLUDED.has_result;
+            has_result = EXCLUDED.has_result,
+            grading_origin = EXCLUDED.grading_origin,
+            gap_fill_only = EXCLUDED.gap_fill_only;
     END IF;
     RETURN NULL;
 END;
@@ -2650,7 +2699,7 @@ TASK_EVALUATION_METRIC_KEYS_ROW_TRIGGER = """
 CREATE OR REPLACE TRIGGER trg_task_evaluation_metric_keys
 AFTER INSERT OR DELETE OR UPDATE OF
     id, evaluation_id, annotation_id, generation_id, evaluation_config_id, metrics,
-    task_id, field_name, created_at
+    task_id, field_name, created_at, grading_origin
 ON task_evaluations
 FOR EACH ROW EXECUTE FUNCTION task_evaluation_metric_keys_sync()
 """
@@ -2667,12 +2716,14 @@ TASK_EVALUATION_METRIC_KEYS_INDEXES = (
     "ON task_evaluation_metric_keys (annotation_id)",
 )
 TASK_EVALUATION_METRIC_KEYS_DDL = (
+    TASK_EVALUATIONS_GRADING_ORIGIN_COLUMN,
     TASK_EVALUATION_METRIC_KEYS_COLUMNS,
     *TASK_EVALUATION_METRIC_KEYS_INDEXES,
     TASK_EVALUATION_METRICS_LITE_FUNCTION,
     TASK_EVALUATION_METRIC_KEYS_FUNCTION,
     TASK_EVALUATION_REVIEW_STATUS_FUNCTION,
     TASK_EVALUATION_HAS_RESULT_FUNCTION,
+    TASK_EVALUATION_GAP_FILL_ONLY_FUNCTION,
     TASK_EVALUATION_METRIC_KEYS_SYNC_FUNCTION,
     TASK_EVALUATION_METRIC_KEYS_ROW_TRIGGER,
     TASK_EVALUATION_METRIC_KEYS_TRUNCATE_TRIGGER,
@@ -2960,8 +3011,9 @@ def backfill_task_evaluation_metric_keys(connection) -> None:
     """Add the mirror rows a database is missing and fill the columns of
     migration 139 where they are empty, then make those NOT NULL, e.g. for a
     long-lived test database whose task evaluations predate the triggers,
-    and bring the columns of migration 170 up to date. Deployed databases
-    are filled by migrations 138, 139 and 170."""
+    and bring the columns of migrations 170 and 171 up to date. Deployed
+    databases are filled by migrations 138, 139 and 170 (171 needs no fill:
+    no row has an origin before it)."""
     connection.execute(
         text(
             "INSERT INTO task_evaluation_metric_keys (task_evaluation_id, evaluation_id, "
@@ -2994,6 +3046,18 @@ def backfill_task_evaluation_metric_keys(connection) -> None:
             "FROM task_evaluations te WHERE te.id = k.task_evaluation_id AND ("
             "k.review_status IS DISTINCT FROM task_evaluation_review_status(te.metrics) "
             "OR k.has_result IS DISTINCT FROM task_evaluation_has_result(te.metrics))"
+        )
+    )
+    # Migration 171's columns.
+    connection.execute(
+        text(
+            "UPDATE task_evaluation_metric_keys k SET "
+            "grading_origin = te.grading_origin, "
+            "gap_fill_only = task_evaluation_gap_fill_only(te.grading_origin, te.metrics) "
+            "FROM task_evaluations te WHERE te.id = k.task_evaluation_id AND ("
+            "k.grading_origin IS DISTINCT FROM te.grading_origin "
+            "OR k.gap_fill_only IS DISTINCT FROM "
+            "task_evaluation_gap_fill_only(te.grading_origin, te.metrics))"
         )
     )
 

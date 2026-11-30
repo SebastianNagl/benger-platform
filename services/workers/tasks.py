@@ -2970,17 +2970,24 @@ def _stamp_immediate_grading_basis(task_evals, configs) -> None:
     (``evaluation.orchestration``); this is the final pass over the run's
     rows once they are all in, and the failure handlers apply it to the rows
     committed before a run failed (:func:`_hold_committed_gradings`). A row
-    that already has a review keeps it. Never raises: a missing fingerprint
-    only makes the row count as current until the next grading; a failed
-    stamp is logged as an error.
+    that already has a review keeps it. Each row of a submitted answer
+    without an origin gets ``grading_origin = "submit"`` (core 2.101). Never
+    raises: a missing fingerprint only makes the row count as current until
+    the next grading; a failed stamp is logged as an error.
     """
     try:
         from sqlalchemy.orm.attributes import flag_modified
 
-        from grading_basis import stamp_grading_basis
+        from grading_basis import ORIGIN_SUBMIT, stamp_grading_basis
 
         by_id = {str(c.get("id")): c for c in configs or [] if c.get("id")}
         for row in task_evals or []:
+            if (
+                getattr(row, "annotation_id", None)
+                and not getattr(row, "generation_id", None)
+                and getattr(row, "grading_origin", None) is None
+            ):
+                row.grading_origin = ORIGIN_SUBMIT
             config = by_id.get(str(row.evaluation_config_id))
             if config is None:
                 continue
@@ -3114,60 +3121,28 @@ def _notify_batch_grading_received(db, evaluation) -> None:
     release path announces a teacher's release, so a run resumed after one
     cannot notify a second time.
 
-    Only the gradings that follow the project's release mode tell anyone:
-    a re-grade (``eval_metadata.regrade``, whose rows an immediate project
-    releases at write time, ``grading_basis.regrade_release_review``) or a
-    grading on submit (``evaluation_type = "immediate"``). A plain batch run ("start
-    evaluation", research runs) notifies nobody, in either release mode
-    (core 2.101). Never raises.
+    A re-grade (``eval_metadata.regrade``, whose rows an immediate project
+    releases at write time, ``grading_basis.regrade_release_review``) and a
+    grading on submit (``evaluation_type = "immediate"``) follow that row
+    rule. A plain batch run ("start evaluation", research runs) tells only
+    the annotators whose grade it gave: a row of the run that is now the
+    current grading of its cell (``current_scores``: a plain batch row never
+    replaces another grade, it only fills a gap) and that its student may
+    see (:func:`_gap_fill_recipient_rows`, core 2.101). Never raises.
     """
     try:
         meta = evaluation.eval_metadata or {}
         if meta.get("annotators_notified"):
             return
-        if not (meta.get("regrade") or meta.get("evaluation_type") == "immediate"):
-            return
 
-        from sqlalchemy import text as _text
         from sqlalchemy.orm.attributes import flag_modified
 
         from notification_service import notify_evaluation_received
 
-        rows = db.execute(
-            _text(
-                """
-                SELECT DISTINCT a.completed_by
-                FROM task_evaluations te
-                JOIN annotations a ON a.id = te.annotation_id
-                WHERE te.evaluation_id = :eid AND a.completed_by IS NOT NULL
-                  AND NOT COALESCE(
-                    CASE WHEN jsonb_typeof(te.metrics) = 'object' THEN EXISTS (
-                      SELECT 1
-                      FROM jsonb_each(te.metrics) m,
-                      LATERAL (
-                        SELECT CASE
-                          WHEN jsonb_typeof(m.value) <> 'object' THEN NULL
-                          WHEN right(m.key, 8) = '_details' THEN m.value
-                          ELSE m.value -> 'details'
-                        END AS d
-                      ) x
-                      WHERE jsonb_typeof(x.d) = 'object'
-                        AND (
-                          x.d ->> 'feedback_only' = 'true'
-                          OR x.d -> 'review' ->> 'status' IS NOT NULL
-                        )
-                        AND NOT COALESCE(
-                          x.d -> 'review' ->> 'status' = 'released'
-                          AND x.d -> 'review' ->> 'released_by' = 'judge',
-                          false
-                        )
-                    ) END,
-                    false
-                  )
-                """
-            ),
-            {"eid": evaluation.id},
-        ).all()
+        if meta.get("regrade") or meta.get("evaluation_type") == "immediate":
+            rows = _released_recipient_rows(db, evaluation)
+        else:
+            rows = _gap_fill_recipient_rows(db, evaluation)
         started_by = meta.get("triggered_by") or evaluation.created_by
         recipients = sorted(
             {str(row[0]) for row in rows} - ({str(started_by)} if started_by else set())
@@ -3195,6 +3170,107 @@ def _notify_batch_grading_received(db, evaluation) -> None:
             db.rollback()
         except Exception:
             pass
+
+
+def _released_recipient_rows(db, evaluation) -> List[tuple]:
+    """``(completed_by,)`` of every annotation the run graded with a row its
+    student may see by the row rule of :func:`_notify_batch_grading_received`."""
+    from sqlalchemy import text as _text
+
+    return db.execute(
+        _text(
+            """
+            SELECT DISTINCT a.completed_by
+            FROM task_evaluations te
+            JOIN annotations a ON a.id = te.annotation_id
+            WHERE te.evaluation_id = :eid AND a.completed_by IS NOT NULL
+              AND NOT COALESCE(
+                CASE WHEN jsonb_typeof(te.metrics) = 'object' THEN EXISTS (
+                  SELECT 1
+                  FROM jsonb_each(te.metrics) m,
+                  LATERAL (
+                    SELECT CASE
+                      WHEN jsonb_typeof(m.value) <> 'object' THEN NULL
+                      WHEN right(m.key, 8) = '_details' THEN m.value
+                      ELSE m.value -> 'details'
+                    END AS d
+                  ) x
+                  WHERE jsonb_typeof(x.d) = 'object'
+                    AND (
+                      x.d ->> 'feedback_only' = 'true'
+                      OR x.d -> 'review' ->> 'status' IS NOT NULL
+                    )
+                    AND NOT COALESCE(
+                      x.d -> 'review' ->> 'status' = 'released'
+                      AND x.d -> 'review' ->> 'released_by' = 'judge',
+                      false
+                    )
+                ) END,
+                false
+              )
+            """
+        ),
+        {"eid": evaluation.id},
+    ).all()
+
+
+def _gap_fill_recipient_rows(db, evaluation) -> List[tuple]:
+    """``(completed_by,)`` of every annotation a plain batch run gave its
+    current grading: a row of the run that ``current_scores.pick_cells``
+    picks as current among every row of its cell. A current row never waits
+    for its release, so a held draft (a review project) tells nobody."""
+    import current_scores
+    from models import TaskEvaluationMetricKeys as MK
+    from project_models import Annotation, Project
+
+    run_rows = (
+        db.query(MK.task_evaluation_id, MK.annotation_id)
+        .filter(
+            MK.evaluation_id == evaluation.id,
+            MK.annotation_id.isnot(None),
+            MK.generation_id.is_(None),
+        )
+        .all()
+    )
+    if not run_rows:
+        return []
+    run_ids = {str(row_id) for row_id, _ in run_rows}
+    annotation_ids = sorted({str(annotation_id) for _, annotation_id in run_rows})
+    project = db.query(Project).filter(Project.id == evaluation.project_id).first()
+    configs = current_scores.configs_by_id(getattr(project, "evaluation_config", None))
+    current_ids: set = set()
+    for i in range(0, len(annotation_ids), 1000):
+        cell_rows = (
+            db.query(
+                MK.task_evaluation_id.label("id"),
+                MK.task_id,
+                MK.annotation_id,
+                MK.generation_id,
+                MK.field_name,
+                MK.evaluation_config_id,
+                MK.metrics_lite.label("metrics"),
+                MK.created_at,
+                MK.review_status,
+                MK.has_result,
+                MK.gap_fill_only,
+                MK.grading_origin,
+            )
+            .filter(
+                MK.annotation_id.in_(annotation_ids[i : i + 1000]),
+                MK.generation_id.is_(None),
+            )
+            .all()
+        )
+        current_ids |= current_scores.current_row_ids(cell_rows, configs) & run_ids
+    if not current_ids:
+        return []
+    return (
+        db.query(Annotation.completed_by)
+        .join(MK, MK.annotation_id == Annotation.id)
+        .filter(MK.task_evaluation_id.in_(current_ids), Annotation.completed_by.isnot(None))
+        .distinct()
+        .all()
+    )
 
 
 @app.task(name="tasks.run_single_sample_evaluation", bind=True)

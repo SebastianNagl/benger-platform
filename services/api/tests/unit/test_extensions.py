@@ -263,9 +263,10 @@ class TestExtensionLoader:
         # 2.100 (after 2.99; the minor is an integer) adds projects.grading_release_mode (grading_basis release
         # modes) and the current-grading rule that never picks a draft
         # (current_scores.pick_cells, mirror review_status / has_result).
-        # 2.101 releases an immediate project's re-grade at write time
-        # (grading_basis.regrade_release_review) and keeps plain batch runs
-        # out of the batch grading notice.
+        # 2.101 adds task_evaluations.grading_origin: a plain batch row only
+        # fills a gap (current_scores.gap_fill_only, sql_current_rank_order's
+        # gap_fill_col), and an immediate project's re-grade is released at
+        # write time (grading_basis.regrade_release_review).
         assert CORE_API_VERSION == "2.101"
 
     def test_tasks_with_feedback_for_user_empty_without_package(self):

@@ -329,15 +329,30 @@ class TestBatchGradingNotification:
     @pytest.mark.parametrize(
         "meta", [{"triggered_by": "expert"}, {"triggered_by": "expert", "regrade": False}]
     )
-    def test_a_plain_batch_run_notifies_nobody(self, meta):
-        """"Start evaluation" and research runs change no student's grading
-        notice (core 2.101): only a re-grade or a grading on submit tells."""
+    def test_a_plain_batch_run_tells_only_the_gaps_it_filled(self, meta):
+        """A plain batch row only fills a gap (core 2.101): the run tells the
+        annotators whose current grading it wrote
+        (``_gap_fill_recipient_rows``), never by the released-row SQL."""
         db = MagicMock()
-        db.execute.return_value.all.return_value = [("s1",)]
         evaluation = _evaluation(meta=dict(meta))
-        with patch("notification_service.notify_evaluation_received") as notify:
+        with patch.object(
+            tasks_module, "_gap_fill_recipient_rows", return_value=[("s1",), ("expert",)]
+        ) as gap_fill, patch("sqlalchemy.orm.attributes.flag_modified"), patch(
+            "notification_service.notify_evaluation_received"
+        ) as notify:
             tasks_module._notify_batch_grading_received(db, evaluation)
+        gap_fill.assert_called_once_with(db, evaluation)
         db.execute.assert_not_called()
+        assert notify.call_args.kwargs["recipient_ids"] == ["s1"]
+        assert evaluation.eval_metadata["annotators_notified"] is True
+
+    def test_a_plain_batch_run_that_filled_no_gap_notifies_nobody(self):
+        db = MagicMock()
+        evaluation = _evaluation(meta={"triggered_by": "expert"})
+        with patch.object(tasks_module, "_gap_fill_recipient_rows", return_value=[]), patch(
+            "notification_service.notify_evaluation_received"
+        ) as notify:
+            tasks_module._notify_batch_grading_received(db, evaluation)
         db.commit.assert_not_called()
         notify.assert_not_called()
         assert "annotators_notified" not in evaluation.eval_metadata

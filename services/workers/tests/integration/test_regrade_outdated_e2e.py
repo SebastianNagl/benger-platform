@@ -116,15 +116,19 @@ def test_every_batch_row_records_its_grading_scheme(db_conn, graded_exam):
     expected = scheme_fingerprint(graded_exam["old"])
     for row in rows:
         # The per-criterion judge writes a flat row: the stamp sits in the
-        # <metric>_details sibling, and a plain run writes no draft.
+        # <metric>_details sibling, and a plain run in a project without a
+        # stored mode whose configs do not hold releases it (core 2.101).
         assert metric_details(row.metrics, METRIC)[FINGERPRINT_KEY] == expected
-        assert "review" not in metric_details(row.metrics, METRIC)
+        assert metric_details(row.metrics, METRIC)["review"] == {
+            "status": "released", "released_by": "judge", "reason": "batch"
+        }
+        assert row.grading_origin == "batch"
         assert not row_awaits_release(row.metrics)
     db_conn.expire_all()
     first_meta = db_conn.get(EvaluationRun, graded_exam["first_run"].id).eval_metadata
-    # A plain batch run tells nobody (core 2.101): only a re-grade or a
-    # grading on submit changes what a student is told.
-    assert "annotators_notified" not in first_meta
+    # The answers had no grading yet: the batch rows filled the gaps and
+    # became the students' grades, so the run announces them.
+    assert first_meta.get("annotators_notified") is True
 
 
 def test_a_scheme_change_makes_the_rows_outdated(db_conn, graded_exam):

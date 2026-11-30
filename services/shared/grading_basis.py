@@ -71,8 +71,11 @@ project no draft is written: a re-grade replaces the visible grading at
 once, its row carrying ``{"status": "released", "released_by": "judge",
 "reason": "regrade"}`` (:func:`regrade_release_review`, core 2.101) so a
 feedback-only result counts as released and the re-grade's grading notice
-goes out. A plain batch run (neither on submit nor a re-grade) writes no
-release review and its grading notice tells nobody. A model generation's
+goes out. A plain batch run's answer row is released too (``reason:
+"batch"``, :func:`batch_release_review`), but it only fills a gap: its
+``grading_origin`` ``batch`` makes it rank below every on-submit and re-grade
+row of its cell (``current_scores.gap_fill_only``), so it becomes the
+student's grade only where none exists, and only then is it announced. A model generation's
 row is never held, there is nobody to release it to. A row whose writer
 already stored a review (an overlay judge that holds or releases by itself)
 keeps it, except in a re-grade, whose review always follows the project. The rule is the same for every method: the
@@ -102,6 +105,16 @@ REVIEW_RELEASED = "released"
 REGRADE_REASON = "regrade"
 #: ``review.reason`` of a grading on submit its config holds for a teacher.
 HELD_REASON = "held"
+#: ``review.reason`` of a plain batch row of an immediate project.
+BATCH_REASON = "batch"
+#: ``task_evaluations.grading_origin`` (core 2.101) of a submitted answer's
+#: row: the grading on submit, an explicit re-grade run, a plain batch run
+#: ("Evaluation starten", research runs). A model generation's row, a human
+#: grading and a row written before 2.101 have none.
+ORIGIN_SUBMIT = "submit"
+ORIGIN_REGRADE = "regrade"
+ORIGIN_BATCH = "batch"
+ORIGINS = (ORIGIN_SUBMIT, ORIGIN_REGRADE, ORIGIN_BATCH)
 #: The ``metric_parameters`` key that says whether a config releases its
 #: grading on submit to the student by itself (absent: it does).
 AUTO_RELEASE_KEY = "auto_release"
@@ -284,6 +297,14 @@ def regrade_release_review() -> Dict[str, Any]:
     return {"status": REVIEW_RELEASED, "released_by": "judge", "reason": REGRADE_REASON}
 
 
+def batch_release_review() -> Dict[str, Any]:
+    """The review a plain batch row of an immediate project carries:
+    released at write time. Whether it becomes the student's grade is
+    ``current_scores``' choice: a plain batch row only fills a gap, it never
+    replaces an on-submit or re-grade row."""
+    return {"status": REVIEW_RELEASED, "released_by": "judge", "reason": BATCH_REASON}
+
+
 def held_review() -> Dict[str, Any]:
     """The review a held grading on submit starts with: an unreviewed draft
     (:func:`holds_first_grading`)."""
@@ -373,7 +394,12 @@ def apply_release_mode(configs: Iterable[Any], mode: str) -> List[Any]:
 
 
 def stamp_grading_basis(
-    metrics: Any, config: Any, *, regrade: bool = False, on_submit: bool = False
+    metrics: Any,
+    config: Any,
+    *,
+    regrade: bool = False,
+    on_submit: bool = False,
+    batch: bool = False,
 ) -> Any:
     """``metrics`` with the config's fingerprint stamped into the details of
     its metric and, when the config holds its grading
@@ -385,7 +411,10 @@ def stamp_grading_basis(
     ``regrade`` result that did not fail of an automatic config that does
     not hold (an immediate project) gets :func:`regrade_release_review`,
     replacing whatever review its writer stored or adding one where it
-    stored none.
+    stored none. A ``batch`` result (a plain batch run's answer row) that did
+    not fail of an automatic config that does not hold gets
+    :func:`batch_release_review` when the writer stored no review of its
+    own (core 2.101).
     Returns ``metrics`` itself when there is nothing to stamp (a method
     without a scheme and no draft, a row that holds no result of the
     config's metric); otherwise a copy, the input is never changed.
@@ -406,12 +435,16 @@ def stamp_grading_basis(
     elif regrade and not failed and not is_human_method(metric):
         draft = regrade_release_review()
     elif (
-        on_submit
+        (on_submit or batch)
         and not failed
-        and holds_first_grading(config)
+        and not is_human_method(metric)
         and not isinstance((metric_details(metrics, metric) or {}).get(REVIEW_KEY), Mapping)
     ):
-        draft = held_review()
+        if holds_first_grading(config):
+            if on_submit:
+                draft = held_review()
+        elif batch:
+            draft = batch_release_review()
     if fingerprint is None and draft is None:
         return metrics
     out = dict(metrics)
@@ -439,15 +472,25 @@ def stamp_rows(
     """Stamp the bulk row dicts of one cell in place (``metrics`` of each
     row, by its ``evaluation_config_id``). Only rows of a submitted answer
     of a config that holds its grading (:func:`holds_first_grading`) become
-    drafts: re-grade drafts in a re-grade run, held drafts otherwise."""
+    drafts: re-grade drafts in a re-grade run, held drafts otherwise. In an
+    immediate project a re-grade row is released
+    (:func:`regrade_release_review`), a plain batch row too
+    (:func:`batch_release_review`). Every row of a submitted answer gets its
+    ``grading_origin``: ``regrade`` in a re-grade run, else ``batch``."""
     by_id = {str(c.get("id")): c for c in configs or () if isinstance(c, Mapping) and c.get("id")}
     for row in rows or ():
+        answer = bool(row.get("annotation_id")) and not row.get("generation_id")
+        if answer:
+            row["grading_origin"] = ORIGIN_REGRADE if regrade else ORIGIN_BATCH
         config = by_id.get(str(row.get("evaluation_config_id")))
         if config is None:
             continue
-        answer = bool(row.get("annotation_id"))
         row["metrics"] = stamp_grading_basis(
-            row.get("metrics"), config, regrade=regrade and answer, on_submit=answer
+            row.get("metrics"),
+            config,
+            regrade=regrade and answer,
+            on_submit=answer,
+            batch=answer and not regrade,
         )
 
 
@@ -574,7 +617,7 @@ def _config_rows(db, config: Mapping[str, Any], task_scope) -> List[Dict[str, An
     """Small fields of every counted row of ``config`` in ``task_scope``."""
     from sqlalchemy import and_, literal_column, or_
 
-    from current_scores import sql_review_status
+    from current_scores import sql_gap_fill_only, sql_review_status
     from evaluation_planning import _COUNTED_RUN_STATUSES, _SCORED_METRICS_SQL
     from models import EvaluationRun, TaskEvaluation
 
@@ -593,6 +636,9 @@ def _config_rows(db, config: Mapping[str, Any], task_scope) -> List[Dict[str, An
         TaskEvaluation.created_by,
         literal_column(_SCORED_METRICS_SQL).label("scored"),
         sql_review_status(TaskEvaluation.metrics).label("review_status"),
+        sql_gap_fill_only(TaskEvaluation.metrics, TaskEvaluation.grading_origin).label(
+            "gap_fill_only"
+        ),
         _stamp_column(metric, RUBRIC_ID_KEY, as_text=True).label("rubric_id"),
         _stamp_column(metric, FINGERPRINT_KEY, as_text=True).label("fingerprint"),
     ]
@@ -634,6 +680,7 @@ def _config_rows(db, config: Mapping[str, Any], task_scope) -> List[Dict[str, An
                 "created_by": r.created_by,
                 "scored": bool(r.scored),
                 "review_status": r.review_status,
+                "gap_fill_only": bool(r.gap_fill_only),
                 "stored": stored,
             }
         )
@@ -788,11 +835,16 @@ __all__ = [
     "BasisRow",
     "ConfigBasis",
     "AUTO_RELEASE_KEY",
+    "BATCH_REASON",
     "FINGERPRINT_KEY",
     "GradingBasisSpec",
     "HELD_REASON",
     "HOLD_BY_DEFAULT_METRICS",
     "JUDGE_SCHEME_KEYS",
+    "ORIGINS",
+    "ORIGIN_BATCH",
+    "ORIGIN_REGRADE",
+    "ORIGIN_SUBMIT",
     "REASONS",
     "REASON_SCHEME",
     "REASON_SHEET",
@@ -802,11 +854,13 @@ __all__ = [
     "RELEASE_REVIEW",
     "REVIEW_DRAFT",
     "REVIEW_KEY",
+    "REVIEW_RELEASED",
     "RUBRIC_ID_KEY",
     "config_is_tracked",
     "details_key",
     "grading_basis_by_config",
     "apply_release_mode",
+    "batch_release_review",
     "held_review",
     "holds_first_grading",
     "project_release_mode",
@@ -815,6 +869,7 @@ __all__ = [
     "metric_details",
     "outdated_gradings_summary",
     "outdated_reason",
+    "regrade_release_review",
     "regrade_review",
     "register_grading_basis",
     "scheme_fingerprint",

@@ -298,6 +298,9 @@ async def get_results_by_task_model(
                             TaskEvaluation.id,
                             review_col=current_scores.sql_review_status(TaskEvaluation.metrics),
                             has_result_col=current_scores.sql_has_result(TaskEvaluation.metrics),
+                            gap_fill_col=current_scores.sql_gap_fill_only(
+                                TaskEvaluation.metrics, TaskEvaluation.grading_origin
+                            ),
                         ),
                     )
                     .label("rn"),
@@ -352,6 +355,7 @@ async def get_results_by_task_model(
                             TaskEvaluation.field_name,
                             TaskEvaluation.metrics,
                             TaskEvaluation.created_at,
+                            TaskEvaluation.grading_origin,
                         )
                         .where(
                             TaskEvaluation.evaluation_id == evaluation_id,
@@ -392,6 +396,7 @@ async def get_results_by_task_model(
                         TaskEvaluation.evaluation_config_id,
                         TaskEvaluation.metrics,
                         TaskEvaluation.created_at,
+                        TaskEvaluation.grading_origin,
                     ).where(
                         TaskEvaluation.evaluation_id == evaluation_id,
                         TaskEvaluation.generation_id == None,  # noqa: E711
@@ -963,6 +968,7 @@ async def get_project_results_by_task_model(
                         MK.task_evaluation_id,
                         review_col=MK.review_status,
                         has_result_col=MK.has_result,
+                        gap_fill_col=MK.gap_fill_only,
                     ),
                 )
                 .label("rn"),
@@ -1037,6 +1043,8 @@ async def get_project_results_by_task_model(
             MK.created_at,
             MK.review_status,
             MK.has_result,
+            MK.gap_fill_only,
+            MK.grading_origin,
         ).where(
             # Same semi-join run scope as the gen branch (issue #280);
             # still no run-status filter (#278).
@@ -1596,6 +1604,11 @@ async def get_sample_result_by_task_model(
                 # whether it is the waiting draft of its cell.
                 "review_status": current_scores.row_review_status(sr),
                 "is_waiting_draft": sr.id in draft_ids,
+                # How the grading came about (submit / regrade / batch, None
+                # before core 2.101), and whether it is a plain batch row
+                # that is not the student's grade (labelled "Batch-Ergebnis").
+                "grading_origin": sr.grading_origin,
+                "is_batch_result": current_scores.is_batch_result(sr, current_ids, draft_ids),
                 # False when the row is research data for its subject.
                 "is_official": _official(sr),
                 # The official config this row's score stands in for, when

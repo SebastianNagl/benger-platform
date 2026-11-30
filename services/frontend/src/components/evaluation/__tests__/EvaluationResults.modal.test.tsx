@@ -769,6 +769,80 @@ describe('EvaluationResults - modal and handler coverage', () => {
     ).not.toBeInTheDocument()
   })
 
+  it('labels a plain batch row that is not the grade as a batch result', async () => {
+    mockGetProjectResultsByTaskModel.mockResolvedValue({
+      evaluation_id: 'eval-001',
+      models: ['annotator:user-1'],
+      model_names: { 'annotator:user-1': 'User 1' },
+      tasks: [
+        {
+          task_id: 'task-111',
+          task_preview: 'Test question 1',
+          scores: { 'annotator:user-1': 0.8 },
+          has_annotation: true,
+          generation_models: [],
+          annotator_columns: ['annotator:user-1'],
+        },
+      ],
+      summary: {
+        'annotator:user-1': { avg: 0.8, count: 1, model_name: 'User 1' },
+      },
+    })
+    mockGetTaskAnnotations.mockResolvedValue([])
+    mockGetTaskEvaluation.mockResolvedValue({
+      results: [
+        {
+          id: 'submit-row',
+          field_name: 'exact_match-answer',
+          answer_type: 'text',
+          passed: true,
+          metrics: { exact_match: 0.8 },
+          is_current: true,
+          review_status: null,
+          is_waiting_draft: false,
+          grading_origin: 'submit',
+          is_batch_result: false,
+        },
+        {
+          id: 'batch-row',
+          field_name: 'exact_match-answer',
+          answer_type: 'text',
+          passed: false,
+          metrics: { exact_match: 0.3 },
+          is_current: false,
+          review_status: 'released',
+          is_waiting_draft: false,
+          grading_origin: 'batch',
+          is_batch_result: true,
+        },
+      ],
+    })
+    await renderDataView()
+
+    await act(async () => {
+      fireEvent.click(
+        screen.getAllByTitle(
+          'evaluation.multiFieldResults.clickToViewResponse',
+        )[0],
+      )
+    })
+    await waitFor(() => expect(mockGetTaskEvaluation).toHaveBeenCalled())
+    fireEvent.click(
+      screen.getByText('evaluation.multiFieldResults.evaluationResults'),
+    )
+    await waitFor(() => {
+      expect(screen.getAllByTestId('batch-result-badge')).toHaveLength(1)
+    })
+    // A batch result is neither a draft nor history.
+    expect(screen.getByTestId('batch-result-badge')).toHaveTextContent(
+      'evaluation.multiFieldResults.batchResultBadge',
+    )
+    expect(screen.queryByTestId('draft-badge')).not.toBeInTheDocument()
+    expect(
+      screen.queryByText('evaluation.multiFieldResults.historyBadge'),
+    ).not.toBeInTheDocument()
+  })
+
   it('calls annotation API for annotator cells', async () => {
     mockGetProjectResultsByTaskModel.mockResolvedValue({
       evaluation_id: 'eval-001',

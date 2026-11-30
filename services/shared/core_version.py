@@ -2399,25 +2399,66 @@ API change).
   - ``evaluation_methods.teacher_drafts``: the waiting drafts a teacher
     view shows (the official config's, or a draft that would stand in for
     it), used by the grids, the cell modal and the per-submission CSV.
-2.101 (2026-12-01): an immediate project's re-grade is released at write
-  time, and only gradings that reach the student notify them.
+2.101 (2026-12-01): a plain batch run never replaces a student's grade, and
+  an immediate project's re-grade is released at write time.
+  - ``task_evaluations.grading_origin`` (migration 171, ``VARCHAR(16)``,
+    NULL): ``submit`` | ``regrade`` | ``batch`` on the rows of a submitted
+    answer (``grading_basis.ORIGIN_SUBMIT`` / ``ORIGIN_REGRADE`` /
+    ``ORIGIN_BATCH``, ``ORIGINS``). The worker writes it: ``stamp_rows``
+    (``regrade`` in a re-grade run, else ``batch``) and the on-submit final
+    pass (``submit``). NULL for a model generation's row, a human grading,
+    an overlay writer's own row and every row written before 2.101; such a
+    row ranks as before. Exports carry it (``serialize_task_evaluation``),
+    imports keep a known value.
+  - ``current_scores``: a ``batch`` row no teacher released
+    (``gap_fill_only(origin, metrics)``, ``row_gap_fill_only(row)``,
+    ``released_by_teacher(metrics)``) ranks below every other row of its
+    cell that carries a result as well, however new: it is the current
+    grading only where no on-submit, re-grade, legacy or human row of the
+    cell has a result (a gap the batch run filled; a failed grading on
+    submit is no grade). A batch row a teacher released ranks like any
+    other row. Model generations are unaffected. The rank tuple gains that
+    key after ``has_result``; ``is_batch_result(row, current_ids,
+    draft_ids)`` tells a plain batch row that is neither current nor the
+    waiting draft. SQL: ``sql_gap_fill_only(metrics_col, origin_col)``, and
+    ``sql_current_rank_order`` takes the new required keyword
+    ``gap_fill_col`` (the mirror's ``gap_fill_only``, or
+    ``sql_gap_fill_only`` of the full row). A Python reader that selects
+    columns must select ``grading_origin`` with full metrics, or the
+    mirror's ``gap_fill_only`` (and ``grading_origin`` for
+    ``is_batch_result``) with lite metrics; ORM rows carry it already.
+  - ``task_evaluation_metric_keys.grading_origin`` and ``gap_fill_only``
+    (``BOOLEAN NOT NULL DEFAULT false``), kept by the trigger with the new SQL
+    function ``task_evaluation_gap_fill_only(varchar, jsonb)``; the row
+    trigger also fires on an update of ``grading_origin``.
   - ``grading_basis.stamp_grading_basis(..., regrade=True)`` with an
     automatic config that does not hold (an ``immediate`` project) writes
     ``details.review = {"status": "released", "released_by": "judge",
-    "reason": "regrade"}`` (``grading_basis.regrade_release_review``,
-    ``grading_basis.REVIEW_RELEASED``) on a result that did not fail,
-    replacing a review its writer stored or adding one where it stored none
-    (before: no review key, so a feedback-only re-grade stayed a draft). A
-    failed result and a human method get none. ``stamp_rows`` follows.
-  - The batch grading notice (``tasks._notify_batch_grading_received``)
-    tells annotators only about a re-grade run (``eval_metadata.regrade``)
-    or a grading on submit (``evaluation_type = "immediate"``); a plain
-    batch run ("start evaluation", research runs) notifies nobody and stays
-    unmarked. Within those runs the row rule is unchanged: a row with a
-    review counts only when the judge released it.
-  - An extension's bulk lane may therefore leave release to the platform: it
-    need not release rows itself, and should not, since it cannot tell a
-    plain batch run from a re-grade.
+    "reason": "regrade"}`` (``regrade_release_review``) on a result that did
+    not fail, replacing a review its writer stored or adding one where it
+    stored none (before: no review key, so a feedback-only re-grade stayed a
+    draft). New keyword ``batch=True`` (``stamp_rows`` passes it for a plain
+    batch run's answer rows): in an immediate project such a row gets
+    ``{"status": "released", "released_by": "judge", "reason": "batch"}``
+    (``batch_release_review``, ``BATCH_REASON``) when its writer stored no
+    review; whether it becomes the grade is ``current_scores``' choice. In a
+    review project it stays a held draft. ``REVIEW_RELEASED`` is exported.
+  - The batch grading notice (``tasks._notify_batch_grading_received``):
+    a re-grade run and a grading on submit count rows by the released-row
+    rule as before; a plain batch run tells only the annotators whose
+    current grading it wrote (``_gap_fill_recipient_rows``, the same
+    current-row rule over the mirror), so a batch run over graded answers
+    tells nobody.
+  - Readers: the cell modal and the export add ``grading_origin`` and
+    ``is_batch_result`` per row; the frontend labels such a row
+    "Batch-Ergebnis" (``batch-result-badge``) instead of history.
+  - An extension may leave release to the platform in its bulk lane: it
+    cannot tell a plain batch run from a re-grade, the platform stamps
+    both. An extension reader of the student's grade that bypasses
+    ``current_scores`` (for example an LMS grade sync that reads only
+    on-submit runs) must follow the same rule to agree with the platform:
+    a released re-grade and a gap-filling batch row are the student's
+    grade.
 """
 
 import os
