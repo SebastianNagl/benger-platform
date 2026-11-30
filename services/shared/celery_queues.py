@@ -32,11 +32,9 @@ in exactly one pool's ``-Q`` list, or its messages strand with no consumer.
 Enforced by ``services/workers/tests/test_celery_queues.py``, which parses
 values.yaml directly.
 
-Ownership note: this table lives in platform, and deliberately includes the
-extended task names as plain string keys. Per the split rule in CLAUDE.md, queue
-names are an extension-point contract, and a string-keyed lookup that runs no
-proprietary logic stays in platform "even if some of the strings are
-extended-feature names".
+Ownership note: this table lists only platform task names. Queue names are an
+extension-point contract: an extension package routes its own task names onto
+these queues through ``get_task_queues()`` (see :func:`register_task_queue`).
 """
 
 from __future__ import annotations
@@ -93,14 +91,7 @@ DEFAULT_QUEUE = MAINTENANCE
 TASK_QUEUES: dict[str, str] = {
     # --- interactive: a human is waiting on the result right now ---
     "tasks.run_single_sample_evaluation": INTERACTIVE,
-    "tasks.grade_and_schedule_card": INTERACTIVE,  # extended
-    "tasks.auto_submit_expired_timer": INTERACTIVE,  # extended; ETA, see note below
     "tasks.update_report_annotations_async": INTERACTIVE,
-    "tasks.lti_push_grade": INTERACTIVE,  # extended
-    # extended; "resend all grades" of an LMS activity or connection. A short
-    # fan-out (marks rows, queues staggered lti_push_grade tasks) next to the
-    # pushes it queues.
-    "tasks.lti_resend_all_grades": INTERACTIVE,
     # Answers that waited for their task's Bewertungsbogen, graded right after
     # the sheet is confirmed: a short fan-out of run_single_sample_evaluation
     # dispatches while the students wait for their grade.
@@ -110,20 +101,12 @@ TASK_QUEUES: dict[str, str] = {
     "emails.send_bulk_invitations": EMAILS,
     "emails.send_notification_batch": EMAILS,
     "emails.send_account_activation": EMAILS,
-    # Platform task (it is registered in services/workers/tasks.py), so it is
-    # NOT in EXTENDED_TASK_NAMES even though only the extended LTI flow
-    # queues it.
+    # Platform task (it is registered in services/workers/tasks.py) even
+    # though only an extension's LMS flow queues it.
     "emails.send_account_link_confirmation": EMAILS,
     # --- maintenance: periodic housekeeping, nobody is blocked ---
     "tasks.recompute_aggregates": MAINTENANCE,
     "tasks.sweep_missing_immediate_evals": MAINTENANCE,
-    "tasks.reconcile_grading_usage": MAINTENANCE,  # extended
-    "tasks.lti_grade_sync_sweep": MAINTENANCE,  # extended
-    "tasks.exam_tools_sync_law_texts": MAINTENANCE,  # extended (core 2.50)
-    "tasks.exam_tools_sync_link": MAINTENANCE,  # extended (core 2.50)
-    "tasks.exam_tools_sync_org_connection": MAINTENANCE,  # extended (core 2.50)
-    "tasks.exam_tools_nightly_sync": MAINTENANCE,  # extended (core 2.50)
-    "tasks.exam_tools_gc_bundles": MAINTENANCE,  # extended (core 2.50)
     "tasks.cleanup_project_data": MAINTENANCE,
     "tasks.cleanup_api_key_usage_events": MAINTENANCE,
     "tasks.purge_stale_wizard_drafts": MAINTENANCE,
@@ -136,16 +119,6 @@ TASK_QUEUES: dict[str, str] = {
     "tasks.generate_response": GENERATION,
     "tasks.generate_llm_responses": GENERATION,
     "tasks.generate_synthetic_data": GENERATION,
-    "tasks.generate_bewertungsbogen": GENERATION,  # extended; per-task rubric
-    # extended; Skript -> synthetic Klausur / Karteikarten deck. One LLM call
-    # per job over a whole lecture script (up to 400k chars in, 32k tokens out),
-    # so it belongs with the other minutes-long generation work, NOT on
-    # `interactive` — the student polls for it and is not holding a slot.
-    "tasks.generate_synthetic_project": GENERATION,  # extended
-    # Handwriting OCR of uploaded solution pages, and the end-of-time hand-in
-    # of a transcript that sits in a draft (extended).
-    "tasks.ocr_handwritten_submission": OCR,  # extended
-    "tasks.ocr_finalize_submission": OCR,  # extended
     # --- evaluation: orchestrator + the big chord fan-out ---
     "tasks.run_evaluation": EVALUATION,
     "tasks.run_multi_field_evaluation": EVALUATION,  # back-compat alias of the above
@@ -182,35 +155,12 @@ def import_queue_for_size(size_bytes) -> str:
         return INTERACTIVE
     return TASK_QUEUES["tasks.import_project"]
 
-# Extended task names, tracked separately so the platform-side test can assert
-# they are still routed even though `benger_extended` is not installed there.
-# A platform-side deletion would otherwise silently strand them on DEFAULT_QUEUE.
-#
-# Convention for every OTHER extension package (core 2.37): its tasks live in
-# its own namespace, `<EXTENSION_ID>.*` (``compliance.run_suite``), and are
-# routed through ``get_task_queues()`` -> :func:`register_task_queue` at load
-# time (``extension_registry.load_all`` feeds it in the API and the worker
-# process). Those names are recorded in :data:`EXTENSION_REGISTERED_TASK_NAMES`
-# and never appear in this table's source.
-EXTENDED_TASK_NAMES = frozenset(
-    {
-        "tasks.grade_and_schedule_card",
-        "tasks.auto_submit_expired_timer",
-        "tasks.lti_push_grade",
-        "tasks.lti_resend_all_grades",
-        "tasks.reconcile_grading_usage",
-        "tasks.lti_grade_sync_sweep",
-        "tasks.generate_bewertungsbogen",
-        "tasks.generate_synthetic_project",
-        "tasks.ocr_handwritten_submission",
-        "tasks.ocr_finalize_submission",
-        "tasks.exam_tools_sync_law_texts",
-        "tasks.exam_tools_sync_link",
-        "tasks.exam_tools_sync_org_connection",
-        "tasks.exam_tools_nightly_sync",
-        "tasks.exam_tools_gc_bundles",
-    }
-)
+# Extension packages route their own tasks: ``get_task_queues()`` ->
+# :func:`register_task_queue` at load time (``extension_registry.load_all``
+# feeds it in the API and the worker process). Their names are recorded in
+# :data:`EXTENSION_REGISTERED_TASK_NAMES` and never appear in this table's
+# source; the worker rebuilds its time-limit annotations after the load, so
+# those tasks get their queue's limits too.
 
 # --- Time limits, per queue class -------------------------------------------
 # There were no time limits at all before this, so a wedged provider call could
@@ -259,8 +209,8 @@ TASK_TIME_LIMIT_OVERRIDES: dict[str, tuple[int, int]] = {
 
 
 # Task names extension packages routed through :func:`register_task_queue`,
-# and which package did it. The platform-side routing test treats these names
-# like :data:`EXTENDED_TASK_NAMES` (declared, but not registered in platform CI).
+# and which package did it. The platform-side routing test accepts these names
+# as table entries without a platform task behind them.
 EXTENSION_REGISTERED_TASK_NAMES: set[str] = set()
 _TASK_OWNERS: dict[str, str] = {}
 
@@ -336,7 +286,7 @@ def route_task(name, args=None, kwargs=None, options=None, task=None, **kw):
     Used by both ``Celery.send_task`` (via ``app.amqp.router``) and worker-side
     ``apply_async``. Because it routes on the *name*, it also covers task names
     the sending process has not imported -- which is how the API can correctly
-    route extended tasks it never registers.
+    route extension tasks it never registers.
 
     An explicit ``queue=`` at a call site still wins: celery/app/routes.py does
     ``lpmerge(expand_destination(route), options)`` and lpmerge writes the

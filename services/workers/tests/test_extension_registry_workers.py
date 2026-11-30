@@ -251,6 +251,93 @@ class TestTaskQueueRegistration:
         assert "get_task_queues() ignored" in caplog.text
 
 
+class TestExtensionTaskTimeLimits:
+    """Tasks routed through get_task_queues() get their queue's time limits.
+
+    The worker builds ``task_annotations`` from the routing table at import,
+    before the registry adds the packages' names, so without the rebuild in
+    ``tasks._register_extension_tasks`` such a task ran with no limit at all.
+    """
+
+    @pytest.fixture
+    def worker_app(self, isolated_task_queues):
+        import tasks  # noqa: F401  -- the platform bootstrap has run once
+        import worker_celery
+
+        # Finalize first (app.tasks does), so the snapshot holds every platform
+        # task and the teardown removes only the ones a test added.
+        before = set(worker_celery.app.tasks)
+        yield worker_celery.app
+        for name in set(worker_celery.app._tasks) - before:
+            worker_celery.app._tasks.pop(name, None)
+        # isolated_task_queues restores the table after this teardown, so the
+        # rebuild below would still see the fake names: drop them first.
+        for name in ("timx.transcribe", "timx.reconcile", "timx.pinned"):
+            celery_queues.TASK_QUEUES.pop(name, None)
+        worker_celery.apply_task_annotations()
+
+    def test_registry_task_gets_its_queue_time_limits(self, monkeypatch, worker_app):
+        import tasks
+
+        def register_tasks(app):
+            @app.task(name="timx.transcribe")
+            def transcribe():
+                return "ok"
+
+            @app.task(name="timx.reconcile")
+            def reconcile():
+                return "ok"
+
+        pkg, workers = _package("benger_timx", register_tasks=register_tasks)
+        pkg.EXTENSION_ID = "timx"
+        pkg.get_task_queues = lambda: {
+            "timx.transcribe": celery_queues.OCR,
+            "timx.reconcile": celery_queues.MAINTENANCE,
+        }
+        _install(monkeypatch, (pkg, workers))
+
+        # The worker_app fixture's first `import tasks` ran load_all() with the
+        # default package list; start from a fresh registry like a worker does.
+        registry.reset()
+        tasks._register_extension_tasks()
+
+        for name, queue in (
+            ("timx.transcribe", celery_queues.OCR),
+            ("timx.reconcile", celery_queues.MAINTENANCE),
+        ):
+            soft, hard = celery_queues.QUEUE_TIME_LIMITS[queue]
+            task = worker_app.tasks[name]
+            assert (task.soft_time_limit, task.time_limit) == (soft, hard), name
+            # A task bound later (the worker finalizes after the bootstrap)
+            # reads the same config.
+            assert worker_app.conf.task_annotations[name] == {
+                "soft_time_limit": soft,
+                "time_limit": hard,
+            }
+            assert worker_app.annotations[0][name]["time_limit"] == hard
+        # The platform's own annotations survive the rebuild.
+        assert worker_app.tasks["emails.send_invitation"].rate_limit == "120/m"
+        assert worker_app.tasks["tasks.run_single_sample_evaluation"].time_limit == 480
+
+    def test_a_task_bound_before_the_rebuild_is_annotated_again(self, worker_app):
+        @worker_app.task(name="timx.pinned")
+        def pinned():
+            return "ok"
+
+        task = worker_app.tasks["timx.pinned"]
+        assert task.time_limit is None
+        celery_queues.register_task_queue("timx.pinned", celery_queues.GENERATION, owner="benger_timx")
+        import worker_celery
+
+        worker_celery.apply_task_annotations()
+        assert (task.soft_time_limit, task.time_limit) == celery_queues.QUEUE_TIME_LIMITS[
+            celery_queues.GENERATION
+        ]
+        assert task._get_exec_options()["time_limit"] == celery_queues.QUEUE_TIME_LIMITS[
+            celery_queues.GENERATION
+        ][1]
+
+
 class TestWorkerEntryPoints:
     def test_tasks_bootstrap_uses_the_registry(self):
         import tasks

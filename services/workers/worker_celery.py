@@ -101,9 +101,31 @@ app.conf.timezone = "UTC"
 app.conf.task_routes = (celery_queues.route_task,)
 app.conf.task_queues = celery_queues.celery_queue_defs()
 
-# Time limits (per queue class) + the email rate limits, both derived from the
-# routing table so they cannot drift away from queue membership.
-app.conf.task_annotations = celery_queues.task_annotations()
+
+
+def apply_task_annotations() -> None:
+    """Build ``task_annotations`` from the routing table and apply it.
+
+    Time limits (per queue class) and the email rate limits, both derived from
+    the routing table so they cannot drift away from queue membership.
+
+    Runs at import for the platform tasks, and again from ``tasks.py`` once
+    the extension registry has loaded: a package's ``get_task_queues()`` adds
+    its task names to the table only then, and they would otherwise run
+    without the time limits of their queue. Celery caches the prepared
+    annotations on the app and applies them when a task is bound, so the cache
+    is dropped and tasks already bound are annotated again. ``app._tasks`` is
+    read instead of ``app.tasks`` because the latter finalizes the app.
+    """
+    app.conf.task_annotations = celery_queues.task_annotations()
+    app.__dict__.pop("annotations", None)
+    for task in list(app._tasks.values()):
+        if getattr(task, "__bound__", False):
+            type(task).annotate()
+            task._exec_options = None
+
+
+apply_task_annotations()
 
 # Default prefetch of 1: with acks_late cell tasks, a bigger reservation just
 # means more messages to redeliver when a pod is OOM-killed, and it lets one pod

@@ -3847,20 +3847,31 @@ def _evaluate_llm_judge_single(
 # mismatched package surfaces loudly at startup, not in a silent dispatch
 # error during evaluation. Community edition (no package): a clean no-op.
 import extension_registry as _extension_registry  # noqa: E402
+from worker_celery import apply_task_annotations  # noqa: E402
 
-for _ext in _extension_registry.load_all():
-    _ext_workers = _extension_registry.worker_module(_ext.name, strict=True)
-    _ext_register_tasks = getattr(_ext_workers, "register_tasks", None)
-    if _ext_register_tasks is None:
-        continue
-    with _extension_registry.owner(_ext.name):
-        _ext_register_tasks(app)
-    logger.info("Worker: %s Celery tasks registered", _ext.name)
-    # NOTE: register_metric_handlers is wired through
-    # ml_evaluation/__init__.py at module-import time (Phase 1) so
-    # the registry is already populated by the time the worker
-    # starts dispatching. We do NOT re-register here; that would
-    # replace the handler with itself and emit a noisy warning.
+
+def _register_extension_tasks() -> None:
+    """Load the extension packages and register their tasks onto ``app``."""
+    for ext in _extension_registry.load_all():
+        ext_workers = _extension_registry.worker_module(ext.name, strict=True)
+        register_tasks = getattr(ext_workers, "register_tasks", None)
+        if register_tasks is None:
+            continue
+        with _extension_registry.owner(ext.name):
+            register_tasks(app)
+        logger.info("Worker: %s Celery tasks registered", ext.name)
+        # NOTE: register_metric_handlers is wired through
+        # ml_evaluation/__init__.py at module-import time (Phase 1) so
+        # the registry is already populated by the time the worker
+        # starts dispatching. We do NOT re-register here; that would
+        # replace the handler with itself and emit a noisy warning.
+    # The packages' get_task_queues() names joined the routing table during
+    # load_all(); rebuild the annotations so those tasks get their queue's
+    # time limits like the platform tasks do.
+    apply_task_annotations()
+
+
+_register_extension_tasks()
 if not _extension_registry.loaded():
     logger.info("Worker: community edition (no extension package loaded)")
 else:
