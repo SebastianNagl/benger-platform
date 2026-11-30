@@ -2293,6 +2293,42 @@ API change).
   - ``assessment_dict`` (every assessment the ``/api/compliance`` routes
     return) carries ``attested_by`` and ``attested_by_key_id``. The routes
     never write them: the create and update bodies refuse both (422).
+2.97 (2026-11-30): the people of the grading review history live only in
+  columns (migration 169; API and workers).
+  - ``grading_review_events`` gets four nullable person columns, each a
+    ``users`` foreign key with ``ON DELETE SET NULL``:
+    ``reviewed_by_before``, ``checked_by_before``, ``reviewed_by_after`` and
+    ``checked_by_after``, the ``reviewed_by`` and ``checked_by`` of the
+    review snapshots ``review_before`` / ``review_after``. The JSON columns
+    (``review_before``, ``review_after``, ``context``, ``diff``) no longer
+    hold user ids: a CHECK (``ck_grading_review_events_no_people_in_json``)
+    refuses ``reviewed_by`` and ``checked_by`` keys in them, and entries of
+    ``diff["changes"]`` whose ``field`` is ``reviewed_by`` or
+    ``checked_by``. Deleting an account empties every column that named
+    the person.
+  - Writers: set the person columns and leave those keys out of the
+    snapshots and those entries out of ``diff["changes"]``. A writer that
+    still hands them in keeps working unchanged: the model moves them to
+    their columns on insert (``models.split_review_people`` and
+    ``models.split_diff_people``; a ``diff`` change's ``before`` and
+    ``after`` go to the ``_before`` and ``_after`` columns), the snapshots
+    before the ``diff``, and a column the writer set itself wins; an id
+    that is no longer a user fills no column and is stripped all the same. Readers
+    that want who a snapshot names read the columns
+    (``models.GRADING_REVIEW_PERSON_FIELDS``). Put no other user id into
+    ``context`` or ``diff``; ``actor_id`` stays who made the step.
+  - The append-only trigger keeps one exception, now listed in
+    ``models.GRADING_REVIEW_EVENT_NULLABLE_LINKS``: an UPDATE may only set
+    ``task_evaluation_id``, ``annotation_id``, ``actor_id`` and the four
+    person columns to NULL (their ``ON DELETE SET NULL`` actions).
+  - Migration 169 moved the people already stored in the JSON (the
+    backfill of migration 166 and the overlay's entries, ``diff`` included)
+    to the columns and stripped them from the JSON; an id that is no longer
+    a user stays NULL.
+  - Full project exports carry the person columns as source ids (and the
+    users they name); imports map them like ``actor_id``, and move the
+    people an export from before 2.97 still has in the JSON to the columns
+    the same way.
 2.98 (2026-11-30): one release mode per project and one rule for the
   current grading (migration 170).
   - ``projects.grading_release_mode`` (``immediate`` | ``review`` | NULL),
@@ -2316,7 +2352,8 @@ API change).
     when the config holds (before: always).
   - ``current_scores``: a row that waits for its release is never current.
     ``pick_cells`` returns ``CellPick(current, draft)`` per cell (the draft:
-    the best waiting row newer than the current one), ``pick_current`` and
+    the best waiting row not overtaken by a newer current row with a
+    result), ``pick_current`` and
     ``waiting_drafts`` read it; ``row_review_status``, ``row_awaits_release``
     and ``row_has_result`` read a row's state from its full metrics or from
     the mirror columns. SQL: ``sql_review_status``, ``sql_has_result``,
@@ -2336,6 +2373,11 @@ API change).
     modal ``review_status`` and ``is_waiting_draft`` per row, the export
     ``review_status`` and ``is_waiting_draft`` per task evaluation, and the
     per-submission CSV ``(Entwurf)`` columns.
+  - Frontend: ``GradingReleaseModeChoice`` in the project's evaluation
+    settings and the creation wizard's settings step; the wizard's
+    ``ProjectSettings.grading_release_mode`` (default ``immediate``) can be
+    preset per kind through ``registerWizardKindPreset`` (e.g. exams:
+    ``review``).
 """
 
 import os

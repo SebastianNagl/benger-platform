@@ -255,6 +255,9 @@ class TestExtensionLoader:
         # ProjectAssessmentPanel.
         # 2.96 adds who attested a compliance assessment (attested_by,
         # attested_by_key_id, transition_assessment's actor_id/actor_key_id).
+        # 2.97 moves the people of grading_review_events into person columns
+        # (split_review_people, GRADING_REVIEW_PERSON_COLUMNS,
+        # GRADING_REVIEW_EVENT_NULLABLE_LINKS).
         # 2.98 adds projects.grading_release_mode (grading_basis release
         # modes) and the current-grading rule that never picks a draft
         # (current_scores.pick_cells, mirror review_status / has_result).

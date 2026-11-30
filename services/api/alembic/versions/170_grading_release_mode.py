@@ -56,7 +56,7 @@ only of differing rows), so a database built from the models and a re-run
 after an interrupted migration are both safe.
 
 Revision ID: 170_grading_release_mode
-Revises: 168_compliance_assessment_attester
+Revises: 169_grading_review_event_people
 Create Date: 2026-11-30
 """
 
@@ -69,7 +69,7 @@ from sqlalchemy import text
 from alembic import op
 
 revision = "170_grading_release_mode"
-down_revision = "168_compliance_assessment_attester"
+down_revision = "169_grading_review_event_people"
 branch_labels = None
 depends_on = None
 
