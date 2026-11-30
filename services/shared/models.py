@@ -2774,23 +2774,34 @@ def _grading_review_event_people_to_columns(mapper, connection, target):
     columns (see :class:`GradingReviewEvent`), so a writer that still hands
     in JSON with ``reviewed_by`` / ``checked_by`` stores them only there. A
     column the writer set itself wins; the snapshots come before the
-    ``diff``. The JSON is replaced by a copy, never changed in place (a
-    writer may share one dict between entries)."""
-    named = {}
+    ``diff``. An id that is no longer a user fills no column (as ``ON
+    DELETE SET NULL`` would have left it) and is stripped all the same. The
+    JSON is replaced by a copy, never changed in place (a writer may share
+    one dict between entries)."""
+    named = []
     for json_column in ("review_before", "review_after"):
         original = getattr(target, json_column)
         snapshot, people = split_review_people(original)
         if snapshot is not original:
             setattr(target, json_column, snapshot)
-        for key, user_id in people.items():
-            named.setdefault(GRADING_REVIEW_PERSON_COLUMNS[(json_column, key)], user_id)
+        named.extend(
+            (GRADING_REVIEW_PERSON_COLUMNS[(json_column, key)], user_id)
+            for key, user_id in people.items()
+        )
     diff, people = split_diff_people(target.diff)
     if diff is not target.diff:
         target.diff = diff
-    for column, user_id in people.items():
-        named.setdefault(column, user_id)
-    for column, user_id in named.items():
-        if getattr(target, column) is None:
+    named.extend(people.items())
+    named = [(column, user_id) for column, user_id in named if getattr(target, column) is None]
+    if not named:
+        return
+    users = set(
+        connection.execute(
+            sa.select(User.id).where(User.id.in_({user_id for _, user_id in named}))
+        ).scalars()
+    )
+    for column, user_id in named:
+        if user_id in users and getattr(target, column) is None:
             setattr(target, column, user_id)
 
 

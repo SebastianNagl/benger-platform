@@ -2312,7 +2312,8 @@ API change).
     their columns on insert (``models.split_review_people`` and
     ``models.split_diff_people``; a ``diff`` change's ``before`` and
     ``after`` go to the ``_before`` and ``_after`` columns), the snapshots
-    before the ``diff``, and a column the writer set itself wins. Readers
+    before the ``diff``, and a column the writer set itself wins; an id
+    that is no longer a user fills no column and is stripped all the same. Readers
     that want who a snapshot names read the columns
     (``models.GRADING_REVIEW_PERSON_FIELDS``). Put no other user id into
     ``context`` or ``diff``; ``actor_id`` stays who made the step.

@@ -218,6 +218,36 @@ class TestWrites:
         # The snapshot and a column the writer set come before the diff.
         assert (stored["checked_by_before"], stored["checked_by_after"]) == (reviewer, reviewer)
 
+    def test_an_id_that_is_no_longer_a_user_fills_no_column(self, seed):
+        """The overlay copies the grading's review, which may still name a
+        deleted account; the write must not fail on the users foreign key."""
+        from auth_module.user_service import delete_user
+
+        db, checker, reviewer = seed["db"], seed["checker"].id, seed["reviewer"].id
+        gone = _user(db, "gone").id
+        db.commit()
+        assert delete_user(db, gone) is True
+        event = _overlay_event(
+            seed, review_before={"status": "draft", "checked_by": gone, "reviewed_by": gone},
+            review_after={"status": "released", "checked_by": gone}, actor=reviewer,
+            diff={"changes": [
+                {"field": "reviewed_by", "before": checker, "after": gone},
+                {"field": "checked_by", "before": gone, "after": gone},
+                dict(MARKDOWN_CHANGE),
+            ]},
+        )
+        db.add(event)
+        db.flush()
+        stored = _stored(db, event.id)
+        assert gone not in _text_of(stored)
+        assert stored["review_before"] == {"status": "draft"}
+        assert stored["review_after"] == {"status": "released"}
+        assert stored["diff"] == {"changes": [MARKDOWN_CHANGE]}
+        # A gone id in the snapshot gives way to a user the diff names.
+        assert stored["reviewed_by_before"] == checker
+        assert stored["checked_by_before"] is None
+        assert stored["reviewed_by_after"] is None and stored["checked_by_after"] is None
+
     @pytest.mark.parametrize(
         ("column", "value"),
         [
