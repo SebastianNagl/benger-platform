@@ -19,10 +19,10 @@ Revises: 167_drop_unused_tables
 Create Date: 2026-11-30
 """
 
+import sqlalchemy as sa
 from sqlalchemy import inspect
 
 from alembic import op
-import sqlalchemy as sa
 
 revision = "168_compliance_assessment_attester"
 down_revision = "167_drop_unused_tables"
