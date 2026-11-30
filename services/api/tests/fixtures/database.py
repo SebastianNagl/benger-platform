@@ -539,6 +539,10 @@ def _create_tables():
                 "data_exports",
             ):
                 conn.execute(text(f"DROP TABLE IF EXISTS {table}"))
+            # Migration 169: the person columns of grading_review_events, its
+            # trigger and CHECK (create_all never adds a column to an
+            # existing table); guarded, so a no-op otherwise.
+            _run_migration(conn, "169_grading_review_event_people")
     except Exception as e:
         pytest.exit(
             f"Cannot connect to test PostgreSQL ({os.environ.get('DATABASE_URL')}). "
