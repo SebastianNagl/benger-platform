@@ -175,11 +175,6 @@ export function HumanEvaluationSection({
                     <div className="font-medium text-zinc-900 dark:text-white">
                       {d.dimension}
                     </div>
-                    {d.description && (
-                      <div className="text-xs text-zinc-500 dark:text-zinc-400">
-                        {d.description}
-                      </div>
-                    )}
                   </td>
                   <td className={clsx(TD, NUM, 'align-top whitespace-nowrap')}>
                     <MeanSd mean={d.mean} std={d.std} locale={locale} />

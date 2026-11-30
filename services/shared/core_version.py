@@ -2278,6 +2278,21 @@ API change).
     panels in a build with both. The slot is optional: it renders nothing
     while the compliance overlay is off for the viewer or registers no
     component, so editions without compliance are unaffected.
+2.96 (2026-11-30): a compliance attestation records who attested
+  (migration 168).
+  - ``compliance_assessments.attested_by`` (FK ``users.id``) and
+    ``attested_by_key_id`` (FK ``api_keys.id``), both nullable and ON DELETE
+    SET NULL, like ``created_by`` / ``created_by_key_id``
+    (``models.ComplianceAssessment``). Attestations before 168 keep NULL.
+  - ``compliance_records.transition_assessment(assessment, to_status, *,
+    now=None, actor_id=None, actor_key_id=None)``: the move to ``attested``
+    stamps ``attested_by = actor_id`` and ``attested_by_key_id =
+    actor_key_id`` together with ``attested_at``; other moves ignore the
+    actor. Passing no actor stores NULL, as before. Who may attest stays
+    the overlay's rule.
+  - ``assessment_dict`` (every assessment the ``/api/compliance`` routes
+    return) carries ``attested_by`` and ``attested_by_key_id``. The routes
+    never write them: the create and update bodies refuse both (422).
 2.98 (2026-11-30): one release mode per project and one rule for the
   current grading (migration 170).
   - ``projects.grading_release_mode`` (``immediate`` | ``review`` | NULL),

@@ -409,7 +409,7 @@ class Task(Base):
     )
 
     # Data fields. data/meta (like projects.generation_config/evaluation_config,
-    # comment_authors and data_exports.filters) are plain json in the database,
+    # comment_authors) are plain json in the database,
     # not jsonb: jsonb would reorder the keys of imported task data. Cast to
     # JSONB in a query that needs jsonb operators.
     data = Column(JSON, nullable=False)  # The actual data to annotate
@@ -798,83 +798,6 @@ class SkippedTask(Base):
 
     def __repr__(self):
         return f"<SkippedTask(id={self.id}, task_id={self.task_id}, skipped_by={self.skipped_by})>"
-
-
-# Import/Export models
-
-
-class DataImport(Base):
-    """
-    Track data imports into projects
-    """
-
-    __tablename__ = "data_imports"
-
-    id = Column(String, primary_key=True, index=True)
-    project_id = Column(String, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
-    imported_by = Column(String, ForeignKey("users.id"), nullable=False)
-
-    # Import details
-    file_name = Column(String, nullable=True)
-    file_format = Column(String, nullable=False)  # json, csv, tsv, txt
-    total_items = Column(Integer, nullable=False)
-    imported_items = Column(Integer, nullable=False)
-    failed_items = Column(Integer, default=0, nullable=False)
-
-    # Status
-    status = Column(String, nullable=False)  # pending, processing, completed, failed
-    error_message = Column(Text, nullable=True)
-
-    # Timestamps
-    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
-    completed_at = Column(DateTime(timezone=True), nullable=True)
-
-    # Relationships
-    project = relationship("Project")
-    importer = relationship("User")
-
-    def __repr__(self):
-        return f"<DataImport(id={self.id}, project_id={self.project_id}, status={self.status})>"
-
-
-class DataExport(Base):
-    """
-    Track data exports from projects
-    """
-
-    __tablename__ = "data_exports"
-
-    id = Column(String, primary_key=True, index=True)
-    project_id = Column(String, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
-    exported_by = Column(String, ForeignKey("users.id"), nullable=False)
-
-    # Export details
-    export_format = Column(String, nullable=False)  # json, csv, tsv, coco, conll
-    filters = Column(JSON, nullable=True)
-    total_items = Column(Integer, nullable=False)
-
-    # File info
-    file_name = Column(String, nullable=False)
-    file_url = Column(Text, nullable=True)
-    file_size = Column(Integer, nullable=True)
-
-    # Status
-    status = Column(String, nullable=False)  # pending, processing, completed, failed
-    error_message = Column(Text, nullable=True)
-
-    # Timestamps
-    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
-    completed_at = Column(DateTime(timezone=True), nullable=True)
-    expires_at = Column(DateTime(timezone=True), nullable=True)
-
-    # Relationships
-    project = relationship("Project")
-    exporter = relationship("User")
-
-    def __repr__(self):
-        return (
-            f"<DataExport(id={self.id}, project_id={self.project_id}, format={self.export_format})>"
-        )
 
 
 class ProjectOrganization(Base):
