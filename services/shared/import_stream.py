@@ -3727,6 +3727,13 @@ def _create_imported_project(
         annotator_step_detail_after_submit=project_data.get(
             "annotator_step_detail_after_submit"
         ),
+        # Absent (an older export) or unknown: NULL, the copy follows its
+        # configs as its source did (grading_basis.project_release_mode).
+        grading_release_mode=(
+            project_data.get("grading_release_mode")
+            if project_data.get("grading_release_mode") in ("immediate", "review")
+            else None
+        ),
         immediate_evaluation_enabled=_setting(
             project_data, "immediate_evaluation_enabled", False
         ),

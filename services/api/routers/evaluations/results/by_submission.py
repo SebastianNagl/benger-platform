@@ -20,6 +20,11 @@ score per reference field, so it gets one column per reference field. Research
 configs are left out unless ``include_research`` is set, and then every config
 gets its own column. The comprehensive project export stays the full record
 of every run.
+
+A grading that waits for a teacher's release (shared/current_scores.py) is
+never the score of its column: the column keeps the grading released
+before (empty when there is none yet), and the waiting draft appears next
+to it in ``(Entwurf)`` columns with its grade points and review state.
 """
 
 import csv
@@ -37,6 +42,12 @@ from user_display import masked_name
 from ._common import *  # noqa: F401,F403  (binds _common.__all__, the shared surface)
 from .by_task_model import _require_content_access, _task_preview_rows
 from .method_selection import load_method_selection
+
+def _points_cell(points):
+    if points is None:
+        return ""
+    return int(points) if float(points).is_integer() else points
+
 
 def _config_label(config: dict) -> str:
     label = config.get("display_name")
@@ -195,13 +206,17 @@ async def export_project_results_by_submission(
                     MK.evaluation_config_id,
                     MK.metrics_lite.label("metrics"),
                     MK.created_at,
+                    MK.review_status,
+                    MK.has_result,
                 ).where(
                     MK.annotation_id.in_(list(submitter_of)),
                     MK.generation_id.is_(None),
                 )
             )
         ).all()
-    current = list(current_scores.pick_current(rows, configs_lookup).values())
+    picks = list(current_scores.pick_cells(rows, configs_lookup).values())
+    current = [pick.current for pick in picks if pick.current is not None]
+    drafts = [pick.draft for pick in picks if pick.draft is not None]
     shown = teacher_current_rows(selection, current, submitter_of, configs_lookup)
 
     # Per (annotation, column): the newest current row with a score, a row of
@@ -230,9 +245,34 @@ async def export_project_results_by_submission(
             if held is None or _rank(row) > _rank(held):
                 picked[key] = row
 
+    # Per (annotation, column): the newest waiting draft with a score, a
+    # draft of the config that supplied the shown score first. It is shown
+    # next to the current score, labelled as a draft with its review state,
+    # and never replaces it.
+    def _draft_rank(row, key):
+        shown_row = picked.get(key)
+        same_config = shown_row is not None and str(row.evaluation_config_id) == str(
+            shown_row.evaluation_config_id
+        )
+        return (same_config, row.created_at or epoch)
+
+    picked_drafts: dict = {}
+    for row in drafts:
+        config_id = current_scores.cell_config_id(row.evaluation_config_id, row.field_name)
+        row_ref = current_scores.cell_ref_field(row.field_name, configs_lookup.get(config_id))
+        for index, (_label, ids, _grouped, ref) in enumerate(columns):
+            if config_id not in ids or row_ref not in ("", ref):
+                continue
+            if _extract_primary_score(row.metrics) is None:
+                continue
+            key = (row.annotation_id, index)
+            held = picked_drafts.get(key)
+            if held is None or _draft_rank(row, key) > _draft_rank(held, key):
+                picked_drafts[key] = row
+
     # Grade points live in the parts of the metrics the lite projection drops.
     full_metrics = {}
-    picked_ids = [r.id for r in picked.values()]
+    picked_ids = [r.id for r in picked.values()] + [r.id for r in picked_drafts.values()]
     for start in range(0, len(picked_ids), 1000):
         chunk = picked_ids[start:start + 1000]
         full_metrics.update(
@@ -249,6 +289,7 @@ async def export_project_results_by_submission(
     task_order = {tid: i for i, tid in enumerate(previews)}
     has_points = [False] * len(columns)
     has_stand_in = [False] * len(columns)
+    has_draft = [False] * len(columns)
     label_of = {str(c["id"]): _config_label(c) for c in configs}
     records = []
     for sub in sorted(
@@ -257,23 +298,39 @@ async def export_project_results_by_submission(
     ):
         methods = []
         for index in range(len(columns)):
+            method = {
+                "score": None,
+                "grade_points": None,
+                "graded_by": None,
+                "draft_score": None,
+                "draft_grade_points": None,
+                "draft_review_status": None,
+            }
+            draft = picked_drafts.get((sub.id, index))
+            if draft is not None:
+                has_draft[index] = True
+                draft_points = current_scores.extract_grade_points(full_metrics.get(draft.id))
+                if draft_points is not None:
+                    has_points[index] = True
+                method.update(
+                    draft_score=_extract_primary_score(draft.metrics),
+                    draft_grade_points=draft_points,
+                    draft_review_status=current_scores.row_review_status(draft),
+                )
             row = picked.get((sub.id, index))
-            if row is None:
-                methods.append({"score": None, "grade_points": None, "graded_by": None})
-                continue
-            points = current_scores.extract_grade_points(full_metrics.get(row.id))
-            if points is not None:
-                has_points[index] = True
-            if shown.get(str(row.id)) is not None and columns[index][2]:
-                has_stand_in[index] = True
-            config_id = current_scores.cell_config_id(row.evaluation_config_id, row.field_name)
-            methods.append(
-                {
-                    "score": _extract_primary_score(row.metrics),
-                    "grade_points": points,
-                    "graded_by": label_of.get(config_id, config_id),
-                }
-            )
+            if row is not None:
+                points = current_scores.extract_grade_points(full_metrics.get(row.id))
+                if points is not None:
+                    has_points[index] = True
+                if shown.get(str(row.id)) is not None and columns[index][2]:
+                    has_stand_in[index] = True
+                config_id = current_scores.cell_config_id(row.evaluation_config_id, row.field_name)
+                method.update(
+                    score=_extract_primary_score(row.metrics),
+                    grade_points=points,
+                    graded_by=label_of.get(config_id, config_id),
+                )
+            methods.append(method)
         records.append(
             {
                 "task_id": sub.task_id,
@@ -296,6 +353,11 @@ async def export_project_results_by_submission(
             header.append(formula_safe(f"{label} (grade points)"))
         if has_stand_in[index]:
             header.append(formula_safe(f"{label} (graded by)"))
+        if has_draft[index]:
+            header.append(formula_safe(f"{label} (Entwurf)"))
+            if has_points[index]:
+                header.append(formula_safe(f"{label} (Entwurf, grade points)"))
+            header.append(formula_safe(f"{label} (Entwurf, review state)"))
     writer.writerow(header)
     for record in records:
         line = [
@@ -309,13 +371,15 @@ async def export_project_results_by_submission(
             score = method["score"]
             line.append("" if score is None else round(score, 4))
             if has_points[index]:
-                points = method["grade_points"]
-                if points is None:
-                    line.append("")
-                else:
-                    line.append(int(points) if float(points).is_integer() else points)
+                line.append(_points_cell(method["grade_points"]))
             if has_stand_in[index]:
                 line.append(formula_safe(method["graded_by"] or ""))
+            if has_draft[index]:
+                draft_score = method["draft_score"]
+                line.append("" if draft_score is None else round(draft_score, 4))
+                if has_points[index]:
+                    line.append(_points_cell(method["draft_grade_points"]))
+                line.append(formula_safe(method["draft_review_status"] or ""))
         writer.writerow(line)
     return Response(
         content=output.getvalue(),

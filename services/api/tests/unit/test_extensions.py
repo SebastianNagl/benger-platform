@@ -253,7 +253,10 @@ class TestExtensionLoader:
         # onSaveTransform.
         # 2.95 adds the compliance-owned project-page slot
         # ProjectAssessmentPanel.
-        assert CORE_API_VERSION == "2.95"
+        # 2.98 adds projects.grading_release_mode (grading_basis release
+        # modes) and the current-grading rule that never picks a draft
+        # (current_scores.pick_cells, mirror review_status / has_result).
+        assert CORE_API_VERSION == "2.98"
 
     def test_tasks_with_feedback_for_user_empty_without_package(self):
         """Community edition: no human-feedback workflow -> empty set."""

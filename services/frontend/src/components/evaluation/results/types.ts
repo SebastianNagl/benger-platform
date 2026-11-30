@@ -98,6 +98,15 @@ export interface ProjectEvaluationResults {
   total_count: number
 }
 
+/** A grading that waits for a teacher's release (current_scores.pick_cells). */
+export interface CellDraft {
+  value: number
+  /** The waiting review status ("draft", or the overlay's own status). */
+  review_status: string | null
+  created_at: string | null
+  task_evaluation_id: string
+}
+
 /** Per-task/model data table payload from getProjectResultsByTaskModel. */
 export interface TaskModelData {
   evaluation_id: string
@@ -113,6 +122,9 @@ export interface TaskModelData {
     has_annotation?: boolean
     generation_models?: string[]
     annotator_columns?: string[]
+    /** Per column, the grading that waits for a teacher's release: shown
+     *  next to the score as a draft, never instead of it. */
+    drafts?: Record<string, CellDraft>
   }>
   summary: Record<string, { avg: number; count: number; model_name: string }>
 }
@@ -147,8 +159,13 @@ export interface EvaluationDetailData {
     evaluation_id: string
     /** The row's evaluation config (null for legacy rows without one). */
     evaluation_config_id?: string | null
-    /** The current score of its cell; false for history rows. */
+    /** The current score of its cell; false for history rows and drafts. */
     is_current?: boolean
+    /** The row's release state: null when never held, "released", else the
+     *  status of a draft waiting for a teacher's release. */
+    review_status?: string | null
+    /** The draft of its cell that waits for a teacher's release. */
+    is_waiting_draft?: boolean
     /** False when the row is research data for its subject. */
     is_official?: boolean
     /** The official config this row stands in for when that config has no

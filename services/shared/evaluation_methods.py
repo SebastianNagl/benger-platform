@@ -134,7 +134,7 @@ class MethodSelection:
 
 
 def _row_has_score(row: Any) -> bool:
-    return current_scores.row_has_score(current_scores._get(row, "metrics"))
+    return current_scores.row_has_result(row)
 
 
 def _covering(by_config: Mapping[str, Mapping[str, List[Any]]], member: str, ref: str) -> List[Any]:
@@ -159,7 +159,7 @@ def teacher_current_rows(
     and rows without a submission use the default official config),
     ``configs_by_id`` are the project's configs (``current_scores.configs_by_id``,
     which decide a row's cell) and ``has_score`` tells whether a row carries
-    a score (default: the ``metrics`` of the row, ``current_scores.row_has_score``).
+    a score (default: ``current_scores.row_has_result``).
 
     The config that supplies the score is chosen per cell of the method:
     subject, prediction field and reference field. A row of a config that
@@ -215,8 +215,9 @@ def teacher_rows(
 ) -> Dict[str, Optional[str]]:
     """:func:`teacher_current_rows` over ``rows`` with their history.
 
-    ``rows`` may hold current and superseded rows. A superseded row is shown
-    when the current row of its cell is, and stands in for the same official
+    ``rows`` may hold current and superseded rows (drafts waiting for their
+    release are left out). A superseded row is shown when the current row of
+    its cell is, and stands in for the same official
     config, so a view with history shows the rows of the same config as the
     view without it.
     """
@@ -225,7 +226,14 @@ def teacher_rows(
     shown = teacher_current_rows(selection, current.values(), submitter_of, configs_by_id)
     out: Dict[str, Optional[str]] = {}
     for row in rows:
-        current_id = current_scores.row_id(current[current_scores.cell_key(row, configs_by_id)])
+        # A draft waiting for its release is no grading yet; a cell whose
+        # rows all wait has no current row and shows none of them.
+        if current_scores.row_awaits_release(row):
+            continue
+        cell_current = current.get(current_scores.cell_key(row, configs_by_id))
+        if cell_current is None:
+            continue
+        current_id = current_scores.row_id(cell_current)
         if current_id in shown:
             out[current_scores.row_id(row)] = shown[current_id]
     return out

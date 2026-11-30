@@ -626,6 +626,7 @@ async def create_project(
         # Grading steps stay visible after submit even when the reference
         # solution is hidden; NULL ("follow the reference") is legacy only.
         annotator_step_detail_after_submit=True,
+        grading_release_mode=project.grading_release_mode,
     )
 
     db.add(db_project)

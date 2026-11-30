@@ -7,7 +7,13 @@ first AI grading (core 2.92, ``grading_basis.holds_first_grading``):
 "grading received" notice goes out. The row is a draft from the moment a
 second session can see it, while other configs of the run still grade, and
 it stays one when the run fails afterwards. A config without the key grades
-and notifies exactly as before, also next to a held one in the same run.
+and notifies exactly as before.
+
+The release mode is one choice per project (core 2.98,
+``projects.grading_release_mode``): a project that stores none follows its
+configs, and when any of them holds, every grading of the project waits
+for the teacher (``grading_basis.release_mode_from_configs``). A stored
+mode wins over the configs' ``auto_release``.
 """
 
 import threading
@@ -127,9 +133,11 @@ def test_without_the_key_the_grading_is_released_and_announced(
     assert recorded[0]["type"] == "evaluation_received_immediate"
 
 
-def test_a_held_config_next_to_a_released_one(db_conn, cleanup, recorded, submission):
-    """Only the held config's row waits; the other one is the student's at
-    once and announces the grading."""
+def test_a_held_config_holds_every_grading_of_the_project(
+    db_conn, cleanup, recorded, submission
+):
+    """No mix within a project: next to a held config, the other config's
+    grading waits for the teacher too, and nothing is announced."""
     student, project, task, annotation = submission
 
     _out, _run, rows = _grade(
@@ -138,7 +146,37 @@ def test_a_held_config_next_to_a_released_one(db_conn, cleanup, recorded, submis
     )
 
     assert row_awaits_release(rows["held"].metrics)
-    assert not row_awaits_release(rows["plain"].metrics)
+    assert row_awaits_release(rows["plain"].metrics)
+    assert recorded == []
+
+
+def test_a_stored_review_mode_holds_a_config_without_the_key(
+    db_conn, cleanup, recorded, submission
+):
+    student, project, task, annotation = submission
+    project.grading_release_mode = "review"
+    db_conn.commit()
+
+    _out, _run, rows = _grade(db_conn, cleanup, project, task, annotation, [_config("plain")])
+
+    assert rows["plain"].metrics["exact_match"]["details"]["review"] == {
+        "status": "draft", "reason": "held"
+    }
+    assert recorded == []
+
+
+def test_a_stored_immediate_mode_releases_a_held_config(
+    db_conn, cleanup, recorded, submission
+):
+    student, project, task, annotation = submission
+    project.grading_release_mode = "immediate"
+    db_conn.commit()
+
+    _out, _run, rows = _grade(
+        db_conn, cleanup, project, task, annotation, [_config("held", auto_release=False)]
+    )
+
+    assert not row_awaits_release(rows["held"].metrics)
     assert [call["user_ids"] for call in recorded] == [[student.id]]
 
 
@@ -192,7 +230,8 @@ def test_a_held_row_is_a_draft_while_another_config_still_grades(
     assert seen["review"] == {"status": "draft", "reason": "held"}
     assert run.status == "completed"
     assert row_awaits_release(rows["held"].metrics)
-    assert not row_awaits_release(rows["plain"].metrics)
+    # One mode for the project: the other config's grading waits too.
+    assert row_awaits_release(rows["plain"].metrics)
 
 
 class _OverlayJudge:
@@ -243,7 +282,8 @@ def test_an_overlay_writers_held_row_is_a_draft_while_another_config_still_grade
     assert run.status == "completed"
     assert rows["held"].metrics[metric]["value"] == 0.8
     assert row_awaits_release(rows["held"].metrics)
-    assert not row_awaits_release(rows["plain"].metrics)
+    # One mode for the project: the other config's grading waits too.
+    assert row_awaits_release(rows["plain"].metrics)
 
 
 @pytest.mark.parametrize("failure", [RuntimeError("boom"), SoftTimeLimitExceeded()])
@@ -298,5 +338,6 @@ def test_a_run_that_fails_after_the_held_row_was_committed_keeps_it_a_draft(
         "status": "draft", "reason": "held"
     }
     assert row_awaits_release(rows["held"].metrics)
-    assert not row_awaits_release(rows["plain"].metrics)
+    # One mode for the project: the other config's grading waits too.
+    assert row_awaits_release(rows["plain"].metrics)
     assert recorded == []

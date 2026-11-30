@@ -161,24 +161,72 @@ def is_unreleased_feedback(blob: Any) -> bool:
     )
 
 
+#: ``review.status`` of a grading its student may see.
+REVIEW_RELEASED = "released"
+#: The review status a waiting result without a status string reports (a
+#: feedback-only judge result without a review, a non-string status).
+REVIEW_WAITING_DEFAULT = "draft"
+
+
+def details_review_status(details: Any) -> Optional[str]:
+    """The release state one metric's details record: ``None`` when they
+    record none, ``"released"``, or the status of a result still waiting
+    for its release (:func:`details_await_release`): the stored
+    ``review.status`` when it is a string, else ``"draft"``."""
+    if not isinstance(details, dict):
+        return None
+    review = details.get("review")
+    status = review.get("status") if isinstance(review, dict) else None
+    if status is not None:
+        if isinstance(status, str):
+            return status
+        return REVIEW_WAITING_DEFAULT
+    return REVIEW_WAITING_DEFAULT if details.get("feedback_only") is True else None
+
+
+def row_review_status(metrics: Any) -> Optional[str]:
+    """The release state of a ``task_evaluations`` row: ``None`` for a row
+    that was never held (no metric of it records a review or waits), else
+    the first (alphabetically) waiting status of its metrics
+    (:func:`details_review_status`), else ``"released"``.
+
+    Reads every metric blob's ``details`` and every flat
+    ``<metric>_details`` sibling, as :func:`row_awaits_release` does. The
+    SQL twin is ``task_evaluation_review_status(jsonb)``
+    (``models.TASK_EVALUATION_REVIEW_STATUS_FUNCTION``), which the trigger
+    of ``task_evaluation_metric_keys`` stores per row as ``review_status``.
+    """
+    if not isinstance(metrics, dict):
+        return None
+    statuses = []
+    for key, blob in metrics.items():
+        if isinstance(blob, dict):
+            statuses.append(details_review_status(blob.get("details")))
+            if isinstance(key, str) and key.endswith("_details"):
+                statuses.append(details_review_status(blob))
+    waiting = sorted(s for s in statuses if s is not None and s != REVIEW_RELEASED)
+    if waiting:
+        return waiting[0]
+    return REVIEW_RELEASED if REVIEW_RELEASED in statuses else None
+
+
+def review_status_awaits_release(status: Optional[str]) -> bool:
+    """Whether a row with release state ``status``
+    (:func:`row_review_status`) still waits for its release."""
+    return status is not None and status != REVIEW_RELEASED
+
+
 def row_awaits_release(metrics: Any) -> bool:
     """Whether a ``task_evaluations`` row holds a result still waiting for its
     release (:func:`details_await_release`), in a metric blob or in the flat
-    ``<metric>_details`` sibling of a flat row.
+    ``<metric>_details`` sibling of a flat row (:func:`row_review_status`).
 
     Its submitter cannot see such a row yet, so no "grading received" notice
     may announce it; the release itself is the moment to tell them. The
     batch notice (``tasks._notify_batch_grading_received``) is stricter in
     SQL: it counts a row with a review only when the judge released it.
     """
-    if not isinstance(metrics, dict):
-        return False
-    for key, blob in metrics.items():
-        if blob_awaits_release(blob):
-            return True
-        if isinstance(key, str) and key.endswith("_details") and details_await_release(blob):
-            return True
-    return False
+    return review_status_awaits_release(row_review_status(metrics))
 
 
 def is_heavy_metric(metric_name: Optional[str]) -> bool:

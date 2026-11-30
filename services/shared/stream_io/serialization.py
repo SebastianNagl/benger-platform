@@ -129,6 +129,7 @@ def build_project_export_data(project, organization_id) -> dict:
         "annotator_step_detail_after_submit": (
             project.annotator_step_detail_after_submit
         ),
+        "grading_release_mode": getattr(project, "grading_release_mode", None),
         "immediate_evaluation_enabled": project.immediate_evaluation_enabled,
         "annotation_time_limit_enabled": project.annotation_time_limit_enabled,
         "annotation_time_limit_seconds": project.annotation_time_limit_seconds,

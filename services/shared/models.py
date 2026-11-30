@@ -2696,6 +2696,13 @@ class TaskEvaluationMetricKeys(Base):
     field_name = Column(String, nullable=False)
     created_at = Column(DateTime(timezone=True), nullable=False)
     metrics_lite = Column(JSONB, nullable=False)
+    # Migration 170: what ``current_scores`` needs from the ``details`` the
+    # lite metrics drop. ``review_status``: ``task_evaluation_review_status``
+    # (NULL for a row never held, ``released``, else the waiting status);
+    # ``has_result``: ``task_evaluation_has_result`` (a score or a
+    # successful feedback-only judge result).
+    review_status = Column(String, nullable=True)
+    has_result = Column(Boolean, nullable=False, server_default=sa.false())
 
 
 # The function that derives the keys and the triggers that keep
@@ -2717,7 +2724,78 @@ ALTER TABLE task_evaluation_metric_keys
     ADD COLUMN IF NOT EXISTS task_id VARCHAR,
     ADD COLUMN IF NOT EXISTS field_name VARCHAR,
     ADD COLUMN IF NOT EXISTS created_at TIMESTAMP WITH TIME ZONE,
-    ADD COLUMN IF NOT EXISTS metrics_lite JSONB
+    ADD COLUMN IF NOT EXISTS metrics_lite JSONB,
+    ADD COLUMN IF NOT EXISTS review_status VARCHAR,
+    ADD COLUMN IF NOT EXISTS has_result BOOLEAN NOT NULL DEFAULT false
+"""
+# The release state of a row, the SQL twin of
+# ``metric_filters.row_review_status``: per metric, the details of a blob
+# (``m[k].details``) and a flat ``<metric>_details`` sibling; a review with a
+# non-null status gives that status (a non-string one: ``draft``), else a
+# ``feedback_only`` result gives ``draft``. The row's state is the smallest
+# status other than ``released``, else ``released``, else NULL.
+TASK_EVALUATION_REVIEW_STATUS_FUNCTION = """
+CREATE OR REPLACE FUNCTION task_evaluation_review_status(m jsonb) RETURNS varchar AS $fn$
+    WITH d AS (
+        SELECT v -> 'details' AS details
+        FROM jsonb_each(CASE WHEN jsonb_typeof(m) = 'object' THEN m ELSE '{}'::jsonb END) AS j(k, v)
+        WHERE jsonb_typeof(v) = 'object' AND jsonb_typeof(v -> 'details') = 'object'
+        UNION ALL
+        SELECT v
+        FROM jsonb_each(CASE WHEN jsonb_typeof(m) = 'object' THEN m ELSE '{}'::jsonb END) AS j(k, v)
+        WHERE jsonb_typeof(v) = 'object' AND right(k, 8) = '_details'
+    ), s AS (
+        SELECT CASE
+            WHEN jsonb_typeof(details -> 'review') = 'object'
+                 AND COALESCE(jsonb_typeof(details -> 'review' -> 'status'), 'null') <> 'null'
+            THEN CASE WHEN jsonb_typeof(details -> 'review' -> 'status') = 'string'
+                      THEN details -> 'review' ->> 'status' ELSE 'draft' END
+            WHEN details -> 'feedback_only' = 'true'::jsonb THEN 'draft'
+        END AS status
+        FROM d
+    )
+    SELECT COALESCE(
+        (SELECT min(status COLLATE "C") FROM s WHERE status <> 'released'),
+        (SELECT 'released' FROM s WHERE status = 'released' LIMIT 1)
+    )
+$fn$ LANGUAGE sql IMMUTABLE PARALLEL SAFE
+"""
+# Whether a row carries a result, the SQL twin of
+# ``current_scores.row_has_score`` over the full metrics: a non-error metric
+# that is a number, a ``{"value": <number>}`` blob, a successful
+# ``feedback_only`` judge result, or (not for ``*_response`` keys) a blob
+# ``metric_values.coerce_metric_value`` reads a number from (the primary key
+# of a dict ``value``, else ``total_score`` or ``score``). ``error`` is
+# truthy as in Python: anything but null, false, 0, "", [] and {}.
+TASK_EVALUATION_HAS_RESULT_FUNCTION = """
+CREATE OR REPLACE FUNCTION task_evaluation_has_result(m jsonb) RETURNS boolean AS $fn$
+    SELECT COALESCE(bool_or(
+        k <> 'error' AND (
+            jsonb_typeof(v) = 'number'
+            OR (jsonb_typeof(v) = 'object' AND (
+                jsonb_typeof(v -> 'value') = 'number'
+                OR (jsonb_typeof(v -> 'details') = 'object'
+                    AND v -> 'details' -> 'feedback_only' = 'true'::jsonb
+                    AND (v -> 'error' IS NULL OR v -> 'error' IN (
+                        'null'::jsonb, 'false'::jsonb, '0'::jsonb, '""'::jsonb,
+                        '[]'::jsonb, '{}'::jsonb)))
+                OR (right(k, 9) <> '_response' AND (
+                    jsonb_typeof(v -> 'total_score') = 'number'
+                    OR jsonb_typeof(v -> 'score') = 'number'
+                    OR (jsonb_typeof(v -> 'value') = 'object' AND jsonb_typeof(
+                        v -> 'value' -> NULLIF(CASE
+                            WHEN v -> 'primary_metric_key' IS NULL OR v -> 'primary_metric_key' IN (
+                                'null'::jsonb, 'false'::jsonb, '0'::jsonb, '""'::jsonb,
+                                '[]'::jsonb, '{}'::jsonb)
+                            THEN (SELECT key FROM jsonb_object_keys(v -> 'value') AS key LIMIT 1)
+                            WHEN jsonb_typeof(v -> 'primary_metric_key') = 'string'
+                            THEN v ->> 'primary_metric_key'
+                        END, '')) = 'number')
+                ))
+            ))
+        )), false)
+    FROM jsonb_each(CASE WHEN jsonb_typeof(m) = 'object' THEN m ELSE '{}'::jsonb END) AS j(k, v)
+$fn$ LANGUAGE sql IMMUTABLE PARALLEL SAFE
 """
 # The metrics without the heavy nested fields (``details``, ``method``,
 # ``raw``, ``justification``) of each metric value; ``{}`` when metrics is
@@ -2755,12 +2833,14 @@ BEGIN
         INSERT INTO task_evaluation_metric_keys (
             task_evaluation_id, evaluation_id, annotation_id, generation_id,
             evaluation_config_id, metric_keys, task_id, field_name, created_at,
-            metrics_lite
+            metrics_lite, review_status, has_result
         ) VALUES (
             NEW.id, NEW.evaluation_id, NEW.annotation_id, NEW.generation_id,
             NEW.evaluation_config_id, task_evaluation_metric_keys(NEW.metrics),
             NEW.task_id, NEW.field_name, NEW.created_at,
-            task_evaluation_metrics_lite(NEW.metrics)
+            task_evaluation_metrics_lite(NEW.metrics),
+            task_evaluation_review_status(NEW.metrics),
+            task_evaluation_has_result(NEW.metrics)
         )
         ON CONFLICT (task_evaluation_id) DO UPDATE SET
             evaluation_id = EXCLUDED.evaluation_id,
@@ -2771,7 +2851,9 @@ BEGIN
             task_id = EXCLUDED.task_id,
             field_name = EXCLUDED.field_name,
             created_at = EXCLUDED.created_at,
-            metrics_lite = EXCLUDED.metrics_lite;
+            metrics_lite = EXCLUDED.metrics_lite,
+            review_status = EXCLUDED.review_status,
+            has_result = EXCLUDED.has_result;
     END IF;
     RETURN NULL;
 END;
@@ -2802,6 +2884,8 @@ TASK_EVALUATION_METRIC_KEYS_DDL = (
     *TASK_EVALUATION_METRIC_KEYS_INDEXES,
     TASK_EVALUATION_METRICS_LITE_FUNCTION,
     TASK_EVALUATION_METRIC_KEYS_FUNCTION,
+    TASK_EVALUATION_REVIEW_STATUS_FUNCTION,
+    TASK_EVALUATION_HAS_RESULT_FUNCTION,
     TASK_EVALUATION_METRIC_KEYS_SYNC_FUNCTION,
     TASK_EVALUATION_METRIC_KEYS_ROW_TRIGGER,
     TASK_EVALUATION_METRIC_KEYS_TRUNCATE_TRIGGER,
@@ -2924,8 +3008,9 @@ del _statement
 def backfill_task_evaluation_metric_keys(connection) -> None:
     """Add the mirror rows a database is missing and fill the columns of
     migration 139 where they are empty, then make those NOT NULL, e.g. for a
-    long-lived test database whose task evaluations predate the triggers.
-    Deployed databases are filled by migrations 138 and 139."""
+    long-lived test database whose task evaluations predate the triggers,
+    and bring the columns of migration 170 up to date. Deployed databases
+    are filled by migrations 138, 139 and 170."""
     connection.execute(
         text(
             "INSERT INTO task_evaluation_metric_keys (task_evaluation_id, evaluation_id, "
@@ -2947,6 +3032,17 @@ def backfill_task_evaluation_metric_keys(connection) -> None:
             "ALTER TABLE task_evaluation_metric_keys "
             "ALTER COLUMN task_id SET NOT NULL, ALTER COLUMN field_name SET NOT NULL, "
             "ALTER COLUMN created_at SET NOT NULL, ALTER COLUMN metrics_lite SET NOT NULL"
+        )
+    )
+    # Migration 170's columns.
+    connection.execute(
+        text(
+            "UPDATE task_evaluation_metric_keys k SET "
+            "review_status = task_evaluation_review_status(te.metrics), "
+            "has_result = task_evaluation_has_result(te.metrics) "
+            "FROM task_evaluations te WHERE te.id = k.task_evaluation_id AND ("
+            "k.review_status IS DISTINCT FROM task_evaluation_review_status(te.metrics) "
+            "OR k.has_result IS DISTINCT FROM task_evaluation_has_result(te.metrics))"
         )
     )
 

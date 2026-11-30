@@ -245,3 +245,128 @@ def test_split_field_name():
     assert cs.split_field_name("cfg|human:x|ref") == ("cfg", "human:x")
     assert cs.split_field_name("loesung") == ("", "loesung")
     assert cs.split_field_name(None) == ("", "")
+
+
+def _review(row, status, reason="held"):
+    """``row`` with its metric's review state set to ``status``."""
+    blob = dict(row["metrics"]["llm_judge_custom"])
+    blob["details"] = {"review": {"status": status, "reason": reason}}
+    return {**row, "metrics": {"llm_judge_custom": blob}}
+
+
+def _lite(row):
+    """``row`` as a reader of the ``task_evaluation_metric_keys`` mirror sees
+    it: the metrics without ``details`` and the mirror's two columns."""
+    from metric_filters import row_review_status
+
+    lite = {
+        key: ({k: v for k, v in value.items() if k not in ("details", "method", "raw", "justification")}
+              if isinstance(value, dict) else value)
+        for key, value in row["metrics"].items()
+    }
+    return {
+        **row,
+        "metrics": lite,
+        "review_status": row_review_status(row["metrics"]),
+        "has_result": cs.row_has_score(row["metrics"]),
+    }
+
+
+class TestReleaseState:
+    """A grading that waits for a teacher's release is never the current
+    grading of its cell (audit B5): the student keeps seeing the grading
+    released before, and the teacher views show the draft next to it."""
+
+    def test_a_newer_held_draft_never_replaces_the_released_grade(self):
+        released = _review(_row("r1", field_name="human:loesung", minutes=0, score=0.8), "released")
+        draft = _review(_row("r2", field_name="human:loesung", minutes=60, score=0.3), "draft")
+        assert cs.current_row_ids([released, draft], CONFIGS) == {"r1"}
+        (pick,) = cs.pick_cells([released, draft], CONFIGS).values()
+        assert pick.current["id"] == "r1"
+        assert pick.draft["id"] == "r2"
+        assert cs.row_review_status(pick.draft) == "draft"
+        assert cs.row_review_status(pick.current) == "released"
+
+    def test_a_regrade_draft_waits_next_to_a_never_held_grade(self):
+        first = _row("r1", field_name="human:loesung", minutes=0, score=0.8)
+        regrade = _review(
+            _row("r2", field_name=f"{CFG}|human:loesung|task.musterloesung", minutes=30, score=0.4),
+            "draft", "regrade",
+        )
+        (pick,) = cs.pick_cells([first, regrade], CONFIGS).values()
+        assert (pick.current["id"], pick.draft["id"]) == ("r1", "r2")
+        assert cs.row_review_status(first) is None
+
+    def test_a_cell_with_only_a_draft_has_no_current_grade(self):
+        draft = _review(_row("r1", field_name="human:loesung", score=0.5), "draft")
+        assert cs.pick_current([draft], CONFIGS) == {}
+        assert [d["id"] for d in cs.waiting_drafts([draft], CONFIGS).values()] == ["r1"]
+
+    def test_a_released_draft_becomes_current(self):
+        old = _review(_row("r1", field_name="human:loesung", minutes=0, score=0.8), "released")
+        new = _review(_row("r2", field_name="human:loesung", minutes=60, score=0.3), "released")
+        (pick,) = cs.pick_cells([old, new], CONFIGS).values()
+        assert pick.current["id"] == "r2" and pick.draft is None
+
+    def test_a_draft_older_than_the_current_grade_is_history(self):
+        draft = _review(_row("r1", field_name="human:loesung", minutes=0, score=0.3), "draft")
+        released = _row("r2", field_name="human:loesung", minutes=60, score=0.8)
+        (pick,) = cs.pick_cells([draft, released], CONFIGS).values()
+        assert pick.current["id"] == "r2" and pick.draft is None
+
+    def test_a_waiting_feedback_only_judge_result_is_a_draft(self):
+        released = _row("r1", field_name="human:loesung", minutes=0, score=0.8)
+        feedback = _row("r2", field_name="human:loesung", minutes=60, score=None)
+        feedback["metrics"] = {
+            "llm_judge_custom": {"value": None, "details": {"feedback_only": True}}
+        }
+        (pick,) = cs.pick_cells([released, feedback], CONFIGS).values()
+        assert (pick.current["id"], pick.draft["id"]) == ("r1", "r2")
+
+    def test_a_peer_feedback_row_is_never_a_draft(self):
+        """Peer review is feedback with ``feedback_only`` details but not a
+        grading held for a teacher: it keeps its own (lowest) rank."""
+        peer = {
+            "id": "peer", "task_id": "t1", "annotation_id": "a1", "generation_id": None,
+            "evaluation_config_id": None, "field_name": "loesung", "created_at": T0,
+            "metrics": {"korrektur_peer": {"value": None, "details": {"feedback_only": True}}},
+        }
+        assert cs.current_row_ids([peer]) == {"peer"}
+        assert cs.waiting_drafts([peer]) == {}
+
+    def test_the_mirror_columns_give_the_same_pick_as_the_full_metrics(self):
+        rows = [
+            _review(_row("r1", field_name="human:loesung", minutes=0, score=0.8), "released"),
+            _review(_row("r2", field_name="human:loesung", minutes=60, score=0.3), "draft"),
+            _row("r3", field_name="human:loesung", ann="a2", minutes=0, score=0.5),
+            _review(_row("r4", field_name="human:loesung", ann="a3", minutes=0, score=0.2), "checked"),
+        ]
+        full = cs.pick_cells(rows, CONFIGS)
+        lite = cs.pick_cells([_lite(r) for r in rows], CONFIGS)
+        assert {k: (p.current and p.current["id"], p.draft and p.draft["id"]) for k, p in full.items()} == {
+            k: (p.current and p.current["id"], p.draft and p.draft["id"]) for k, p in lite.items()
+        }
+        assert cs.row_review_status(_lite(rows[3])) == "checked"
+
+
+class TestFeedbackOnlyResults:
+    """A successful feedback-only judge result is a result: a newer failed
+    retry does not replace it, whether the reader holds the full metrics or
+    the mirror's lite metrics (audit B6)."""
+
+    def _rows(self):
+        feedback = _row("r1", field_name="human:loesung", minutes=0, score=None)
+        feedback["metrics"] = {
+            "llm_judge_custom": {
+                "value": None,
+                "details": {"feedback_only": True, "review": {"status": "released"}},
+            }
+        }
+        failed = _row("r2", field_name="human:loesung", minutes=10, score=None)
+        return [feedback, failed]
+
+    def test_full_metrics_keep_the_feedback(self):
+        assert cs.current_row_ids(self._rows(), CONFIGS) == {"r1"}
+
+    def test_lite_metrics_with_the_mirror_columns_keep_the_feedback(self):
+        assert cs.current_row_ids([_lite(r) for r in self._rows()], CONFIGS) == {"r1"}

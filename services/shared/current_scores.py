@@ -40,12 +40,29 @@ annotation row with a model-side label the cell takes the config's first
 answer-side selector instead (:func:`cell_pred_field`), so those rows meet
 the batch rows of the same cell without rewriting stored data.
 
-The current row of a cell is the newest row that carries a score; when no
-row of the cell has a score (every attempt failed) the newest row is
-current, so the failure stays visible. Older rows are history. A row of a
-feedback-only human method (peer review, ``human_graded_metrics``) never
-stands in for a score: it ranks below every other row of its cell, also
-when it is newer, and is current only in a cell that holds nothing else.
+The current row of a cell is chosen among the rows its student may see:
+rows that were released (``review.status = "released"``) or never held. A
+row that waits for its release (a held grading or a re-grade draft, see
+``grading_basis``; ``metric_filters.row_review_status``) is never current,
+however new: it is the cell's waiting draft when it is newer than the
+current row (:func:`pick_cells`), and views show it next to the current
+grade, labelled as a draft. Among the visible rows the current one is the
+newest row that carries a result (a score, or a successful feedback-only
+judge result, :func:`row_has_result`); when none does (every attempt
+failed) the newest row is current, so the failure stays visible. Older
+rows are history. A row of a feedback-only human method (peer review,
+``human_graded_metrics``) never stands in for a score: it ranks below
+every other row of its cell, also when it is newer, and is current only in
+a cell that holds nothing else.
+
+A row's release state and whether it carries a result are read from its
+full metrics, or, for a row read from the ``task_evaluation_metric_keys``
+mirror (whose ``metrics_lite`` lacks the ``details`` both live in), from
+the mirror's ``review_status`` and ``has_result`` columns, which the
+mirror's trigger computes from the full metrics with the SQL twins of the
+same rules (``models.TASK_EVALUATION_REVIEW_STATUS_FUNCTION`` and
+``TASK_EVALUATION_HAS_RESULT_FUNCTION``). A reader of the mirror must select
+both columns under those names.
 
 Pure functions over plain rows (ORM objects, SQLAlchemy rows or dicts); the
 SQL twins at the end let a query rank rows by the same key.
@@ -54,12 +71,17 @@ SQL twins at the end let a query rank rows by the same key.
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from dataclasses import dataclass
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from eval_field_classification import BULK_SELECTORS, bare_field_name
 from evaluation_planning import _row_has_score
 from human_graded_metrics import FEEDBACK_ONLY_HUMAN_METRICS
-from metric_filters import graded_reference_fields
+from metric_filters import (
+    graded_reference_fields,
+    review_status_awaits_release,
+)
+from metric_filters import row_review_status as metrics_review_status
 from metric_values import coerce_metric_value
 
 SUBJECT_GENERATION = "generation"
@@ -70,6 +92,11 @@ _MODEL_SIDE_SELECTORS = ("__all_model__",)
 _EPOCH = datetime.min.replace(tzinfo=timezone.utc)
 
 CellKey = Tuple[str, str, str, str, str]
+_MISSING = object()
+
+#: Mirror columns (``task_evaluation_metric_keys``) a lite row carries.
+REVIEW_STATUS_ATTR = "review_status"
+HAS_RESULT_ATTR = "has_result"
 
 
 def _get(row: Any, name: str, default: Any = None) -> Any:
@@ -201,6 +228,39 @@ def row_is_feedback_only(metrics: Any) -> bool:
     )
 
 
+def row_review_status(row: Any, metrics_attr: str = "metrics") -> Optional[str]:
+    """The release state of a row: ``None`` (never held), ``"released"``,
+    or the status of a draft waiting for its release
+    (``metric_filters.row_review_status``). A row read from the mirror
+    carries it as ``review_status``; otherwise it is read from the full
+    metrics."""
+    stored = _get(row, REVIEW_STATUS_ATTR, _MISSING)
+    if stored is not _MISSING:
+        return stored
+    return metrics_review_status(_get(row, metrics_attr))
+
+
+def row_awaits_release(row: Any, metrics_attr: str = "metrics") -> bool:
+    """Whether a row is a draft waiting for its release, which is never the
+    current row of its cell. A row of a feedback-only human method (peer
+    review) is feedback, never a draft of a grade: it keeps its own rank
+    (below every other row of its cell)."""
+    if row_is_feedback_only(_get(row, metrics_attr)):
+        return False
+    return review_status_awaits_release(row_review_status(row, metrics_attr))
+
+
+def row_has_result(row: Any, metrics_attr: str = "metrics") -> bool:
+    """Whether a row carries a result: a score (:func:`row_has_score`) or
+    a successful feedback-only judge result. A row read from the mirror
+    carries it as ``has_result``; otherwise it is read from the full
+    metrics."""
+    stored = _get(row, HAS_RESULT_ATTR, _MISSING)
+    if stored is not _MISSING:
+        return bool(stored)
+    return row_has_score(_get(row, metrics_attr))
+
+
 def _rank(row: Any, metrics_attr: str) -> tuple:
     created_at = _get(row, "created_at") or _EPOCH
     if isinstance(created_at, datetime) and created_at.tzinfo is None:
@@ -208,10 +268,58 @@ def _rank(row: Any, metrics_attr: str) -> tuple:
     metrics = _get(row, metrics_attr)
     return (
         not row_is_feedback_only(metrics),
-        row_has_score(metrics),
+        row_has_result(row, metrics_attr),
         created_at,
         str(_get(row, "id") or _get(row, "task_evaluation_id") or ""),
     )
+
+
+@dataclass
+class CellPick:
+    """The current row of a cell and its waiting draft.
+
+    ``current``: the best row the student may see (None when every row of
+    the cell waits for its release). ``draft``: the best row waiting for its
+    release that is newer than ``current`` (None when there is none); a
+    draft older than the current row was overtaken and is history.
+    """
+
+    current: Any = None
+    draft: Any = None
+
+
+def pick_cells(
+    rows: Iterable[Any],
+    configs_by_id: Optional[Mapping[str, Mapping[str, Any]]] = None,
+    *,
+    metrics_attr: str = "metrics",
+) -> Dict[CellKey, CellPick]:
+    """The current row and the waiting draft of every cell among ``rows``.
+
+    Ranking per cell, among the visible rows for the current one and among
+    the drafts for the draft: rows of a scored method before feedback-only
+    human rows, then rows with a result, then the newest ``created_at``,
+    then the larger id (so equal timestamps stay deterministic).
+    """
+    best: Dict[CellKey, List[Optional[Tuple[tuple, Any]]]] = {}
+    for row in rows:
+        key = cell_key(row, configs_by_id)
+        rank = _rank(row, metrics_attr)
+        slot = 1 if row_awaits_release(row, metrics_attr) else 0
+        held = best.setdefault(key, [None, None])
+        if held[slot] is None or rank > held[slot][0]:
+            held[slot] = (rank, row)
+    out: Dict[CellKey, CellPick] = {}
+    for key, (current, draft) in best.items():
+        if draft is not None and current is not None:
+            draft_at = draft[0][2]
+            if draft_at <= current[0][2]:
+                draft = None
+        out[key] = CellPick(
+            current=current[1] if current is not None else None,
+            draft=draft[1] if draft is not None else None,
+        )
+    return out
 
 
 def pick_current(
@@ -220,20 +328,29 @@ def pick_current(
     *,
     metrics_attr: str = "metrics",
 ) -> Dict[CellKey, Any]:
-    """The current row of every cell among ``rows``.
+    """The current row of every cell among ``rows`` that has one
+    (:func:`pick_cells`): a cell whose rows all wait for their release has
+    none."""
+    return {
+        key: pick.current
+        for key, pick in pick_cells(rows, configs_by_id, metrics_attr=metrics_attr).items()
+        if pick.current is not None
+    }
 
-    Ranking per cell: rows of a scored method before feedback-only human
-    rows, then rows with a score, then the newest ``created_at``, then the
-    larger id (so equal timestamps stay deterministic).
-    """
-    best: Dict[CellKey, Tuple[tuple, Any]] = {}
-    for row in rows:
-        key = cell_key(row, configs_by_id)
-        rank = _rank(row, metrics_attr)
-        held = best.get(key)
-        if held is None or rank > held[0]:
-            best[key] = (rank, row)
-    return {key: row for key, (_rank_value, row) in best.items()}
+
+def waiting_drafts(
+    rows: Iterable[Any],
+    configs_by_id: Optional[Mapping[str, Mapping[str, Any]]] = None,
+    *,
+    metrics_attr: str = "metrics",
+) -> Dict[CellKey, Any]:
+    """The waiting draft of every cell among ``rows`` that has one
+    (:func:`pick_cells`)."""
+    return {
+        key: pick.draft
+        for key, pick in pick_cells(rows, configs_by_id, metrics_attr=metrics_attr).items()
+        if pick.draft is not None
+    }
 
 
 def row_id(row: Any) -> Optional[str]:
@@ -346,7 +463,8 @@ def sql_cell_ref(config_col, field_col, configs_by_id: Mapping[str, Mapping[str,
 
 
 def sql_has_score(metrics_col):
-    """Whether a row's (lite) metrics carry a score, in SQL."""
+    """Whether a row's (lite) metrics carry a bare or ``{"value": n}``
+    score, in SQL (the batch skip set's test)."""
     from sqlalchemy import func, literal_column
 
     return func.jsonb_path_exists(
@@ -365,12 +483,54 @@ def sql_is_feedback_only(metrics_col):
     return metrics_col.op("?|")(literal_column(f"ARRAY[{keys}]::text[]"))
 
 
-def sql_current_rank_order(metrics_col, created_col, id_col) -> List[Any]:
+def sql_review_status(metrics_col):
+    """SQL twin of ``metric_filters.row_review_status`` over a full JSONB
+    metrics column (``task_evaluation_review_status``, the function whose
+    result the mirror stores as ``review_status``)."""
+    from sqlalchemy import String, func
+
+    return func.task_evaluation_review_status(metrics_col, type_=String)
+
+
+def sql_has_result(metrics_col):
+    """SQL twin of :func:`row_has_score` over a full JSONB metrics column
+    (``task_evaluation_has_result``, the function whose result the mirror
+    stores as ``has_result``)."""
+    from sqlalchemy import Boolean, func
+
+    return func.task_evaluation_has_result(metrics_col, type_=Boolean)
+
+
+def sql_awaits_release(review_col, metrics_col):
+    """SQL twin of the draft test of :func:`pick_cells`: the row waits for
+    its release and is not a feedback-only human row."""
+    from sqlalchemy import Boolean, and_, func, not_
+
+    return func.coalesce(
+        and_(
+            review_col.isnot(None),
+            review_col != "released",
+            not_(sql_is_feedback_only(metrics_col)),
+        ),
+        False,
+        type_=Boolean,
+    )
+
+
+def sql_current_rank_order(
+    metrics_col, created_col, id_col, *, review_col, has_result_col
+) -> List[Any]:
     """``ORDER BY`` of a ``row_number()`` window whose first row per cell is
-    the current one (see :func:`pick_current`)."""
+    the current one (see :func:`pick_cells`), when it does not await its
+    release (:func:`sql_awaits_release`; a cell whose first row does has no
+    current row). ``review_col`` and ``has_result_col`` are the mirror's
+    ``review_status`` and ``has_result`` columns, or
+    :func:`sql_review_status` and :func:`sql_has_result` of a full metrics
+    column; ``metrics_col`` may be the lite metrics."""
     return [
+        sql_awaits_release(review_col, metrics_col).asc(),
         sql_is_feedback_only(metrics_col).asc(),
-        sql_has_score(metrics_col).desc(),
+        has_result_col.desc(),
         created_col.desc(),
         id_col.desc(),
     ]

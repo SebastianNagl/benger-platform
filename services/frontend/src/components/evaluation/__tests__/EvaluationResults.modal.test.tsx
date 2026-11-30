@@ -687,6 +687,86 @@ describe('EvaluationResults - modal and handler coverage', () => {
     })
   })
 
+  it('shows a waiting draft next to the released grade, in the cell and the modal', async () => {
+    mockGetProjectResultsByTaskModel.mockResolvedValue({
+      evaluation_id: 'eval-001',
+      models: ['annotator:user-1'],
+      model_names: { 'annotator:user-1': 'User 1' },
+      tasks: [
+        {
+          task_id: 'task-111',
+          task_preview: 'Test question 1',
+          scores: { 'annotator:user-1': 0.8 },
+          has_annotation: true,
+          generation_models: [],
+          annotator_columns: ['annotator:user-1'],
+          drafts: {
+            'annotator:user-1': {
+              value: 0.3,
+              review_status: 'draft',
+              created_at: '2026-11-02T09:00:00Z',
+              task_evaluation_id: 'draft-row',
+            },
+          },
+        },
+      ],
+      summary: {
+        'annotator:user-1': { avg: 0.8, count: 1, model_name: 'User 1' },
+      },
+    })
+    mockGetTaskAnnotations.mockResolvedValue([])
+    mockGetTaskEvaluation.mockResolvedValue({
+      results: [
+        {
+          id: 'released-row',
+          field_name: 'exact_match-answer',
+          answer_type: 'text',
+          passed: true,
+          metrics: { exact_match: 0.8 },
+          is_current: true,
+          review_status: 'released',
+          is_waiting_draft: false,
+        },
+        {
+          id: 'draft-row',
+          field_name: 'exact_match-answer',
+          answer_type: 'text',
+          passed: false,
+          metrics: { exact_match: 0.3 },
+          is_current: false,
+          review_status: 'checked',
+          is_waiting_draft: true,
+        },
+      ],
+    })
+    await renderDataView()
+
+    // The cell keeps the released grade and shows the draft under it.
+    const draftCell = screen.getByTestId('cell-draft')
+    expect(draftCell).toHaveTextContent('evaluation.multiFieldResults.draftCell')
+    expect(
+      screen.getAllByTitle('evaluation.multiFieldResults.clickToViewResponse'),
+    ).toHaveLength(1)
+
+    await act(async () => {
+      fireEvent.click(draftCell)
+    })
+    await waitFor(() => expect(mockGetTaskEvaluation).toHaveBeenCalled())
+    fireEvent.click(
+      screen.getByText('evaluation.multiFieldResults.evaluationResults'),
+    )
+    await waitFor(() => {
+      expect(screen.getAllByTestId('draft-badge')).toHaveLength(1)
+    })
+    // The draft is labelled with its review state, not as history.
+    expect(screen.getByTestId('draft-badge')).toHaveTextContent(
+      'evaluation.multiFieldResults.draftBadgeStatus',
+    )
+    expect(
+      screen.queryByText('evaluation.multiFieldResults.historyBadge'),
+    ).not.toBeInTheDocument()
+  })
+
   it('calls annotation API for annotator cells', async () => {
     mockGetProjectResultsByTaskModel.mockResolvedValue({
       evaluation_id: 'eval-001',
