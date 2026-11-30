@@ -1505,7 +1505,8 @@
         "parameters": "Parameter",
         "runs": "Läufe",
         "timing": "Zeitpunkt",
-        "korrektur": "Korrektur"
+        "korrektur": "Korrektur",
+        "release": "Freigabe"
       }
     },
     "quickActions": {
@@ -1737,6 +1738,13 @@
       "pasteOn": "Beim Bearbeiten darf ab sofort Text aus anderen Programmen eingefügt werden.",
       "pasteOff": "Beim Bearbeiten lässt sich ab sofort nur noch Text einfügen, der innerhalb der Plattform kopiert wurde.",
       "immediateEvaluation": "Neue Abgaben werden sofort bewertet; wo die Anzeige eingeschaltet ist, sehen die Verfassenden das Ergebnis direkt nach der Abgabe."
+    },
+    "gradingRelease": {
+      "description": "Gilt für jede automatische Bewertung des Projekts, für Erstbewertungen und Neubewertungen.",
+      "immediate": "Bewertungen sofort freigeben",
+      "immediateHint": "Teilnehmende sehen jede automatische Bewertung sofort; eine Neubewertung ersetzt die sichtbare Bewertung.",
+      "review": "erst nach Prüfung durch eine Lehrkraft",
+      "reviewHint": "Jede automatische Bewertung wartet als Entwurf, bis eine Lehrkraft sie freigibt; bis dahin bleibt die zuletzt freigegebene Bewertung sichtbar."
     }
   },
   "tasks": {
@@ -6066,6 +6074,10 @@
       "exportBySubmission": "Ergebnisse je Abgabe (CSV)",
       "exportBySubmissionFailed": "Die Ergebnisse je Abgabe konnten nicht exportiert werden.",
       "historyBadge": "Verlauf",
+      "draftBadge": "Entwurf",
+      "draftBadgeStatus": "Entwurf ({status})",
+      "draftHint": "Diese Bewertung wartet auf die Freigabe durch eine Lehrkraft. Studierende sehen bis dahin weiter die zuvor freigegebene Bewertung.",
+      "draftCell": "Entwurf {score}",
       "researchBadge": "Forschungsdaten",
       "standInBadge": "Bewertung aus {config}",
       "standInBadgeUnnamed": "Bewertung aus anderer Konfiguration",

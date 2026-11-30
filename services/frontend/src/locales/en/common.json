@@ -1505,7 +1505,8 @@
         "parameters": "Parameters",
         "runs": "Runs",
         "timing": "Timing",
-        "korrektur": "Grading"
+        "korrektur": "Grading",
+        "release": "Release"
       }
     },
     "quickActions": {
@@ -1737,6 +1738,13 @@
       "pasteOn": "Text from other programs may be pasted while working from now on.",
       "pasteOff": "From now on only text copied inside the platform can be pasted while working.",
       "immediateEvaluation": "New submissions are evaluated at once; where results are shown, their authors see them right after submitting."
+    },
+    "gradingRelease": {
+      "description": "Applies to every automatic grading of the project, first gradings and re-gradings alike.",
+      "immediate": "Release gradings immediately",
+      "immediateHint": "Participants see every automatic grading at once; a re-grade replaces the visible grading.",
+      "review": "Only after review by a teacher",
+      "reviewHint": "Every automatic grading waits as a draft until a teacher releases it; until then the grading released before stays visible."
     }
   },
   "tasks": {
@@ -6066,6 +6074,10 @@
       "exportBySubmission": "Results per submission (CSV)",
       "exportBySubmissionFailed": "The results per submission could not be exported.",
       "historyBadge": "History",
+      "draftBadge": "Draft",
+      "draftBadgeStatus": "Draft ({status})",
+      "draftHint": "This grading waits for a teacher's release. Students keep seeing the grade released before it until the draft is released.",
+      "draftCell": "Draft {score}",
       "researchBadge": "Research data",
       "standInBadge": "Score from {config}",
       "standInBadgeUnnamed": "Score from another config",

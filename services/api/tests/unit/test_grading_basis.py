@@ -106,8 +106,8 @@ class TestStamp:
         assert out["llm_judge_custom_details"] == {FINGERPRINT_KEY: scheme_fingerprint(config)}
         assert metric_details(out, "llm_judge_custom")[FINGERPRINT_KEY]
 
-    def test_regrade_writes_a_draft_except_on_a_failed_result(self):
-        config = _judge()
+    def test_regrade_writes_a_draft_in_a_review_project_except_on_a_failed_result(self):
+        config = _judge(auto_release=False)
         good = stamp_grading_basis({"llm_judge_custom": {"value": 0.5}}, config, regrade=True)
         assert good["llm_judge_custom"]["details"]["review"] == {"status": "draft", "reason": "regrade"}
         failed = stamp_grading_basis(
@@ -117,12 +117,24 @@ class TestStamp:
         flat_failed = stamp_grading_basis({"llm_judge_custom": None}, config, regrade=True)
         assert "review" not in flat_failed["llm_judge_custom_details"]
 
+    def test_regrade_in_an_immediate_project_replaces_the_grade_at_once(self):
+        """No draft: the re-grade row is released and becomes the current
+        grading (current_scores), for a resolved config and for one that
+        does not hold by itself."""
+        for config in (_judge(auto_release=True), _judge()):
+            out = stamp_grading_basis({"llm_judge_custom": {"value": 0.5}}, config, regrade=True)
+            assert "review" not in out["llm_judge_custom"]["details"]
+
     def test_regrade_replaces_a_release_the_judge_wrote(self):
         config = {"id": "f", "metric": "llm_judge_feedback", "metric_parameters": {}}
         metrics = {"llm_judge_feedback": {"value": None, "details": {
             "feedback_only": True, "review": {"status": "released", "released_by": "judge"}}}}
         out = stamp_grading_basis(metrics, config, regrade=True)
         assert out["llm_judge_feedback"]["details"]["review"] == {"status": "draft", "reason": "regrade"}
+        # In an immediate project the judge's own release stands.
+        released = {**config, "metric_parameters": {"auto_release": True}}
+        out = stamp_grading_basis(metrics, released, regrade=True)
+        assert out["llm_judge_feedback"]["details"]["review"]["status"] == "released"
 
     def test_nothing_to_stamp_returns_the_same_object(self):
         metrics = {"bleu": {"value": 0.4}}
@@ -131,7 +143,7 @@ class TestStamp:
         assert stamp_grading_basis(empty, _judge()) is empty
 
     def test_only_answer_rows_become_drafts(self):
-        config = _judge()
+        config = _judge(auto_release=False)
         rows = [
             {"evaluation_config_id": "c1", "annotation_id": "a", "metrics": {"llm_judge_custom": {"value": 1.0}}},
             {"evaluation_config_id": "c1", "generation_id": "g", "metrics": {"llm_judge_custom": {"value": 1.0}}},
@@ -157,6 +169,16 @@ class TestHeldOnSubmit:
         assert not holds_first_grading(_judge(auto_release="false"))
         assert not holds_first_grading({"id": "c", "metric": "llm_judge_custom"})
         assert not holds_first_grading(None)
+
+    def test_the_feedback_judge_holds_unless_told_to_release(self):
+        """The feedback judge held its rows by itself before the key
+        existed: it holds unless ``auto_release`` is exactly True."""
+        feedback = {"id": "f", "metric": "llm_judge_feedback"}
+        assert holds_first_grading(feedback)
+        assert holds_first_grading({**feedback, "metric_parameters": {}})
+        assert holds_first_grading({**feedback, "metric_parameters": {"auto_release": False}})
+        assert holds_first_grading({**feedback, "metric_parameters": {"auto_release": "true"}})
+        assert not holds_first_grading({**feedback, "metric_parameters": {"auto_release": True}})
 
     def test_any_method_can_hold_but_a_human_one_never(self):
         assert holds_first_grading(
@@ -255,6 +277,71 @@ class TestHeldOnSubmit:
             {"llm_judge_custom": 0.5}, _judge(auto_release=False), on_submit=True
         )
         assert row_has_real_score_for(flat, {"llm_judge_custom"})
+
+
+class TestReleaseMode:
+    """One release mode per project (core 2.100): stored on the project, else
+    implied by its configs, and written into every config the worker hands
+    on."""
+
+    FEEDBACK = {"id": "f", "metric": "llm_judge_feedback", "metric_parameters": {}}
+    PLAIN = {"id": "p", "metric": "llm_judge_custom", "metric_parameters": {}}
+    HELD = {"id": "h", "metric": "llm_judge_custom", "metric_parameters": {"auto_release": False}}
+    HUMAN = {"id": "k", "metric": "korrektur_falloesung", "metric_parameters": {}}
+
+    def test_configs_imply_review_when_any_holds(self):
+        assert gb.release_mode_from_configs([self.PLAIN, self.HELD]) == gb.RELEASE_REVIEW
+        assert gb.release_mode_from_configs({"evaluation_configs": [self.HELD]}) == "review"
+        assert gb.release_mode_from_configs([self.PLAIN]) == gb.RELEASE_IMMEDIATE
+        assert gb.release_mode_from_configs([self.HUMAN]) == "immediate"
+        assert gb.release_mode_from_configs(None) == "immediate"
+        assert gb.release_mode_from_configs({"evaluation_configs": "junk"}) == "immediate"
+
+    def test_a_feedback_config_without_the_key_implies_review(self):
+        """Projects whose feedback config predates ``auto_release`` hold its
+        results today and keep doing so."""
+        assert gb.release_mode_from_configs([self.FEEDBACK]) == "review"
+        released = {**self.FEEDBACK, "metric_parameters": {"auto_release": True}}
+        assert gb.release_mode_from_configs([released, self.PLAIN]) == "immediate"
+
+    def test_a_disabled_config_does_not_count(self):
+        assert gb.release_mode_from_configs([{**self.HELD, "enabled": False}]) == "immediate"
+
+    def test_the_stored_mode_wins(self):
+        project = {"grading_release_mode": "immediate", "evaluation_config": {"evaluation_configs": [self.HELD]}}
+        assert gb.project_release_mode(project) == "immediate"
+        project["grading_release_mode"] = None
+        assert gb.project_release_mode(project) == "review"
+
+        class Row:
+            grading_release_mode = "review"
+            evaluation_config = {"evaluation_configs": [self.PLAIN]}
+
+        assert gb.project_release_mode(Row()) == "review"
+
+    def test_apply_writes_the_mode_into_every_automatic_config(self):
+        configs = [self.PLAIN, self.HELD, self.FEEDBACK, self.HUMAN, "junk"]
+        before = copy.deepcopy(configs)
+
+        review = gb.apply_release_mode(configs, "review")
+        immediate = gb.apply_release_mode(configs, "immediate")
+
+        assert configs == before
+        assert [holds_first_grading(c) for c in review[:3]] == [True, True, True]
+        assert [holds_first_grading(c) for c in immediate[:3]] == [False, False, False]
+        assert review[3] is self.HUMAN and review[4] == "junk"
+        with pytest.raises(ValueError):
+            gb.apply_release_mode(configs, "later")
+
+    def test_review_holds_first_gradings_and_regrades_immediate_neither(self):
+        (review,) = gb.apply_release_mode([self.PLAIN], "review")
+        (immediate,) = gb.apply_release_mode([self.HELD], "immediate")
+        metrics = {"llm_judge_custom": {"value": 0.6}}
+        for kwargs, reason in (({"on_submit": True}, HELD_REASON), ({"regrade": True}, "regrade")):
+            held = stamp_grading_basis(metrics, review, **kwargs)
+            assert held["llm_judge_custom"]["details"]["review"] == {"status": "draft", "reason": reason}
+            released = stamp_grading_basis(metrics, immediate, **kwargs)
+            assert "review" not in released["llm_judge_custom"]["details"]
 
 
 class TestOutdatedReason:

@@ -101,6 +101,14 @@ class Project(Base):
     # reference switch.
     annotator_step_detail_after_submit = Column(Boolean, nullable=True)
 
+    # Whether the automatic gradings of a submitted answer are released at
+    # once (``immediate``) or wait for a teacher (``review``), for every
+    # method of the project, first gradings and re-gradings alike
+    # (``grading_basis.project_release_mode``, migration 170). NULL: not
+    # set; the project follows its configs
+    # (``grading_basis.release_mode_from_configs``).
+    grading_release_mode = Column(String(16), nullable=True)
+
     # Whether annotators may paste text copied outside BenGER into the
     # annotation interface. Default True; False makes the labeling UI reject
     # pastes and drops whose text was not copied inside the app (mig 123).
@@ -300,6 +308,10 @@ class Project(Base):
             "OR window_end_at > window_start_at",
             name="ck_projects_window_bounds",
         ),
+        sa.CheckConstraint(
+            "grading_release_mode IS NULL OR grading_release_mode IN ('immediate', 'review')",
+            name="ck_projects_grading_release_mode",
+        ),
         sa.Index(
             "ix_projects_is_public",
             "is_public",
@@ -313,6 +325,14 @@ class Project(Base):
             postgresql_where=sa.text("is_wizard_draft"),
         ),
     )
+
+    @property
+    def effective_grading_release_mode(self) -> str:
+        """The release mode the worker applies: the stored one, else the
+        one the configs imply (``grading_basis.project_release_mode``)."""
+        from grading_basis import project_release_mode
+
+        return project_release_mode(self)
 
     def __repr__(self):
         return f"<Project(id={self.id}, title={self.title})>"

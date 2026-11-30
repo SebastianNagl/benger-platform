@@ -218,6 +218,10 @@ class GenerationConfigStructures(BaseModel):
 
 
 # Project schemas
+#: ``projects.grading_release_mode`` (grading_basis.RELEASE_MODES).
+GradingReleaseMode = Literal["immediate", "review"]
+
+
 class ProjectBase(BaseModel):
     """Base project schema"""
 
@@ -237,6 +241,10 @@ class ProjectBase(BaseModel):
 
 class ProjectCreate(ProjectBase):
     """Schema for creating a project"""
+
+    # null: not set, the project follows its configs
+    # (grading_basis.project_release_mode).
+    grading_release_mode: Optional[GradingReleaseMode] = None
 
     is_private: bool = Field(
         False, description="Whether this is a private project (not assigned to any organization)"
@@ -418,6 +426,11 @@ class ProjectUpdate(BaseModel):
     # submitting. null = follow annotator_full_visibility_after_submit;
     # an explicit null in a PATCH resets the project to that default.
     annotator_step_detail_after_submit: Optional[bool] = None
+    # Whether the automatic gradings of a submitted answer are released at
+    # once or wait for a teacher, for every method of the project
+    # (grading_basis.project_release_mode). An explicit null resets the
+    # project to the mode its configs imply.
+    grading_release_mode: Optional[GradingReleaseMode] = None
     # False blocks pasting text copied outside BenGER in the labeling UI.
     allow_external_paste: Optional[bool] = None
     # False hides the writer's own file upload (overlay solution upload).
@@ -608,6 +621,10 @@ class ProjectResponse(ProjectBase):
     annotator_full_visibility_after_submit: bool = False
     # null = follows annotator_full_visibility_after_submit
     annotator_step_detail_after_submit: Optional[bool] = None
+    # The stored release mode (null: not set) and the one the worker
+    # applies (the stored one, else the one the configs imply).
+    grading_release_mode: Optional[GradingReleaseMode] = None
+    effective_grading_release_mode: GradingReleaseMode = "immediate"
     allow_external_paste: bool = True
     allow_solution_upload: bool = True
     handwriting_ocr_enabled: bool = True

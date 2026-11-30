@@ -1361,6 +1361,19 @@ export function EvaluationResults({
                           task.scores[mid] ?? null,
                         ]),
                       ),
+                      // Gradings waiting for a teacher's release, next to
+                      // the scores (never in them), with their review state.
+                      drafts: Object.fromEntries(
+                        displayModels
+                          .filter((mid) => task.drafts?.[mid])
+                          .map((mid) => [
+                            fileLabel(mid).name,
+                            {
+                              value: task.drafts![mid].value,
+                              review_status: task.drafts![mid].review_status,
+                            },
+                          ]),
+                      ),
                     })),
                   }
                   const blob = new Blob([JSON.stringify(exportData, null, 2)], {
@@ -1373,19 +1386,42 @@ export function EvaluationResults({
                   a.click()
                   URL.revokeObjectURL(url)
                 } else {
-                  const modelHeaders = displayModels.map(
-                    (mid) => fileLabel(mid).name,
+                  // A column with a waiting draft anywhere gets two more
+                  // columns: the draft's score and its review state.
+                  const quote = (value: string) =>
+                    `"${value.replace(/"/g, '""')}"`
+                  const draftColumns = new Set(
+                    displayModels.filter((mid) =>
+                      taskModelData.tasks.some((task) => task.drafts?.[mid]),
+                    ),
                   )
+                  const modelHeaders = displayModels.flatMap((mid) => {
+                    const name = fileLabel(mid).name
+                    return draftColumns.has(mid)
+                      ? [
+                          name,
+                          `${name} (${t('evaluation.multiFieldResults.draftBadge')})`,
+                          `${name} (${t('evaluation.multiFieldResults.draftBadge')}, review state)`,
+                        ]
+                      : [name]
+                  })
                   const header = ['task_id', 'preview', ...modelHeaders].join(
                     ',',
                   )
                   const rows = taskModelData.tasks.map((task) => {
-                    const scores = displayModels.map(
-                      (mid) => task.scores[mid] ?? '',
-                    )
+                    const scores = displayModels.flatMap((mid) => {
+                      const score = task.scores[mid] ?? ''
+                      if (!draftColumns.has(mid)) return [score]
+                      const draft = task.drafts?.[mid]
+                      return [
+                        score,
+                        draft ? draft.value : '',
+                        draft?.review_status ? quote(draft.review_status) : '',
+                      ]
+                    })
                     return [
                       task.task_id,
-                      `"${(task.task_preview || '').replace(/"/g, '""')}"`,
+                      quote(task.task_preview || ''),
                       ...scores,
                     ].join(',')
                   })
@@ -1612,6 +1648,25 @@ export function EvaluationResults({
                               const hasClickableData = isAnnotatorModel
                                 ? task.annotator_columns?.includes(modelId)
                                 : task.generation_models?.includes(modelId)
+                              // A grading waiting for a teacher's release:
+                              // shown under the score, never instead of it.
+                              const draft = task.drafts?.[modelId]
+                              const draftBadge = draft ? (
+                                <span
+                                  className="block cursor-pointer text-xs font-normal text-violet-700 hover:underline dark:text-violet-300"
+                                  title={t(
+                                    'evaluation.multiFieldResults.draftHint',
+                                  )}
+                                  data-testid="cell-draft"
+                                  onClick={() =>
+                                    handleScoreClick(task.task_id, modelId)
+                                  }
+                                >
+                                  {t('evaluation.multiFieldResults.draftCell', {
+                                    score: formatScore(draft.value),
+                                  })}
+                                </span>
+                              ) : null
 
                               return (
                                 <td
@@ -1644,6 +1699,7 @@ export function EvaluationResults({
                                       n/a
                                     </span>
                                   )}
+                                  {draftBadge}
                                 </td>
                               )
                             })}

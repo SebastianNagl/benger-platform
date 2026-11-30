@@ -402,12 +402,32 @@ export function ResultsTabs({
                       <span className="text-xs text-zinc-500 dark:text-zinc-400">
                         ({result.answer_type})
                       </span>
-                      {/* An earlier grading of the same method: history. */}
-                      {result.is_current === false && (
-                        <span className="inline-flex items-center rounded-full bg-zinc-100 px-2 py-0.5 text-xs font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
-                          {t('evaluation.multiFieldResults.historyBadge')}
+                      {/* A grading waiting for a teacher's release: shown
+                          next to the current score, never instead of it. */}
+                      {result.is_waiting_draft && (
+                        <span
+                          className="inline-flex items-center rounded-full bg-violet-100 px-2 py-0.5 text-xs font-medium text-violet-800 dark:bg-violet-900/30 dark:text-violet-300"
+                          title={t('evaluation.multiFieldResults.draftHint')}
+                          data-testid="draft-badge"
+                        >
+                          {result.review_status &&
+                          result.review_status !== 'draft'
+                            ? t(
+                                'evaluation.multiFieldResults.draftBadgeStatus',
+                                {
+                                  status: result.review_status,
+                                },
+                              )
+                            : t('evaluation.multiFieldResults.draftBadge')}
                         </span>
                       )}
+                      {/* An earlier grading of the same method: history. */}
+                      {result.is_current === false &&
+                        !result.is_waiting_draft && (
+                          <span className="inline-flex items-center rounded-full bg-zinc-100 px-2 py-0.5 text-xs font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
+                            {t('evaluation.multiFieldResults.historyBadge')}
+                          </span>
+                        )}
                       {/* Another config of the method supplies the score:
                           the official one has none for this answer. */}
                       {result.stands_in_for_config_id && (

@@ -2345,11 +2345,65 @@ API change).
     on it; a task that sets none gets its queue's limits like a platform task.
   - The organization seed script moved to the extension package
     (``benger_extended.maintenance``).
+2.100 (2026-11-30): one release mode per project and one rule for the
+  current grading (migration 170).
+  - ``projects.grading_release_mode`` (``immediate`` | ``review`` | NULL),
+    on ``ProjectCreate``/``ProjectUpdate``/``ProjectResponse`` with the read
+    only ``effective_grading_release_mode``. In a ``review`` project every
+    automatic grading of a submitted answer waits for a teacher, first
+    gradings (``reason: "held"``) and re-gradings (``reason: "regrade"``)
+    alike; in an ``immediate`` one none does and a re-grade replaces the
+    visible grading at once. NULL follows the configs. Migration 170
+    backfilled every project with automatic configs.
+  - ``grading_basis``: ``RELEASE_IMMEDIATE``, ``RELEASE_REVIEW``,
+    ``RELEASE_MODES``, ``HOLD_BY_DEFAULT_METRICS`` (``llm_judge_feedback``
+    holds unless ``auto_release`` is exactly ``True``),
+    ``release_mode_from_configs(evaluation_config)``,
+    ``project_release_mode(project, fallback_configs=None)`` and
+    ``apply_release_mode(configs, mode)``. The worker applies the project's
+    mode to every config it hands on (batch ``run_evaluation`` and the
+    on-submit ``run_single_sample_evaluation``), so
+    ``holds_first_grading(config)`` answers for the project. Changed:
+    ``stamp_grading_basis(..., regrade=True)`` writes the re-grade draft only
+    when the config holds (before: always).
+  - ``current_scores``: a row that waits for its release is never current.
+    ``pick_cells`` returns ``CellPick(current, draft)`` per cell (the draft:
+    the best waiting row not overtaken by a newer current row with a
+    result), ``pick_current`` reads it; ``row_review_status``, ``row_awaits_release``
+    and ``row_has_result`` read a row's state from its full metrics or from
+    the mirror columns. SQL: ``sql_review_status``, ``sql_has_result``,
+    ``sql_awaits_release``; ``sql_current_rank_order`` takes the keyword
+    arguments ``review_col`` and ``has_result_col`` (required), and a
+    caller keeps its window's first row only when it does not await
+    release.
+  - ``task_evaluation_metric_keys.review_status`` and ``has_result``, kept by
+    the trigger with the new SQL functions ``task_evaluation_review_status``
+    and ``task_evaluation_has_result`` (twins of
+    ``metric_filters.row_review_status`` and ``current_scores.row_has_score``).
+    A reader of the mirror's lite metrics selects both.
+  - ``metric_filters.row_review_status``, ``details_review_status``,
+    ``review_status_awaits_release``, ``REVIEW_RELEASED``.
+  - Readers: the results grids add ``drafts`` per task (``{value,
+    review_status, created_at, task_evaluation_id}`` per column), the cell
+    modal ``review_status`` and ``is_waiting_draft`` per row, the export
+    ``review_status`` and ``is_waiting_draft`` per task evaluation, and the
+    per-submission CSV ``(Entwurf)`` columns.
+  - Frontend: ``GradingReleaseModeChoice`` in the project's evaluation
+    settings and the creation wizard's settings step; the wizard's
+    ``ProjectSettings.grading_release_mode`` follows the chosen evaluation
+    configs (``release_mode_from_configs``) until the user chooses one, and
+    can be preset per kind through ``registerWizardKindPreset`` (e.g. exams:
+    ``review``). New optional slot ``EvaluationControlModalNotice`` (props
+    ``{ projectId: string }``), rendered in the evaluation control modal
+    above its start button; nothing renders without a registration.
+  - ``evaluation_methods.teacher_drafts``: the waiting drafts a teacher
+    view shows (the official config's, or a draft that would stand in for
+    it), used by the grids, the cell modal and the per-submission CSV.
 """
 
 import os
 
-CORE_API_VERSION = "2.99"
+CORE_API_VERSION = "2.100"
 
 
 def extended_required() -> bool:

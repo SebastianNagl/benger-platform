@@ -260,7 +260,10 @@ class TestExtensionLoader:
         # GRADING_REVIEW_EVENT_NULLABLE_LINKS).
         # 2.99 drops the extended tasks.* names from the platform's routing
         # table: every extension routes the tasks it registers itself.
-        assert CORE_API_VERSION == "2.99"
+        # 2.100 (after 2.99; the minor is an integer) adds projects.grading_release_mode (grading_basis release
+        # modes) and the current-grading rule that never picks a draft
+        # (current_scores.pick_cells, mirror review_status / has_result).
+        assert CORE_API_VERSION == "2.100"
 
     def test_tasks_with_feedback_for_user_empty_without_package(self):
         """Community edition: no human-feedback workflow -> empty set."""

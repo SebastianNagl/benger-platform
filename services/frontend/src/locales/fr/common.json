@@ -1505,7 +1505,8 @@
         "parameters": "Paramètres",
         "runs": "Exécutions",
         "timing": "Moment",
-        "korrektur": "Correction"
+        "korrektur": "Correction",
+        "release": "Publication"
       }
     },
     "quickActions": {
@@ -1737,6 +1738,13 @@
       "pasteOn": "Dès maintenant, du texte d'autres programmes peut être collé pendant le travail.",
       "pasteOff": "Dès maintenant, seul du texte copié dans la plateforme peut être collé pendant le travail.",
       "immediateEvaluation": "Les nouvelles remises sont évaluées immédiatement ; là où les résultats sont affichés, leurs auteurs les voient juste après la remise."
+    },
+    "gradingRelease": {
+      "description": "S'applique à chaque évaluation automatique du projet, premières évaluations et réévaluations comprises.",
+      "immediate": "Publier les évaluations immédiatement",
+      "immediateHint": "Les participants voient chaque évaluation automatique tout de suite ; une réévaluation remplace l'évaluation visible.",
+      "review": "Seulement après vérification par un enseignant",
+      "reviewHint": "Chaque évaluation automatique attend comme brouillon jusqu'à ce qu'un enseignant la publie ; d'ici là, l'évaluation publiée auparavant reste visible."
     }
   },
   "tasks": {
@@ -6066,6 +6074,10 @@
       "exportBySubmission": "Résultats par copie (CSV)",
       "exportBySubmissionFailed": "Les résultats par copie n'ont pas pu être exportés.",
       "historyBadge": "Historique",
+      "draftBadge": "Brouillon",
+      "draftBadgeStatus": "Brouillon ({status})",
+      "draftHint": "Cette évaluation attend la validation d'un enseignant. Les étudiants continuent de voir l'évaluation validée auparavant jusqu'à la validation du brouillon.",
+      "draftCell": "Brouillon {score}",
       "researchBadge": "Données de recherche",
       "standInBadge": "Score de {config}",
       "standInBadgeUnnamed": "Score d'une autre configuration",

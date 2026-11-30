@@ -137,15 +137,27 @@ class CurrentMarkers:
 
     ``current_ids``: the current score of every cell (shared/current_scores.py),
     one per (subject, evaluation config, prediction field, reference field),
-    the newest row with a score. ``method_current``: ``{row id: stands in
-    for}`` of the rows the teacher views show as the current score of their
-    method (``evaluation_methods.teacher_current_rows``), given the
-    extension's method answer.
+    the newest released or never-held row with a result. ``method_current``:
+    ``{row id: stands in for}`` of the rows the teacher views show as the
+    current score of their method (``evaluation_methods.teacher_current_rows``),
+    given the extension's method answer. ``draft_ids``: the waiting draft of
+    every cell that has one (a grading waiting for a teacher's release,
+    newer than the current row). ``review_status``: ``{row id: release
+    state}`` of every row that records one (``released`` or the waiting
+    status; rows never held are absent).
     """
 
-    def __init__(self, current_ids: set, method_current: dict):
+    def __init__(
+        self,
+        current_ids: set,
+        method_current: dict,
+        draft_ids: Optional[set] = None,
+        review_status: Optional[dict] = None,
+    ):
         self.current_ids = current_ids
         self.method_current = method_current
+        self.draft_ids = draft_ids or set()
+        self.review_status = review_status or {}
 
 
 def current_task_evaluation_markers(
@@ -172,12 +184,23 @@ def current_task_evaluation_markers(
             MK.evaluation_config_id,
             MK.metrics_lite.label("metrics"),
             MK.created_at,
+            MK.review_status,
+            MK.has_result,
         )
         .filter(MK.evaluation_id.in_(eval_run_ids))
         .yield_per(5000)
     )
     configs_lookup = current_scores.configs_by_id(getattr(project, "evaluation_config", None))
-    current = list(current_scores.pick_current(rows, configs_lookup).values())
+    review_status: dict = {}
+
+    def _noting_review(source):
+        for row in source:
+            if row.review_status is not None:
+                review_status[current_scores.row_id(row)] = row.review_status
+            yield row
+
+    picks = list(current_scores.pick_cells(_noting_review(rows), configs_lookup).values())
+    current = [pick.current for pick in picks if pick.current is not None]
     selection = evaluation_methods.build_method_selection(
         evaluation_methods.project_configs(project), method_answer
     )
@@ -192,20 +215,28 @@ def current_task_evaluation_markers(
     return CurrentMarkers(
         {current_scores.row_id(r) for r in current},
         evaluation_methods.teacher_current_rows(selection, current, submitter_of, configs_lookup),
+        {current_scores.row_id(pick.draft) for pick in picks if pick.draft is not None},
+        review_status,
     )
 
 
 def _with_current_marker(row: dict, markers: CurrentMarkers) -> dict:
     """``row`` with ``is_current``: True for the current score of its cell,
-    False for a superseded (history) row; ``is_method_current``: True for the
-    score the teacher views show for its method and subject; and
+    False for a superseded (history) row or a draft; ``is_method_current``:
+    True for the score the teacher views show for its method and subject;
     ``stands_in_for_config_id``: the official config whose missing score this
-    row replaces (else None). Additive: the importer ignores the keys and
-    recomputes currency from the rows themselves."""
+    row replaces (else None); ``review_status``: the row's release state
+    (None for a row never held, ``released``, else the waiting status);
+    ``is_waiting_draft``: True for the draft of its cell that waits for a
+    teacher's release (shown next to the current score, never instead of
+    it). Additive: the importer ignores the keys and recomputes currency
+    from the rows themselves."""
     key = str(row["id"]) if row.get("id") is not None else None
     row["is_current"] = key in markers.current_ids
     row["is_method_current"] = key in markers.method_current
     row["stands_in_for_config_id"] = markers.method_current.get(key)
+    row["review_status"] = markers.review_status.get(key)
+    row["is_waiting_draft"] = key in markers.draft_ids
     return row
 
 

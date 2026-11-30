@@ -19,6 +19,7 @@ import type {
   DefaultsMode,
   RecommendedConsensus,
 } from '@/components/projects/GenerationDefaultsCard'
+import { GradingReleaseModeChoice } from '@/components/projects/GradingReleaseModeChoice'
 import {
   SettingField,
   SettingRow,
@@ -29,6 +30,7 @@ import { SubSection } from '@/components/projects/SubSection'
 import { Checkbox } from '@/components/shared/Checkbox'
 import { Input } from '@/components/shared/Input'
 import { Label } from '@/components/shared/Label'
+import type { GradingReleaseMode } from '@/types/labelStudio'
 import type { ReactNode } from 'react'
 
 interface EvaluationDefaultsCardProps {
@@ -49,6 +51,9 @@ interface EvaluationDefaultsCardProps {
   /** Sofortige Evaluation (group "Zeitpunkt"). */
   immediateEvaluation?: boolean
   onImmediateEvaluationChange?: (enabled: boolean) => void
+  /** Release mode of every automatic grading (group "Freigabe"). */
+  releaseMode?: GradingReleaseMode
+  onReleaseModeChange?: (mode: GradingReleaseMode) => void
   /** Extension content shown as its own group (e.g. Korrektur policy). */
   korrekturSettings?: ReactNode
 }
@@ -69,6 +74,8 @@ export function EvaluationDefaultsCard({
   setRunsPerTask,
   immediateEvaluation,
   onImmediateEvaluationChange,
+  releaseMode,
+  onReleaseModeChange,
   korrekturSettings,
 }: EvaluationDefaultsCardProps) {
   return (
@@ -312,6 +319,19 @@ export function EvaluationDefaultsCard({
                   }
                 />
               }
+            />
+          </SettingsGroup>
+        ) : null}
+        {onReleaseModeChange ? (
+          <SettingsGroup
+            title={t('project.settings.groups.release')}
+            description={t('project.gradingRelease.description')}
+            data-testid="evaluation-release-group"
+          >
+            <GradingReleaseModeChoice
+              t={t}
+              value={releaseMode ?? 'immediate'}
+              onChange={onReleaseModeChange}
             />
           </SettingsGroup>
         ) : null}

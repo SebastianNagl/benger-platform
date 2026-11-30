@@ -7,7 +7,7 @@
  */
 
 import '@testing-library/jest-dom'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ProjectCreationWizard } from '../ProjectCreationWizard'
 
@@ -868,12 +868,207 @@ describe('ProjectCreationWizard', () => {
           expect.objectContaining({
             title: 'Bare Project',
             description: '',
+            grading_release_mode: 'immediate',
           }),
         )
       })
 
       await waitFor(() => {
         expect(mockPush).toHaveBeenCalledWith('/projects/project-123')
+      })
+    })
+
+    it('sends the release mode chosen in the settings step', async () => {
+      const user = userEvent.setup()
+      mockCreateProject.mockResolvedValue({ id: 'project-review' })
+      mockFetchProject.mockResolvedValue({})
+
+      render(<ProjectCreationWizard />)
+      await user.type(
+        screen.getByTestId('project-create-name-input'),
+        'Review Project',
+      )
+      await user.click(screen.getByTestId('project-create-next-button'))
+      const immediate = within(
+        await screen.findByTestId('grading-release-mode-immediate'),
+      ).getByRole('radio')
+      const review = within(
+        screen.getByTestId('grading-release-mode-review'),
+      ).getByRole('radio')
+      expect(immediate).toBeChecked()
+      await user.click(review)
+      expect(review).toBeChecked()
+      await user.click(screen.getByTestId('project-create-submit-button'))
+
+      await waitFor(() => {
+        expect(mockCreateProject).toHaveBeenCalledWith(
+          expect.objectContaining({ grading_release_mode: 'review' }),
+        )
+      })
+      await waitFor(() => {
+        expect(mockUpdate).toHaveBeenCalledWith(
+          'project-review',
+          expect.objectContaining({ grading_release_mode: 'review' }),
+        )
+      })
+    })
+
+    it('starts from the release mode a kind preset sets', async () => {
+      const { registerWizardKindPreset, _resetWizardKindPresets } =
+        jest.requireActual('@/lib/extensions/wizardTemplates')
+      _resetWizardKindPresets()
+      registerWizardKindPreset('exam', (data: any) => ({
+        settings: { ...data.settings, grading_release_mode: 'review' },
+      }))
+      try {
+        const user = userEvent.setup()
+        mockCreateProject.mockResolvedValue({ id: 'project-exam' })
+        mockFetchProject.mockResolvedValue({})
+
+        render(<ProjectCreationWizard />)
+        await user.type(
+          screen.getByTestId('project-create-name-input'),
+          'Exam Project',
+        )
+        await user.click(screen.getByTestId('project-kind-exam'))
+        for (
+          let i = 0;
+          i < 6 && !screen.queryByTestId('project-create-submit-button');
+          i++
+        ) {
+          await user.click(screen.getByTestId('project-create-next-button'))
+        }
+        expect(
+          within(screen.getByTestId('grading-release-mode-review')).getByRole(
+            'radio',
+          ),
+        ).toBeChecked()
+        await user.click(screen.getByTestId('project-create-submit-button'))
+
+        await waitFor(() => {
+          expect(mockCreateProject).toHaveBeenCalledWith(
+            expect.objectContaining({
+              kind: 'exam',
+              grading_release_mode: 'review',
+            }),
+          )
+        })
+      } finally {
+        _resetWizardKindPresets()
+      }
+    })
+
+    describe('release mode preselected from the evaluation configs', () => {
+      // A judge that holds its feedback for a teacher unless told otherwise
+      // (grading_basis.HOLD_BY_DEFAULT_METRICS).
+      const FEEDBACK_JUDGE = {
+        id: 'feedback-1',
+        metric: 'llm_judge_feedback',
+        prediction_fields: ['__all_human__'],
+        reference_fields: [],
+        enabled: true,
+      }
+      let reset: () => void
+      beforeEach(() => {
+        const { registerWizardKindPreset, _resetWizardKindPresets } =
+          jest.requireActual('@/lib/extensions/wizardTemplates')
+        reset = _resetWizardKindPresets
+        reset()
+        registerWizardKindPreset('exam', (data: any) => ({
+          features: { ...data.features, evaluation: true },
+          evaluationConfigs: [FEEDBACK_JUDGE],
+        }))
+        mockFetchProject.mockResolvedValue({})
+      })
+      afterEach(() => reset())
+
+      const radio = (mode: string) =>
+        within(screen.getByTestId(`grading-release-mode-${mode}`)).getByRole(
+          'radio',
+        )
+
+      async function toSettings(user: ReturnType<typeof userEvent.setup>) {
+        for (
+          let i = 0;
+          i < 10 && !screen.queryByTestId('project-create-submit-button');
+          i++
+        ) {
+          await user.click(screen.getByTestId('project-create-next-button'))
+        }
+        await screen.findByTestId('grading-release-mode-review')
+      }
+
+      it('preselects review for a feedback judge and creates the project so', async () => {
+        const user = userEvent.setup()
+        mockCreateProject.mockResolvedValue({ id: 'project-feedback' })
+        render(<ProjectCreationWizard />)
+        await user.type(
+          screen.getByTestId('project-create-name-input'),
+          'Feedback Project',
+        )
+        await user.click(screen.getByTestId('project-kind-exam'))
+        await toSettings(user)
+        expect(radio('review')).toBeChecked()
+        await user.click(screen.getByTestId('project-create-submit-button'))
+        await waitFor(() => {
+          expect(mockCreateProject).toHaveBeenCalledWith(
+            expect.objectContaining({ grading_release_mode: 'review' }),
+          )
+        })
+        await waitFor(() => {
+          expect(mockUpdate).toHaveBeenCalledWith(
+            'project-feedback',
+            expect.objectContaining({ grading_release_mode: 'review' }),
+          )
+        })
+      })
+
+      it('follows the configs while nobody chose a mode', async () => {
+        const user = userEvent.setup()
+        mockCreateProject.mockResolvedValue({ id: 'project-plain' })
+        render(<ProjectCreationWizard />)
+        await user.type(
+          screen.getByTestId('project-create-name-input'),
+          'Plain Project',
+        )
+        await user.click(screen.getByTestId('project-kind-exam'))
+        // Without evaluation the feedback judge is not saved.
+        await enableFeature(user, 'evaluation')
+        await toSettings(user)
+        expect(radio('immediate')).toBeChecked()
+        await user.click(screen.getByTestId('project-create-submit-button'))
+        await waitFor(() => {
+          expect(mockCreateProject).toHaveBeenCalledWith(
+            expect.objectContaining({ grading_release_mode: 'immediate' }),
+          )
+        })
+      })
+
+      it('keeps the mode the user chose when the methods change afterwards', async () => {
+        const user = userEvent.setup()
+        mockCreateProject.mockResolvedValue({ id: 'project-chosen' })
+        render(<ProjectCreationWizard />)
+        await user.type(
+          screen.getByTestId('project-create-name-input'),
+          'Chosen Project',
+        )
+        await user.click(screen.getByTestId('project-kind-exam'))
+        await toSettings(user)
+        await user.click(radio('immediate'))
+        while (!screen.queryByTestId('wizard-feature-evaluation')) {
+          await user.click(screen.getByTestId('project-create-back-button'))
+        }
+        // Switching evaluation off and on again changes the saved methods.
+        await enableFeature(user, 'evaluation')
+        await enableFeature(user, 'evaluation')
+        await toSettings(user)
+        expect(radio('immediate')).toBeChecked()
+        await user.click(screen.getByTestId('project-create-submit-button'))
+        await waitFor(() => {
+          expect(mockCreateProject).toHaveBeenCalledWith(
+            expect.objectContaining({ grading_release_mode: 'immediate' }),
+          )
+        })
       })
     })
 

@@ -1896,6 +1896,15 @@ def run_evaluation(
                 [c for c in evaluation_configs if c.get("enabled", True)],
                 lambda name: flag_enabled_or_default(db, evaluation.created_by, name),
             )
+            # The project's release mode decides, for every config alike,
+            # whether its gradings of submitted answers (first gradings and
+            # re-gradings) are released or wait for a teacher
+            # (grading_basis.apply_release_mode).
+            from grading_basis import apply_release_mode, project_release_mode
+
+            enabled_configs = apply_release_mode(
+                enabled_configs, project_release_mode(project, enabled_configs)
+            )
             if not enabled_configs:
                 evaluation.status = "failed"
                 evaluation.error_message = "No enabled evaluation configurations"
@@ -2561,8 +2570,9 @@ def run_evaluation(
                 if evaluation.eval_metadata else None
             )
 
-            # A re-grade cell runs only the configs it re-grades and writes
-            # its answer rows as drafts (grading_basis.stamp_rows).
+            # A re-grade cell runs only the configs it re-grades; in a review
+            # project it writes its answer rows as drafts, in an immediate
+            # one they replace the visible grading (grading_basis.stamp_rows).
             regrade_kwargs = {"regrade": True} if outdated_only else {}
             header_sigs = []
             for (cell_task_id, cell_gen_id, cell_already_done) in gen_cells:
@@ -2952,7 +2962,8 @@ def _run_grading_finalize_hook(evaluation_run_id: str, success: bool) -> None:
 def _stamp_immediate_grading_basis(task_evals, configs) -> None:
     """Record on each row of an immediate grading the grading scheme its
     config graded it on and, for a config that holds its grading on submit
-    (``auto_release: false``), the held draft review
+    (a project in review mode, ``grading_basis.holds_first_grading``), the
+    held draft review
     (``grading_basis.stamp_grading_basis(..., on_submit=True)``).
 
     Each config job already stores the held draft with its own row
@@ -3224,6 +3235,17 @@ def run_single_sample_evaluation(
         project_for_snapshot = (
             db.query(Project).filter(Project.id == project_id).first()
         )
+        # The project's release mode decides, for every config alike,
+        # whether this grading is released or waits for a teacher
+        # (grading_basis.apply_release_mode); the failure handlers below hold
+        # committed rows with the same configs.
+        if project_for_snapshot is not None:
+            from grading_basis import apply_release_mode, project_release_mode
+
+            evaluation_configs = apply_release_mode(
+                evaluation_configs,
+                project_release_mode(project_for_snapshot, evaluation_configs),
+            )
         run_provenance: Dict[str, Any] = {}
         if project_for_snapshot is not None:
             run_provenance = {
