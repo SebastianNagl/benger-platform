@@ -102,7 +102,6 @@ app.conf.task_routes = (celery_queues.route_task,)
 app.conf.task_queues = celery_queues.celery_queue_defs()
 
 
-
 def apply_task_annotations() -> None:
     """Build ``task_annotations`` from the routing table and apply it.
 
