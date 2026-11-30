@@ -34,7 +34,7 @@ from datetime import datetime, timezone
 from fastapi.responses import Response
 
 import current_scores
-from evaluation_methods import project_configs, teacher_current_rows
+from evaluation_methods import project_configs, teacher_current_rows, teacher_drafts
 from metric_filters import graded_reference_fields
 from spreadsheet_cells import formula_safe
 from user_display import masked_name
@@ -218,6 +218,7 @@ async def export_project_results_by_submission(
     current = [pick.current for pick in picks if pick.current is not None]
     drafts = [pick.draft for pick in picks if pick.draft is not None]
     shown = teacher_current_rows(selection, current, submitter_of, configs_lookup)
+    shown_drafts = teacher_drafts(selection, current, drafts, shown, submitter_of, configs_lookup)
 
     # Per (annotation, column): the newest current row with a score, a row of
     # the official config before a stand-in's (a stand-in graded once per
@@ -260,8 +261,10 @@ async def export_project_results_by_submission(
     for row in drafts:
         config_id = current_scores.cell_config_id(row.evaluation_config_id, row.field_name)
         row_ref = current_scores.cell_ref_field(row.field_name, configs_lookup.get(config_id))
-        for index, (_label, ids, _grouped, ref) in enumerate(columns):
+        for index, (_label, ids, grouped, ref) in enumerate(columns):
             if config_id not in ids or row_ref not in ("", ref):
+                continue
+            if grouped and str(row.id) not in shown_drafts:
                 continue
             if _extract_primary_score(row.metrics) is None:
                 continue

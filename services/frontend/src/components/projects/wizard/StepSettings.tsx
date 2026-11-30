@@ -305,7 +305,10 @@ export function StepSettings({
             t={t}
             value={settings.grading_release_mode ?? 'immediate'}
             onChange={(grading_release_mode) =>
-              update({ grading_release_mode })
+              update({
+                grading_release_mode,
+                grading_release_mode_chosen: true,
+              })
             }
           />
         </div>

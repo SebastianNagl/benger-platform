@@ -339,6 +339,56 @@ class TestCellModal:
             s["a_ref2"].id, official_draft.id, s["b_row"].id, research_draft.id,
         }
 
+    @staticmethod
+    async def _research_draft_only(db, s):
+        """A held re-grade by CFG_B (research for Student One, whose official
+        CFG_A has a score and no draft)."""
+        regrade = await _make_eval_run(db, s["project"], model_id="annotator:Student One")
+        await _make_task_evaluation(
+            db, regrade, s["task"], annotation=s["ann"],
+            field_name=f"{CFG_B}|human:loesung|task.musterloesung", evaluation_config_id=CFG_B,
+            metrics={"llm_judge_custom": 0.3, "llm_judge_custom_details": {"review": {"status": "draft"}}},
+            created_at=datetime.now(timezone.utc) - timedelta(minutes=5),
+        )
+        await db.commit()
+
+    @pytest.mark.asyncio
+    async def test_grid_hides_the_waiting_draft_of_a_research_config(
+        self, async_test_client, async_test_db
+    ):
+        s = await _seed(async_test_db)
+        await self._research_draft_only(async_test_db, s)
+        with _grouped(), _as_user(s["owner"]):
+            grid = await async_test_client.get(
+                _grid_url(s["project"].id, metric="llm_judge_custom", method_group="notenpunkte")
+            )
+            scoped = await async_test_client.get(
+                _grid_url(s["project"].id, metric="llm_judge_custom", evaluation_config_id=CFG_B)
+            )
+        assert grid.status_code == 200, grid.text
+        cell = next(t for t in grid.json()["tasks"] if t["task_id"] == s["task"].id)
+        assert cell["scores"]["annotator:Student One"] == pytest.approx(0.95)
+        assert "annotator:Student One" not in cell["drafts"]
+        # Asked for CFG_B by name, its draft is shown next to its score.
+        cell = next(t for t in scoped.json()["tasks"] if t["task_id"] == s["task"].id)
+        assert cell["drafts"]["annotator:Student One"]["value"] == pytest.approx(0.3)
+
+    @pytest.mark.asyncio
+    async def test_csv_hides_the_waiting_draft_of_a_research_config(
+        self, async_test_client, async_test_db
+    ):
+        s = await _seed(async_test_db)
+        await self._research_draft_only(async_test_db, s)
+        with _grouped(), _as_user(s["owner"]):
+            resp = await async_test_client.get(
+                f"{BASE}/projects/{s['project'].id}/results/by-submission"
+            )
+        assert resp.status_code == 200, resp.text
+        rows = list(csv.reader(io.StringIO(resp.text)))
+        assert not any("Entwurf" in column for column in rows[0])
+        by_submitter = {r[2]: r for r in rows[1:]}
+        assert by_submitter[s["student"].id][5] == "0.95"
+
 
 @pytest.mark.integration
 class TestOfficialConfigWithoutAScore:

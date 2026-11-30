@@ -289,6 +289,7 @@ describe('StepSettings — release mode', () => {
     expect(onSettingsChange).toHaveBeenCalledWith({
       ...settings,
       grading_release_mode: 'immediate',
+      grading_release_mode_chosen: true,
     })
   })
 })

@@ -13,7 +13,7 @@ import current_scores
 from human_graded_metrics import sql_scored_run
 from user_display import masked_name
 
-from evaluation_methods import teacher_current_rows, teacher_rows
+from evaluation_methods import teacher_current_rows, teacher_drafts, teacher_rows
 
 from .method_selection import load_method_selection
 
@@ -141,6 +141,9 @@ async def _add_annotator_cells(
 
     if task_drafts is None:
         return
+    if shown is not None:
+        shown_drafts = teacher_drafts(selection, rows, drafts, shown, user_of, configs_by_id)
+        drafts = [r for r in drafts if current_scores.row_id(r) in shown_drafts]
     for r in drafts:
         score = _extract_primary_score(r.metrics)
         if score is None:
@@ -1509,19 +1512,16 @@ async def get_sample_result_by_task_model(
             return selection.is_official(_config_of(sr), submitter_of.get(sr.annotation_id))
 
         if not include_research and selection is not None:
-            shown_drafts = {
-                p.draft.id
-                for p in cell_picks
-                if p.draft is not None
-                and (
-                    (p.current is not None and str(p.current.id) in shown)
-                    or selection.is_official(
-                        _config_of(p.draft), submitter_of.get(p.draft.annotation_id)
-                    )
-                )
-            }
+            shown_drafts = teacher_drafts(
+                selection,
+                [p.current for p in cell_picks if p.current is not None],
+                [p.draft for p in cell_picks if p.draft is not None],
+                shown,
+                submitter_of,
+                project_configs_by_id,
+            )
             sample_results = [
-                sr for sr in sample_results if str(sr.id) in shown or sr.id in shown_drafts
+                sr for sr in sample_results if str(sr.id) in shown or str(sr.id) in shown_drafts
             ]
 
         if not include_history:

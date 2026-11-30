@@ -239,6 +239,39 @@ def teacher_rows(
     return out
 
 
+def teacher_drafts(
+    selection: MethodSelection,
+    current: Iterable[Any],
+    drafts: Iterable[Any],
+    shown: Mapping[str, Any],
+    submitter_of: Optional[Mapping[Any, Any]] = None,
+    configs_by_id: Optional[Mapping[str, Mapping[str, Any]]] = None,
+) -> Set[str]:
+    """The ids of the waiting drafts a teacher view shows.
+
+    ``current`` and ``drafts`` are the current rows and the waiting drafts of
+    their cells (``current_scores.pick_cells``), ``shown`` the rows the view
+    shows (:func:`teacher_current_rows` or :func:`teacher_rows`). A draft is
+    shown when the current row of its cell is, or when its config is
+    official for the subject; a research-only config's draft never is.
+    """
+    submitters = {str(k): v for k, v in (submitter_of or {}).items()}
+    current_of = {current_scores.cell_key(row, configs_by_id): row for row in current}
+    out: Set[str] = set()
+    for draft in drafts:
+        key = current_scores.cell_key(draft, configs_by_id)
+        kind, subject_id, config_id = key[0], key[1], key[2]
+        if config_id in selection.research_only:
+            continue
+        cell_current = current_of.get(key)
+        user_id = submitters.get(subject_id) if kind == current_scores.SUBJECT_ANNOTATION else None
+        if (
+            cell_current is not None and current_scores.row_id(cell_current) in shown
+        ) or selection.is_official(config_id, None if user_id is None else str(user_id)):
+            out.add(current_scores.row_id(draft))
+    return out
+
+
 def _enabled(configs: Iterable[Any]) -> List[Dict[str, Any]]:
     out = []
     for config in configs or []:
