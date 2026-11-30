@@ -85,6 +85,7 @@ from sqlalchemy.orm import joinedload
 # models must be imported before project_models so the User mapper is registered
 # when project_models' relationships resolve (see benger-platform CLAUDE.md).
 from models import (
+    GRADING_REVIEW_PERSON_COLUMNS,
     EvaluationJudgeRun,
     EvaluationRun,
     EvaluationRunMetric,
@@ -100,6 +101,7 @@ from models import (
     ResponseGeneration,
     TaskEvaluation,
     User,
+    split_review_people,
 )
 from project_models import (
     Annotation,
@@ -135,6 +137,7 @@ from questionnaires import (
 from serializers import (
     CALL_TELEMETRY_FIELDS,
     GRADING_REVIEW_EVENT_FIELDS,
+    GRADING_REVIEW_EVENT_PERSON_FIELDS,
     TASK_RUBRIC_REVIEW_EVENT_FIELDS,
     _parse_iso,
 )
@@ -2461,8 +2464,11 @@ def _insert_grading_review_event(ctx: _FullImportContext, data: dict) -> None:
     pointed at their imported rows (NULL when they did not come along, as
     after their deletion). The person follows ``matched_user_ids`` (the same
     account, the same person by email, or their own placeholder), else
-    NULL: a review is never attributed to whoever runs the import. The JSON
-    columns round-trip as exported."""
+    NULL: a review is never attributed to whoever runs the import. The same
+    holds for the people its review snapshots name (the person columns,
+    core 2.97); an export from before 2.97 still has them inside
+    ``review_before`` / ``review_after``, and they move to their columns the
+    same way. The JSON columns otherwise round-trip as exported."""
     if not isinstance(data, dict):
         return
     task_id = ctx.id_mappings["tasks"].get(data.get("task_id"))
@@ -2470,9 +2476,20 @@ def _insert_grading_review_event(ctx: _FullImportContext, data: dict) -> None:
     if not task_id or not isinstance(event, str) or not event:
         return
     values = {field: data.get(field) for field in GRADING_REVIEW_EVENT_FIELDS}
+    people = {
+        column: ctx.matched_user_ids.get(data.get(column))
+        for column in GRADING_REVIEW_EVENT_PERSON_FIELDS
+    }
+    for json_column in ("review_before", "review_after", "context"):
+        values[json_column], named = split_review_people(values[json_column])
+        for key, source_id in named.items():
+            column = GRADING_REVIEW_PERSON_COLUMNS.get((json_column, key))
+            if column and people[column] is None:
+                people[column] = ctx.matched_user_ids.get(source_id)
     ctx.db.add(
         GradingReviewEvent(
             **values,
+            **people,
             id=str(uuid.uuid4()),
             project_id=ctx.new_project_id,
             task_id=task_id,

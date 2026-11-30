@@ -2267,11 +2267,40 @@ API change).
     another method, or the user picks another metric on the metric step (an
     ``onDraftChange`` swap keeps it). Both props are optional, and editors
     that ignore them are unaffected.
+2.97 (2026-11-30): the people of the grading review history live only in
+  columns (migration 169; API and workers).
+  - ``grading_review_events`` gets four nullable person columns, each a
+    ``users`` foreign key with ``ON DELETE SET NULL``:
+    ``reviewed_by_before``, ``checked_by_before``, ``reviewed_by_after`` and
+    ``checked_by_after``, the ``reviewed_by`` and ``checked_by`` of the
+    review snapshots ``review_before`` / ``review_after``. The JSON columns
+    (``review_before``, ``review_after``, ``context``) no longer hold user
+    ids: a CHECK (``ck_grading_review_events_no_people_in_json``) refuses
+    ``reviewed_by`` and ``checked_by`` keys in them. Deleting an account
+    empties every column that named the person.
+  - Writers: set the person columns and leave those keys out of the
+    snapshots. A writer that still hands in snapshots with them keeps
+    working unchanged: the model moves them to their columns on insert
+    (``models.split_review_people``, ``GRADING_REVIEW_PERSON_COLUMNS``), and
+    a column the writer set itself wins. Readers that want who a snapshot
+    names read the columns. Put no other user id into ``context`` or
+    ``diff``; ``actor_id`` stays who made the step.
+  - The append-only trigger keeps one exception, now listed in
+    ``models.GRADING_REVIEW_EVENT_NULLABLE_LINKS``: an UPDATE may only set
+    ``task_evaluation_id``, ``annotation_id``, ``actor_id`` and the four
+    person columns to NULL (their ``ON DELETE SET NULL`` actions).
+  - Migration 169 moved the people already stored in the JSON (the
+    backfill of migration 166 and the overlay's entries) to the columns and
+    stripped them from the JSON; an id that is no longer a user stays NULL.
+  - Full project exports carry the person columns as source ids (and the
+    users they name); imports map them like ``actor_id``, and move the
+    people an export from before 2.97 still has in the JSON to the columns
+    the same way.
 """
 
 import os
 
-CORE_API_VERSION = "2.94"
+CORE_API_VERSION = "2.97"
 
 
 def extended_required() -> bool:

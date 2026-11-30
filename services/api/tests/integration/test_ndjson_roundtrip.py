@@ -61,6 +61,7 @@ from import_stream import (  # noqa: E402
     _maybe_decompress,
     _maybe_unzip,
 )
+from serializers import GRADING_REVIEW_EVENT_PERSON_FIELDS  # noqa: E402
 
 
 def _uid() -> str:
@@ -1779,8 +1780,11 @@ class TestGradingReviewRoundtrip:
     2.92) travels with a full project export, in the comprehensive JSON and
     the NDJSON format. Each entry is pointed at the imported task, grading
     and submission; who reviewed follows the person, unknown people become
-    NULL, never the importer. An entry whose grading is gone stays without
-    one."""
+    NULL, never the importer. The same holds for the people its review
+    snapshots name (the person columns, core 2.97): they travel as columns,
+    never in the JSON, and an export from before 2.97 that still has them
+    in the JSON gets them moved to the columns. An entry whose grading is
+    gone stays without one."""
 
     RELEASED_AT = "2026-11-21T10:30:00+00:00"
 
@@ -1794,6 +1798,8 @@ class TestGradingReviewRoundtrip:
         run = db.query(EvaluationRun).filter(EvaluationRun.project_id == project.id).first()
         judge = db.query(EvaluationJudgeRun).filter(EvaluationJudgeRun.evaluation_id == run.id).first()
         review = {"status": "released", "released_by": "teacher", "markdown": "Gut."}
+        # As the overlay hands it in: the people inside the snapshot.
+        named = {**review, "reviewed_by": reviewer.id, "checked_by": admin.id}
         grading = TaskEvaluation(
             id=_uid(), evaluation_id=run.id, judge_run_id=judge.id, task_id=task.id,
             annotation_id=ann.id, field_name="cfg-fb|answer|", evaluation_config_id="cfg-fb",
@@ -1815,7 +1821,7 @@ class TestGradingReviewRoundtrip:
             GradingReviewEvent(
                 id=_uid(), project_id=project.id, task_id=task.id, task_evaluation_id=grading.id,
                 annotation_id=ann.id, evaluation_config_id="cfg-fb", metric="llm_judge_feedback",
-                actor_id=reviewer.id, event="released", review_after=review,
+                actor_id=reviewer.id, event="released", review_after=named,
                 context={"provenance": "ai_edited"},
                 created_at=datetime.fromisoformat(self.RELEASED_AT),
             ),
@@ -1831,7 +1837,7 @@ class TestGradingReviewRoundtrip:
         db.commit()
         return grading, events
 
-    def _assert_imported(self, db, new_id, reviewer_id, *, actor_ids=None):
+    def _assert_imported(self, db, new_id, reviewer_id, *, actor_ids=None, people=None):
         from models import GradingReviewEvent
 
         events = (
@@ -1859,6 +1865,16 @@ class TestGradingReviewRoundtrip:
         assert edited.evaluation_config_id == "cfg-fb"
         assert edited.metric == "llm_judge_feedback"
         assert released.context == {"provenance": "ai_edited"}
+        assert released.review_after == {
+            "status": "released", "released_by": "teacher", "markdown": "Gut.",
+        }
+        if people is not None:
+            assert {
+                (e.event, c): getattr(e, c)
+                for e in (edited, released)
+                for c in GRADING_REVIEW_EVENT_PERSON_FIELDS
+                if getattr(e, c)
+            } == people
         assert released.created_at.isoformat() == self.RELEASED_AT
         assert orphan.task_evaluation_id is None and orphan.annotation_id is None
         assert orphan.context == {"backfill": True}
@@ -1875,11 +1891,22 @@ class TestGradingReviewRoundtrip:
         assert last_grading < types.index("grading_review_event")
         assert lines[-1]["statistics"]["total_grading_review_events"] == 3
         assert reviewer.id in {r["id"] for r in lines if r["_type"] == "user"}
+        released = [r for r in lines if r["_type"] == "grading_review_event"][1]
+        assert (released["reviewed_by_after"], released["checked_by_after"]) == (
+            reviewer.id, admin.id,
+        )
+        assert "reviewed_by" not in released["review_after"]
 
         ndjson = "\n".join(json.dumps(r) for r in lines) + "\n"
         result = run_ndjson_import(test_db, io.BytesIO(ndjson.encode()), admin.id)
         assert result["statistics"]["imported_counts"]["grading_review_events"] == 3
-        imported = self._assert_imported(test_db, result["project_id"], reviewer.id)
+        imported = self._assert_imported(
+            test_db, result["project_id"], reviewer.id,
+            people={
+                ("released", "reviewed_by_after"): reviewer.id,
+                ("released", "checked_by_after"): admin.id,
+            },
+        )
         assert {e.id for e in imported}.isdisjoint({e.id for e in events})
 
     def test_comprehensive_roundtrip_and_unknown_people(self, test_db, full_project, test_users):
@@ -1899,9 +1926,34 @@ class TestGradingReviewRoundtrip:
 
         stranger = _uid()
         payload["grading_review_events"][0]["actor_id"] = stranger
+        payload["grading_review_events"][1]["checked_by_after"] = stranger
         result = run_full_project_import(test_db, io.BytesIO(json.dumps(payload).encode()), admin.id)
         self._assert_imported(
-            test_db, result["project_id"], None, actor_ids=[None, reviewer.id, None]
+            test_db, result["project_id"], None, actor_ids=[None, reviewer.id, None],
+            people={("released", "reviewed_by_after"): reviewer.id},
+        )
+
+    def test_an_export_from_before_2_97_has_the_people_in_the_json(
+        self, test_db, full_project, test_users
+    ):
+        project, admin = full_project
+        reviewer = test_users[1]
+        self._seed(test_db, project, admin, reviewer)
+        payload = json.loads("".join(stream_comprehensive_project_data_json(test_db, project.id)))
+        edited, released = payload["grading_review_events"][:2]
+        for record in payload["grading_review_events"]:
+            for field in GRADING_REVIEW_EVENT_PERSON_FIELDS:
+                record.pop(field)
+        edited["review_before"]["checked_by"] = reviewer.id
+        released["review_after"].update(reviewed_by=reviewer.id, checked_by=_uid())
+
+        result = run_full_project_import(test_db, io.BytesIO(json.dumps(payload).encode()), admin.id)
+        self._assert_imported(
+            test_db, result["project_id"], reviewer.id,
+            people={
+                ("edited", "checked_by_before"): reviewer.id,
+                ("released", "reviewed_by_after"): reviewer.id,
+            },
         )
 
     def test_projects_without_a_history_export_no_key(self, test_db, full_project):

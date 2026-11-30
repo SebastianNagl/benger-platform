@@ -9,9 +9,10 @@ before and after, a diff, the app version and a context. A ``BEFORE UPDATE``
 trigger refuses every UPDATE except setting ``task_evaluation_id``,
 ``annotation_id`` and/or ``actor_id`` to NULL (their ``ON DELETE SET NULL``
 actions); DELETE stays allowed (project and task cascades, account
-erasure). The trigger SQL is the same as
-``models.GRADING_REVIEW_EVENTS_APPEND_ONLY_DDL``, kept verbatim here because
-a migration never imports the models.
+erasure). The trigger SQL is the one of core 2.92, kept verbatim here
+because a migration never imports the models; migration 169 replaces it
+with the current ``models.GRADING_REVIEW_EVENTS_DDL`` and moves the people
+this backfill left in ``review_after`` into columns.
 
 Backfill, exact: until now a grading's review lived only in the JSON of its
 row (``metrics[<metric>].details.review``, or ``review`` in the flat

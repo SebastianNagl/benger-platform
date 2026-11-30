@@ -139,16 +139,28 @@ GRADING_REVIEW_EVENT_FIELDS = (
 )
 
 
+#: The person columns of a ``grading_review_events`` row besides
+#: ``actor_id`` (the people its review snapshots name, core 2.97).
+GRADING_REVIEW_EVENT_PERSON_FIELDS = (
+    "reviewed_by_before",
+    "checked_by_before",
+    "reviewed_by_after",
+    "checked_by_after",
+)
+
+
 def serialize_grading_review_event(event) -> dict:
     """Export shape for a ``grading_review_events`` row (the review history
-    of a grading). ``task_id``, ``task_evaluation_id``, ``annotation_id``
-    and ``actor_id`` are the source ids; the importer remaps them."""
+    of a grading). ``task_id``, ``task_evaluation_id``, ``annotation_id``,
+    ``actor_id`` and the person columns are the source ids; the importer
+    remaps them."""
     return {
         "id": event.id,
         "task_id": event.task_id,
         "task_evaluation_id": event.task_evaluation_id,
         "annotation_id": event.annotation_id,
         "actor_id": event.actor_id,
+        **{field: getattr(event, field) for field in GRADING_REVIEW_EVENT_PERSON_FIELDS},
         "created_at": _isoformat(event.created_at),
         **{field: getattr(event, field) for field in GRADING_REVIEW_EVENT_FIELDS},
     }

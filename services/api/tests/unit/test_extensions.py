@@ -251,7 +251,10 @@ class TestExtensionLoader:
         # onBeforeTaskQuestionnairePending.
         # 2.94 adds the MetricEditorProps hooks onDraftChange and
         # onSaveTransform.
-        assert CORE_API_VERSION == "2.94"
+        # 2.97 moves the people of grading_review_events into person columns
+        # (split_review_people, GRADING_REVIEW_PERSON_COLUMNS,
+        # GRADING_REVIEW_EVENT_NULLABLE_LINKS).
+        assert CORE_API_VERSION == "2.97"
 
     def test_tasks_with_feedback_for_user_empty_without_package(self):
         """Community edition: no human-feedback workflow -> empty set."""
