@@ -280,7 +280,7 @@ class TestHeldOnSubmit:
 
 
 class TestReleaseMode:
-    """One release mode per project (core 2.98): stored on the project, else
+    """One release mode per project (core 2.100): stored on the project, else
     implied by its configs, and written into every config the worker hands
     on."""
 

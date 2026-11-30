@@ -3,9 +3,9 @@
 The API has its own Celery app (``celery_client._create_celery_app``) that is
 dispatch-only -- it never registers a task. Before the worker-pool split it also
 had no ``task_routes`` at all, so where a message landed was decided by whatever
-``queue=`` each call site happened to pass. That is how
-``tasks.grade_and_schedule_card`` ended up on Celery's default ``celery`` queue:
-its call site simply passes no queue.
+``queue=`` each call site happened to pass. That is how an extension's
+flashcard grading task ended up on Celery's default ``celery`` queue: its call
+site simply passes no queue.
 """
 
 import celery_queues
@@ -23,9 +23,6 @@ def router():
     [
         # The task this whole change exists for.
         ("tasks.run_single_sample_evaluation", celery_queues.INTERACTIVE),
-        # Extended task the API never registers -- routing is by NAME, so the
-        # API can still place it correctly. This is the flashcards bug.
-        ("tasks.grade_and_schedule_card", celery_queues.INTERACTIVE),
         ("tasks.update_report_annotations_async", celery_queues.INTERACTIVE),
         ("emails.send_invitation", celery_queues.EMAILS),
         ("emails.send_notification_batch", celery_queues.EMAILS),
@@ -41,6 +38,21 @@ def router():
 )
 def test_api_routes_task_to_expected_queue(router, task_name, expected):
     assert router.route({}, task_name)["queue"].name == expected
+
+
+def test_extension_routed_task_name_routes_by_name(router, monkeypatch):
+    """An extension task the API never registers, routed only through the
+    package's get_task_queues(): routing is by NAME, so the API still places
+    it correctly. Its absence was the flashcards bug (default queue)."""
+    monkeypatch.setattr(celery_queues, "TASK_QUEUES", dict(celery_queues.TASK_QUEUES))
+    monkeypatch.setattr(
+        celery_queues,
+        "EXTENSION_REGISTERED_TASK_NAMES",
+        set(celery_queues.EXTENSION_REGISTERED_TASK_NAMES),
+    )
+    monkeypatch.setattr(celery_queues, "_TASK_OWNERS", dict(celery_queues._TASK_OWNERS))
+    celery_queues.register_task_queue("routex.grade_card", celery_queues.INTERACTIVE, owner="benger_routex")
+    assert router.route({}, "routex.grade_card")["queue"].name == celery_queues.INTERACTIVE
 
 
 def test_unregistered_task_name_still_routes(router):

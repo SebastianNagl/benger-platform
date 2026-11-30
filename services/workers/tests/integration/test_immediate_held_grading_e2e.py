@@ -9,7 +9,7 @@ second session can see it, while other configs of the run still grade, and
 it stays one when the run fails afterwards. A config without the key grades
 and notifies exactly as before.
 
-The release mode is one choice per project (core 2.98,
+The release mode is one choice per project (core 2.100,
 ``projects.grading_release_mode``): a project that stores none follows its
 configs, and when any of them holds, every grading of the project waits
 for the teacher (``grading_basis.release_mode_from_configs``). A stored

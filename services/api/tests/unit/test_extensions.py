@@ -258,10 +258,12 @@ class TestExtensionLoader:
         # 2.97 moves the people of grading_review_events into person columns
         # (split_review_people, GRADING_REVIEW_PERSON_COLUMNS,
         # GRADING_REVIEW_EVENT_NULLABLE_LINKS).
-        # 2.98 adds projects.grading_release_mode (grading_basis release
+        # 2.99 drops the extended tasks.* names from the platform's routing
+        # table: every extension routes the tasks it registers itself.
+        # 2.100 (after 2.99; the minor is an integer) adds projects.grading_release_mode (grading_basis release
         # modes) and the current-grading rule that never picks a draft
         # (current_scores.pick_cells, mirror review_status / has_result).
-        assert CORE_API_VERSION == "2.98"
+        assert CORE_API_VERSION == "2.100"
 
     def test_tasks_with_feedback_for_user_empty_without_package(self):
         """Community edition: no human-feedback workflow -> empty set."""

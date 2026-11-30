@@ -43,7 +43,7 @@ does not set is left out of the fingerprint, so a new key changes nothing
 for configs that do not use it, while a removed key would flag every row
 of the configs that set it.
 
-Release mode (core 2.98): one project setting,
+Release mode (core 2.100): one project setting,
 ``projects.grading_release_mode``, decides for every automatic method of
 the project whether its gradings of a submitted answer are released at once
 (``immediate``) or wait for a teacher (``review``), first gradings and

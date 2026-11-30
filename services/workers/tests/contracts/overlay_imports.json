@@ -1,5 +1,5 @@
 {
-  "generated_from": "04cc7096069829c132f4f83ea5c8c3e84adb3916",
+  "generated_from": "e52a398ce249f819d3382cce52ff9aea3939598b",
   "api_shared": [
     {
       "module": "account_activation",
@@ -361,7 +361,8 @@
       "module": "celery_queues",
       "name": "time_limits_for",
       "importers": [
-        "benger_extended/rubric_jobs.py"
+        "benger_extended/rubric_jobs.py",
+        "benger_extended/workers/ocr_tasks.py"
       ]
     },
     {
@@ -374,9 +375,16 @@
     },
     {
       "module": "current_scores",
-      "name": "pick_current",
+      "name": "pick_cells",
       "importers": [
         "benger_extended/feedback_review.py"
+      ]
+    },
+    {
+      "module": "current_scores",
+      "name": "pick_current",
+      "importers": [
+        "benger_extended/api/routers/korrektur.py"
       ]
     },
     {
@@ -1838,6 +1846,7 @@
       "module": "project_models",
       "name": "Project",
       "importers": [
+        "benger_extended/api/grade_headline.py",
         "benger_extended/api/hooks.py",
         "benger_extended/api/routers/bewertungsbogen.py",
         "benger_extended/api/routers/billing.py",
@@ -1961,6 +1970,7 @@
       "module": "project_models",
       "name": "Task",
       "importers": [
+        "benger_extended/api/grade_headline.py",
         "benger_extended/api/hooks.py",
         "benger_extended/api/key_routes.py",
         "benger_extended/api/routers/bewertungsbogen.py",
@@ -2037,6 +2047,7 @@
       "name": "TaskRubric",
       "importers": [
         "benger_extended/api/routers/bewertungsbogen.py",
+        "benger_extended/api/routers/feedback_review.py",
         "benger_extended/api/routers/immediate_evaluation.py",
         "benger_extended/api/routers/korrektur.py",
         "benger_extended/api/routers/rubric_review.py",
@@ -2636,6 +2647,7 @@
       "module": "rubric_structure",
       "name": "grade_for_rubric",
       "importers": [
+        "benger_extended/api/routers/feedback_review.py",
         "benger_extended/korrektur_grading.py"
       ]
     },
@@ -2692,6 +2704,7 @@
       "module": "rubric_structure",
       "name": "resolve_grade_scale",
       "importers": [
+        "benger_extended/api/routers/feedback_review.py",
         "benger_extended/korrektur_grading.py",
         "benger_extended/workers/falloesung_tasks.py"
       ]
