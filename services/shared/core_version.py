@@ -2375,9 +2375,15 @@ API change).
     per-submission CSV ``(Entwurf)`` columns.
   - Frontend: ``GradingReleaseModeChoice`` in the project's evaluation
     settings and the creation wizard's settings step; the wizard's
-    ``ProjectSettings.grading_release_mode`` (default ``immediate``) can be
-    preset per kind through ``registerWizardKindPreset`` (e.g. exams:
-    ``review``).
+    ``ProjectSettings.grading_release_mode`` follows the chosen evaluation
+    configs (``release_mode_from_configs``) until the user chooses one, and
+    can be preset per kind through ``registerWizardKindPreset`` (e.g. exams:
+    ``review``). New optional slot ``EvaluationControlModalNotice`` (props
+    ``{ projectId: string }``), rendered in the evaluation control modal
+    above its start button; nothing renders without a registration.
+  - ``evaluation_methods.teacher_drafts``: the waiting drafts a teacher
+    view shows (the official config's, or a draft that would stand in for
+    it), used by the grids, the cell modal and the per-submission CSV.
 """
 
 import os

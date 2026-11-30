@@ -252,23 +252,24 @@ def teacher_drafts(
     ``current`` and ``drafts`` are the current rows and the waiting drafts of
     their cells (``current_scores.pick_cells``), ``shown`` the rows the view
     shows (:func:`teacher_current_rows` or :func:`teacher_rows`). A draft is
-    shown when the current row of its cell is, or when its config is
-    official for the subject; a research-only config's draft never is.
+    shown when the current row of its cell is, or when its config would
+    supply the cell were the draft released (:func:`teacher_current_rows`
+    over the current rows and the drafts): the official config's draft, or
+    another config's draft that would stand in for an official config
+    without a score. A research-only config's draft never is.
     """
-    submitters = {str(k): v for k, v in (submitter_of or {}).items()}
+    current = list(current)
+    drafts = list(drafts)
     current_of = {current_scores.cell_key(row, configs_by_id): row for row in current}
+    supplying = teacher_current_rows(selection, [*current, *drafts], submitter_of, configs_by_id)
     out: Set[str] = set()
     for draft in drafts:
-        key = current_scores.cell_key(draft, configs_by_id)
-        kind, subject_id, config_id = key[0], key[1], key[2]
-        if config_id in selection.research_only:
-            continue
-        cell_current = current_of.get(key)
-        user_id = submitters.get(subject_id) if kind == current_scores.SUBJECT_ANNOTATION else None
-        if (
+        draft_id = current_scores.row_id(draft)
+        cell_current = current_of.get(current_scores.cell_key(draft, configs_by_id))
+        if draft_id in supplying or (
             cell_current is not None and current_scores.row_id(cell_current) in shown
-        ) or selection.is_official(config_id, None if user_id is None else str(user_id)):
-            out.add(current_scores.row_id(draft))
+        ):
+            out.add(draft_id)
     return out
 
 

@@ -18,6 +18,7 @@ import { metricDisplayLabel } from '@/lib/evaluation/runDisplay'
 import { Dialog, Transition } from '@headlessui/react'
 import { PlayIcon, XMarkIcon } from '@heroicons/react/24/outline'
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import { EvaluationControlModalNotice } from './EvaluationControlModalNotice'
 
 interface EvaluationConfigInput {
   id: string
@@ -880,6 +881,10 @@ export function EvaluationControlModal({
                         {runBlockedReason}
                       </p>
                     </Alert>
+                  )}
+
+                  {projectId && (
+                    <EvaluationControlModalNotice projectId={projectId} />
                   )}
                 </div>
 

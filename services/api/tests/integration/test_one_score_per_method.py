@@ -374,6 +374,58 @@ class TestCellModal:
         assert cell["drafts"]["annotator:Student One"]["value"] == pytest.approx(0.3)
 
     @pytest.mark.asyncio
+    async def test_draft_that_would_stand_in_shows_in_grid_csv_and_modal(
+        self, async_test_client, async_test_db
+    ):
+        """Student Three: the official CFG_A failed, CFG_B's grading waits as
+        a draft. Released, it would stand in for CFG_A, so every default
+        view shows it as the cell's draft."""
+        s = await _seed(async_test_db)
+        third = await _make_owner(async_test_db, name="Student Three", is_superadmin=False)
+        ann = await _make_annotation(async_test_db, s["task"], s["project"], third.id)
+        run = await _make_eval_run(async_test_db, s["project"], model_id="annotator:Student Three")
+        t = datetime.now(timezone.utc) - timedelta(minutes=5)
+        failure = await _make_task_evaluation(
+            async_test_db, run, s["task"], annotation=ann,
+            field_name=f"{CFG_A}|human:loesung|task.musterloesung", evaluation_config_id=CFG_A,
+            metrics={"error": "judge timeout"}, created_at=t,
+        )
+        draft = await _make_task_evaluation(
+            async_test_db, run, s["task"], annotation=ann,
+            field_name=f"{CFG_B}|human:loesung|task.musterloesung", evaluation_config_id=CFG_B,
+            metrics={"llm_judge_custom": 0.7, "llm_judge_custom_details": {"review": {"status": "draft"}}},
+            created_at=t,
+        )
+        await async_test_db.commit()
+        with _grouped(), _as_user(s["owner"]):
+            grid = await async_test_client.get(
+                _grid_url(s["project"].id, metric="llm_judge_custom", method_group="notenpunkte")
+            )
+            csv_resp = await async_test_client.get(
+                f"{BASE}/projects/{s['project'].id}/results/by-submission"
+            )
+            modal = await async_test_client.get(
+                f"{BASE}/sample-result?task_id={s['task'].id}&model_id=annotator:Student Three"
+                "&include_history=false&include_research=false"
+            )
+        assert grid.status_code == 200, grid.text
+        cell = next(t for t in grid.json()["tasks"] if t["task_id"] == s["task"].id)
+        assert "annotator:Student Three" not in cell["scores"]
+        assert cell["drafts"]["annotator:Student Three"]["value"] == pytest.approx(0.7)
+
+        assert csv_resp.status_code == 200, csv_resp.text
+        rows = list(csv.reader(io.StringIO(csv_resp.text)))
+        header = rows[0]
+        row = next(r for r in rows[1:] if r[2] == third.id)
+        assert row[header.index("Notenpunkte")] == ""
+        assert row[header.index("Notenpunkte (Entwurf)")] == "0.7"
+        assert row[header.index("Notenpunkte (Entwurf, review state)")] == "draft"
+
+        assert modal.status_code == 200, modal.text
+        drafts = {r["id"]: r["is_waiting_draft"] for r in modal.json()["results"]}
+        assert drafts == {failure.id: False, draft.id: True}
+
+    @pytest.mark.asyncio
     async def test_csv_hides_the_waiting_draft_of_a_research_config(
         self, async_test_client, async_test_db
     ):
