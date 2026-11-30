@@ -105,25 +105,61 @@ app.conf.task_queues = celery_queues.celery_queue_defs()
 def apply_task_annotations() -> None:
     """Build ``task_annotations`` from the routing table and apply it.
 
-    Time limits (per queue class) and the email rate limits, both derived from
-    the routing table so they cannot drift away from queue membership.
+    Platform tasks get the time limits of their queue (or their override) and
+    the email rate limits through ``task_annotations``, both derived from the
+    routing table so they cannot drift away from queue membership.
 
-    Runs at import for the platform tasks, and again from ``tasks.py`` once
-    the extension registry has loaded: a package's ``get_task_queues()`` adds
-    its task names to the table only then, and they would otherwise run
-    without the time limits of their queue. Celery caches the prepared
-    annotations on the app and applies them when a task is bound, so the cache
-    is dropped and tasks already bound are annotated again. ``app._tasks`` is
-    read instead of ``app.tasks`` because the latter finalizes the app.
+    Runs at import, and again from ``tasks.py`` once the extension registry
+    has loaded: a package's ``get_task_queues()`` adds its task names to the
+    table only then. Those tasks are left out of ``task_annotations``, because
+    an annotation overwrites the limits a task sets on its own decorator, and
+    the package owns its limits. A package task that sets neither a soft nor a
+    hard limit gets its queue's limits instead
+    (:func:`_apply_extension_queue_limits`), now for tasks already bound and
+    again when the app finalizes for tasks still pending.
+
+    Celery caches the prepared annotations on the app and applies them when a
+    task is bound, so the cache is dropped and bound tasks are annotated again.
+    ``app._tasks`` is read instead of ``app.tasks`` because the latter
+    finalizes the app.
     """
-    app.conf.task_annotations = celery_queues.task_annotations()
+    extension_names = celery_queues.EXTENSION_REGISTERED_TASK_NAMES
+    app.conf.task_annotations = {
+        name: entry
+        for name, entry in celery_queues.task_annotations().items()
+        if name not in extension_names
+    }
     app.__dict__.pop("annotations", None)
     for task in list(app._tasks.values()):
         if getattr(task, "__bound__", False):
             type(task).annotate()
             task._exec_options = None
+    _apply_extension_queue_limits()
 
 
+# Package tasks whose limits came from their queue (not from the package), so a
+# later rebuild may update them when the queue's limits change.
+_QUEUE_LIMITED_EXTENSION_TASKS: set[str] = set()
+
+
+def _apply_extension_queue_limits(**_kwargs) -> None:
+    """Give bound package tasks that set no time limit their queue's limits."""
+    for name in list(celery_queues.EXTENSION_REGISTERED_TASK_NAMES):
+        task = app._tasks.get(name)
+        if task is None or not getattr(task, "__bound__", False):
+            continue
+        task_cls = type(task)
+        declared = task_cls.soft_time_limit is not None or task_cls.time_limit is not None
+        if declared and name not in _QUEUE_LIMITED_EXTENSION_TASKS:
+            continue
+        soft, hard = celery_queues.time_limits_for(name)
+        task_cls.soft_time_limit = soft
+        task_cls.time_limit = hard
+        task._exec_options = None
+        _QUEUE_LIMITED_EXTENSION_TASKS.add(name)
+
+
+app.on_after_finalize.connect(_apply_extension_queue_limits, weak=False)
 apply_task_annotations()
 
 # Default prefetch of 1: with acks_late cell tasks, a bigger reservation just

@@ -3920,8 +3920,8 @@ def _register_extension_tasks() -> None:
         # starts dispatching. We do NOT re-register here; that would
         # replace the handler with itself and emit a noisy warning.
     # The packages' get_task_queues() names joined the routing table during
-    # load_all(); rebuild the annotations so those tasks get their queue's
-    # time limits like the platform tasks do.
+    # load_all(); rebuild the annotations so a package task that sets no time
+    # limit of its own gets its queue's limits (its own limits always win).
     apply_task_annotations()
 
 

@@ -79,6 +79,7 @@ def worker_app(isolated_task_queues):
     yield worker_celery.app
     for name in set(worker_celery.app._tasks) - before:
         worker_celery.app._tasks.pop(name, None)
+        worker_celery._QUEUE_LIMITED_EXTENSION_TASKS.discard(name)
     # isolated_task_queues restores the table after this teardown, so the
     # rebuild below would still see the fake names: drop them first.
     for name in set(celery_queues.TASK_QUEUES) - routed_before:
@@ -276,14 +277,15 @@ class TestTaskQueueRegistration:
 
 
 class TestExtensionTaskTimeLimits:
-    """Tasks routed through get_task_queues() get their queue's time limits.
+    """Package tasks keep their own time limits; the queue's limits fill in.
 
     The worker builds ``task_annotations`` from the routing table at import,
-    before the registry adds the packages' names, so without the rebuild in
-    ``tasks._register_extension_tasks`` such a task ran with no limit at all.
+    before the registry adds the packages' names. A package task that sets no
+    limit would then run with none at all, so the bootstrap gives it its
+    queue's limits; a limit the package set on its decorator always wins.
     """
 
-    def test_registry_task_gets_its_queue_time_limits(self, monkeypatch, worker_app):
+    def test_registry_task_limits_after_load(self, monkeypatch, worker_app):
         import tasks
 
         def register_tasks(app):
@@ -295,11 +297,17 @@ class TestExtensionTaskTimeLimits:
             def reconcile():
                 return "ok"
 
+            # A package that knows its job needs longer than its queue.
+            @app.task(name="timx.long_script", soft_time_limit=3300, time_limit=3600)
+            def long_script():
+                return "ok"
+
         pkg, workers = _package("benger_timx", register_tasks=register_tasks)
         pkg.EXTENSION_ID = "timx"
         pkg.get_task_queues = lambda: {
             "timx.transcribe": celery_queues.OCR,
             "timx.reconcile": celery_queues.MAINTENANCE,
+            "timx.long_script": celery_queues.GENERATION,
         }
         _install(monkeypatch, (pkg, workers))
 
@@ -308,41 +316,82 @@ class TestExtensionTaskTimeLimits:
         registry.reset()
         tasks._register_extension_tasks()
 
-        for name, queue in (
-            ("timx.transcribe", celery_queues.OCR),
-            ("timx.reconcile", celery_queues.MAINTENANCE),
-        ):
-            soft, hard = celery_queues.QUEUE_TIME_LIMITS[queue]
-            task = worker_app.tasks[name]
-            assert (task.soft_time_limit, task.time_limit) == (soft, hard), name
-            # A task bound later (the worker finalizes after the bootstrap)
-            # reads the same config.
-            assert worker_app.conf.task_annotations[name] == {
-                "soft_time_limit": soft,
-                "time_limit": hard,
-            }
-            assert worker_app.annotations[0][name]["time_limit"] == hard
+        # Queue limits from celery_queues.QUEUE_TIME_LIMITS: ocr and
+        # maintenance are 600/660 s.
+        assert (
+            worker_app.tasks["timx.transcribe"].soft_time_limit,
+            worker_app.tasks["timx.transcribe"].time_limit,
+        ) == (600, 660)
+        assert worker_app.tasks["timx.reconcile"].time_limit == 660
+        # The package's own 3600 s survives, not the generation queue's 2100 s.
+        long_task = worker_app.tasks["timx.long_script"]
+        assert (long_task.soft_time_limit, long_task.time_limit) == (3300, 3600)
+        assert long_task._get_exec_options()["time_limit"] == 3600
+        # No annotation entry exists that could overwrite a package's limits.
+        for name in ("timx.transcribe", "timx.reconcile", "timx.long_script"):
+            assert name not in worker_app.conf.task_annotations
+        # A second rebuild keeps both outcomes.
+        import worker_celery
+
+        worker_celery.apply_task_annotations()
+        assert long_task.time_limit == 3600
+        assert worker_app.tasks["timx.transcribe"].time_limit == 660
         # The platform's own annotations survive the rebuild.
         assert worker_app.tasks["emails.send_invitation"].rate_limit == "120/m"
         assert worker_app.tasks["tasks.run_single_sample_evaluation"].time_limit == 480
 
-    def test_a_task_bound_before_the_rebuild_is_annotated_again(self, worker_app):
+    def test_a_task_bound_before_the_rebuild_gets_its_queue_limits(self, worker_app):
         @worker_app.task(name="timx.pinned")
         def pinned():
             return "ok"
 
+        @worker_app.task(name="timx.pinned_own", time_limit=3600, soft_time_limit=3300)
+        def pinned_own():
+            return "ok"
+
         task = worker_app.tasks["timx.pinned"]
+        own = worker_app.tasks["timx.pinned_own"]
         assert task.time_limit is None
-        celery_queues.register_task_queue("timx.pinned", celery_queues.GENERATION, owner="benger_timx")
+        for name in ("timx.pinned", "timx.pinned_own"):
+            celery_queues.register_task_queue(name, celery_queues.GENERATION, owner="benger_timx")
         import worker_celery
 
         worker_celery.apply_task_annotations()
-        assert (task.soft_time_limit, task.time_limit) == celery_queues.QUEUE_TIME_LIMITS[
-            celery_queues.GENERATION
-        ]
-        assert task._get_exec_options()["time_limit"] == celery_queues.QUEUE_TIME_LIMITS[
-            celery_queues.GENERATION
-        ][1]
+        # Generation queue: 1800/2100 s.
+        assert (task.soft_time_limit, task.time_limit) == (1800, 2100)
+        assert task._get_exec_options()["time_limit"] == 2100
+        assert (own.soft_time_limit, own.time_limit) == (3300, 3600)
+
+    def test_a_task_bound_at_finalize_gets_the_same_treatment(self, monkeypatch, isolated_task_queues):
+        """The worker app is still unfinalized when the bootstrap runs, so the
+        package's tasks are bound only when the worker finalizes it."""
+        from celery import Celery
+
+        import worker_celery
+
+        fresh = Celery("timx_fresh", set_as_current=False)
+        monkeypatch.setattr(worker_celery, "app", fresh)
+        monkeypatch.setattr(worker_celery, "_QUEUE_LIMITED_EXTENSION_TASKS", set())
+        fresh.on_after_finalize.connect(worker_celery._apply_extension_queue_limits, weak=False)
+
+        @fresh.task(name="timx.lazy", shared=False)
+        def lazy():
+            return "ok"
+
+        @fresh.task(name="timx.lazy_own", shared=False, soft_time_limit=3300, time_limit=3600)
+        def lazy_own():
+            return "ok"
+
+        for name in ("timx.lazy", "timx.lazy_own"):
+            celery_queues.register_task_queue(name, celery_queues.GENERATION, owner="benger_timx")
+        worker_celery.apply_task_annotations()
+        assert not fresh.finalized
+
+        assert (fresh.tasks["timx.lazy"].soft_time_limit, fresh.tasks["timx.lazy"].time_limit) == (
+            1800,
+            2100,
+        )
+        assert fresh.tasks["timx.lazy_own"].time_limit == 3600
 
 
 class TestExtensionTaskRoutingCheck:

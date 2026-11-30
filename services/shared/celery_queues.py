@@ -159,8 +159,9 @@ def import_queue_for_size(size_bytes) -> str:
 # :func:`register_task_queue` at load time (``extension_registry.load_all``
 # feeds it in the API and the worker process). Their names are recorded in
 # :data:`EXTENSION_REGISTERED_TASK_NAMES` and never appear in this table's
-# source; the worker rebuilds its time-limit annotations after the load, so
-# those tasks get their queue's limits too.
+# source. A package task keeps the time limits it sets itself; one that sets
+# none gets its queue's limits once the worker has loaded the registry
+# (``worker_celery.apply_task_annotations``).
 
 # --- Time limits, per queue class -------------------------------------------
 # There were no time limits at all before this, so a wedged provider call could
@@ -273,7 +274,7 @@ def queue_for(task_name: str) -> str:
     """
     queue = TASK_QUEUES.get(task_name)
     if queue is None:
-        package = task_owner(task_name) or _UNROUTED_EXTENSION_TASKS.get(task_name)
+        package = _UNROUTED_EXTENSION_TASKS.get(task_name)
         if package is not None:
             logger.error(
                 "celery_queues: task %r of extension package %s has no queue; "
