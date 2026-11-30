@@ -60,6 +60,30 @@ def isolated_task_queues(monkeypatch):
         set(celery_queues.EXTENSION_REGISTERED_TASK_NAMES),
     )
     monkeypatch.setattr(celery_queues, "_TASK_OWNERS", dict(celery_queues._TASK_OWNERS))
+    monkeypatch.setattr(
+        celery_queues,
+        "_UNROUTED_EXTENSION_TASKS",
+        dict(celery_queues._UNROUTED_EXTENSION_TASKS),
+    )
+
+
+@pytest.fixture
+def worker_app(isolated_task_queues):
+    import tasks  # noqa: F401  -- the platform bootstrap has run once
+    import worker_celery
+
+    # Finalize first (app.tasks does), so the snapshot holds every platform
+    # task and the teardown removes only the ones a test added.
+    before = set(worker_celery.app.tasks)
+    routed_before = set(celery_queues.TASK_QUEUES)
+    yield worker_celery.app
+    for name in set(worker_celery.app._tasks) - before:
+        worker_celery.app._tasks.pop(name, None)
+    # isolated_task_queues restores the table after this teardown, so the
+    # rebuild below would still see the fake names: drop them first.
+    for name in set(celery_queues.TASK_QUEUES) - routed_before:
+        celery_queues.TASK_QUEUES.pop(name, None)
+    worker_celery.apply_task_annotations()
 
 
 class TestWorkerAttrs:
@@ -259,23 +283,6 @@ class TestExtensionTaskTimeLimits:
     ``tasks._register_extension_tasks`` such a task ran with no limit at all.
     """
 
-    @pytest.fixture
-    def worker_app(self, isolated_task_queues):
-        import tasks  # noqa: F401  -- the platform bootstrap has run once
-        import worker_celery
-
-        # Finalize first (app.tasks does), so the snapshot holds every platform
-        # task and the teardown removes only the ones a test added.
-        before = set(worker_celery.app.tasks)
-        yield worker_celery.app
-        for name in set(worker_celery.app._tasks) - before:
-            worker_celery.app._tasks.pop(name, None)
-        # isolated_task_queues restores the table after this teardown, so the
-        # rebuild below would still see the fake names: drop them first.
-        for name in ("timx.transcribe", "timx.reconcile", "timx.pinned"):
-            celery_queues.TASK_QUEUES.pop(name, None)
-        worker_celery.apply_task_annotations()
-
     def test_registry_task_gets_its_queue_time_limits(self, monkeypatch, worker_app):
         import tasks
 
@@ -336,6 +343,97 @@ class TestExtensionTaskTimeLimits:
         assert task._get_exec_options()["time_limit"] == celery_queues.QUEUE_TIME_LIMITS[
             celery_queues.GENERATION
         ][1]
+
+
+class TestExtensionTaskRoutingCheck:
+    """Every task a package registers must be routed by its get_task_queues()."""
+
+    @staticmethod
+    def _install_routing_package(monkeypatch, routed):
+        def register_tasks(app):
+            @app.task(name="rtx.routed")
+            def routed_task():
+                return "ok"
+
+            @app.task(name="rtx.forgotten")
+            def forgotten_task():
+                return "ok"
+
+        pkg, workers = _package("benger_rtx", register_tasks=register_tasks)
+        pkg.get_task_queues = lambda: dict(routed)
+        _install(monkeypatch, (pkg, workers))
+        registry.reset()
+
+    def test_required_package_with_an_unrouted_task_refuses_to_start(
+        self, monkeypatch, worker_app
+    ):
+        import tasks
+
+        self._install_routing_package(monkeypatch, {"rtx.routed": celery_queues.OCR})
+        monkeypatch.setenv("BENGER_REQUIRE_EXTENSIONS", "benger_rtx")
+        with pytest.raises(RuntimeError) as excinfo:
+            tasks._register_extension_tasks()
+        message = str(excinfo.value)
+        assert "benger_rtx" in message and "rtx.forgotten" in message
+        assert "rtx.routed" not in message
+
+    def test_optional_package_with_an_unrouted_task_logs_an_error(
+        self, monkeypatch, worker_app, caplog
+    ):
+        import tasks
+
+        self._install_routing_package(monkeypatch, {"rtx.routed": celery_queues.OCR})
+        with caplog.at_level(logging.WARNING):
+            tasks._register_extension_tasks()
+        errors = [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR]
+        assert any("benger_rtx" in m and "rtx.forgotten" in m for m in errors), errors
+        # The task still runs, on the default queue, and every dispatch of it
+        # is reported as an error naming the package.
+        assert "rtx.forgotten" in worker_app.tasks
+        caplog.clear()
+        with caplog.at_level(logging.WARNING, logger="celery_queues"):
+            assert celery_queues.queue_for("rtx.forgotten") == celery_queues.DEFAULT_QUEUE
+        assert [r.levelno for r in caplog.records] == [logging.ERROR]
+        assert "benger_rtx" in caplog.records[0].getMessage()
+
+    def test_fully_routed_package_passes(self, monkeypatch, worker_app, caplog):
+        import tasks
+
+        self._install_routing_package(
+            monkeypatch,
+            {"rtx.routed": celery_queues.OCR, "rtx.forgotten": celery_queues.MAINTENANCE},
+        )
+        monkeypatch.setenv("BENGER_REQUIRE_EXTENSIONS", "benger_rtx")
+        with caplog.at_level(logging.ERROR):
+            tasks._register_extension_tasks()
+        assert [r for r in caplog.records if r.levelno >= logging.ERROR] == []
+        assert worker_app.tasks["rtx.forgotten"].time_limit == (
+            celery_queues.QUEUE_TIME_LIMITS[celery_queues.MAINTENANCE][1]
+        )
+
+    def test_pending_tasks_are_seen_without_finalizing_the_app(self):
+        import tasks
+        from celery import Celery
+
+        app = Celery("routing-check", set_as_current=False)
+
+        @app.task(name="rtx.named")
+        def named():
+            return "ok"
+
+        @app.task
+        def unnamed():
+            return "ok"
+
+        names = tasks._app_task_names(app)
+        assert {"rtx.named", f"{__name__}.unnamed"} <= names
+        assert not app.finalized
+
+
+def test_unknown_platform_name_falls_back_with_a_warning(isolated_task_queues, caplog):
+    with caplog.at_level(logging.WARNING, logger="celery_queues"):
+        assert celery_queues.queue_for("tasks.nobody_routes_this") == celery_queues.DEFAULT_QUEUE
+    assert [r.levelno for r in caplog.records] == [logging.WARNING]
 
 
 class TestWorkerEntryPoints:

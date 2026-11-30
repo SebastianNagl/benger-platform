@@ -213,6 +213,9 @@ TASK_TIME_LIMIT_OVERRIDES: dict[str, tuple[int, int]] = {
 # as table entries without a platform task behind them.
 EXTENSION_REGISTERED_TASK_NAMES: set[str] = set()
 _TASK_OWNERS: dict[str, str] = {}
+# Tasks an extension package registered on the worker without routing them
+# through its get_task_queues(), and which package did it.
+_UNROUTED_EXTENSION_TASKS: dict[str, str] = {}
 
 
 def register_task_queue(task_name: str, queue: str, owner: str | None = None) -> None:
@@ -254,14 +257,32 @@ def task_owner(task_name: str) -> str | None:
     return _TASK_OWNERS.get(task_name)
 
 
+def note_unrouted_extension_tasks(owner: str, task_names) -> None:
+    """Record tasks ``owner`` registered without routing them (worker bootstrap)."""
+    for task_name in task_names:
+        _UNROUTED_EXTENSION_TASKS[task_name] = owner
+
+
 def queue_for(task_name: str) -> str:
     """Return the queue for ``task_name``.
 
     Total function: never raises, so a missing entry can never 500 a request
-    path. An unknown name logs a warning and lands on :data:`DEFAULT_QUEUE`.
+    path. An unknown name logs a warning and lands on :data:`DEFAULT_QUEUE`;
+    a name an extension package owns logs an error instead, since that package
+    failed to route its own task.
     """
     queue = TASK_QUEUES.get(task_name)
     if queue is None:
+        package = task_owner(task_name) or _UNROUTED_EXTENSION_TASKS.get(task_name)
+        if package is not None:
+            logger.error(
+                "celery_queues: task %r of extension package %s has no queue; "
+                "falling back to %r. Route it through the package's get_task_queues().",
+                task_name,
+                package,
+                DEFAULT_QUEUE,
+            )
+            return DEFAULT_QUEUE
         logger.warning(
             "celery_queues: no queue declared for task %r; falling back to %r. "
             "Add it to TASK_QUEUES in services/shared/celery_queues.py.",

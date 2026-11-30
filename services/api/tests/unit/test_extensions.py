@@ -255,7 +255,9 @@ class TestExtensionLoader:
         # ProjectAssessmentPanel.
         # 2.96 adds who attested a compliance assessment (attested_by,
         # attested_by_key_id, transition_assessment's actor_id/actor_key_id).
-        assert CORE_API_VERSION == "2.96"
+        # 2.99 drops the extended tasks.* names from the platform's routing
+        # table: every extension routes the tasks it registers itself.
+        assert CORE_API_VERSION == "2.99"
 
     def test_tasks_with_feedback_for_user_empty_without_package(self):
         """Community edition: no human-feedback workflow -> empty set."""
