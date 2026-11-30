@@ -253,7 +253,9 @@ class TestExtensionLoader:
         # onSaveTransform.
         # 2.95 adds the compliance-owned project-page slot
         # ProjectAssessmentPanel.
-        assert CORE_API_VERSION == "2.95"
+        # 2.96 adds who attested a compliance assessment (attested_by,
+        # attested_by_key_id, transition_assessment's actor_id/actor_key_id).
+        assert CORE_API_VERSION == "2.96"
 
     def test_tasks_with_feedback_for_user_empty_without_package(self):
         """Community edition: no human-feedback workflow -> empty set."""

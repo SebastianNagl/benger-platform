@@ -3935,6 +3935,13 @@ class ComplianceAssessment(Base):
     limitations_text = Column(Text, nullable=True)
     registered_at = Column(DateTime(timezone=True), nullable=True)
     attested_at = Column(DateTime(timezone=True), nullable=True)
+    # Who attested (migration 168): the user and, when they acted through an
+    # access key, that key. Stamped by ``compliance_records.transition_assessment``
+    # together with ``attested_at``; NULL for attestations before 168.
+    attested_by = Column(String, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    attested_by_key_id = Column(
+        String, ForeignKey("api_keys.id", ondelete="SET NULL"), nullable=True
+    )
     created_by = Column(String, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     created_by_key_id = Column(
         String, ForeignKey("api_keys.id", ondelete="SET NULL"), nullable=True

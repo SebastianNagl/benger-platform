@@ -26,9 +26,14 @@ NAME = "145_compliance_findings"
 TABLES = ("compliance_assessments", "compliance_suite_runs", "compliance_findings")
 
 
-def _load():
+# Later migrations that add columns to these tables; a rebuild by 145 runs
+# them too before comparing with the models.
+LATER = ("168_compliance_assessment_attester",)
+
+
+def _load(name=NAME):
     spec = importlib.util.spec_from_file_location(
-        f"mig_{NAME}", os.path.join(VERSIONS, f"{NAME}.py")
+        f"mig_{name}", os.path.join(VERSIONS, f"{name}.py")
     )
     module = importlib.util.module_from_spec(spec)  # type: ignore[arg-type]
     spec.loader.exec_module(module)  # type: ignore[union-attr]
@@ -82,6 +87,8 @@ def _assert_shape(conn):
         (("system_model_id",), "llm_models"): "SET NULL",
         (("project_id",), "projects"): "SET NULL",
         (("supersedes_id",), "compliance_assessments"): "SET NULL",
+        (("attested_by",), "users"): "SET NULL",
+        (("attested_by_key_id",), "api_keys"): "SET NULL",
         (("created_by",), "users"): "SET NULL",
         (("created_by_key_id",), "api_keys"): "SET NULL",
     }
@@ -151,6 +158,8 @@ class TestMigration145:
         assert not names & set(TABLES)
         with _op_context(conn):
             mig.upgrade()
+            for later in LATER:
+                _load(later).upgrade()
         _assert_shape(conn)
 
     def test_server_defaults_and_double_precision(self, test_db: Session):
