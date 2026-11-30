@@ -570,6 +570,7 @@ not-available notice (route shells) or nothing (inline slot):
 | `ComplianceDashboard` | `/compliance` (and a navigation entry) | none |
 | `AssessmentDetail` | `/compliance/assessments/{assessment_id}` | `{ assessmentId }` |
 | `AnalysisRunFindings` | the analysis run page, below the estimates, and the Analyses view of `/evaluations` for the selected run, below the statistics panel | `{ projectId, run, estimates }` |
+| `ProjectAssessmentPanel` (optional) | the project page's sidebar, for project members who are not participants, not on a deleted project | `{ project }` |
 
 ## Reproducibility
 
