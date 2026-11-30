@@ -28,6 +28,7 @@ from tests.fixtures.questionnaires import after_submit_answer
 from sqlalchemy import text
 
 from models import (
+    GRADING_REVIEW_PERSON_FIELDS,
     EvaluationJudgeRun,
     EvaluationRun,
     Generation,
@@ -61,7 +62,6 @@ from import_stream import (  # noqa: E402
     _maybe_decompress,
     _maybe_unzip,
 )
-from serializers import GRADING_REVIEW_EVENT_PERSON_FIELDS  # noqa: E402
 
 
 def _uid() -> str:
@@ -1872,7 +1872,7 @@ class TestGradingReviewRoundtrip:
             assert {
                 (e.event, c): getattr(e, c)
                 for e in (edited, released)
-                for c in GRADING_REVIEW_EVENT_PERSON_FIELDS
+                for c in GRADING_REVIEW_PERSON_FIELDS
                 if getattr(e, c)
             } == people
         assert released.created_at.isoformat() == self.RELEASED_AT
@@ -1942,9 +1942,12 @@ class TestGradingReviewRoundtrip:
         payload = json.loads("".join(stream_comprehensive_project_data_json(test_db, project.id)))
         edited, released = payload["grading_review_events"][:2]
         for record in payload["grading_review_events"]:
-            for field in GRADING_REVIEW_EVENT_PERSON_FIELDS:
+            for field in GRADING_REVIEW_PERSON_FIELDS:
                 record.pop(field)
         edited["review_before"]["checked_by"] = reviewer.id
+        edited["diff"]["changes"] = [
+            {"field": "reviewed_by", "before": _uid(), "after": reviewer.id},
+        ]
         released["review_after"].update(reviewed_by=reviewer.id, checked_by=_uid())
 
         result = run_full_project_import(test_db, io.BytesIO(json.dumps(payload).encode()), admin.id)
@@ -1952,6 +1955,7 @@ class TestGradingReviewRoundtrip:
             test_db, result["project_id"], reviewer.id,
             people={
                 ("edited", "checked_by_before"): reviewer.id,
+                ("edited", "reviewed_by_after"): reviewer.id,
                 ("released", "reviewed_by_after"): reviewer.id,
             },
         )

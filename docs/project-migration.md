@@ -452,8 +452,9 @@ after names), never in its JSON. The import points every entry at the
 imported task, grading and submission, keeps each person when it resolves
 them (as for the sheets' log) and leaves them empty otherwise; an export
 from before these fields existed still has `reviewed_by` and `checked_by`
-inside the review, and the import moves them to the fields the same way. An entry whose grading or
-submission did not come along keeps none. A merge import leaves the history
+inside the review (or as entries of `diff.changes`), and the import moves
+them to the fields the same way. An entry whose grading or submission did
+not come along keeps none. A merge import leaves the history
 out.
 
 `project.questionnaires` holds the project's questionnaires (one per moment:

@@ -2300,24 +2300,30 @@ API change).
     ``reviewed_by_before``, ``checked_by_before``, ``reviewed_by_after`` and
     ``checked_by_after``, the ``reviewed_by`` and ``checked_by`` of the
     review snapshots ``review_before`` / ``review_after``. The JSON columns
-    (``review_before``, ``review_after``, ``context``) no longer hold user
-    ids: a CHECK (``ck_grading_review_events_no_people_in_json``) refuses
-    ``reviewed_by`` and ``checked_by`` keys in them. Deleting an account
-    empties every column that named the person.
+    (``review_before``, ``review_after``, ``context``, ``diff``) no longer
+    hold user ids: a CHECK (``ck_grading_review_events_no_people_in_json``)
+    refuses ``reviewed_by`` and ``checked_by`` keys in them, and entries of
+    ``diff["changes"]`` whose ``field`` is ``reviewed_by`` or
+    ``checked_by``. Deleting an account empties every column that named
+    the person.
   - Writers: set the person columns and leave those keys out of the
-    snapshots. A writer that still hands in snapshots with them keeps
-    working unchanged: the model moves them to their columns on insert
-    (``models.split_review_people``, ``GRADING_REVIEW_PERSON_COLUMNS``), and
-    a column the writer set itself wins. Readers that want who a snapshot
-    names read the columns. Put no other user id into ``context`` or
-    ``diff``; ``actor_id`` stays who made the step.
+    snapshots and those entries out of ``diff["changes"]``. A writer that
+    still hands them in keeps working unchanged: the model moves them to
+    their columns on insert (``models.split_review_people`` and
+    ``models.split_diff_people``; a ``diff`` change's ``before`` and
+    ``after`` go to the ``_before`` and ``_after`` columns), the snapshots
+    before the ``diff``, and a column the writer set itself wins. Readers
+    that want who a snapshot names read the columns
+    (``models.GRADING_REVIEW_PERSON_FIELDS``). Put no other user id into
+    ``context`` or ``diff``; ``actor_id`` stays who made the step.
   - The append-only trigger keeps one exception, now listed in
     ``models.GRADING_REVIEW_EVENT_NULLABLE_LINKS``: an UPDATE may only set
     ``task_evaluation_id``, ``annotation_id``, ``actor_id`` and the four
     person columns to NULL (their ``ON DELETE SET NULL`` actions).
   - Migration 169 moved the people already stored in the JSON (the
-    backfill of migration 166 and the overlay's entries) to the columns and
-    stripped them from the JSON; an id that is no longer a user stays NULL.
+    backfill of migration 166 and the overlay's entries, ``diff`` included)
+    to the columns and stripped them from the JSON; an id that is no longer
+    a user stays NULL.
   - Full project exports carry the person columns as source ids (and the
     users they name); imports map them like ``actor_id``, and move the
     people an export from before 2.97 still has in the JSON to the columns

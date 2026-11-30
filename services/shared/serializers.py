@@ -15,6 +15,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
 from evaluation_run_models import MULTI_MODEL_RUN_LABEL
+from models import GRADING_REVIEW_PERSON_FIELDS
 
 
 def _isoformat(dt) -> Optional[str]:
@@ -139,15 +140,6 @@ GRADING_REVIEW_EVENT_FIELDS = (
 )
 
 
-#: The person columns of a ``grading_review_events`` row besides
-#: ``actor_id`` (the people its review snapshots name, core 2.97).
-GRADING_REVIEW_EVENT_PERSON_FIELDS = (
-    "reviewed_by_before",
-    "checked_by_before",
-    "reviewed_by_after",
-    "checked_by_after",
-)
-
 
 def serialize_grading_review_event(event) -> dict:
     """Export shape for a ``grading_review_events`` row (the review history
@@ -160,7 +152,7 @@ def serialize_grading_review_event(event) -> dict:
         "task_evaluation_id": event.task_evaluation_id,
         "annotation_id": event.annotation_id,
         "actor_id": event.actor_id,
-        **{field: getattr(event, field) for field in GRADING_REVIEW_EVENT_PERSON_FIELDS},
+        **{field: getattr(event, field) for field in GRADING_REVIEW_PERSON_FIELDS},
         "created_at": _isoformat(event.created_at),
         **{field: getattr(event, field) for field in GRADING_REVIEW_EVENT_FIELDS},
     }

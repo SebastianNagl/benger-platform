@@ -74,19 +74,21 @@ def seed(test_db: Session):
     }
 
 
-def _insert(seed, *, actor=None, before=None, after=None, context=None) -> str:
+def _insert(seed, *, actor=None, before=None, after=None, context=None, diff=None) -> str:
     event_id = str(uuid.uuid4())
     seed["conn"].execute(
         text(
             "INSERT INTO grading_review_events (id, project_id, task_id, actor_id, event, "
-            "review_before, review_after, context) VALUES (:id, :p, :t, :actor, 'released', "
-            "CAST(:before AS jsonb), CAST(:after AS jsonb), CAST(:context AS jsonb))"
+            "review_before, review_after, context, diff) VALUES (:id, :p, :t, :actor, "
+            "'released', CAST(:before AS jsonb), CAST(:after AS jsonb), "
+            "CAST(:context AS jsonb), CAST(:diff AS jsonb))"
         ),
         {
             "id": event_id, "p": seed["project"].id, "t": seed["task"].id, "actor": actor,
             "before": json.dumps(before) if before is not None else None,
             "after": json.dumps(after) if after is not None else None,
             "context": json.dumps(context) if context is not None else None,
+            "diff": json.dumps(diff) if diff is not None else None,
         },
     )
     return event_id
@@ -166,6 +168,32 @@ class TestBackfill:
         )
         plain = _insert(seed, actor=teacher, after={"status": "released"})
         odd = _insert(seed, after=["reviewed_by"], context={"checked_by": checker})
+        markdown = {"field": "markdown", "before": None, "after": "Gut."}
+        diffed = _insert(
+            seed, actor=teacher, before={"status": "draft"},
+            after={"status": "released", "checked_by": teacher},
+            diff={
+                "changes": [
+                    {"field": "reviewed_by", "before": "someone-gone", "after": teacher},
+                    markdown,
+                    {"field": "checked_by", "before": checker, "after": checker},
+                    {"field": "reviewed_by", "before": checker, "after": checker},
+                ],
+                "reviewed_by": checker,
+                "summary": "released",
+            },
+        )
+        only_people = _insert(
+            seed, diff={"changes": [{"field": "checked_by", "before": None, "after": checker}]},
+        )
+        other_diffs = {
+            _insert(seed, actor=teacher, diff=d): d
+            for d in (
+                {"changes": [markdown, "checked_by"]},
+                {"changes": {"field": "reviewed_by"}},
+                ["reviewed_by"],
+            )
+        }
 
         with _op_context(conn):
             _load().upgrade()
@@ -197,6 +225,23 @@ class TestBackfill:
         row = _row(conn, odd)
         assert row["review_after"] == ["reviewed_by"]
         assert row["context"] == {}
+
+        # A diff loses its people to the columns the snapshots left empty;
+        # the first change with an id wins, an id that is no user is NULL.
+        row = _row(conn, diffed)
+        assert row["diff"] == {"changes": [markdown], "summary": "released"}
+        assert row["review_after"] == {"status": "released"}
+        assert (row["reviewed_by_before"], row["reviewed_by_after"]) == (None, teacher)
+        assert (row["checked_by_before"], row["checked_by_after"]) == (checker, teacher)
+
+        row = _row(conn, only_people)
+        assert row["diff"] is None
+        assert row["checked_by_after"] == checker
+
+        for event_id, diff in other_diffs.items():
+            row = _row(conn, event_id)
+            assert row["diff"] == diff
+            assert all(row[c] is None for c in PERSON_COLUMNS)
 
         # The trigger is back on, with the person columns in its exception.
         savepoint = conn.begin_nested()

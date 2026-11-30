@@ -2635,10 +2635,13 @@ class GradingReviewEvent(Base):
     review snapshot names (``reviewed_by``, ``checked_by``) are
     ``reviewed_by_before``, ``checked_by_before``, ``reviewed_by_after`` and
     ``checked_by_after``. A writer may still hand in snapshots that carry
-    them: :func:`_grading_review_event_people_to_columns` moves them to
-    their columns on insert (a column the writer set wins) and strips them
-    from the JSON. A CHECK refuses ``reviewed_by`` and ``checked_by`` keys in
-    ``review_before``, ``review_after`` and ``context``, so no other path
+    them, or a ``diff`` whose ``changes`` list has an entry for
+    ``reviewed_by`` or ``checked_by`` (``{"field": ..., "before": ...,
+    "after": ...}``): :func:`_grading_review_event_people_to_columns` moves
+    them to their columns on insert (a column the writer set wins) and
+    strips them from the JSON. A CHECK refuses ``reviewed_by`` and
+    ``checked_by`` keys in ``review_before``, ``review_after``, ``context``
+    and ``diff``, and such entries in ``diff.changes``, so no other path
     stores them either. Every person column is ``ON DELETE SET NULL``, so
     deleting an account empties it and leaves no id of that person in the
     entry.
@@ -2699,13 +2702,15 @@ GRADING_REVIEW_PERSON_COLUMNS = {
     ("review_after", "reviewed_by"): "reviewed_by_after",
     ("review_after", "checked_by"): "checked_by_after",
 }
+#: The person columns besides ``actor_id``.
+GRADING_REVIEW_PERSON_FIELDS = tuple(GRADING_REVIEW_PERSON_COLUMNS.values())
 #: The columns the append-only trigger lets an UPDATE set to NULL (their
 #: ``ON DELETE SET NULL`` actions), and nothing else.
 GRADING_REVIEW_EVENT_NULLABLE_LINKS = (
     "task_evaluation_id",
     "annotation_id",
     "actor_id",
-    *GRADING_REVIEW_PERSON_COLUMNS.values(),
+    *GRADING_REVIEW_PERSON_FIELDS,
 )
 
 
@@ -2727,22 +2732,66 @@ def split_review_people(snapshot):
     return rest, people
 
 
+def split_diff_people(diff):
+    """``(diff without its people, {person column: user id})`` for the
+    ``diff`` of an entry. An entry of ``diff["changes"]`` whose ``field`` is
+    ``reviewed_by`` or ``checked_by`` names a person: its ``before`` goes to
+    the ``_before`` column, its ``after`` to the ``_after`` column (the first
+    entry with an id wins), and the entry is dropped; so are top-level
+    ``reviewed_by`` / ``checked_by`` keys. A ``changes`` list left empty is
+    dropped, and a diff left empty becomes ``None``. A diff that is no dict
+    or names nobody comes back as is. Pure: the input is not changed."""
+    if not isinstance(diff, dict):
+        return diff, {}
+    changes = diff.get("changes")
+    if not isinstance(changes, list):
+        changes = None
+    person_changes, kept = [], []
+    for change in changes or ():
+        names_person = isinstance(change, dict) and change.get("field") in GRADING_REVIEW_PERSON_KEYS
+        (person_changes if names_person else kept).append(change)
+    if not person_changes and not any(k in diff for k in GRADING_REVIEW_PERSON_KEYS):
+        return diff, {}
+    people = {}
+    for change in person_changes:
+        for side, json_column in (("before", "review_before"), ("after", "review_after")):
+            value = change.get(side)
+            column = GRADING_REVIEW_PERSON_COLUMNS[(json_column, change["field"])]
+            if value is not None and value != "" and column not in people:
+                people[column] = str(value)
+    rest = {k: v for k, v in diff.items() if k not in GRADING_REVIEW_PERSON_KEYS}
+    if changes is not None:
+        if kept:
+            rest["changes"] = kept
+        else:
+            del rest["changes"]
+    return rest or None, people
+
+
 @sa_event.listens_for(GradingReviewEvent, "before_insert")
 def _grading_review_event_people_to_columns(mapper, connection, target):
-    """Move the people a review snapshot names into their columns (see
-    :class:`GradingReviewEvent`), so a writer that still hands in snapshots
-    with ``reviewed_by`` / ``checked_by`` stores them only there. A column the
-    writer set itself wins. The snapshot is replaced by a copy, never
-    changed in place (a writer may share one dict between entries)."""
+    """Move the people a review snapshot or the ``diff`` names into their
+    columns (see :class:`GradingReviewEvent`), so a writer that still hands
+    in JSON with ``reviewed_by`` / ``checked_by`` stores them only there. A
+    column the writer set itself wins; the snapshots come before the
+    ``diff``. The JSON is replaced by a copy, never changed in place (a
+    writer may share one dict between entries)."""
+    named = {}
     for json_column in ("review_before", "review_after"):
-        snapshot, people = split_review_people(getattr(target, json_column))
-        if not people:
-            continue
-        setattr(target, json_column, snapshot)
+        original = getattr(target, json_column)
+        snapshot, people = split_review_people(original)
+        if snapshot is not original:
+            setattr(target, json_column, snapshot)
         for key, user_id in people.items():
-            column = GRADING_REVIEW_PERSON_COLUMNS[(json_column, key)]
-            if getattr(target, column) is None:
-                setattr(target, column, user_id)
+            named.setdefault(GRADING_REVIEW_PERSON_COLUMNS[(json_column, key)], user_id)
+    diff, people = split_diff_people(target.diff)
+    if diff is not target.diff:
+        target.diff = diff
+    for column, user_id in people.items():
+        named.setdefault(column, user_id)
+    for column, user_id in named.items():
+        if getattr(target, column) is None:
+            setattr(target, column, user_id)
 
 
 # The append-only rule of ``grading_review_events`` and its CHECK against
@@ -2789,6 +2838,13 @@ CHECK (
     NOT (jsonb_typeof(review_before) = 'object' AND review_before ?| ARRAY['reviewed_by', 'checked_by'])
     AND NOT (jsonb_typeof(review_after) = 'object' AND review_after ?| ARRAY['reviewed_by', 'checked_by'])
     AND NOT (jsonb_typeof(context) = 'object' AND context ?| ARRAY['reviewed_by', 'checked_by'])
+    AND NOT (jsonb_typeof(diff) = 'object' AND diff ?| ARRAY['reviewed_by', 'checked_by'])
+    AND NOT (
+        jsonb_typeof(diff -> 'changes') = 'array'
+        AND jsonb_path_exists(
+            diff -> 'changes', 'strict $[*] ? (@.field == "reviewed_by" || @.field == "checked_by")'
+        )
+    )
 )
 """
 GRADING_REVIEW_EVENTS_DDL = (

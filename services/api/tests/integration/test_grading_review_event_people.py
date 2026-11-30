@@ -11,6 +11,8 @@ left the same id in the JSON for good. Now:
 - a writer that sets the columns itself (the 2.97 shape) is stored as is;
 - deleting the account empties every column that named the person, through
   the trigger's one exception, and nothing else of the entry changes;
+- the same holds for a ``diff`` whose ``changes`` list has an entry for
+  ``reviewed_by`` or ``checked_by``;
 - no path stores a person in the JSON (a CHECK refuses it).
 """
 
@@ -83,7 +85,10 @@ def seed(test_db: Session):
     }
 
 
-def _overlay_event(seed, *, review_before, review_after, actor, **columns):
+MARKDOWN_CHANGE = {"field": "markdown", "before": None, "after": "Gut."}
+
+
+def _overlay_event(seed, *, review_before, review_after, actor, diff=None, **columns):
     """An entry as the overlay's ``record_events`` builds it."""
     from models import GradingReviewEvent
 
@@ -92,7 +97,7 @@ def _overlay_event(seed, *, review_before, review_after, actor, **columns):
         task_evaluation_id=seed["row"].id, annotation_id=seed["row"].annotation_id,
         evaluation_config_id="cfg", metric="llm_judge_feedback", actor_id=actor,
         event="released", review_before=review_before, review_after=review_after,
-        diff={"changes": [{"field": "markdown", "before": None, "after": "Gut."}]},
+        diff=diff if diff is not None else {"changes": [dict(MARKDOWN_CHANGE)]},
         context={"state": "released", "provenance": "ai_edited"},
         **columns,
     )
@@ -106,15 +111,6 @@ def _stored(db, event_id):
 
 def _text_of(row) -> str:
     return json.dumps({k: v for k, v in row.items()}, default=str)
-
-
-def test_the_export_carries_every_person_column():
-    import models
-    from serializers import GRADING_REVIEW_EVENT_PERSON_FIELDS
-
-    assert set(GRADING_REVIEW_EVENT_PERSON_FIELDS) == set(
-        models.GRADING_REVIEW_PERSON_COLUMNS.values()
-    )
 
 
 class TestWrites:
@@ -168,8 +164,71 @@ class TestWrites:
         assert stored["review_after"] == {"status": "released"}
         assert stored["reviewed_by_after"] == reviewer
 
-    @pytest.mark.parametrize("column", ["review_before", "review_after", "context"])
-    def test_no_other_path_stores_a_person_in_the_json(self, seed, column):
+    def test_a_person_key_without_an_id_is_dropped(self, seed):
+        db, reviewer = seed["db"], seed["reviewer"].id
+        event = _overlay_event(
+            seed, review_before={"status": "draft", "checked_by": None},
+            review_after={"status": "released", "reviewed_by": ""}, actor=reviewer,
+        )
+        db.add(event)
+        db.flush()
+        stored = _stored(db, event.id)
+        assert stored["review_before"] == {"status": "draft"}
+        assert stored["review_after"] == {"status": "released"}
+        assert stored["checked_by_before"] is None and stored["reviewed_by_after"] is None
+
+    def test_diff_people_move_to_their_columns(self, seed):
+        """The overlay's diff is a field-level list of changes; a change of
+        ``reviewed_by`` or ``checked_by`` names people on both sides."""
+        db, checker, reviewer = seed["db"], seed["checker"].id, seed["reviewer"].id
+        diff = {
+            "changes": [
+                {"field": "reviewed_by", "before": checker, "after": reviewer},
+                dict(MARKDOWN_CHANGE),
+                {"field": "checked_by", "before": None, "after": checker},
+            ],
+            "summary": "released",
+            "reviewed_by": reviewer,
+        }
+        shared = json.loads(json.dumps(diff))
+        event = _overlay_event(
+            seed, review_before={"status": "draft"}, review_after={"status": "released"},
+            actor=reviewer, diff=shared,
+        )
+        db.add(event)
+        db.flush()
+
+        stored = _stored(db, event.id)
+        assert stored["diff"] == {"changes": [MARKDOWN_CHANGE], "summary": "released"}
+        assert (stored["reviewed_by_before"], stored["reviewed_by_after"]) == (checker, reviewer)
+        assert (stored["checked_by_before"], stored["checked_by_after"]) == (None, checker)
+        assert shared == diff
+
+    def test_a_diff_naming_only_people_is_emptied(self, seed):
+        db, checker, reviewer = seed["db"], seed["checker"].id, seed["reviewer"].id
+        event = _overlay_event(
+            seed, review_before={"status": "draft", "checked_by": reviewer},
+            review_after={"status": "draft"}, actor=reviewer, checked_by_after=reviewer,
+            diff={"changes": [{"field": "checked_by", "before": checker, "after": checker}]},
+        )
+        db.add(event)
+        db.flush()
+        stored = _stored(db, event.id)
+        assert stored["diff"] is None
+        # The snapshot and a column the writer set come before the diff.
+        assert (stored["checked_by_before"], stored["checked_by_after"]) == (reviewer, reviewer)
+
+    @pytest.mark.parametrize(
+        ("column", "value"),
+        [
+            ("review_before", {"checked_by": "@"}),
+            ("review_after", {"checked_by": "@"}),
+            ("context", {"checked_by": "@"}),
+            ("diff", {"checked_by": "@"}),
+            ("diff", {"changes": [{"field": "markdown"}, {"field": "reviewed_by", "after": "@"}]}),
+        ],
+    )
+    def test_no_other_path_stores_a_person_in_the_json(self, seed, column, value):
         db = seed["db"]
         conn = db.get_bind()
         savepoint = conn.begin_nested()
@@ -181,10 +240,30 @@ class TestWrites:
                 ),
                 {
                     "id": str(uuid.uuid4()), "p": seed["project"].id, "t": seed["task"].id,
-                    "json": json.dumps({"checked_by": seed["checker"].id}),
+                    "json": json.dumps(value).replace('"@"', json.dumps(seed["checker"].id)),
                 },
             )
         savepoint.rollback()
+
+    @pytest.mark.parametrize(
+        "diff",
+        [
+            {"changes": [{"field": "markdown", "before": "reviewed_by"}, "checked_by", 3]},
+            {"changes": {"field": "reviewed_by"}},
+            ["reviewed_by"],
+        ],
+    )
+    def test_the_check_lets_other_diffs_through(self, seed, diff):
+        conn = seed["db"].get_bind()
+        event_id = str(uuid.uuid4())
+        conn.execute(
+            text(
+                "INSERT INTO grading_review_events (id, project_id, task_id, event, diff) "
+                "VALUES (:id, :p, :t, 'released', CAST(:json AS jsonb))"
+            ),
+            {"id": event_id, "p": seed["project"].id, "t": seed["task"].id, "json": json.dumps(diff)},
+        )
+        assert _stored(seed["db"], event_id)["diff"] == diff
 
 
 class TestAccountDeletion:
@@ -204,15 +283,24 @@ class TestAccountDeletion:
             review_before={"status": "draft", "checked_by": checker, "reviewed_by": checker},
             review_after={"status": "released", "checked_by": checker, "reviewed_by": reviewer},
             actor=reviewer,
+            diff={"changes": [
+                {"field": "reviewed_by", "before": checker, "after": reviewer},
+                dict(MARKDOWN_CHANGE),
+            ]},
         )
-        db.add_all([checked, released])
+        reassigned = _overlay_event(
+            seed, review_before={"status": "draft"}, review_after={"status": "draft"},
+            actor=reviewer,
+            diff={"changes": [{"field": "checked_by", "before": checker, "after": None}]},
+        )
+        db.add_all([checked, released, reassigned])
         db.commit()
-        kept_before = {e.id: _stored(db, e.id) for e in (checked, released)}
+        kept_before = {e.id: _stored(db, e.id) for e in (checked, released, reassigned)}
 
         assert delete_user(db, checker) is True
         db.expire_all()
 
-        for event in (checked, released):
+        for event in (checked, released, reassigned):
             stored = _stored(db, event.id)
             assert checker not in _text_of(stored)
             # Only the person columns changed.
@@ -224,6 +312,8 @@ class TestAccountDeletion:
         assert _stored(db, released.id)["actor_id"] == reviewer
         assert _stored(db, released.id)["reviewed_by_after"] == reviewer
         assert _stored(db, checked.id)["actor_id"] is None
+        assert _stored(db, released.id)["diff"] == {"changes": [MARKDOWN_CHANGE]}
+        assert _stored(db, reassigned.id)["diff"] is None
 
     def test_the_trigger_still_refuses_everything_else(self, seed):
         db, checker, reviewer = seed["db"], seed["checker"].id, seed["reviewer"].id

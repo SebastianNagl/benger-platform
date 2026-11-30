@@ -86,6 +86,7 @@ from sqlalchemy.orm import joinedload
 # when project_models' relationships resolve (see benger-platform CLAUDE.md).
 from models import (
     GRADING_REVIEW_PERSON_COLUMNS,
+    GRADING_REVIEW_PERSON_FIELDS,
     EvaluationJudgeRun,
     EvaluationRun,
     EvaluationRunMetric,
@@ -101,6 +102,7 @@ from models import (
     ResponseGeneration,
     TaskEvaluation,
     User,
+    split_diff_people,
     split_review_people,
 )
 from project_models import (
@@ -137,7 +139,6 @@ from questionnaires import (
 from serializers import (
     CALL_TELEMETRY_FIELDS,
     GRADING_REVIEW_EVENT_FIELDS,
-    GRADING_REVIEW_EVENT_PERSON_FIELDS,
     TASK_RUBRIC_REVIEW_EVENT_FIELDS,
     _parse_iso,
 )
@@ -2467,8 +2468,8 @@ def _insert_grading_review_event(ctx: _FullImportContext, data: dict) -> None:
     NULL: a review is never attributed to whoever runs the import. The same
     holds for the people its review snapshots name (the person columns,
     core 2.97); an export from before 2.97 still has them inside
-    ``review_before`` / ``review_after``, and they move to their columns the
-    same way. The JSON columns otherwise round-trip as exported."""
+    ``review_before`` / ``review_after`` or ``diff``, and they move to their
+    columns the same way. The JSON columns otherwise round-trip as exported."""
     if not isinstance(data, dict):
         return
     task_id = ctx.id_mappings["tasks"].get(data.get("task_id"))
@@ -2478,7 +2479,7 @@ def _insert_grading_review_event(ctx: _FullImportContext, data: dict) -> None:
     values = {field: data.get(field) for field in GRADING_REVIEW_EVENT_FIELDS}
     people = {
         column: ctx.matched_user_ids.get(data.get(column))
-        for column in GRADING_REVIEW_EVENT_PERSON_FIELDS
+        for column in GRADING_REVIEW_PERSON_FIELDS
     }
     for json_column in ("review_before", "review_after", "context"):
         values[json_column], named = split_review_people(values[json_column])
@@ -2486,6 +2487,10 @@ def _insert_grading_review_event(ctx: _FullImportContext, data: dict) -> None:
             column = GRADING_REVIEW_PERSON_COLUMNS.get((json_column, key))
             if column and people[column] is None:
                 people[column] = ctx.matched_user_ids.get(source_id)
+    values["diff"], named = split_diff_people(values["diff"])
+    for column, source_id in named.items():
+        if people[column] is None:
+            people[column] = ctx.matched_user_ids.get(source_id)
     ctx.db.add(
         GradingReviewEvent(
             **values,

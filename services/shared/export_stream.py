@@ -40,6 +40,7 @@ from sqlalchemy.orm import Session
 import current_scores
 import evaluation_methods
 from models import (
+    GRADING_REVIEW_PERSON_FIELDS,
     EvaluationJudgeRun,
     EvaluationRun,
     EvaluationRunMetric,
@@ -71,7 +72,6 @@ from label_config_repeater import control_targets, expand_repeaters, repeater_bl
 # serializers relocated to /shared alongside this module (issue #158) so the
 # worker can import it; /shared is first on sys.path in both containers.
 from serializers import (
-    GRADING_REVIEW_EVENT_PERSON_FIELDS,
     build_evaluation_indexes,
     build_judge_model_lookup,
     serialize_annotation,
@@ -252,7 +252,7 @@ def _review_events_query(db: Session, project_id: str):
 
 _GRADING_REVIEW_PERSON_COLUMNS = tuple(
     getattr(GradingReviewEvent, field)
-    for field in ("actor_id", *GRADING_REVIEW_EVENT_PERSON_FIELDS)
+    for field in ("actor_id", *GRADING_REVIEW_PERSON_FIELDS)
 )
 
 
@@ -263,7 +263,7 @@ def _grading_review_event_people(review_event) -> set:
         uid
         for uid in (
             review_event.actor_id,
-            *(getattr(review_event, f) for f in GRADING_REVIEW_EVENT_PERSON_FIELDS),
+            *(getattr(review_event, f) for f in GRADING_REVIEW_PERSON_FIELDS),
         )
         if uid
     }
