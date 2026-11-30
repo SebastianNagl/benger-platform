@@ -115,7 +115,7 @@ def apply_task_annotations() -> None:
     an annotation overwrites the limits a task sets on its own decorator, and
     the package owns its limits. A package task that sets neither a soft nor a
     hard limit gets its queue's limits instead
-    (:func:`_apply_extension_queue_limits`), now for tasks already bound and
+    (:func:`_apply_extension_queue_limits`), right away for tasks already bound and
     again when the app finalizes for tasks still pending.
 
     Celery caches the prepared annotations on the app and applies them when a
@@ -149,7 +149,9 @@ def _apply_extension_queue_limits(**_kwargs) -> None:
         if task is None or not getattr(task, "__bound__", False):
             continue
         task_cls = type(task)
-        declared = task_cls.soft_time_limit is not None or task_cls.time_limit is not None
+        declared = (
+            task_cls.soft_time_limit is not None or task_cls.time_limit is not None
+        )
         if declared and name not in _QUEUE_LIMITED_EXTENSION_TASKS:
             continue
         soft, hard = celery_queues.time_limits_for(name)
