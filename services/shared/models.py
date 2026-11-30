@@ -2630,12 +2630,28 @@ class GradingReviewEvent(Base):
     which). The latest backfilled entry of a review carries it as
     ``review_after``.
 
-    A ``BEFORE UPDATE`` trigger (migration 166, and
-    :data:`GRADING_REVIEW_EVENTS_APPEND_ONLY_DDL` on a schema built from the
-    models) refuses every UPDATE except setting ``task_evaluation_id``,
-    ``annotation_id`` and/or ``actor_id`` to NULL, which their ``ON DELETE
-    SET NULL`` actions need. DELETE stays allowed (project and task
-    cascades, account erasure).
+    People are only ever in columns, never in the JSON (core 2.97,
+    migration 169): ``actor_id`` is who made the step, and the people a
+    review snapshot names (``reviewed_by``, ``checked_by``) are
+    ``reviewed_by_before``, ``checked_by_before``, ``reviewed_by_after`` and
+    ``checked_by_after``. A writer may still hand in snapshots that carry
+    them, or a ``diff`` whose ``changes`` list has an entry for
+    ``reviewed_by`` or ``checked_by`` (``{"field": ..., "before": ...,
+    "after": ...}``): :func:`_grading_review_event_people_to_columns` moves
+    them to their columns on insert (a column the writer set wins) and
+    strips them from the JSON. A CHECK refuses ``reviewed_by`` and
+    ``checked_by`` keys in ``review_before``, ``review_after``, ``context``
+    and ``diff``, and such entries in ``diff.changes``, so no other path
+    stores them either. Every person column is ``ON DELETE SET NULL``, so
+    deleting an account empties it and leaves no id of that person in the
+    entry.
+
+    A ``BEFORE UPDATE`` trigger (migrations 166 and 169, and
+    :data:`GRADING_REVIEW_EVENTS_DDL` on a schema built from the
+    models) refuses every UPDATE except one: setting link columns
+    (:data:`GRADING_REVIEW_EVENT_NULLABLE_LINKS`: the grading, the
+    submission and the person columns) to NULL, which their ``ON DELETE SET
+    NULL`` actions need. DELETE stays allowed (project and task cascades).
     """
 
     __tablename__ = "grading_review_events"
@@ -2655,6 +2671,12 @@ class GradingReviewEvent(Base):
     evaluation_config_id = Column(String, nullable=True)
     metric = Column(String(64), nullable=True)
     actor_id = Column(String, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    # The people the review snapshots name (their ``reviewed_by`` and
+    # ``checked_by``), kept here instead of in the JSON (migration 169).
+    reviewed_by_before = Column(String, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    checked_by_before = Column(String, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    reviewed_by_after = Column(String, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    checked_by_after = Column(String, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     event = Column(String(24), nullable=False)
     created_at = Column(
         DateTime(timezone=True), server_default=func.now(), nullable=False, index=True
@@ -2671,35 +2693,177 @@ class GradingReviewEvent(Base):
     )
 
 
-# The append-only rule of ``grading_review_events``. Migration 166 runs the
-# same statements (kept verbatim there; a migration never imports the
-# models); a schema built with ``Base.metadata.create_all`` (the test
-# databases) gets them through the ``after_create`` listener below.
+#: The keys of a review snapshot that name a person (a user id).
+GRADING_REVIEW_PERSON_KEYS = ("reviewed_by", "checked_by")
+#: Where each of them goes: ``(JSON column, key) -> person column``.
+GRADING_REVIEW_PERSON_COLUMNS = {
+    ("review_before", "reviewed_by"): "reviewed_by_before",
+    ("review_before", "checked_by"): "checked_by_before",
+    ("review_after", "reviewed_by"): "reviewed_by_after",
+    ("review_after", "checked_by"): "checked_by_after",
+}
+#: The person columns besides ``actor_id``.
+GRADING_REVIEW_PERSON_FIELDS = tuple(GRADING_REVIEW_PERSON_COLUMNS.values())
+#: The columns the append-only trigger lets an UPDATE set to NULL (their
+#: ``ON DELETE SET NULL`` actions), and nothing else.
+GRADING_REVIEW_EVENT_NULLABLE_LINKS = (
+    "task_evaluation_id",
+    "annotation_id",
+    "actor_id",
+    *GRADING_REVIEW_PERSON_FIELDS,
+)
+
+
+def split_review_people(snapshot):
+    """``(snapshot without its person keys, {key: user id})`` for a review
+    snapshot (``review_before`` / ``review_after``). A snapshot that is no
+    dict comes back as is; a person key whose value is empty is dropped
+    without an id. Pure: the input is not changed."""
+    if not isinstance(snapshot, dict) or not any(k in snapshot for k in GRADING_REVIEW_PERSON_KEYS):
+        return snapshot, {}
+    people = {}
+    rest = {}
+    for key, value in snapshot.items():
+        if key in GRADING_REVIEW_PERSON_KEYS:
+            if value is not None and value != "":
+                people[key] = str(value)
+        else:
+            rest[key] = value
+    return rest, people
+
+
+def split_diff_people(diff):
+    """``(diff without its people, {person column: user id})`` for the
+    ``diff`` of an entry. An entry of ``diff["changes"]`` whose ``field`` is
+    ``reviewed_by`` or ``checked_by`` names a person: its ``before`` goes to
+    the ``_before`` column, its ``after`` to the ``_after`` column (the first
+    entry with an id wins), and the entry is dropped; so are top-level
+    ``reviewed_by`` / ``checked_by`` keys. A ``changes`` list left empty is
+    dropped, and a diff left empty becomes ``None``. A diff that is no dict
+    or names nobody comes back as is. Pure: the input is not changed."""
+    if not isinstance(diff, dict):
+        return diff, {}
+    changes = diff.get("changes")
+    if not isinstance(changes, list):
+        changes = None
+    person_changes, kept = [], []
+    for change in changes or ():
+        names_person = isinstance(change, dict) and change.get("field") in GRADING_REVIEW_PERSON_KEYS
+        (person_changes if names_person else kept).append(change)
+    if not person_changes and not any(k in diff for k in GRADING_REVIEW_PERSON_KEYS):
+        return diff, {}
+    people = {}
+    for change in person_changes:
+        for side, json_column in (("before", "review_before"), ("after", "review_after")):
+            value = change.get(side)
+            column = GRADING_REVIEW_PERSON_COLUMNS[(json_column, change["field"])]
+            if value is not None and value != "" and column not in people:
+                people[column] = str(value)
+    rest = {k: v for k, v in diff.items() if k not in GRADING_REVIEW_PERSON_KEYS}
+    if changes is not None:
+        if kept:
+            rest["changes"] = kept
+        else:
+            del rest["changes"]
+    return rest or None, people
+
+
+@sa_event.listens_for(GradingReviewEvent, "before_insert")
+def _grading_review_event_people_to_columns(mapper, connection, target):
+    """Move the people a review snapshot or the ``diff`` names into their
+    columns (see :class:`GradingReviewEvent`), so a writer that still hands
+    in JSON with ``reviewed_by`` / ``checked_by`` stores them only there. A
+    column the writer set itself wins; the snapshots come before the
+    ``diff``. An id that is no longer a user fills no column (as ``ON
+    DELETE SET NULL`` would have left it) and is stripped all the same. The
+    JSON is replaced by a copy, never changed in place (a writer may share
+    one dict between entries)."""
+    named = []
+    for json_column in ("review_before", "review_after"):
+        original = getattr(target, json_column)
+        snapshot, people = split_review_people(original)
+        if snapshot is not original:
+            setattr(target, json_column, snapshot)
+        named.extend(
+            (GRADING_REVIEW_PERSON_COLUMNS[(json_column, key)], user_id)
+            for key, user_id in people.items()
+        )
+    diff, people = split_diff_people(target.diff)
+    if diff is not target.diff:
+        target.diff = diff
+    named.extend(people.items())
+    named = [(column, user_id) for column, user_id in named if getattr(target, column) is None]
+    if not named:
+        return
+    users = set(
+        connection.execute(
+            sa.select(User.id).where(User.id.in_({user_id for _, user_id in named}))
+        ).scalars()
+    )
+    for column, user_id in named:
+        if user_id in users and getattr(target, column) is None:
+            setattr(target, column, user_id)
+
+
+# The append-only rule of ``grading_review_events`` and its CHECK against
+# people in the JSON. Migrations 166 and 169 run the same statements (kept
+# verbatim there; a migration never imports the models); a schema built
+# with ``Base.metadata.create_all`` (the test databases) gets them through
+# the ``after_create`` listener below.
 GRADING_REVIEW_EVENTS_APPEND_ONLY_FUNCTION = """
 CREATE OR REPLACE FUNCTION grading_review_events_append_only() RETURNS trigger AS $fn$
+DECLARE
+    -- The one exception: an UPDATE may set these link columns to NULL (the
+    -- grading, the submission and the people; their ON DELETE SET NULL
+    -- actions, e.g. when an account is deleted) and change nothing else.
+    links CONSTANT text[] := ARRAY[@LINKS@];
+    old_row CONSTANT jsonb := to_jsonb(OLD);
+    new_row CONSTANT jsonb := to_jsonb(NEW);
+    link text;
 BEGIN
-    IF (to_jsonb(NEW) - 'task_evaluation_id' - 'annotation_id' - 'actor_id')
-           IS DISTINCT FROM (to_jsonb(OLD) - 'task_evaluation_id' - 'annotation_id' - 'actor_id')
-       OR (NEW.task_evaluation_id IS DISTINCT FROM OLD.task_evaluation_id AND NEW.task_evaluation_id IS NOT NULL)
-       OR (NEW.annotation_id IS DISTINCT FROM OLD.annotation_id AND NEW.annotation_id IS NOT NULL)
-       OR (NEW.actor_id IS DISTINCT FROM OLD.actor_id AND NEW.actor_id IS NOT NULL) THEN
+    IF (new_row - links) IS DISTINCT FROM (old_row - links) THEN
         RAISE EXCEPTION 'grading_review_events is append-only'
             USING ERRCODE = 'restrict_violation';
     END IF;
+    FOREACH link IN ARRAY links LOOP
+        IF new_row -> link IS DISTINCT FROM old_row -> link
+           AND jsonb_typeof(new_row -> link) IS DISTINCT FROM 'null' THEN
+            RAISE EXCEPTION 'grading_review_events is append-only'
+                USING ERRCODE = 'restrict_violation';
+        END IF;
+    END LOOP;
     RETURN NEW;
 END;
 $fn$ LANGUAGE plpgsql
-"""
+""".replace("@LINKS@", ", ".join(f"'{c}'" for c in GRADING_REVIEW_EVENT_NULLABLE_LINKS))
 GRADING_REVIEW_EVENTS_APPEND_ONLY_TRIGGER = """
 CREATE TRIGGER trg_grading_review_events_append_only
 BEFORE UPDATE ON grading_review_events
 FOR EACH ROW EXECUTE FUNCTION grading_review_events_append_only()
 """
-GRADING_REVIEW_EVENTS_APPEND_ONLY_DDL = (
+# No person in the JSON (migration 169). PostgreSQL only (``?|``), like the
+# trigger, so it is added as DDL rather than as a table CheckConstraint.
+GRADING_REVIEW_EVENTS_NO_PEOPLE_IN_JSON = """
+ALTER TABLE grading_review_events ADD CONSTRAINT ck_grading_review_events_no_people_in_json
+CHECK (
+    NOT (jsonb_typeof(review_before) = 'object' AND review_before ?| ARRAY['reviewed_by', 'checked_by'])
+    AND NOT (jsonb_typeof(review_after) = 'object' AND review_after ?| ARRAY['reviewed_by', 'checked_by'])
+    AND NOT (jsonb_typeof(context) = 'object' AND context ?| ARRAY['reviewed_by', 'checked_by'])
+    AND NOT (jsonb_typeof(diff) = 'object' AND diff ?| ARRAY['reviewed_by', 'checked_by'])
+    AND NOT (
+        jsonb_typeof(diff -> 'changes') = 'array'
+        AND jsonb_path_exists(
+            diff -> 'changes', 'strict $[*] ? (@.field == "reviewed_by" || @.field == "checked_by")'
+        )
+    )
+)
+"""
+GRADING_REVIEW_EVENTS_DDL = (
     GRADING_REVIEW_EVENTS_APPEND_ONLY_FUNCTION,
     GRADING_REVIEW_EVENTS_APPEND_ONLY_TRIGGER,
+    GRADING_REVIEW_EVENTS_NO_PEOPLE_IN_JSON,
 )
-for _statement in GRADING_REVIEW_EVENTS_APPEND_ONLY_DDL:
+for _statement in GRADING_REVIEW_EVENTS_DDL:
     sa_event.listen(
         GradingReviewEvent.__table__,
         "after_create",

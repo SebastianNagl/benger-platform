@@ -40,6 +40,7 @@ from sqlalchemy.orm import Session
 import current_scores
 import evaluation_methods
 from models import (
+    GRADING_REVIEW_PERSON_FIELDS,
     EvaluationJudgeRun,
     EvaluationRun,
     EvaluationRunMetric,
@@ -247,6 +248,25 @@ def _review_events_query(db: Session, project_id: str):
         .filter(TaskRubricReviewEvent.project_id == project_id)
         .order_by(TaskRubricReviewEvent.created_at, TaskRubricReviewEvent.id)
     )
+
+
+_GRADING_REVIEW_PERSON_COLUMNS = tuple(
+    getattr(GradingReviewEvent, field)
+    for field in ("actor_id", *GRADING_REVIEW_PERSON_FIELDS)
+)
+
+
+def _grading_review_event_people(review_event) -> set:
+    """The user ids a ``grading_review_events`` row names (its columns; the
+    JSON holds none)."""
+    return {
+        uid
+        for uid in (
+            review_event.actor_id,
+            *(getattr(review_event, f) for f in GRADING_REVIEW_PERSON_FIELDS),
+        )
+        if uid
+    }
 
 
 def _grading_review_events_query(db: Session, project_id: str):
@@ -1164,8 +1184,7 @@ def stream_comprehensive_project_data_json(
         yield '"grading_review_events": ['
         first = True
         for review_event in _drain(grading_review_q):
-            if review_event.actor_id:
-                user_ids.add(review_event.actor_id)
+            user_ids.update(_grading_review_event_people(review_event))
             yield ("" if first else ",") + json.dumps(
                 serialize_grading_review_event(review_event), ensure_ascii=False
             )
@@ -1458,13 +1477,12 @@ def stream_export_ndjson(
     ):
         if uid:
             user_ids.add(uid)
-    # Likewise who reviewed the gradings.
-    for (uid,) in (
-        db.query(GradingReviewEvent.actor_id)
+    # Likewise who reviewed the gradings, and the people their reviews name.
+    for people in (
+        db.query(*_GRADING_REVIEW_PERSON_COLUMNS)
         .filter(GradingReviewEvent.project_id == project_id)
     ):
-        if uid:
-            user_ids.add(uid)
+        user_ids.update(uid for uid in people if uid)
 
     if user_ids:
         users = db.query(User).filter(User.id.in_(user_ids)).all()
