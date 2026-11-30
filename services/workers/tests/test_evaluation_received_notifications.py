@@ -272,7 +272,7 @@ def _evaluation(meta=None, created_by="owner"):
         id="run1",
         project_id="p1",
         created_by=created_by,
-        eval_metadata={"triggered_by": "expert"} if meta is None else meta,
+        eval_metadata={"triggered_by": "expert", "regrade": True} if meta is None else meta,
     )
 
 
@@ -290,7 +290,9 @@ class TestBatchGradingNotification:
             tasks_module._notify_batch_grading_received(db, evaluation)
 
         assert db.execute.call_args.args[1] == {"eid": "run1"}
-        assert evaluation.eval_metadata == {"triggered_by": "expert", "annotators_notified": True}
+        assert evaluation.eval_metadata == {
+            "triggered_by": "expert", "regrade": True, "annotators_notified": True
+        }
         assert order[0] == "commit"
         _, args, kwargs = order[1]
         assert args == (db,)
@@ -307,8 +309,38 @@ class TestBatchGradingNotification:
         with patch("sqlalchemy.orm.attributes.flag_modified"), patch(
             "notification_service.notify_evaluation_received"
         ) as notify:
-            tasks_module._notify_batch_grading_received(db, _evaluation(meta={}))
+            tasks_module._notify_batch_grading_received(db, _evaluation(meta={"regrade": True}))
         assert notify.call_args.kwargs["recipient_ids"] == ["s1"]
+
+    @pytest.mark.parametrize(
+        "meta",
+        [{"evaluation_type": "immediate"}, {"regrade": True}],
+        ids=["grading-on-submit", "regrade"],
+    )
+    def test_gradings_on_submit_and_regrades_notify(self, meta):
+        db = MagicMock()
+        db.execute.return_value.all.return_value = [("s1",)]
+        with patch("sqlalchemy.orm.attributes.flag_modified"), patch(
+            "notification_service.notify_evaluation_received"
+        ) as notify:
+            tasks_module._notify_batch_grading_received(db, _evaluation(meta=meta))
+        assert notify.call_args.kwargs["recipient_ids"] == ["s1"]
+
+    @pytest.mark.parametrize(
+        "meta", [{"triggered_by": "expert"}, {"triggered_by": "expert", "regrade": False}]
+    )
+    def test_a_plain_batch_run_notifies_nobody(self, meta):
+        """"Start evaluation" and research runs change no student's grading
+        notice (core 2.101): only a re-grade or a grading on submit tells."""
+        db = MagicMock()
+        db.execute.return_value.all.return_value = [("s1",)]
+        evaluation = _evaluation(meta=dict(meta))
+        with patch("notification_service.notify_evaluation_received") as notify:
+            tasks_module._notify_batch_grading_received(db, evaluation)
+        db.execute.assert_not_called()
+        db.commit.assert_not_called()
+        notify.assert_not_called()
+        assert "annotators_notified" not in evaluation.eval_metadata
 
     def test_already_notified_run_is_skipped(self):
         db = MagicMock()

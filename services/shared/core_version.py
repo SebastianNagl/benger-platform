@@ -2399,11 +2399,30 @@ API change).
   - ``evaluation_methods.teacher_drafts``: the waiting drafts a teacher
     view shows (the official config's, or a draft that would stand in for
     it), used by the grids, the cell modal and the per-submission CSV.
+2.101 (2026-12-01): an immediate project's re-grade is released at write
+  time, and only gradings that reach the student notify them.
+  - ``grading_basis.stamp_grading_basis(..., regrade=True)`` with an
+    automatic config that does not hold (an ``immediate`` project) writes
+    ``details.review = {"status": "released", "released_by": "judge",
+    "reason": "regrade"}`` (``grading_basis.regrade_release_review``,
+    ``grading_basis.REVIEW_RELEASED``) on a result that did not fail,
+    replacing a review its writer stored or adding one where it stored none
+    (before: no review key, so a feedback-only re-grade stayed a draft). A
+    failed result and a human method get none. ``stamp_rows`` follows.
+  - The batch grading notice (``tasks._notify_batch_grading_received``)
+    tells annotators only about a re-grade run (``eval_metadata.regrade``)
+    or a grading on submit (``evaluation_type = "immediate"``); a plain
+    batch run ("start evaluation", research runs) notifies nobody and stays
+    unmarked. Within those runs the row rule is unchanged: a row with a
+    review counts only when the judge released it.
+  - An extension's bulk lane may therefore leave release to the platform: it
+    need not release rows itself, and should not, since it cannot tell a
+    plain batch run from a re-grade.
 """
 
 import os
 
-CORE_API_VERSION = "2.100"
+CORE_API_VERSION = "2.101"
 
 
 def extended_required() -> bool:

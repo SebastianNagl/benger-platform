@@ -118,12 +118,42 @@ class TestStamp:
         assert "review" not in flat_failed["llm_judge_custom_details"]
 
     def test_regrade_in_an_immediate_project_replaces_the_grade_at_once(self):
-        """No draft: the re-grade row is released and becomes the current
-        grading (current_scores), for a resolved config and for one that
-        does not hold by itself."""
+        """No draft: the re-grade row is released by the judge at write time
+        and becomes the current grading (current_scores), for a resolved
+        config and for one that does not hold by itself, in a metric blob and
+        in a flat row's details sibling. A failed result stays unreviewed."""
+        released = {"status": "released", "released_by": "judge", "reason": "regrade"}
         for config in (_judge(auto_release=True), _judge()):
             out = stamp_grading_basis({"llm_judge_custom": {"value": 0.5}}, config, regrade=True)
-            assert "review" not in out["llm_judge_custom"]["details"]
+            assert out["llm_judge_custom"]["details"]["review"] == released
+            flat = stamp_grading_basis({"llm_judge_custom": 0.5}, config, regrade=True)
+            assert flat["llm_judge_custom_details"]["review"] == released
+            failed = stamp_grading_basis(
+                {"llm_judge_custom": {"value": None, "error": "boom"}}, config, regrade=True
+            )
+            assert "review" not in failed["llm_judge_custom"]["details"]
+
+    def test_immediate_regrade_releases_a_feedback_row_its_writer_left_unreviewed(self):
+        """A feedback-only row without a review waits for a teacher
+        (metric_filters); in an immediate project the re-grade releases it."""
+        from metric_filters import row_awaits_release
+
+        config = {"id": "f", "metric": "llm_judge_feedback",
+                  "metric_parameters": {"auto_release": True}}
+        metrics = {"llm_judge_feedback": {"value": None, "details": {"feedback_only": True}}}
+        assert row_awaits_release(metrics)
+        out = stamp_grading_basis(metrics, config, regrade=True)
+        assert out["llm_judge_feedback"]["details"]["review"]["status"] == "released"
+        assert not row_awaits_release(out)
+        # A plain batch run (no re-grade) releases nothing by itself.
+        batch = stamp_grading_basis(metrics, config, on_submit=True)
+        assert "review" not in batch["llm_judge_feedback"]["details"]
+        assert row_awaits_release(batch)
+
+    def test_a_human_method_regrade_gets_no_review(self):
+        human = {"id": "h", "metric": "korrektur_custom", "metric_parameters": {}}
+        metrics = {"korrektur_custom": {"value": 0.5}}
+        assert stamp_grading_basis(metrics, human, regrade=True) is metrics
 
     def test_regrade_replaces_a_release_the_judge_wrote(self):
         config = {"id": "f", "metric": "llm_judge_feedback", "metric_parameters": {}}
@@ -131,10 +161,12 @@ class TestStamp:
             "feedback_only": True, "review": {"status": "released", "released_by": "judge"}}}}
         out = stamp_grading_basis(metrics, config, regrade=True)
         assert out["llm_judge_feedback"]["details"]["review"] == {"status": "draft", "reason": "regrade"}
-        # In an immediate project the judge's own release stands.
+        # In an immediate project the re-grade is released by the judge.
         released = {**config, "metric_parameters": {"auto_release": True}}
         out = stamp_grading_basis(metrics, released, regrade=True)
-        assert out["llm_judge_feedback"]["details"]["review"]["status"] == "released"
+        assert out["llm_judge_feedback"]["details"]["review"] == {
+            "status": "released", "released_by": "judge", "reason": "regrade"
+        }
 
     def test_nothing_to_stamp_returns_the_same_object(self):
         metrics = {"bleu": {"value": 0.4}}
@@ -333,7 +365,7 @@ class TestReleaseMode:
         with pytest.raises(ValueError):
             gb.apply_release_mode(configs, "later")
 
-    def test_review_holds_first_gradings_and_regrades_immediate_neither(self):
+    def test_review_holds_both_and_immediate_releases_only_regrades(self):
         (review,) = gb.apply_release_mode([self.PLAIN], "review")
         (immediate,) = gb.apply_release_mode([self.HELD], "immediate")
         metrics = {"llm_judge_custom": {"value": 0.6}}
@@ -341,7 +373,13 @@ class TestReleaseMode:
             held = stamp_grading_basis(metrics, review, **kwargs)
             assert held["llm_judge_custom"]["details"]["review"] == {"status": "draft", "reason": reason}
             released = stamp_grading_basis(metrics, immediate, **kwargs)
-            assert "review" not in released["llm_judge_custom"]["details"]
+            review_after = released["llm_judge_custom"]["details"].get("review")
+            if kwargs.get("regrade"):
+                assert review_after == {
+                    "status": "released", "released_by": "judge", "reason": "regrade"
+                }
+            else:
+                assert review_after is None
 
 
 class TestOutdatedReason:

@@ -91,6 +91,12 @@ def _feedback(released, released_by=None):
     }
 
 
+def _regrade(started_by):
+    """The metadata of a re-grade run, the batch run that notifies (a plain
+    batch run tells nobody, see TestPlainBatchRun)."""
+    return {"triggered_by": started_by, "regrade": True}
+
+
 def _stored_metadata(db, run_id):
     db.expire_all()
     return db.query(EvaluationRun).filter(EvaluationRun.id == run_id).one().eval_metadata
@@ -105,7 +111,9 @@ class TestBatchTrigger:
         project = make_project(created_by=starter.id, title="Klausur Zivilrecht")
         first = make_task(project.id, {"text": "Fall 1"})
         second = make_task(project.id, {"text": "Fall 2"})
-        run = make_evaluation_run(project.id, starter.id, status="completed")
+        run = make_evaluation_run(
+            project.id, starter.id, status="completed", eval_metadata=_regrade(starter.id)
+        )
 
         for task, user in ((first, alice), (second, alice), (first, bob), (first, starter)):
             annotation = make_annotation(project.id, task.id, user.id, result=[])
@@ -139,7 +147,9 @@ class TestBatchTrigger:
         starter = make_user("Starter")
         project = make_project(created_by=starter.id)
         task = make_task(project.id, {"text": "Fall"})
-        run = make_evaluation_run(project.id, starter.id, status="completed")
+        run = make_evaluation_run(
+            project.id, starter.id, status="completed", eval_metadata=_regrade(starter.id)
+        )
         annotation = make_annotation(project.id, task.id, starter.id, result=[])
         _grade(db_conn, run, task.id, annotation_id=annotation.id)
 
@@ -155,7 +165,9 @@ class TestBatchTrigger:
         owner, student = make_user("Owner"), make_user("Student")
         project = make_project(created_by=owner.id)
         task = make_task(project.id, {"text": "Fall"})
-        run = make_evaluation_run(project.id, owner.id, status="completed", eval_metadata={})
+        run = make_evaluation_run(
+            project.id, owner.id, status="completed", eval_metadata={"regrade": True}
+        )
         for user in (owner, student):
             annotation = make_annotation(project.id, task.id, user.id, result=[])
             _grade(db_conn, run, task.id, annotation_id=annotation.id)
@@ -177,7 +189,9 @@ class TestBatchFeedbackDrafts:
         graded = make_user("Graded")
         project = make_project(created_by=starter.id)
         task = make_task(project.id, {"text": "Cas"})
-        run = make_evaluation_run(project.id, starter.id, status="completed")
+        run = make_evaluation_run(
+            project.id, starter.id, status="completed", eval_metadata=_regrade(starter.id)
+        )
         feedback = {
             "llm_judge_feedback": {
                 "value": None,
@@ -203,7 +217,9 @@ class TestBatchFeedbackDrafts:
         student = make_user("Student")
         project = make_project(created_by=starter.id)
         task = make_task(project.id, {"text": "Cas"})
-        run = make_evaluation_run(project.id, starter.id, status="completed")
+        run = make_evaluation_run(
+            project.id, starter.id, status="completed", eval_metadata=_regrade(starter.id)
+        )
         annotation = make_annotation(project.id, task.id, student.id, result=[])
         _grade(
             db_conn, run, task.id, annotation_id=annotation.id,
@@ -232,7 +248,9 @@ class TestBatchFeedbackDrafts:
         }
         project = make_project(created_by=starter.id)
         task = make_task(project.id, {"text": "Cas"})
-        run = make_evaluation_run(project.id, starter.id, status="completed")
+        run = make_evaluation_run(
+            project.id, starter.id, status="completed", eval_metadata=_regrade(starter.id)
+        )
         for owner, metrics in owners.values():
             annotation = make_annotation(project.id, task.id, owner.id, result=[])
             _grade(db_conn, run, task.id, annotation_id=annotation.id, metrics=metrics)
@@ -262,7 +280,9 @@ class TestBatchFeedbackDrafts:
         }
         project = make_project(created_by=starter.id)
         task = make_task(project.id, {"text": "Cas"})
-        run = make_evaluation_run(project.id, starter.id, status="completed")
+        run = make_evaluation_run(
+            project.id, starter.id, status="completed", eval_metadata=_regrade(starter.id)
+        )
         for owner, metrics in owners.values():
             annotation = make_annotation(project.id, task.id, owner.id, result=[])
             _grade(db_conn, run, task.id, annotation_id=annotation.id, metrics=metrics)
@@ -284,7 +304,9 @@ class TestBatchFeedbackDrafts:
         draft_student = make_user("Draft")
         project = make_project(created_by=starter.id)
         task = make_task(project.id, {"text": "Cas"})
-        run = make_evaluation_run(project.id, starter.id, status="paused")
+        run = make_evaluation_run(
+            project.id, starter.id, status="paused", eval_metadata=_regrade(starter.id)
+        )
         rows = {}
         for student in (released_student, draft_student):
             annotation = make_annotation(project.id, task.id, student.id, result=[])
@@ -302,6 +324,78 @@ class TestBatchFeedbackDrafts:
 
         assert recorded == []
         assert not (_stored_metadata(db_conn, run.id) or {}).get("annotators_notified")
+
+
+class TestReleaseModeOfBatchRuns:
+    """What a batch run's rows release and whom its notice tells, per
+    project release mode (core 2.101): the worker stamps the bulk rows
+    (``grading_basis.stamp_rows``) with the configs resolved for the project
+    (``apply_release_mode``), then finalize runs the batch notice."""
+
+    def _run(self, db, make, mode, regrade):
+        from grading_basis import apply_release_mode, stamp_rows
+
+        starter = make["user"]("Teacher")
+        score_student, feedback_student = make["user"]("Score"), make["user"]("Feedback")
+        project = make["project"](created_by=starter.id)
+        task = make["task"](project.id, {"text": "Cas"})
+        meta = {"triggered_by": starter.id, **({"regrade": True} if regrade else {})}
+        run = make["run"](project.id, starter.id, status="completed", eval_metadata=meta)
+        configs = apply_release_mode(
+            [
+                {"id": "c1", "metric": "llm_judge_custom", "metric_parameters": {}},
+                {"id": "c2", "metric": "llm_judge_feedback", "metric_parameters": {}},
+            ],
+            mode,
+        )
+        written = []
+        for student, config_id, metrics in (
+            (score_student, "c1", {"llm_judge_custom": {"value": 0.7, "details": {}}}),
+            (feedback_student, "c2", {"llm_judge_feedback": {
+                "value": None, "details": {"feedback_only": True}}}),
+        ):
+            annotation = make["annotation"](project.id, task.id, student.id, result=[])
+            row = {"evaluation_config_id": config_id, "annotation_id": annotation.id,
+                   "metrics": metrics}
+            stamp_rows([row], configs, regrade=regrade)
+            written.append(_grade(db, run, task.id, annotation_id=annotation.id,
+                                  metrics=row["metrics"]))
+
+        tasks._notify_batch_grading_received(db, run)
+
+        reviews = [
+            next(iter(r.metrics.values()))["details"].get("review") for r in written
+        ]
+        return reviews, (score_student, feedback_student)
+
+    @pytest.fixture
+    def make(self, make_user, make_project, make_task, make_annotation, make_evaluation_run):
+        return {"user": make_user, "project": make_project, "task": make_task,
+                "annotation": make_annotation, "run": make_evaluation_run}
+
+    def test_a_regrade_in_an_immediate_project_is_released_and_notifies(
+        self, db_conn, recorded, make
+    ):
+        reviews, students = self._run(db_conn, make, "immediate", regrade=True)
+        released = {"status": "released", "released_by": "judge", "reason": "regrade"}
+        assert reviews == [released, released]
+        assert [call["user_ids"] for call in recorded] == [sorted(s.id for s in students)]
+
+    def test_a_plain_batch_run_in_an_immediate_project_releases_nothing_and_notifies_nobody(
+        self, db_conn, recorded, make
+    ):
+        reviews, _ = self._run(db_conn, make, "immediate", regrade=False)
+        assert reviews == [None, None]
+        assert recorded == []
+
+    @pytest.mark.parametrize("regrade", [True, False])
+    def test_a_review_project_writes_drafts_and_notifies_nobody(
+        self, db_conn, recorded, make, regrade
+    ):
+        reviews, _ = self._run(db_conn, make, "review", regrade=regrade)
+        reason = "regrade" if regrade else "held"
+        assert reviews == [{"status": "draft", "reason": reason}] * 2
+        assert recorded == []
 
 
 class TestImmediateTrigger:

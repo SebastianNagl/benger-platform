@@ -3112,11 +3112,20 @@ def _notify_batch_grading_received(db, evaluation) -> None:
     ``details.review.released_by = "judge"``). Any other such row, a draft
     or a row a teacher released later, tells nobody here: the overlay's
     release path announces a teacher's release, so a run resumed after one
-    cannot notify a second time. Never raises.
+    cannot notify a second time.
+
+    Only the gradings that follow the project's release mode tell anyone:
+    a re-grade (``eval_metadata.regrade``, whose rows an immediate project
+    releases at write time, ``grading_basis.regrade_release_review``) or a
+    grading on submit (``evaluation_type = "immediate"``). A plain batch run ("start
+    evaluation", research runs) notifies nobody, in either release mode
+    (core 2.101). Never raises.
     """
     try:
         meta = evaluation.eval_metadata or {}
         if meta.get("annotators_notified"):
+            return
+        if not (meta.get("regrade") or meta.get("evaluation_type") == "immediate"):
             return
 
         from sqlalchemy import text as _text

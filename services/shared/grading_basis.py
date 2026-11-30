@@ -68,9 +68,14 @@ draft written next to an earlier released grading leaves that grading
 visible to the student until a teacher releases the draft
 (``current_scores``: a draft is never the current grading). In an immediate
 project no draft is written: a re-grade replaces the visible grading at
-once. A model generation's row is never held, there is nobody to release it
-to. A row whose writer already stored a review (an overlay judge that holds
-or releases by itself) keeps it. The rule is the same for every method: the
+once, its row carrying ``{"status": "released", "released_by": "judge",
+"reason": "regrade"}`` (:func:`regrade_release_review`, core 2.101) so a
+feedback-only result counts as released and the re-grade's grading notice
+goes out. A plain batch run (neither on submit nor a re-grade) writes no
+release review and its grading notice tells nobody. A model generation's
+row is never held, there is nobody to release it to. A row whose writer
+already stored a review (an overlay judge that holds or releases by itself)
+keeps it, except in a re-grade, whose review always follows the project. The rule is the same for every method: the
 platform knows no judge-specific release policy beyond the default of
 :data:`HOLD_BY_DEFAULT_METRICS`. ``metric_filters.row_awaits_release``
 keeps the grading notices from announcing a draft.
@@ -93,6 +98,7 @@ RUBRIC_ID_KEY = "rubric_id"
 FINGERPRINT_KEY = "scheme_fingerprint"
 REVIEW_KEY = "review"
 REVIEW_DRAFT = "draft"
+REVIEW_RELEASED = "released"
 REGRADE_REASON = "regrade"
 #: ``review.reason`` of a grading on submit its config holds for a teacher.
 HELD_REASON = "held"
@@ -270,6 +276,14 @@ def regrade_review() -> Dict[str, Any]:
     return {"status": REVIEW_DRAFT, "reason": REGRADE_REASON}
 
 
+def regrade_release_review() -> Dict[str, Any]:
+    """The review a re-graded row of an immediate project carries: released
+    at write time, so the re-grade replaces the visible grading at once and
+    its grading notice goes out (``tasks._notify_batch_grading_received``
+    counts a row with a review only when the judge released it)."""
+    return {"status": REVIEW_RELEASED, "released_by": "judge", "reason": REGRADE_REASON}
+
+
 def held_review() -> Dict[str, Any]:
     """The review a held grading on submit starts with: an unreviewed draft
     (:func:`holds_first_grading`)."""
@@ -367,7 +381,11 @@ def stamp_grading_basis(
     :func:`apply_release_mode`), the draft review on a result that did not
     fail: for ``regrade`` :func:`regrade_review`, for ``on_submit`` (an AI
     grading of a submitted answer, on submit or in a batch run)
-    :func:`held_review` when the writer stored no review of its own.
+    :func:`held_review` when the writer stored no review of its own. A
+    ``regrade`` result that did not fail of an automatic config that does
+    not hold (an immediate project) gets :func:`regrade_release_review`,
+    replacing whatever review its writer stored or adding one where it
+    stored none.
     Returns ``metrics`` itself when there is nothing to stamp (a method
     without a scheme and no draft, a row that holds no result of the
     config's metric); otherwise a copy, the input is never changed.
@@ -385,6 +403,8 @@ def stamp_grading_basis(
     draft: Optional[Dict[str, Any]] = None
     if regrade and not failed and holds_first_grading(config):
         draft = regrade_review()
+    elif regrade and not failed and not is_human_method(metric):
+        draft = regrade_release_review()
     elif (
         on_submit
         and not failed

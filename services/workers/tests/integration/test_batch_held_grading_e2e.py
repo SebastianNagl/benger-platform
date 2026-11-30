@@ -4,8 +4,8 @@ A config whose ``metric_parameters`` say ``auto_release: false`` holds the
 AI grading of a submission for a teacher in a batch run too (core 2.92,
 ``grading_basis.stamp_rows``): its row of a submitted answer is written as
 a draft (``details.review = {"status": "draft", "reason": "held"}``) that
-no batch notice announces. A config without the key writes and announces
-its rows as before, a model generation's row is never held, and a batch
+no batch notice announces. A config without the key writes its rows
+without a draft (a plain batch run announces nothing, core 2.101), a model generation's row is never held, and a batch
 run over an answer with a released grading leaves that one visible.
 """
 
@@ -78,7 +78,11 @@ def test_a_missing_only_batch_holds_the_first_grading(db_conn, exam, make_evalua
     assert "annotators_notified" not in (run.eval_metadata or {})
 
 
-def test_a_batch_without_the_key_releases_and_announces(db_conn, exam, make_evaluation_run):
+def test_a_batch_without_the_key_holds_nothing_and_announces_nothing(
+    db_conn, exam, make_evaluation_run
+):
+    """The row is no draft, but a plain batch run tells nobody (core 2.101):
+    only a re-grade or a grading on submit is announced."""
     run, rows = _batch(
         db_conn, make_evaluation_run, exam, _answer_config(), evaluate_missing_only=True
     )
@@ -86,7 +90,7 @@ def test_a_batch_without_the_key_releases_and_announces(db_conn, exam, make_eval
     [row] = rows
     assert _review(row) is None
     assert not row_awaits_release(row.metrics)
-    assert run.eval_metadata.get("annotators_notified") is True
+    assert "annotators_notified" not in (run.eval_metadata or {})
 
 
 def test_a_generation_row_of_a_holding_config_is_not_held(
