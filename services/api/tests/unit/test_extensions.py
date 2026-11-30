@@ -251,6 +251,10 @@ class TestExtensionLoader:
         # onBeforeTaskQuestionnairePending.
         # 2.94 adds the MetricEditorProps hooks onDraftChange and
         # onSaveTransform.
+        # 2.95 adds the compliance-owned project-page slot
+        # ProjectAssessmentPanel.
+        # 2.96 adds who attested a compliance assessment (attested_by,
+        # attested_by_key_id, transition_assessment's actor_id/actor_key_id).
         # 2.97 moves the people of grading_review_events into person columns
         # (split_review_people, GRADING_REVIEW_PERSON_COLUMNS,
         # GRADING_REVIEW_EVENT_NULLABLE_LINKS).

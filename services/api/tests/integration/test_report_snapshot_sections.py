@@ -30,7 +30,6 @@ from sqlalchemy import select
 from models import (
     AnalysisRun,
     Generation,
-    HumanEvaluationDimension,
     HumanEvaluationSession,
     ImportJob,
     ImportJobTask,
@@ -259,10 +258,6 @@ async def _seed_human_evaluation(db, project, evaluator_a, evaluator_b):
         by_model.setdefault(g.model_id, []).append(g)
     official, private = by_model["official-model"], by_model["custom-private"]
 
-    db.add(HumanEvaluationDimension(id=_uid(), project_id=project.id, dimension_name="clarity",
-                                    description="How clear the answer is", display_order=2))
-    db.add(HumanEvaluationDimension(id=_uid(), project_id=project.id, dimension_name="accuracy",
-                                    description=None, display_order=1))
     likert = HumanEvaluationSession(id=_uid(), project_id=project.id, evaluator_id=evaluator_a.id,
                                     session_type="likert", status="completed")
     likert_b = HumanEvaluationSession(id=_uid(), project_id=project.id, evaluator_id=evaluator_b.id,
@@ -320,13 +315,13 @@ async def test_human_evaluation_section(async_test_db):
     likert = snap["human_evaluations"]["likert"]
     assert likert["scale"] == [1, 2, 3, 4, 5]
     assert likert["evaluator_count"] == 2
-    assert [d["dimension"] for d in likert["dimensions"]] == ["accuracy", "clarity"]   # display order
+    assert [d["dimension"] for d in likert["dimensions"]] == ["accuracy", "clarity"]   # by name
     acc, clarity = likert["dimensions"]
     assert acc["n"] == 3 and acc["mean"] == pytest.approx(4.0) and acc["std"] == pytest.approx(1.0)
     assert acc["distribution"] == [0, 0, 1, 1, 1]
     assert acc["by_model"] == [{"model_id": "official-model", "label": "Official Model", "n": 3,
                                 "mean": pytest.approx(4.0), "std": pytest.approx(1.0)}]
-    assert clarity["description"] == "How clear the answer is"
+    assert "description" not in clarity
     assert clarity["n"] == 1 and clarity["std"] is None
     assert likert["rating_count"] == 4
 

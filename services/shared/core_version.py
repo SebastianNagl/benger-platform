@@ -2267,6 +2267,32 @@ API change).
     another method, or the user picks another metric on the metric step (an
     ``onDraftChange`` swap keeps it). Both props are optional, and editors
     that ignore them are unaffected.
+2.95 (2026-11-30): a project-page slot the compliance overlay owns.
+  - ``ProjectAssessmentPanel`` (``COMPLIANCE_SLOTS.projectAssessmentPanel``
+    in ``components/compliance/ComplianceSlot``), props ``{project}``: the
+    project page renders it in its sidebar through ``ComplianceInlineSlot``
+    (``useComplianceSlot``), for project members who are not participants
+    and not on a deleted project. Every other project-page slot belongs to
+    the extended overlay and a slot resolves to one active owner, so the
+    compliance overlay gets its own slot and shows next to extended's
+    panels in a build with both. The slot is optional: it renders nothing
+    while the compliance overlay is off for the viewer or registers no
+    component, so editions without compliance are unaffected.
+2.96 (2026-11-30): a compliance attestation records who attested
+  (migration 168).
+  - ``compliance_assessments.attested_by`` (FK ``users.id``) and
+    ``attested_by_key_id`` (FK ``api_keys.id``), both nullable and ON DELETE
+    SET NULL, like ``created_by`` / ``created_by_key_id``
+    (``models.ComplianceAssessment``). Attestations before 168 keep NULL.
+  - ``compliance_records.transition_assessment(assessment, to_status, *,
+    now=None, actor_id=None, actor_key_id=None)``: the move to ``attested``
+    stamps ``attested_by = actor_id`` and ``attested_by_key_id =
+    actor_key_id`` together with ``attested_at``; other moves ignore the
+    actor. Passing no actor stores NULL, as before. Who may attest stays
+    the overlay's rule.
+  - ``assessment_dict`` (every assessment the ``/api/compliance`` routes
+    return) carries ``attested_by`` and ``attested_by_key_id``. The routes
+    never write them: the create and update bodies refuse both (422).
 2.97 (2026-11-30): the people of the grading review history live only in
   columns (migration 169; API and workers).
   - ``grading_review_events`` gets four nullable person columns, each a

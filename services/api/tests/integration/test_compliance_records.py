@@ -113,11 +113,11 @@ def _finding(**extra):
     }
 
 
-async def _set_status(db, assessment_id, *statuses):
+async def _set_status(db, assessment_id, *statuses, actor_id=None):
     row = await db.get(ComplianceAssessment, assessment_id)
     await db.refresh(row)
     for status in statuses:
-        records.transition_assessment(row, status)
+        records.transition_assessment(row, status, actor_id=actor_id)
     await db.commit()
     return row
 
@@ -136,6 +136,7 @@ async def test_contributor_creates_a_draft_and_lists_it(async_test_client, async
     assert created["status"] == "draft"
     assert created["created_by"] == w["editor"].id
     assert created["thresholds_hash"] is None and created["registered_at"] is None
+    assert created["attested_by"] is None and created["attested_by_key_id"] is None
     assert [a["id"] for a in listed["items"]] == [created["id"]] and listed["total"] == 1
     assert read == created
 
@@ -157,6 +158,46 @@ async def test_status_cannot_be_set_through_the_routes(async_test_client, async_
     assert r_create.status_code == 422
     assert r_patch.status_code == 422
     assert r_flag.status_code == 422
+
+
+async def test_attestation_records_who_attested(async_test_client, async_test_db):
+    w = await _world(async_test_db)
+    with _as_user(w["editor"]):
+        created = await _create_assessment(async_test_client, w["org"])
+    await _set_status(
+        async_test_db, created["id"], "registered", "collecting", "scoring", "review"
+    )
+    with _as_user(w["editor"]):
+        in_review = (await async_test_client.get(f"{BASE}/assessments/{created['id']}")).json()
+    assert in_review["attested_at"] is None and in_review["attested_by"] is None
+    await _set_status(async_test_db, created["id"], "attested", actor_id=w["admin"].id)
+    with _as_user(w["editor"]):
+        read = (await async_test_client.get(f"{BASE}/assessments/{created['id']}")).json()
+        listed = (await async_test_client.get(f"{BASE}/assessments")).json()
+    assert read["status"] == "attested" and read["attested_at"] is not None
+    assert read["attested_by"] == w["admin"].id
+    assert read["attested_by_key_id"] is None
+    assert read["created_by"] == w["editor"].id
+    assert listed["items"][0]["attested_by"] == w["admin"].id
+
+
+async def test_attester_cannot_be_written_through_the_routes(async_test_client, async_test_db):
+    w = await _world(async_test_db)
+    with _as_user(w["admin"]):
+        created = await _create_assessment(async_test_client, w["org"])
+        r_create = await async_test_client.post(
+            f"{BASE}/assessments",
+            json={"organization_id": w["org"].id, "title": "x", "attested_by": w["admin"].id},
+        )
+        r_patch = await async_test_client.patch(
+            f"{BASE}/assessments/{created['id']}", json={"attested_by": w["admin"].id}
+        )
+        r_key = await async_test_client.patch(
+            f"{BASE}/assessments/{created['id']}", json={"attested_by_key_id": "key-1"}
+        )
+    assert r_create.status_code == 422
+    assert r_patch.status_code == 422
+    assert r_key.status_code == 422
 
 
 async def test_other_organizations_and_annotators_see_nothing(async_test_client, async_test_db):

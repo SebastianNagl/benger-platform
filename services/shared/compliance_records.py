@@ -251,15 +251,23 @@ def check_findings_writable(assessment, suite_run) -> None:
 
 
 def transition_assessment(
-    assessment, to_status: str, *, now: Optional[datetime] = None
+    assessment,
+    to_status: str,
+    *,
+    now: Optional[datetime] = None,
+    actor_id: Optional[str] = None,
+    actor_key_id: Optional[str] = None,
 ) -> None:
     """Move ``assessment`` to ``to_status`` if the static table allows it.
 
     Sets ``registered_at`` and ``thresholds_hash`` (canonical SHA-256 of
-    ``thresholds``) on registration and ``attested_at`` on attestation. The
-    caller commits. Raises :class:`ComplianceRecordConflict` (code
-    ``invalid_transition``) otherwise, and ``ValueError`` for an unknown
-    status.
+    ``thresholds``) on registration, and on attestation ``attested_at``
+    together with who attested: ``attested_by`` (``actor_id``, the user) and
+    ``attested_by_key_id`` (``actor_key_id``, the access key the user acted
+    through, if any). The actor is recorded only by the attestation; who may
+    attest is the caller's rule, not this function's. The caller commits.
+    Raises :class:`ComplianceRecordConflict` (code ``invalid_transition``)
+    otherwise, and ``ValueError`` for an unknown status.
     """
     if to_status not in ASSESSMENT_STATUSES:
         raise ValueError(f"Unknown assessment status {to_status!r}")
@@ -275,6 +283,8 @@ def transition_assessment(
         assessment.thresholds_hash = canonical_sha256(assessment.thresholds or {})
     elif to_status == ASSESSMENT_ATTESTED:
         assessment.attested_at = stamp
+        assessment.attested_by = actor_id
+        assessment.attested_by_key_id = actor_key_id
     assessment.status = to_status
 
 

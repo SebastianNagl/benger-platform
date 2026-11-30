@@ -680,13 +680,6 @@ WHERE s.project_id = :project_id
 GROUP BY s.session_type
 """
 
-_DIMENSIONS_SQL = """
-SELECT dimension_name, description, display_order
-FROM human_evaluation_dimensions
-WHERE project_id = :project_id
-"""
-
-
 def _rating_stats(counts: Dict[int, int]) -> Dict[str, Any]:
     n = sum(counts.values())
     if n == 0:
@@ -707,9 +700,6 @@ def _build_human_evaluation_section(
     db: Session, params: Dict[str, Any], subject_for_model, model_visible
 ) -> Dict[str, Any]:
     evaluators = {r["session_type"]: int(r["evaluators"]) for r in db.execute(text(_EVALUATORS_SQL), params).mappings().all()}
-    dim_meta = {
-        r["dimension_name"]: r for r in db.execute(text(_DIMENSIONS_SQL), params).mappings().all()
-    }
 
     # ---- Likert ------------------------------------------------------------
     overall: Dict[str, Dict[int, int]] = {}
@@ -725,12 +715,8 @@ def _build_human_evaluation_section(
             cell = per_model.setdefault(r["dimension"], {}).setdefault(model_id, {})
             cell[rating] = cell.get(rating, 0) + n
 
-    def _dim_order(name: str) -> Tuple[int, str]:
-        meta = dim_meta.get(name)
-        return (int(meta["display_order"]) if meta and meta["display_order"] is not None else 10**6, name)
-
     dimensions = []
-    for name in sorted(overall, key=_dim_order):
+    for name in sorted(overall):
         by_model = []
         for model_id, counts in per_model.get(name, {}).items():
             subject = subject_for_model(model_id)
@@ -740,10 +726,8 @@ def _build_human_evaluation_section(
             by_model.append({"model_id": subject["id"], "label": subject["label"], "n": stats["n"],
                              "mean": stats["mean"], "std": stats["std"]})
         by_model.sort(key=lambda m: (-(m["mean"] or 0), m["label"].lower(), m["model_id"]))
-        meta = dim_meta.get(name)
         dimensions.append({
             "dimension": name,
-            "description": meta["description"] if meta else None,
             **_rating_stats(overall[name]),
             "by_model": by_model,
         })

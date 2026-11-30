@@ -520,7 +520,6 @@ export const REPORT_RECORDS_FIXTURE: Required<
       dimensions: [
         {
           dimension: 'accuracy',
-          description: 'How accurate the answer is',
           n: 3,
           mean: 4,
           std: 1,
@@ -531,7 +530,6 @@ export const REPORT_RECORDS_FIXTURE: Required<
         },
         {
           dimension: 'clarity',
-          description: null,
           n: 1,
           mean: 2,
           std: null,

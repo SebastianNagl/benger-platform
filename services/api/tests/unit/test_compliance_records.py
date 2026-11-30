@@ -25,6 +25,8 @@ def _assessment(status="draft", thresholds=None):
         thresholds_hash=None,
         registered_at=None,
         attested_at=None,
+        attested_by=None,
+        attested_by_key_id=None,
     )
 
 
@@ -55,6 +57,40 @@ class TestAssessmentTransitions:
         )
         records.transition_assessment(a, "superseded", now=NOW)
         assert a.status == "superseded"
+
+    def test_attestation_records_the_attesting_user(self):
+        a = _assessment(status="review")
+        records.transition_assessment(a, "attested", now=NOW, actor_id="user-1")
+        assert a.status == "attested" and a.attested_at == NOW
+        assert a.attested_by == "user-1" and a.attested_by_key_id is None
+
+    def test_attestation_records_the_access_key_with_its_owner(self):
+        a = _assessment(status="review")
+        records.transition_assessment(
+            a, "attested", now=NOW, actor_id="user-1", actor_key_id="key-1"
+        )
+        assert a.attested_by == "user-1" and a.attested_by_key_id == "key-1"
+
+    def test_attestation_without_an_actor_records_none(self):
+        a = _assessment(status="review")
+        records.transition_assessment(a, "attested", now=NOW)
+        assert a.attested_at == NOW
+        assert a.attested_by is None and a.attested_by_key_id is None
+
+    def test_only_the_attestation_records_the_actor(self):
+        a = _assessment()
+        for status in ("registered", "collecting", "scoring", "review"):
+            records.transition_assessment(a, status, now=NOW, actor_id="user-1")
+        assert a.attested_by is None and a.attested_by_key_id is None
+        records.transition_assessment(a, "attested", now=NOW, actor_id="user-2")
+        records.transition_assessment(a, "superseded", now=NOW, actor_id="user-3")
+        assert a.attested_by == "user-2"
+
+    def test_a_refused_attestation_records_nothing(self):
+        a = _assessment(status="scoring")
+        with pytest.raises(records.ComplianceRecordConflict):
+            records.transition_assessment(a, "attested", now=NOW, actor_id="user-1")
+        assert a.attested_at is None and a.attested_by is None
 
     @pytest.mark.parametrize(
         "start,target",

@@ -521,6 +521,24 @@ def _create_tables():
             # users FK; guarded, and its enum step is skipped because the
             # label loop above already added submission_returned.
             _run_migration(conn, "156_annotation_withdrawal")
+            # Migration 167 drops twelve tables no code writes. create_all
+            # never drops a table the models no longer declare, so a
+            # long-lived test DB would keep them; children before parents.
+            for table in (
+                "template_versions",
+                "template_sharing",
+                "template_ratings",
+                "task_templates",
+                "template_categories",
+                "tags",
+                "human_evaluation_mappings",
+                "human_evaluation_dimensions",
+                "default_config_history",
+                "default_evaluation_configs",
+                "data_imports",
+                "data_exports",
+            ):
+                conn.execute(text(f"DROP TABLE IF EXISTS {table}"))
             # Migration 169: the person columns of grading_review_events, its
             # trigger and CHECK (create_all never adds a column to an
             # existing table); guarded, so a no-op otherwise.
