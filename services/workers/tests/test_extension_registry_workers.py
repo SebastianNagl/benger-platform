@@ -348,6 +348,12 @@ class TestExtensionTaskTimeLimits:
 class TestExtensionTaskRoutingCheck:
     """Every task a package registers must be routed by its get_task_queues()."""
 
+    @pytest.fixture(autouse=True)
+    def _isolated_finalizers(self, monkeypatch):
+        from celery import _state
+
+        monkeypatch.setattr(_state, "_on_app_finalizers", set(_state._on_app_finalizers))
+
     @staticmethod
     def _install_routing_package(monkeypatch, routed):
         def register_tasks(app):
@@ -410,6 +416,47 @@ class TestExtensionTaskRoutingCheck:
         assert worker_app.tasks["rtx.forgotten"].time_limit == (
             celery_queues.QUEUE_TIME_LIMITS[celery_queues.MAINTENANCE][1]
         )
+
+    def test_finalizing_the_app_during_registration_is_not_blamed_on_the_package(
+        self, monkeypatch, isolated_task_queues, caplog
+    ):
+        import tasks
+        import worker_celery
+        from celery import Celery
+
+        other = Celery("routing-check-other", set_as_current=False)
+
+        @other.task(name="rtx.platform_shared")
+        def platform_shared():
+            return "ok"
+
+        app = Celery("routing-check-finalize", set_as_current=False)
+
+        @app.task(name="rtx.platform_pending")
+        def platform_pending():
+            return "ok"
+
+        def register_tasks(celery_app):
+            @celery_app.task(name="rtx.own")
+            def own():
+                return "ok"
+
+            assert celery_app.tasks["rtx.own"].name == "rtx.own"
+
+        pkg, workers = _package("benger_rtx", register_tasks=register_tasks)
+        pkg.get_task_queues = lambda: {"rtx.own": celery_queues.OCR}
+        _install(monkeypatch, (pkg, workers))
+        monkeypatch.setenv("BENGER_REQUIRE_EXTENSIONS", "benger_rtx")
+        monkeypatch.setattr(tasks, "app", app)
+        monkeypatch.setattr(tasks, "apply_task_annotations", lambda: None)
+        registry.reset()
+
+        with caplog.at_level(logging.ERROR):
+            tasks._register_extension_tasks()
+        assert app.finalized
+        assert {"celery.chord", "rtx.platform_shared", "rtx.own"} <= set(app.tasks)
+        assert [r for r in caplog.records if r.levelno >= logging.ERROR] == []
+        assert worker_celery.app is not app
 
     def test_pending_tasks_are_seen_without_finalizing_the_app(self):
         import tasks

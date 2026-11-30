@@ -3868,6 +3868,16 @@ def _app_task_names(celery_app) -> set:
     return names
 
 
+def _finalize_time_task_names() -> set:
+    """Names any app gains when it is finalized: Celery's built-in tasks and
+    every shared task connected so far, read from a throwaway app."""
+    from celery import Celery
+
+    probe = Celery("extension-task-probe", set_as_current=False)
+    probe.finalize()
+    return set(probe._tasks)
+
+
 def _check_extension_tasks_routed(package: str, task_names) -> None:
     """Every task ``package`` registers must be routed by its get_task_queues().
 
@@ -3899,7 +3909,7 @@ def _register_extension_tasks() -> None:
         register_tasks = getattr(ext_workers, "register_tasks", None)
         if register_tasks is None:
             continue
-        before = _app_task_names(app)
+        before = _app_task_names(app) | _finalize_time_task_names()
         with _extension_registry.owner(ext.name):
             register_tasks(app)
         _check_extension_tasks_routed(ext.name, _app_task_names(app) - before)
