@@ -145,10 +145,11 @@ class TestStamp:
         out = stamp_grading_basis(metrics, config, regrade=True)
         assert out["llm_judge_feedback"]["details"]["review"]["status"] == "released"
         assert not row_awaits_release(out)
-        # A plain batch run (no re-grade) releases nothing by itself.
-        batch = stamp_grading_basis(metrics, config, on_submit=True)
-        assert "review" not in batch["llm_judge_feedback"]["details"]
-        assert row_awaits_release(batch)
+        # The grading on submit of a config that does not hold is never
+        # stamped: a feedback-only row its writer left unreviewed keeps waiting.
+        on_submit = stamp_grading_basis(metrics, config, on_submit=True)
+        assert "review" not in on_submit["llm_judge_feedback"]["details"]
+        assert row_awaits_release(on_submit)
 
     def test_a_human_method_regrade_gets_no_review(self):
         human = {"id": "h", "metric": "korrektur_custom", "metric_parameters": {}}
@@ -201,8 +202,9 @@ class TestStamp:
             assert [r.get("grading_origin") for r in rows] == [origin, None, origin]
 
     def test_a_plain_batch_row_follows_the_release_mode(self):
-        """Immediate: released by the judge (reason ``batch``), whether or not
-        it becomes the student's grade (current_scores decides that).
+        """Immediate: released by the judge (reason ``batch``) at write time;
+        the run takes it back when the row does not become the student's
+        grade (current_scores decides that, tasks._withdraw_noncurrent_batch_releases).
         Review: a held draft. A failed result and a model generation's row
         get no review, and a review the writer stored stands."""
         released = {"status": "released", "released_by": "judge", "reason": "batch"}
@@ -221,6 +223,33 @@ class TestStamp:
             assert "review" not in (metric_details(rows[1]["metrics"], "llm_judge_custom") or {})
             assert "review" not in rows[2]["metrics"]["llm_judge_custom"]["details"]
             assert rows[3]["metrics"]["llm_judge_custom"]["details"]["review"]["reason"] == "own"
+
+    def test_withdrawing_the_batch_release_leaves_every_other_review(self):
+        """Only ``{"status": "released", "released_by": "judge", "reason":
+        "batch"}`` is taken back, in a blob and in a flat details sibling; a
+        re-grade's release, a teacher's release and a held draft stay."""
+        from metric_filters import row_awaits_release
+
+        batch = {"status": "released", "released_by": "judge", "reason": "batch"}
+        metrics = {
+            "llm_judge_feedback": {"value": None, "details": {"feedback_only": True, "review": batch}},
+            "llm_judge_custom": 0.4,
+            "llm_judge_custom_details": {"review": batch, "scheme_fingerprint": "x"},
+        }
+        before = copy.deepcopy(metrics)
+        out = gb.withdraw_batch_release(metrics)
+        assert metrics == before
+        assert out["llm_judge_feedback"]["details"] == {"feedback_only": True}
+        assert out["llm_judge_custom_details"] == {"scheme_fingerprint": "x"}
+        assert row_awaits_release(out)
+        for review in (
+            {"status": "released", "released_by": "judge", "reason": "regrade"},
+            {"status": "released", "released_by": "teacher", "reason": "batch"},
+            {"status": "draft", "reason": "held"},
+        ):
+            kept = {"llm_judge_custom": {"value": 0.4, "details": {"review": review}}}
+            assert gb.withdraw_batch_release(kept) is kept
+        assert gb.withdraw_batch_release(None) is None
 
     def test_the_grading_on_submit_is_never_stamped_released(self):
         (config,) = gb.apply_release_mode([_judge()], "immediate")

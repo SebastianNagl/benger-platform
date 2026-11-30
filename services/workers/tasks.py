@@ -3214,14 +3214,13 @@ def _released_recipient_rows(db, evaluation) -> List[tuple]:
     ).all()
 
 
-def _gap_fill_recipient_rows(db, evaluation) -> List[tuple]:
-    """``(completed_by,)`` of every annotation a plain batch run gave its
-    current grading: a row of the run that ``current_scores.pick_cells``
-    picks as current among every row of its cell. A current row never waits
-    for its release, so a held draft (a review project) tells nobody."""
+def _batch_answer_row_ids(db, evaluation) -> tuple:
+    """``(run_ids, current_ids)`` of a plain batch run: the ids of its rows
+    of a submitted answer, and those of them that ``current_scores.pick_cells``
+    picks as current among every row of their cell."""
     import current_scores
     from models import TaskEvaluationMetricKeys as MK
-    from project_models import Annotation, Project
+    from project_models import Project
 
     run_rows = (
         db.query(MK.task_evaluation_id, MK.annotation_id)
@@ -3233,7 +3232,7 @@ def _gap_fill_recipient_rows(db, evaluation) -> List[tuple]:
         .all()
     )
     if not run_rows:
-        return []
+        return set(), set()
     run_ids = {str(row_id) for row_id, _ in run_rows}
     annotation_ids = sorted({str(annotation_id) for _, annotation_id in run_rows})
     project = db.query(Project).filter(Project.id == evaluation.project_id).first()
@@ -3262,6 +3261,17 @@ def _gap_fill_recipient_rows(db, evaluation) -> List[tuple]:
             .all()
         )
         current_ids |= current_scores.current_row_ids(cell_rows, configs) & run_ids
+    return run_ids, current_ids
+
+
+def _gap_fill_recipient_rows(db, evaluation) -> List[tuple]:
+    """``(completed_by,)`` of every annotation a plain batch run gave its
+    current grading (:func:`_batch_answer_row_ids`). A current row never
+    waits for its release, so a held draft (a review project) tells nobody."""
+    from models import TaskEvaluationMetricKeys as MK
+    from project_models import Annotation
+
+    _run_ids, current_ids = _batch_answer_row_ids(db, evaluation)
     if not current_ids:
         return []
     return (
@@ -3271,6 +3281,39 @@ def _gap_fill_recipient_rows(db, evaluation) -> List[tuple]:
         .distinct()
         .all()
     )
+
+
+def _withdraw_noncurrent_batch_releases(db, evaluation) -> None:
+    """Take the write-time release (``grading_basis.batch_release_review``)
+    back from every answer row of a plain batch run that did not become the
+    current grading of its cell, so only a gap-filling batch row stays
+    released (core 2.101). A re-grade run and a grading on submit are left
+    alone, so is a row whose review is anything else (a writer's own review,
+    a held draft, a teacher's release). Runs in the caller's transaction."""
+    meta = evaluation.eval_metadata or {}
+    if meta.get("regrade") or meta.get("evaluation_type") == "immediate":
+        return
+    from sqlalchemy.orm.attributes import flag_modified
+
+    from grading_basis import ORIGIN_BATCH, withdraw_batch_release
+    from models import TaskEvaluation
+
+    run_ids, current_ids = _batch_answer_row_ids(db, evaluation)
+    stale = sorted(run_ids - current_ids)
+    for i in range(0, len(stale), 1000):
+        rows = (
+            db.query(TaskEvaluation)
+            .filter(
+                TaskEvaluation.id.in_(stale[i : i + 1000]),
+                TaskEvaluation.grading_origin == ORIGIN_BATCH,
+            )
+            .all()
+        )
+        for row in rows:
+            withdrawn = withdraw_batch_release(row.metrics)
+            if withdrawn is not row.metrics:
+                row.metrics = withdrawn
+                flag_modified(row, "metrics")
 
 
 @app.task(name="tasks.run_single_sample_evaluation", bind=True)
@@ -5043,6 +5086,7 @@ def finalize_evaluation_run(
         label_run_from_rows(db, evaluation)
         from sqlalchemy.orm.attributes import flag_modified
         flag_modified(evaluation, "eval_metadata")
+        _withdraw_noncurrent_batch_releases(db, evaluation)
         db.commit()
 
         # Event-driven recompute removed: leaderboards refresh on a fixed

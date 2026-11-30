@@ -75,7 +75,11 @@ goes out. A plain batch run's answer row is released too (``reason:
 "batch"``, :func:`batch_release_review`), but it only fills a gap: its
 ``grading_origin`` ``batch`` makes it rank below every on-submit and re-grade
 row of its cell (``current_scores.gap_fill_only``), so it becomes the
-student's grade only where none exists, and only then is it announced. A model generation's
+student's grade only where none exists, and only then is it announced. When
+the run finalizes, every answer row of it that did not become the current
+grading of its cell loses that release again (:func:`withdraw_batch_release`,
+``tasks._withdraw_noncurrent_batch_releases``), so a batch row is released
+only where it is the student's grade. A model generation's
 row is never held, there is nobody to release it to. A row whose writer
 already stored a review (an overlay judge that holds or releases by itself)
 keeps it, except in a re-grade, whose review always follows the project. The rule is the same for every method: the
@@ -303,6 +307,33 @@ def batch_release_review() -> Dict[str, Any]:
     ``current_scores``' choice: a plain batch row only fills a gap, it never
     replaces an on-submit or re-grade row."""
     return {"status": REVIEW_RELEASED, "released_by": "judge", "reason": BATCH_REASON}
+
+
+def withdraw_batch_release(metrics: Any) -> Any:
+    """``metrics`` without the :func:`batch_release_review` in the details of
+    any of its metrics (a blob's ``details`` or a flat ``<metric>_details``
+    sibling); any other review stays. Returns ``metrics`` itself when it
+    carries none, otherwise a copy, the input is never changed."""
+    if not isinstance(metrics, Mapping):
+        return metrics
+    release = batch_release_review()
+    out: Optional[Dict[str, Any]] = None
+    for key, value in metrics.items():
+        if not isinstance(value, Mapping):
+            continue
+        if key.endswith("_details"):
+            if value.get(REVIEW_KEY) == release:
+                out = out if out is not None else dict(metrics)
+                out[key] = {k: v for k, v in value.items() if k != REVIEW_KEY}
+            continue
+        details = value.get("details")
+        if isinstance(details, Mapping) and details.get(REVIEW_KEY) == release:
+            out = out if out is not None else dict(metrics)
+            out[key] = {
+                **value,
+                "details": {k: v for k, v in details.items() if k != REVIEW_KEY},
+            }
+    return metrics if out is None else out
 
 
 def held_review() -> Dict[str, Any]:
@@ -861,6 +892,7 @@ __all__ = [
     "grading_basis_by_config",
     "apply_release_mode",
     "batch_release_review",
+    "withdraw_batch_release",
     "held_review",
     "holds_first_grading",
     "project_release_mode",

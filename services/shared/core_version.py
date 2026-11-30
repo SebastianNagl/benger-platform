@@ -2441,8 +2441,13 @@ API change).
     batch run's answer rows): in an immediate project such a row gets
     ``{"status": "released", "released_by": "judge", "reason": "batch"}``
     (``batch_release_review``, ``BATCH_REASON``) when its writer stored no
-    review; whether it becomes the grade is ``current_scores``' choice. In a
-    review project it stays a held draft. ``REVIEW_RELEASED`` is exported.
+    review; whether it becomes the grade is ``current_scores``' choice. When
+    the run finalizes, every answer row of it that is not the current grading
+    of its cell loses that review again
+    (``grading_basis.withdraw_batch_release``,
+    ``tasks._withdraw_noncurrent_batch_releases``), so only a gap-filling
+    batch row stays released. In a review project it stays a held draft.
+    ``REVIEW_RELEASED`` is exported.
   - The batch grading notice (``tasks._notify_batch_grading_received``):
     a re-grade run and a grading on submit count rows by the released-row
     rule as before; a plain batch run tells only the annotators whose
@@ -2451,7 +2456,12 @@ API change).
     tells nobody.
   - Readers: the cell modal and the export add ``grading_origin`` and
     ``is_batch_result`` per row; the frontend labels such a row
-    "Batch-Ergebnis" (``batch-result-badge``) instead of history.
+    "Batch-Ergebnis" (``batch-result-badge``) instead of history. The
+    student views (``/api/dashboard/stats`` ``released_results``,
+    ``/api/student/score-history``) read the student's grade through
+    ``current_scores`` (``routers.projects.helpers.student_visible_rows``):
+    a released re-grade replaces the grade shown, a gap-filling batch row is
+    shown, a batch row over a graded answer and a waiting draft are not.
   - An extension may leave release to the platform in its bulk lane: it
     cannot tell a plain batch run from a re-grade, the platform stamps
     both. An extension reader of the student's grade that bypasses

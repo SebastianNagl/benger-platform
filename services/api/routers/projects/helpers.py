@@ -78,6 +78,52 @@ from metric_filters import (  # noqa: F401 — re-exported for legacy callers
 logger = logging.getLogger(__name__)
 
 
+#: The evaluation runs a student sees the result of by their run: the
+#: immediate KI grading and the human Korrektur. A row of any other run
+#: counts only through its ``grading_origin`` (:func:`student_visible_rows`).
+STUDENT_VISIBLE_RUN_MODELS = ("immediate", "human")
+
+
+def student_visible_rows(rows: List[Any], configs_by_project: Dict[str, Any]) -> List[Any]:
+    """The rows of a student's answers the student sees: per cell the
+    current grading (``current_scores.pick_current``) among the rows of the
+    immediate grading, the human Korrektur, an explicit re-grade and a plain
+    batch run (``grading_origin``, core 2.101). A plain batch row counts only
+    where it is the current grading of its cell among all its rows (a gap it
+    filled), so a batch or research run over graded answers changes nothing;
+    a re-grade replaces the grade; a draft waiting for its release is never
+    current. Rows of other runs (a teacher's run before 2.101) stay out, and
+    the human Korrektur is picked apart from the KI grading.
+
+    ``rows`` carry ``id``, ``project_id``, ``run_model_id``,
+    ``grading_origin`` and the cell columns of ``task_evaluations``
+    (``task_id``, ``annotation_id``, ``generation_id``, ``field_name``,
+    ``evaluation_config_id``, ``metrics``, ``created_at``);
+    ``configs_by_project`` maps a project id to its ``evaluation_config``.
+    The input order is kept."""
+    import current_scores
+    from grading_basis import ORIGIN_BATCH, ORIGIN_REGRADE
+
+    groups: Dict[tuple, List[Any]] = {}
+    for row in rows:
+        groups.setdefault((str(row.project_id), row.run_model_id == "human"), []).append(row)
+    visible: set = set()
+    for (project_id, _human), group in groups.items():
+        configs = current_scores.configs_by_id(configs_by_project.get(project_id))
+        current_of_all = current_scores.current_row_ids(group, configs)
+        candidates = [
+            row
+            for row in group
+            if row.run_model_id in STUDENT_VISIBLE_RUN_MODELS
+            or row.grading_origin in (ORIGIN_REGRADE, ORIGIN_BATCH)
+        ]
+        for row in current_scores.pick_current(candidates, configs).values():
+            row_id = current_scores.row_id(row)
+            if row.grading_origin != ORIGIN_BATCH or row_id in current_of_all:
+                visible.add(row_id)
+    return [row for row in rows if str(row.id) in visible]
+
+
 def attempt_score_from_metrics(metrics: Any) -> Optional[float]:
     """Unified attempt score (0..1) from a ``TaskEvaluation.metrics`` blob.
 

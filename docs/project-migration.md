@@ -431,7 +431,9 @@ model generations, human gradings and rows written before core 2.101) and
 travels with the row: a `batch` row of a plain batch run no teacher released
 never replaces another grading of its cell, it only fills a cell without
 one, and `is_batch_result` is true for such a row that is not the current
-score. The project's `grading_release_mode`
+score. In an immediate project only a gap-filling `batch` row keeps the
+judge's release (`review_status` `released`); the run takes it back from every
+other `batch` row of the run when it finishes. The project's `grading_release_mode`
 (`immediate` or `review`) travels in `project`; an export without it imports
 as a project that follows its evaluation configs. `is_method_current` is true
 for the score the teacher views show for the row's evaluation method and submission: where an

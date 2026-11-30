@@ -4,9 +4,10 @@ In an immediate project, the first student's answer was graded on submit;
 the second student's was not (the grading on submit is missing, as for an
 answer submitted before the config existed). A forced plain batch run
 ("Evaluation starten" with a rerun) then grades both answers. Its row of the
-first answer is written (released by the judge, ``grading_origin`` batch)
-but ranks below the grading on submit, so the current grading, what the
-mirror readers pick and the notice stay as they were; its row of the second
+first answer is written (``grading_origin`` batch) but ranks below the
+grading on submit, so the current grading, what the mirror readers pick and
+the notice stay as they were, and the run takes the judge's write-time
+release back from it when it finishes; its row of the second
 answer fills the gap, becomes that student's grade and is announced to that
 student only. An explicit re-grade after a scheme change replaces both
 grades and is announced. The judge runs in its built-in E2E mock (no
@@ -180,12 +181,23 @@ def test_a_plain_batch_run_only_fills_gaps(db_conn, exam, make_evaluation_run, r
     run, rows = _batch(db_conn, make_evaluation_run, exam, exam["config"])
 
     graded_row, gap_row = rows[exam["ann_graded"].id], rows[exam["ann_ungraded"].id]
-    released = {"status": "released", "released_by": "judge", "reason": "batch"}
     for row in (graded_row, gap_row):
         assert row.grading_origin == "batch"
         assert current_scores.row_has_result(row)
-        assert current_scores.row_review_status(row) == "released"
-        assert row.metrics[f"{METRIC}_details"]["review"] == released
+    # Only the gap-filling row keeps the judge's release; the run takes it
+    # back from the row over the graded answer when it finishes.
+    assert gap_row.metrics[f"{METRIC}_details"]["review"] == {
+        "status": "released", "released_by": "judge", "reason": "batch",
+    }
+    assert current_scores.row_review_status(gap_row) == "released"
+    assert "review" not in graded_row.metrics[f"{METRIC}_details"]
+    assert current_scores.row_review_status(graded_row) is None
+    mirror_status = dict(
+        db_conn.query(MK.task_evaluation_id, MK.review_status)
+        .filter(MK.task_evaluation_id.in_([graded_row.id, gap_row.id]))
+        .all()
+    )
+    assert mirror_status == {graded_row.id: None, gap_row.id: "released"}
     # The graded student's grade stays the grading on submit; the batch row
     # fills the other student's gap.
     assert _current(db_conn, exam) == {
