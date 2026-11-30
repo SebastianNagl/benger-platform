@@ -194,7 +194,6 @@ export interface ReportGenerationSection {
 
 export interface ReportLikertDimension {
   dimension: string
-  description: string | null
   n: number
   mean: number | null
   std: number | null
