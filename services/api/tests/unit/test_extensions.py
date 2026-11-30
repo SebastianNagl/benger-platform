@@ -251,7 +251,9 @@ class TestExtensionLoader:
         # onBeforeTaskQuestionnairePending.
         # 2.94 adds the MetricEditorProps hooks onDraftChange and
         # onSaveTransform.
-        assert CORE_API_VERSION == "2.94"
+        # 2.96 adds who attested a compliance assessment (attested_by,
+        # attested_by_key_id, transition_assessment's actor_id/actor_key_id).
+        assert CORE_API_VERSION == "2.96"
 
     def test_tasks_with_feedback_for_user_empty_without_package(self):
         """Community edition: no human-feedback workflow -> empty set."""

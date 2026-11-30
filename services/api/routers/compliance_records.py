@@ -264,6 +264,8 @@ def assessment_dict(row: ComplianceAssessment) -> dict:
         "limitations_text": row.limitations_text,
         "registered_at": _iso(row.registered_at),
         "attested_at": _iso(row.attested_at),
+        "attested_by": row.attested_by,
+        "attested_by_key_id": row.attested_by_key_id,
         "created_by": row.created_by,
         "created_by_key_id": row.created_by_key_id,
         "created_at": _iso(row.created_at),

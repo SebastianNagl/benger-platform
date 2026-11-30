@@ -2267,11 +2267,26 @@ API change).
     another method, or the user picks another metric on the metric step (an
     ``onDraftChange`` swap keeps it). Both props are optional, and editors
     that ignore them are unaffected.
+2.96 (2026-11-30): a compliance attestation records who attested
+  (migration 167).
+  - ``compliance_assessments.attested_by`` (FK ``users.id``) and
+    ``attested_by_key_id`` (FK ``api_keys.id``), both nullable and ON DELETE
+    SET NULL, like ``created_by`` / ``created_by_key_id``
+    (``models.ComplianceAssessment``). Attestations before 167 keep NULL.
+  - ``compliance_records.transition_assessment(assessment, to_status, *,
+    now=None, actor_id=None, actor_key_id=None)``: the move to ``attested``
+    stamps ``attested_by = actor_id`` and ``attested_by_key_id =
+    actor_key_id`` together with ``attested_at``; other moves ignore the
+    actor. Passing no actor stores NULL, as before. Who may attest stays
+    the overlay's rule.
+  - ``assessment_dict`` (every assessment the ``/api/compliance`` routes
+    return) carries ``attested_by`` and ``attested_by_key_id``. The routes
+    never write them: the create and update bodies refuse both (422).
 """
 
 import os
 
-CORE_API_VERSION = "2.94"
+CORE_API_VERSION = "2.96"
 
 
 def extended_required() -> bool:
