@@ -2329,11 +2329,27 @@ API change).
     users they name); imports map them like ``actor_id``, and move the
     people an export from before 2.97 still has in the JSON to the columns
     the same way.
+2.99 (2026-11-30): the platform no longer routes the extended overlay's
+  ``tasks.*`` Celery task names.
+  - ``celery_queues.TASK_QUEUES`` lists only platform tasks, and
+    ``celery_queues.EXTENDED_TASK_NAMES`` is gone. Every extension package
+    routes each Celery task its ``workers.register_tasks(app)`` registers
+    through its own ``get_task_queues()``. The worker checks this at startup:
+    a registered task the package does not route refuses the start of a
+    required package and logs an error for an optional one, and
+    ``celery_queues.queue_for`` logs an error when such a task falls back to
+    the default queue.
+  - The worker rebuilds ``task_annotations`` after the registry has loaded
+    (``worker_celery.apply_task_annotations``). A task routed through
+    ``get_task_queues()`` keeps the soft and hard time limits its package set
+    on it; a task that sets none gets its queue's limits like a platform task.
+  - The organization seed script moved to the extension package
+    (``benger_extended.maintenance``).
 """
 
 import os
 
-CORE_API_VERSION = "2.97"
+CORE_API_VERSION = "2.99"
 
 
 def extended_required() -> bool:

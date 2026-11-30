@@ -258,7 +258,9 @@ class TestExtensionLoader:
         # 2.97 moves the people of grading_review_events into person columns
         # (split_review_people, GRADING_REVIEW_PERSON_COLUMNS,
         # GRADING_REVIEW_EVENT_NULLABLE_LINKS).
-        assert CORE_API_VERSION == "2.97"
+        # 2.99 drops the extended tasks.* names from the platform's routing
+        # table: every extension routes the tasks it registers itself.
+        assert CORE_API_VERSION == "2.99"
 
     def test_tasks_with_feedback_for_user_empty_without_package(self):
         """Community edition: no human-feedback workflow -> empty set."""
