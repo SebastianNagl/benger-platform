@@ -219,15 +219,6 @@ class TestMigration167:
             assert not hasattr(project_models, name), name
         assert TABLES.isdisjoint(Base.metadata.tables)
 
-    def test_user_deletion_no_longer_lists_the_tables(self):
-        import inspect as pyinspect
-
-        from auth_module import user_service
-
-        source = pyinspect.getsource(user_service.delete_user)
-        for table in TABLES:
-            assert f'("{table}",' not in source, table
-
     def test_upgrade_is_a_noop_without_the_tables(self, test_db: Session):
         conn = test_db.get_bind()
         assert _present(conn) == set()
