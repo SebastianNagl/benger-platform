@@ -15,6 +15,10 @@
 'use client'
 
 import { ProjectAnalysesSection } from '@/components/analysis/ProjectAnalysesSection'
+import {
+  COMPLIANCE_SLOTS,
+  ComplianceInlineSlot,
+} from '@/components/compliance/ComplianceSlot'
 import { EvaluationBuilder } from '@/components/evaluation/EvaluationBuilder'
 import { EvaluationControlModal } from '@/components/evaluation/EvaluationControlModal'
 import { GenerationControlModal } from '@/components/generation/GenerationControlModal'
@@ -3208,6 +3212,21 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
                   {t('project.report.editReport')}
                 </Button>
               </div>
+            </div>
+          )}
+
+          {/* Compliance overlay (optional slot): e.g. running an assessment
+              plan for the project. Renders nothing while the overlay is off
+              for the viewer or registers no panel. */}
+          {!isDeletedView && accessTierKnown && !isParticipant && (
+            <div
+              data-testid="project-assessment-panel"
+              className="empty:hidden"
+            >
+              <ComplianceInlineSlot
+                slot={COMPLIANCE_SLOTS.projectAssessmentPanel}
+                props={{ project: currentProject }}
+              />
             </div>
           )}
         </div>

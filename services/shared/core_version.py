@@ -2267,11 +2267,22 @@ API change).
     another method, or the user picks another metric on the metric step (an
     ``onDraftChange`` swap keeps it). Both props are optional, and editors
     that ignore them are unaffected.
+2.95 (2026-11-30): a project-page slot the compliance overlay owns.
+  - ``ProjectAssessmentPanel`` (``COMPLIANCE_SLOTS.projectAssessmentPanel``
+    in ``components/compliance/ComplianceSlot``), props ``{project}``: the
+    project page renders it in its sidebar through ``ComplianceInlineSlot``
+    (``useComplianceSlot``), for project members who are not participants
+    and not on a deleted project. Every other project-page slot belongs to
+    the extended overlay and a slot resolves to one active owner, so the
+    compliance overlay gets its own slot and shows next to extended's
+    panels in a build with both. The slot is optional: it renders nothing
+    while the compliance overlay is off for the viewer or registers no
+    component, so editions without compliance are unaffected.
 """
 
 import os
 
-CORE_API_VERSION = "2.94"
+CORE_API_VERSION = "2.95"
 
 
 def extended_required() -> bool:
