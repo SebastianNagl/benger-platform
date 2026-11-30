@@ -140,7 +140,6 @@ GRADING_REVIEW_EVENT_FIELDS = (
 )
 
 
-
 def serialize_grading_review_event(event) -> dict:
     """Export shape for a ``grading_review_events`` row (the review history
     of a grading). ``task_id``, ``task_evaluation_id``, ``annotation_id``,
