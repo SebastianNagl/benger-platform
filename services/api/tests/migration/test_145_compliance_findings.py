@@ -28,7 +28,7 @@ TABLES = ("compliance_assessments", "compliance_suite_runs", "compliance_finding
 
 # Later migrations that add columns to these tables; a rebuild by 145 runs
 # them too before comparing with the models.
-LATER = ("167_compliance_assessment_attester",)
+LATER = ("168_compliance_assessment_attester",)
 
 
 def _load(name=NAME):

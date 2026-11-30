@@ -1,4 +1,4 @@
-"""Migration 167: who attested a compliance assessment.
+"""Migration 168: who attested a compliance assessment.
 
 The shared test DB is built from the models, so it already has
 ``attested_by`` and ``attested_by_key_id``; on it ``upgrade()`` must be a
@@ -24,7 +24,7 @@ MIGRATION_PATH = os.path.normpath(
         "..",
         "alembic",
         "versions",
-        "167_compliance_assessment_attester.py",
+        "168_compliance_assessment_attester.py",
     )
 )
 
@@ -37,7 +37,7 @@ EXPECTED_KEYS = {
 
 
 def _load_migration():
-    spec = importlib.util.spec_from_file_location("mig_167", MIGRATION_PATH)
+    spec = importlib.util.spec_from_file_location("mig_168", MIGRATION_PATH)
     module = importlib.util.module_from_spec(spec)  # type: ignore[arg-type]
     spec.loader.exec_module(module)  # type: ignore[union-attr]
     return module
@@ -108,18 +108,18 @@ def _assessment(conn, org: str, status: str = "attested") -> str:
     conn.execute(
         text(
             "INSERT INTO compliance_assessments (id, organization_id, title, status, attested_at) "
-            "VALUES (:id, :org, 'Mig 167', :status, now())"
+            "VALUES (:id, :org, 'Mig 168', :status, now())"
         ),
         {"id": assessment, "org": org, "status": status},
     )
     return assessment
 
 
-class TestMigration167:
-    def test_revision_chains_after_166(self):
+class TestMigration168:
+    def test_revision_chains_after_167(self):
         mig = _load_migration()
-        assert mig.revision == "167_compliance_assessment_attester"
-        assert mig.down_revision == "166_grading_review_events"
+        assert mig.revision == "168_compliance_assessment_attester"
+        assert mig.down_revision == "167_drop_unused_tables"
 
     def test_upgrade_is_a_noop_on_a_current_schema(self, test_db: Session):
         conn = test_db.get_bind()

@@ -2267,12 +2267,23 @@ API change).
     another method, or the user picks another metric on the metric step (an
     ``onDraftChange`` swap keeps it). Both props are optional, and editors
     that ignore them are unaffected.
+2.95 (2026-11-30): a project-page slot the compliance overlay owns.
+  - ``ProjectAssessmentPanel`` (``COMPLIANCE_SLOTS.projectAssessmentPanel``
+    in ``components/compliance/ComplianceSlot``), props ``{project}``: the
+    project page renders it in its sidebar through ``ComplianceInlineSlot``
+    (``useComplianceSlot``), for project members who are not participants
+    and not on a deleted project. Every other project-page slot belongs to
+    the extended overlay and a slot resolves to one active owner, so the
+    compliance overlay gets its own slot and shows next to extended's
+    panels in a build with both. The slot is optional: it renders nothing
+    while the compliance overlay is off for the viewer or registers no
+    component, so editions without compliance are unaffected.
 2.96 (2026-11-30): a compliance attestation records who attested
-  (migration 167).
+  (migration 168).
   - ``compliance_assessments.attested_by`` (FK ``users.id``) and
     ``attested_by_key_id`` (FK ``api_keys.id``), both nullable and ON DELETE
     SET NULL, like ``created_by`` / ``created_by_key_id``
-    (``models.ComplianceAssessment``). Attestations before 167 keep NULL.
+    (``models.ComplianceAssessment``). Attestations before 168 keep NULL.
   - ``compliance_records.transition_assessment(assessment, to_status, *,
     now=None, actor_id=None, actor_key_id=None)``: the move to ``attested``
     stamps ``attested_by = actor_id`` and ``attested_by_key_id =

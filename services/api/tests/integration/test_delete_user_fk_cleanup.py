@@ -19,10 +19,10 @@ from models import (
     Notification,
     NotificationType,
     Organization,
-    Tag,
     User,
 )
 from project_models import KorrekturComment, Project, Task
+from report_models import ProjectReport
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -65,7 +65,14 @@ def target_with_authored_rows(test_db: Session, test_users):
         resolved_by=target.id,
         created_by=target.id,
     )
-    tag = Tag(name="del-fk-tag", normalized_name="del-fk-tag", created_by=target.id)
+    # REASSIGN (created_by NOT NULL) + NULLIFY (published_by nullable) in one row.
+    report = ProjectReport(
+        id="del-fk-report",
+        project_id=project.id,
+        content={"sections": {}},
+        created_by=target.id,
+        published_by=target.id,
+    )
     notification = Notification(
         id="del-fk-notif",
         user_id=target.id,
@@ -107,7 +114,7 @@ def target_with_authored_rows(test_db: Session, test_users):
         assigned_by=target.id,
     )
     test_db.add_all(
-        [project, task, comment, tag, notification, org, custom_model, model_org]
+        [project, task, comment, report, notification, org, custom_model, model_org]
     )
     # CustomModelCredential declares no ORM relationship to LLMModel, so the
     # unit of work can't infer the insert ordering — flush the model row
@@ -125,7 +132,7 @@ def target_with_authored_rows(test_db: Session, test_users):
     return {
         "target_id": target.id,
         "comment_id": comment.id,
-        "tag_id": tag.id,
+        "report_id": report.id,
         "notification_id": notification.id,
         "project_id": project.id,
         "custom_model_id": custom_model.id,
@@ -155,10 +162,12 @@ def test_delete_user_cleans_all_fk_references(test_db: Session, target_with_auth
     assert fallback is not None and fallback.is_superadmin
     assert comment.resolved_by is None
 
-    # tags.created_by (nullable) nulled, row preserved.
-    tag = test_db.query(Tag).filter_by(id=ids["tag_id"]).first()
-    assert tag is not None
-    assert tag.created_by is None
+    # project_reports: created_by reassigned to the same fallback,
+    # published_by (nullable) nulled, row preserved.
+    report = test_db.query(ProjectReport).filter_by(id=ids["report_id"]).first()
+    assert report is not None
+    assert report.created_by == fallback_id
+    assert report.published_by is None
 
     # notifications belong to the deleted user → row removed.
     assert (

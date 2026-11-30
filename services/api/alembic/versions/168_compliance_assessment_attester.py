@@ -14,8 +14,8 @@ recorded, so those rows keep NULL.
 Pure additive and idempotent: every step is guarded by an inspector check,
 so a database built from the models (the test DB) runs it as a no-op.
 
-Revision ID: 167_compliance_assessment_attester
-Revises: 166_grading_review_events
+Revision ID: 168_compliance_assessment_attester
+Revises: 167_drop_unused_tables
 Create Date: 2026-11-30
 """
 
@@ -24,8 +24,8 @@ from sqlalchemy import inspect
 from alembic import op
 import sqlalchemy as sa
 
-revision = "167_compliance_assessment_attester"
-down_revision = "166_grading_review_events"
+revision = "168_compliance_assessment_attester"
+down_revision = "167_drop_unused_tables"
 branch_labels = None
 depends_on = None
 
