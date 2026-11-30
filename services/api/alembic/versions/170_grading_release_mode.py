@@ -66,7 +66,7 @@ Create Date: 2026-11-30
 
 import json
 import logging
-from typing import Any, Iterable, Mapping, Optional
+from typing import Any, Mapping, Optional
 
 from sqlalchemy import text
 

@@ -743,7 +743,9 @@ describe('EvaluationResults - modal and handler coverage', () => {
 
     // The cell keeps the released grade and shows the draft under it.
     const draftCell = screen.getByTestId('cell-draft')
-    expect(draftCell).toHaveTextContent('evaluation.multiFieldResults.draftCell')
+    expect(draftCell).toHaveTextContent(
+      'evaluation.multiFieldResults.draftCell',
+    )
     expect(
       screen.getAllByTitle('evaluation.multiFieldResults.clickToViewResponse'),
     ).toHaveLength(1)
