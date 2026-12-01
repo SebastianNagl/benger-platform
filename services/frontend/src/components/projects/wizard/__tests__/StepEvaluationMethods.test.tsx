@@ -391,7 +391,7 @@ describe('StepEvaluationMethods — stored fields spelled unlike the options', (
   })
 })
 
-describe('StepEvaluationMethods — methods of the grading on submit', () => {
+describe('StepEvaluationMethods - methods of the grading on submit', () => {
   it('marks a semantic metric as arriving later, not as batch only', () => {
     setup([], { immediateEvaluationEnabled: true })
     const row = screen.getByTestId('wizard-metric-bertscore')

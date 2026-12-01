@@ -136,7 +136,7 @@ async def _compute_member_scores(
     """Best/last score per member, computed from ``task_evaluations``.
 
     Scores live canonically in ``task_evaluations`` (never denormalized onto
-    the membership row — that drifts on re-grades). Only the gradings a
+    the membership row, which drifts on re-grades). Only the gradings a
     member sees as their grade count, by the rule every student view uses
     (``routers.projects.helpers.student_visible_rows``: per cell the current
     grading among the grading on submit, the human Korrektur, a re-grade and
