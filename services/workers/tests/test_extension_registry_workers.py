@@ -562,12 +562,10 @@ class TestWorkerEntryPoints:
             "benger_two", get_grading_finalize_fn=lambda: lambda r, s: seen.append((r, s))
         )
         _install(monkeypatch, a, b)
-        import immediate_eval_dispatch
-
-        monkeypatch.setattr(immediate_eval_dispatch, "logger", MagicMock())
+        monkeypatch.setattr(tasks, "logger", MagicMock())
         tasks._run_grading_finalize_hook("run-1", True)
         assert seen == [("run-1", True)]
-        immediate_eval_dispatch.logger.error.assert_called_once()
+        tasks.logger.error.assert_called_once()
 
     def test_notification_brand_host_first_answer_wins(self, monkeypatch):
         import tasks

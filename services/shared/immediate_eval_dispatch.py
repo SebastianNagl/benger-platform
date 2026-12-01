@@ -62,7 +62,7 @@ from metric_filters import (
     is_immediate_eligible,
     without_flagged_metrics,
 )
-from models import EvaluationJudgeRun, EvaluationRun, TaskEvaluation
+from models import EvaluationRun, TaskEvaluation
 from project_models import Annotation, Project, Task
 from task_rubric_resolution import RUBRIC_MISSING, is_rubric_judge, split_held_rubric_judges
 
@@ -533,8 +533,6 @@ def _existing_immediate_run(db, project_id, annotation):
     for r in runs:
         meta = r.eval_metadata or {}
         if isinstance(meta, dict) and str(meta.get("annotation_id")) == aid:
-            if settle_overdue_heavy_lane(db, r):
-                continue
             return r
     return None
 
@@ -546,33 +544,26 @@ def _existing_immediate_run(db, project_id, annotation):
 #: ``celery_queues.HEAVY_LANE_TASK`` (see :func:`heavy_lane_metadata`).
 HEAVY_LANE_KEY = "heavy_lane"
 
-#: How long past the task's hard time limit a run whose evaluation-lane task
-#: has started may wait for its semantic metrics before
-#: :func:`settle_overdue_heavy_lane` settles it without them.
-HEAVY_LANE_DEADLINE_MARGIN = timedelta(minutes=5)
+#: How many deliveries of the evaluation-lane task compute the semantic
+#: metrics. The task is redelivered when its worker is lost (``acks_late``,
+#: ``reject_on_worker_lost``); a message that kills its worker every time
+#: (an OOM while loading a model) stops at the next delivery, which settles
+#: the run without them (:func:`start_heavy_lane`).
+HEAVY_LANE_MAX_DELIVERIES = 3
 
-#: How long a handed-off semantic job may wait in the ``evaluation`` queue
-#: before it is taken for lost. That queue is FIFO and also carries teacher
-#: batch cells of up to an hour each (``celery_queues.QUEUE_TIME_LIMITS``), so
-#: a job behind a draining batch waits long but still runs: two full
-#: batch-cell hard limits, which normal operation does not reach.
-HEAVY_LANE_QUEUE_WAIT_LIMIT = timedelta(
-    seconds=2 * celery_queues.QUEUE_TIME_LIMITS[celery_queues.EVALUATION][1]
+HEAVY_LANE_GAVE_UP = (
+    "Semantic metric could not be computed: its worker failed "
+    f"{HEAVY_LANE_MAX_DELIVERIES} times"
 )
-
-HEAVY_LANE_TIMEOUT = "Semantic metric did not finish in time"
 
 _HEAVY_JOB_KEYS = ("metric_type", "field_name", "judge_run_id", "evaluation_config_id")
 
 
-def heavy_lane_metadata(
-    task_id, annotation_id, jobs, *, settled: bool, queued_at=None
-) -> dict:
+def heavy_lane_metadata(task_id, annotation_id, jobs, *, settled: bool) -> dict:
     """The ``eval_metadata[HEAVY_LANE_KEY]`` of a run whose semantic
-    ``jobs`` were handed to the evaluation lane at ``queued_at`` (now by
-    default). ``settled``: the interactive lane already settled the grading."""
+    ``jobs`` were handed to the evaluation lane. ``settled``: the
+    interactive lane already settled the grading."""
     return {
-        "queued_at": (queued_at or datetime.now(timezone.utc)).isoformat(),
         "settled": bool(settled),
         "task_id": str(task_id),
         "annotation_id": str(annotation_id) if annotation_id else None,
@@ -586,42 +577,14 @@ def _heavy_lane(run) -> dict:
     return lane if isinstance(lane, dict) else {}
 
 
-def _lane_time(lane: dict, key: str) -> Optional[datetime]:
-    try:
-        moment = datetime.fromisoformat(lane.get(key))
-    except (TypeError, ValueError):
-        return None
-    return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
-
-
-def heavy_lane_deadline(run) -> Optional[datetime]:
-    """When a run still waiting for its semantic metrics is overdue.
-
-    Once the evaluation-lane task has started (``started_at``, stamped by
-    :func:`start_heavy_lane` on each start, so a redelivered task counts
-    from its own start): the latest start plus the task's hard time limit
-    (``celery_queues.time_limits_for``) plus
-    :data:`HEAVY_LANE_DEADLINE_MARGIN`, so the task is dead by then. While
-    the job still waits in the queue: the hand-off (``queued_at``) plus
-    :data:`HEAVY_LANE_QUEUE_WAIT_LIMIT`. None for a run without a hand-off.
-    """
-    lane = _heavy_lane(run)
-    started = _lane_time(lane, "started_at")
-    if started is not None:
-        _soft, hard = celery_queues.time_limits_for(celery_queues.HEAVY_LANE_TASK)
-        return started + timedelta(seconds=hard) + HEAVY_LANE_DEADLINE_MARGIN
-    queued = _lane_time(lane, "queued_at")
-    return None if queued is None else queued + HEAVY_LANE_QUEUE_WAIT_LIMIT
-
-
 def lock_in_flight_run(db, run_id):
     """The immediate run ``run_id``, re-read and locked (``SELECT ... FOR
     UPDATE``) until the session's next commit or rollback, when it is still
     in flight; else None, with the session rolled back.
 
-    The evaluation-lane task and :func:`settle_overdue_heavy_lane` both take
-    this lock before they write rows or complete or settle the run, so only
-    one of them finishes it.
+    The evaluation-lane task takes it to count its delivery and before it
+    completes or settles the run, so a redelivered task never finishes a
+    run twice.
     """
     run = (
         db.query(EvaluationRun)
@@ -636,26 +599,26 @@ def lock_in_flight_run(db, run_id):
     return run
 
 
-def start_heavy_lane(db, run_id) -> bool:
-    """Stamp ``heavy_lane.started_at`` on a run still in flight, under
-    :func:`lock_in_flight_run`, and commit. False when the run is no longer
-    in flight (settled meanwhile): the task then does nothing. Every start
-    overwrites the last one, so a task redelivered after a lost worker is
-    measured from its own start (:func:`heavy_lane_deadline`)."""
+def start_heavy_lane(db, run_id) -> Optional[int]:
+    """Count a delivery of the evaluation-lane task on its run
+    (``heavy_lane.deliveries``), under :func:`lock_in_flight_run`, and
+    commit before anything is computed. Returns the delivery's number, or
+    None when the run is no longer in flight (the task then does nothing).
+    A delivery past :data:`HEAVY_LANE_MAX_DELIVERIES` computes nothing: it
+    settles the run without the semantic metrics."""
     from sqlalchemy.orm.attributes import flag_modified
 
     run = lock_in_flight_run(db, run_id)
     if run is None:
-        return False
+        return None
+    lane = _heavy_lane(run)
+    delivery = int(lane.get("deliveries") or 0) + 1
     meta = dict(run.eval_metadata or {})
-    meta[HEAVY_LANE_KEY] = {
-        **_heavy_lane(run),
-        "started_at": datetime.now(timezone.utc).isoformat(),
-    }
+    meta[HEAVY_LANE_KEY] = {**lane, "deliveries": delivery}
     run.eval_metadata = meta
     flag_modified(run, "eval_metadata")
     db.commit()
-    return True
+    return delivery
 
 
 def heavy_lane_job_has_row(db, run_id, judge_run_id) -> bool:
@@ -711,117 +674,6 @@ def write_heavy_lane_error_rows(db, run, message: str) -> int:
         written += 1
     db.flush()
     return written
-
-
-def aggregate_immediate_metrics(task_evals) -> dict:
-    """``EvaluationRun.metrics`` of a grading on submit: the mean of each
-    ``"{field}|{metric}"`` over its rows' numeric results (the key shape the
-    /evaluations comparison table parses for batch runs). A lossy summary:
-    two configs grading one field with one metric share a bucket; the rows
-    keep the per-config results."""
-    from collections import defaultdict
-
-    metric_scores = defaultdict(list)
-    skip_suffixes = ("_details", "_response", "_raw", "_passed")
-    for te in task_evals or []:
-        field_name = te.field_name or "annotation"
-        for metric_name, score in (te.metrics or {}).items():
-            if metric_name == "raw_score" or metric_name.endswith(skip_suffixes):
-                continue
-            if isinstance(score, dict):
-                inner = score.get("value")
-                if isinstance(inner, (int, float)):
-                    metric_scores[(field_name, metric_name)].append(inner)
-            elif isinstance(score, (int, float)):
-                metric_scores[(field_name, metric_name)].append(score)
-    return {
-        f"{field_name}|{metric_name}": sum(scores) / len(scores)
-        for (field_name, metric_name), scores in metric_scores.items()
-    }
-
-
-def run_grading_finalize_hook(evaluation_run_id: str, success: bool) -> None:
-    """Extension hook: settle the grading's metered-billing ledger row, once
-    the run is terminal. Every package's ``get_grading_finalize_fn``, each
-    isolated; never raises. Community edition: no-op."""
-    import extension_registry
-
-    for package, getter in extension_registry.worker_attrs("get_grading_finalize_fn"):
-        try:
-            finalize_fn = getter()
-            if finalize_fn is None:
-                continue
-            finalize_fn(evaluation_run_id, success)
-        except Exception as finalize_err:  # defensive: billing must not kill evals
-            logger.error(
-                "grading finalize hook of %s failed for %s: %s",
-                package,
-                evaluation_run_id,
-                finalize_err,
-            )
-
-
-def settle_overdue_heavy_lane(db, run, *, now=None) -> bool:
-    """Settle a grading on submit whose semantic metrics are overdue.
-
-    A run that handed its semantic metrics to the evaluation lane
-    (:data:`HEAVY_LANE_KEY`) and is still in flight past
-    :func:`heavy_lane_deadline` lost them (a task killed at its hard time
-    limit, or a job still queued after :data:`HEAVY_LANE_QUEUE_WAIT_LIMIT`).
-    Checked again under :func:`lock_in_flight_run`, the lock the
-    evaluation-lane task takes too and which is held until the single commit
-    that completes the run, so the two never both finish it. It gets an
-    error row for each of them without one
-    (:func:`write_heavy_lane_error_rows`), its judge runs are settled from
-    their rows, it is completed with its metrics aggregated, and, when the
-    interactive lane did not settle it, the finalize hook reports a failed
-    grading. A late evaluation-lane task then finds the run terminal and
-    does nothing.
-
-    For every reader of an in-flight run: the dispatcher and the retrigger
-    (:func:`_existing_immediate_run`), the hourly sweep, and an extension's
-    status reader. Returns True when it settled the run.
-    """
-    now = now or datetime.now(timezone.utc)
-    if run is None or run.status not in IN_FLIGHT_RUN_STATUSES:
-        return False
-    deadline = heavy_lane_deadline(run)
-    if deadline is None or now < deadline:
-        return False
-    run = lock_in_flight_run(db, run.id)
-    if run is None:
-        return False
-    deadline = heavy_lane_deadline(run)
-    if deadline is None or now < deadline:
-        db.rollback()
-        return False
-    settled = bool(_heavy_lane(run).get("settled"))
-    write_heavy_lane_error_rows(db, run, HEAVY_LANE_TIMEOUT)
-    rows = db.query(TaskEvaluation).filter(TaskEvaluation.evaluation_id == run.id).all()
-    completed_at = datetime.now()
-    for child in (
-        db.query(EvaluationJudgeRun).filter(EvaluationJudgeRun.evaluation_id == run.id).all()
-    ):
-        produced = sum(1 for r in rows if r.judge_run_id == child.id)
-        child.samples_evaluated = produced
-        child.completed_at = completed_at
-        child.status = "completed" if produced else "failed"
-        if not produced:
-            child.error_message = child.error_message or "no rows produced"
-    run.status = "completed"
-    run.completed_at = completed_at
-    run.metrics = aggregate_immediate_metrics(rows)
-    run.samples_evaluated = len(rows)
-    run.has_sample_results = bool(rows)
-    db.commit()
-    logger.warning(
-        "[immediate-eval] run %s settled: semantic metrics overdue since %s",
-        run.id,
-        deadline.isoformat(),
-    )
-    if not settled:
-        run_grading_finalize_hook(str(run.id), False)
-    return True
 
 
 # --------------------------------------------------------------------------- #

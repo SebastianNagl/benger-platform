@@ -950,8 +950,6 @@ def _patch_dispatch_module(scan_side=None, ensure_side=None, attempts_side=None)
     fake.OUTCOME_BLOCKED = "blocked"
     fake.SWEEP_TRIGGER = "sweep_missing_immediate_evals"
     fake.SWEEP_MAX_ATTEMPTS = 6
-    fake.IN_FLIGHT_RUN_STATUSES = ("pending", "queued", "running")
-    fake.settle_overdue_heavy_lane = MagicMock(return_value=False)
     fake.scan_ungraded = MagicMock(side_effect=scan_side)
     fake.ensure_immediate_evaluation_outcome = MagicMock(side_effect=ensure_side)
     fake.sweep_attempt_counts = MagicMock(side_effect=attempts_side or (lambda *_a: {}))
@@ -991,7 +989,6 @@ class TestSweepMissingImmediateEvals:
             "dispatched": 1,
             "blocked": 0,
             "capped": 0,
-            "settled_overdue": 0,
         }
         assert disp.ensure_immediate_evaluation_outcome.call_count == 2
         # Every dispatch is stamped with the sweep trigger for the audit trail.
@@ -1025,7 +1022,6 @@ class TestSweepMissingImmediateEvals:
             "dispatched": 1,
             "blocked": 1,
             "capped": 0,
-            "settled_overdue": 0,
         }
         db.rollback.assert_not_called()
 
@@ -1055,7 +1051,6 @@ class TestSweepMissingImmediateEvals:
             "dispatched": 1,
             "blocked": 0,
             "capped": 0,
-            "settled_overdue": 0,
         }
         db.rollback.assert_called_once()
         db.close.assert_called_once()
@@ -1086,7 +1081,6 @@ class TestSweepMissingImmediateEvals:
             "dispatched": 1,
             "blocked": 0,
             "capped": 2,
-            "settled_overdue": 0,
         }
         [call] = disp.ensure_immediate_evaluation_outcome.call_args_list
         assert call.args[3] is fresh

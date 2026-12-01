@@ -440,174 +440,78 @@ def test_the_evaluation_lane_is_redelivered_without_grading_twice(
     assert _run(db_conn, run_id).status == "completed"
 
 
-def _ago(minutes):
-    from datetime import datetime, timedelta, timezone
-
-    return (datetime.now(timezone.utc) - timedelta(minutes=minutes)).isoformat()
-
-
-def _lane_times(db_conn, run_id, **times):
-    """Set the run's hand-off times (``queued_at`` / ``started_at``)."""
-    run = _run(db_conn, run_id)
-    run.eval_metadata = {
-        **run.eval_metadata,
-        ied.HEAVY_LANE_KEY: {**run.eval_metadata[ied.HEAVY_LANE_KEY], **times},
-    }
-    db_conn.commit()
+class _WorkerLost(BaseException):
+    """The worker process dies mid-compute: nothing after it runs, and the
+    broker hands the message back (``reject_on_worker_lost``)."""
 
 
-def _later(minutes):
-    from datetime import datetime, timedelta, timezone
+def _die_mid_compute(monkeypatch):
+    def _die(**_kwargs):
+        raise _WorkerLost()
 
-    return datetime.now(timezone.utc) + timedelta(minutes=minutes)
-
-
-def test_a_job_queued_behind_a_batch_still_delivers_its_score(
-    db_conn, cleanup, grading, heavy_model, lanes
-):
-    """The semantic job waits 20 min in the evaluation queue behind a teacher
-    batch (cells of up to an hour). The settler leaves it alone: a queued job
-    is lost only after two batch-cell hard limits (2 x 3600 s). The job then
-    starts, writes its score and completes the run."""
-    run_id = _grade_on_submit(db_conn, cleanup, grading, [CONFIGS[1]])
-    (heavy,) = lanes["heavy"]
-    _lane_times(db_conn, run_id, queued_at=_ago(20))
-
-    assert ied.settle_overdue_heavy_lane(db_conn, _run(db_conn, run_id)) is False
-    out = tasks.run_single_sample_heavy_metrics.run(**heavy)
-
-    assert out["status"] == "completed"
-    (row,) = _rows(db_conn, run_id)
-    assert row.metrics["bertscore"]["value"] == pytest.approx(0.76)
-    run = _run(db_conn, run_id)
-    assert run.status == "completed"
-    assert run.eval_metadata[ied.HEAVY_LANE_KEY]["started_at"]
-    assert lanes["settled"] == [(run_id, True)]
+    monkeypatch.setattr(tasks, "_run_immediate_config_job", _die)
 
 
-def test_a_lost_semantic_only_grading_is_settled_when_the_dispatcher_looks(
-    db_conn, cleanup, grading, heavy_model, lanes
-):
-    """The semantic job never ran. While it may still be queued the run
-    counts as in flight; queued for more than two hours with no start, the
-    next look of the dispatcher settles it with an error row, reports the
-    grading as failed, and dispatches a new one. The late task then does
-    nothing (the settler finished first)."""
-    user, project, task, annotation = grading
-    project.evaluation_config = {"evaluation_configs": [CONFIGS[1]]}
-    db_conn.commit()
-    first = ied.ensure_immediate_evaluation_outcome(db_conn, project, task, annotation)
-    cleanup.evaluation_run_ids.append(first.run_id)
-    assert first.status == ied.OUTCOME_DISPATCHED
-    tasks.run_single_sample_evaluation.run(**lanes["dispatched"][0])
-    (heavy,) = lanes["heavy"]
-
-    _lane_times(db_conn, first.run_id, queued_at=_ago(119))
-    waiting = ied.ensure_immediate_evaluation_outcome(db_conn, project, task, annotation)
-    assert (waiting.status, waiting.run_id) == (ied.OUTCOME_IN_FLIGHT, first.run_id)
-
-    _lane_times(db_conn, first.run_id, queued_at=_ago(121))
-    again = ied.ensure_immediate_evaluation_outcome(db_conn, project, task, annotation)
-    cleanup.evaluation_run_ids.append(again.run_id)
-
-    run = _run(db_conn, first.run_id)
-    assert run.status == "completed"
-    (row,) = _rows(db_conn, first.run_id)
-    assert row.evaluation_config_id == "cfg-bert"
-    assert row.metrics["bertscore"]["error"] == ied.HEAVY_LANE_TIMEOUT
-    assert lanes["settled"] == [(first.run_id, False)]
-    assert again.status == ied.OUTCOME_DISPATCHED
-    assert again.run_id != first.run_id
-
-    late = tasks.run_single_sample_heavy_metrics.run(**heavy)
-    assert late["status"] == "skipped"
-    assert "bertscore" not in heavy_model
-    assert len(_rows(db_conn, first.run_id)) == 1
-    assert lanes["settled"] == [(first.run_id, False)]
-
-
-def test_a_started_task_is_not_settled_under_it(
+def test_a_message_that_kills_its_worker_stops_after_three_deliveries(
     db_conn, cleanup, grading, heavy_model, lanes, monkeypatch
 ):
-    """The task started (its queue wait was long, past the queue-wait limit
-    measured from the hand-off). While it computes, the settler looks: the
-    task's own deadline (start + 660 s hard limit + 5 min) has not passed,
-    so it does nothing, and the task finishes the run alone."""
+    """Three deliveries die while computing (e.g. an OOM loading the model).
+    The fourth computes nothing: the semantic metric gets an error row, the
+    run is completed and the grading settled once as failed, and the task
+    returns, so the message is acked and the loop ends."""
     run_id = _grade_on_submit(db_conn, cleanup, grading, [CONFIGS[1]])
     (heavy,) = lanes["heavy"]
-    _lane_times(db_conn, run_id, queued_at=_ago(180))
-    looks = []
     compute = tasks._run_immediate_config_job
-
-    def _job_while_the_settler_looks(**kwargs):
-        looks.append(
-            ied.settle_overdue_heavy_lane(db_conn, _run(db_conn, run_id), now=_later(15))
-        )
-        return compute(**kwargs)
-
-    monkeypatch.setattr(tasks, "_run_immediate_config_job", _job_while_the_settler_looks)
+    _die_mid_compute(monkeypatch)
+    for _delivery in range(3):
+        with pytest.raises(_WorkerLost):
+            tasks.run_single_sample_heavy_metrics.run(**heavy)
+        assert _run(db_conn, run_id).status == "running"
+    monkeypatch.setattr(tasks, "_run_immediate_config_job", compute)
 
     out = tasks.run_single_sample_heavy_metrics.run(**heavy)
 
-    assert looks == [False]
-    assert out["status"] == "completed"
-    (row,) = _rows(db_conn, run_id)
-    assert row.metrics["bertscore"]["value"] == pytest.approx(0.76)
-    assert lanes["settled"] == [(run_id, True)]
-
-
-def test_a_task_settled_under_it_writes_nothing_more(
-    db_conn, cleanup, grading, heavy_model, lanes, monkeypatch
-):
-    """The task stamped its start, then hung past its deadline (start + 660 s
-    + 5 min) and the settler finished the run. The task, resuming, writes no
-    second row, does not complete the run again and settles nothing."""
-    run_id = _grade_on_submit(db_conn, cleanup, grading, [CONFIGS[1]])
-    (heavy,) = lanes["heavy"]
-    started = ied.start_heavy_lane
-
-    def _start_then_hang(db, rid):
-        ok = started(db, rid)
-        assert ied.settle_overdue_heavy_lane(
-            db_conn, _run(db_conn, run_id), now=_later(17)
-        ) is True
-        return ok
-
-    monkeypatch.setattr(ied, "start_heavy_lane", _start_then_hang)
-
-    out = tasks.run_single_sample_heavy_metrics.run(**heavy)
-
-    assert out["status"] == "skipped"
+    assert out == {"status": "error", "message": ied.HEAVY_LANE_GAVE_UP}
     assert "bertscore" not in heavy_model
     (row,) = _rows(db_conn, run_id)
-    assert row.metrics["bertscore"]["error"] == ied.HEAVY_LANE_TIMEOUT
-    assert _run(db_conn, run_id).status == "completed"
+    assert row.evaluation_config_id == "cfg-bert"
+    assert row.metrics["bertscore"]["error"] == ied.HEAVY_LANE_GAVE_UP
+    run = _run(db_conn, run_id)
+    assert run.status == "completed"
+    assert run.eval_metadata[ied.HEAVY_LANE_KEY]["deliveries"] == 4
     assert lanes["settled"] == [(run_id, False)]
     assert lanes["notified"] == []
 
+    again = tasks.run_single_sample_heavy_metrics.run(**heavy)
+    assert again["status"] == "skipped"
+    assert lanes["settled"] == [(run_id, False)]
 
-def test_the_sweep_settles_a_graded_run_whose_semantic_task_died(
-    db_conn, cleanup, grading, heavy_model, lanes
+
+def test_a_redelivered_job_still_delivers_its_score(
+    db_conn, cleanup, grading, heavy_model, lanes, monkeypatch
 ):
-    """The fast lane graded and settled; the semantic task started and was
-    killed. Past its deadline (start + 660 s + 5 min) the hourly sweep
-    completes the run (error row for the semantic metric) without a second
-    settlement."""
-    run_id = _grade_on_submit(db_conn, cleanup, grading, CONFIGS[:2])
-    assert lanes["settled"] == [(run_id, True)]
-    _lane_times(db_conn, run_id, started_at=_ago(15))
-    assert ied.settle_overdue_heavy_lane(db_conn, _run(db_conn, run_id)) is False
-
-    _lane_times(db_conn, run_id, started_at=_ago(17))
-    out = tasks.sweep_missing_immediate_evals.run()
-
-    assert out["settled_overdue"] >= 1
+    """The first delivery dies before writing anything. The redelivered task,
+    however late it runs (nothing settles the run meanwhile), computes the
+    semantic score: one real row, no error row, settled once."""
+    run_id = _grade_on_submit(db_conn, cleanup, grading, [CONFIGS[1]])
+    (heavy,) = lanes["heavy"]
+    compute = tasks._run_immediate_config_job
+    _die_mid_compute(monkeypatch)
+    with pytest.raises(_WorkerLost):
+        tasks.run_single_sample_heavy_metrics.run(**heavy)
+    monkeypatch.setattr(tasks, "_run_immediate_config_job", compute)
     run = _run(db_conn, run_id)
-    assert run.status == "completed"
-    assert run.samples_evaluated == 2
-    by_config = {r.evaluation_config_id: r for r in _rows(db_conn, run_id)}
-    assert by_config["cfg-bert"].metrics["bertscore"]["error"] == ied.HEAVY_LANE_TIMEOUT
-    assert by_config["cfg-exact"].metrics["exact_match"]["value"] == 1.0
+    assert run.status == "running"
+    assert run.eval_metadata[ied.HEAVY_LANE_KEY]["deliveries"] == 1
+    assert _rows(db_conn, run_id) == []
+
+    out = tasks.run_single_sample_heavy_metrics.run(**heavy)
+
+    assert out["status"] == "completed"
+    (row,) = _rows(db_conn, run_id)
+    assert row.metrics["bertscore"]["value"] == pytest.approx(0.76)
+    assert not row.metrics["bertscore"].get("error")
+    assert _run(db_conn, run_id).status == "completed"
     assert lanes["settled"] == [(run_id, True)]
 
 
@@ -735,73 +639,3 @@ def test_a_held_sheet_judge_leaves_the_lexical_grade_standing(
     assert [r.evaluation_config_id for r in _rows(db_conn, first.run_id)] == ["cfg-exact"]
     assert lanes["notified"] == [first.run_id]
 
-
-def test_a_task_starting_during_settlement_waits_and_does_nothing(
-    db_conn, cleanup, grading, heavy_model, lanes, monkeypatch
-):
-    """The settler holds the run's lock from its check to the commit that
-    completes the run. A task that starts while the error row is being
-    written waits for that commit, then finds the run terminal: one
-    completion, one settlement (failed), no notice."""
-    import threading
-
-    run_id = _grade_on_submit(db_conn, cleanup, grading, [CONFIGS[1]])
-    (heavy,) = lanes["heavy"]
-    _lane_times(db_conn, run_id, queued_at=_ago(121))
-    late = []
-    write_rows = ied.write_heavy_lane_error_rows
-
-    def _rows_while_a_task_starts(db, run, message):
-        written = write_rows(db, run, message)
-        task = threading.Thread(
-            target=lambda: late.append(tasks.run_single_sample_heavy_metrics.run(**heavy))
-        )
-        task.start()
-        task.join(timeout=1)
-        assert task.is_alive(), "the task must wait for the settler's lock"
-        late.append(task)
-        return written
-
-    monkeypatch.setattr(ied, "write_heavy_lane_error_rows", _rows_while_a_task_starts)
-
-    assert ied.settle_overdue_heavy_lane(db_conn, _run(db_conn, run_id)) is True
-    task = late.pop()
-    task.join(timeout=30)
-
-    assert late == [{"status": "skipped", "evaluation_record_id": run_id}]
-    assert "bertscore" not in heavy_model
-    (row,) = _rows(db_conn, run_id)
-    assert row.metrics["bertscore"]["error"] == ied.HEAVY_LANE_TIMEOUT
-    assert _run(db_conn, run_id).status == "completed"
-    assert lanes["settled"] == [(run_id, False)]
-    assert lanes["notified"] == []
-
-
-def test_a_redelivered_task_is_measured_from_its_own_start(
-    db_conn, cleanup, grading, heavy_model, lanes, monkeypatch
-):
-    """The first worker started the job 25 min ago and was lost (past its
-    deadline, start + 660 s + 5 min). The message was redelivered and waited
-    20 min behind a batch. The redelivered task stamps its own start, so the
-    settler looking while it computes does nothing, and the task delivers
-    the score."""
-    run_id = _grade_on_submit(db_conn, cleanup, grading, [CONFIGS[1]])
-    (heavy,) = lanes["heavy"]
-    _lane_times(db_conn, run_id, queued_at=_ago(45), started_at=_ago(25))
-    looks = []
-    compute = tasks._run_immediate_config_job
-
-    def _job_while_the_settler_looks(**kwargs):
-        looks.append(ied.settle_overdue_heavy_lane(db_conn, _run(db_conn, run_id)))
-        return compute(**kwargs)
-
-    monkeypatch.setattr(tasks, "_run_immediate_config_job", _job_while_the_settler_looks)
-
-    out = tasks.run_single_sample_heavy_metrics.run(**heavy)
-
-    assert looks == [False]
-    assert out["status"] == "completed"
-    (row,) = _rows(db_conn, run_id)
-    assert row.metrics["bertscore"]["value"] == pytest.approx(0.76)
-    assert _run(db_conn, run_id).status == "completed"
-    assert lanes["settled"] == [(run_id, True)]
