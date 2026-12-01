@@ -182,11 +182,12 @@ def _batch(db, make_evaluation_run, exam, config, *, regrade=False):
     return db.get(EvaluationRun, run.id), {r.annotation_id: r for r in rows}
 
 
-def _current(db, exam):
+def _current(db, exam, answers=None):
     """The current grading of each answer, from the full rows and from the
     mirror the grids and exports read; both must agree."""
     configs = current_scores.configs_by_id(exam["project"].evaluation_config)
-    answers = [exam["ann_graded"].id, exam["ann_ungraded"].id]
+    if answers is None:
+        answers = [exam["ann_graded"].id, exam["ann_ungraded"].id]
     full = current_scores.pick_current(
         db.query(TaskEvaluation)
         .filter(TaskEvaluation.annotation_id.in_(answers))
@@ -647,23 +648,14 @@ def test_without_immediate_evaluation_the_batch_run_gives_the_grades(
 
     run, rows = _batch(db_conn, make_evaluation_run, exam, config)
 
-    assert set(rows) == {a.id for a in answers}
-    configs = current_scores.configs_by_id(project.evaluation_config)
-
-    def current():
-        found = current_scores.pick_current(
-            db_conn.query(TaskEvaluation)
-            .filter(TaskEvaluation.annotation_id.in_([a.id for a in answers]))
-            .all(),
-            configs,
-        )
-        return {key[1]: str(current_scores.row_id(row)) for key, row in found.items()}
+    ids = [a.id for a in answers]
+    assert set(rows) == set(ids)
 
     if mode == "immediate":
         assert {r.grading_origin for r in rows.values()} == {"gap_fill"}
         for row in rows.values():
             assert current_scores.row_review_status(row) == "released"
-        assert current() == {a.id: rows[a.id].id for a in answers}
+        assert _current(db_conn, exam, ids) == {a.id: rows[a.id].id for a in answers}
         assert recorded == [sorted(s.id for s in students)]
         return
 
@@ -672,7 +664,7 @@ def test_without_immediate_evaluation_the_batch_run_gives_the_grades(
     assert {r.grading_origin for r in rows.values()} == {"batch"}
     for row in rows.values():
         assert current_scores.row_review_status(row) == "draft"
-    assert current() == {}
+    assert _current(db_conn, exam, ids) == {}
     assert recorded == []
     # The teacher releases the first student's grading: it becomes that
     # student's grade.
@@ -682,4 +674,4 @@ def test_without_immediate_evaluation_the_batch_run_gives_the_grades(
     released.metrics = {**released.metrics, f"{METRIC}_details": details}
     flag_modified(released, "metrics")
     db_conn.commit()
-    assert current() == {answers[0].id: released.id}
+    assert _current(db_conn, exam, ids) == {answers[0].id: released.id}
