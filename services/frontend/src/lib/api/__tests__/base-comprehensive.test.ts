@@ -243,6 +243,30 @@ describe('BaseApiClient - Comprehensive Coverage', () => {
 
       expect(result).toBe(false)
     })
+
+    it('shares one refresh across clients and records the token lifetime', async () => {
+      let resolveRefresh: (value: unknown) => void = () => {}
+      ;(global.fetch as jest.Mock).mockReturnValueOnce(
+        new Promise((resolve) => {
+          resolveRefresh = resolve
+        }),
+      )
+      const other = new BaseApiClient()
+
+      const first = client.refreshSession()
+      const second = other.refreshSession()
+      resolveRefresh({
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+        json: async () => ({ expires_in: 3600 }),
+      })
+
+      await expect(Promise.all([first, second])).resolves.toEqual([true, true])
+      expect(global.fetch).toHaveBeenCalledTimes(1)
+      expect(client.sessionLifetimeSeconds()).toBe(3600)
+      expect(other.sessionLifetimeSeconds()).toBe(3600)
+    })
   })
 
   describe('cache shared across client instances', () => {
