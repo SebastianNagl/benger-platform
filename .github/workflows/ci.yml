@@ -4,9 +4,9 @@ name: CI
 # suites, a critical-flow subset of the API, workers and Jest suites (each
 # listed in its smoke manifest, see `make test-smoke`). It runs on every PR
 # into dev (day-to-day work) and main (releases), and on pushes to main, where
-# a green gate dispatches the core-updated event that triggers the extended
-# repo's build + prod deploy. The one bypass is the manual notify-extended.yml,
-# for emergencies.
+# a green gate dispatches the core-updated event to the private release
+# repository, which builds the images and runs the release. The one bypass is
+# the manual notify-extended.yml, for emergencies.
 #
 # The full suites, the coverage floors and the Playwright E2E run every night
 # (nightly-tests.yml, nightly-coverage.yml), and run locally before a PR. A
@@ -307,9 +307,12 @@ jobs:
   # so it runs in the nightly workflow (.github/workflows/nightly-coverage.yml),
   # which shards the suite with COVERAGE=1 and enforces API_COVERAGE_FLOOR.
 
-  # Cross-repo dispatch: tells the private extended repo to rebuild against
-  # this commit and deploy to production. Fires only on push to main, and
-  # only when every gate job passed.
+  # Cross-repo dispatch: tells the private release repository (which builds
+  # the images with the overlays and runs the release) that this commit passed
+  # the gate. Fires only on push to main, and only when every gate job passed.
+  # The job, the workflow file and the secrets keep their historic "extended"
+  # names: the downstream used to be the extended repository, and renaming
+  # the secrets means entering their values again.
   #
   # The one bypass: `gh workflow run notify-extended.yml` dispatches immediately
   # with no CI at all (emergencies / re-deploys).
@@ -362,7 +365,7 @@ jobs:
           token: ${{ steps.app-token.outputs.token }}
           repository: ${{ secrets.EXTENDED_REPO }}
           event-type: core-updated
-          # The extended build checks out the platform at exactly this SHA,
+          # The downstream build checks out the platform at exactly this SHA,
           # so the deployed artifact always matches the commit that passed
           # the gate — not whatever main happens to be at build time.
           client-payload: '{"platform_sha": "${{ github.sha }}"}'
