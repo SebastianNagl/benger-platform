@@ -274,6 +274,10 @@ export interface ImmediateEvaluationData {
   completed_metrics?: string[] | null
   /** Per-method status for the streaming sidebar (added with parallel eval). */
   methods?: ImmediateMethodStatus[] | null
+  /** Set by the poller when it stops waiting while only the metrics that
+   * arrive later on submit (`isMetricImmediateDelayed`) are still running:
+   * their scores are written later and appear in the results. */
+  still_computing_metrics?: string[] | null
 }
 
 /**

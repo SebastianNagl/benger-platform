@@ -70,9 +70,11 @@ from metric_filters import (  # noqa: F401 — re-exported for legacy callers
     _METRIC_EXCLUDED_KEYS,
     _METRIC_NOISE_SUFFIXES,
     _metric_key_is_real,
+    config_has_grade_bearing_metric,
     is_unreleased_feedback,
     metric_awaits_release,
     metric_key_counts_as_evaluation,
+    row_is_grade_bearing,
 )
 
 from metric_values import row_score
@@ -119,6 +121,25 @@ def student_visible_rows(rows: List[Any], configs_by_project: Dict[str, Any]) ->
         configs = current_scores.configs_by_id(configs_by_project.get(project_id))
         visible |= current_scores.current_row_ids(group, configs)
     return [row for row in rows if str(row.id) in visible]
+
+
+def student_grade_rows(rows: List[Any], configs_by_project: Dict[str, Any]) -> List[Any]:
+    """The rows that are a student's grade: the :func:`student_visible_rows`
+    that are grade-bearing (``metric_filters.row_is_grade_bearing``: an LLM
+    judge, a Korrektur or a human grading run). A project with no enabled
+    grade-bearing method (``metric_filters.config_has_grade_bearing_metric``)
+    keeps all its visible rows. The input order is kept."""
+    graded_projects = {
+        project_id
+        for project_id, config in configs_by_project.items()
+        if config_has_grade_bearing_metric(config)
+    }
+    return [
+        row
+        for row in student_visible_rows(rows, configs_by_project)
+        if str(row.project_id) not in graded_projects
+        or row_is_grade_bearing(row.metrics, row.run_model_id)
+    ]
 
 
 #: The unified attempt score (0..1) of a ``TaskEvaluation.metrics`` blob,

@@ -6479,7 +6479,8 @@
       "questionsUploaded": "Fragen erfolgreich hochgeladen",
       "promptsUploaded": "Prompts erfolgreich hochgeladen",
       "takingLonger": "Die Evaluierung dauert länger als erwartet",
-      "partialResults": "Einige Methoden wurden nicht in der erwarteten Zeit fertig. Unten werden Teilergebnisse angezeigt."
+      "partialResults": "Einige Methoden wurden nicht in der erwarteten Zeit fertig. Unten werden Teilergebnisse angezeigt.",
+      "stillComputing": "Die Bewertung ist fertig. Die übrigen Werte werden noch berechnet und erscheinen in den Ergebnissen."
     },
     "upload": {
       "fileRequired": "Für den Upload ist eine Datei erforderlich",

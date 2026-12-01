@@ -60,7 +60,7 @@ from routers.projects.helpers import (
     check_user_can_manage_shares_async,
     get_share_access_async,
     get_student_read_access_async,
-    student_visible_rows,
+    student_grade_rows,
 )
 
 router = APIRouter()
@@ -143,7 +143,10 @@ async def _compute_member_scores(
     a batch row that filled a gap or that a teacher released). A re-grade
     replaces the grading before it, a draft that waits for the teacher's
     release is no score yet, and a batch or research run over graded answers
-    adds nothing. A row's score is read by :func:`attempt_score_from_metrics`
+    adds nothing. Of those, only grade-bearing rows count
+    (``routers.projects.helpers.student_grade_rows``: an LLM judge or a
+    Korrektur; lexical and semantic rows only where the project has no
+    grade-bearing method). A row's score is read by :func:`attempt_score_from_metrics`
     (nested and flat shapes). ``best`` = max across those gradings of all
     attempts, ``last`` = the score of the newest attempt (its newest
     grading). Returns ``{user_id: {"best": float|None, "last": float|None,
@@ -188,7 +191,7 @@ async def _compute_member_scores(
 
     out: dict[str, dict] = {uid: {"best": None, "last": None, "attempts": 0} for uid in user_ids}
     scored_annotations: set[str] = set()
-    for r in student_visible_rows(rows, configs):
+    for r in student_grade_rows(rows, configs):
         score = attempt_score_from_metrics(r.metrics)
         if score is None:
             continue

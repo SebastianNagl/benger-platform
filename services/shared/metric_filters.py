@@ -247,6 +247,45 @@ def is_immediate_eligible(metric_name: Optional[str]) -> bool:
     return bool(metric_name) and not metric_name.startswith("korrektur_")
 
 
+#: Metric families a student's grade comes from: the LLM judges and the human
+#: Korrektur. Lexical, semantic, classification and code metrics still reach
+#: the student (evaluation modal, results), but they are never the grade.
+GRADE_BEARING_PREFIXES: Tuple[str, ...] = ("llm_judge_", "korrektur_")
+
+
+def is_grade_bearing_metric(metric_name: Any) -> bool:
+    """Whether a metric (key or config ``metric``) yields a student's grade:
+    an LLM judge (``llm_judge_*``) or a Korrektur (``korrektur_*``)."""
+    return isinstance(metric_name, str) and metric_name.startswith(GRADE_BEARING_PREFIXES)
+
+
+def row_is_grade_bearing(metrics: Any, run_model_id: Any = None) -> bool:
+    """Whether a ``task_evaluations`` row is a grade: a row of a human
+    grading run (``model_id`` ``"human"``) or one carrying a grade-bearing
+    metric (:func:`is_grade_bearing_metric`)."""
+    if run_model_id == "human":
+        return True
+    if not isinstance(metrics, dict):
+        return False
+    return any(
+        metric_key_counts_as_evaluation(key) and is_grade_bearing_metric(key) for key in metrics
+    )
+
+
+def config_has_grade_bearing_metric(evaluation_config: Any) -> bool:
+    """Whether a project's ``evaluation_config`` has an enabled grade-bearing
+    method. Without one, a student's score falls back to the project's other
+    metrics."""
+    if not isinstance(evaluation_config, dict):
+        return False
+    return any(
+        isinstance(config, dict)
+        and config.get("enabled", True)
+        and is_grade_bearing_metric(config.get("metric"))
+        for config in evaluation_config.get("evaluation_configs") or []
+    )
+
+
 # Metrics that grade the prediction alone (codes such as ``text_pattern``).
 # A config of one runs once per prediction field, under the reference part
 # ``""`` of its ``{config_id}|{pred}|{ref}`` key, whatever reference fields

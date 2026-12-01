@@ -2534,9 +2534,24 @@ API change).
     ``routers.projects.helpers.attempt_score_from_metrics`` is the same
     function, so score history, the dashboard and the roster now count the
     flat judge row.
+    The semantic results are written later than the others and appear in
+    the results once written; a dedicated lane for them is a follow-up.
+    ``celery_queues.TASK_TIME_LIMIT_OVERRIDES`` gives
+    ``tasks.run_single_sample_heavy_metrics`` 600 s soft / 660 s hard.
   - The cohort roster and leaderboard (``shares._compute_member_scores``)
     read only the student's grade, by the rule of the other student views
     (``routers.projects.helpers.student_visible_rows``), not every row.
+  - A student's grade comes from the LLM judge or the human Korrektur, never
+    from a lexical or semantic metric: ``metric_filters.is_grade_bearing_metric``
+    (``llm_judge_*``, ``korrektur_*``), ``row_is_grade_bearing(metrics,
+    run_model_id)`` (also any row of a human grading run, ``model_id``
+    ``"human"``) and ``config_has_grade_bearing_metric(evaluation_config)``.
+    ``routers.projects.helpers.student_grade_rows`` keeps the grade-bearing
+    rows among the student-visible ones; the roster, the cohort leaderboard
+    and ``/api/student/score-history`` read through it. A project with no
+    enabled grade-bearing method keeps all its visible rows. Lexical and
+    semantic rows still reach the student in the evaluation modal and the
+    results.
   - ``annotation_submission.tasks_closed_to(project, user_id)``: a select of
     the tasks that would refuse the user's new submission
     (``maximum_annotations`` reached, no own annotation to update). The
@@ -2547,6 +2562,10 @@ API change).
     shows "arrives later" instead of "batch only"), ``immediate_eligible:
     false`` keeps meaning "never on submit". The project store gains
     ``leaveFullTask()``, ``@/lib/api/errors`` ``isMaximumAnnotationsError``.
+    ``pollImmediateEvaluation`` no longer reports a failure when at its
+    ceiling only delayed metrics are pending and another method finished: it
+    returns ``status: "completed"`` with ``still_computing_metrics`` and the
+    message ``evaluation.api.stillComputing``.
 """
 
 import os

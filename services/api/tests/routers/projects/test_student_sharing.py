@@ -1057,6 +1057,94 @@ async def test_score_history_reads_the_flat_judge_row(async_test_client, async_t
     assert scores == [0.32, 0.71]
 
 
+async def _configure(db, exam, metrics_by_config):
+    exam.evaluation_config = {
+        "evaluation_configs": [
+            {"id": config_id, "metric": metric, "enabled": True}
+            for config_id, metric in metrics_by_config.items()
+        ]
+    }
+    db.add(exam)
+    await db.commit()
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_member_grade_is_the_judge_not_the_semantic_metric(
+    async_test_client, async_test_db
+):
+    """A student's grade comes from the LLM judge or the Korrektur, never from
+    a lexical or semantic metric. With an LLM judge and bertscore on submit,
+    the bertscore row written 20 s after the judge (0.91) is neither the
+    member's best nor last score, and the score history plots only the
+    judge's 0.55."""
+    from datetime import timedelta
+
+    owner = await _make_user(async_test_db)
+    member = await _make_user(async_test_db)
+    exam = await _make_exam(async_test_db, owner)
+    await _configure(async_test_db, exam, {"cfg-judge": "llm_judge_custom", "cfg-bert": "bertscore"})
+    await _join(async_test_client, owner, member, exam)
+    t0 = datetime.now(timezone.utc)
+    await _seed_attempt_rows(async_test_db, exam, member, [
+        ("immediate", "cfg-judge", {"llm_judge_custom": 0.55, "raw_score": 0.55}, t0),
+        ("immediate", "cfg-bert", {
+            "bertscore": {"value": 0.91, "method": "bertscore", "details": {}},
+        }, t0 + timedelta(seconds=20)),
+    ])
+
+    with _as_user(owner):
+        r = await async_test_client.get(f"/api/projects/{exam.id}/shares/roster")
+        assert r.status_code == 200, r.text
+        (row,) = r.json()
+        assert row["best_score"] == pytest.approx(0.55)
+        assert row["last_score"] == pytest.approx(0.55)
+        assert row["attempts"] == 1
+        r = await async_test_client.get(f"/api/projects/{exam.id}/cohort-leaderboard")
+        assert r.status_code == 200, r.text
+        (ranked,) = r.json()
+        assert ranked["best_score"] == pytest.approx(0.55)
+    with _as_user(member):
+        r = await async_test_client.get("/api/student/score-history")
+        assert r.status_code == 200, r.text
+        assert [round(p["score"], 2) for p in r.json()] == [0.55]
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_member_grade_falls_back_without_a_grade_bearing_method(
+    async_test_client, async_test_db
+):
+    """A project with only lexical and semantic methods has no judge or
+    Korrektur to grade by, so its scores still reach the roster and the
+    score history."""
+    from datetime import timedelta
+
+    owner = await _make_user(async_test_db)
+    member = await _make_user(async_test_db)
+    exam = await _make_exam(async_test_db, owner)
+    await _configure(async_test_db, exam, {"cfg-bleu": "bleu", "cfg-bert": "bertscore"})
+    await _join(async_test_client, owner, member, exam)
+    t0 = datetime.now(timezone.utc)
+    await _seed_attempt_rows(async_test_db, exam, member, [
+        ("immediate", "cfg-bleu", {"bleu": {"value": 0.32, "method": "bleu", "details": {}}}, t0),
+        ("immediate", "cfg-bert", {
+            "bertscore": {"value": 0.91, "method": "bertscore", "details": {}},
+        }, t0 + timedelta(seconds=20)),
+    ])
+
+    with _as_user(owner):
+        r = await async_test_client.get(f"/api/projects/{exam.id}/shares/roster")
+        assert r.status_code == 200, r.text
+        (row,) = r.json()
+        assert row["best_score"] == pytest.approx(0.91)
+        assert row["last_score"] == pytest.approx(0.91)
+    with _as_user(member):
+        r = await async_test_client.get("/api/student/score-history")
+        assert r.status_code == 200, r.text
+        assert sorted(round(p["score"], 2) for p in r.json()) == [0.32, 0.91]
+
+
 @pytest.mark.integration
 @pytest.mark.asyncio
 async def test_score_history_reads_nested_canonical_metrics(

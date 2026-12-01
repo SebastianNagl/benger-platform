@@ -211,6 +211,9 @@ TASK_TIME_LIMIT_OVERRIDES: dict[str, tuple[int, int]] = {
     # (services/frontend/src/lib/api/evaluations.ts, pollImmediateEvaluation)
     # with 60 s of slack so the poller still observes the terminal state.
     "tasks.run_single_sample_evaluation": (420, 480),
+    # The semantic metrics of one answer graded on submit (a few embedding
+    # metrics, a cold model load included), not a batch cell's hour.
+    "tasks.run_single_sample_heavy_metrics": (600, 660),
 }
 
 

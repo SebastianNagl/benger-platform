@@ -194,3 +194,25 @@ def test_every_automatic_metric_is_immediate_eligible():
     assert not is_immediate_eligible("korrektur_falloesung")
     assert not is_immediate_eligible("")
     assert not is_immediate_eligible(None)
+
+
+def test_grade_bearing_rows_are_judges_korrektur_and_human_runs():
+    """A student's grade comes from the LLM judge or the human Korrektur
+    (owner's rule), never from a lexical or semantic metric."""
+    from metric_filters import config_has_grade_bearing_metric, row_is_grade_bearing
+
+    assert row_is_grade_bearing({"llm_judge_custom": 0.55, "raw_score": 0.55})
+    assert row_is_grade_bearing({"korrektur_falloesung": {"value": 0.7}})
+    assert row_is_grade_bearing({"anything": {"value": 0.7}}, run_model_id="human")
+    assert not row_is_grade_bearing({"bertscore": {"value": 0.91}})
+    assert not row_is_grade_bearing({"bleu": {"value": 0.3}, "raw_score": 0.3})
+    assert not row_is_grade_bearing(None)
+
+    judge = {"id": "a", "metric": "llm_judge_custom"}
+    bert = {"id": "b", "metric": "bertscore"}
+    assert config_has_grade_bearing_metric({"evaluation_configs": [bert, judge]})
+    assert not config_has_grade_bearing_metric({"evaluation_configs": [bert]})
+    assert not config_has_grade_bearing_metric(
+        {"evaluation_configs": [bert, {**judge, "enabled": False}]}
+    )
+    assert not config_has_grade_bearing_metric(None)
