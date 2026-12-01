@@ -9,7 +9,9 @@ the current grading (B5), and a feedback-only judge result counted as a
 result in Python but not in SQL or over lite metrics (B6). Every path below
 must pick the same current row of every cell, and the SQL twins of the two
 row rules (``task_evaluation_review_status``, ``task_evaluation_has_result``)
-must agree with Python on every shape.
+must agree with Python on every shape. Since core 2.101 a plain batch row
+(``grading_origin`` ``batch``, ``task_evaluation_gap_fill_only``) ranks below
+every other row with a result in all of them, the oldest such row first.
 """
 
 import json
@@ -52,6 +54,14 @@ def _judge(value, status=None, **details):
 
 
 FAILED = {"llm_judge_custom": {"value": None, "error": "judge failed"}}
+
+
+def _released_by(value, who, reason=None):
+    review = {"status": "released", "released_by": who}
+    if reason:
+        review["reason"] = reason
+    return {"llm_judge_custom": {"value": value, "details": {"review": review}}}
+
 
 # Per cell (one answer each): its rows as (minutes after T0, metrics), and
 # the expected (current, waiting draft) as indexes into those rows.
@@ -105,6 +115,86 @@ CELLS = {
     "peer feedback alone": (
         [(0, {"korrektur_peer": {"value": None, "details": {"feedback_only": True}}})], (0, None),
     ),
+    # Core 2.101: (minutes, metrics, grading_origin).
+    "plain batch after the grading on submit": (
+        [(0, _judge(0.8), "submit"), (60, _released_by(0.3, "judge", "batch"), "batch")], (0, None),
+    ),
+    "plain batch after a legacy grade": (
+        [(0, _judge(0.8)), (60, _judge(0.3), "batch")], (0, None),
+    ),
+    "plain batch fills a failed grading on submit": (
+        [(0, FAILED, "submit"), (60, _released_by(0.3, "judge", "batch"), "batch")], (1, None),
+    ),
+    "failed plain batch after a failed grading on submit": (
+        [(0, FAILED, "submit"), (60, FAILED, "batch")], (0, None),
+    ),
+    "re-grade after the grading on submit": (
+        [(0, _judge(0.8), "submit"), (60, _released_by(0.3, "judge", "regrade"), "regrade")],
+        (1, None),
+    ),
+    "plain batch a teacher released": (
+        [(0, _judge(0.8), "submit"), (60, _released_by(0.3, "teacher"), "batch")], (1, None),
+    ),
+    "held plain batch draft next to the grading on submit": (
+        [(0, _judge(0.8, "released"), "submit"), (60, _judge(0.3, "draft", reason="held"), "batch")],
+        (0, None),
+    ),
+    "withdrawn feedback batch row after the grading on submit": (
+        [(0, _judge(0.8), "submit"), (60, _judge(None, feedback_only=True), "batch")], (0, None),
+    ),
+    "feedback-only gap fill": (
+        [
+            (0, FAILED, "submit"),
+            (60, {"llm_judge_custom": {"value": None, "details": {
+                "feedback_only": True,
+                "review": {"status": "released", "released_by": "judge", "reason": "batch"},
+            }}}, "batch"),
+        ],
+        (1, None),
+    ),
+    "second batch over a gap fill": (
+        [
+            (0, FAILED, "submit"),
+            (30, _released_by(0.3, "judge", "batch"), "batch"),
+            (60, _released_by(0.6, "judge", "batch"), "batch"),
+        ],
+        (1, None),
+    ),
+    "two rows of one run in one cell": (
+        [(30, _released_by(0.3, "judge", "batch"), "batch"),
+         (30, _released_by(0.9, "judge", "batch"), "batch")],
+        (0, None),
+    ),
+    "batch after a stored gap fill": (
+        [
+            (0, FAILED, "submit"),
+            (30, _released_by(0.3, "judge", "batch"), "gap_fill"),
+            (60, _released_by(0.6, "judge", "batch"), "batch"),
+        ],
+        (1, None),
+    ),
+    "re-grade after a stored gap fill": (
+        [
+            (0, _released_by(0.3, "judge", "batch"), "gap_fill"),
+            (60, _released_by(0.6, "judge", "regrade"), "regrade"),
+        ],
+        (1, None),
+    ),
+    "plain batch between an older grade and a newer failure": (
+        [
+            (0, _judge(0.8), "submit"),
+            (30, _released_by(0.3, "judge", "batch"), "batch"),
+            (60, FAILED, "submit"),
+        ],
+        (0, None),
+    ),
+    "plain batch with a result before a newer failure": (
+        [(30, _released_by(0.3, "judge", "batch"), "batch"), (60, FAILED, "submit")],
+        (0, None),
+    ),
+    "failed first gap fill then a successful one": (
+        [(0, FAILED, "batch"), (60, _released_by(0.6, "judge", "batch"), "batch")], (1, None),
+    ),
 }
 
 
@@ -145,13 +235,17 @@ def parity_rows(test_db, test_users):
                          completed_by=admin.id, result=[], was_cancelled=False)
         test_db.add(ann)
         test_db.flush()
+        # A cell's row ids ascend with the row index, so rows of the same
+        # minute break their tie in the order listed.
+        cell_ids = sorted(_uid() for _ in rows)
         ids = []
-        for index, (minutes, metrics) in enumerate(rows):
+        for index, (minutes, metrics, *origin) in enumerate(rows):
             row = TaskEvaluation(
-                id=_uid(), evaluation_id=run.id, judge_run_id=judges[index].id, task_id=task.id,
+                id=cell_ids[index], evaluation_id=run.id, judge_run_id=judges[index].id, task_id=task.id,
                 annotation_id=ann.id, field_name="human:loesung", evaluation_config_id=CFG,
                 answer_type="text", ground_truth="M", prediction="A", metrics=metrics,
                 passed=True, created_at=T0 + timedelta(minutes=minutes),
+                grading_origin=origin[0] if origin else None,
             )
             test_db.add(row)
             ids.append(row.id)
@@ -184,14 +278,14 @@ def _python_mirror(test_db, run_id):
         select(
             MK.task_evaluation_id.label("id"), MK.task_id, MK.annotation_id, MK.generation_id,
             MK.field_name, MK.evaluation_config_id, MK.metrics_lite.label("metrics"),
-            MK.created_at, MK.review_status, MK.has_result,
+            MK.created_at, MK.review_status, MK.has_result, MK.gap_fill_only, MK.grading_origin,
         ).where(MK.evaluation_id == run_id)
     ).all()
     return _by_annotation(cs.pick_cells(rows, CONFIGS))
 
 
 def _sql_current(test_db, *, subject, config, field, metrics, created, row_id, review, has_result,
-                 where):
+                 gap_fill, where):
     ranked = (
         select(
             subject.label("annotation_id"),
@@ -199,7 +293,8 @@ def _sql_current(test_db, *, subject, config, field, metrics, created, row_id, r
             func.row_number().over(
                 partition_by=cs.sql_cell_partition(subject, config, field, CONFIGS),
                 order_by=cs.sql_current_rank_order(
-                    metrics, created, row_id, review_col=review, has_result_col=has_result
+                    metrics, created, row_id, review_col=review, has_result_col=has_result,
+                    gap_fill_col=gap_fill,
                 ),
             ).label("rn"),
             cs.sql_awaits_release(review, metrics).label("awaits_release"),
@@ -232,7 +327,7 @@ def test_every_path_picks_the_same_current_grading(test_db, parity_rows):
         test_db, subject=MK.annotation_id, config=MK.evaluation_config_id,
         field=MK.field_name, metrics=MK.metrics_lite, created=MK.created_at,
         row_id=MK.task_evaluation_id, review=MK.review_status, has_result=MK.has_result,
-        where=MK.evaluation_id == run_id,
+        gap_fill=MK.gap_fill_only, where=MK.evaluation_id == run_id,
     )
     sql_full = _sql_current(
         test_db, subject=TaskEvaluation.annotation_id,
@@ -241,6 +336,7 @@ def test_every_path_picks_the_same_current_grading(test_db, parity_rows):
         row_id=TaskEvaluation.id,
         review=cs.sql_review_status(TaskEvaluation.metrics),
         has_result=cs.sql_has_result(TaskEvaluation.metrics),
+        gap_fill=cs.sql_gap_fill_only(TaskEvaluation.metrics, TaskEvaluation.grading_origin),
         where=TaskEvaluation.evaluation_id == run_id,
     )
     want_current = {ann: current for ann, (current, _draft) in want.items() if current}
@@ -260,6 +356,31 @@ def test_the_mirror_columns_follow_updates(test_db, parity_rows):
     test_db.commit()
     assert test_db.get(MK, draft_id).review_status == "released"
     assert _python_mirror(test_db, run_id)[ann] == (draft_id, None)
+
+
+def test_a_teacher_release_lifts_a_batch_row_in_the_mirror(test_db, parity_rows):
+    """The overlay's release writes ``released_by = "teacher"`` into the
+    row's metrics; the trigger recomputes ``gap_fill_only``, so the released
+    batch row becomes the current grading in every reader."""
+    run_id, expected = parity_rows
+    ann, (_name, submit_id, _draft) = next(
+        (a, v) for a, v in expected.items() if v[0] == "plain batch after the grading on submit"
+    )
+    batch_id = next(
+        r.id for r in test_db.query(TaskEvaluation).filter(
+            TaskEvaluation.annotation_id == ann, TaskEvaluation.grading_origin == "batch"
+        )
+    )
+    mirror = test_db.get(MK, batch_id)
+    assert (mirror.grading_origin, mirror.gap_fill_only) == ("batch", True)
+    row = test_db.get(TaskEvaluation, batch_id)
+    row.metrics = _released_by(0.3, "teacher")
+    test_db.commit()
+    test_db.expire_all()
+    assert test_db.get(MK, batch_id).gap_fill_only is False
+    assert _python_mirror(test_db, run_id)[ann] == (batch_id, None)
+    assert _python_full(test_db, run_id)[ann] == (batch_id, None)
+    assert submit_id != batch_id
 
 
 SHAPES = [
@@ -306,3 +427,26 @@ def test_the_sql_twins_agree_with_python(test_db, metrics):
     ).one()
     assert status == row_review_status(stored)
     assert has_result is cs.row_has_score(stored)
+
+
+TEACHER_SHAPES = SHAPES + [
+    {"m": {"value": 0.5, "details": {"review": {"status": "released", "released_by": "teacher"}}}},
+    {"m": {"value": 0.5, "details": {"review": {"status": "released", "released_by": "judge"}}}},
+    {"m": {"value": 0.5, "details": {"review": {"status": "draft", "released_by": "teacher"}}}},
+    {"m": 0.5, "m_details": {"review": {"status": "released", "released_by": "teacher"}}},
+    {"m_details": {"details": {"review": {"status": "released", "released_by": "teacher"}}}},
+    {"m": {"value": 0.5, "details": {"review": ["released", "teacher"]}}},
+]
+
+
+@pytest.mark.parametrize("origin", [None, "submit", "regrade", "batch", "gap_fill"])
+@pytest.mark.parametrize("metrics", TEACHER_SHAPES)
+def test_the_gap_fill_twin_agrees_with_python(test_db, metrics, origin):
+    stored, gap_fill_only = test_db.execute(
+        text(
+            "SELECT CAST(:m AS jsonb), "
+            "task_evaluation_gap_fill_only(CAST(:o AS varchar), CAST(:m AS jsonb))"
+        ),
+        {"m": json.dumps(metrics), "o": origin},
+    ).one()
+    assert gap_fill_only is cs.gap_fill_only(origin, stored)

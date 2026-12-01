@@ -695,6 +695,16 @@ class _NestedTopFields:
             setattr(self, key, value)
 
 
+def _grading_origin(te_data: Any) -> Optional[str]:
+    """The ``grading_origin`` of an exported task evaluation, when it is a
+    known one (``grading_basis.ORIGINS``); else None, so a row from an
+    export before core 2.101 ranks as before."""
+    from grading_basis import ORIGINS
+
+    value = te_data.get("grading_origin") if isinstance(te_data, dict) else None
+    return value if value in ORIGINS else None
+
+
 def _remap_rubric_ids(metrics, rubric_id_mapping):
     """Point imported gradings at the IMPORTED Bewertungsbogen rows.
 
@@ -1396,6 +1406,7 @@ def run_nested_import(
                 processing_time_ms=eval_data.get("processing_time_ms"),
                 judge_prompts_used=eval_data.get("judge_prompts_used"),
                 raw_reasoning=eval_data.get("raw_reasoning"),
+                grading_origin=_grading_origin(eval_data),
                 # Grader identity (human korrektur rows); see comment above.
                 created_by=eval_data.get("created_by"),
                 # Per-config linkage — pass through verbatim (stable strings).
@@ -2821,6 +2832,7 @@ def _insert_task_evaluation(ctx: _FullImportContext, te_data: dict) -> None:
             processing_time_ms=te_data.get("processing_time_ms"),
             judge_prompts_used=te_data.get("judge_prompts_used"),
             raw_reasoning=te_data.get("raw_reasoning"),
+            grading_origin=_grading_origin(te_data),
             judge_run_id=judge_run_id,
             # Per-config linkage — config ids are stable strings, not remapped.
             evaluation_config_id=te_data.get("evaluation_config_id"),

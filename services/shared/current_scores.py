@@ -50,7 +50,19 @@ grade, labelled as a draft. Among the visible rows the current one is the
 newest row that carries a result (a score, or a successful feedback-only
 judge result, :func:`row_has_result`); when none does (every attempt
 failed) the newest row is current, so the failure stays visible. Older
-rows are history. A row of a feedback-only human method (peer review,
+rows are history.
+
+A plain batch run never replaces a student's grade (core 2.101): a row of a
+submitted answer whose ``grading_origin`` is ``batch`` and that no teacher
+released (:func:`gap_fill_only`) ranks below every other row of its cell
+that carries a result as well, however new. It is the current row only
+where no on-submit, re-grade, legacy or human row of the cell has a result:
+a gap the batch run filled (the student's first grade, which follows the
+project's release mode like a grading on submit). An on-submit or re-grade
+row that failed is no grade, so a batch result fills that gap too. A batch
+row a teacher released ranks like any other row. Teacher views label a
+batch row that is not current as a batch result (:func:`is_batch_result`).
+Rows of model generations carry no origin and rank as before. A row of a feedback-only human method (peer review,
 ``human_graded_metrics``) never stands in for a score: it ranks below
 every other row of its cell, also when it is newer, and is current only in
 a cell that holds nothing else.
@@ -58,11 +70,15 @@ a cell that holds nothing else.
 A row's release state and whether it carries a result are read from its
 full metrics, or, for a row read from the ``task_evaluation_metric_keys``
 mirror (whose ``metrics_lite`` lacks the ``details`` both live in), from
-the mirror's ``review_status`` and ``has_result`` columns, which the
-mirror's trigger computes from the full metrics with the SQL twins of the
-same rules (``models.TASK_EVALUATION_REVIEW_STATUS_FUNCTION`` and
-``TASK_EVALUATION_HAS_RESULT_FUNCTION``). A reader of the mirror must select
-both columns under those names.
+the mirror's ``review_status``, ``has_result`` and ``gap_fill_only``
+columns, which the mirror's trigger computes from the full metrics with the
+SQL twins of the same rules (``models.TASK_EVALUATION_REVIEW_STATUS_FUNCTION``,
+``TASK_EVALUATION_HAS_RESULT_FUNCTION`` and
+``TASK_EVALUATION_GAP_FILL_ONLY_FUNCTION``). A reader of the mirror must
+select those columns under those names (and ``grading_origin`` for
+:func:`is_batch_result`); a reader of ``task_evaluations`` must select
+``grading_origin`` with the full metrics. A row without either reads as a
+row without an origin.
 
 Pure functions over plain rows (ORM objects, SQLAlchemy rows or dicts); the
 SQL twins at the end let a query rank rows by the same key.
@@ -76,6 +92,7 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from eval_field_classification import BULK_SELECTORS, bare_field_name
 from evaluation_planning import _row_has_score
+from grading_basis import ORIGIN_BATCH
 from human_graded_metrics import FEEDBACK_ONLY_HUMAN_METRICS
 from metric_filters import (
     graded_reference_fields,
@@ -97,6 +114,9 @@ _MISSING = object()
 #: Mirror columns (``task_evaluation_metric_keys``) a lite row carries.
 REVIEW_STATUS_ATTR = "review_status"
 HAS_RESULT_ATTR = "has_result"
+GAP_FILL_ONLY_ATTR = "gap_fill_only"
+#: ``task_evaluations.grading_origin`` (``grading_basis.ORIGINS``).
+GRADING_ORIGIN_ATTR = "grading_origin"
 
 
 def _get(row: Any, name: str, default: Any = None) -> Any:
@@ -261,17 +281,96 @@ def row_has_result(row: Any, metrics_attr: str = "metrics") -> bool:
     return row_has_score(_get(row, metrics_attr))
 
 
-def _rank(row: Any, metrics_attr: str) -> tuple:
+def _details_released_by_teacher(details: Any) -> bool:
+    if not isinstance(details, Mapping):
+        return False
+    review = details.get("review")
+    return (
+        isinstance(review, Mapping)
+        and review.get("status") == "released"
+        and review.get("released_by") == "teacher"
+    )
+
+
+def released_by_teacher(metrics: Any) -> bool:
+    """Whether a row's metrics record a teacher's release: a metric's
+    details (a blob's ``details``, or a flat ``<metric>_details`` sibling)
+    hold ``review.status = "released"`` and ``review.released_by =
+    "teacher"``."""
+    if not isinstance(metrics, Mapping):
+        return False
+    for key, blob in metrics.items():
+        if not isinstance(blob, Mapping):
+            continue
+        if _details_released_by_teacher(blob.get("details")):
+            return True
+        if isinstance(key, str) and key.endswith("_details") and _details_released_by_teacher(blob):
+            return True
+    return False
+
+
+def gap_fill_only(origin: Any, metrics: Any) -> bool:
+    """Whether a row may only fill a gap: a plain batch row
+    (``grading_origin`` ``batch``) no teacher released. The SQL twin is
+    ``task_evaluation_gap_fill_only(origin, metrics)``
+    (``models.TASK_EVALUATION_GAP_FILL_ONLY_FUNCTION``), stored per row in
+    the mirror as ``gap_fill_only``."""
+    return origin == ORIGIN_BATCH and not released_by_teacher(metrics)
+
+
+def row_gap_fill_only(row: Any, metrics_attr: str = "metrics") -> bool:
+    """:func:`gap_fill_only` of a row: the mirror's ``gap_fill_only`` when
+    the row carries it, else read from its ``grading_origin`` and full
+    metrics."""
+    stored = _get(row, GAP_FILL_ONLY_ATTR, _MISSING)
+    if stored is not _MISSING:
+        return bool(stored)
+    return gap_fill_only(_get(row, GRADING_ORIGIN_ATTR), _get(row, metrics_attr))
+
+
+class _Reversed:
+    """A sort key that orders its value backwards (oldest first among the
+    gap-filling rows of :func:`_rank`)."""
+
+    __slots__ = ("value",)
+
+    def __init__(self, value: Any) -> None:
+        self.value = value
+
+    def __eq__(self, other: Any) -> bool:
+        return isinstance(other, _Reversed) and self.value == other.value
+
+    def __lt__(self, other: "_Reversed") -> bool:
+        return self.value > other.value
+
+    def __gt__(self, other: "_Reversed") -> bool:
+        return self.value < other.value
+
+
+def _created_at(row: Any) -> datetime:
     created_at = _get(row, "created_at") or _EPOCH
     if isinstance(created_at, datetime) and created_at.tzinfo is None:
         created_at = created_at.replace(tzinfo=timezone.utc)
+    return created_at
+
+
+def _rank(row: Any, metrics_attr: str) -> tuple:
     metrics = _get(row, metrics_attr)
+    gap_fill = row_gap_fill_only(row, metrics_attr)
+    created_at: Any = _created_at(row)
+    row_key: Any = str(_get(row, "id") or _get(row, "task_evaluation_id") or "")
+    if gap_fill:
+        created_at, row_key = _Reversed(created_at), _Reversed(row_key)
     return (
         not row_is_feedback_only(metrics),
         row_has_result(row, metrics_attr),
+        not gap_fill,
         created_at,
-        str(_get(row, "id") or _get(row, "task_evaluation_id") or ""),
+        row_key,
     )
+
+
+_RANK_HAS_RESULT = 1
 
 
 @dataclass
@@ -299,22 +398,34 @@ def pick_cells(
 
     Ranking per cell, among the visible rows for the current one and among
     the drafts for the draft: rows of a scored method before feedback-only
-    human rows, then rows with a result, then the newest ``created_at``,
-    then the larger id (so equal timestamps stay deterministic).
+    human rows, then rows with a result, then rows that are not
+    :func:`gap_fill_only` (a plain batch row never replaces another grade),
+    then the newest ``created_at``, then the larger id (so equal timestamps
+    stay deterministic). Among :func:`gap_fill_only` rows the oldest
+    ``created_at``, then the smaller id, comes first instead: the first
+    batch row that filled a gap stays the grade until a re-grade or a
+    teacher's release. A :func:`gap_fill_only` row that waits for its
+    release (a held batch row of a review project, a batch row whose
+    write-time release was taken back) is neither: it is never the waiting
+    draft (:func:`is_batch_result`).
     """
-    best: Dict[CellKey, List[Optional[Tuple[tuple, Any]]]] = {}
+    best: Dict[CellKey, List[Optional[Tuple[tuple, Any, datetime]]]] = {}
     for row in rows:
         key = cell_key(row, configs_by_id)
-        rank = _rank(row, metrics_attr)
-        slot = 1 if row_awaits_release(row, metrics_attr) else 0
         held = best.setdefault(key, [None, None])
+        if row_awaits_release(row, metrics_attr):
+            if row_gap_fill_only(row, metrics_attr):
+                continue
+            slot = 1
+        else:
+            slot = 0
+        rank = _rank(row, metrics_attr)
         if held[slot] is None or rank > held[slot][0]:
-            held[slot] = (rank, row)
+            held[slot] = (rank, row, _created_at(row))
     out: Dict[CellKey, CellPick] = {}
     for key, (current, draft) in best.items():
         if draft is not None and current is not None:
-            current_has_result, current_at = current[0][1], current[0][2]
-            if current_has_result and draft[0][2] <= current_at:
+            if current[0][_RANK_HAS_RESULT] and draft[2] <= current[2]:
                 draft = None
         out[key] = CellPick(
             current=current[1] if current is not None else None,
@@ -337,6 +448,17 @@ def pick_current(
         for key, pick in pick_cells(rows, configs_by_id, metrics_attr=metrics_attr).items()
         if pick.current is not None
     }
+
+
+def is_batch_result(row: Any, current_ids: Any, draft_ids: Any = ()) -> bool:
+    """Whether a teacher view labels ``row`` a batch result: a plain batch
+    row (``grading_origin`` ``batch``) that is neither the current row nor
+    the waiting draft of its cell (``current_ids`` / ``draft_ids``: the ids
+    :func:`pick_cells` chose)."""
+    if _get(row, GRADING_ORIGIN_ATTR) != ORIGIN_BATCH:
+        return False
+    rid = row_id(row)
+    return rid not in current_ids and rid not in draft_ids
 
 
 def row_id(row: Any) -> Optional[str]:
@@ -487,6 +609,15 @@ def sql_has_result(metrics_col):
     return func.task_evaluation_has_result(metrics_col, type_=Boolean)
 
 
+def sql_gap_fill_only(metrics_col, origin_col):
+    """SQL twin of :func:`gap_fill_only` over a full JSONB metrics column and
+    the ``grading_origin`` column (``task_evaluation_gap_fill_only``, the
+    function whose result the mirror stores as ``gap_fill_only``)."""
+    from sqlalchemy import Boolean, func
+
+    return func.task_evaluation_gap_fill_only(origin_col, metrics_col, type_=Boolean)
+
+
 def sql_awaits_release(review_col, metrics_col):
     """SQL twin of the draft test of :func:`pick_cells`: the row waits for
     its release and is not a feedback-only human row."""
@@ -504,20 +635,28 @@ def sql_awaits_release(review_col, metrics_col):
 
 
 def sql_current_rank_order(
-    metrics_col, created_col, id_col, *, review_col, has_result_col
+    metrics_col, created_col, id_col, *, review_col, has_result_col, gap_fill_col
 ) -> List[Any]:
     """``ORDER BY`` of a ``row_number()`` window whose first row per cell is
     the current one (see :func:`pick_cells`), when it does not await its
     release (:func:`sql_awaits_release`; a cell whose first row does has no
-    current row). ``review_col`` and ``has_result_col`` are the mirror's
-    ``review_status`` and ``has_result`` columns, or
-    :func:`sql_review_status` and :func:`sql_has_result` of a full metrics
-    column; ``metrics_col`` may be the lite metrics."""
+    current row). ``review_col``, ``has_result_col`` and ``gap_fill_col``
+    are the mirror's ``review_status``, ``has_result`` and ``gap_fill_only``
+    columns, or :func:`sql_review_status`, :func:`sql_has_result` and
+    :func:`sql_gap_fill_only` of a full metrics column; ``metrics_col`` may
+    be the lite metrics. Among gap-filling rows the oldest comes first, as
+    in :func:`pick_cells`."""
+    from sqlalchemy import Boolean, case, func
+
+    gap_fill = func.coalesce(gap_fill_col, False, type_=Boolean)
     return [
         sql_awaits_release(review_col, metrics_col).asc(),
         sql_is_feedback_only(metrics_col).asc(),
         has_result_col.desc(),
+        gap_fill.asc(),
+        case((gap_fill, created_col)).asc(),
         created_col.desc(),
+        case((gap_fill, id_col)).asc(),
         id_col.desc(),
     ]
 

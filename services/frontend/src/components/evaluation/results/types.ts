@@ -166,6 +166,11 @@ export interface EvaluationDetailData {
     review_status?: string | null
     /** The draft of its cell that waits for a teacher's release. */
     is_waiting_draft?: boolean
+    /** How the grading came about: "submit", "regrade", "batch" or "gap_fill" (null for
+     *  model generations, human gradings and rows before core 2.101). */
+    grading_origin?: string | null
+    /** A plain batch row that is not the student's grade ("Batch-Ergebnis"). */
+    is_batch_result?: boolean
     /** False when the row is research data for its subject. */
     is_official?: boolean
     /** The official config this row stands in for when that config has no

@@ -1743,7 +1743,7 @@
       "description": "Gilt für jede automatische Bewertung des Projekts, für Erstbewertungen und Neubewertungen.",
       "immediate": "Bewertungen sofort freigeben",
       "immediateHint": "Teilnehmende sehen jede automatische Bewertung sofort; eine Neubewertung ersetzt die sichtbare Bewertung.",
-      "review": "erst nach Prüfung durch eine Lehrkraft",
+      "review": "Erst nach Prüfung durch eine Lehrkraft",
       "reviewHint": "Jede automatische Bewertung wartet als Entwurf, bis eine Lehrkraft sie freigibt; bis dahin bleibt die zuletzt freigegebene Bewertung sichtbar."
     }
   },
@@ -6074,6 +6074,8 @@
       "exportBySubmission": "Ergebnisse je Abgabe (CSV)",
       "exportBySubmissionFailed": "Die Ergebnisse je Abgabe konnten nicht exportiert werden.",
       "historyBadge": "Verlauf",
+      "batchResultBadge": "Batch-Ergebnis",
+      "batchResultHint": "Ergebnis eines Batch-Laufs. Es ist nicht die Bewertung der Studierenden und für sie nicht sichtbar, solange keine Lehrkraft es freigibt.",
       "draftBadge": "Entwurf",
       "draftBadgeStatus": "Entwurf ({status})",
       "draftHint": "Diese Bewertung wartet auf die Freigabe durch eine Lehrkraft. Studierende sehen bis dahin weiter die zuvor freigegebene Bewertung.",

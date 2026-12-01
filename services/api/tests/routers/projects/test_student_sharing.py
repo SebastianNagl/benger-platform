@@ -14,7 +14,7 @@ import pytest
 from sqlalchemy import select
 
 from models import User
-from project_models import Project, ProjectShareMember
+from project_models import Project
 
 
 @contextmanager
@@ -848,6 +848,7 @@ async def _seed_graded_attempt(db, exam, student, *, grader_id):
             task_id=task.id,
             annotation_id=annotation.id,
             field_name="loesung",
+            evaluation_config_id=metric_key,
             answer_type="long_text",
             ground_truth="...",
             prediction="Anspruch aus § 433 II BGB...",

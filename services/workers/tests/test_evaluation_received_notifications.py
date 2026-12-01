@@ -272,7 +272,7 @@ def _evaluation(meta=None, created_by="owner"):
         id="run1",
         project_id="p1",
         created_by=created_by,
-        eval_metadata={"triggered_by": "expert"} if meta is None else meta,
+        eval_metadata={"triggered_by": "expert", "regrade": True} if meta is None else meta,
     )
 
 
@@ -290,7 +290,9 @@ class TestBatchGradingNotification:
             tasks_module._notify_batch_grading_received(db, evaluation)
 
         assert db.execute.call_args.args[1] == {"eid": "run1"}
-        assert evaluation.eval_metadata == {"triggered_by": "expert", "annotators_notified": True}
+        assert evaluation.eval_metadata == {
+            "triggered_by": "expert", "regrade": True, "annotators_notified": True
+        }
         assert order[0] == "commit"
         _, args, kwargs = order[1]
         assert args == (db,)
@@ -307,8 +309,53 @@ class TestBatchGradingNotification:
         with patch("sqlalchemy.orm.attributes.flag_modified"), patch(
             "notification_service.notify_evaluation_received"
         ) as notify:
-            tasks_module._notify_batch_grading_received(db, _evaluation(meta={}))
+            tasks_module._notify_batch_grading_received(db, _evaluation(meta={"regrade": True}))
         assert notify.call_args.kwargs["recipient_ids"] == ["s1"]
+
+    @pytest.mark.parametrize(
+        "meta",
+        [{"evaluation_type": "immediate"}, {"regrade": True}],
+        ids=["grading-on-submit", "regrade"],
+    )
+    def test_gradings_on_submit_and_regrades_notify(self, meta):
+        db = MagicMock()
+        db.execute.return_value.all.return_value = [("s1",)]
+        with patch("sqlalchemy.orm.attributes.flag_modified"), patch(
+            "notification_service.notify_evaluation_received"
+        ) as notify:
+            tasks_module._notify_batch_grading_received(db, _evaluation(meta=meta))
+        assert notify.call_args.kwargs["recipient_ids"] == ["s1"]
+
+    @pytest.mark.parametrize(
+        "meta", [{"triggered_by": "expert"}, {"triggered_by": "expert", "regrade": False}]
+    )
+    def test_a_plain_batch_run_tells_only_the_gaps_it_filled(self, meta):
+        """A plain batch row only fills a gap (core 2.101): the run tells the
+        annotators whose current grading it wrote
+        (``_gap_fill_recipient_rows``), never by the released-row SQL."""
+        db = MagicMock()
+        evaluation = _evaluation(meta=dict(meta))
+        with patch.object(
+            tasks_module, "_gap_fill_recipient_rows", return_value=[("s1",), ("expert",)]
+        ) as gap_fill, patch("sqlalchemy.orm.attributes.flag_modified"), patch(
+            "notification_service.notify_evaluation_received"
+        ) as notify:
+            tasks_module._notify_batch_grading_received(db, evaluation)
+        gap_fill.assert_called_once_with(db, evaluation)
+        db.execute.assert_not_called()
+        assert notify.call_args.kwargs["recipient_ids"] == ["s1"]
+        assert evaluation.eval_metadata["annotators_notified"] is True
+
+    def test_a_plain_batch_run_that_filled_no_gap_notifies_nobody(self):
+        db = MagicMock()
+        evaluation = _evaluation(meta={"triggered_by": "expert"})
+        with patch.object(tasks_module, "_gap_fill_recipient_rows", return_value=[]), patch(
+            "notification_service.notify_evaluation_received"
+        ) as notify:
+            tasks_module._notify_batch_grading_received(db, evaluation)
+        db.commit.assert_not_called()
+        notify.assert_not_called()
+        assert "annotators_notified" not in evaluation.eval_metadata
 
     def test_already_notified_run_is_skipped(self):
         db = MagicMock()

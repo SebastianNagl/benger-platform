@@ -208,6 +208,8 @@ async def export_project_results_by_submission(
                     MK.created_at,
                     MK.review_status,
                     MK.has_result,
+                    MK.gap_fill_only,
+                    MK.grading_origin,
                 ).where(
                     MK.annotation_id.in_(list(submitter_of)),
                     MK.generation_id.is_(None),
