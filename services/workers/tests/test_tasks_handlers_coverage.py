@@ -327,10 +327,32 @@ class TestApplyMetricMaxTokensFloor:
 
         assert model_defaults.RUBRIC_JUDGE_MAX_TOKENS == 32000
         assert model_defaults.METRIC_MAX_TOKENS_FLOOR == {
-            "llm_judge_rubric": model_defaults.RUBRIC_JUDGE_MAX_TOKENS
+            "llm_judge_rubric": model_defaults.RUBRIC_JUDGE_MAX_TOKENS,
+            "llm_judge_falloesung": model_defaults.FALLOESUNG_JUDGE_MAX_TOKENS,
+            "llm_judge_feedback": model_defaults.FEEDBACK_JUDGE_MAX_TOKENS,
         }
         assert tasks_module.METRIC_MAX_TOKENS_FLOOR is model_defaults.METRIC_MAX_TOKENS_FLOOR
         assert tasks_module.RUBRIC_JUDGE_MAX_TOKENS == 32000
+
+    def test_other_judge_floors_are_pinned(self):
+        """Falllösung needs about 4000 tokens on gpt-5-mini with margin notes
+        (measured 4015), the feedback call and the grading call keep the
+        budgets the feedback judge used to hard-code."""
+        import model_defaults
+
+        assert model_defaults.FALLOESUNG_JUDGE_MAX_TOKENS == 8000
+        assert model_defaults.FEEDBACK_JUDGE_MAX_TOKENS == 16000
+        assert model_defaults.FEEDBACK_GRADING_MAX_TOKENS == 6000
+
+    @pytest.mark.parametrize(
+        "metric,expected",
+        [("llm_judge_falloesung", 8000), ("llm_judge_feedback", 16000)],
+    )
+    def test_falloesung_and_feedback_defaults_are_lifted(self, metric, expected):
+        assert tasks_module._apply_metric_max_tokens_floor(metric, 1500, "system") == expected
+        assert tasks_module._apply_metric_max_tokens_floor(metric, 4096, "recommended") == expected
+        # An explicit user value is never touched.
+        assert tasks_module._apply_metric_max_tokens_floor(metric, 1500, "user_project") == 1500
 
     def test_system_default_is_lifted_and_recorded(self):
         provenance = {"max_tokens": {"value": 1500, "source": "system"}}
@@ -352,7 +374,7 @@ class TestApplyMetricMaxTokensFloor:
         assert "floored_for_metric" not in provenance["max_tokens"]
 
     def test_other_metrics_and_values_above_the_floor_untouched(self):
-        assert tasks_module._apply_metric_max_tokens_floor("llm_judge_falloesung", 1500, "system") == 1500
+        assert tasks_module._apply_metric_max_tokens_floor("llm_judge_evaluator", 1500, "system") == 1500
         # Above the floor: a generous default is left exactly as resolved.
         assert tasks_module._apply_metric_max_tokens_floor("llm_judge_rubric", 64000, "system") == 64000
         assert tasks_module._apply_metric_max_tokens_floor(None, 1500, "system") == 1500

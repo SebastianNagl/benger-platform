@@ -267,7 +267,9 @@ class TestExtensionLoader:
         # fills a gap (current_scores.gap_fill_only, sql_current_rank_order's
         # gap_fill_col), and an immediate project's re-grade is released at
         # write time (grading_basis.regrade_release_review).
-        assert CORE_API_VERSION == "2.101"
+        # 2.102 adds the Falllösung and feedback judge token floors
+        # (model_defaults.FALLOESUNG_JUDGE_MAX_TOKENS and friends).
+        assert CORE_API_VERSION == "2.102"
 
     def test_tasks_with_feedback_for_user_empty_without_package(self):
         """Community edition: no human-feedback workflow -> empty set."""
