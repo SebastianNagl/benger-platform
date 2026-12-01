@@ -261,7 +261,11 @@ class TestExtensionLoader:
         # write time (grading_basis.regrade_release_review).
         # 2.102 adds the Falllösung and feedback judge token floors
         # (model_defaults.FALLOESUNG_JUDGE_MAX_TOKENS and friends).
-        assert CORE_API_VERSION == "2.102"
+        # 2.103 is the platform cleanup: overlay-facing shims removed, hook
+        # order is the load order, a master flag is off without
+        # DEFAULT_RUNTIME_STATE, worker_attr_gating raises for an unlisted
+        # getter and public_api_enabled is an optional hook key.
+        assert CORE_API_VERSION == "2.103"
 
     def test_tasks_with_feedback_for_user_empty_without_package(self):
         """Community edition: no human-feedback workflow -> empty set."""
