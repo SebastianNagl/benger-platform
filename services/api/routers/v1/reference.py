@@ -173,13 +173,18 @@ def routes_markdown(app: FastAPI) -> str:
         "|---|---|---|---|",
     ]
     rows = sorted(route_table(app), key=lambda r: (r["path"], r["method"]))
+    seen = set()
     for row in rows:
         if not row["keys"]:
             scopes, bound = "never", ""
         else:
             scopes = ", ".join(f"`{s}`" for s in row["scopes"]) or "-"
             bound = "any" if row["neutral"] else "bound"
-        lines.append(f"| {row['method']} | `{row['path']}` | {scopes} | {bound} |")
+        line = f"| {row['method']} | `{row['path']}` | {scopes} | {bound} |"
+        # A path mounted twice (``/`` by the app and a router) is one row.
+        if line not in seen:
+            seen.add(line)
+            lines.append(line)
     return "\n".join(lines) + "\n"
 
 

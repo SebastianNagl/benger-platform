@@ -33,11 +33,9 @@ Do not edit by hand. See [public-api.md](public-api.md) for how scopes are used.
 | `admin:platform` | Platform superadmin rights (Superadmin-Rechte der Plattform) | - | `superadmin` |
 | `keys:manage` | Manage the owner's own access keys (Eigene Zugangsschlüssel verwalten) | - | `personal_only` |
 
-`grantable`: `any` (every key), `full_data_role` (personal keys and organization
-keys with role CONTRIBUTOR or ORG_ADMIN), `org_admin` (organization keys created
-by an organization admin), `org_admin_role` (personal keys and organization keys
-with role ORG_ADMIN), `personal_only` (personal keys only), `superadmin`
-(personal keys created by a superadmin).
+Who may grant it: `any` (every key), `full_data_role` (personal keys and organization keys with role CONTRIBUTOR or ORG_ADMIN), `org_admin_role` (personal keys and organization keys with role ORG_ADMIN), `personal_only` (personal keys only), `superadmin` (personal keys created by a superadmin).
+
+No platform route checks `submissions:read`, `submissions:write`, `systems:read`, `systems:manage` yet; keys may hold them (some presets include them), but they grant nothing on their own.
 
 ## Presets
 

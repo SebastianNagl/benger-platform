@@ -12,7 +12,6 @@ project (`any`) or only for its own projects (`bound`).
 | Method | Path | Scopes | Project |
 |---|---|---|---|
 | GET | `/` | - | any |
-| GET | `/` | - | any |
 | GET | `/api/access-keys/availability` | - | any |
 | GET | `/api/access-keys/scopes` | - | any |
 | GET | `/api/admin/access-keys` | `keys:manage`, `admin:platform` | bound |
@@ -275,7 +274,7 @@ project (`any`) or only for its own projects (`bound`).
 | PUT | `/api/organizations/{org_id}/storage-connections/{conn_id}` | `org:manage` | any |
 | GET | `/api/organizations/{org_id}/storage-connections/{conn_id}/objects` | `org:read`, `files:read` | bound |
 | POST | `/api/organizations/{org_id}/storage-connections/{conn_id}/test` | `org:manage` | any |
-| DELETE | `/api/organizations/{organization_id}` | `org:manage` | any |
+| DELETE | `/api/organizations/{organization_id}` | `org:manage`, `admin:platform` | any |
 | GET | `/api/organizations/{organization_id}` | `org:read` | any |
 | PUT | `/api/organizations/{organization_id}` | `org:manage` | any |
 | GET | `/api/organizations/{organization_id}/custom-models` | `models:read` | any |
@@ -307,8 +306,8 @@ project (`any`) or only for its own projects (`bound`).
 | POST | `/api/projects/bulk-delete` | `projects:write` | bound |
 | POST | `/api/projects/bulk-export` | `exports:read`, `tasks:read_reference` | bound |
 | POST | `/api/projects/bulk-export-full` | `exports:read`, `tasks:read_reference` | bound |
-| POST | `/api/projects/bulk-purge` | `projects:write` | bound |
-| POST | `/api/projects/bulk-restore` | `projects:write` | bound |
+| POST | `/api/projects/bulk-purge` | `projects:write`, `admin:platform` | bound |
+| POST | `/api/projects/bulk-restore` | `projects:write`, `admin:platform` | bound |
 | POST | `/api/projects/bulk-unarchive` | `projects:write` | bound |
 | POST | `/api/projects/project-imports` | `projects:write`, `tasks:write` | bound |
 | POST | `/api/projects/project-imports/upload-url` | `projects:write`, `tasks:write` | bound |
@@ -367,8 +366,8 @@ project (`any`) or only for its own projects (`bound`).
 | GET | `/api/projects/{project_id}/next` | `tasks:read_reference` | bound |
 | DELETE | `/api/projects/{project_id}/participation` | `account:write` | bound |
 | GET | `/api/projects/{project_id}/participation` | `account:read` | bound |
-| DELETE | `/api/projects/{project_id}/purge` | `projects:write` | bound |
-| GET | `/api/projects/{project_id}/purge-jobs/{job_id}` | `projects:read` | bound |
+| DELETE | `/api/projects/{project_id}/purge` | `projects:write`, `admin:platform` | bound |
+| GET | `/api/projects/{project_id}/purge-jobs/{job_id}` | `projects:read`, `admin:platform` | bound |
 | GET | `/api/projects/{project_id}/questionnaire-responses` | `annotations:read` | bound |
 | GET | `/api/projects/{project_id}/questionnaire-responses/export.csv` | `annotations:read` | bound |
 | GET | `/api/projects/{project_id}/questionnaires` | `projects:read` | bound |
@@ -376,7 +375,7 @@ project (`any`) or only for its own projects (`bound`).
 | PUT | `/api/projects/{project_id}/questionnaires/{trigger}` | `projects:write` | bound |
 | POST | `/api/projects/{project_id}/questionnaires/{trigger}/responses` | `annotations:write` | bound |
 | GET | `/api/projects/{project_id}/questionnaires/{trigger}/status` | `annotations:read` | bound |
-| POST | `/api/projects/{project_id}/recalculate-stats` | `projects:write` | bound |
+| POST | `/api/projects/{project_id}/recalculate-stats` | `projects:write`, `admin:platform` | bound |
 | GET | `/api/projects/{project_id}/report` | `results:read` | bound |
 | POST | `/api/projects/{project_id}/report` | `projects:write` | bound |
 | GET | `/api/projects/{project_id}/report/analysis-runs` | `results:read` | bound |
@@ -384,7 +383,7 @@ project (`any`) or only for its own projects (`bound`).
 | POST | `/api/projects/{project_id}/report/refresh` | `projects:write` | bound |
 | PUT | `/api/projects/{project_id}/report/unpublish` | `projects:write` | bound |
 | PUT | `/api/projects/{project_id}/report/visibility` | `projects:write` | bound |
-| POST | `/api/projects/{project_id}/restore` | `projects:write` | bound |
+| POST | `/api/projects/{project_id}/restore` | `projects:write`, `admin:platform` | bound |
 | GET | `/api/projects/{project_id}/shares` | `projects:read` | bound |
 | POST | `/api/projects/{project_id}/shares` | `projects:write` | bound |
 | GET | `/api/projects/{project_id}/shares/roster` | `projects:read` | bound |
@@ -478,11 +477,11 @@ project (`any`) or only for its own projects (`bound`).
 | GET | `/healthz` | - | any |
 | GET | `/performance/stats` | never |  |
 | GET | `/storage/cdn/assets/{path:path}` | `files:read` | any |
-| GET | `/storage/cdn/health` | `files:read` | any |
+| GET | `/storage/cdn/health` | `files:read`, `admin:platform` | any |
 | POST | `/storage/cdn/invalidate` | `admin:platform` | any |
 | GET | `/storage/download-url/{file_id}` | `files:read` | bound |
 | DELETE | `/storage/file/{file_id}` | `files:write` | bound |
-| GET | `/storage/health` | `files:read` | any |
+| GET | `/storage/health` | `files:read`, `admin:platform` | any |
 | POST | `/storage/multipart/complete` | `files:write` | any |
 | POST | `/storage/multipart/init` | `files:write` | any |
 | POST | `/storage/multipart/urls` | `files:write` | any |
