@@ -132,15 +132,19 @@ async def _add_annotator_cells(
             model_scores[synthetic_model_id] = []
             model_ids.append(synthetic_model_id)
         real_label = real_label_map.get(r.annotation_id)
-        if real_label and real_label != display:
-            model_name_map[synthetic_model_id] = f"Annotator: {real_label}"
-            if revealed_columns is not None:
-                revealed_columns.add(synthetic_model_id)
-        else:
-            model_name_map[synthetic_model_id] = f"Annotator: {display}"
         export_user_id, export_label = annotator_export_map.get(r.annotation_id, (None, "Unknown"))
+        screen_label = display
         if real_label:
+            screen_label = real_label
+            # The switch changes the screen label, the download label or
+            # both (the download names nobody without it); mark the column
+            # whenever it changes either.
+            if (real_label != display or real_label != export_label) and (
+                revealed_columns is not None
+            ):
+                revealed_columns.add(synthetic_model_id)
             export_label = real_label
+        model_name_map[synthetic_model_id] = f"Annotator: {screen_label}"
         model_export_labels[synthetic_model_id] = {
             "id": f"annotator:{export_user_id or 'unknown'}",
             "name": f"Annotator: {export_label}",

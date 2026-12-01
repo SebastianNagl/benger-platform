@@ -4134,7 +4134,7 @@
       "realNames": {
         "label": "Real names for admins",
         "orgHelp": "When this is on, the admins of this organization see the real names and email addresses of its members wherever a pseudonym would otherwise appear. Admins only: graders, participants and everyone else keep seeing pseudonyms. Accounts from another organization's learning platform stay pseudonymous. Default: off.",
-        "groupHelp": "When this is on, the admins of this group see the real names of the group's members who take part in the group's projects, in those projects. Admins only: graders, participants and everyone else keep seeing pseudonyms. Default: off.",
+        "groupHelp": "When this is on, the admins of this group see the real names and email addresses of the group's members wherever a pseudonym would otherwise appear. Admins only: graders, participants and everyone else keep seeing pseudonyms. Accounts from another organization's learning platform stay pseudonymous. Default: off.",
         "savedOn": "Real names for admins turned on",
         "savedOff": "Real names for admins turned off",
         "failed": "The setting could not be saved",

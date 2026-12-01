@@ -4134,7 +4134,7 @@
       "realNames": {
         "label": "Klarnamen für Admins",
         "orgHelp": "Ist der Schalter an, sehen die Admins dieser Organisation überall, wo sonst ein Pseudonym steht, Klarnamen und E-Mail-Adressen der Mitglieder. Nur Admins: Korrigierende, Teilnehmende und alle anderen sehen weiter Pseudonyme. Konten aus der Lernplattform einer anderen Organisation bleiben pseudonym. Standard: aus.",
-        "groupHelp": "Ist der Schalter an, sehen die Admins dieser Gruppe in den Projekten der Gruppe die Klarnamen der Gruppenmitglieder, die dort teilnehmen. Nur Admins: Korrigierende, Teilnehmende und alle anderen sehen weiter Pseudonyme. Standard: aus.",
+        "groupHelp": "Ist der Schalter an, sehen die Admins dieser Gruppe überall, wo sonst ein Pseudonym steht, Klarnamen und E-Mail-Adressen der Gruppenmitglieder. Nur Admins: Korrigierende, Teilnehmende und alle anderen sehen weiter Pseudonyme. Konten aus der Lernplattform einer anderen Organisation bleiben pseudonym. Standard: aus.",
         "savedOn": "Klarnamen für Admins eingeschaltet",
         "savedOff": "Klarnamen für Admins ausgeschaltet",
         "failed": "Die Einstellung konnte nicht gespeichert werden",

@@ -4134,7 +4134,7 @@
       "realNames": {
         "label": "Noms réels pour les administrateurs",
         "orgHelp": "Lorsque ce réglage est activé, les administrateurs de cette organisation voient les noms réels et les adresses e-mail de ses membres partout où un pseudonyme apparaîtrait. Administrateurs uniquement : les correcteurs, les participants et tous les autres continuent de voir les pseudonymes. Les comptes issus de la plateforme d'apprentissage d'une autre organisation restent pseudonymes. Par défaut : désactivé.",
-        "groupHelp": "Lorsque ce réglage est activé, les administrateurs de ce groupe voient, dans les projets du groupe, les noms réels des membres du groupe qui y participent. Administrateurs uniquement : les correcteurs, les participants et tous les autres continuent de voir les pseudonymes. Par défaut : désactivé.",
+        "groupHelp": "Lorsque ce réglage est activé, les administrateurs de ce groupe voient les noms réels et les adresses e-mail des membres du groupe partout où un pseudonyme apparaîtrait. Administrateurs uniquement : les correcteurs, les participants et tous les autres continuent de voir les pseudonymes. Les comptes issus de la plateforme d'apprentissage d'une autre organisation restent pseudonymes. Par défaut : désactivé.",
         "savedOn": "Noms réels pour les administrateurs activés",
         "savedOff": "Noms réels pour les administrateurs désactivés",
         "failed": "Le réglage n'a pas pu être enregistré",

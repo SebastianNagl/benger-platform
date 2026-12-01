@@ -10,22 +10,16 @@ are responsible for wherever the app would show a pseudonym:
 - ``organization_groups.admins_see_real_names``: the group's admins (group
   role ``ORG_ADMIN``, the group active, an active membership in its org;
   ``org_groups.build_select_admin_group_ids``) see the real names of the
-  group's members, in the projects attached to that group, for the members
-  who take part in that project (a submission or a task assignment there).
+  group's members (with an active membership in the group's org). A
+  member a group admin adds to the group is revealed to them from then on.
 
-Two limits keep a switch from reaching further than the people an admin is
-responsible for, because admins can add people: an org admin can add any
-account to the org, a group admin any org member to the group.
-
-- An LMS account of another org's connection (the extended rule D8: such
-  an account stays masked even for the admins of an org it also joined)
-  is never revealed by a switch; the ``lms_ids`` callable passed in answers
-  which accounts are LMS accounts at all (``organization_id=None``) and
-  which belong to a given org's connections. Superadmins, who already see
-  every name in the lists, are exempt.
-- A group switch reveals nobody in org-wide lists, only the group's
-  participants in the group's projects: adding someone to the group
-  reveals nothing until they take part in a project of the group.
+One limit holds for both switches: an LMS account of another org's
+connection (the extended rule D8: such an account stays masked even for
+the admins of an org it also joined) is never revealed by a switch, since
+an org admin can add any account to the org. The ``lms_ids`` callable
+passed in answers which accounts are LMS accounts at all
+(``organization_id=None``) and which belong to a given org's connections.
+Superadmins, who already see every name in the lists, are exempt.
 
 Nobody else gains anything: graders, annotators, contributors and students
 keep the names they see today. The one entry point is :func:`resolve`
@@ -37,12 +31,11 @@ choice keeps deciding every other view.
 Context narrows a switch to the place it was given for:
 
 - ``organization_ids``: the orgs the view is about (an org's member list).
-  Only switches of those orgs count. ``None`` means a view without one
-  org (a list over the viewer's orgs); then every org switch of the viewer
-  counts.
+  Only switches of those orgs and of their groups count. ``None`` means a
+  view without one org (a list over the viewer's orgs); then every switch
+  of the viewer counts.
 - ``project_id``: a project view. Only switches of the project's attached
-  orgs count (``project_organizations``), and only there group switches
-  count at all.
+  orgs (``project_organizations``) and of their groups count.
 
 Blind grading (the extended Korrektur policy ``hide_names``) is honoured by
 the views that grade, which all live in the extended package: they do not
@@ -115,20 +108,19 @@ def _is_superadmin(viewer: Any) -> bool:
 # --------------------------------------------------------------------------- #
 # SQL
 # --------------------------------------------------------------------------- #
-def _project_attachments(db, project_id: str) -> list:
-    """``(organization_id, group_id)`` rows of the project's attachments."""
+def _project_org_ids(db, project_id: str) -> list:
+    """The orgs the project is attached to."""
     from sqlalchemy import select
 
     from project_models import ProjectOrganization
 
-    return [
-        (str(org_id), str(group_id) if group_id else None)
-        for org_id, group_id in db.execute(
-            select(
-                ProjectOrganization.organization_id, ProjectOrganization.group_id
-            ).where(ProjectOrganization.project_id == str(project_id))
-        ).all()
-    ]
+    return _clean(
+        db.execute(
+            select(ProjectOrganization.organization_id).where(
+                ProjectOrganization.project_id == str(project_id)
+            )
+        ).scalars()
+    )
 
 
 def _switched_org_ids(db, viewer, organization_ids: Optional[list]) -> list:
@@ -154,24 +146,21 @@ def _switched_org_ids(db, viewer, organization_ids: Optional[list]) -> list:
     return _clean(db.execute(stmt).scalars().all())
 
 
-def _switched_group_ids(db, viewer, group_ids: list) -> Dict[str, str]:
-    """Of ``group_ids``, the groups whose switch is on and which the viewer
-    administers: ``{group_id: organization_id}``."""
+def _switched_group_ids(db, viewer, organization_ids: Optional[list]) -> Dict[str, str]:
+    """Groups whose switch is on and which the viewer administers, in
+    ``organization_ids`` (any org for ``None``): ``{group_id: org_id}``."""
     from sqlalchemy import select
 
     from models import OrganizationGroup
     from org_groups import build_select_admin_group_ids
 
-    if not group_ids:
-        return {}
-    rows = db.execute(
-        select(OrganizationGroup.id, OrganizationGroup.organization_id).where(
-            OrganizationGroup.id.in_(group_ids),
-            OrganizationGroup.admins_see_real_names.is_(True),
-            OrganizationGroup.id.in_(build_select_admin_group_ids(_viewer_id(viewer))),
-        )
-    ).all()
-    return {str(gid): str(oid) for gid, oid in rows}
+    stmt = select(OrganizationGroup.id, OrganizationGroup.organization_id).where(
+        OrganizationGroup.admins_see_real_names.is_(True),
+        OrganizationGroup.id.in_(build_select_admin_group_ids(_viewer_id(viewer))),
+    )
+    if organization_ids is not None:
+        stmt = stmt.where(OrganizationGroup.organization_id.in_(organization_ids))
+    return {str(gid): str(oid) for gid, oid in db.execute(stmt).all()}
 
 
 def _org_members(db, organization_id: str, subjects: list) -> set:
@@ -221,30 +210,6 @@ def _group_members(db, group_id: str, organization_id: str, subjects: list) -> s
     return found
 
 
-def _participants(db, project_id: str, subjects: list) -> set:
-    """Subjects with a submission or a task assignment in the project."""
-    from sqlalchemy import select, union
-
-    from project_models import Annotation, Task, TaskAssignment
-
-    found: set = set()
-    for chunk in _chunks(subjects):
-        stmt = union(
-            select(Annotation.completed_by).where(
-                Annotation.project_id == str(project_id),
-                Annotation.completed_by.in_(chunk),
-            ),
-            select(TaskAssignment.user_id)
-            .join(Task, Task.id == TaskAssignment.task_id)
-            .where(
-                Task.project_id == str(project_id),
-                TaskAssignment.user_id.in_(chunk),
-            ),
-        )
-        found |= {str(uid) for uid in db.execute(stmt).scalars() if uid}
-    return found
-
-
 def _drop_foreign_lms(db, lms_ids: LmsIds, by_org: Dict[str, set]) -> set:
     """Union of ``by_org``'s users minus, per org, the LMS accounts that do
     not belong to that org's own connections."""
@@ -278,10 +243,8 @@ def resolve(
     if viewer is None or not subjects:
         return NO_ACCESS
     orgs = None if organization_ids is None else _clean(organization_ids)
-    attachments: list = []
     if project_id:
-        attachments = _project_attachments(db, project_id)
-        project_orgs = _clean(org for org, _group in attachments)
+        project_orgs = _project_org_ids(db, project_id)
         orgs = project_orgs if orgs is None else sorted(set(orgs) & set(project_orgs))
     if orgs is not None and not orgs:
         return NO_ACCESS
@@ -292,19 +255,10 @@ def resolve(
         if members:
             by_org.setdefault(org_id, set()).update(members)
 
-    if project_id:
-        attached_groups = _clean(
-            group for org, group in attachments if group and org in set(orgs or ())
-        )
-        groups = _switched_group_ids(db, viewer, attached_groups)
-        if groups:
-            taking_part = sorted(_participants(db, project_id, subjects))
-            for group_id, org_id in groups.items():
-                members = (
-                    _group_members(db, group_id, org_id, taking_part) if taking_part else set()
-                )
-                if members:
-                    by_org.setdefault(org_id, set()).update(members)
+    for group_id, org_id in _switched_group_ids(db, viewer, orgs).items():
+        members = _group_members(db, group_id, org_id, subjects)
+        if members:
+            by_org.setdefault(org_id, set()).update(members)
 
     if not by_org:
         return NO_ACCESS

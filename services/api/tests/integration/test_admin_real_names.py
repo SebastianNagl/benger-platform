@@ -3,10 +3,9 @@
 Both switches start off. With the org switch on, the org's admins (and
 superadmins) see its members' real names wherever the app shows a
 pseudonym; with a group switch on, the group's admins see the real names of
-the group's members who take part in the group's projects. Everyone else
-(graders, students) keeps the pseudonyms. An LMS account of another org's
-connection is never revealed by a switch, and adding someone to a group
-reveals nothing until they take part in one of its projects.
+the group's members the same way, in every view. Everyone else (graders,
+students) keeps the pseudonyms. An LMS account of another org's connection
+is never revealed by a switch.
 
 The world: org ``uni`` with group ``kurs``; project ``exam`` attached to
 ``kurs``; four submissions graded in one run. LMS accounts come from the
@@ -287,18 +286,69 @@ async def test_org_switch_reveals_to_org_admins_and_superadmins_only(async_test_
     await _grid(async_test_client, w, w["plain"], expect=403)
 
 
+async def _group_roster(client, w, viewer):
+    with _as_user(viewer):
+        response = await client.get(
+            f"/api/organizations/{w['uni'].id}/groups/{w['kurs'].id}/members"
+        )
+    assert response.status_code == 200, response.text
+    return {row["user_id"]: row for row in response.json()}
+
+
+async def _org_members(client, w, viewer):
+    with _as_user(viewer):
+        response = await client.get(f"/api/organizations/{w['uni'].id}/members")
+    assert response.status_code == 200, response.text
+    return {row["user_id"]: row for row in response.json()}
+
+
 @pytest.mark.asyncio
-async def test_group_switch_reveals_group_participants_to_group_admins(async_test_client, async_test_db):
+async def test_group_switch_reveals_group_members_to_group_admins_everywhere(
+    async_test_client, async_test_db
+):
     w = await _world(async_test_db)
+    roster_before = await _group_roster(async_test_client, w, w["gadmin"])
+    assert roster_before[w["lms"].id]["is_pseudonymized"] is True
+
     await _switch_group(async_test_client, w, w["gadmin"], True)
 
-    # Group members who handed in: by name; the other org's LMS account
-    # and the submitter outside the group stay pseudonymous.
+    # Group members: by name; the other org's LMS account and the
+    # submitter outside the group stay pseudonymous.
     _shown(w, _labels(await _grid(async_test_client, w, w["gadmin"])), "plain", "lms")
     _csv_shown(w, await _csv(async_test_client, w, w["gadmin"]), "plain", "lms")
+
+    # The group member list and the org member list, outside any project.
+    roster = await _group_roster(async_test_client, w, w["gadmin"])
+    assert roster[w["lms"].id]["user_name"] == w["lms"].name
+    assert roster[w["lms"].id]["user_email"] == w["lms"].email
+    assert roster[w["lms"].id]["real_name_via_admin_setting"] is True
+    assert roster[w["foreign"].id]["is_pseudonymized"] is True
+    members = await _org_members(async_test_client, w, w["gadmin"])
+    assert members[w["lms"].id]["user_name"] == w["lms"].name
+    assert members[w["lms"].id]["real_name_via_admin_setting"] is True
+    assert members[w["foreign"].id]["is_pseudonymized"] is True
+
+    # A project of the org that is not attached to the group.
+    from services.member_privacy import real_name_access
+
+    other_exam, tasks = await _setup_project(
+        async_test_db, w["admin"], w["uni"], num_tasks=1
+    )
+    await _make_annotation(async_test_db, tasks[0], other_exam, w["plain"].id)
+    await async_test_db.commit()
+    access = await real_name_access(
+        async_test_db,
+        w["gadmin"],
+        [w["plain"].id, w["outside"].id],
+        project_id=other_exam.id,
+    )
+    assert access.revealed == {w["plain"].id}
+
     # The org admin is no group admin here, the grader no admin at all.
     for viewer in ("admin", "grader"):
         _shown(w, _labels(await _grid(async_test_client, w, w[viewer])))
+    grader_roster = await _org_members(async_test_client, w, w["grader"])
+    assert grader_roster[w["lms"].id]["is_pseudonymized"] is True
 
 
 @pytest.mark.asyncio
@@ -313,36 +363,35 @@ async def test_switch_off_again_restores_pseudonyms(async_test_client, async_tes
 
 
 @pytest.mark.asyncio
-async def test_a_member_added_to_the_group_is_revealed_only_after_taking_part(
-    async_test_db):
+async def test_a_member_added_to_the_group_is_revealed_at_once(
+    async_test_client, async_test_db
+):
+    """Accepted consequence of the group scope: a group admin who adds an
+    org member to the group sees that member's real name."""
+    w = await _world(async_test_db)
+    await _switch_group(async_test_client, w, w["gadmin"], True)
+    # Not in the group yet: pseudonymous, also in the grid.
+    _shown(w, _labels(await _grid(async_test_client, w, w["gadmin"])), "plain", "lms")
+
+    with _as_user(w["gadmin"]):
+        response = await async_test_client.post(
+            f"/api/organizations/{w['uni'].id}/groups/{w['kurs'].id}/members",
+            json={"user_id": w["outside"].id, "role": "ANNOTATOR"},
+        )
+    assert response.status_code in (200, 201), response.text
+
+    _shown(
+        w,
+        _labels(await _grid(async_test_client, w, w["gadmin"])),
+        "plain", "lms", "outside",
+    )
+    # A member who never handed anything in counts too.
     from services.member_privacy import real_name_access
 
-    w = await _world(async_test_db)
-    w["kurs"].admins_see_real_names = True
-    await async_test_db.commit()
-    ids = [w["idle"].id, w["plain"].id]
-
     access = await real_name_access(
-        async_test_db, w["gadmin"], ids, project_id=w["exam"].id
+        async_test_db, w["gadmin"], [w["idle"].id], organization_ids=[w["uni"].id]
     )
-    assert access.revealed == {w["plain"].id}
-    # Outside the group's projects a group switch reveals nobody.
-    access = await real_name_access(
-        async_test_db, w["gadmin"], ids, organization_ids=[w["uni"].id]
-    )
-    assert not access
-
-    from project_models import Task
-
-    task = (
-        await async_test_db.execute(select(Task).where(Task.project_id == w["exam"].id))
-    ).scalars().first()
-    await _make_annotation(async_test_db, task, w["exam"], w["idle"].id)
-    await async_test_db.commit()
-    access = await real_name_access(
-        async_test_db, w["gadmin"], ids, project_id=w["exam"].id
-    )
-    assert access.revealed == {w["idle"].id, w["plain"].id}
+    assert access.revealed == {w["idle"].id}
 
 
 @pytest.mark.asyncio

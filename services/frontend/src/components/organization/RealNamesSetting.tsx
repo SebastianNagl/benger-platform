@@ -6,7 +6,7 @@
  * Both are off by default. With the organization's switch on, its admins
  * see the real names of its members wherever the app would show a
  * pseudonym; with a group's switch on, the group's admins see the real
- * names of the group's members in the group's projects. Everyone else
+ * names of the group's members the same way. Everyone else
  * keeps seeing pseudonyms. The server decides who sees what
  * (`shared/real_name_access.py`); these components only set the switch,
  * show who changed it, and mark names shown because of it.
