@@ -2554,7 +2554,32 @@ API change).
     interactive lane already settles the grading (finalize hook, the
     student's notice) when it graded any method, else the evaluation lane
     does. ``run_single_sample_evaluation`` returns ``status: "running"`` and
-    ``heavy_lane`` in that case.
+    ``heavy_lane`` in that case. The run records the hand-off in
+    ``eval_metadata["heavy_lane"]`` (``queued_at``, ``settled``, the jobs).
+    The task is ``acks_late`` / ``reject_on_worker_lost`` (a lost worker
+    hands it back; a job whose row is in is not run again, a run no longer
+    in flight is left alone). When it fails after the interactive lane
+    settled the grading, the run is not failed: the semantic metrics
+    without a row get error rows and the run completes; a semantic-only
+    grading still fails.
+  - ``immediate_eval_dispatch.settle_overdue_heavy_lane(db, run, now=None)``:
+    a run still in flight past ``heavy_lane_deadline(run)`` (the hand-off
+    plus the task's hard limit plus ``HEAVY_LANE_DEADLINE_MARGIN``, 5 min)
+    gets error rows for its missing semantic metrics, is completed with its
+    metrics aggregated and, unless the interactive lane settled it, settled
+    as failed (finalize hook). ``_existing_immediate_run`` (dispatcher,
+    retrigger) and the hourly sweep call it; an extension's status reader
+    may too. Also ``write_heavy_lane_error_rows``, ``heavy_lane_metadata``,
+    ``aggregate_immediate_metrics`` and ``run_grading_finalize_hook`` (the
+    worker's finalize hook, now shared). ``celery_queues.HEAVY_LANE_TASK``
+    names the task.
+  - What counts as graded for a retry
+    (``immediate_eval_dispatch.graded_metrics``): with an LLM judge on
+    submit only its row, so a failed judge is retried although a lexical or
+    semantic row is in; otherwise any non-semantic metric. Semantic metrics
+    are on-submit best effort and never make an answer a sweep candidate
+    (``sweep_configs``: ``scan_ungraded``, ``grading_retry_state``), so a
+    project whose only automatic methods are semantic is not backfilled.
   - ``immediate_eval_dispatch.immediate_configs(db, user_id, configs)``: the
     one selector of what a grading on submit lists and runs (eligible, and
     without a metric whose feature flag is off for the submitter, e.g.
@@ -2595,8 +2620,8 @@ API change).
     mode) leave them out.
   - Frontend: ``AvailableMetric.immediate_delayed`` and
     ``isMetricImmediateDelayed(key)`` (the six semantic metrics; the wizard
-    shows "arrives later" instead of "batch only"), ``immediate_eligible:
-    false`` keeps meaning "never on submit". The project store gains
+    no longer marks them "batch only"), ``immediate_eligible: false`` keeps
+    meaning "never on submit". The project store gains
     ``leaveFullTask()``, ``@/lib/api/errors`` ``isMaximumAnnotationsError``.
     ``pollImmediateEvaluation`` no longer reports a failure when at its
     ceiling only delayed metrics are pending and another method finished: it

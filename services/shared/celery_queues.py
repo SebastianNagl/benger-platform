@@ -88,6 +88,9 @@ LEGACY_QUEUES: tuple[str, ...] = ()
 DEFAULT_QUEUE = MAINTENANCE
 
 # --- The table --------------------------------------------------------------
+#: The evaluation-lane half of a grading on submit with semantic metrics.
+HEAVY_LANE_TASK = "tasks.run_single_sample_heavy_metrics"
+
 TASK_QUEUES: dict[str, str] = {
     # --- interactive: a human is waiting on the result right now ---
     "tasks.run_single_sample_evaluation": INTERACTIVE,
@@ -128,7 +131,7 @@ TASK_QUEUES: dict[str, str] = {
     # The semantic metrics of a grading on submit (metric_filters.HEAVY_METRICS):
     # they load embedding models, which only this pool holds; the interactive
     # pool grades the other methods and hands these on.
-    "tasks.run_single_sample_heavy_metrics": EVALUATION,
+    HEAVY_LANE_TASK: EVALUATION,
     # --- bulk: long single jobs. NOT on `aux` -- two concurrent exports would
     # block invitation mail, which is the same starvation just relocated.
     "tasks.export_project": BULK,
@@ -213,7 +216,7 @@ TASK_TIME_LIMIT_OVERRIDES: dict[str, tuple[int, int]] = {
     "tasks.run_single_sample_evaluation": (420, 480),
     # The semantic metrics of one answer graded on submit (a few embedding
     # metrics, a cold model load included), not a batch cell's hour.
-    "tasks.run_single_sample_heavy_metrics": (600, 660),
+    HEAVY_LANE_TASK: (600, 660),
 }
 
 

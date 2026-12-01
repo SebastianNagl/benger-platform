@@ -307,3 +307,309 @@ def test_worker_unlists_a_method_it_does_not_run(
     assert run.eval_metadata["expected_config_count"] == 1
     assert "text_pattern" not in heavy_model
     assert run.status == "completed"
+
+
+# ---------------------------------------------------------------------------
+# The evaluation lane failing, lost or late.
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def lanes(monkeypatch):
+    """Records the finalize hook, the student's notices and the hand-offs to
+    the evaluation lane (captured, not run)."""
+    seen = {"settled": [], "notified": [], "heavy": [], "dispatched": []}
+    _install_extended(
+        monkeypatch,
+        get_grading_finalize_fn=lambda run_id, success: seen["settled"].append(
+            (run_id, success)
+        ),
+    )
+    monkeypatch.setattr(
+        tasks,
+        "_notify_immediate_grading_received",
+        lambda db, run_id, *a, **k: seen["notified"].append(run_id),
+    )
+    monkeypatch.setattr(tasks, "_send_heavy_lane", seen["heavy"].append)
+    monkeypatch.setattr(
+        ied,
+        "_dispatch_task",
+        lambda name, kwargs, queue: seen["dispatched"].append(kwargs),
+    )
+    return seen
+
+
+def _grade_on_submit(db_conn, cleanup, grading, configs):
+    """Run the interactive lane for ``configs``; returns the run id."""
+    user, project, task, annotation = grading
+    run_id = str(uuid.uuid4())
+    cleanup.evaluation_run_ids.append(run_id)
+    tasks.run_single_sample_evaluation.run(
+        evaluation_record_id=run_id,
+        project_id=project.id,
+        task_id=task.id,
+        annotation_id=annotation.id,
+        evaluation_configs=configs,
+        annotation_results={"loesung": "ja"},
+        task_data=task.data,
+        user_id=user.id,
+    )
+    return run_id
+
+
+def _fail_heavy_jobs(monkeypatch):
+    from celery.exceptions import SoftTimeLimitExceeded
+
+    def _timeout(**_kwargs):
+        raise SoftTimeLimitExceeded()
+
+    monkeypatch.setattr(tasks, "_run_immediate_config_job", _timeout)
+
+
+def test_a_late_semantic_failure_keeps_the_settled_grading(
+    db_conn, cleanup, grading, heavy_model, lanes, monkeypatch
+):
+    """The fast lane already settled the grading and told the student; the
+    semantic metric then times out. The run holds the student's grade, so it
+    completes with an error row for the semantic metric instead of failing."""
+    run_id = _grade_on_submit(db_conn, cleanup, grading, CONFIGS[:2])
+    (kwargs,) = lanes["heavy"]
+    _fail_heavy_jobs(monkeypatch)
+
+    out = tasks.run_single_sample_heavy_metrics.run(**kwargs)
+
+    assert out["status"] == "error"
+    run = _run(db_conn, run_id)
+    assert run.status == "completed"
+    assert "error" not in run.eval_metadata
+    by_config = {r.evaluation_config_id: r for r in _rows(db_conn, run_id)}
+    assert set(by_config) == {"cfg-exact", "cfg-bert"}
+    assert by_config["cfg-bert"].metrics["bertscore"]["error"] == "Evaluation timed out"
+    assert by_config["cfg-exact"].metrics["exact_match"]["value"] == 1.0
+    assert any(k.endswith("|exact_match") for k in run.metrics)
+    # Settled and announced once, as a success, by the fast lane.
+    assert lanes["settled"] == [(run_id, True)]
+    assert lanes["notified"] == [run_id]
+
+
+def test_a_semantic_only_failure_fails_the_grading(
+    db_conn, cleanup, grading, heavy_model, lanes, monkeypatch
+):
+    run_id = _grade_on_submit(db_conn, cleanup, grading, [CONFIGS[1]])
+    _fail_heavy_jobs(monkeypatch)
+
+    tasks.run_single_sample_heavy_metrics.run(**lanes["heavy"][0])
+
+    assert _run(db_conn, run_id).status == "failed"
+    assert lanes["settled"] == [(run_id, False)]
+    assert lanes["notified"] == []
+
+
+def test_the_evaluation_lane_is_redelivered_without_grading_twice(
+    db_conn, cleanup, grading, heavy_model, lanes
+):
+    """A worker killed mid-task hands the message back (acks_late,
+    reject_on_worker_lost); the redelivered task does not write a second row
+    for a job whose row is already in, and completes the run."""
+    task = tasks.run_single_sample_heavy_metrics
+    assert task.acks_late is True
+    assert task.reject_on_worker_lost is True
+
+    run_id = _grade_on_submit(db_conn, cleanup, grading, CONFIGS[:2])
+    (kwargs,) = lanes["heavy"]
+    user, project, task_row, annotation = grading
+    # The lost worker wrote the semantic row, then died before completing.
+    tasks._run_immediate_config_job(
+        job=kwargs["jobs"][0],
+        dispatch_eval_id=run_id,
+        project_id=project.id,
+        task_id=task_row.id,
+        annotation_id=annotation.id,
+        organization_id=None,
+        user_id=user.id,
+        task_data=task_row.data,
+    )
+    assert heavy_model.count("bertscore") == 1
+
+    out = task.run(**kwargs)
+
+    assert out["status"] == "completed"
+    assert heavy_model.count("bertscore") == 1
+    rows = _rows(db_conn, run_id)
+    assert sorted(r.evaluation_config_id for r in rows) == ["cfg-bert", "cfg-exact"]
+    assert _run(db_conn, run_id).status == "completed"
+
+
+def _overdue(db_conn, run_id):
+    """Move the run's hand-off back past the evaluation lane's deadline (the
+    task's hard limit, 660 s, plus the 5 min margin)."""
+    from datetime import datetime, timedelta, timezone
+
+    run = _run(db_conn, run_id)
+    queued = datetime.now(timezone.utc) - timedelta(minutes=20)
+    run.eval_metadata = {
+        **run.eval_metadata,
+        ied.HEAVY_LANE_KEY: {
+            **run.eval_metadata[ied.HEAVY_LANE_KEY],
+            "queued_at": queued.isoformat(),
+        },
+    }
+    db_conn.commit()
+
+
+def test_a_lost_semantic_only_grading_is_settled_when_the_dispatcher_looks(
+    db_conn, cleanup, grading, heavy_model, lanes
+):
+    """The evaluation lane never ran (its worker died at the hard limit).
+    Within the deadline the run counts as in flight; past it, the next look
+    of the dispatcher settles it with an error row, reports the grading as
+    failed, and dispatches a new one. A late task then does nothing."""
+    user, project, task, annotation = grading
+    project.evaluation_config = {"evaluation_configs": [CONFIGS[1]]}
+    db_conn.commit()
+    first = ied.ensure_immediate_evaluation_outcome(db_conn, project, task, annotation)
+    cleanup.evaluation_run_ids.append(first.run_id)
+    assert first.status == ied.OUTCOME_DISPATCHED
+    tasks.run_single_sample_evaluation.run(**lanes["dispatched"][0])
+    (heavy,) = lanes["heavy"]
+
+    waiting = ied.ensure_immediate_evaluation_outcome(db_conn, project, task, annotation)
+    assert (waiting.status, waiting.run_id) == (ied.OUTCOME_IN_FLIGHT, first.run_id)
+
+    _overdue(db_conn, first.run_id)
+    again = ied.ensure_immediate_evaluation_outcome(db_conn, project, task, annotation)
+    cleanup.evaluation_run_ids.append(again.run_id)
+
+    run = _run(db_conn, first.run_id)
+    assert run.status == "completed"
+    (row,) = _rows(db_conn, first.run_id)
+    assert row.evaluation_config_id == "cfg-bert"
+    assert row.metrics["bertscore"]["error"] == ied.HEAVY_LANE_TIMEOUT
+    assert lanes["settled"] == [(first.run_id, False)]
+    assert again.status == ied.OUTCOME_DISPATCHED
+    assert again.run_id != first.run_id
+
+    late = tasks.run_single_sample_heavy_metrics.run(**heavy)
+    assert late["status"] == "skipped"
+    assert "bertscore" not in heavy_model
+    assert len(_rows(db_conn, first.run_id)) == 1
+
+
+def test_the_sweep_settles_a_graded_run_whose_semantic_lane_was_lost(
+    db_conn, cleanup, grading, heavy_model, lanes
+):
+    """The fast lane graded and settled; the semantic metric never arrived.
+    The hourly sweep completes the run past the deadline (error row for the
+    semantic metric) without a second settlement."""
+    run_id = _grade_on_submit(db_conn, cleanup, grading, CONFIGS[:2])
+    assert lanes["settled"] == [(run_id, True)]
+    run = _run(db_conn, run_id)
+    assert ied.settle_overdue_heavy_lane(db_conn, run) is False
+
+    _overdue(db_conn, run_id)
+    out = tasks.sweep_missing_immediate_evals.run()
+
+    assert out["settled_overdue"] >= 1
+    run = _run(db_conn, run_id)
+    assert run.status == "completed"
+    assert run.samples_evaluated == 2
+    by_config = {r.evaluation_config_id: r for r in _rows(db_conn, run_id)}
+    assert by_config["cfg-bert"].metrics["bertscore"]["error"] == ied.HEAVY_LANE_TIMEOUT
+    assert by_config["cfg-exact"].metrics["exact_match"]["value"] == 1.0
+    assert lanes["settled"] == [(run_id, True)]
+
+
+# ---------------------------------------------------------------------------
+# What the sweep and the retrigger count as graded.
+# ---------------------------------------------------------------------------
+
+
+def test_semantic_metrics_alone_never_make_a_sweep_candidate(
+    db_conn, cleanup, grading
+):
+    """An old answer of a project whose only automatic method is semantic is
+    not backfilled; the same answer under a lexical method is."""
+    user, project, task, annotation = grading
+    project.evaluation_config = {"evaluation_configs": [CONFIGS[1]]}
+    db_conn.commit()
+
+    assert ied.scan_ungraded(db_conn, project) == ([], [])
+    assert ied.grading_retry_state(db_conn, project, annotation)["state"] == ied.RETRY_NONE
+
+    project.evaluation_config = {"evaluation_configs": [CONFIGS[0]]}
+    db_conn.commit()
+    candidates, _partials = ied.scan_ungraded(db_conn, project)
+    assert [a.id for a, _task in candidates] == [annotation.id]
+    assert ied.grading_retry_state(db_conn, project, annotation)["state"] == ied.RETRY_SWEEP
+
+
+JUDGE = "llm_judge_reach_probe"
+
+
+class _ProbeJudge:
+    """An overlay judge: fails while ``down``, else writes a 0.55 row."""
+
+    down = True
+
+    def evaluate_single(self, *, db, record_id, immediate_eval_id, task_id,
+                        annotation_id, field_name, prediction, judge_run_id,
+                        evaluation_config_id, metric, **_kwargs):
+        if self.down:
+            raise RuntimeError("judge outage")
+        db.add(
+            TaskEvaluation(
+                id=record_id,
+                evaluation_id=immediate_eval_id,
+                judge_run_id=judge_run_id,
+                task_id=task_id,
+                annotation_id=annotation_id,
+                generation_id=None,
+                field_name=field_name,
+                evaluation_config_id=evaluation_config_id,
+                answer_type="text",
+                ground_truth="",
+                prediction=prediction,
+                metrics={metric: {"value": 0.55, "method": metric, "details": {}}},
+                passed=True,
+            )
+        )
+        db.commit()
+        return {"status": "completed", "record_id": record_id, "metric": metric}
+
+
+@pytest.mark.parametrize("judge_down", [True, False])
+def test_only_the_judge_counts_as_graded_when_one_is_configured(
+    db_conn, cleanup, grading, heavy_model, lanes, monkeypatch, judge_down
+):
+    """Judge + lexical + semantic on submit. A failed judge leaves the answer
+    ungraded for the sweep and the retrigger although the lexical and the
+    semantic rows are in; a judge row grades it."""
+    from evaluation import orchestration
+
+    judge = _ProbeJudge()
+    judge.down = judge_down
+    monkeypatch.setattr(
+        orchestration, "resolve_inline_judge", lambda name: judge if name == JUDGE else None
+    )
+    user, project, task, annotation = grading
+    configs = [_config("cfg-judge", JUDGE), CONFIGS[0], CONFIGS[1]]
+    project.evaluation_config = {"evaluation_configs": configs}
+    db_conn.commit()
+    run_id = _grade_on_submit(db_conn, cleanup, grading, configs)
+    tasks.run_single_sample_heavy_metrics.run(**lanes["heavy"][0])
+    rows = {r.evaluation_config_id: r for r in _rows(db_conn, run_id)}
+    assert rows["cfg-exact"].metrics["exact_match"]["value"] == 1.0
+    assert rows["cfg-bert"].metrics["bertscore"]["value"] == pytest.approx(0.76)
+    assert bool(rows["cfg-judge"].metrics[JUDGE].get("error")) is judge_down
+
+    candidates, partials = ied.scan_ungraded(db_conn, project)
+    outcome = ied.ensure_immediate_evaluation_outcome(db_conn, project, task, annotation)
+    if outcome.run_id != run_id:
+        cleanup.evaluation_run_ids.append(outcome.run_id)
+
+    if judge_down:
+        assert [a.id for a, _task in candidates] == [annotation.id]
+        assert outcome.status == ied.OUTCOME_DISPATCHED
+    else:
+        assert candidates == [] and partials == []
+        assert (outcome.status, outcome.run_id) == (ied.OUTCOME_GRADED, run_id)

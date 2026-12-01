@@ -2944,19 +2944,9 @@ def _run_grading_finalize_hook(evaluation_run_id: str, success: bool) -> None:
     place that reliably observes completion. The extended implementation
     opens its own DB session and never raises. Community edition: no-op.
     """
-    import extension_registry
+    from immediate_eval_dispatch import run_grading_finalize_hook
 
-    for package, getter in extension_registry.worker_attrs("get_grading_finalize_fn"):
-        try:
-            finalize_fn = getter()
-            if finalize_fn is None:
-                continue
-            finalize_fn(evaluation_run_id, success)
-        except Exception as finalize_err:  # defensive: billing must not kill evals
-            logger.error(
-                f"[SingleSampleEval] grading finalize hook of {package} failed for "
-                f"{evaluation_run_id}: {finalize_err}"
-            )
+    run_grading_finalize_hook(evaluation_run_id, success)
 
 
 def _stamp_immediate_grading_basis(task_evals, configs) -> None:
@@ -3442,41 +3432,9 @@ def _complete_immediate_run(
         _stamp_immediate_grading_basis(task_evals, eligible_configs)
 
         if task_evals:
-            from collections import defaultdict
-            metric_scores = defaultdict(list)
-            skip_suffixes = ("_details", "_response", "_raw", "_passed")
-            for te in task_evals:
-                field_name = te.field_name or "annotation"
-                for metric_name, score in (te.metrics or {}).items():
-                    if metric_name == "raw_score" or any(metric_name.endswith(s) for s in skip_suffixes):
-                        continue
-                    # Unified shape {value, method, details}: pull the
-                    # numeric `value`. Legacy bare floats pass straight
-                    # through. Anything else (None/str/dict-without-value)
-                    # is not aggregatable.
-                    if isinstance(score, dict):
-                        inner = score.get("value")
-                        if isinstance(inner, (int, float)):
-                            metric_scores[(field_name, metric_name)].append(inner)
-                    elif isinstance(score, (int, float)):
-                        metric_scores[(field_name, metric_name)].append(score)
+            from immediate_eval_dispatch import aggregate_immediate_metrics
 
-            aggregated = {}
-            for (field_name, metric_name), scores in metric_scores.items():
-                # `f"{field_name}|{metric_name}"` is the key shape the
-                # /evaluations comparison table already parses for batch
-                # runs, so it renders immediate runs with no extra parser.
-                # Note this rollup is a lossy SUMMARY, not byte-parity with
-                # batch: batch encodes the config id into field_name, so two
-                # configs grading the same field with the same metric stay
-                # distinct there, whereas here they average into one bucket.
-                # The per-config breakdown is preserved in the TaskEvaluation
-                # rows (and surfaced per-method by the modal); this map is
-                # only the headline number for the comparison table.
-                key = f"{field_name}|{metric_name}"
-                aggregated[key] = sum(scores) / len(scores)
-
-            eval_run.metrics = aggregated
+            eval_run.metrics = aggregate_immediate_metrics(task_evals)
             eval_run.samples_evaluated = len(task_evals)
             # Unlocks the per-sample drill-down on the eval detail page
             # (frontend gates the samples fetch on this flag) — batch
@@ -3533,8 +3491,7 @@ def _settle_immediate_grading(
         )
 
 
-#: The evaluation-lane half of a grading on submit with semantic metrics.
-HEAVY_LANE_TASK = "tasks.run_single_sample_heavy_metrics"
+from celery_queues import HEAVY_LANE_TASK  # noqa: E402
 
 
 def _send_heavy_lane(kwargs: Dict[str, Any]) -> None:
@@ -4027,6 +3984,19 @@ def run_single_sample_evaluation(
             # their grading basis and origin now (the evaluation lane's
             # completion stamps its own rows; a stamped row keeps its stamp).
             _hold_committed_gradings(db, dispatch_eval_id, eligible_configs)
+            # The hand-off, for the deadline that settles the run if the
+            # evaluation lane never completes it
+            # (immediate_eval_dispatch.settle_overdue_heavy_lane).
+            from immediate_eval_dispatch import HEAVY_LANE_KEY, heavy_lane_metadata
+
+            eval_run.eval_metadata = {
+                **(eval_run.eval_metadata or {}),
+                HEAVY_LANE_KEY: heavy_lane_metadata(
+                    task_id, annotation_id, heavy_jobs, settled=bool(jobs)
+                ),
+            }
+            flag_modified(eval_run, "eval_metadata")
+            db.commit()
             # Queued before this lane settles: a failed send fails the run
             # through the handlers below, with one settlement.
             _send_heavy_lane(
@@ -4100,7 +4070,7 @@ def run_single_sample_evaluation(
         db.close()
 
 
-@app.task(name=HEAVY_LANE_TASK, bind=True)
+@app.task(name=HEAVY_LANE_TASK, bind=True, acks_late=True, reject_on_worker_lost=True)
 def run_single_sample_heavy_metrics(
     self,
     evaluation_record_id: str,
@@ -4124,9 +4094,24 @@ def run_single_sample_heavy_metrics(
     an error row); then the run is completed with every method's row in.
     ``settled``: the interactive lane already settled the grading and told
     the student, because it graded other methods; otherwise this lane does.
+
+    Redelivered when its worker is lost (``acks_late``): a job that already
+    wrote its row is not run again, and a run no longer in flight (settled
+    by ``immediate_eval_dispatch.settle_overdue_heavy_lane``) is left alone.
     """
+    from immediate_eval_dispatch import IN_FLIGHT_RUN_STATUSES, heavy_lane_job_has_row
+    from models import EvaluationRun
+
     db = SessionLocal()
     try:
+        run = db.query(EvaluationRun).filter(EvaluationRun.id == evaluation_record_id).first()
+        if run is None or run.status not in IN_FLIGHT_RUN_STATUSES:
+            return {"status": "skipped", "evaluation_record_id": evaluation_record_id}
+        jobs = [
+            job
+            for job in jobs
+            if not heavy_lane_job_has_row(db, evaluation_record_id, job["judge_run_id"])
+        ]
         results = [
             _run_immediate_config_job(
                 job=job,
@@ -4163,22 +4148,50 @@ def run_single_sample_heavy_metrics(
             "[SingleSampleEval] heavy lane: soft time limit exceeded for run %s",
             evaluation_record_id,
         )
-        return _fail_heavy_lane(db, evaluation_record_id, evaluation_configs, settled, "Evaluation timed out")
+        return _fail_heavy_lane(
+            db, evaluation_record_id, evaluation_configs, annotation_id, settled,
+            "Evaluation timed out",
+        )
     except Exception as e:
         logger.error(f"[SingleSampleEval] heavy lane failed: {e}")
-        return _fail_heavy_lane(db, evaluation_record_id, evaluation_configs, settled, str(e))
+        return _fail_heavy_lane(
+            db, evaluation_record_id, evaluation_configs, annotation_id, settled, str(e)
+        )
     finally:
         db.close()
 
 
-def _fail_heavy_lane(db, evaluation_record_id, evaluation_configs, settled, message):
-    """The interactive lane's failure handling, for the evaluation lane: keep
-    held rows drafts, fail the run, settle it unless already settled."""
+def _fail_heavy_lane(
+    db, evaluation_record_id, evaluation_configs, annotation_id, settled, message
+):
+    """The evaluation lane's failure handling.
+
+    ``settled``: the run already holds the student's grading (settled and
+    announced by the interactive lane), so it is not failed: each semantic
+    metric without a row gets an error row and the run is completed.
+    Otherwise as on the interactive lane: keep held rows drafts, fail the
+    run and settle it.
+    """
     db.rollback()
+    if settled:
+        from immediate_eval_dispatch import write_heavy_lane_error_rows
+        from models import EvaluationRun
+
+        run = db.query(EvaluationRun).filter(EvaluationRun.id == evaluation_record_id).first()
+        if run is not None:
+            write_heavy_lane_error_rows(db, run, message)
+        _complete_immediate_run(
+            db,
+            evaluation_record_id,
+            evaluation_configs,
+            graded=True,
+            skipped_configs=[],
+            annotation_id=annotation_id,
+        )
+        return {"status": "error", "message": message}
     _hold_committed_gradings(db, evaluation_record_id, evaluation_configs)
     _mark_immediate_run_failed(db, evaluation_record_id, message)
-    if not settled:
-        _run_grading_finalize_hook(evaluation_record_id, False)
+    _run_grading_finalize_hook(evaluation_record_id, False)
     return {"status": "error", "message": message}
 
 
@@ -5603,25 +5616,44 @@ def sweep_missing_immediate_evals(self, min_age_minutes: int = 15):
     whose earlier sweep runs all ended without a grade (a judge outage) is
     retried up to ``SWEEP_MAX_ATTEMPTS`` times; ``capped`` counts the ones
     past that. A manual retrigger is not affected by the cap.
+
+    First, every grading on submit still waiting for semantic metrics past
+    its deadline is settled without them
+    (``immediate_eval_dispatch.settle_overdue_heavy_lane``);
+    ``settled_overdue`` counts them.
     """
     from datetime import datetime as _dt
     from datetime import timedelta, timezone
 
     from immediate_eval_dispatch import (
+        IN_FLIGHT_RUN_STATUSES,
         OUTCOME_BLOCKED,
         OUTCOME_DISPATCHED,
         SWEEP_MAX_ATTEMPTS,
         SWEEP_TRIGGER,
         ensure_immediate_evaluation_outcome,
         scan_ungraded,
+        settle_overdue_heavy_lane,
         sweep_attempt_counts,
     )
+    from models import EvaluationRun
     from project_models import Project
 
     db = SessionLocal()
     cutoff = _dt.now(timezone.utc) - timedelta(minutes=min_age_minutes)
-    scanned_projects = dispatched = blocked = capped = 0
+    scanned_projects = dispatched = blocked = capped = settled_overdue = 0
     try:
+        in_flight = (
+            db.query(EvaluationRun)
+            .filter(
+                EvaluationRun.model_id == "immediate",
+                EvaluationRun.status.in_(IN_FLIGHT_RUN_STATUSES),
+            )
+            .all()
+        )
+        for run in in_flight:
+            if settle_overdue_heavy_lane(db, run):
+                settled_overdue += 1
         projects = (
             db.query(Project)
             .filter(
@@ -5658,8 +5690,8 @@ def sweep_missing_immediate_evals(self, min_age_minutes: int = 15):
                     db.rollback()
         logger.info(
             "sweep_missing_immediate_evals: projects_with_gaps=%d dispatched=%d "
-            "blocked=%d capped=%d",
-            scanned_projects, dispatched, blocked, capped,
+            "blocked=%d capped=%d settled_overdue=%d",
+            scanned_projects, dispatched, blocked, capped, settled_overdue,
         )
         return {
             "status": "success",
@@ -5667,6 +5699,7 @@ def sweep_missing_immediate_evals(self, min_age_minutes: int = 15):
             "dispatched": dispatched,
             "blocked": blocked,
             "capped": capped,
+            "settled_overdue": settled_overdue,
         }
     except Exception as exc:
         logger.error("sweep_missing_immediate_evals failed: %s", exc, exc_info=True)

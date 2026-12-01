@@ -495,8 +495,6 @@
           "immediateEvaluationHint": "Automatically evaluate annotations immediately after submission",
           "batchOnly": "Batch only",
           "batchOnlyHint": "This method runs in batch evaluation only, not in immediate feedback.",
-          "delayedOnSubmit": "Arrives later",
-          "delayedOnSubmitHint": "This method loads a large model. In immediate evaluation it runs after the other methods, so its result appears a little later.",
           "falloesungConfig": "Standard Fallloesung Configuration",
           "points": "Pts",
           "maxTokens": "Max Tokens",

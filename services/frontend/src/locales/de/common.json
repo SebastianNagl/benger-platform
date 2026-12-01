@@ -495,8 +495,6 @@
           "immediateEvaluationHint": "Annotationen automatisch sofort nach dem Absenden evaluieren",
           "batchOnly": "Nur Batch",
           "batchOnlyHint": "Dieses Verfahren läuft nur in der Batch-Evaluation, nicht in der Sofort-Evaluation.",
-          "delayedOnSubmit": "Kommt später",
-          "delayedOnSubmitHint": "Dieses Verfahren lädt ein großes Modell. In der Sofort-Evaluation läuft es nach den anderen Verfahren, sein Ergebnis erscheint etwas später.",
           "falloesungConfig": "Standard-Falllösung-Konfiguration",
           "points": "Pkt",
           "maxTokens": "Max Tokens",

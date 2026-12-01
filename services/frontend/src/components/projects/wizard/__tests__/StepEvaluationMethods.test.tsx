@@ -392,14 +392,10 @@ describe('StepEvaluationMethods — stored fields spelled unlike the options', (
 })
 
 describe('StepEvaluationMethods - methods of the grading on submit', () => {
-  it('marks a semantic metric as arriving later, not as batch only', () => {
+  it('does not mark a semantic metric as batch only', () => {
     setup([], { immediateEvaluationEnabled: true })
-    const row = screen.getByTestId('wizard-metric-bertscore')
-    expect(
-      within(row).getByTestId('metric-delayed-bertscore'),
-    ).toHaveTextContent('projects.creation.wizard.step7.delayedOnSubmit')
+    expect(screen.getByTestId('wizard-metric-bertscore')).toBeInTheDocument()
     expect(screen.queryByTestId('metric-batch-only-bertscore')).toBeNull()
-    expect(screen.queryByTestId('metric-delayed-bleu')).toBeNull()
   })
 
   it('still marks a metric registered as never graded on submit', () => {
@@ -423,8 +419,24 @@ describe('StepEvaluationMethods - methods of the grading on submit', () => {
     ).toBeInTheDocument()
   })
 
-  it('shows no lane badge while the grading on submit is off', () => {
+  it('shows no batch-only badge while the grading on submit is off', () => {
+    registerMetric('teacher_only_judge', {
+      name: 'teacher_only_judge',
+      display_name: 'Teacher Only Judge',
+      description: 'Graded on the teacher run',
+      category: 'Answer Judges',
+      status: 'stable',
+      supports_parameters: false,
+      immediate_eligible: false,
+    })
+    registerMetricGroup({
+      name: 'Answer Judges',
+      description: 'Registered by an overlay',
+      metrics: ['teacher_only_judge'],
+    })
     setup([], { immediateEvaluationEnabled: false })
-    expect(screen.queryByTestId('metric-delayed-bertscore')).toBeNull()
+    expect(
+      screen.queryByTestId('metric-batch-only-teacher_only_judge'),
+    ).toBeNull()
   })
 })
