@@ -298,6 +298,35 @@ describe('BaseApiClient - Comprehensive Coverage', () => {
       expect(global.fetch).toHaveBeenCalledTimes(3)
     })
 
+    it.each([
+      '/organizations/org1/real-names',
+      '/organizations/org1/groups/g1/real-names',
+    ])(
+      'a real-name switch write (%s) drops every cached name list',
+      async (endpoint) => {
+        const client = new TestApiClient()
+        localStorageMock.getItem.mockReturnValue('admin')
+        ;(global.fetch as jest.Mock)
+          .mockResolvedValueOnce(jsonResponse([{ name: 'Kluge Eule' }]))
+          .mockResolvedValueOnce(jsonResponse([]))
+          .mockResolvedValueOnce(jsonResponse({ ok: true }))
+          .mockResolvedValueOnce(jsonResponse([{ name: 'Anna Beispiel' }]))
+          .mockResolvedValueOnce(jsonResponse([{ new_value: true }]))
+
+        await client.get('/evaluations/projects/p1/evaluated-models')
+        await client.get('/organizations/org1/setting-events')
+        await client.put(endpoint, { enabled: true })
+        const models = await client.get(
+          '/evaluations/projects/p1/evaluated-models',
+        )
+        const events = await client.get('/organizations/org1/setting-events')
+
+        expect(models).toEqual([{ name: 'Anna Beispiel' }])
+        expect(events).toEqual([{ new_value: true }])
+        expect(global.fetch).toHaveBeenCalledTimes(5)
+      },
+    )
+
     it('serves a GET cached by one instance to another', async () => {
       const first = new TestApiClient()
       const second = new TestApiClient()

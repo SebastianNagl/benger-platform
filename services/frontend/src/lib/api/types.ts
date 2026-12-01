@@ -59,6 +59,9 @@ export interface User {
   // /manage/users rows only: the viewer may not see the real name, so
   // name/username carry the pseudonym and email is null.
   is_pseudonymized?: boolean
+  // /manage/users rows only: the real name is shown only because an
+  // admin's real-name switch is on.
+  real_name_via_admin_setting?: boolean
 
   // Notification and timezone preferences
   timezone?: string
@@ -180,6 +183,8 @@ export interface Organization {
   jurisdiction?: string
   // Group id -> 'DE' | 'FR' for the org's groups that override it.
   group_jurisdictions?: Record<string, string>
+  // The org's real-name switch: its admins see members' real names.
+  admins_see_real_names?: boolean
 }
 
 export interface OrganizationCreate {
@@ -208,6 +213,8 @@ export interface MemberPrivacyFlags {
   is_lms_account?: boolean
   /** The viewer sees the pseudonym; the email is withheld (null). */
   is_pseudonymized?: boolean
+  /** The real name is shown only because an admin's real-name switch is on. */
+  real_name_via_admin_setting?: boolean
 }
 
 export interface OrganizationMember extends MemberPrivacyFlags {

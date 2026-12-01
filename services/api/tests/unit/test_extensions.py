@@ -268,7 +268,9 @@ class TestExtensionLoader:
         # order is the load order, a master flag is off without
         # DEFAULT_RUNTIME_STATE, worker_attr_gating raises for an unlisted
         # getter and public_api_enabled is an optional hook key.
-        assert CORE_API_VERSION == "2.104"
+        # 2.105 adds the real-name switches of orgs and groups
+        # (real_name_access, member_privacy.real_name_access, NameMask.switch_ids).
+        assert CORE_API_VERSION == "2.105"
 
     def test_tasks_with_feedback_for_user_empty_without_package(self):
         """Community edition: no human-feedback workflow -> empty set."""

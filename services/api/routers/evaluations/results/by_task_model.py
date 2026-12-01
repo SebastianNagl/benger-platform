@@ -11,7 +11,8 @@ reaches both the handler's direct call and the helper's internal call.
 from ._common import *  # noqa: F401,F403  (binds _common.__all__ — the shared surface)
 import current_scores
 from human_graded_metrics import sql_scored_run
-from user_display import masked_name
+from services.member_privacy import real_name_access
+from user_display import display_name, masked_name
 
 from evaluation_methods import teacher_current_rows, teacher_drafts, teacher_rows
 
@@ -44,6 +45,9 @@ async def _add_annotator_cells(
     configs_by_id=None,
     drafts=None,
     task_drafts=None,
+    viewer=None,
+    project_id=None,
+    revealed_columns=None,
 ) -> None:
     """Add the annotator columns (``annotator:<display>``) to a grid.
 
@@ -63,6 +67,12 @@ async def _add_annotator_cells(
     draft with a score goes into ``task_drafts[task_id][column]`` as
     ``{value, review_status, created_at, task_evaluation_id}``, next to the
     cell's score and never instead of it.
+
+    ``viewer`` and ``project_id``: an admin whose real-name switch covers an
+    annotator (``real_name_access``) sees the real name in the column's
+    label and in the download; the column id keeps the pseudonym-based
+    ``annotator:<display>``, which stored runs and the reverse lookups key
+    on. Such columns go into ``revealed_columns``.
     """
     from models import User as DBUser
 
@@ -99,6 +109,17 @@ async def _add_annotator_cells(
         a.id: (a.user_id, masked_name(user_id=a.user_id, pseudonym=a.pseudonym))
         for a in annotations_with_users
     }
+    switch = await real_name_access(
+        db,
+        viewer,
+        {a.user_id for a in annotations_with_users},
+        project_id=project_id,
+    )
+    real_label_map = {
+        a.id: display_name(a, True)
+        for a in annotations_with_users
+        if switch.reveals(a.user_id)
+    }
     user_of = {a.id: a.user_id for a in annotations_with_users}
     shown = None
     if selection is not None:
@@ -110,8 +131,16 @@ async def _add_annotator_cells(
         if synthetic_model_id not in model_scores:
             model_scores[synthetic_model_id] = []
             model_ids.append(synthetic_model_id)
-        model_name_map[synthetic_model_id] = f"Annotator: {display}"
+        real_label = real_label_map.get(r.annotation_id)
+        if real_label and real_label != display:
+            model_name_map[synthetic_model_id] = f"Annotator: {real_label}"
+            if revealed_columns is not None:
+                revealed_columns.add(synthetic_model_id)
+        else:
+            model_name_map[synthetic_model_id] = f"Annotator: {display}"
         export_user_id, export_label = annotator_export_map.get(r.annotation_id, (None, "Unknown"))
+        if real_label:
+            export_label = real_label
         model_export_labels[synthetic_model_id] = {
             "id": f"annotator:{export_user_id or 'unknown'}",
             "name": f"Annotator: {export_label}",
@@ -431,6 +460,8 @@ async def get_results_by_task_model(
         )
         model_name_map = {m.id: m.name for m in llm_models}
         model_export_labels: dict = {}
+        # Annotator columns labelled by real name because of a switch.
+        revealed_columns: set = set()
 
         # For models not in LLMModel table, use the model_id as the name
         for model_id in model_ids:
@@ -515,6 +546,9 @@ async def get_results_by_task_model(
                 model_export_labels=model_export_labels,
                 drafts=annotation_drafts,
                 task_drafts=task_drafts,
+                viewer=current_user,
+                project_id=evaluation.project_id,
+                revealed_columns=revealed_columns,
             )
 
         # Build response
@@ -558,6 +592,9 @@ async def get_results_by_task_model(
             # File-safe twin of `model_names` for the annotator columns: what
             # the grid's CSV / JSON download writes instead.
             "model_export_labels": model_export_labels,
+            # Annotator columns whose label shows a real name only because
+            # an admin's real-name switch is on (the view marks them).
+            "real_name_columns": sorted(revealed_columns),
             "tasks": tasks_response,
             "summary": summary,
         }
@@ -1115,6 +1152,8 @@ async def get_project_results_by_task_model(
         )
         model_name_map = {m.id: m.name for m in llm_models}
         model_export_labels: dict = {}
+        # Annotator columns labelled by real name because of a switch.
+        revealed_columns: set = set()
 
         # For models not in LLMModel table, use the model_id as the name
         for model_id in model_ids:
@@ -1182,6 +1221,9 @@ async def get_project_results_by_task_model(
                 configs_by_id=project_configs_by_id,
                 drafts=annotation_drafts,
                 task_drafts=task_drafts,
+                viewer=current_user,
+                project_id=project_id,
+                revealed_columns=revealed_columns,
             )
 
         # Get ALL project tasks (not just evaluated ones) so unevaluated tasks
@@ -1246,6 +1288,9 @@ async def get_project_results_by_task_model(
             # File-safe twin of `model_names` for the annotator columns: what
             # the grid's CSV / JSON download writes instead.
             "model_export_labels": model_export_labels,
+            # Annotator columns whose label shows a real name only because
+            # an admin's real-name switch is on (the view marks them).
+            "real_name_columns": sorted(revealed_columns),
             "tasks": tasks_response,
             "summary": summary,
             # Phase 6.3: how many historical runs were suppressed by

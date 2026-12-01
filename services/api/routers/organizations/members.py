@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from database import get_async_db
 from services.member_privacy import (
+    apply_real_name_switches,
     name_admin_org_ids,
     org_name_mask,
     reveal_group_accounts,
@@ -32,6 +33,8 @@ class OrganizationMemberListItem(OrganizationMemberResponse):
 
     is_lms_account: bool = False
     is_pseudonymized: bool = False
+    # The real name is shown only because a real-name switch is on.
+    real_name_via_admin_setting: bool = False
 
 
 class AddUserToOrganization(BaseModel):
@@ -188,6 +191,10 @@ async def list_organization_members(
                 db, mask, organization_id, admin_group_ids, mask.masked_ids
             )
 
+    mask = await apply_real_name_switches(
+        db, mask, current_user, organization_ids=[organization_id]
+    )
+
     result = []
     for membership, user in members:
         member_dict = membership.__dict__.copy()
@@ -198,6 +205,7 @@ async def list_organization_members(
         member_dict["groups"] = groups_by_user.get(membership.user_id, [])
         member_dict["is_lms_account"] = mask.is_lms(user.id)
         member_dict["is_pseudonymized"] = mask.is_masked(user.id)
+        member_dict["real_name_via_admin_setting"] = mask.by_switch(user.id)
         result.append(OrganizationMemberListItem(**member_dict))
 
     return result
@@ -522,6 +530,9 @@ async def verify_member_email(
     email_mask = await org_name_mask(
         db, [user_to_verify], viewer=current_user, admin_org_ids=[organization_id]
     )
+    email_mask = await apply_real_name_switches(
+        db, email_mask, current_user, organization_ids=[organization_id]
+    )
     shown_email = email_mask.email(user_to_verify)
 
     # Check if already verified
@@ -611,6 +622,9 @@ async def bulk_verify_member_emails(
         list(users_by_id.values()),
         viewer=current_user,
         admin_org_ids=[organization_id],
+    )
+    email_mask = await apply_real_name_switches(
+        db, email_mask, current_user, organization_ids=[organization_id]
     )
 
     for user_id in request.user_ids:

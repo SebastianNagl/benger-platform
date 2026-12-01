@@ -4130,7 +4130,26 @@
       "editOrganization": "Modifier l'organisation",
       "deleteOrganization": "Supprimer l'organisation",
       "ocrModel": "Reconnaissance de l'écriture manuscrite",
-      "toolProviders": "Fournisseurs d'outils d'examen"
+      "toolProviders": "Fournisseurs d'outils d'examen",
+      "realNames": {
+        "label": "Noms réels pour les administrateurs",
+        "orgHelp": "Lorsque ce réglage est activé, les administrateurs de cette organisation voient les noms réels et les adresses e-mail de ses membres partout où un pseudonyme apparaîtrait. Administrateurs uniquement : les correcteurs, les participants et tous les autres continuent de voir les pseudonymes. Les comptes issus de la plateforme d'apprentissage d'une autre organisation restent pseudonymes. Par défaut : désactivé.",
+        "groupHelp": "Lorsque ce réglage est activé, les administrateurs de ce groupe voient, dans les projets du groupe, les noms réels des membres du groupe qui y participent. Administrateurs uniquement : les correcteurs, les participants et tous les autres continuent de voir les pseudonymes. Par défaut : désactivé.",
+        "savedOn": "Noms réels pour les administrateurs activés",
+        "savedOff": "Noms réels pour les administrateurs désactivés",
+        "failed": "Le réglage n'a pas pu être enregistré",
+        "marker": "Nom réel",
+        "markerTitle": "Vous voyez ici le nom réel parce que le réglage « Noms réels pour les administrateurs » de votre organisation ou de votre groupe est activé. Tous les autres voient le pseudonyme.",
+        "columnsMarker": "Noms réels affichés (réglage administrateur)",
+        "showHistory": "Afficher les modifications",
+        "hideHistory": "Masquer les modifications",
+        "noHistory": "Aucune modification pour l'instant.",
+        "eventOn": "{actor} a activé le réglage ({scope})",
+        "eventOff": "{actor} a désactivé le réglage ({scope})",
+        "scopeOrganization": "organisation",
+        "scopeGroup": "groupe {group}",
+        "unknownActor": "Inconnu"
+      }
     },
     "lti": {
       "extendedRequired": "L'administration LTI nécessite l'édition Extended."

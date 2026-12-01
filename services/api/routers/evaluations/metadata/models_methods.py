@@ -118,6 +118,8 @@ async def get_evaluated_models(
         # collapse by display (pre-existing behavior — eval_runs don't
         # disambiguate by user).
         annotator_user_ids: dict[str, list[str]] = {}
+        # user_id -> real name, for the admins a real-name switch covers.
+        annotator_real_names: dict[str, str] = {}
         annotation_evals = (
             select(DBUser.id, DBUser.username, DBUser.name, DBUser.pseudonym, DBUser.use_pseudonym)
             .distinct()
@@ -145,6 +147,7 @@ async def get_evaluated_models(
             existing = annotator_user_ids.setdefault(synthetic_id, [])
             if user_id not in existing:
                 existing.append(user_id)
+            annotator_real_names[user_id] = name or username
 
         # Combine all model sources when include_configured is True
         # Include models from sample results and direct evaluations
@@ -273,6 +276,11 @@ async def get_evaluated_models(
         # surface as two pickable rows in the eval modal (otherwise the
         # second user_id would silently overwrite the first and the
         # annotator-scoped dispatch would target the wrong person).
+        from services.member_privacy import real_name_access
+
+        switch = await real_name_access(
+            db, current_user, annotator_real_names, project_id=project_id
+        )
         results = []
         for model_id in all_model_ids:
             data = eval_data[model_id]
@@ -300,9 +308,11 @@ async def get_evaluated_models(
             )
 
             for uid in user_ids:
+                real = annotator_real_names.get(uid) if switch.reveals(uid) else None
+                by_switch = bool(real) and f"Annotator: {real}" != display_name
                 result = {
                     "model_id": model_id,
-                    "model_name": display_name,
+                    "model_name": f"Annotator: {real}" if by_switch else display_name,
                     "provider": "Annotator" if is_annotator else provider,
                     "evaluation_count": data["evaluation_count"] or (1 if is_annotator else 0),
                     "total_samples": data["total_samples"],
@@ -315,6 +325,7 @@ async def get_evaluated_models(
                     # D2: only emit user_id key for annotator rows so non-annotator
                     # rows aren't cluttered with a redundant null field.
                     **({"user_id": uid} if is_annotator and uid else {}),
+                    **({"real_name_via_admin_setting": True} if by_switch else {}),
                 }
 
                 # Add status flags when include_configured is True

@@ -44,6 +44,7 @@ from models import (
 from org_groups import build_select_admin_group_ids
 from project_models import ProjectOrganization
 from services.member_privacy import (
+    apply_real_name_switches,
     name_admin_org_ids,
     org_name_mask,
     reveal_group_accounts,
@@ -84,6 +85,8 @@ class GroupResponse(BaseModel):
     my_role: Optional[OrganizationRole] = None
     # The group's own jurisdiction override; None = follows the org.
     jurisdiction: Optional[str] = None
+    # The group's real-name switch (shared/real_name_access.py).
+    admins_see_real_names: bool = False
 
     class Config:
         from_attributes = True
@@ -116,6 +119,8 @@ class GroupMemberResponse(BaseModel):
     is_lms_account: bool = False
     # The viewer sees the pseudonym, without email (owner decision D8).
     is_pseudonymized: bool = False
+    # The real name is shown only because a real-name switch is on.
+    real_name_via_admin_setting: bool = False
 
     class Config:
         from_attributes = True
@@ -271,6 +276,7 @@ async def list_organization_groups(
             is_member=g.id in own,
             my_role=own.get(g.id),
             jurisdiction=g.jurisdiction,
+            admins_see_real_names=bool(g.admins_see_real_names),
         )
         for g in groups
     ]
@@ -381,6 +387,7 @@ async def update_organization_group(
         updated_at=group.updated_at,
         member_count=count,
         jurisdiction=group.jurisdiction,
+        admins_see_real_names=bool(group.admins_see_real_names),
     )
 
 
@@ -577,6 +584,9 @@ async def list_group_members(
         mask = await reveal_group_accounts(
             db, mask, organization_id, admin_group_ids, mask.masked_ids
         )
+    mask = await apply_real_name_switches(
+        db, mask, current_user, organization_ids=[organization_id]
+    )
     return [
         GroupMemberResponse(
             id=m.id,
@@ -589,6 +599,7 @@ async def list_group_members(
             org_role=org_roles.get(m.user_id),
             is_lms_account=mask.is_lms(m.user_id),
             is_pseudonymized=mask.is_masked(m.user_id),
+            real_name_via_admin_setting=mask.by_switch(m.user_id),
         )
         for m in rows
     ]

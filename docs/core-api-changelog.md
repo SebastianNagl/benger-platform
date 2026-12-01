@@ -2560,3 +2560,32 @@ API change).
     drops `post_annotation_responses` and `projects.is_published` and keeps
     the two questionnaire columns for one release (a later revision drops
     them). Imports of old exports still read the legacy fields.
+2.105 (2026-12-01): real-name switches for org and group admins
+  (migration 174).
+  - ``organizations.admins_see_real_names`` and
+    ``organization_groups.admins_see_real_names`` (off by default), set
+    through ``PUT /organizations/{id}/real-names`` and
+    ``PUT /organizations/{id}/groups/{group_id}/real-names``; every change
+    is a ``models.OrganizationSettingEvent`` row (``GET
+    /organizations/{id}/setting-events`` for org admins and superadmins).
+  - ``real_name_access.resolve`` / ``resolve_async`` (viewer, subject ids,
+    ``lms_ids`` callable, ``organization_ids`` or ``project_id``) answer
+    which subjects a viewer sees by real name because of a switch
+    (``RealNameAccess.reveals``). The API wraps it with the LMS hook as
+    ``services.member_privacy.real_name_access`` /
+    ``real_name_access_sync``; an overlay view that shows a pseudonym calls
+    that wrapper (or the shared function with its own ``lms_ids``), except
+    while the project's blind policy hides names.
+  - ``member_privacy.NameMask.switch_ids`` / ``by_switch`` and
+    ``apply_real_name_switches``: project masks apply the switches
+    themselves; org lists call it with their org.
+  - Responses mark names shown only because of a switch:
+    ``real_name_via_admin_setting`` on org, group and project member rows,
+    ``/manage/users`` rows, the project annotator list, the shares roster,
+    the evaluated-models rows and the run scope's annotators; the results
+    grids add ``real_name_columns``. Annotator column ids
+    (``annotator:<display>``) do not change; only their labels
+    (``model_names``, ``model_export_labels``, statistics ``model_name``)
+    do. Frontend: ``RealNameMarker``, ``OrgRealNamesSetting``,
+    ``GroupRealNamesSetting`` (``@/components/organization/RealNamesSetting``)
+    and ``annotatorLabel`` (``@/lib/utils/displayName``).

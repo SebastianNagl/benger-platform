@@ -37,7 +37,8 @@ import current_scores
 from evaluation_methods import project_configs, teacher_current_rows, teacher_drafts
 from metric_filters import graded_reference_fields
 from spreadsheet_cells import formula_safe
-from user_display import masked_name
+from services.member_privacy import real_name_access
+from user_display import display_name, masked_name
 
 from ._common import *  # noqa: F401,F403  (binds _common.__all__, the shared surface)
 from .by_task_model import _require_content_access, _task_preview_rows
@@ -179,6 +180,8 @@ async def export_project_results_by_submission(
                 Annotation.completed_by,
                 Annotation.created_at,
                 DBUser.pseudonym,
+                DBUser.name,
+                DBUser.username,
             )
             .join(latest, latest.c.ann_id == Annotation.id)
             .join(DBUser, DBUser.id == Annotation.completed_by)
@@ -186,6 +189,10 @@ async def export_project_results_by_submission(
         )
     ).all()
 
+    # Admins whose real-name switch covers a submitter get the real name.
+    switch = await real_name_access(
+        db, current_user, {s.completed_by for s in submissions}, project_id=project_id
+    )
     selection = await load_method_selection(
         db, project, {s.completed_by for s in submissions}
     )
@@ -341,8 +348,13 @@ async def export_project_results_by_submission(
                 "task_id": sub.task_id,
                 "task": previews.get(sub.task_id, ""),
                 "submitter_id": sub.completed_by,
-                # A file never names anyone: account id and pseudonym only.
-                "submitter": masked_name(user_id=sub.completed_by, pseudonym=sub.pseudonym),
+                # A file names nobody (account id and pseudonym only), unless
+                # a real-name switch shows this submitter to the viewer.
+                "submitter": (
+                    display_name(sub, True)
+                    if switch.reveals(sub.completed_by)
+                    else masked_name(user_id=sub.completed_by, pseudonym=sub.pseudonym)
+                ),
                 "submitted_at": sub.created_at.isoformat() if sub.created_at else None,
                 "methods": methods,
             }

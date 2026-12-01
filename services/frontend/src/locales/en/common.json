@@ -4130,7 +4130,26 @@
       "editOrganization": "Edit organization",
       "deleteOrganization": "Delete organization",
       "ocrModel": "Handwriting recognition",
-      "toolProviders": "Exam tool providers"
+      "toolProviders": "Exam tool providers",
+      "realNames": {
+        "label": "Real names for admins",
+        "orgHelp": "When this is on, the admins of this organization see the real names and email addresses of its members wherever a pseudonym would otherwise appear. Admins only: graders, participants and everyone else keep seeing pseudonyms. Accounts from another organization's learning platform stay pseudonymous. Default: off.",
+        "groupHelp": "When this is on, the admins of this group see the real names of the group's members who take part in the group's projects, in those projects. Admins only: graders, participants and everyone else keep seeing pseudonyms. Default: off.",
+        "savedOn": "Real names for admins turned on",
+        "savedOff": "Real names for admins turned off",
+        "failed": "The setting could not be saved",
+        "marker": "Real name",
+        "markerTitle": "You see the real name here because the \"Real names for admins\" setting of your organization or group is on. Everyone else sees the pseudonym.",
+        "columnsMarker": "Real names shown (admin setting)",
+        "showHistory": "Show changes",
+        "hideHistory": "Hide changes",
+        "noHistory": "No changes yet.",
+        "eventOn": "{actor} turned the setting on ({scope})",
+        "eventOff": "{actor} turned the setting off ({scope})",
+        "scopeOrganization": "organization",
+        "scopeGroup": "group {group}",
+        "unknownActor": "Unknown"
+      }
     },
     "lti": {
       "extendedRequired": "LTI administration requires the extended edition."

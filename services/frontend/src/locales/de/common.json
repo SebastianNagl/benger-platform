@@ -4130,7 +4130,26 @@
       "editOrganization": "Organisation bearbeiten",
       "deleteOrganization": "Organisation löschen",
       "ocrModel": "Handschrift-Erkennung",
-      "toolProviders": "Hilfsmittel-Anbieter"
+      "toolProviders": "Hilfsmittel-Anbieter",
+      "realNames": {
+        "label": "Klarnamen für Admins",
+        "orgHelp": "Ist der Schalter an, sehen die Admins dieser Organisation überall, wo sonst ein Pseudonym steht, Klarnamen und E-Mail-Adressen der Mitglieder. Nur Admins: Korrigierende, Teilnehmende und alle anderen sehen weiter Pseudonyme. Konten aus der Lernplattform einer anderen Organisation bleiben pseudonym. Standard: aus.",
+        "groupHelp": "Ist der Schalter an, sehen die Admins dieser Gruppe in den Projekten der Gruppe die Klarnamen der Gruppenmitglieder, die dort teilnehmen. Nur Admins: Korrigierende, Teilnehmende und alle anderen sehen weiter Pseudonyme. Standard: aus.",
+        "savedOn": "Klarnamen für Admins eingeschaltet",
+        "savedOff": "Klarnamen für Admins ausgeschaltet",
+        "failed": "Die Einstellung konnte nicht gespeichert werden",
+        "marker": "Klarname",
+        "markerTitle": "Du siehst hier den Klarnamen, weil der Schalter „Klarnamen für Admins“ deiner Organisation oder Gruppe an ist. Alle anderen sehen das Pseudonym.",
+        "columnsMarker": "Klarnamen sichtbar (Admin-Einstellung)",
+        "showHistory": "Änderungen anzeigen",
+        "hideHistory": "Änderungen ausblenden",
+        "noHistory": "Noch keine Änderungen.",
+        "eventOn": "{actor} hat den Schalter eingeschaltet ({scope})",
+        "eventOff": "{actor} hat den Schalter ausgeschaltet ({scope})",
+        "scopeOrganization": "Organisation",
+        "scopeGroup": "Gruppe {group}",
+        "unknownActor": "Unbekannt"
+      }
     },
     "lti": {
       "extendedRequired": "Die LTI-Verwaltung erfordert die Extended Edition."

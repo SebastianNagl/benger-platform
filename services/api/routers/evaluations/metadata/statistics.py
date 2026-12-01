@@ -173,6 +173,8 @@ async def compute_project_statistics(
         # Build annotator name map and merge results — apply pseudonym
         # rule so user-facing model_id matches the leaderboard.
         sample_results = list(generation_sample_results)
+        # annotator:<display> key -> real-name label (real-name switch).
+        annotator_real_labels: dict = {}
         if annotation_eval_results:
             annotation_ids = list(set(r.annotation_id for r in annotation_eval_results if r.annotation_id))
             if annotation_ids:
@@ -180,6 +182,7 @@ async def compute_project_statistics(
                     await db.execute(
                         select(
                             Annotation.id,
+                            DBUser.id.label("user_id"),
                             DBUser.username,
                             DBUser.name,
                             DBUser.pseudonym,
@@ -197,6 +200,28 @@ async def compute_project_statistics(
                     )
                     for a in annotations_with_users
                 }
+
+                # Admins whose real-name switch covers an annotator see
+                # the real name as the row's label (the key stays).
+                from services.member_privacy import real_name_access
+
+                switch = await real_name_access(
+                    db,
+                    current_user,
+                    {a.user_id for a in annotations_with_users},
+                    project_id=project_id,
+                )
+                users_by_key: dict = {}
+                for a in annotations_with_users:
+                    key = f"annotator:{annotator_name_map[a.id]}"
+                    users_by_key.setdefault(key, {})[a.user_id] = a
+                for key, users in users_by_key.items():
+                    if len(users) != 1:
+                        continue
+                    (uid, a), = users.items()
+                    real = a.name or a.username
+                    if switch.reveals(uid) and real and key != f"annotator:{real}":
+                        annotator_real_labels[key] = f"Annotator: {real}"
 
                 for r in annotation_eval_results:
                     display = annotator_name_map.get(r.annotation_id, "Unknown")
@@ -370,7 +395,7 @@ async def compute_project_statistics(
                 if model_metrics:
                     by_model[model_id] = ModelStatistics(
                         model_id=model_id,
-                        model_name=model_id,  # Could be enhanced with lookup
+                        model_name=annotator_real_labels.get(model_id, model_id),
                         metrics=model_metrics,
                         sample_count=sample_count,
                     )

@@ -439,6 +439,13 @@ class Organization(Base):
     description = Column(Text, nullable=True)
     settings = Column(JSON, nullable=True, default={})  # Organization-specific configuration
     is_active = Column(Boolean, default=True, nullable=False)
+    # On: the org's admins (and superadmins working in it) see its members'
+    # real names wherever the app shows a pseudonym. Off by default. Read
+    # through shared/real_name_access.py, changed through
+    # PUT /organizations/{id}/real-names (which records the change).
+    admins_see_real_names = Column(
+        Boolean, nullable=False, default=False, server_default=sa.false()
+    )
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
 
@@ -506,6 +513,12 @@ class OrganizationGroup(Base):
     # The group's legal system ('DE' / 'FR'): NULL = follow the org's
     # settings.jurisdiction. Read through org_jurisdiction.group_jurisdiction.
     jurisdiction = Column(String(8), nullable=True)
+    # On: the group's admins see the real names of the group's members
+    # wherever the app shows a pseudonym. Off by default. Read through
+    # shared/real_name_access.py.
+    admins_see_real_names = Column(
+        Boolean, nullable=False, default=False, server_default=sa.false()
+    )
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
 
@@ -573,6 +586,49 @@ class OrganizationGroupMembership(Base):
             f"<OrganizationGroupMembership(group_id={self.group_id}, "
             f"user_id={self.user_id}, role={self.role})>"
         )
+
+
+class OrganizationSettingEvent(Base):
+    """History of changes to an organization's or a group's settings.
+
+    One row per change: who (``actor_user_id``), when, which setting, and
+    the old and new value. ``group_id`` names the group whose setting
+    changed (NULL = the organization's own); ``group_name`` is a snapshot,
+    so an entry stays readable after the group is deleted. Ids and values
+    only, no personal data. Read by the org's admins and superadmins
+    (``GET /organizations/{id}/setting-events``). Written today for the
+    real-name switches (``admins_see_real_names``).
+    """
+
+    __tablename__ = "organization_setting_events"
+
+    id = Column(String, primary_key=True)
+    organization_id = Column(
+        String,
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    group_id = Column(
+        String,
+        ForeignKey("organization_groups.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    group_name = Column(String(255), nullable=True)
+    actor_user_id = Column(
+        String, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    setting = Column(String(64), nullable=False)
+    old_value = Column(JSON, nullable=True)
+    new_value = Column(JSON, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (
+        Index(
+            "ix_organization_setting_events_org_created",
+            "organization_id",
+            "created_at",
+        ),
+    )
 
 
 class OrganizationApiKey(Base):
