@@ -125,6 +125,10 @@ TASK_QUEUES: dict[str, str] = {
     "tasks.evaluate_generation_cell": EVALUATION,
     "tasks.evaluate_annotation_cell": EVALUATION,
     "tasks.finalize_evaluation_run": EVALUATION,
+    # The semantic metrics of a grading on submit (metric_filters.HEAVY_METRICS):
+    # they load embedding models, which only this pool holds; the interactive
+    # pool grades the other methods and hands these on.
+    "tasks.run_single_sample_heavy_metrics": EVALUATION,
     # --- bulk: long single jobs. NOT on `aux` -- two concurrent exports would
     # block invitation mail, which is the same starvation just relocated.
     "tasks.export_project": BULK,

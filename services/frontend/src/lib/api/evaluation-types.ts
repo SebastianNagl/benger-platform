@@ -441,12 +441,17 @@ export interface AvailableMetric {
   /** Same, for `reference_fields`. */
   default_reference_fields?: string[]
   /** Whether this metric may run in IMMEDIATE (post-submit) evaluation.
-   * Heavy/semantic metrics (BERTScore, MoverScore, semantic similarity,
-   * FactCC, QAGS, coherence) load transformer models at compute time — fine
-   * for batch eval, too slow/heavy for instant per-submit feedback — so they
-   * set this `false` and are filtered out of immediate dispatch (mirrors
-   * `metric_filters.HEAVY_METRICS` on the backend). Defaults to `true`. */
+   * Defaults to `true`; every core metric does. An overlay sets `false` for
+   * a method it grades on the teacher's run only, and the wizard marks it
+   * "batch only". */
   immediate_eligible?: boolean
+  /** The metric runs in immediate evaluation on the evaluation lane: it
+   * loads a transformer model (BERTScore, MoverScore, semantic similarity,
+   * FactCC, QAGS, coherence), which the interactive workers do not hold, so
+   * its result arrives after the other methods' while the results modal
+   * lists it as pending. Mirrors `metric_filters.HEAVY_METRICS` on the
+   * backend. Defaults to `false`. */
+  immediate_delayed?: boolean
 }
 
 /**
@@ -1391,8 +1396,9 @@ export const METRIC_DEFINITIONS: Record<string, AvailableMetric> = {
     supports_parameters: false,
     display_scale: '0-1',
     summable: false,
-    // Loads a transformer model — batch eval only, not immediate feedback.
-    immediate_eligible: false,
+    // Loads a transformer model: graded on submit by the evaluation lane,
+    // after the other methods.
+    immediate_delayed: true,
   },
   moverscore: {
     name: 'moverscore',
@@ -1405,7 +1411,7 @@ export const METRIC_DEFINITIONS: Record<string, AvailableMetric> = {
     supports_parameters: false,
     display_scale: '0-1',
     summable: false,
-    immediate_eligible: false,
+    immediate_delayed: true,
   },
   semantic_similarity: {
     name: 'semantic_similarity',
@@ -1418,7 +1424,7 @@ export const METRIC_DEFINITIONS: Record<string, AvailableMetric> = {
     supports_parameters: false,
     display_scale: '0-1',
     summable: false,
-    immediate_eligible: false,
+    immediate_delayed: true,
   },
 
   // Factuality Metrics
@@ -1440,7 +1446,7 @@ export const METRIC_DEFINITIONS: Record<string, AvailableMetric> = {
     },
     display_scale: '0-1',
     summable: false,
-    immediate_eligible: false,
+    immediate_delayed: true,
   },
   qags: {
     name: 'qags',
@@ -1453,7 +1459,7 @@ export const METRIC_DEFINITIONS: Record<string, AvailableMetric> = {
     supports_parameters: false,
     display_scale: '0-1',
     summable: false,
-    immediate_eligible: false,
+    immediate_delayed: true,
   },
   coherence: {
     name: 'coherence',
@@ -1466,7 +1472,7 @@ export const METRIC_DEFINITIONS: Record<string, AvailableMetric> = {
     supports_parameters: false,
     display_scale: '0-1',
     summable: false,
-    immediate_eligible: false,
+    immediate_delayed: true,
   },
 
   // Codes
@@ -1749,15 +1755,25 @@ export function getMetricSummable(key: string): boolean {
 }
 
 /**
- * Whether a metric may run in immediate (post-submit) evaluation. Heavy /
- * semantic metrics opt out via `immediate_eligible: false`; everything else
- * (and any unregistered key) defaults to eligible. Mirrors
- * `metric_filters.is_immediate_eligible` on the backend — the dispatcher is
- * authoritative; this lets the wizard mark a metric as "batch only" in the UI.
+ * Whether a metric may run in immediate (post-submit) evaluation. A metric
+ * opts out via `immediate_eligible: false` (an overlay's teacher-run-only
+ * method); everything else (and any unregistered key) defaults to eligible.
+ * The dispatcher (`immediate_eval_dispatch.immediate_configs`) is
+ * authoritative; this lets the wizard mark a metric as "batch only".
  */
 export function isMetricImmediateEligible(key: string): boolean {
   const def = getMetricDefinitions()[key]
   return def?.immediate_eligible !== false
+}
+
+/**
+ * Whether a metric's result arrives after the others in immediate
+ * evaluation, because it runs on the evaluation lane
+ * (`immediate_delayed: true`, mirrors `metric_filters.HEAVY_METRICS`).
+ */
+export function isMetricImmediateDelayed(key: string): boolean {
+  const def = getMetricDefinitions()[key]
+  return def?.immediate_delayed === true
 }
 
 /**

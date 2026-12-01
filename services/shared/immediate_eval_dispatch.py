@@ -56,7 +56,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 import celery_queues
-from metric_filters import is_immediate_eligible
+from metric_filters import is_immediate_eligible, without_flagged_metrics
 from models import EvaluationRun, TaskEvaluation
 from project_models import Annotation, Project, Task
 from task_rubric_resolution import RUBRIC_MISSING, split_held_rubric_judges
@@ -112,7 +112,8 @@ def _select_immediate_configs(db, user_id, configs, project=None):
 def eligible_configs(project) -> list:
     """Enabled, immediate-eligible evaluation configs for a project.
 
-    Mirrors the ``/immediate`` endpoint's eligibility filter. Does NOT expand
+    The submitter's feature flags are applied per grading on top
+    (:func:`immediate_configs`). Does NOT expand
     the ``selected_methods`` shorthand (that derivation lives in an api-only
     module); callers that need it — currently only the endpoint — compute their
     own config list and pass it via ``configs=``.
@@ -124,6 +125,30 @@ def eligible_configs(project) -> list:
         for c in configs
         if c.get("enabled", True) and is_immediate_eligible(c.get("metric", ""))
     ]
+
+
+def immediate_configs(db, user_id, configs) -> list:
+    """The configs among ``configs`` that a grading on submit of ``user_id``
+    runs: the immediate-eligible ones (``metric_filters.is_immediate_eligible``)
+    without those whose metric belongs to a feature flag that is off for
+    ``user_id`` (``metric_filters.without_flagged_metrics``, e.g.
+    ``text_pattern``).
+
+    The one rule for what a grading on submit lists and runs. The
+    dispatcher stamps exactly these configs on the run it creates, the worker
+    runs exactly these (and unlists any other a run lists), and the extended
+    edition's ``/immediate`` endpoint selects through it too, so the results
+    modal never shows a method the worker does not run. ``configs`` are the
+    project's enabled configs; their order is kept. A flag that cannot be
+    read answers with its registered default
+    (``feature_flags.worker.flag_enabled_or_default``).
+    """
+    from feature_flags.worker import flag_enabled_or_default
+
+    eligible = [c for c in configs or [] if is_immediate_eligible(c.get("metric", ""))]
+    return without_flagged_metrics(
+        eligible, lambda name: flag_enabled_or_default(db, user_id, name)
+    )
 
 
 def eligible_metrics(configs) -> set:
@@ -825,7 +850,7 @@ def grading_retry_state(db, project, annotation) -> dict:
         or not getattr(project, "immediate_evaluation_enabled", False)
     ):
         return state
-    cfgs = eligible_configs(project)
+    cfgs = immediate_configs(db, annotation.completed_by, eligible_configs(project))
     if not cfgs or not gradable_configs(cfgs, parse_annotation_results(annotation)):
         return state
     blocked = latest_blocked_run(db, project.id, annotation)
@@ -935,6 +960,9 @@ def ensure_immediate_evaluation_outcome(
 ) -> EnsureOutcome:
     """:func:`ensure_immediate_evaluation`, also saying which branch ran."""
     cfgs = configs if configs is not None else eligible_configs(project)
+    # Only what the worker runs is listed and dispatched (feature flags of
+    # the submitter included).
+    cfgs = immediate_configs(db, user_id or getattr(annotation, "completed_by", None), cfgs)
     # Narrow a free/paid judge pair to the solver's tier BEFORE the expected
     # list is stamped, so all server-side triggers agree on the one config that
     # runs (community: no-op). ``user_id`` falls back to the annotation author.

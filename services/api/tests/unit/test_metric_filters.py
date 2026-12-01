@@ -178,3 +178,19 @@ class TestReleasePredicates:
         assert blob_awaits_release(draft_score) is True
         assert is_unreleased_feedback(draft_score) is False
         assert is_unreleased_feedback({"value": None, "details": {"feedback_only": True}}) is True
+
+
+def test_every_automatic_metric_is_immediate_eligible():
+    """The grading on submit runs semantic metrics too (on the evaluation
+    lane); only a person's Korrektur is never computed on submit."""
+    from metric_filters import HEAVY_METRICS, is_heavy_metric, is_immediate_eligible
+
+    for metric in sorted(HEAVY_METRICS):
+        assert is_heavy_metric(metric)
+        assert is_immediate_eligible(metric)
+    for metric in ("bleu", "exact_match", "accuracy", "llm_judge_custom", "text_pattern"):
+        assert is_immediate_eligible(metric)
+        assert not is_heavy_metric(metric)
+    assert not is_immediate_eligible("korrektur_falloesung")
+    assert not is_immediate_eligible("")
+    assert not is_immediate_eligible(None)
