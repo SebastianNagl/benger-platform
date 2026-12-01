@@ -736,7 +736,7 @@
       "summary": "Dans l'assistant (étape *Évaluation*) ou sur la page du projet sous **Configuration de l'évaluation → Méthodes d'évaluation**. Vous sélectionnez des méthodes, leur associez un **Champ de prédiction** (ce qui est évalué) et un **Champ de référence** (corrigé type) et, pour les juges LLM, choisissez le modèle d'évaluation.",
       "steps": [
         "**Lexicales** : Exact Match, BLEU, ROUGE, METEOR, chrF. Rapides, elles comparent la formulation avec la référence.",
-        "**Sémantiques** : Semantic Similarity, BERTScore, MoverScore. Elles comparent le sens à l'aide d'embeddings et ne s'exécutent que dans l'évaluation par lot.",
+        "**Sémantiques** : Semantic Similarity, BERTScore, MoverScore. Elles comparent le sens à l'aide d'embeddings. Dans l'évaluation immédiate, leurs résultats arrivent un peu après ceux des autres méthodes.",
         "**Classification** : Accuracy, Precision, Recall, F1 pour les tâches à choix.",
         "**LLM-as-Judge** : *Classic* (dimensions prédéfinies), *Custom* (prompt et critères propres), *Résolution de cas* (10 dimensions juridiques avec des points de note de 0 à 18), *LLM Custom Rubric* (grille d'évaluation générée automatiquement pour chaque tâche).",
         "**Correction humaine** : *Correction (Classic)* avec commentaires et annotations, *Correction (résolution de cas)* et *Correction (Custom Rubric)* selon le même schéma que le juge correspondant. Elles activent la page **Correction humaine** dans le projet.",
@@ -748,7 +748,7 @@
         "Pour le *Custom LLM Judge*, vous indiquez votre propre grille sous forme de critères avec description et nombre maximal de points. Avec un nombre maximal de points, le juge évalue tous les critères en un seul passage."
       ],
       "pitfalls": [
-        "Une méthode portant le badge **Par lot uniquement** ne s'exécute pas dans l'évaluation immédiate, car elle charge un grand modèle.",
+        "Une méthode portant le badge **Par lot uniquement** ne s'exécute pas dans l'évaluation immédiate, seulement dans l'évaluation par lot.",
         "Les juges LLM ont besoin d'une clé API pour le modèle d'évaluation. Sans clé, l'évaluation échoue.",
         "Le champ de prédiction et le champ de référence doivent exister. Après avoir renommé des champs dans le modèle d'annotation, adaptez les méthodes."
       ],
@@ -778,7 +778,7 @@
         "Les résultats perdus (onglet fermé, erreur réseau) sont rattrapés par une exécution horaire en arrière-plan."
       ],
       "pitfalls": [
-        "*Les méthodes d'évaluation configurées ne s'exécutent que dans l'évaluation par lots* : toutes les méthodes sont soit des corrections humaines, soit des métriques sémantiques. Ajoutez par exemple un juge LLM.",
+        "Si toutes les méthodes sont des corrections humaines, l'évaluation immédiate n'a rien à exécuter. Ajoutez par exemple un juge LLM.",
         "L'évaluation immédiate fait partie de l'édition étendue."
       ],
       "keywords": [

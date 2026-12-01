@@ -264,9 +264,21 @@ describe('EvaluationsClient - uncovered methods', () => {
         message: 'working',
         results: [judgeResult],
         methods: [
-          { metric_name: 'llm_judge_custom', display_name: 'Judge', status: 'done' },
-          { metric_name: 'bertscore', display_name: 'BERTScore', status: 'pending' },
-          { metric_name: 'semantic_similarity', display_name: 'Sim', status: 'pending' },
+          {
+            metric_name: 'llm_judge_custom',
+            display_name: 'Judge',
+            status: 'done',
+          },
+          {
+            metric_name: 'bertscore',
+            display_name: 'BERTScore',
+            status: 'pending',
+          },
+          {
+            metric_name: 'semantic_similarity',
+            display_name: 'Sim',
+            status: 'pending',
+          },
         ],
       })
 
@@ -289,8 +301,16 @@ describe('EvaluationsClient - uncovered methods', () => {
         results: [],
         methods: [
           { metric_name: 'bleu', display_name: 'BLEU', status: 'done' },
-          { metric_name: 'llm_judge_custom', display_name: 'Judge', status: 'pending' },
-          { metric_name: 'bertscore', display_name: 'BERTScore', status: 'pending' },
+          {
+            metric_name: 'llm_judge_custom',
+            display_name: 'Judge',
+            status: 'pending',
+          },
+          {
+            metric_name: 'bertscore',
+            display_name: 'BERTScore',
+            status: 'pending',
+          },
         ],
       })
 
@@ -311,7 +331,11 @@ describe('EvaluationsClient - uncovered methods', () => {
         message: 'working',
         results: [],
         methods: [
-          { metric_name: 'bertscore', display_name: 'BERTScore', status: 'pending' },
+          {
+            metric_name: 'bertscore',
+            display_name: 'BERTScore',
+            status: 'pending',
+          },
         ],
       })
 
