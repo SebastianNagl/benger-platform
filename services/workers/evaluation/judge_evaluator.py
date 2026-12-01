@@ -82,7 +82,7 @@ def _evaluate_llm_judge_single_impl(
     judge_constraints = (
         getattr(judge_model_obj, "parameter_constraints", None) or None
     )
-    _judge_temp, _ = tasks._clamp_temperature_to_constraint(
+    _judge_temp, _ = tasks.clamp_temperature_to_constraint(
         _resolve_judge("temperature", 0.0), judge_constraints
     )
     # Per-metric floor on the DEFAULT max_tokens: a Bewertungsbogen judge
@@ -154,9 +154,9 @@ def _evaluate_llm_judge_single_impl(
         )
         # Grade against the Musterlösung when the task carries one — mirrors
         # the bulk cell path's ground-truth swap.
-        muster = tasks._get_insensitive(
+        muster = tasks.get_insensitive(
             (rubric_task_row.data or {}), "musterloesung"
-        ) or tasks._get_insensitive((rubric_task_row.data or {}), "musterlösung")
+        ) or tasks.get_insensitive((rubric_task_row.data or {}), "musterlösung")
         if muster:
             reference = str(muster)
 

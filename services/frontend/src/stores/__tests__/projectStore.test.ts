@@ -1294,56 +1294,6 @@ describe('ProjectStore', () => {
     })
   })
 
-  describe('createAnnotation', () => {
-    it('should create annotation and advance task', async () => {
-      const annotation = createMockAnnotation()
-      mockProjectsAPI.createAnnotation.mockResolvedValue(annotation)
-
-      const tasks = [createMockTask({ id: '1' }), createMockTask({ id: '2' })]
-
-      act(() => {
-        useProjectStore.setState({
-          taskCycle: tasks,
-          currentTaskIndex: 0,
-          currentTask: tasks[0],
-        })
-      })
-
-      let result: Annotation | undefined
-      await act(async () => {
-        result = await useProjectStore.getState().createAnnotation('1', [])
-      })
-
-      expect(result).toEqual(annotation)
-      expect(mockToast.success).toHaveBeenCalledWith(
-        'store.project.annotationSaved',
-      )
-
-      // Task should be removed from cycle, index stays at 0 (now pointing to task 2)
-      const state = useProjectStore.getState()
-      expect(state.currentTaskIndex).toBe(0)
-      expect(state.taskCycle).toHaveLength(1)
-      expect(state.currentTask?.id).toBe('2')
-    })
-
-    it('should handle annotation errors', async () => {
-      mockProjectsAPI.createAnnotation.mockRejectedValue(
-        new Error('Save failed'),
-      )
-
-      await expect(async () => {
-        await act(async () => {
-          await useProjectStore.getState().createAnnotation('1', [])
-        })
-      }).rejects.toThrow('Save failed')
-
-      const state = useProjectStore.getState()
-      expect(state.error).toBe('Save failed')
-      expect(state.loading).toBe(false)
-      expect(mockToast.error).toHaveBeenCalledWith('Save failed')
-    })
-  })
-
   describe('createAnnotationInternal', () => {
     it('should create annotation without advancing when skipAdvance is true', async () => {
       const annotation = createMockAnnotation()
@@ -1644,18 +1594,6 @@ describe('ProjectStore', () => {
       // Should remove task (default behavior = requeue_for_others)
       expect(state.taskCycle).toHaveLength(1)
       expect(state.currentTask?.id).toBe('2')
-    })
-  })
-
-  describe('evaluateLLMResponses', () => {
-    it('should show not implemented message', async () => {
-      await act(async () => {
-        await useProjectStore.getState().evaluateLLMResponses('1')
-      })
-
-      expect(mockToastSetup.info).toHaveBeenCalledWith(
-        'store.project.evaluationNotImplemented',
-      )
     })
   })
 
@@ -2072,82 +2010,6 @@ describe('ProjectStore', () => {
       const state = useProjectStore.getState()
       expect(state.error).toBe('Import failed')
       expect(state.loading).toBe(false)
-    })
-  })
-
-  describe('createAnnotation with max annotations error', () => {
-    it('should handle max annotations limit in open mode', async () => {
-      mockProjectsAPI.createAnnotation.mockRejectedValue(
-        new Error('Maximum annotations limit reached'),
-      )
-
-      const tasks = [createMockTask({ id: '1' }), createMockTask({ id: '2' })]
-
-      act(() => {
-        useProjectStore.setState({
-          currentProject: createMockProject({ assignment_mode: undefined }),
-          currentTask: tasks[0],
-          taskCycle: tasks,
-          currentTaskIndex: 0,
-        })
-      })
-
-      await act(async () => {
-        const result = await useProjectStore
-          .getState()
-          .createAnnotation('1', [])
-        expect(result).toBeNull()
-      })
-
-      const state = useProjectStore.getState()
-      expect(state.taskCycle).toHaveLength(1)
-      expect(state.loading).toBe(false)
-    })
-
-    it('should set allTasksCompleted when max annotations on last task in open mode', async () => {
-      mockProjectsAPI.createAnnotation.mockRejectedValue(
-        new Error('Maximum annotations limit reached'),
-      )
-
-      act(() => {
-        useProjectStore.setState({
-          currentProject: createMockProject({ assignment_mode: undefined }),
-          currentTask: createMockTask({ id: '1' }),
-          taskCycle: [createMockTask({ id: '1' })],
-          currentTaskIndex: 0,
-        })
-      })
-
-      await act(async () => {
-        await useProjectStore.getState().createAnnotation('1', [])
-      })
-
-      expect(useProjectStore.getState().allTasksCompleted).toBe(true)
-    })
-
-    it('should handle max annotations limit in auto mode', async () => {
-      mockProjectsAPI.createAnnotation.mockRejectedValue(
-        new Error('Maximum annotations limit reached'),
-      )
-      mockProjectsAPI.getNextTask.mockResolvedValue(null)
-
-      act(() => {
-        useProjectStore.setState({
-          currentProject: createMockProject({
-            id: 'p1',
-            assignment_mode: 'auto',
-          }),
-          currentTask: createMockTask({ id: '1' }),
-          taskCycle: [createMockTask({ id: '1' })],
-          currentTaskIndex: 0,
-        })
-      })
-
-      await act(async () => {
-        await useProjectStore.getState().createAnnotation('1', [])
-      })
-
-      expect(useProjectStore.getState().allTasksCompleted).toBe(true)
     })
   })
 

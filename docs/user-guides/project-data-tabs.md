@@ -152,6 +152,5 @@ The evaluation tab is currently a placeholder and will include:
 4. Check URL parameters are correctly formatted
 
 ## Related Documentation
-- [Project Management](./project-management.md)
-- [LLM Integration](./llm-integration.md)
+- [Managing Multiple Projects](./managing-multiple-projects.md)
 - [Native Annotation System](./native-annotation-system.md)

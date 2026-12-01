@@ -253,7 +253,7 @@ async def _resolve_model_scope_org(
     active membership required. Neither: the user's personal keys.
     """
     if project_id:
-        from routers.projects.helpers import check_project_accessible_async
+        from services.project_access import check_project_accessible_async
         from org_resolution import BillingOrgNotAllowed, resolve_dispatch_org_for_project_async
 
         if not await check_project_accessible_async(db, current_user, project_id):
@@ -299,7 +299,7 @@ async def get_billing_options(
     runs on a project, with the providers each one has keys for, and the
     org the default rule picks when nothing is chosen. The dialogs show a
     "billed to" choice when there is more than one option."""
-    from routers.projects.helpers import check_project_accessible_async
+    from services.project_access import check_project_accessible_async
     from org_resolution import billing_org_options_async, resolve_dispatch_org_for_project_async
     from services.org_api_key_service import org_api_key_service
 

@@ -22,6 +22,7 @@ import {
   useResultsData,
   useTaskModelData,
 } from '@/components/evaluation/results/useResultsData'
+import { RealNameMarker } from '@/components/organization/RealNamesSetting'
 import { Button } from '@/components/shared/Button'
 import { Card } from '@/components/shared/Card'
 import { LoadingSpinner } from '@/components/shared/LoadingSpinner'
@@ -43,7 +44,8 @@ import { METRIC_ORDER } from '@/lib/api/evaluation-types'
 import { projectsAPI } from '@/lib/api/projects'
 import { Task } from '@/lib/api/types'
 import { localizedEvalConfigName } from '@/lib/evaluation/evalName'
-import { formatDecimal } from '@/lib/i18n/locales'
+import { EMPTY_VALUE, formatDecimal } from '@/lib/i18n/locales'
+import { annotatorLabel } from '@/lib/utils/displayName'
 import { Task as LabelStudioTask } from '@/types/labelStudio'
 import { canStartGeneration } from '@/utils/permissions'
 import {
@@ -998,10 +1000,10 @@ export function EvaluationResults({
   }
 
   // Academic formatting: 3 decimal places for 0-1 scores (ACL/NeurIPS standard)
-  // Returns 'N/A' for null/undefined scores (e.g., failed evaluations)
+  // A dash for null/undefined scores (e.g., failed evaluations)
   const formatScore = (score: number | null | undefined) => {
     if (score === null || score === undefined) {
-      return 'N/A'
+      return EMPTY_VALUE
     }
     return formatDecimal(score, locale, 3)
   }
@@ -1576,9 +1578,14 @@ export function EvaluationResults({
                         </th>
                         {displayModels.map((modelId) => {
                           const isAnnotator = modelId.startsWith('annotator:')
-                          // For annotators, show just the username (strip "Annotator: " prefix and "annotator:" id prefix)
+                          // For annotators, the server's label without its
+                          // "Annotator: " prefix (it can differ from the id
+                          // for an admin's real-name switch).
                           const displayName = isAnnotator
-                            ? modelId.replace(/^annotator:/, '')
+                            ? annotatorLabel(
+                                modelId,
+                                taskModelData.model_names[modelId],
+                              )
                             : taskModelData.model_names[modelId] ||
                               externalModelNames[modelId] ||
                               modelId
@@ -1597,6 +1604,12 @@ export function EvaluationResults({
                                 >
                                   {displayName}
                                 </span>
+                                <RealNameMarker
+                                  shown={(
+                                    taskModelData.real_name_columns || []
+                                  ).includes(modelId)}
+                                  data-testid={`real-name-column-${modelId}`}
+                                />
                               </div>
                             </th>
                           )

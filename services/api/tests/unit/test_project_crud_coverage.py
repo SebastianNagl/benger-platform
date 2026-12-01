@@ -283,7 +283,7 @@ class TestProjectHelpersCoverage:
         assert response.generation_models_count == 2
 
     def test_get_accessible_project_ids_superadmin_with_opt_in(self):
-        from routers.projects.helpers import get_accessible_project_ids
+        from services.project_access import get_accessible_project_ids
         user = Mock()
         user.is_superadmin = True
         mock_db = MagicMock()
@@ -294,7 +294,7 @@ class TestProjectHelpersCoverage:
         assert result is None
 
     def test_get_accessible_project_ids_superadmin_default_is_org_agnostic(self):
-        from routers.projects.helpers import get_accessible_project_ids
+        from services.project_access import get_accessible_project_ids
         user = Mock()
         user.is_superadmin = True
         user.id = "super-1"
@@ -308,7 +308,7 @@ class TestProjectHelpersCoverage:
         assert result == ["org-a-proj", "org-b-proj", "own-private"]
 
     def test_get_accessible_project_ids_private(self):
-        from routers.projects.helpers import get_accessible_project_ids
+        from services.project_access import get_accessible_project_ids
         user = Mock()
         user.is_superadmin = False
         user.id = "u1"
@@ -322,7 +322,7 @@ class TestProjectHelpersCoverage:
     def test_get_accessible_project_ids_foreign_context_no_403(self):
         # The selected organization is not a read boundary: a context the
         # caller is no member of yields their union like any other context.
-        from routers.projects.helpers import get_accessible_project_ids
+        from services.project_access import get_accessible_project_ids
         user = Mock()
         user.is_superadmin = False
         user.id = "u1"
@@ -336,10 +336,10 @@ class TestProjectHelpersCoverage:
             kind=None, is_archived=False,
         )
         mock_db.execute.return_value.all.return_value = [row]
-        with patch("routers.projects.helpers.get_user_with_memberships", return_value=loaded), patch(
-            "routers.projects.helpers.get_lti_staff_project_ids", return_value=set()
-        ), patch("routers.projects.helpers.get_user_group_context", return_value={}), patch(
-            "routers.projects.helpers._lti_protected_org_ids", return_value=set()
+        with patch("services.project_access.get_user_with_memberships", return_value=loaded), patch(
+            "services.project_access.get_lti_staff_project_ids", return_value=set()
+        ), patch("services.project_access.get_user_group_context", return_value={}), patch(
+            "services.project_access.protected_lti_org_ids", return_value=set()
         ):
             assert get_accessible_project_ids(mock_db, user) == ["p-other"]
 
@@ -347,7 +347,7 @@ class TestProjectHelpersCoverage:
         # Regression: a superadmin switching to an org they don't formally
         # belong to must NOT get "You are not a member of this organization".
         # They get the full org-agnostic view.
-        from routers.projects.helpers import get_accessible_project_ids
+        from services.project_access import get_accessible_project_ids
         user = Mock()
         user.is_superadmin = True
         user.id = "super-1"
@@ -360,13 +360,13 @@ class TestProjectHelpersCoverage:
         assert result == ["p1"]
 
     def test_check_project_accessible_superadmin(self):
-        from routers.projects.helpers import check_project_accessible
+        from services.project_access import check_project_accessible
         user = Mock()
         user.is_superadmin = True
         assert check_project_accessible(MagicMock(), user, "proj-1") == True  # noqa: E712
 
     def test_check_project_accessible_not_found(self):
-        from routers.projects.helpers import check_project_accessible
+        from services.project_access import check_project_accessible
         user = Mock()
         user.is_superadmin = False
         mock_db = MagicMock()
@@ -374,7 +374,7 @@ class TestProjectHelpersCoverage:
         assert check_project_accessible(mock_db, user, "proj-1") == False  # noqa: E712
 
     def test_check_project_accessible_private_context_owner(self):
-        from routers.projects.helpers import check_project_accessible
+        from services.project_access import check_project_accessible
         user = Mock()
         user.is_superadmin = False
         user.id = "u1"
@@ -387,7 +387,7 @@ class TestProjectHelpersCoverage:
         assert check_project_accessible(mock_db, user, "proj-1") == True  # noqa: E712
 
     def test_check_project_accessible_private_context_not_owner(self):
-        from routers.projects.helpers import check_project_accessible
+        from services.project_access import check_project_accessible
         user = Mock()
         user.is_superadmin = False
         user.id = "u1"
@@ -399,7 +399,7 @@ class TestProjectHelpersCoverage:
         assert check_project_accessible(mock_db, user, "proj-1") == False  # noqa: E712
 
     def test_check_project_accessible_org_not_in_project(self):
-        from routers.projects.helpers import check_project_accessible
+        from services.project_access import check_project_accessible
         user = Mock()
         user.is_superadmin = False
         user.id = "u1"
@@ -423,13 +423,13 @@ class TestProjectHelpersCoverage:
         assert check_project_accessible(mock_db, user, "proj-1") == False  # noqa: E712
 
     def test_check_task_assigned_to_user_open_mode(self):
-        from routers.projects.helpers import check_task_assigned_to_user
+        from services.project_access import check_task_assigned_to_user
         project = Mock()
         project.assignment_mode = "open"
         assert check_task_assigned_to_user(MagicMock(), Mock(), "t1", project) == True  # noqa: E712
 
     def test_check_task_assigned_to_user_superadmin(self):
-        from routers.projects.helpers import check_task_assigned_to_user
+        from services.project_access import check_task_assigned_to_user
         user = Mock()
         user.is_superadmin = True
         project = Mock()
@@ -437,13 +437,13 @@ class TestProjectHelpersCoverage:
         assert check_task_assigned_to_user(MagicMock(), user, "t1", project) == True  # noqa: E712
 
     def test_check_user_can_edit_project_superadmin(self):
-        from routers.projects.helpers import check_user_can_edit_project
+        from services.project_access import check_user_can_edit_project
         user = Mock()
         user.is_superadmin = True
         assert check_user_can_edit_project(MagicMock(), user, "proj-1") == True  # noqa: E712
 
     def test_check_user_can_edit_project_creator(self):
-        from routers.projects.helpers import check_user_can_edit_project
+        from services.project_access import check_user_can_edit_project
         user = Mock()
         user.is_superadmin = False
         user.id = "u1"
@@ -455,7 +455,7 @@ class TestProjectHelpersCoverage:
         assert check_user_can_edit_project(mock_db, user, "proj-1") == True  # noqa: E712
 
     def test_check_user_can_edit_project_no_permission(self):
-        from routers.projects.helpers import check_user_can_edit_project
+        from services.project_access import check_user_can_edit_project
         user = Mock()
         user.is_superadmin = False
         user.id = "u1"
@@ -507,7 +507,7 @@ class TestProjectHelpersLegacyAccess:
     """Additional tests for legacy access mode in check_project_accessible."""
 
     def test_legacy_private_project_owner(self):
-        from routers.projects.helpers import check_project_accessible
+        from services.project_access import check_project_accessible
         user = Mock()
         user.is_superadmin = False
         user.id = "u1"
@@ -521,7 +521,7 @@ class TestProjectHelpersLegacyAccess:
         assert check_project_accessible(mock_db, user, "proj-1") == True  # noqa: E712
 
     def test_legacy_private_project_not_owner(self):
-        from routers.projects.helpers import check_project_accessible
+        from services.project_access import check_project_accessible
         user = Mock()
         user.is_superadmin = False
         user.id = "u1"
@@ -533,7 +533,7 @@ class TestProjectHelpersLegacyAccess:
         assert check_project_accessible(mock_db, user, "proj-1") == False  # noqa: E712
 
     def test_legacy_no_orgs_is_creator(self):
-        from routers.projects.helpers import check_project_accessible
+        from services.project_access import check_project_accessible
         user = Mock()
         user.is_superadmin = False
         user.id = "u1"

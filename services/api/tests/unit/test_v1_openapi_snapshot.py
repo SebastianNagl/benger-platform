@@ -41,7 +41,7 @@ def test_committed_spec_matches_build():
 
 @needs_docs
 def test_committed_scope_table_matches_registry():
-    assert SCOPES.read_text(encoding="utf-8") == scopes_markdown()
+    assert SCOPES.read_text(encoding="utf-8") == scopes_markdown(app)
 
 
 def test_spec_shape():

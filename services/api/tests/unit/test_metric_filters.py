@@ -12,7 +12,6 @@ from metric_filters import (
     GRADE_POINT_LIFT_BASES,
     blob_awaits_release,
     details_await_release,
-    is_unreleased_feedback,
     metric_awaits_release,
     metric_key_counts_as_evaluation,
     metric_key_is_real,
@@ -173,11 +172,11 @@ class TestReleasePredicates:
         assert details_await_release({"rubric_id": "r"}) is False
         assert details_await_release(None) is False
 
-    def test_feedback_predicate_keeps_its_meaning(self):
+    def test_blob_awaits_release(self):
         draft_score = {"value": 0.6, "details": {"review": {"status": "draft"}}}
         assert blob_awaits_release(draft_score) is True
-        assert is_unreleased_feedback(draft_score) is False
-        assert is_unreleased_feedback({"value": None, "details": {"feedback_only": True}}) is True
+        assert blob_awaits_release({"value": None, "details": {"feedback_only": True}}) is True
+        assert blob_awaits_release({"value": 0.6, "details": {"review": {"status": "released"}}}) is False
 
 
 def test_every_automatic_metric_is_immediate_eligible():

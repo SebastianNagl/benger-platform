@@ -17,7 +17,7 @@ import { LoadingSpinner } from '@/components/shared/LoadingSpinner'
 import { useI18n } from '@/contexts/I18nContext'
 import { isFeedbackOnlyResult } from '@/lib/evaluation/feedbackOnly'
 import { getMetricDetail } from '@/lib/extensions/metricRenderers'
-import { formatDecimal, intlTag } from '@/lib/i18n/locales'
+import { EMPTY_VALUE, formatDecimal, intlTag } from '@/lib/i18n/locales'
 
 import type {
   AnnotationData,
@@ -42,7 +42,7 @@ interface ResultsTabsProps {
 // Format metric value for display
 const formatMetricValue = (value: any, locale: string): string => {
   if (value === null || value === undefined) {
-    return 'N/A'
+    return EMPTY_VALUE
   }
   if (typeof value === 'number') {
     // Whole numbers (grade points, counts) without decimals: in German

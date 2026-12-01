@@ -156,14 +156,14 @@ def _build_judge_context(
     """
     import tasks
 
-    _get_insensitive = tasks._get_insensitive
+    get_insensitive = tasks.get_insensitive
     data = task_data or {}
     context = ""
     if include_case:
         case_text = (
-            _get_insensitive(data, "text")
-            or _get_insensitive(data, "input")
-            or _get_insensitive(data, "sachverhalt")
+            get_insensitive(data, "text")
+            or get_insensitive(data, "input")
+            or get_insensitive(data, "sachverhalt")
             or ""
         )
         context = str(case_text) if case_text else ""
@@ -171,12 +171,12 @@ def _build_judge_context(
         ("bearbeitervermerk", "## Bearbeitervermerk"),
         ("zusatzmaterial", "## Zusatzmaterial"),
     ):
-        value = str(_get_insensitive(data, key) or "").strip()
+        value = str(get_insensitive(data, key) or "").strip()
         if value:
             block = f"{heading}\n\n{value}"
             context = f"{context}\n\n{block}" if context else block
     if include_korrekturhinweise:
-        hints = str(_get_insensitive(data, "korrekturhinweise") or "").strip()
+        hints = str(get_insensitive(data, "korrekturhinweise") or "").strip()
         if hints:
             hint_block = (
                 "Zusätzliche Hinweise für die Korrektur "
@@ -384,7 +384,7 @@ def evaluate_generation_cell_impl(
     _classify_cell_failure = tasks._classify_cell_failure
     _extract_field_value_from_annotation = tasks._extract_field_value_from_annotation
     _extract_field_value_from_parsed_annotation = tasks._extract_field_value_from_parsed_annotation
-    _get_insensitive = tasks._get_insensitive
+    get_insensitive = tasks.get_insensitive
     _llm_judge_columns_from_result = tasks._llm_judge_columns_from_result
     _pop_judge_reasoning = tasks._pop_judge_reasoning
     _normalize_field_key = tasks._normalize_field_key
@@ -625,25 +625,25 @@ def evaluate_generation_cell_impl(
                             # The Falllösung hook takes the exam parts and
                             # the hints as separate kwargs.
                             bearbeitervermerk = (
-                                _get_insensitive(task.data, "bearbeitervermerk")
+                                get_insensitive(task.data, "bearbeitervermerk")
                                 if task.data
                                 else ""
                             ) or ""
                             zusatzmaterial = (
-                                _get_insensitive(task.data, "zusatzmaterial")
+                                get_insensitive(task.data, "zusatzmaterial")
                                 if task.data
                                 else ""
                             ) or ""
                             korrekturhinweise = (
-                                _get_insensitive(task.data, "korrekturhinweise")
+                                get_insensitive(task.data, "korrekturhinweise")
                                 if task.data
                                 else ""
                             ) or ""
                             eval_ground_truth = str(ground_truth) if ground_truth else ""
                             if metric in ("llm_judge_falloesung", "llm_judge_rubric") and task.data:
                                 muster = (
-                                    _get_insensitive(task.data, "musterloesung")
-                                    or _get_insensitive(task.data, "musterlösung")
+                                    get_insensitive(task.data, "musterloesung")
+                                    or get_insensitive(task.data, "musterlösung")
                                 )
                                 if muster:
                                     eval_ground_truth = str(muster)
@@ -784,7 +784,7 @@ def evaluate_generation_cell_impl(
                                         ),
                                     )()
                                     sachverhalt = (
-                                        _get_insensitive(task.data, "sachverhalt")
+                                        get_insensitive(task.data, "sachverhalt")
                                         if task.data
                                         else ""
                                     )
@@ -1149,7 +1149,7 @@ def evaluate_annotation_cell_impl(
     _bump_evaluation_counters = tasks._bump_evaluation_counters
     _classify_cell_failure = tasks._classify_cell_failure
     _extract_field_value_from_annotation = tasks._extract_field_value_from_annotation
-    _get_insensitive = tasks._get_insensitive
+    get_insensitive = tasks.get_insensitive
     _llm_judge_columns_from_result = tasks._llm_judge_columns_from_result
     _pop_judge_reasoning = tasks._pop_judge_reasoning
     _normalize_field_key = tasks._normalize_field_key
@@ -1343,8 +1343,8 @@ def evaluate_annotation_cell_impl(
                                 eval_ground_truth = str(ground_truth) if ground_truth else ""
                                 if metric in ("llm_judge_falloesung", "llm_judge_rubric") and task.data:
                                     muster = (
-                                        _get_insensitive(task.data, "musterloesung")
-                                        or _get_insensitive(task.data, "musterlösung")
+                                        get_insensitive(task.data, "musterloesung")
+                                        or get_insensitive(task.data, "musterlösung")
                                     )
                                     if muster:
                                         eval_ground_truth = str(muster)
@@ -1487,7 +1487,7 @@ def evaluate_annotation_cell_impl(
                                             ),
                                         )()
                                         sachverhalt = (
-                                            _get_insensitive(task.data, "sachverhalt")
+                                            get_insensitive(task.data, "sachverhalt")
                                             if task.data
                                             else ""
                                         )

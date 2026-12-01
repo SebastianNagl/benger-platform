@@ -3,10 +3,10 @@
 - ``<Likert>`` is a supported label-config tag (the frontend renders it, the
   validator used to reject it, so the shipped UTAUT template could not be
   validated).
-- ``questionnaire_config`` is validated when a project is saved.
+- The after_submit questionnaire is validated when it is saved.
 - ``required="true"`` questions must be answered to submit a response.
 - Each response records the SHA-256 of the config it answered.
-- One response per annotation is held by a unique index.
+- One response per annotation is held by a unique constraint.
 """
 
 import hashlib
@@ -25,7 +25,6 @@ from main import app
 from models import User
 from project_models import (
     Annotation,
-    PostAnnotationResponse,
     Project,
     ProjectQuestionnaire,
     QuestionnaireResponse,
@@ -250,14 +249,21 @@ async def _seed(db, *, questionnaire_config=EXTENDED_TEMPLATE, superadmin=False)
     )
     db.add(user)
     await db.flush()
-    project = Project(
-        id=_uid(),
-        title="Questionnaire Project",
-        created_by=user.id,
-        questionnaire_enabled=True,
-        questionnaire_config=questionnaire_config,
-    )
+    project = Project(id=_uid(), title="Questionnaire Project", created_by=user.id)
     db.add(project)
+    await db.flush()
+    db.add(
+        ProjectQuestionnaire(
+            id=_uid(),
+            project_id=project.id,
+            trigger="after_submit",
+            enabled=True,
+            config=questionnaire_config,
+            required=True,
+            frequency="once_per_submission",
+            version=1,
+        )
+    )
     await db.flush()
     task = Task(id=_uid(), project_id=project.id, data={"text": "x"}, inner_id=1)
     db.add(task)
@@ -305,8 +311,8 @@ async def _submit(client, project, task, annotation, result):
     p = _patch_access()
     with p[0], p[1], p[2]:
         return await client.post(
-            f"/api/projects/{project.id}/tasks/{task.id}/questionnaire-response",
-            json={"annotation_id": annotation.id, "result": result},
+            f"/api/projects/{project.id}/questionnaires/after_submit/responses",
+            json={"task_id": task.id, "annotation_id": annotation.id, "result": result},
         )
 
 
@@ -368,8 +374,8 @@ class TestSubmitRequired:
                 async_test_client, project, task, annotation, ALL_REQUIRED_ANSWERED
             )
         assert first.status_code == 200
-        assert second.status_code == 400
-        assert "already submitted" in second.json()["detail"]
+        assert second.status_code == 409
+        assert second.json()["detail"]["code"] == "questionnaire_already_answered"
         assert len(await _stored(async_test_db, annotation)) == 1
 
     async def test_racing_insert_reports_duplicate(self, async_test_client, async_test_db):
@@ -412,8 +418,8 @@ class TestSubmitRequired:
                 async_test_client, project, task, annotation, ALL_REQUIRED_ANSWERED
             )
         assert raced
-        assert resp.status_code == 400
-        assert "already submitted" in resp.json()["detail"]
+        assert resp.status_code == 409
+        assert resp.json()["detail"]["code"] == "questionnaire_already_answered"
 
 
     async def test_integrity_error_without_duplicate_is_not_reported_as_one(
@@ -443,11 +449,17 @@ class TestSubmitRequired:
 class TestUniqueIndex:
     async def test_two_responses_for_one_annotation_rejected_by_db(self, async_test_db):
         user, project, task, annotation = await _seed(async_test_db)
+        questionnaire = (
+            await async_test_db.execute(
+                select(ProjectQuestionnaire).where(ProjectQuestionnaire.project_id == project.id)
+            )
+        ).scalar_one()
         for _ in range(2):
             async_test_db.add(
-                PostAnnotationResponse(
-                    id=_uid(), annotation_id=annotation.id, task_id=task.id,
-                    project_id=project.id, user_id=user.id, result=[],
+                QuestionnaireResponse(
+                    id=_uid(), project_id=project.id, questionnaire_id=questionnaire.id,
+                    trigger="after_submit", annotation_id=annotation.id, task_id=task.id,
+                    user_id=user.id, subject_key=f"annotation:{annotation.id}", result=[],
                 )
             )
         with pytest.raises(IntegrityError):
@@ -457,81 +469,13 @@ class TestUniqueIndex:
 
 @pytest.mark.asyncio
 class TestSaveValidation:
-    async def _patch(self, client, project, body):
-        return await client.patch(f"/api/projects/{project.id}", json=body)
-
-    async def test_invalid_config_rejected_with_errors(self, async_test_client, async_test_db):
-        user, project, _, _ = await _seed(async_test_db, superadmin=True)
-        with _as_user(user):
-            resp = await self._patch(
-                async_test_client,
-                project,
-                {"questionnaire_config": '<View><Ratng name="q" toName="q"/></View>'},
-            )
-        assert resp.status_code == 422
-        detail = resp.json()["detail"]
-        assert detail["code"] == "invalid_questionnaire_config"
-        assert detail["errors"] == ["Unsupported field type: 'Ratng'"]
-        # The toast shows ``message``: it carries the errors themselves.
-        assert "Unsupported field type: 'Ratng'" in detail["message"]
-        await async_test_db.refresh(project)
-        assert project.questionnaire_config == EXTENDED_TEMPLATE
-
-    async def test_malformed_xml_rejected(self, async_test_client, async_test_db):
-        user, project, _, _ = await _seed(async_test_db, superadmin=True)
-        with _as_user(user):
-            resp = await self._patch(
-                async_test_client, project, {"questionnaire_config": "<View><Rating"}
-            )
-        assert resp.status_code == 422
-        assert resp.json()["detail"]["errors"][0].startswith("XML parsing failed")
-
-    async def test_config_without_renderable_question_rejected(
-        self, async_test_client, async_test_db
-    ):
-        user, project, _, _ = await _seed(async_test_db, superadmin=True)
-        with _as_user(user):
-            resp = await self._patch(
-                async_test_client,
-                project,
-                {"questionnaire_config": '<View><Checkbox name="ok" toName="ok"/></View>'},
-            )
-        assert resp.status_code == 422
-        assert "has no question" in resp.json()["detail"]["errors"][0]
-        await async_test_db.refresh(project)
-        assert project.questionnaire_config == EXTENDED_TEMPLATE
-
     async def test_likert_template_saves(self, async_test_client, async_test_db):
         user, project, _, _ = await _seed(async_test_db, superadmin=True)
-        with _as_user(user):
-            resp = await self._patch(
-                async_test_client, project, {"questionnaire_config": UTAUT_TEMPLATE}
+        p = _patch_access()
+        with _as_user(user), p[0], p[1], p[2]:
+            resp = await async_test_client.put(
+                f"/api/projects/{project.id}/questionnaires/after_submit",
+                json={"enabled": True, "config": UTAUT_TEMPLATE},
             )
         assert resp.status_code == 200, resp.text
-        assert resp.json()["questionnaire_config"] == UTAUT_TEMPLATE
-
-    async def test_unchanged_stored_config_is_not_revalidated(
-        self, async_test_client, async_test_db
-    ):
-        """Saving other settings echoes the stored config back: a config
-        stored before validation existed must not block that save."""
-        legacy = '<View><Header value="no question"/></View>'
-        user, project, _, _ = await _seed(
-            async_test_db, questionnaire_config=legacy, superadmin=True
-        )
-        with _as_user(user):
-            resp = await self._patch(
-                async_test_client,
-                project,
-                {"questionnaire_config": legacy, "questionnaire_enabled": False},
-            )
-        assert resp.status_code == 200, resp.text
-
-    @pytest.mark.parametrize("value", ["", None])
-    async def test_empty_config_clears(self, async_test_client, async_test_db, value):
-        user, project, _, _ = await _seed(async_test_db, superadmin=True)
-        with _as_user(user):
-            resp = await self._patch(
-                async_test_client, project, {"questionnaire_config": value}
-            )
-        assert resp.status_code == 200, resp.text
+        assert resp.json()["config"] == UTAUT_TEMPLATE

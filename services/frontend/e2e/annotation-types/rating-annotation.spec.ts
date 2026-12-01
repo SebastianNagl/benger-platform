@@ -32,11 +32,8 @@ test.describe('Rating Annotation', () => {
       return project?.id || null
     })
 
-    if (!projectId) {
-      console.log('E2E Rating Project not found via API — test cannot proceed')
-      test.skip()
-      return
-    }
+    // The e2e seed creates this project; without it the seed is broken.
+    expect(projectId, 'E2E Rating Project from the e2e seed').toBeTruthy()
 
     // Navigate directly to the project
     await page.goto(`/projects/${projectId}`)

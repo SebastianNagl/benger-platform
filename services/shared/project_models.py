@@ -159,10 +159,6 @@ class Project(Base):
         Integer, default=300, server_default="300", nullable=False
     )
 
-    # Post-annotation questionnaire (Issue #1208)
-    questionnaire_enabled = Column(Boolean, default=False, nullable=False)
-    questionnaire_config = Column(Text, nullable=True)  # Label Studio XML for questionnaire
-
     # Additional database columns
     # Note: Legacy Label Studio columns removed in migration 411540fa6c40:
     # show_collab_predictions, evaluate_predictions_automatically, config_has_control_tags,
@@ -221,7 +217,7 @@ class Project(Base):
     # are always exempt, so a teacher can set up before and review after. Both
     # NULL ⇒ no window ⇒ always open (fully back-compatible). The upcoming/open/
     # closed state is DERIVED from these timestamps, never persisted — see
-    # project_window_state() in routers/projects/helpers.py. This generalizes the
+    # project_window_state() in /shared/project_window.py. This generalizes the
     # is_archived annotator read-only carve-out to a time window.
     window_start_at = Column(DateTime(timezone=True), nullable=True, index=True)
     window_end_at = Column(DateTime(timezone=True), nullable=True, index=True)
@@ -229,7 +225,7 @@ class Project(Base):
     # Safe Exam Browser (migration 109). When ``seb_required`` is true, exam
     # content reads and exam writes by non-editors must come from SEB with an
     # accepted Config Key (see /shared/seb.py and enforce_seb in
-    # routers/projects/helpers.py). ``seb_config`` holds the settings the
+    # services/project_access.py). ``seb_config`` holds the settings the
     # extended edition builds the .seb file from plus the accepted keys:
     # ``generated_config_key``, ``extra_config_keys`` and
     # ``browser_exam_keys`` (list of {"key", "label"}; empty = BEK unchecked).
@@ -1157,63 +1153,6 @@ class TaskDraftCheckpoint(Base):
             "created_at",
         ),
     )
-
-
-class PostAnnotationResponse(Base):
-    """
-    Post-annotation questionnaire response (Issue #1208). FROZEN.
-
-    Since migration 165 every questionnaire answer lives in
-    ``questionnaire_responses`` (:class:`QuestionnaireResponse`, trigger
-    ``after_submit``); the migration copied each row there with its id. This
-    table is no longer written or read and stays for one release so a
-    rollback still finds the answers it held; a later migration drops it.
-    """
-
-    __tablename__ = "post_annotation_responses"
-
-    id = Column(String, primary_key=True, index=True)
-    annotation_id = Column(
-        String,
-        ForeignKey("annotations.id", ondelete="CASCADE"),
-        nullable=False,
-        # One response per annotation (migration 164).
-        unique=True,
-        index=True,
-    )
-    task_id = Column(
-        String,
-        ForeignKey("tasks.id", ondelete="CASCADE"),
-        nullable=False,
-    )
-    project_id = Column(
-        String,
-        ForeignKey("projects.id", ondelete="CASCADE"),
-        nullable=False,
-        index=True,
-    )
-    user_id = Column(
-        String,
-        ForeignKey("users.id", ondelete="CASCADE"),
-        nullable=False,
-    )
-
-    # Questionnaire result in Label Studio format
-    result = Column(JSONB, nullable=False)
-    # SHA-256 of the questionnaire config the response answered (migration
-    # 164), so responses stay attributable to a version after the config is
-    # edited. NULL for responses stored before it.
-    config_hash = Column(String(64), nullable=True)
-
-    # Timestamps
-    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
-
-    __table_args__ = (
-        sa.Index("ix_par_user_project", "user_id", "project_id"),
-    )
-
-    def __repr__(self):
-        return f"<PostAnnotationResponse(id={self.id}, annotation_id={self.annotation_id})>"
 
 
 # --------------------------------------------------------------------------- #

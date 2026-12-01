@@ -149,7 +149,7 @@ function notifyListeners() {
 
 /**
  * Register guides under a named source. Re-registering the same source
- * replaces its guides (idempotent), so tests and a repeated loadExtended()
+ * replaces its guides (idempotent), so tests and a repeated loadExtensions()
  * never duplicate entries. The source remembers the registering owner; its
  * guides are listed only while that owner is active
  * (lib/extensions/active.ts).

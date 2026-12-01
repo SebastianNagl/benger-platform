@@ -25,7 +25,7 @@ from database import get_async_db
 from models import ExportJob, JobStatus
 from project_models import Project
 from routers.projects.deps import ProjectAccess
-from routers.projects.helpers import can_read_all_task_content_async
+from services.project_access import can_read_all_task_content_async
 from routers.projects.import_export import enqueue_export_job, export_download_url
 from routers.v1._deps import (
     SCOPES_ATTR,

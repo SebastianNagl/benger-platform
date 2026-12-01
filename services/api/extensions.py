@@ -35,7 +35,6 @@ package attribute ``UNGATED_ROUTES`` (see ``extension_activation``).
 (``None`` when it is not loaded); tests monkeypatch it with stand-ins.
 """
 
-import importlib  # noqa: F401  (tests patch extensions.importlib.import_module)
 import inspect
 import logging
 import os
@@ -51,7 +50,7 @@ _extended = None
 # --------------------------------------------------------------------------- #
 # Hook merge policies. A hook key may be implemented by several packages; the
 # policy says how the platform combines their answers. Packages run in hook
-# order: benger_extended first, then the others in load order.
+# order, which is the load order (BENGER_EXTENSIONS), as in the workers.
 # --------------------------------------------------------------------------- #
 #: Every implementation runs, in order; an exception propagates to the caller.
 CALL_ALL = "call_all"
@@ -92,10 +91,6 @@ HOOK_SPECS = {
     "lti_anonymization_policy": SINGLE_OWNER,
     "public_api_enabled": SINGLE_OWNER,
     "evaluation_method_selection": SINGLE_OWNER,
-    # Reserved for the next phases; the platform does not call them yet.
-    "on_submission_finalized": CALL_ALL,
-    "assessment_transition": SINGLE_OWNER,
-    "external_run_policy": SINGLE_OWNER,
 }
 
 # --------------------------------------------------------------------------- #
@@ -146,21 +141,15 @@ HOOK_GATING = {
     "public_api_enabled": activation.ALWAYS,
     # Which config of a method group the teacher views show; a display rule.
     "evaluation_method_selection": activation.GATED,
-    "on_submission_finalized": activation.GATED,
-    "assessment_transition": activation.GATED,
-    "external_run_policy": activation.GATED,
 }
 
-#: Keys in :data:`HOOK_SPECS` without a platform caller yet.
-RESERVED_HOOK_KEYS = frozenset(
-    {"on_submission_finalized", "assessment_transition", "external_run_policy"}
-)
 #: Keys the platform calls but an overlay need not implement: without an
-#: implementation the platform keeps its own default.
-OPTIONAL_HOOK_KEYS = frozenset({"evaluation_method_selection"})
+#: implementation the platform keeps its own default (``public_api_enabled``:
+#: the platform's ``public_api`` flag).
+OPTIONAL_HOOK_KEYS = frozenset({"evaluation_method_selection", "public_api_enabled"})
 #: Keys an overlay's handshake test must not require. It should expect every
 #: other key to be implemented.
-PENDING_HOOK_KEYS = RESERVED_HOOK_KEYS | OPTIONAL_HOOK_KEYS
+PENDING_HOOK_KEYS = OPTIONAL_HOOK_KEYS
 
 #: Routers of packages other than benger_extended must mount below this.
 EXTENSION_ROUTE_ROOT = "/api/ext"
@@ -241,16 +230,21 @@ def is_loaded(name):
 
 
 def _packages():
-    """``[(package_name, module)]`` in hook order: benger_extended first
-    (the ``_extended`` alias is authoritative), then the other loaded
-    packages in load order."""
+    """``[(package_name, module)]`` in hook order: the load order
+    (``BENGER_EXTENSIONS``), the same order the workers use. For
+    benger_extended the ``_extended`` alias is authoritative; a stand-in a
+    test set without loading it through the registry comes first."""
     packages = []
-    if _extended:
-        packages.append(("benger_extended", _extended))
+    extended_placed = False
     for ext in registry.loaded():
         if ext.name == "benger_extended":
+            if _extended:
+                packages.append(("benger_extended", _extended))
+            extended_placed = True
             continue
         packages.append((ext.name, ext.module))
+    if _extended and not extended_placed:
+        packages.insert(0, ("benger_extended", _extended))
     return packages
 
 
@@ -405,17 +399,6 @@ def emit_ops_event(event, **labels):
 # --------------------------------------------------------------------------- #
 # Routers
 # --------------------------------------------------------------------------- #
-def get_extended_routers():
-    """Return list of (router, kwargs) tuples of ``benger_extended`` only.
-
-    Kept for callers and tests of the single-package loader;
-    :func:`include_extension_routers` mounts every package.
-    """
-    if _extended and hasattr(_extended, "get_routers"):
-        return _extended.get_routers()
-    return []
-
-
 def _route_signatures(routes, prefix=""):
     """``{(method, path)}`` of ``routes``, nested includes flattened.
 
@@ -505,7 +488,7 @@ def _check_ungated_routes(name, ungated, signatures, required):
 def include_extension_routers(app):
     """Mount every loaded package's routers on ``app``.
 
-    Order: benger_extended first, then the other packages in load order.
+    Order: the hook order (load order, see :func:`_packages`).
     Enforces the prefix policy (:func:`_check_route_prefix`) and detects a
     ``(method, path)`` two packages both claim: that fails startup when the
     later package is required and ``BENGER_EXTENSION_ROUTE_POLICY`` is

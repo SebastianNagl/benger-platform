@@ -178,10 +178,36 @@ def snapshot_spec(app: FastAPI) -> Dict[str, Any]:
     return build_v1_openapi(app, CANONICAL_SERVER_URL, platform_only=True)
 
 
-def scopes_markdown() -> str:
+_GRANTABLE_TEXT = {
+    "any": "`any` (every key)",
+    "full_data_role": (
+        "`full_data_role` (personal keys and organization keys with role CONTRIBUTOR or "
+        "ORG_ADMIN)"
+    ),
+    "org_admin": "`org_admin` (organization keys created by an organization admin)",
+    "org_admin_role": "`org_admin_role` (personal keys and organization keys with role ORG_ADMIN)",
+    "personal_only": "`personal_only` (personal keys only)",
+    "superadmin": "`superadmin` (personal keys created by a superadmin)",
+}
+
+
+def checked_scopes(app: FastAPI) -> set:
+    """Every scope a platform route checks: the key rules of the full API
+    and the ``x-benger-scopes`` of the /api/v1 operations."""
+    from app.core.key_routes import route_table
+
+    checked = {s for row in route_table(app) if row["keys"] for s in row["scopes"]}
+    for item in snapshot_spec(app).get("paths", {}).values():
+        for operation in item.values():
+            if isinstance(operation, dict):
+                checked.update(operation.get("x-benger-scopes") or ())
+    return checked
+
+
+def scopes_markdown(app: FastAPI) -> str:
     """docs/public-api-scopes.md: the built-in scopes and presets (overlay
     scopes are documented by their overlay)."""
-    from app.core.scopes import SCOPE_PRESETS, all_scopes
+    from app.core.scopes import SCOPE_PRESETS, all_scopes, expand
 
     lines = [
         "# Public API scopes",
@@ -192,21 +218,28 @@ def scopes_markdown() -> str:
         "| Scope | Description | Implies | Who may grant it |",
         "|---|---|---|---|",
     ]
-    for scope in all_scopes():
-        if scope.source != "platform":
-            continue
+    platform = [scope for scope in all_scopes() if scope.source == "platform"]
+    for scope in platform:
         implies = ", ".join(f"`{s}`" for s in scope.implies) or "-"
         lines.append(
             f"| `{scope.name}` | {scope.description_en} ({scope.description_de}) "
             f"| {implies} | `{scope.grantable}` |"
         )
+    grantable = [g for g in _GRANTABLE_TEXT if any(s.grantable == g for s in platform)]
+    lines += ["", "Who may grant it: " + ", ".join(_GRANTABLE_TEXT[g] for g in grantable) + "."]
+    # A scope counts when a route asks for it or for a scope it implies
+    # (holding it then satisfies that route).
+    checked = checked_scopes(app)
+    unchecked = [s.name for s in platform if not expand([s.name]) & checked]
+    if unchecked:
+        lines += [
+            "",
+            "No platform route checks "
+            + ", ".join(f"`{s}`" for s in unchecked)
+            + " yet; keys may hold them (some presets include them), but they grant nothing"
+            " on their own.",
+        ]
     lines += [
-        "",
-        "`grantable`: `any` (every key), `full_data_role` (personal keys and organization",
-        "keys with role CONTRIBUTOR or ORG_ADMIN), `org_admin` (organization keys created",
-        "by an organization admin), `org_admin_role` (personal keys and organization keys",
-        "with role ORG_ADMIN), `personal_only` (personal keys only), `superadmin`",
-        "(personal keys created by a superadmin).",
         "",
         "## Presets",
         "",

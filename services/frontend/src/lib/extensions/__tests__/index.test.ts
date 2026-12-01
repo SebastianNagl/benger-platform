@@ -40,10 +40,8 @@ import {
   enabledExtensions,
   extensionsSettled,
   getRegistrationOwner,
-  isExtendedLoaded,
   isExtensionEnabled,
   isExtensionLoaded,
-  loadExtended,
   loadExtensions,
   useExtensionsSettled,
 } from '../index'
@@ -153,7 +151,6 @@ describe('loadExtensions', () => {
     expect(mockCalls).toEqual(['extended', 'compliance'])
     expect(isExtensionLoaded('extended')).toBe(true)
     expect(isExtensionLoaded('compliance')).toBe(true)
-    expect(isExtendedLoaded()).toBe(true)
     expect(warn).not.toHaveBeenCalled()
   })
 
@@ -168,7 +165,6 @@ describe('loadExtensions', () => {
     await expect(loadExtensions()).resolves.toEqual(['compliance'])
     expect(extendedMock).not.toHaveBeenCalled()
     expect(isExtensionLoaded('extended')).toBe(false)
-    expect(isExtendedLoaded()).toBe(false)
   })
 
   test('loads nothing in the community edition', async () => {
@@ -244,24 +240,13 @@ describe('loadExtensions', () => {
   })
 })
 
-describe('loadExtended (legacy entry point)', () => {
-  test('resolves true once the extended overlay registered', async () => {
+describe('legacy edition variable', () => {
+  test('NEXT_PUBLIC_BENGER_EDITION=extended loads the extended overlay alone', async () => {
     setEnv(EDITION, 'extended')
-    await expect(loadExtended()).resolves.toBe(true)
+    await expect(loadExtensions()).resolves.toEqual(['extended'])
     expect(mockCalls).toEqual(['extended'])
-    expect(isExtendedLoaded()).toBe(true)
+    expect(isExtensionLoaded('extended')).toBe(true)
     expect(complianceMock).not.toHaveBeenCalled()
-  })
-
-  test('resolves false in the community edition', async () => {
-    await expect(loadExtended()).resolves.toBe(false)
-    expect(isExtendedLoaded()).toBe(false)
-  })
-
-  test('resolves false when only another overlay is enabled', async () => {
-    setEnv(EXT, 'compliance')
-    await expect(loadExtended()).resolves.toBe(false)
-    expect(isExtensionLoaded('compliance')).toBe(true)
   })
 })
 

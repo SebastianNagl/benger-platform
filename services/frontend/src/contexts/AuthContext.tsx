@@ -18,6 +18,13 @@ import React, {
   useState,
 } from 'react'
 
+/** First session refresh while the token lifetime is not known yet. */
+const DEFAULT_SESSION_REFRESH_MS = 25 * 60 * 1000
+/** Refresh this long before the access token expires. */
+const SESSION_REFRESH_LEAD_SECONDS = 5 * 60
+/** Never refresh more often than this. */
+const MIN_SESSION_REFRESH_MS = 60 * 1000
+
 interface AuthContextType {
   user: User | null
   login: (username: string, password: string) => Promise<void>
@@ -128,55 +135,42 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     apiClient.setAuthFailureHandler(handleAuthFailure)
   }, [apiClient, handleAuthFailure])
 
-  // Silent token refresh function
-  const silentTokenRefresh = useCallback(async () => {
-    try {
-      const response = await fetch('/api/auth/refresh', {
-        method: 'POST',
-        credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-      })
-
-      if (response.ok) {
-        // Silent token refresh successful
-        // Token cookies are automatically updated by the server
-        return true
-      } else {
-        // Silent token refresh failed
-        return false
-      }
-    } catch (error) {
-      // Silent token refresh error
-      return false
-    }
-  }, [])
-
-  // Set up automatic token refresh (5 minutes before expiry)
+  // Keep the session alive while the user is signed in: refresh a few
+  // minutes before the access token expires, through the API client's
+  // refresh, which a 401 elsewhere in the app shares. The lifetime comes from
+  // the last refresh (``expires_in``); until one reported it, the first
+  // refresh runs after the default below, which is shorter than any lifetime
+  // the API issues.
   React.useEffect(() => {
-    let refreshInterval: NodeJS.Timeout | null = null
+    if (!user || isLoading) return
+    let timer: ReturnType<typeof setTimeout> | null = null
+    let cancelled = false
 
-    if (user && !isLoading) {
-      // Refresh token every 25 minutes (5 minutes before 30-minute expiry)
-      refreshInterval = setInterval(
-        async () => {
-          try {
-            await silentTokenRefresh()
-          } catch (error) {
-            // Silent token refresh failed
-          }
-        },
-        25 * 60 * 1000,
-      ) // 25 minutes
+    const schedule = () => {
+      const lifetime = apiClient.sessionLifetimeSeconds?.() ?? null
+      const delayMs =
+        lifetime === null
+          ? DEFAULT_SESSION_REFRESH_MS
+          : Math.max(
+              MIN_SESSION_REFRESH_MS,
+              (lifetime - SESSION_REFRESH_LEAD_SECONDS) * 1000,
+            )
+      timer = setTimeout(async () => {
+        try {
+          await apiClient.refreshSession?.()
+        } catch {
+          // A failed refresh shows up on the next request (401 handling).
+        }
+        if (!cancelled) schedule()
+      }, delayMs)
     }
+    schedule()
 
     return () => {
-      if (refreshInterval) {
-        clearInterval(refreshInterval)
-      }
+      cancelled = true
+      if (timer) clearTimeout(timer)
     }
-  }, [user, isLoading, silentTokenRefresh])
+  }, [user, isLoading, apiClient])
 
   // Clean up debounce timer on unmount
   React.useEffect(() => {

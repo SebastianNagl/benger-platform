@@ -32,7 +32,7 @@ from feature_flags.registry import VARIANT_EXPERIMENTS
 from evaluation_run_models import run_evaluated_model_ids
 from models import AnalysisRun, EvaluationRun, ResponseGeneration
 from project_models import Project
-from routers.projects.helpers import (
+from services.project_access import (
     check_project_accessible_async,
     get_accessible_project_ids_async,
 )

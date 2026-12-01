@@ -220,9 +220,3 @@ prompt = parser.build_prompt_context(
 2. **Test generation** with a few tasks first
 3. **Monitor logs** for any filtering issues
 4. **Gradually roll out** to all projects
-
-## Related Documentation
-
-- [Generation Implementation](./generation-implementation.md)
-- [Task Formatting](../services/api/task_formatter.py)
-- [Label Config Syntax](../services/frontend/src/components/projects/FieldMappingSettings.tsx)

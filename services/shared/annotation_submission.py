@@ -1,7 +1,7 @@
 """Storing a submission: the part every writer shares (API and workers).
 
 ``persist_submission`` is the persistence core that
-``routers.projects.annotations.persist_annotation_submission`` (the API's
+``services.annotation_service.persist_annotation_submission`` (the API's
 submit and the extended on-behalf upload) and server-side writers (the
 extended handwriting OCR worker) run, so the one-active-annotation rule, the
 task counters and the draft cleanup exist once:

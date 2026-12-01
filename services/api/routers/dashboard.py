@@ -23,12 +23,11 @@ from models import (
 from project_models import Annotation, Project, Task, project_listable
 from project_window import project_writes_allowed
 from redis_cache import RedisCache
-from routers.projects.helpers import (
-    attempt_score_from_metrics,
+from routers.projects.helpers import attempt_score_from_metrics, student_visible_rows
+from services.project_access import (
     get_accessible_project_ids,
     get_accessible_project_ids_async,
     get_participant_project_ids_async,
-    student_visible_rows,
 )
 from aggregate_summaries import (
     count_eval_pairs_by_project_async,

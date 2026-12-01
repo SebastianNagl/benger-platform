@@ -13,10 +13,13 @@ from auth_module.models import User as AuthUser
 from database import get_async_db, get_db
 from project_models import Annotation, Project, Task
 from project_schemas import AnnotationCreate, AnnotationResponse, AnnotationWithdraw
-from utils.assignment_helpers import (
-    mark_assignment_completed as _mark_assignment_completed,
+# persist_annotation_submission is also imported from here by the extended
+# overlay (tests/contracts/overlay_imports.json).
+from services.annotation_service import (
+    persist_annotation_submission,
+    queue_report_refresh,
 )
-from routers.projects.helpers import (
+from services.project_access import (
     check_task_assigned_to_user,
     check_task_assigned_to_user_async,
     check_user_can_edit_project_async,
@@ -118,107 +121,6 @@ def _run_before_annotation_write(
         raise HTTPException(status_code=exc.status_code, detail=exc.detail)
 
 
-def persist_annotation_submission(
-    db: Session,
-    *,
-    task: Task,
-    project: Optional[Project],
-    user_id: str,
-    annotation: AnnotationCreate,
-) -> Annotation:
-    """Store ``annotation`` as ``user_id``'s submission for ``task``.
-
-    The persistence half of :func:`create_annotation`, shared with callers
-    that submit on someone's behalf (the extended solution upload): the
-    one-active-annotation guard, the maximum-annotations limit, the task
-    counters, draft cleanup, the ``on_annotation_created`` hook (timer
-    completion, immediate evaluation), assignment completion and the report
-    refresh. Access, window and SEB checks are the caller's job; this
-    function assumes the submission is allowed. Returns the stored row, a
-    fresh one or the existing active one updated in place.
-    """
-    task_id = task.id
-    # Derive ai_assisted from instruction variant's ai_allowed flag (Issue #1272)
-    ai_assisted = False
-    if annotation.instruction_variant and project.conditional_instructions:
-        for variant in project.conditional_instructions:
-            if variant.get("id") == annotation.instruction_variant:
-                ai_assisted = variant.get("ai_allowed", False)
-                break
-
-    # The persistence core (one active annotation per task+user under an
-    # advisory lock, update-in-place, maximum-annotations limit, counters,
-    # draft cleanup, IntegrityError race fallback) is shared with the
-    # server-side writers: shared/annotation_submission.py.
-    from annotation_submission import MaximumAnnotationsReached, persist_submission
-
-    try:
-        db_annotation = persist_submission(
-            db,
-            task=task,
-            project=project,
-            user_id=user_id,
-            fields={
-                "result": annotation.result,
-                "draft": annotation.draft,
-                "lead_time": annotation.lead_time,
-                "active_duration_ms": annotation.active_duration_ms,
-                "focused_duration_ms": annotation.focused_duration_ms,
-                "tab_switches": annotation.tab_switches,
-                "instruction_variant": annotation.instruction_variant,
-                "ai_assisted": ai_assisted,
-                "auto_submitted": annotation.auto_submitted,
-            },
-            was_cancelled=bool(annotation.was_cancelled),
-        )
-    except MaximumAnnotationsReached as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
-
-    # Notify extended features (e.g. timer session completion). The
-    # project's organizations decide which packages are active for it.
-    from extension_activation import use_context
-    from extensions import on_annotation_created
-
-    with use_context(project_id=task.project_id):
-        on_annotation_created(db, task_id, user_id, db_annotation.id, task.project_id)
-
-    # Mark task assignment as completed in manual/auto mode. Delegates to the
-    # shared helper so the same status-flip semantics apply across annotation
-    # and korrektur surfaces.
-    if (
-        project
-        and project.assignment_mode in ["manual", "auto"]
-        and not db_annotation.was_cancelled
-        and db_annotation.result
-    ):
-        # Module-level import done once at startup — issue #30 PR 1 noted that
-        # function-local imports of `utils.*` fail at request time because the
-        # uvicorn worker's cwd doesn't keep /app on sys.path.
-        _mark_assignment_completed(
-            db, task_id=task_id, user_id=user_id,
-        )
-
-    # Report annotation section refresh (Issue #770) — dispatch to Celery so
-    # the request thread doesn't pay for a COUNT + GROUP BY across every
-    # annotation in the project on every save. The worker reads from the
-    # same `annotations` table, so eventual consistency is exactly what the
-    # report view expects.
-    try:
-        import logging
-
-        from celery_client import get_celery_app
-
-        logger = logging.getLogger(__name__)
-        get_celery_app().send_task(
-            "tasks.update_report_annotations_async",
-            args=[task.project_id],
-        )
-    except Exception as e:
-        logger = logging.getLogger(__name__)
-        logger.warning(f"Failed to enqueue report annotations update: {e}")
-        # Don't fail the annotation creation
-
-    return db_annotation
 
 
 @router.get("/tasks/{task_id}/annotations", response_model=List[AnnotationResponse])
@@ -438,7 +340,7 @@ async def update_annotation(
     # Report annotation section refresh — same Celery dispatch as the create
     # path. Update routes through the same hot edit loop, so we keep the
     # aggregation off the request thread here too.
-    _queue_report_refresh(db_annotation.project_id)
+    queue_report_refresh(db_annotation.project_id)
 
     return db_annotation
 
@@ -454,22 +356,6 @@ _WITHDRAW_ENDPOINT_DETAIL = {
         "which takes the reason."
     ),
 }
-
-
-def _queue_report_refresh(project_id: str) -> None:
-    """Refresh the report's annotation section off the request thread."""
-    import logging
-
-    try:
-        from celery_client import get_celery_app
-
-        get_celery_app().send_task(
-            "tasks.update_report_annotations_async", args=[project_id]
-        )
-    except Exception as e:
-        logging.getLogger(__name__).error(
-            f"Failed to update report annotations section: {e}"
-        )
 
 
 @router.post(
@@ -597,5 +483,5 @@ async def withdraw_annotation(
                 reason=reason,
             )
         )
-    _queue_report_refresh(project_id)
+    queue_report_refresh(project_id)
     return response

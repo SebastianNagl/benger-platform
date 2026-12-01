@@ -55,12 +55,11 @@ from project_models import (
 )
 from models import EvaluationRun, TaskEvaluation
 from routers.projects.deps import ProjectAccess, require_project_access
-from routers.projects.helpers import (
-    attempt_score_from_metrics,
+from routers.projects.helpers import attempt_score_from_metrics, student_grade_rows
+from services.project_access import (
     check_user_can_manage_shares_async,
     get_share_access_async,
     get_student_read_access_async,
-    student_grade_rows,
 )
 
 router = APIRouter()
@@ -360,14 +359,23 @@ async def get_roster(
     ).all()
     user_ids = [m.ProjectShareMember.user_id for m in members]
     scores = await _compute_member_scores(db, project_id, user_ids)
+    # Admins whose real-name switch covers a member see the real name.
+    from services.member_privacy import real_name_access
+    from user_display import display_name
+
+    switch = await real_name_access(db, access.user, user_ids, project_id=project_id)
     out = []
     for row in members:
         member, user = row.ProjectShareMember, row.User
         s = scores.get(member.user_id, {})
+        label = _display_name(user)
+        real = display_name(user, True)
+        by_switch = switch.reveals(member.user_id) and bool(real) and real != label
         out.append(
             {
                 "user_id": member.user_id,
-                "display_name": _display_name(user),
+                "display_name": real if by_switch else label,
+                "real_name_via_admin_setting": by_switch,
                 # Computed from task_evaluations like best/last — the
                 # ProjectShareMember.attempts column has no writer and is
                 # permanently 0 (kept only for API/schema stability).
@@ -415,9 +423,7 @@ async def cohort_leaderboard(
     """
     # Access: full tier (owner/editor/org member) OR any participant (share
     # member, entitled/enrolled student, org-exam participant).
-    from routers.projects.helpers import (
-        get_project_access_tier_async,
-    )
+    from services.project_access import get_project_access_tier_async
 
     if await get_project_access_tier_async(db, current_user, project_id) is None:
         raise HTTPException(status_code=403, detail="Access denied")
@@ -608,10 +614,7 @@ async def get_participation(
     (money, resp. org membership is managed by the org).
     ``share_tokens`` lists only the caller's OWN memberships' link tokens.
     """
-    from routers.projects.helpers import (
-        TIER_ATTEMPTED,
-        get_project_access_tier_async,
-    )
+    from services.project_access import TIER_ATTEMPTED, get_project_access_tier_async
 
     tier = await get_project_access_tier_async(db, current_user, project_id)
     if tier is None:

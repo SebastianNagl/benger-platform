@@ -20,7 +20,7 @@ def listing_org_role(memberships, attachment_groups, user_groups=None):
     (``attachment_groups``: {org_id: group_id|None}; the group role decides
     on a grouped attachment, see ``org_groups.attachment_role``). ``None``
     when no attachment gives one (participants, public visitors)."""
-    from routers.projects.helpers import _best_attachment_role
+    from services.project_access import _best_attachment_role
 
     return _best_attachment_role(memberships, attachment_groups, user_groups)
 

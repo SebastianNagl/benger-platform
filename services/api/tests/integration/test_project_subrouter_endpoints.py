@@ -30,6 +30,7 @@ from project_models import (
     Annotation,
     Project,
     ProjectOrganization,
+    ProjectQuestionnaire,
     Task,
 )
 
@@ -152,13 +153,25 @@ async def _create_project_with_data_async(
         label_config=label_config,
         label_config_version=label_config_version,
         label_config_history=label_config_history,
-        questionnaire_enabled=questionnaire_enabled,
-        questionnaire_config=questionnaire_config,
         generation_config=generation_config,
         is_private=is_private,
     )
     db.add(project)
     await db.flush()
+    if questionnaire_enabled or questionnaire_config:
+        db.add(
+            ProjectQuestionnaire(
+                id=_uid(),
+                project_id=project_id,
+                trigger="after_submit",
+                enabled=questionnaire_enabled,
+                config=questionnaire_config,
+                required=True,
+                frequency="once_per_submission",
+                version=1 if questionnaire_config else 0,
+            )
+        )
+        await db.flush()
 
     # Link project to org
     if not is_private:
@@ -221,7 +234,7 @@ async def _create_project_with_data_async(
 # ===================================================================
 
 class TestQuestionnaireEndpoints:
-    """Tests for POST questionnaire-response, GET questionnaire-responses."""
+    """Tests for answering the after_submit questionnaire and GET questionnaire-responses."""
 
     @pytest.mark.asyncio
     async def test_submit_questionnaire_response(self, async_test_client, async_test_db):
@@ -239,8 +252,9 @@ class TestQuestionnaireEndpoints:
 
         with _as_user(data["users"]["admin"]):
             resp = await async_test_client.post(
-                f"{BASE}/{project.id}/tasks/{task.id}/questionnaire-response",
+                f"{BASE}/{project.id}/questionnaires/after_submit/responses",
                 json={
+                    "task_id": task.id,
                     "annotation_id": annotation.id,
                     "result": [{"from_name": "q", "to_name": "text", "type": "choices", "value": {"choices": ["Easy"]}}],
                 },
@@ -267,18 +281,19 @@ class TestQuestionnaireEndpoints:
 
         with _as_user(data["users"]["admin"]):
             resp = await async_test_client.post(
-                f"{BASE}/{project.id}/tasks/{task.id}/questionnaire-response",
+                f"{BASE}/{project.id}/questionnaires/after_submit/responses",
                 json={
+                    "task_id": task.id,
                     "annotation_id": annotation.id,
                     "result": [{"from_name": "q", "type": "choices", "value": {"choices": ["X"]}}],
                 },
             )
 
         assert resp.status_code == 400
-        assert "not enabled" in resp.json()["detail"]
+        assert resp.json()["detail"]["code"] == "questionnaire_not_enabled"
 
     @pytest.mark.asyncio
-    async def test_submit_duplicate_questionnaire_returns_400(self, async_test_client, async_test_db):
+    async def test_submit_duplicate_questionnaire_returns_409(self, async_test_client, async_test_db):
         """Submitting a questionnaire twice for the same annotation returns 400."""
         data = await _create_project_with_data_async(
             async_test_db,
@@ -292,23 +307,24 @@ class TestQuestionnaireEndpoints:
         annotation = data["annotations"][0]
 
         payload = {
+            "task_id": task.id,
             "annotation_id": annotation.id,
             "result": [{"from_name": "q", "type": "choices", "value": {"choices": ["Easy"]}}],
         }
 
         with _as_user(data["users"]["admin"]):
             resp1 = await async_test_client.post(
-                f"{BASE}/{project.id}/tasks/{task.id}/questionnaire-response",
+                f"{BASE}/{project.id}/questionnaires/after_submit/responses",
                 json=payload,
             )
             resp2 = await async_test_client.post(
-                f"{BASE}/{project.id}/tasks/{task.id}/questionnaire-response",
+                f"{BASE}/{project.id}/questionnaires/after_submit/responses",
                 json=payload,
             )
 
         assert resp1.status_code == 200, resp1.text
-        assert resp2.status_code == 400
-        assert "already submitted" in resp2.json()["detail"]
+        assert resp2.status_code == 409
+        assert resp2.json()["detail"]["code"] == "questionnaire_already_answered"
 
     @pytest.mark.asyncio
     async def test_submit_questionnaire_annotation_not_found_returns_404(self, async_test_client, async_test_db):
@@ -323,15 +339,16 @@ class TestQuestionnaireEndpoints:
 
         with _as_user(data["users"]["admin"]):
             resp = await async_test_client.post(
-                f"{BASE}/{project.id}/tasks/{task.id}/questionnaire-response",
+                f"{BASE}/{project.id}/questionnaires/after_submit/responses",
                 json={
+                    "task_id": task.id,
                     "annotation_id": _uid(),
                     "result": [{"from_name": "q", "type": "choices", "value": {"choices": ["Easy"]}}],
                 },
             )
 
         assert resp.status_code == 404
-        assert "Annotation not found" in resp.json()["detail"]
+        assert resp.json()["detail"]["code"] == "annotation_not_found"
 
     @pytest.mark.asyncio
     async def test_list_questionnaire_responses_as_creator(self, async_test_client, async_test_db):
@@ -353,8 +370,9 @@ class TestQuestionnaireEndpoints:
             # Submit two responses
             for task, ann in [(task0, ann0), (task1, ann1)]:
                 await async_test_client.post(
-                    f"{BASE}/{project.id}/tasks/{task.id}/questionnaire-response",
+                    f"{BASE}/{project.id}/questionnaires/after_submit/responses",
                     json={
+                        "task_id": task.id,
                         "annotation_id": ann.id,
                         "result": [{"from_name": "q", "type": "choices", "value": {"choices": ["Easy"]}}],
                     },

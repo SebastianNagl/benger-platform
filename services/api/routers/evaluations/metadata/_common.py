@@ -16,7 +16,7 @@ from auth_module import User, require_user
 from database import get_async_db, get_db
 from models import EvaluationRun as DBEvaluationRun
 from project_models import Annotation, Project, Task
-from routers.projects.helpers import (
+from services.project_access import (
     check_project_accessible,
     check_project_accessible_async,
 )
@@ -255,7 +255,7 @@ __all__ = [
     "Annotation",
     "Project",
     "Task",
-    # routers.projects.helpers
+    # services.project_access
     "check_project_accessible",
     "check_project_accessible_async",
     # this module

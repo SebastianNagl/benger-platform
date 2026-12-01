@@ -117,13 +117,15 @@ def _category_label(value: Any) -> str:
 
 def agreement_by_control(
     rows: Iterable[Mapping[str, Any]],
+    real_names: Optional[Mapping[str, str]] = None,
 ) -> Optional[Dict[str, Any]]:
     """Agreement per control over annotation rows.
 
     Each row has ``task_id``, ``completed_by``, ``result`` (the Label
     Studio result list) and optionally ``pseudonym``. Rows of tasks with a
     single annotator are ignored. Returns ``None`` when no task has two
-    annotators."""
+    annotators. ``real_names`` (user id -> name) labels the annotators a
+    real-name switch shows the viewer by name."""
     labels: Dict[str, str] = {}
     # control -> task -> annotator -> value
     values: Dict[str, Dict[str, Dict[str, Any]]] = defaultdict(lambda: defaultdict(dict))
@@ -136,7 +138,9 @@ def agreement_by_control(
         user_id = str(row["completed_by"])
         annotators_by_task[task_id].add(user_id)
         if user_id not in labels:
-            labels[user_id] = masked_name(user_id=user_id, pseudonym=row.get("pseudonym"))
+            labels[user_id] = (real_names or {}).get(user_id) or masked_name(
+                user_id=user_id, pseudonym=row.get("pseudonym")
+            )
         for control, (kind, value) in _control_values(row.get("result")).items():
             if kind not in _SCORE_TYPES:
                 unsupported.setdefault(control, kind)
@@ -224,6 +228,35 @@ def load_overlap_rows(db: Session, project_id: str) -> Sequence[Mapping[str, Any
     return db.execute(text(OVERLAP_ANNOTATIONS_SQL), {"project_id": project_id}).mappings().all()
 
 
-def project_annotator_agreement(db: Session, project_id: str) -> Optional[Dict[str, Any]]:
-    """Agreement per control for one project (``None`` without overlap)."""
-    return agreement_by_control(load_overlap_rows(db, project_id))
+def project_annotator_agreement(
+    db: Session, project_id: str, viewer: Any = None, lms_ids: Any = None
+) -> Optional[Dict[str, Any]]:
+    """Agreement per control for one project (``None`` without overlap).
+
+    Annotators are labelled by pseudonym; ``viewer`` sees by real name the
+    ones a real-name switch covers (``real_name_access.resolve`` with the
+    ``lms_ids`` callable; both are needed)."""
+    rows = load_overlap_rows(db, project_id)
+    real_names: Dict[str, str] = {}
+    if viewer is not None and lms_ids is not None and rows:
+        from sqlalchemy import select
+
+        from models import User
+        from real_name_access import resolve
+        from user_display import display_name
+
+        access = resolve(
+            db,
+            viewer,
+            {r["completed_by"] for r in rows},
+            lms_ids=lms_ids,
+            project_id=project_id,
+        )
+        if access:
+            for user in db.execute(
+                select(User).where(User.id.in_(sorted(access.revealed)))
+            ).scalars():
+                label = display_name(user, True)
+                if label:
+                    real_names[str(user.id)] = label
+    return agreement_by_control(rows, real_names)

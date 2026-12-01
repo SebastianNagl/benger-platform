@@ -44,7 +44,7 @@ from project_models import (
     ProjectOrganization,
     ProjectShareMember,
 )
-from routers.projects.helpers import (
+from services.project_access import (
     TIER_FULL,
     get_effective_project_role,
     get_effective_project_role_async,
@@ -59,7 +59,7 @@ REVIEW_ROLES = (REVIEW_ROLE_STAFF, REVIEW_ROLE_PEER)
 
 # Project kinds whose org members reach the project only once its access
 # window has started (the participant rule of
-# ``helpers._build_select_org_exam_participant``).
+# ``project_access.build_select_org_exam_participant``).
 _WINDOWED_KINDS = ("exam", "flashcard_collection")
 
 

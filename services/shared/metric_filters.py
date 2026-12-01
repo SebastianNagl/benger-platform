@@ -146,20 +146,6 @@ def metric_awaits_release(metrics: Any, key: Any) -> bool:
     return isinstance(key, str) and details_await_release(metrics.get(f"{key}_details"))
 
 
-def is_unreleased_feedback(blob: Any) -> bool:
-    """Whether a metric blob is a feedback-only judge result still waiting for
-    its release (``details.feedback_only``, core 2.41); the feedback case of
-    :func:`blob_awaits_release`."""
-    if not isinstance(blob, dict):
-        return False
-    details = blob.get("details")
-    return (
-        isinstance(details, dict)
-        and details.get("feedback_only") is True
-        and details_await_release(details)
-    )
-
-
 #: ``review.status`` of a grading its student may see.
 REVIEW_RELEASED = "released"
 #: The review status a waiting result without a status string reports (a

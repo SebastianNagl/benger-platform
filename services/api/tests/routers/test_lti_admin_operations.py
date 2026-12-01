@@ -425,7 +425,7 @@ async def _attachment(db, project, org):
 async def _opens(db, user, project):
     from types import SimpleNamespace
 
-    from routers.projects.helpers import check_project_accessible_async
+    from services.project_access import check_project_accessible_async
 
     return await check_project_accessible_async(
         db, SimpleNamespace(id=user.id, is_superadmin=False), project.id

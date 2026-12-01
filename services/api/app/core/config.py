@@ -78,15 +78,8 @@ class Settings(BaseSettings):
     def celery_backend(self) -> str:
         return self.celery_result_backend or self.redis_url
 
-    # SSL/TLS Configuration
-    ssl_staging: bool = False
-
     # Schema validation mode (strict|warn|off) — read once on startup
     schema_validation_mode: str = "strict"
-
-    # JWT Configuration
-    jwt_secret_key: str = "your-super-secret-key-change-in-production"
-    access_token_expire_minutes: int = 60
 
     # Application Configuration
     environment: str = "development"
@@ -166,8 +159,6 @@ class Settings(BaseSettings):
     # have queued or running at once (generation work on one project counts
     # as one run).
     max_active_runs_per_user: int = 50
-    # Usage events older than this are deleted by the daily beat task.
-    api_usage_retention_days: int = 400
     # How much of the client IP the usage log keeps: "full", "truncated"
     # (IPv4 /24, IPv6 /48) or "none".
     api_usage_ip_mode: str = "truncated"
@@ -211,7 +202,6 @@ class Settings(BaseSettings):
         return f"https://api.{host}"
 
     # API Configuration
-    api_title: str = "BenGER API"
     api_description: str = "BenGER - Benchmark for German Legal Reasoning"
     api_version: str = "3.0.1"
 
@@ -259,41 +249,13 @@ class Settings(BaseSettings):
     # drop the old domain-wide cookies (auth_module/auth_cookies.py).
     legacy_cookie_domain: Optional[str] = None
 
-    @property
-    def cookie_domain(self) -> None:
-        """Deprecated: always None, so every cookie stays host-only.
-
-        Kept only so overlay code that still passes
-        ``domain=settings.cookie_domain`` keeps working (benger_extended LTI
-        cookies). Not an environment variable anymore: a stale COOKIE_DOMAIN
-        in a deployment is ignored. Remove once no overlay reads it.
-        """
-        return None
-
     # Performance Configuration
-    default_page_size: int = 30
-    max_page_size: int = 100
-    debounce_delay_ms: int = 1000
-    status_reset_delay_ms: int = 2000
     request_timeout_seconds: int = 30
-    max_connections_per_host: int = 100
-
-    # Server Ports
-    api_port: int = 8000
 
     # LLM Configuration
-    openai_api_key: Optional[str] = None
     anthropic_api_key: Optional[str] = None
     google_api_key: Optional[str] = None
     deepinfra_api_key: Optional[str] = None
-
-    # Custom model (BYOM) endpoints: allow private/loopback base URLs, for
-    # self-hosters pointing at LAN inference servers (vLLM, Ollama). The shared
-    # SSRF guard (services/shared/url_guard.py) reads the corresponding
-    # CUSTOM_MODEL_ALLOW_PRIVATE_URLS env var directly so api and workers share
-    # one flag; this field maps to the same variable and exists for
-    # documentation and API-side access.
-    custom_model_allow_private_urls: bool = False
 
     class Config:
         """Pydantic configuration"""

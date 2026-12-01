@@ -567,25 +567,6 @@ class TestUpdateProject:
         assert resp.status_code == 422
 
     @pytest.mark.asyncio
-    async def test_update_questionnaire_config(
-        self, async_test_client, async_test_db
-    ):
-        admin = await _make_user(async_test_db, is_superadmin=True)
-        p = await _make_project(async_test_db, admin.id, title="Questionnaire")
-        await async_test_db.commit()
-
-        with _as_user(admin):
-            resp = await async_test_client.patch(
-                f"/api/projects/{p.id}",
-                json={
-                    "questionnaire_enabled": True,
-                    "questionnaire_config": "<View><Rating name='r' toName='text'/></View>",
-                },
-            )
-        assert resp.status_code == 200
-        assert resp.json()["questionnaire_enabled"] == True  # noqa: E712
-
-    @pytest.mark.asyncio
     async def test_update_skip_queue(self, async_test_client, async_test_db):
         admin = await _make_user(async_test_db, is_superadmin=True)
         p = await _make_project(async_test_db, admin.id, title="Skip Queue")

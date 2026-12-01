@@ -685,8 +685,9 @@ class TestFullProjectExportRoundtrip:
         assert stats["total_generations"] == 3
         assert stats["total_evaluations"] == 2
         assert stats["total_task_evaluations"] == 6
-        assert stats["total_post_annotation_responses"] == 3
-        assert {r["config_hash"] for r in export["post_annotation_responses"]} == {"a" * 64}
+        assert stats["total_questionnaire_responses"] == 3
+        assert {r["config_hash"] for r in export["questionnaire_responses"]} == {"a" * 64}
+        assert "post_annotation_responses" not in export
 
     def test_export_field_values_correct(
         self, db_session, user, project_with_full_data

@@ -76,7 +76,8 @@ from routers.evaluations.results.method_selection import (  # noqa: E402
     load_method_answer,
     method_answer_sync,
 )
-from routers.projects.helpers import (  # noqa: E402
+from routers.projects.helpers import require_org_key_own_organization  # noqa: E402
+from services.project_access import (  # noqa: E402
     check_project_accessible,
     check_project_accessible_async,
     check_user_can_edit_project_async,
@@ -84,7 +85,6 @@ from routers.projects.helpers import (  # noqa: E402
     can_read_all_task_content_async,
     enforce_project_read_window,
     enforce_project_read_window_async,
-    require_org_key_own_organization,
 )
 
 from import_provenance import validate_declared_manifest  # noqa: E402

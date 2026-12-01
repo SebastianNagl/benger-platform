@@ -25,7 +25,7 @@ from routers.evaluations.helpers import (
     run_cells_completed,
     run_progress,
 )
-from routers.projects.helpers import (
+from services.project_access import (
     check_project_accessible,
     check_project_accessible_async,
     get_accessible_project_ids,

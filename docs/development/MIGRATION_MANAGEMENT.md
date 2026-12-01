@@ -475,8 +475,8 @@ alembic --config $ALEMBIC_CONFIG upgrade head --sql
 ## Additional Resources
 
 - [Alembic Documentation](https://alembic.sqlalchemy.org/)
-- [BenGER Development Guide](./DEVELOPMENT_GUIDE.md)
-- [CI/CD Pipeline Documentation](./DEPLOYMENT_GUIDE.md)
+- [BenGER Development Guide](./README.md)
+- [Deployment Guide](../setup/deployment/DEPLOYMENT.md)
 
 ## Support
 

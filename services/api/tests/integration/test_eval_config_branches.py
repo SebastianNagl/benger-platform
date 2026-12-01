@@ -23,7 +23,7 @@ The PUT handler stays SYNC, so its tests keep the original ``client`` /
 ``test_db`` / ``auth_headers`` / ``test_org`` pattern unchanged.
 
 Access model recap (from app/core/authorization.check_project_access and
-routers/projects/helpers.check_project_accessible):
+services/project_access.check_project_accessible):
   * superadmin -> always allowed.
   * the access-control denial branch is exercised by patching the async access
     helper the handler calls (``auth_service.check_project_access_async`` for

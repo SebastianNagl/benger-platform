@@ -24,7 +24,7 @@ import { useI18n } from '@/contexts/I18nContext'
 import type { AnalysisEstimate, AnalysisRun } from '@/lib/api/analysis'
 import { useFeatureFlag } from '@/lib/featureFlags'
 import { VARIANT_EXPERIMENTS } from '@/lib/featureFlags/platformFlags'
-import { formatDecimal } from '@/lib/i18n/locales'
+import { EMPTY_VALUE, formatDecimal } from '@/lib/i18n/locales'
 import {
   CheckCircleIcon,
   InformationCircleIcon,
@@ -724,7 +724,7 @@ export function StatisticalResultsPanel({
                             title={
                               value !== null
                                 ? `r = ${formatDecimal(value, locale, 3)}`
-                                : 'N/A'
+                                : EMPTY_VALUE
                             }
                           >
                             {value !== null

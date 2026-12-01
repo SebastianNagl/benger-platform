@@ -338,7 +338,7 @@ def resolve_org(db, project, user_id) -> Optional[str]:
 # --------------------------------------------------------------------------- #
 # Idempotency lookups.
 # --------------------------------------------------------------------------- #
-def _graded_run_id(db, annotation_id, elig_metrics: set) -> Optional[str]:
+def graded_run_id(db, annotation_id, elig_metrics: set) -> Optional[str]:
     """If the annotation already has a real eligible-metric grade, return the
     EvaluationRun id that produced it (so callers can surface the existing
     result), else None."""
@@ -351,6 +351,10 @@ def _graded_run_id(db, annotation_id, elig_metrics: set) -> Optional[str]:
         if row_has_real_score_for(m, elig_metrics):
             return str(run_id) if run_id else None
     return None
+
+
+# Old private spelling, kept for the extended overlay (tests/contracts/overlay_imports.json).
+_graded_run_id = graded_run_id
 
 
 def _recent_blocked_annotations(db, project_id, recent) -> list:
@@ -469,7 +473,7 @@ def scan_ungraded(db, project, *, cutoff=None):
 
 # A run only blocks a new attempt while it is genuinely still in flight.
 # A run that FINISHED (completed/cancelled/paused) without producing a real
-# grade must not block: callers check ``_graded_run_id`` first, so reaching
+# grade must not block: callers check ``graded_run_id`` first, so reaching
 # here with a finished run means the attempt ended without a usable grade —
 # the errored-grading case. Treating those as in-flight (status != 'failed')
 # pinned the annotation forever: the retrigger endpoint answered "already in
@@ -512,7 +516,7 @@ def sweep_attempt_counts(db, project_id) -> dict:
     return counts
 
 
-def _existing_immediate_run(db, project_id, annotation):
+def existing_immediate_run(db, project_id, annotation):
     """An immediate EvaluationRun still IN FLIGHT for this annotation, else
     None. ``eval_metadata`` is a generic JSON column, so we filter in
     Python over the submitter's own immediate runs (a handful — keyed by
@@ -535,6 +539,10 @@ def _existing_immediate_run(db, project_id, annotation):
         if isinstance(meta, dict) and str(meta.get("annotation_id")) == aid:
             return r
     return None
+
+
+# Old private spelling, kept for the extended overlay (tests/contracts/overlay_imports.json).
+_existing_immediate_run = existing_immediate_run
 
 
 # --------------------------------------------------------------------------- #
@@ -738,7 +746,7 @@ def _open_block(meta) -> Optional[dict]:
 def latest_blocked_run(db, project_id, annotation):
     """The current blocked immediate run of ``annotation``, else None.
 
-    Same scan pattern as ``_existing_immediate_run``: the submitter's failed
+    Same scan pattern as ``existing_immediate_run``: the submitter's failed
     immediate runs, newest first, matched on the stamped ``annotation_id``;
     a run whose block was superseded by a later dispatch does not count.
     """
@@ -1162,12 +1170,12 @@ def ensure_immediate_evaluation_outcome(
     elig = eligible_metrics(cfgs)
 
     # Already graded → never re-dispatch; surface the grading run.
-    graded = _graded_run_id(db, annotation.id, graded_metrics(cfgs))
+    graded = graded_run_id(db, annotation.id, graded_metrics(cfgs))
     if graded is not None:
         return EnsureOutcome(graded, OUTCOME_GRADED)
 
     # A run is already in flight for this annotation → attach to it.
-    existing = _existing_immediate_run(db, project.id, annotation)
+    existing = existing_immediate_run(db, project.id, annotation)
     if existing is not None:
         return EnsureOutcome(str(existing.id), OUTCOME_IN_FLIGHT)
 
@@ -1227,7 +1235,7 @@ def ensure_immediate_evaluation_outcome(
         )
         return EnsureOutcome(run_id, OUTCOME_BLOCKED)
     if held:
-        graded = _graded_run_id(db, annotation.id, graded_metrics(cfgs))
+        graded = graded_run_id(db, annotation.id, graded_metrics(cfgs))
         if graded is not None:
             return EnsureOutcome(graded, OUTCOME_GRADED)
 
@@ -1305,7 +1313,7 @@ def ensure_immediate_evaluation_outcome(
     except Exception:
         # The run row is already committed as "running". If the dispatch itself
         # failed (broker down), leaving it "running" would make
-        # `_existing_immediate_run` treat it as in-flight forever and block the
+        # `existing_immediate_run` treat it as in-flight forever and block the
         # hourly sweep from ever retrying this annotation. Flip it to "failed"
         # so recovery picks it up, then re-raise for the caller to log.
         try:

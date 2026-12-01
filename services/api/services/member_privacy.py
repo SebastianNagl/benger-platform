@@ -13,7 +13,13 @@ shown by pseudonym by default. This module applies the extension hooks
   scoped to the groups they administer
   (``privacy_protected_member_ids(db, org_id, ids, group_ids=...)``, see
   :func:`reveal_group_accounts`), not of whoever is a member of their
-  group: group membership is something a group admin can change. In an org
+  group: group membership is something a group admin can change. That
+  holds while the group's real-name switch is off. When a group admin turns
+  it on, the switch takes precedence: the group's admins see the real
+  names of all the group's members, including LMS accounts of the org's
+  own connections and members they added themselves; LMS accounts of
+  another org's connection stay masked (``shared/real_name_access.py``,
+  see the switches below). In an org
   whose LMS connections only superadmins run, the contributors see the
   names its admins see (:func:`name_admin_org_ids`): the platform operator
   appoints them. This covers names only; their access stays as it is.
@@ -29,6 +35,13 @@ shown by pseudonym by default. This module applies the extension hooks
   that pseudonym, not only LMS users (:func:`public_visitor_project_ids`).
   Sharing a project publicly must not hand its annotators' real names and
   emails to everyone on the platform.
+
+- **Real-name switches** (``shared/real_name_access.py``, which states
+  whom a switch reveals to whom): :func:`real_name_access` asks it with
+  the LMS hook, :func:`apply_real_name_switches` unmasks the answer in a
+  mask; project masks do it with the project as context, org lists call
+  it with their org. The unmasked ids are kept in ``NameMask.switch_ids``
+  so a view can mark the names it shows only because of a switch.
 
 A user is a masking candidate when they are an LMS user
 (``privacy_protected_member_ids(db, None, ids)``), show their pseudonym by
@@ -46,10 +59,15 @@ from dataclasses import dataclass, field
 from typing import Any, Iterable, Optional
 
 import extensions
+from real_name_access import RealNameAccess, resolve, resolve_async, viewer_has_switch_async
 from user_display import masked_name, prefers_pseudonym
 
 __all__ = [
     "NameMask",
+    "apply_real_name_switches",
+    "lms_ids_sync",
+    "real_name_access",
+    "real_name_access_sync",
     "is_public_visitor",
     "lms_account_ids",
     "masked_org_member_ids",
@@ -74,12 +92,17 @@ class NameMask:
 
     lms_ids: frozenset = field(default_factory=frozenset)
     masked_ids: frozenset = field(default_factory=frozenset)
+    #: Users shown by real name only because a real-name switch is on.
+    switch_ids: frozenset = field(default_factory=frozenset)
 
     def is_lms(self, user_id: Any) -> bool:
         return str(user_id) in self.lms_ids
 
     def is_masked(self, user_id: Any) -> bool:
         return str(user_id) in self.masked_ids
+
+    def by_switch(self, user_id: Any) -> bool:
+        return str(user_id) in self.switch_ids
 
     def label(self, user: Any) -> Optional[str]:
         """The name to show for ``user`` (an ORM row)."""
@@ -121,6 +144,44 @@ def _protected_ids_sync(sync_db, organization_id, ids: list, **kwargs) -> set:
             sync_db, organization_id, chunk, **kwargs
         )
     return found
+
+
+def lms_ids_sync(sync_db, organization_id, user_ids) -> set:
+    """``real_name_access.LmsIds`` over the extension hook (chunked, fails
+    closed like :func:`_protected_ids_sync`)."""
+    ids = _clean(user_ids)
+    if not ids:
+        return set()
+    return _protected_ids_sync(sync_db, organization_id, ids)
+
+
+def real_name_access_sync(
+    sync_db, viewer, user_ids, *, organization_ids=None, project_id=None
+) -> RealNameAccess:
+    """``real_name_access.resolve`` with the LMS hook (sync lane)."""
+    return resolve(
+        sync_db,
+        viewer,
+        user_ids,
+        lms_ids=lms_ids_sync,
+        organization_ids=organization_ids,
+        project_id=project_id,
+    )
+
+
+async def real_name_access(
+    db, viewer, user_ids, *, organization_ids=None, project_id=None
+) -> RealNameAccess:
+    """Which of ``user_ids`` ``viewer`` sees by real name because of a
+    real-name switch (``shared/real_name_access.py``), on the async lane."""
+    return await resolve_async(
+        db,
+        viewer,
+        user_ids,
+        lms_ids=lms_ids_sync,
+        organization_ids=organization_ids,
+        project_id=project_id,
+    )
 
 
 async def lms_account_ids(db, user_ids: Iterable[Any]) -> set:
@@ -229,7 +290,39 @@ async def reveal_group_accounts(
     )
     if not revealed:
         return mask
-    return NameMask(mask.lms_ids, frozenset(set(mask.masked_ids) - revealed))
+    return NameMask(
+        mask.lms_ids, frozenset(set(mask.masked_ids) - revealed), mask.switch_ids
+    )
+
+
+async def apply_real_name_switches(
+    db,
+    mask: NameMask,
+    viewer,
+    *,
+    organization_ids: Optional[Iterable[Any]] = None,
+    project_id: Optional[str] = None,
+) -> NameMask:
+    """``mask`` with the masked users unmasked whom ``viewer`` sees by real
+    name because a real-name switch is on (``real_name_access.resolve``,
+    same context arguments). They go to ``switch_ids``."""
+    if not mask.masked_ids or viewer is None:
+        return mask
+    access = await real_name_access(
+        db,
+        viewer,
+        mask.masked_ids,
+        organization_ids=organization_ids,
+        project_id=project_id,
+    )
+    revealed = set(access.revealed) & set(mask.masked_ids)
+    if not revealed:
+        return mask
+    return NameMask(
+        mask.lms_ids,
+        frozenset(set(mask.masked_ids) - revealed),
+        frozenset(set(mask.switch_ids) | revealed),
+    )
 
 
 def _candidates(users_by_id: dict, lms_ids: set, viewer) -> set:
@@ -266,7 +359,7 @@ async def public_visitor_project_ids(db, viewer, project_ids: Iterable[Any]) -> 
     from sqlalchemy.orm import selectinload
 
     from project_models import Project
-    from routers.projects.helpers import resolve_project_roles_batch_async
+    from services.project_access import resolve_project_roles_batch_async
 
     projects = (
         (
@@ -342,7 +435,8 @@ async def project_name_mask(
         return found
 
     revealed = await db.run_sync(_revealed)
-    return NameMask(frozenset(lms), frozenset(candidates - set(revealed)))
+    mask = NameMask(frozenset(lms), frozenset(candidates - set(revealed)))
+    return await apply_real_name_switches(db, mask, viewer, project_id=project_id)
 
 
 async def project_name_masks(
@@ -397,4 +491,9 @@ async def project_name_masks(
             continue
         shown = set(revealed.get(pid) or ())
         masks[pid] = NameMask(lms, frozenset(candidates[pid] - shown))
+    if any(m.masked_ids for m in masks.values()) and await viewer_has_switch_async(
+        db, viewer
+    ):
+        for pid, mask in masks.items():
+            masks[pid] = await apply_real_name_switches(db, mask, viewer, project_id=pid)
     return masks

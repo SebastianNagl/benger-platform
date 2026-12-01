@@ -445,15 +445,6 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
   // deep-merging eval-config endpoint), so the card's auto-save lifecycle
   // stays untouched. Community builds register nothing → card unchanged.
   const ProjectGradeScale = useSlot('project-evaluation-grade-scale')
-  // Extension rows inside the Evaluation settings sub-section (e.g. grading
-  // policy switches stored on an evaluation config). The slot gets the
-  // config list being edited and hands a changed list back through
-  // `onEvaluationConfigsChange`, which runs the card's own dirty and
-  // debounced-save path; it never saves by itself. Community builds register
-  // nothing → the sub-section is unchanged.
-  const ProjectEvaluationSettingsSection = useSlot(
-    'project-evaluation-settings-section',
-  )
   // A section of its own inside the evaluation card, after the methods, for
   // how people grade (e.g. the human grading settings). It saves itself like
   // the grade scale slot and is not part of the card's auto-save. Community
@@ -2566,17 +2557,6 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
                           markEvaluationDirty()
                           setGradingReleaseMode(mode)
                         }}
-                        korrekturSettings={
-                          ProjectEvaluationSettingsSection ? (
-                            <ProjectEvaluationSettingsSection
-                              projectId={projectId || ''}
-                              evaluationConfigs={evaluationConfigs}
-                              onEvaluationConfigsChange={
-                                handleEvaluationConfigsChange
-                              }
-                            />
-                          ) : null
-                        }
                       />
 
                       {/* Grading section (extended slot, e.g. Korrektur):

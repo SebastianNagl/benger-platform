@@ -25,7 +25,7 @@ from project_models import (
     TaskAssignment,
 )
 from services.member_privacy import project_name_mask
-from routers.projects.helpers import (
+from services.project_access import (
     check_project_accessible_async,
     seb_request_allowed,
     check_user_can_edit_project,

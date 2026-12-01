@@ -761,11 +761,11 @@ kubectl apply -f infra/security/external-secrets.yaml
 6. **Commit and push** to version control
 
 ### Related Documentation
-- **[Main README](../README.md)** - Project overview
-- **[Development Guide](./development/README.md)** - Local development
-- **[API Documentation](./api/README.md)** - Backend API reference
-- **[User Guides](./user-guides/)** - End-user documentation
-- **[Troubleshooting](./TROUBLESHOOTING.md)** - Common issues
+- **[Main README](../../../README.md)** - Project overview
+- **[Development Guide](../../development/README.md)** - Local development
+- **[API Documentation](../../api-docs/)** - Backend API reference
+- **[User Guides](../../user-guides/README.md)** - End-user documentation
+- **[Troubleshooting](../../TROUBLESHOOTING.md)** - Common issues
 
 ---
 

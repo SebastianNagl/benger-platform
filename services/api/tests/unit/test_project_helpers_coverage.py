@@ -11,11 +11,13 @@ from routers.projects.helpers import (
     calculate_project_stats,
     calculate_project_stats_batch,
     calculate_generation_stats,
+    get_project_organizations,
+)
+from services.project_access import (
     get_accessible_project_ids,
     check_project_accessible,
     check_task_assigned_to_user,
     check_user_can_edit_project,
-    get_project_organizations,
 )
 
 
@@ -393,15 +395,15 @@ class TestGetAccessibleProjectIds:
     def _run(self, db, user, memberships, staff_ids=frozenset(), groups=None):
         loaded = Mock(organization_memberships=list(memberships)) if memberships is not None else None
         with patch(
-            "routers.projects.helpers.get_user_with_memberships", return_value=loaded
+            "services.project_access.get_user_with_memberships", return_value=loaded
         ), patch(
-            "routers.projects.helpers.get_lti_staff_project_ids",
+            "services.project_access.get_lti_staff_project_ids",
             return_value=set(staff_ids),
         ), patch(
-            "routers.projects.helpers.get_user_group_context",
+            "services.project_access.get_user_group_context",
             return_value=dict(groups or {}),
         ), patch(
-            "routers.projects.helpers._lti_protected_org_ids", return_value=set()
+            "services.project_access.protected_lti_org_ids", return_value=set()
         ):
             return get_accessible_project_ids(db, user)
 
@@ -472,7 +474,7 @@ class TestPickMemberOrgProjects:
         }
 
     def _pick(self, rows, active, user_id="u1", groups=None, staff=(), protected=()):
-        from routers.projects.helpers import _pick_member_org_projects
+        from services.project_access import _pick_member_org_projects
 
         return _pick_member_org_projects(
             rows, active, user_id, dict(groups or {}), set(staff), set(protected)
@@ -776,7 +778,7 @@ class TestCheckTaskAssignedToUser:
 
     # The role comes from the central resolver (get_effective_project_role:
     # best attachment role, group roles included), patched here.
-    _RESOLVER = "routers.projects.helpers.get_effective_project_role"
+    _RESOLVER = "services.project_access.get_effective_project_role"
 
     def _assign_q(self, found):
         assign_q = MagicMock()
@@ -865,7 +867,7 @@ class TestCheckTaskAssignedToUserAsyncProjectBinding:
 
     @pytest.mark.asyncio
     async def test_task_from_another_project_rejected(self):
-        from routers.projects.helpers import check_task_assigned_to_user_async
+        from services.project_access import check_task_assigned_to_user_async
 
         result = MagicMock()
         result.first.return_value = None
@@ -877,7 +879,7 @@ class TestCheckTaskAssignedToUserAsyncProjectBinding:
 
     @pytest.mark.asyncio
     async def test_open_mode_task_in_project_allowed(self):
-        from routers.projects.helpers import check_task_assigned_to_user_async
+        from services.project_access import check_task_assigned_to_user_async
 
         result = MagicMock()
         result.first.return_value = ("task-1",)

@@ -54,12 +54,6 @@ PLATFORM_OWNER = "platform"
 #: Prefix of the master flag names (``extension.<EXTENSION_ID>``).
 MASTER_PREFIX = "extension."
 
-#: Fallback default state of a master flag when the package declares no
-#: ``DEFAULT_RUNTIME_STATE``: benger_extended stays on everywhere on deploy
-#: (no behaviour change), every other package starts off.
-MASTER_DEFAULT_FALLBACK: Dict[str, str] = {"benger_extended": STATE_EVERYONE}
-
-
 @dataclass(frozen=True)
 class FlagDefinition:
     name: str
@@ -187,7 +181,7 @@ def master_flag_name(extension_id: str) -> str:
 
 
 def master_default_state(package: str, module=None) -> str:
-    """The package's ``DEFAULT_RUNTIME_STATE``, else the fallback table."""
+    """The package's ``DEFAULT_RUNTIME_STATE``, else ``off``."""
     declared = getattr(module, "DEFAULT_RUNTIME_STATE", None) if module is not None else None
     if declared:
         state = str(declared).strip().lower()
@@ -197,7 +191,7 @@ def master_default_state(package: str, module=None) -> str:
                 f"is not one of {STATES}"
             )
         return state
-    return MASTER_DEFAULT_FALLBACK.get(package, STATE_OFF)
+    return STATE_OFF
 
 
 def register_master_flag(
@@ -206,7 +200,7 @@ def register_master_flag(
     """Register ``extension.<extension_id>`` as the master flag of
     ``package`` (owned by the package). Returns the flag name; idempotent."""
     name = master_flag_name(extension_id)
-    state = default_state or MASTER_DEFAULT_FALLBACK.get(package, STATE_OFF)
+    state = default_state or STATE_OFF
     register_flags(
         package,
         [

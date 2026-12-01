@@ -505,7 +505,7 @@ async def test_a_draft_is_absent_from_every_list_and_refused_by_sharing(
     await db.commit()
 
     from routers.access_keys import _check_personal_projects
-    from routers.projects.helpers import get_accessible_project_ids_async
+    from services.project_access import get_accessible_project_ids_async
 
     for user in (teacher, admin):
         with _as_user(user) as auth:

@@ -50,16 +50,14 @@ test.describe('Annotation Workflow', () => {
   test('navigate to annotation page and see task interface', async () => {
     await page.goto(`${BASE_URL}/projects/${projectId}/label`)
 
-    // Check for initialization error (no tasks available) - valid state
+    // beforeEach imported three tasks, so the annotator always has one.
     const initError = page.locator(
       'text=/No tasks are available|Initialization Error/i',
     )
     const hasInitError = await initError
       .isVisible({ timeout: 5000 })
       .catch(() => false)
-    if (hasInitError) {
-      test.skip(true, 'No tasks available for annotation')
-    }
+    expect(hasInitError, 'the seeded tasks are available').toBe(false)
 
     // Verify annotation interface loaded
     const annotationForm = page

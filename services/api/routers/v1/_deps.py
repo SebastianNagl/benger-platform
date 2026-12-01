@@ -5,7 +5,7 @@
   the key's rate limit. Sessions pass every scope check and are not
   limited here.
 * :func:`v1_project_access` adds project access on top: the usual
-  membership/tier rules (``routers.projects.helpers``) plus, for keys, the
+  membership/tier rules (``services.project_access``) plus, for keys, the
   key's project allowlist, its group restriction and the SEB lock. Keys get
   404 for every project they may not see, so a key cannot probe for
   project ids.
@@ -119,7 +119,7 @@ def v1_project_access(scope: str, *, min_role: str = "view", allow_participant: 
     missing project, 403 without access). Keys get 404 for every project they
     may not see.
     """
-    from routers.projects.helpers import (
+    from services.project_access import (
         check_project_accessible_async,
         check_user_can_edit_project_async,
         get_project_access_tier_async,

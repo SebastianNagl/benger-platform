@@ -286,7 +286,11 @@ describe('AnnotationGuidelinesModal', () => {
       const textarea = screen.getByLabelText('Guidelines for Annotators')
       const longText = 'A'.repeat(1000)
 
-      await user.type(textarea, longText)
+      // Pasted, not typed: typing 1000 keys took over 30 s on a loaded
+      // machine, timed out, and its remaining keystrokes then ran into
+      // the next tests' text fields.
+      await user.click(textarea)
+      await user.paste(longText)
       expect(textarea).toHaveValue(longText)
     })
   })

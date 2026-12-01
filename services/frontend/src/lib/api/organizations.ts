@@ -63,6 +63,27 @@ export class OrganizationsClient extends BaseApiClient {
   }
 
   /**
+   * Turn the organization's real-name switch on or off (org admins and
+   * superadmins). While it is on, the org's admins see its members' real
+   * names wherever the app shows a pseudonym.
+   */
+  async updateOrganizationRealNames(
+    organizationId: string,
+    enabled: boolean,
+  ): Promise<RealNamesSwitchState> {
+    return this.put(`/organizations/${organizationId}/real-names`, {
+      enabled,
+    })
+  }
+
+  /** Who changed the organization's (and its groups') settings, newest first. */
+  async getOrganizationSettingEvents(
+    organizationId: string,
+  ): Promise<OrganizationSettingEvent[]> {
+    return this.get(`/organizations/${organizationId}/setting-events`)
+  }
+
+  /**
    * Delete organization
    */
   async deleteOrganization(
@@ -273,6 +294,19 @@ export class OrganizationsClient extends BaseApiClient {
     return this.put(
       `/organizations/${organizationId}/groups/${groupId}/jurisdiction`,
       { jurisdiction },
+    )
+  }
+
+  /** Turn a group's real-name switch on or off (group admins, org admins,
+   *  superadmins). */
+  async updateGroupRealNames(
+    organizationId: string,
+    groupId: string,
+    enabled: boolean,
+  ): Promise<RealNamesSwitchState> {
+    return this.put(
+      `/organizations/${organizationId}/groups/${groupId}/real-names`,
+      { enabled },
     )
   }
 
@@ -741,6 +775,30 @@ export interface OrganizationGroup {
   my_role: OrganizationRole | null
   // 'DE' | 'FR', or null when the group follows its organization.
   jurisdiction?: string | null
+  // The group's real-name switch: its admins see members' real names.
+  admins_see_real_names?: boolean
+}
+
+/** One change of an organization's or a group's setting (newest first). */
+export interface OrganizationSettingEvent {
+  id: string
+  organization_id: string
+  /** The group whose setting changed; null for the organization's own. */
+  group_id: string | null
+  /** Snapshot of the group's name, kept after the group is deleted. */
+  group_name: string | null
+  setting: string
+  old_value: unknown
+  new_value: unknown
+  actor_user_id: string | null
+  actor_name: string | null
+  created_at: string
+}
+
+export interface RealNamesSwitchState {
+  organization_id: string
+  group_id?: string | null
+  admins_see_real_names: boolean
 }
 
 export interface OrganizationGroupCreate {

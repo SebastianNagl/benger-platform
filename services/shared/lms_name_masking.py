@@ -210,12 +210,8 @@ class NameVisibility:
         table (empty there) is all it needs.
         """
         loader = sys.modules.get("extensions")
-        if loader is not None and hasattr(loader, "load_extended"):
-            is_loaded = getattr(loader, "is_loaded", None)
-            if is_loaded is not None:
-                if not is_loaded("benger_extended"):
-                    return cls()
-            elif getattr(loader, "_extended", None) is None:
+        if loader is not None and hasattr(loader, "is_loaded"):
+            if not loader.is_loaded("benger_extended"):
                 return cls()
         import extension_registry
 

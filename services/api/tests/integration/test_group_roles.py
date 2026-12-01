@@ -196,7 +196,7 @@ async def _world(db):
 
 
 async def test_group_annotator_gets_participant_tier_on_group_exam(async_test_db):
-    from routers.projects.helpers import (
+    from services.project_access import (
         TIER_PARTICIPANT,
         check_project_accessible_async,
         get_effective_project_role_async,
@@ -221,7 +221,7 @@ async def test_group_annotator_gets_participant_tier_on_group_exam(async_test_db
 async def test_org_contributor_group_annotator_is_annotator_on_group_projects(
     async_test_db,
 ):
-    from routers.projects.helpers import (
+    from services.project_access import (
         check_user_can_edit_project_async,
         get_effective_project_role_async,
         resolve_project_roles_batch_async,
@@ -245,7 +245,7 @@ async def test_org_contributor_group_annotator_is_annotator_on_group_projects(
 
 
 async def test_group_admin_runs_group_projects(async_test_db):
-    from routers.projects.helpers import (
+    from services.project_access import (
         check_task_assigned_to_user,
         check_task_assigned_to_user_async,
         check_user_can_edit_project_async,

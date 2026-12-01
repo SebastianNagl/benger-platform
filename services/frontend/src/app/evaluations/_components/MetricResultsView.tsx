@@ -38,6 +38,7 @@ import {
 import { HistoricalTrendChart } from '@/components/evaluation/charts/HistoricalTrendChart'
 import { SignificanceHeatmap } from '@/components/evaluation/charts/SignificanceHeatmap'
 import { useMultiConfigChartData } from '@/components/evaluation/results/useMultiConfigChartData'
+import { RealNameMarker } from '@/components/organization/RealNamesSetting'
 import { Button } from '@/components/shared/Button'
 import { Card } from '@/components/shared/Card'
 import { LoadingSpinner } from '@/components/shared/LoadingSpinner'
@@ -55,6 +56,7 @@ import { sortModelsByScoreAsc } from '@/lib/evaluation/sortModelsByScoreAsc'
 import { useFeatureFlagStatus } from '@/lib/featureFlags'
 import { VARIANT_EXPERIMENTS } from '@/lib/featureFlags/platformFlags'
 import { intervalRowsFromStatistics } from '@/lib/results/intervalRows'
+import { annotatorLabel } from '@/lib/utils/displayName'
 import { Project } from '@/types/labelStudio'
 import {
   ChartBarIcon,
@@ -88,6 +90,8 @@ interface ItemWithStatus {
 interface ModelWithStatus {
   model_id: string
   model_name: string
+  // The real name is shown only because of an admin's real-name switch.
+  real_name_via_admin_setting?: boolean
   provider: string
   is_configured: boolean
   has_generations: boolean
@@ -1215,8 +1219,12 @@ export function MetricResultsView({
                         className={`flex-1 truncate text-sm ${model.model_id.startsWith('annotator:') ? 'text-blue-700 dark:text-blue-300' : ''}`}
                       >
                         {model.model_id.startsWith('annotator:')
-                          ? model.model_id.replace(/^annotator:/, '')
+                          ? annotatorLabel(model.model_id, model.model_name)
                           : model.model_name || model.model_id}
+                        <RealNameMarker
+                          shown={model.real_name_via_admin_setting}
+                          data-testid={`real-name-model-${model.model_id}`}
+                        />
                       </span>
                       {model.has_results === false && (
                         <span className="flex items-center gap-0.5 text-xs whitespace-nowrap text-amber-600 dark:text-amber-400">

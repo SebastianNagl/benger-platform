@@ -188,7 +188,7 @@ async def _world(db):
 
 
 async def test_accessible_ids_group_matrix_both_lanes(async_test_db):
-    from routers.projects.helpers import (
+    from services.project_access import (
         get_accessible_project_ids,
         get_accessible_project_ids_async,
     )
@@ -232,7 +232,7 @@ async def test_accessible_ids_group_matrix_both_lanes(async_test_db):
 
 
 async def test_per_project_deciders_both_modes_and_lanes(async_test_db):
-    from routers.projects.helpers import (
+    from services.project_access import (
         check_project_accessible,
         check_project_accessible_async,
     )
@@ -265,7 +265,7 @@ async def test_per_project_deciders_both_modes_and_lanes(async_test_db):
 
 
 async def test_participant_tier_grouped_exam(async_test_db):
-    from routers.projects.helpers import (
+    from services.project_access import (
         get_participant_project_ids_async,
         get_project_access_tier_async,
     )
@@ -294,7 +294,7 @@ async def test_participant_tier_grouped_exam(async_test_db):
     from sqlalchemy import select
 
     from project_models import Annotation
-    from routers.projects.helpers import (
+    from services.project_access import (
         get_attempted_project_ids,
         get_attempted_project_ids_async,
         get_project_access_tier,
@@ -322,7 +322,7 @@ async def test_participant_tier_grouped_exam(async_test_db):
 
 
 async def test_admin_gates_group_admin_scope(async_test_db):
-    from routers.projects.helpers import (
+    from services.project_access import (
         check_user_can_edit_project_async,
         check_user_can_edit_task_data_async,
         check_user_can_manage_shares_async,

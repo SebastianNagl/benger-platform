@@ -97,3 +97,23 @@ export function isUsingPseudonym(user: User | null | undefined): boolean {
 
   return Boolean(user.use_pseudonym && user.pseudonym)
 }
+
+/** Prefix the server puts before an annotator column's display name. */
+const ANNOTATOR_NAME_PREFIX = 'Annotator: '
+
+/**
+ * The label of an annotator column (`annotator:<key>`) in evaluation views.
+ *
+ * The column id keys stored runs on the pseudonym-based label and never
+ * changes; the server's display name can differ for a viewer an admin's
+ * real-name switch covers. Prefer it, fall back to the id.
+ */
+export function annotatorLabel(
+  modelId: string,
+  modelName?: string | null,
+): string {
+  if (modelName && modelName.startsWith(ANNOTATOR_NAME_PREFIX)) {
+    return modelName.slice(ANNOTATOR_NAME_PREFIX.length)
+  }
+  return modelId.replace(/^annotator:/, '')
+}

@@ -5,7 +5,7 @@ Targets uncovered handler/helper logic that the existing
 ``test_evaluation_fanout.py`` (signature/source contracts + bulk-upsert), and
 ``test_tasks_utils.py`` (label config / synthetic data / cleanup) do NOT cover:
 
-- Pure transform helpers: ``_get_insensitive``, ``_immediate_eval_metadata``,
+- Pure transform helpers: ``get_insensitive``, ``_immediate_eval_metadata``,
   ``_llm_judge_columns_from_result``, ``_build_multidim_judge_row_metrics``,
   ``_row_is_terminal_error``, ``_normalize_field_key``,
   ``_classify_cell_failure`` (timeout / content_policy / quota / 429 buckets),
@@ -43,7 +43,7 @@ from tasks import (
     _bump_evaluation_counters,
     _classify_cell_failure,
     _finalize_judge_runs_by_rows,
-    _get_insensitive,
+    get_insensitive,
     _immediate_eval_metadata,
     _llm_judge_columns_from_result,
     _normalize_field_key,
@@ -57,20 +57,20 @@ from tasks import (
 
 
 # ===========================================================================
-# _get_insensitive
+# get_insensitive
 # ===========================================================================
 
 
 class TestGetInsensitive:
     def test_exact_match_preferred(self):
-        assert _get_insensitive({"Answer": "x", "answer": "y"}, "Answer") == "x"
+        assert get_insensitive({"Answer": "x", "answer": "y"}, "Answer") == "x"
 
     def test_case_insensitive_fallback(self):
-        assert _get_insensitive({"ANSWER": "v"}, "answer") == "v"
+        assert get_insensitive({"ANSWER": "v"}, "answer") == "v"
 
     def test_missing_returns_default(self):
-        assert _get_insensitive({"foo": 1}, "bar") == ""
-        assert _get_insensitive({"foo": 1}, "bar", default="d") == "d"
+        assert get_insensitive({"foo": 1}, "bar") == ""
+        assert get_insensitive({"foo": 1}, "bar", default="d") == "d"
 
 
 # ===========================================================================

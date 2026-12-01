@@ -8,10 +8,8 @@ and read the answers (``/questionnaire-responses``, a wide CSV at
 whether one is due (``/questionnaires/{trigger}/status``) and answer it
 (``POST /questionnaires/{trigger}/responses``).
 
-The post-annotation questionnaire routes of issue #1208 stay for one release
-and now read and write the after_submit questionnaire:
-``POST /tasks/{task_id}/questionnaire-response`` and the default view of
-``GET /questionnaire-responses`` (after_submit answers, same fields).
+Without a ``trigger`` parameter ``GET /questionnaire-responses`` lists the
+after_submit answers, as it did before there were three moments.
 """
 
 import csv
@@ -28,8 +26,6 @@ from auth_module.models import User as AuthUser
 from database import get_async_db
 from project_models import QuestionnaireResponse
 from project_schemas import (
-    PostAnnotationResponseCreate,
-    PostAnnotationResponseOut,
     QuestionnaireAnswerCreate,
     QuestionnaireConfigValidate,
     QuestionnaireUpdate,
@@ -43,7 +39,7 @@ from questionnaires import (
     wide_row,
 )
 from routers.projects.deps import ProjectAccess, require_project_access
-from routers.projects.helpers import (
+from services.project_access import (
     check_task_assigned_to_user_async,
     check_user_can_edit_project_async,
     enforce_seb_async,
@@ -85,7 +81,6 @@ async def list_project_questionnaires(
     settings; everyone else only the switched-on ones of the moments they
     answer (participants never see the graders' Korrektur questionnaire)."""
     rows = await qs.list_questionnaires(db, project_id)
-    await db.commit()  # keeps an after_submit row made from the #1208 columns
     can_edit = access.tier == "full" and await check_user_can_edit_project_async(
         db, current_user, project_id
     )
@@ -201,7 +196,6 @@ async def questionnaire_status(
     try:
         qs.check_trigger(trigger)
         row = await qs.get_questionnaire(db, project_id, trigger)
-        await db.commit()  # keeps an after_submit row made from the #1208 columns
         if row is None or not qs.is_active(row) or access.tier == "attempted":
             return {"due": False, "questionnaire": None}
         subject = await _solver_subject(
@@ -373,66 +367,3 @@ async def export_questionnaire_responses_csv(
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
-
-
-# --------------------------------------------------------------------------- #
-# Issue #1208 route, kept for one release (writes the after_submit answer)
-# --------------------------------------------------------------------------- #
-
-
-@router.post(
-    "/{project_id}/tasks/{task_id}/questionnaire-response",
-    response_model=PostAnnotationResponseOut,
-)
-async def submit_questionnaire_response(
-    project_id: str,
-    task_id: str,
-    payload: PostAnnotationResponseCreate,
-    request: Request,
-    current_user: AuthUser = Depends(require_user),
-    db: AsyncSession = Depends(get_async_db),
-    access: ProjectAccess = Depends(require_project_access(**_SOLVER)),
-):
-    """Submit a post-annotation questionnaire response (the after_submit
-    questionnaire). Deprecated: use ``POST /questionnaires/after_submit/responses``."""
-    require_write_tier(access.tier)
-    await enforce_seb_async(db, current_user, access.project, request, tier=access.tier)
-
-    row = await qs.get_questionnaire(db, project_id, AFTER_SUBMIT)
-    if row is None or not row.enabled:
-        raise HTTPException(status_code=400, detail="Questionnaire is not enabled for this project")
-    if not await qs._task_of_project(db, project_id, task_id) or not (
-        await check_task_assigned_to_user_async(db, current_user, task_id, access.project)
-    ):
-        raise HTTPException(status_code=404, detail="Task not found")
-    try:
-        subject = await qs.resolve_subject(
-            db,
-            access.project,
-            AFTER_SUBMIT,
-            current_user.id,
-            task_id=task_id,
-            annotation_id=payload.annotation_id,
-            task_evaluation_id=None,
-        )
-        answer = await qs.record_answer(
-            db,
-            access.project,
-            row,
-            current_user.id,
-            subject,
-            result=payload.result,
-            skipped=False,
-            require_config=False,
-        )
-    except qs.QuestionnaireError as exc:
-        if exc.detail.get("code") == "questionnaire_already_answered":
-            raise HTTPException(
-                status_code=400,
-                detail="Questionnaire response already submitted for this annotation",
-            ) from None
-        if exc.status in (400, 404):
-            # The #1208 route answered these with a plain message.
-            raise HTTPException(status_code=exc.status, detail=exc.detail["message"]) from None
-        _raise(exc)
-    return answer
