@@ -63,14 +63,14 @@ def _op_context(connection):
 
 
 @pytest.fixture(autouse=True)
-def _schema_before_172(test_db: Session):
-    """Migration 172 dropped ``post_annotation_responses``, which this
+def _schema_before_173(test_db: Session):
+    """Migration 173 dropped ``post_annotation_responses``, which this
     revision works on; its downgrade brings it back for the test (the
     ``test_db`` transaction rolls it back)."""
     path = os.path.join(
-        os.path.dirname(MIGRATION_PATH), "172_drop_legacy_questionnaire_columns.py"
+        os.path.dirname(MIGRATION_PATH), "173_drop_legacy_questionnaire_columns.py"
     )
-    spec = importlib.util.spec_from_file_location("mig_172_for_165", path)
+    spec = importlib.util.spec_from_file_location("mig_173_for_165", path)
     module = importlib.util.module_from_spec(spec)  # type: ignore[arg-type]
     spec.loader.exec_module(module)  # type: ignore[union-attr]
     with _op_context(test_db.get_bind()):

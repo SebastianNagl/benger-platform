@@ -34,8 +34,8 @@ Downgrade recreates ``is_published`` (FALSE for every project) and the
 ``questionnaire_enabled`` server default stays, since migration 015 created
 the column with it.
 
-Revision ID: 172_drop_legacy_questionnaire_columns
-Revises: 171_grading_origin
+Revision ID: 173_drop_legacy_questionnaire_columns
+Revises: 172_analysis_frame_hashes
 Create Date: 2026-12-01
 """
 
@@ -46,8 +46,8 @@ import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import JSONB
 
 
-revision = "172_drop_legacy_questionnaire_columns"
-down_revision = "171_grading_origin"
+revision = "173_drop_legacy_questionnaire_columns"
+down_revision = "172_analysis_frame_hashes"
 branch_labels = None
 depends_on = None
 
@@ -85,7 +85,7 @@ def upgrade() -> None:
             missing = bind.execute(text("SELECT count(*) FROM post_annotation_responses")).scalar()
         if missing:
             raise RuntimeError(
-                "172_drop_legacy_questionnaire_columns: refusing to drop "
+                "173_drop_legacy_questionnaire_columns: refusing to drop "
                 f"post_annotation_responses: {missing} row(s) have no copy in "
                 "questionnaire_responses (migration 165 copies them by id). "
                 "Copy or delete them, then re-run."

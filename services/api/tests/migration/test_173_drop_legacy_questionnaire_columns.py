@@ -1,4 +1,4 @@
-"""Migration 172: drop projects.is_published and post_annotation_responses;
+"""Migration 173: drop projects.is_published and post_annotation_responses;
 keep the unmapped #1208 questionnaire columns for one more release.
 
 The shared test DB (``create_all`` plus the drift fixup in
@@ -30,7 +30,7 @@ MIGRATION_PATH = os.path.normpath(
         "..",
         "alembic",
         "versions",
-        "172_drop_legacy_questionnaire_columns.py",
+        "173_drop_legacy_questionnaire_columns.py",
     )
 )
 
@@ -41,7 +41,7 @@ CONFIG = '<View><Rating name="confidence" toName="confidence" maxRating="5"/></V
 
 
 def _load_migration():
-    spec = importlib.util.spec_from_file_location("mig_172", MIGRATION_PATH)
+    spec = importlib.util.spec_from_file_location("mig_173", MIGRATION_PATH)
     module = importlib.util.module_from_spec(spec)  # type: ignore[arg-type]
     spec.loader.exec_module(module)  # type: ignore[union-attr]
     return module
@@ -84,7 +84,7 @@ def _seed(db: Session) -> dict:
     )
     db.add(user)
     db.flush()
-    project = Project(id=_uid(), title="Migration 172", created_by=user.id)
+    project = Project(id=_uid(), title="Migration 173", created_by=user.id)
     db.add(project)
     db.flush()
     task = Task(id=_uid(), project_id=project.id, data={}, inner_id=1)
@@ -114,11 +114,11 @@ def _old_answer(conn, ids: dict) -> str:
     return answer_id
 
 
-class TestMigration172:
-    def test_revision_chains_after_171(self):
+class TestMigration173:
+    def test_revision_chains_after_172(self):
         mig = _load_migration()
-        assert mig.revision == "172_drop_legacy_questionnaire_columns"
-        assert mig.down_revision == "171_grading_origin"
+        assert mig.revision == "173_drop_legacy_questionnaire_columns"
+        assert mig.down_revision == "172_analysis_frame_hashes"
 
     def test_models_no_longer_declare_them(self):
         import project_models
@@ -142,7 +142,12 @@ class TestMigration172:
 
     def test_a_project_from_the_model_gets_questionnaire_disabled(self, test_db: Session):
         conn = test_db.get_bind()
+        conn.execute(text("ALTER TABLE projects ALTER COLUMN questionnaire_enabled DROP DEFAULT"))
         _run(conn, "upgrade")
+        default = {c["name"]: c for c in inspect(conn).get_columns("projects")}[
+            "questionnaire_enabled"
+        ]["default"]
+        assert "false" in str(default).lower()
         ids = _seed(test_db)
         row = conn.execute(
             text("SELECT questionnaire_enabled, questionnaire_config FROM projects WHERE id = :p"),

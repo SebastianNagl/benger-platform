@@ -2486,7 +2486,16 @@ API change).
     on-submit runs) must follow the same rule to agree with the platform:
     a released re-grade and a gap-filling batch row are the student's
     grade.
-2.102 (2026-12-01): platform cleanup; removes overlay-facing symbols and
+2.102 (2026-12-01): judge token floors.
+  - `model_defaults.FALLOESUNG_JUDGE_MAX_TOKENS` (8000) and
+    `FEEDBACK_JUDGE_MAX_TOKENS` (16000), the output budgets of the
+    Falllösung judge and the feedback call. `METRIC_MAX_TOKENS_FLOOR` gains
+    `llm_judge_falloesung` and `llm_judge_feedback`, so a default-tier
+    `max_tokens` of those metrics is lifted like the rubric judge's, in the
+    bulk lane and in the immediate lane: the immediate dispatch hands the
+    Falllösung and inline-judge helpers `metric_parameters` whose
+    `max_tokens` is the resolved, floored value the judge run records.
+2.103 (2026-12-01): platform cleanup; removes overlay-facing symbols and
   changes three loader defaults.
   - Removed: `Settings.cookie_domain`; `auth_module.require_org_admin` and
     `require_org_contributor`; `extensions.get_extended_routers` (each
@@ -2511,7 +2520,7 @@ API change).
     `project_models.PostAnnotationResponse`,
     `questionnaire_service.sync_legacy_after_submit` and
     `serialize_post_annotation_response_row`. `Project.questionnaire_enabled`
-    and `questionnaire_config` are no longer mapped or served; migration 172
+    and `questionnaire_config` are no longer mapped or served; migration 173
     drops `post_annotation_responses` and `projects.is_published` and keeps
     the two questionnaire columns for one release (a later revision drops
     them). Imports of old exports still read the legacy fields.
