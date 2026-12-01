@@ -423,10 +423,24 @@ class TestGapFillingRowIds:
         ]
         assert self._ids(rows, run_ids=["this-run"]) == {"this-run"}
 
-    def test_a_held_batch_row_fills_no_gap(self):
-        row = self._row("held", "free", "batch", minutes=5)
-        row["metrics"]["llm_judge_custom"]["details"] = {"review": {"status": "draft", "reason": "held"}}
-        assert self._ids([row]) == set()
+    def test_a_row_its_writer_holds_fills_no_gap(self):
+        """A draft its own writer stored (an overlay judge that holds by
+        itself) is not the platform's hold: nobody is offered to release it
+        as a grade."""
+        for review in ({"status": "draft", "reason": "own"}, {"status": "draft"}):
+            row = self._row("held", "free", "batch", minutes=5)
+            row["metrics"]["llm_judge_custom"]["details"] = {"review": review}
+            assert self._ids([row]) == set()
+
+    def test_rows_held_before_the_project_switched_to_immediate_fill_the_gap(self):
+        """The rows were held while the project reviewed; it is immediate by
+        the time the run finalizes. The platform's hold still disqualifies
+        no row, so the teacher can release the gap-filling draft."""
+        rows = [
+            self._held(self._row("free", "free", "batch", minutes=5)),
+            self._held(self._row("research", "research", "batch", minutes=5)),
+        ]
+        assert self._ids(rows) == {"free"}
 
     def _review_ids(self, rows, answer=ANSWER):
         from evaluation_methods import gap_filling_row_ids

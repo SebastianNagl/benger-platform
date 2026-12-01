@@ -2507,11 +2507,13 @@ API change).
     ``max_tokens`` is the resolved, floored value the judge run records.
 2.103 (2026-12-01): a review project's later run gives grades the teacher
   can release, and the platform values a row it releases itself.
-  - ``evaluation_methods.gap_filling_row_ids``: in a review project
-    (``grading_basis.project_release_mode``) a held row is no longer
-    disqualified, so a plain batch run's finalize
+  - ``evaluation_methods.gap_filling_row_ids``: a row held as the
+    platform's draft (``grading_basis.held_for_teacher``: every waiting
+    result carries ``held_review()``, read from the full metrics, also for a
+    mirror row) is no longer disqualified, whatever the project's mode is
+    at finalize, so in a review project a plain batch run's finalize
     (``tasks._settle_batch_rows``) marks the gap-filling row ``gap_fill``
-    there too, with the same tier, official-config, oldest-row and
+    too, with the same tier, official-config, oldest-row and
     no-other-result checks. Such a row stays a held draft, is not
     ``gap_fill_only`` and so is its cell's waiting draft
     (``current_scores.pick_cells``): the teacher's release views list it and
@@ -2528,11 +2530,14 @@ API change).
     ``fn(metrics) -> float | None`` over the row's whole metrics after the
     release is stamped. When the platform releases a row itself
     (``stamp_grading_basis`` writing ``regrade_release_review`` or
-    ``batch_release_review``) it stores ``fn``'s answer as the metric
-    blob's ``value``; ``withdraw_batch_release`` (a plain batch row that
-    filled no gap) sets that ``value`` back to None. Only the ``{value,
+    ``batch_release_review``) and ``fn`` answers a number, it stores it as
+    the metric blob's ``value`` and marks the release review
+    ``grading_basis.RELEASE_VALUE_KEY: True``; ``withdraw_batch_release``
+    (a plain batch row that filled no gap) removes the review with its
+    mark and sets a marked blob's ``value`` back to None, whether or not
+    ``fn`` is still registered or its package on. Only the ``{value,
     method, details}`` shape is valued; a function that raises or answers
-    no number leaves ``value`` as it was; owner-tracked and gated like
+    no number leaves ``value`` as it was, and its withdraw keeps it; owner-tracked and gated like
     ``register_grading_basis``. A teacher's release and an overlay
     writer's own release are the overlay's to value: the platform has no
     teacher release path.

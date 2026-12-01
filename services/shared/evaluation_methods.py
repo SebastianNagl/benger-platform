@@ -338,6 +338,37 @@ def _field(row: Any, name: str) -> Any:
     return getattr(row, name, None)
 
 
+def _held_for_teacher_ids(db: Any, rows: Mapping[str, Any]) -> Set[str]:
+    """Ids of ``rows`` held as the platform's draft
+    (``grading_basis.held_for_teacher``). A mirror row (one carrying
+    ``review_status``) has lite metrics without the review, so its full
+    metrics are read from ``task_evaluations``."""
+    from grading_basis import held_for_teacher
+
+    full: Dict[str, Any] = {}
+    mirror: List[str] = []
+    for row_id, row in rows.items():
+        if isinstance(row, Mapping):
+            is_mirror = current_scores.REVIEW_STATUS_ATTR in row
+        else:
+            is_mirror = hasattr(row, current_scores.REVIEW_STATUS_ATTR)
+        if is_mirror:
+            mirror.append(row_id)
+        else:
+            full[row_id] = _field(row, "metrics")
+    if mirror:
+        from models import TaskEvaluation
+
+        for i in range(0, len(mirror), 1000):
+            full.update(
+                (str(row_id), metrics)
+                for row_id, metrics in db.query(TaskEvaluation.id, TaskEvaluation.metrics)
+                .filter(TaskEvaluation.id.in_(mirror[i : i + 1000]))
+                .all()
+            )
+    return {row_id for row_id, metrics in full.items() if held_for_teacher(metrics)}
+
+
 def gap_filling_row_ids(
     db: Any, project: Any, rows: Iterable[Any], run_ids: Iterable[str], method_answer: Any = None
 ) -> Set[str]:
@@ -351,11 +382,11 @@ def gap_filling_row_ids(
     the answer. Per answer and method group the oldest row of the run (then
     the smaller id) fills the gap when it is a plain batch row
     (``current_scores.gap_fill_only``) with a result that does not wait for
-    a teacher (in a review project, ``grading_basis.project_release_mode``,
-    every row waits for one: there the hold disqualifies no row, the
-    teacher's release makes the gap-filling draft the grade, core 2.103),
-    its config is an enabled config of the project that the
-    extension's tier selection keeps for that account
+    a teacher, or waits only as the platform's held draft
+    (``grading_basis.held_for_teacher``, the hold of a review project
+    whatever the project's mode is now: the teacher's release makes the
+    gap-filling draft the grade, core 2.103), its config is an enabled
+    config of the project that the extension's tier selection keeps for that account
     (``immediate_eval_dispatch._select_immediate_configs``; a metric the
     grading on submit never runs, such as a semantic metric, counts too, so
     a teacher's later run is how its score reaches the student) and the official
@@ -365,7 +396,6 @@ def gap_filling_row_ids(
     answer's method group carries a result (a grading on submit, a
     re-grade, an earlier gap fill, a legacy or human row of any config of
     the group)."""
-    from grading_basis import RELEASE_REVIEW, project_release_mode
     from immediate_eval_dispatch import _select_immediate_configs
 
     rows = list(rows)
@@ -376,7 +406,14 @@ def gap_filling_row_ids(
         stored.get("evaluation_configs") or stored.get("multi_field_evaluations") or []
     )
     selection = build_method_selection(candidates, method_answer)
-    review_project = project_release_mode(project) == RELEASE_REVIEW
+    held = _held_for_teacher_ids(
+        db,
+        {
+            current_scores.row_id(row): row
+            for row in rows
+            if current_scores.row_id(row) in run_ids and current_scores.row_awaits_release(row)
+        },
+    )
     allowed: Dict[str, Set[str]] = {}
 
     def allowed_for(user_id: Any) -> Set[str]:
@@ -408,7 +445,7 @@ def gap_filling_row_ids(
             continue
         if not current_scores.row_gap_fill_only(row) or not current_scores.row_has_result(row):
             continue
-        if current_scores.row_awaits_release(row) and not review_project:
+        if current_scores.row_awaits_release(row) and row_id not in held:
             continue
         answer, method, config_id = method_of(row)
         if (answer, method) in graded or config_id not in allowed_for(_field(row, "completed_by")):
