@@ -627,11 +627,12 @@ def test_without_immediate_evaluation_the_batch_run_gives_the_grades(
 ):
     """A project with immediate evaluation off grades nobody on submit; the
     teacher's later "Evaluation starten" run is how its students get a grade.
-    Every answer has a gap, so each row of the run fills it
-    (``grading_origin`` ``gap_fill``) and follows the release mode: in an
-    immediate project it is released, the current grading and announced to
-    every student; in a review project it waits for the teacher, tells
-    nobody and becomes the grade once the teacher releases it."""
+    Every answer has a gap and the run follows the release mode. In an
+    immediate project each row fills its gap (``grading_origin``
+    ``gap_fill``), is released, becomes the current grading and is announced
+    to every student. In a review project each row stays a ``batch`` draft
+    that waits for the teacher and tells nobody, and becomes the grade once
+    the teacher releases it."""
     teacher = make_user(name="Teacher")
     students = [make_user(name=f"Student {i}") for i in (1, 2)]
     project = make_project(created_by=teacher.id)
