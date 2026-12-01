@@ -14,21 +14,21 @@ class TestCheckProjectAccessibleSuperadmin:
     """Tests for check_project_accessible - superadmin path."""
 
     def test_superadmin_always_accessible(self):
-        from routers.projects.helpers import check_project_accessible
+        from services.project_access import check_project_accessible
 
         db = Mock()
         user = Mock(is_superadmin=True)
         assert check_project_accessible(db, user, "proj-1") == True  # noqa: E712
 
     def test_superadmin_with_org(self):
-        from routers.projects.helpers import check_project_accessible
+        from services.project_access import check_project_accessible
 
         db = Mock()
         user = Mock(is_superadmin=True)
         assert check_project_accessible(db, user, "proj-1") == True  # noqa: E712
 
     def test_superadmin_with_private_context(self):
-        from routers.projects.helpers import check_project_accessible
+        from services.project_access import check_project_accessible
 
         db = Mock()
         user = Mock(is_superadmin=True)
@@ -39,7 +39,7 @@ class TestCheckProjectAccessibleNotFound:
     """Tests for check_project_accessible - project not found."""
 
     def test_project_not_found(self):
-        from routers.projects.helpers import check_project_accessible
+        from services.project_access import check_project_accessible
 
         db = MagicMock()
         db.query.return_value.filter.return_value.first.return_value = None
@@ -51,7 +51,7 @@ class TestCheckProjectAccessiblePrivateContext:
     """Tests for check_project_accessible - private context."""
 
     def test_private_context_creator_access(self):
-        from routers.projects.helpers import check_project_accessible
+        from services.project_access import check_project_accessible
 
         db = MagicMock()
         project = Mock(deleted_at=None, is_private=True, created_by="user-1", id="proj-1")
@@ -61,7 +61,7 @@ class TestCheckProjectAccessiblePrivateContext:
         assert check_project_accessible(db, user, "proj-1") == True  # noqa: E712
 
     def test_private_context_non_creator_denied(self):
-        from routers.projects.helpers import check_project_accessible
+        from services.project_access import check_project_accessible
 
         db = MagicMock()
         project = Mock(deleted_at=None, is_private=True, created_by="user-2", id="proj-1")
@@ -74,7 +74,7 @@ class TestCheckProjectAccessiblePrivateContext:
         # Creator keeps access to their own org-assigned project from the
         # private context (regression: 403 right after an org-visibility
         # switch while the client still sends the private context).
-        from routers.projects.helpers import check_project_accessible
+        from services.project_access import check_project_accessible
 
         db = MagicMock()
         project = Mock(deleted_at=None, is_private=False, created_by="user-1", id="proj-1")
@@ -84,7 +84,7 @@ class TestCheckProjectAccessiblePrivateContext:
         assert check_project_accessible(db, user, "proj-1") == True  # noqa: E712
 
     def test_private_context_org_project_non_creator_denied(self):
-        from routers.projects.helpers import check_project_accessible
+        from services.project_access import check_project_accessible
 
         db = MagicMock()
         project = Mock(deleted_at=None, is_private=False, created_by="user-2", id="proj-1")
@@ -100,7 +100,7 @@ class TestCheckProjectAccessibleOrgContextPrivateProject:
     subdomain). Regression for the prod "Access denied" cascade."""
 
     def test_org_creator_own_private_project_accessible(self):
-        from routers.projects.helpers import check_project_accessible
+        from services.project_access import check_project_accessible
 
         db = MagicMock()
         project = Mock(deleted_at=None, is_private=True, is_public=False, created_by="user-1", id="proj-1")
@@ -110,7 +110,7 @@ class TestCheckProjectAccessibleOrgContextPrivateProject:
         assert check_project_accessible(db, user, "proj-1") == True  # noqa: E712
 
     def test_org_private_project_non_creator_denied(self):
-        from routers.projects.helpers import check_project_accessible
+        from services.project_access import check_project_accessible
 
         db = MagicMock()
         project = Mock(deleted_at=None, is_private=True, is_public=False, created_by="user-2", id="proj-1")
@@ -124,7 +124,7 @@ class TestCheckProjectAccessibleLegacy:
     """Tests for check_project_accessible - legacy (None context)."""
 
     def test_legacy_private_project_creator(self):
-        from routers.projects.helpers import check_project_accessible
+        from services.project_access import check_project_accessible
 
         db = MagicMock()
         project = Mock(deleted_at=None, is_private=True, created_by="user-1", id="proj-1")
@@ -134,7 +134,7 @@ class TestCheckProjectAccessibleLegacy:
         assert check_project_accessible(db, user, "proj-1") == True  # noqa: E712
 
     def test_legacy_private_project_non_creator(self):
-        from routers.projects.helpers import check_project_accessible
+        from services.project_access import check_project_accessible
 
         db = MagicMock()
         project = Mock(deleted_at=None, is_private=True, created_by="user-2", id="proj-1")
@@ -148,7 +148,7 @@ class TestCheckProjectAccessibleArchived:
     """Archived projects are read-only to annotators; higher roles keep access."""
 
     def test_archived_project_denied_for_annotator(self):
-        from routers.projects.helpers import check_project_accessible
+        from services.project_access import check_project_accessible
 
         db = MagicMock()
         project = Mock(deleted_at=None, 
@@ -162,7 +162,7 @@ class TestCheckProjectAccessibleArchived:
 
         user = Mock(is_superadmin=False, id="annotator-1")
         with patch(
-            "routers.projects.helpers.get_effective_project_role",
+            "services.project_access.get_effective_project_role",
             return_value="ANNOTATOR",
         ):
             assert (
@@ -171,7 +171,7 @@ class TestCheckProjectAccessibleArchived:
             )
 
     def test_archived_project_accessible_to_creator(self):
-        from routers.projects.helpers import check_project_accessible
+        from services.project_access import check_project_accessible
 
         db = MagicMock()
         project = Mock(deleted_at=None, 
@@ -191,7 +191,7 @@ class TestCheckProjectAccessibleArchived:
         assert check_project_accessible(db, user, "proj-1") is True
 
     def test_archived_project_accessible_to_superadmin(self):
-        from routers.projects.helpers import check_project_accessible
+        from services.project_access import check_project_accessible
 
         db = MagicMock()
         # Superadmin short-circuits before the archived gate even runs.
@@ -199,7 +199,7 @@ class TestCheckProjectAccessibleArchived:
         assert check_project_accessible(db, user, "proj-1") is True
 
     def test_non_archived_annotator_not_blocked_by_gate(self):
-        from routers.projects.helpers import check_project_accessible
+        from services.project_access import check_project_accessible
 
         db = MagicMock()
         # Public + not archived: annotator visitor still gets access via the
@@ -225,7 +225,7 @@ class TestCheckTaskAssignedToUser:
     """Tests for check_task_assigned_to_user."""
 
     def test_open_mode_always_true(self):
-        from routers.projects.helpers import check_task_assigned_to_user
+        from services.project_access import check_task_assigned_to_user
 
         db = Mock()
         user = Mock(is_superadmin=False)
@@ -233,7 +233,7 @@ class TestCheckTaskAssignedToUser:
         assert check_task_assigned_to_user(db, user, "task-1", project) == True  # noqa: E712
 
     def test_superadmin_always_true(self):
-        from routers.projects.helpers import check_task_assigned_to_user
+        from services.project_access import check_task_assigned_to_user
 
         db = Mock()
         user = Mock(is_superadmin=True)
@@ -241,7 +241,7 @@ class TestCheckTaskAssignedToUser:
         assert check_task_assigned_to_user(db, user, "task-1", project) == True  # noqa: E712
 
     def test_no_assignment_mode_defaults_to_open(self):
-        from routers.projects.helpers import check_task_assigned_to_user
+        from services.project_access import check_task_assigned_to_user
 
         db = Mock()
         user = Mock(is_superadmin=False)
@@ -254,14 +254,14 @@ class TestCheckUserCanEditProject:
     """Tests for check_user_can_edit_project."""
 
     def test_superadmin_can_edit(self):
-        from routers.projects.helpers import check_user_can_edit_project
+        from services.project_access import check_user_can_edit_project
 
         db = Mock()
         user = Mock(is_superadmin=True)
         assert check_user_can_edit_project(db, user, "proj-1") == True  # noqa: E712
 
     def test_creator_can_edit(self):
-        from routers.projects.helpers import check_user_can_edit_project
+        from services.project_access import check_user_can_edit_project
 
         db = MagicMock()
         user = Mock(is_superadmin=False, id="user-1")
@@ -274,7 +274,7 @@ class TestGetAccessibleProjectIds:
     """Tests for get_accessible_project_ids."""
 
     def test_superadmin_returns_none_when_include_all_private(self):
-        from routers.projects.helpers import get_accessible_project_ids
+        from services.project_access import get_accessible_project_ids
 
         db = Mock()
         user = Mock(is_superadmin=True)
@@ -285,7 +285,7 @@ class TestGetAccessibleProjectIds:
         assert result is None
 
     def test_private_context_returns_user_private_projects(self):
-        from routers.projects.helpers import get_accessible_project_ids
+        from services.project_access import get_accessible_project_ids
 
         db = MagicMock()
         user = Mock(is_superadmin=False, id="user-1")
@@ -297,7 +297,7 @@ class TestGetAccessibleProjectIds:
         assert result == ["proj-1", "proj-2"]
 
     def test_none_context_returns_private_projects(self):
-        from routers.projects.helpers import get_accessible_project_ids
+        from services.project_access import get_accessible_project_ids
 
         db = MagicMock()
         user = Mock(is_superadmin=False, id="user-1")
@@ -311,7 +311,7 @@ class TestPublicProjectHelpers:
     """Coverage for the is_public / public_role pathways in helpers."""
 
     def test_check_project_accessible_short_circuits_on_public(self):
-        from routers.projects.helpers import check_project_accessible
+        from services.project_access import check_project_accessible
 
         db = MagicMock()
         project = Mock(deleted_at=None, 
@@ -332,14 +332,14 @@ class TestPublicProjectHelpers:
         )
 
     def test_get_effective_role_public_visitor_falls_back_to_public_role(self):
-        from routers.projects.helpers import get_effective_project_role
+        from services.project_access import get_effective_project_role
 
         db = MagicMock()
         # No org memberships
         memberships_query = MagicMock()
         memberships_query.organization_memberships = []
         with patch(
-            "routers.projects.helpers.get_user_with_memberships",
+            "services.project_access.get_user_with_memberships",
             return_value=memberships_query,
         ):
             project = Mock(
@@ -353,7 +353,7 @@ class TestPublicProjectHelpers:
             assert get_effective_project_role(db, user, project) == "CONTRIBUTOR"
 
     def test_get_effective_role_creator_is_org_admin(self):
-        from routers.projects.helpers import get_effective_project_role
+        from services.project_access import get_effective_project_role
 
         db = MagicMock()
         project = Mock(
@@ -367,13 +367,13 @@ class TestPublicProjectHelpers:
         assert get_effective_project_role(db, user, project) == "ORG_ADMIN"
 
     def test_get_effective_role_returns_none_for_private_visitor(self):
-        from routers.projects.helpers import get_effective_project_role
+        from services.project_access import get_effective_project_role
 
         db = MagicMock()
         memberships_query = MagicMock()
         memberships_query.organization_memberships = []
         with patch(
-            "routers.projects.helpers.get_user_with_memberships",
+            "services.project_access.get_user_with_memberships",
             return_value=memberships_query,
         ):
             project = Mock(
@@ -385,13 +385,13 @@ class TestPublicProjectHelpers:
             )
             user = Mock(is_superadmin=False, id="visitor-1")
             with patch(
-                "routers.projects.helpers.get_student_read_access", return_value=False
+                "services.project_access.get_student_read_access", return_value=False
             ):
                 assert get_effective_project_role(db, user, project) is None
             # Participants (share member / entitlement / org exam) resolve to
             # ANNOTATOR so blinding and write-role gates apply to them.
             with patch(
-                "routers.projects.helpers.get_student_read_access", return_value=True
+                "services.project_access.get_student_read_access", return_value=True
             ):
                 assert get_effective_project_role(db, user, project) == "ANNOTATOR"
 

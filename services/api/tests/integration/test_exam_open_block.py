@@ -39,7 +39,7 @@ from project_models import (
     ProjectShareMember,
     Task,
 )
-from routers.projects.helpers import (
+from services.project_access import (
     EXAM_NOT_READY_CODE,
     TIER_ATTEMPTED,
     TIER_PARTICIPANT,

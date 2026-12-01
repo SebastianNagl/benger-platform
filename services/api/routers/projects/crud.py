@@ -72,16 +72,18 @@ from routers.projects.helpers import (
     calculate_generation_stats_batch,
     calculate_project_stats_async,
     calculate_project_stats_batch,
+    count_analysis_runs_by_project_async,
+    require_org_key_own_organization,
+)
+from services.project_access import (
     check_user_can_edit_project_async,
     check_user_can_manage_shares_async,
-    count_analysis_runs_by_project_async,
     get_accessible_project_ids_async,
     get_attempted_project_ids_async,
     get_effective_project_role_async,
     get_participant_project_ids_async,
     get_project_access_tier_async,
     PARTICIPANT_EFFECTIVE_ROLE,
-    require_org_key_own_organization,
     TIER_ATTEMPTED,
     TIER_FULL,
     TIER_PARTICIPANT,
@@ -390,7 +392,7 @@ async def list_projects(
             base_filters.append(Project.origin == origin)
 
         # The archive carve-out for org ANNOTATORs is part of the id set
-        # (helpers._pick_member_org_projects), so archived rows an annotator
+        # (project_access._pick_member_org_projects), so archived rows an annotator
         # may not open never reach the response.
 
         # Pagination
@@ -1170,12 +1172,12 @@ async def update_project(
 
 async def _can_soft_delete(db: AsyncSession, current_user, project: Project) -> bool:
     """Who may (soft-)delete ``project``. The rule lives in
-    :func:`routers.projects.helpers.get_soft_deletable_project_ids_async`
+    :func:`services.project_access.get_soft_deletable_project_ids_async`
     (superadmin; the creator of a private project or of one without manual
     org rows; an active ORG_ADMIN of an org a non-private project is shared
     with by hand, never through an LMS link), so the delete controls of the
     student exam views can ask the same question in bulk."""
-    from routers.projects.helpers import get_soft_deletable_project_ids_async
+    from services.project_access import get_soft_deletable_project_ids_async
 
     return project.id in await get_soft_deletable_project_ids_async(
         db, current_user, [project]

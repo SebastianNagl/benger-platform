@@ -24,7 +24,7 @@ the seeded graph drives a counted / aggregated value — re-reads the persisted 
 from ``async_test_db`` (or recomputes from the seeded Python values) to prove the
 response reflects real DB state.
 
-Access model recap (routers/projects/helpers.check_project_accessible_async):
+Access model recap (services/project_access.check_project_accessible_async):
   * superadmin -> always allowed (the non-403 happy-path tests seed a superadmin
     and auth as them; access returns True natively).
   * a PRIVATE project's creator is the only non-superadmin allowed; a private

@@ -2,9 +2,9 @@
 import asyncio
 
 from account_activation import mask_email
-from auth_module.auth_cookies import expire_legacy_cookies
+from auth_module.auth_cookies import expire_legacy_cookies, set_session_cookies
 from auth_module.models import AccessTokenResponse, SessionResponse
-from auth_module.session_origin import clear_session_origin
+from auth_module.session_origin import SESSION_ORIGIN_COOKIE, clear_session_origin
 from sqlalchemy import func
 
 from services import auth_rate_limit
@@ -166,36 +166,13 @@ def login(
             include_refresh_token=True,
         )
 
-        # Drop domain-wide cookies of older releases first (before the new
-        # host-only ones, see expire_legacy_cookies).
-        expire_legacy_cookies(response)
-
-        # Set access token as HttpOnly cookie for security
-        _settings = get_settings()
-        response.set_cookie(
-            key="access_token",
-            value=token_response.access_token,
-            max_age=ACCESS_TOKEN_EXPIRE_MINUTES * 60,
-            httponly=True,
-            secure=_settings.is_production,
-            samesite="lax",
-            path="/",
-        )
-
-        # Set refresh token as HttpOnly cookie for security
-        if token_response.refresh_token:
-            response.set_cookie(
-                key="refresh_token",
-                value=token_response.refresh_token,
-                max_age=REFRESH_TOKEN_EXPIRE_DAYS * 24 * 60 * 60,
-                httponly=True,
-                secure=_settings.is_production,
-                samesite="lax",
-                path="/",
-            )
-
-        # A password login is a regular session: drop any LMS-launch marker.
-        clear_session_origin(response)
+        # Legacy domain-wide cookies of older releases go first (see
+        # expire_legacy_cookies; set_session_cookies expires the token ones),
+        # then the HttpOnly token cookies. A password login is a regular
+        # session: drop any LMS-launch marker.
+        expire_legacy_cookies(response, (SESSION_ORIGIN_COOKIE,), request)
+        set_session_cookies(response, token_response, request)
+        clear_session_origin(response, request)
 
         # Shaped by response_model=SessionResponse: no token in the body.
         return {

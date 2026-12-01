@@ -36,7 +36,7 @@ from auth_module import User, require_user
 from auth_module.dependencies import require_superadmin
 from database import get_async_db
 from project_models import GradingFeedback, Project, Task, project_is_deleted
-from routers.projects.helpers import check_user_can_edit_project_async
+from services.project_access import check_user_can_edit_project_async
 
 logger = logging.getLogger(__name__)
 

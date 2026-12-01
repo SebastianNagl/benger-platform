@@ -57,7 +57,7 @@ def _apply_metric_max_tokens_floor(
     return floor
 
 
-def _clamp_temperature_to_constraint(
+def clamp_temperature_to_constraint(
     temperature: Optional[float],
     parameter_constraints: Optional[Dict[str, Any]],
 ) -> Tuple[Optional[float], Optional[float]]:
@@ -92,6 +92,10 @@ def _clamp_temperature_to_constraint(
     if temperature is not None and max_temp is not None and temperature > max_temp:
         return max_temp, pre
     return temperature, None
+
+
+# Old private spelling, kept for the extended overlay (tests/contracts/overlay_imports.json).
+_clamp_temperature_to_constraint = clamp_temperature_to_constraint
 
 
 def _resolve_param(
@@ -146,7 +150,7 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 
-def _get_insensitive(d: dict, key: str, default=""):
+def get_insensitive(d: dict, key: str, default=""):
     """Get a value from dict with case-insensitive key lookup. Prefers exact match."""
     if key in d:
         return d[key]
@@ -155,6 +159,10 @@ def _get_insensitive(d: dict, key: str, default=""):
         if k.lower() == lower:
             return d[k]
     return default
+
+
+# Old private spelling, kept for the extended overlay (tests/contracts/overlay_imports.json).
+_get_insensitive = get_insensitive
 
 
 # Raw control characters that must never reach persisted judge text —
@@ -649,7 +657,7 @@ def _mark_immediate_run_failed(
 
     Every error path used to leave the row on ``running``. That is not a cosmetic
     detail: the frontend poller keeps spinning until its own 540s ceiling and
-    only then soft-fails, AND ``_existing_immediate_run`` treats ``running`` as
+    only then soft-fails, AND ``existing_immediate_run`` treats ``running`` as
     in-flight, so the hourly sweep never retries the annotation either. The
     dispatch path in shared/immediate_eval_dispatch.py already guards this same
     case; this is the worker-side half.
@@ -2116,7 +2124,7 @@ def run_evaluation(
                             judge_constraints = (
                                 getattr(judge_model_obj, "parameter_constraints", None) or None
                             )
-                            judge_temp, _temp_clamped_from = _clamp_temperature_to_constraint(
+                            judge_temp, _temp_clamped_from = clamp_temperature_to_constraint(
                                 judge_temp, judge_constraints
                             )
                             if _temp_clamped_from is not None and "temperature" in judge_provenance:
@@ -3665,7 +3673,7 @@ def run_single_sample_evaluation(
                 judge_constraints = (
                     getattr(judge_model_obj, "parameter_constraints", None) or None
                 )
-                _clamped_temp, _temp_clamped_from = _clamp_temperature_to_constraint(
+                _clamped_temp, _temp_clamped_from = clamp_temperature_to_constraint(
                     judge_provenance["temperature"]["value"], judge_constraints
                 )
                 if _temp_clamped_from is not None:

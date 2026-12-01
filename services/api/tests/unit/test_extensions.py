@@ -272,7 +272,8 @@ class TestExtensionLoader:
         # 2.103 lets a review project's gap fill be released by the teacher
         # (evaluation_methods.gap_filling_row_ids) and adds
         # grading_basis.register_release_value.
-        assert CORE_API_VERSION == "2.103"
+        # 2.104 gives the overlay's platform imports public homes (services.project_access, auth_module.auth_cookies session helpers).
+        assert CORE_API_VERSION == "2.104"
 
     def test_tasks_with_feedback_for_user_empty_without_package(self):
         """Community edition: no human-feedback workflow -> empty set."""

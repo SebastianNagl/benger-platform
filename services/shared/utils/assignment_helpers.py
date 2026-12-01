@@ -27,7 +27,7 @@ from project_models import TaskAssignment
 
 # Statuses that count as "the user owns this row" — assigned/in_progress are
 # active work, completed grants read access (see callsite invariants in
-# helpers.py:check_task_assigned_to_user and korrektur.py).
+# services/project_access.py:check_task_assigned_to_user and korrektur.py).
 _ACTIVE_OR_DONE = ("assigned", "in_progress", "completed")
 
 

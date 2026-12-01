@@ -478,7 +478,7 @@ async def _check_targets(
             raise HTTPException(status_code=422, detail="system_model_id: unknown model")
     project_id = fields.get("project_id")
     if project_id:
-        from routers.projects.helpers import (
+        from services.project_access import (
             check_project_accessible_async,
             get_effective_project_role_async,
         )

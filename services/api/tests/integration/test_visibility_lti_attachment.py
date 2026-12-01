@@ -30,7 +30,7 @@ from models import (
     User,
 )
 from project_models import Project, ProjectOrganization, Task
-from routers.projects.helpers import check_project_accessible_async
+from services.project_access import check_project_accessible_async
 from tests.fixtures.group_roles import legacy_group_role_async
 
 pytestmark = [pytest.mark.integration]  # asyncio_mode = auto

@@ -59,10 +59,8 @@ from project_models import (
     TaskRubric,
 )
 from project_schemas import ProjectResponse
-from routers.projects.helpers import (
-    get_project_access_tier_async,
-    require_org_key_own_organization,
-)
+from routers.projects.helpers import require_org_key_own_organization
+from services.project_access import get_project_access_tier_async
 from services.label_config.validator import LabelConfigValidator
 from task_rubric_service import archive_task_rubric
 from wizard_drafts import WIZARD_DRAFT_STATE_MAX_BYTES, draft_expires_at

@@ -26,7 +26,7 @@ import pytest
 
 from models import Organization, OrganizationMembership, OrganizationRole, User
 from project_models import MarketplaceEntitlement, Project, ProjectOrganization
-from routers.projects.helpers import (
+from services.project_access import (
     _decide_project_accessible,
     _org_grants_full_tier,
     check_project_accessible,

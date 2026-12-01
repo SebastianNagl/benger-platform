@@ -43,7 +43,7 @@ from questionnaires import (
     wide_row,
 )
 from routers.projects.deps import ProjectAccess, require_project_access
-from routers.projects.helpers import (
+from services.project_access import (
     check_task_assigned_to_user_async,
     check_user_can_edit_project_async,
     enforce_seb_async,

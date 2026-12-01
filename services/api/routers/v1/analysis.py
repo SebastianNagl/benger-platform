@@ -34,7 +34,7 @@ from routers.analysis import (
     serialize_run,
 )
 from routers.projects.deps import ProjectAccess
-from routers.projects.helpers import check_project_accessible_async
+from services.project_access import check_project_accessible_async
 from routers.v1._deps import key_may_see_project, require_scope, v1_project_access
 from routers.v1._errors import V1Error
 from routers.v1._pagination import cursor_param, decode_cursor, limit_param, page

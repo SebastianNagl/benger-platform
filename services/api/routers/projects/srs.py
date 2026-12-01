@@ -35,9 +35,7 @@ from project_models import (
     Task,
 )
 
-from routers.projects.helpers import (
-    get_project_access_tier_async,
-)
+from services.project_access import get_project_access_tier_async
 
 router = APIRouter()
 
@@ -66,7 +64,7 @@ async def _require_deck_read_access(
     vendor deck — is not the owner; they get participant-level read access via
     ``ProjectShareMember`` / ``MarketplaceEntitlement``. Kept as a local
     dependency so this stays OUT of the generic ``check_project_accessible``
-    (which also gates exports/settings — see helpers.get_share_access_async).
+    (which also gates exports/settings — see project_access.get_share_access_async).
     """
     project = (
         await db.execute(select(Project).where(Project.id == project_id))

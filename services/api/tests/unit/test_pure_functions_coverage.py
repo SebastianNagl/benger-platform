@@ -1041,29 +1041,29 @@ class TestEnsureDictExtended:
 
 
 # ============================================================================
-# 16. _derive_evaluation_configs_from_selected_methods
+# 16. derive_evaluation_configs_from_selected_methods
 # ============================================================================
 
 
 class TestDeriveEvaluationConfigs:
-    """Tests for _derive_evaluation_configs_from_selected_methods."""
+    """Tests for derive_evaluation_configs_from_selected_methods."""
 
     def test_empty_methods(self):
-        from routers.evaluations.config import _derive_evaluation_configs_from_selected_methods
+        from routers.evaluations.config import derive_evaluation_configs_from_selected_methods
 
-        assert _derive_evaluation_configs_from_selected_methods({}) == []
+        assert derive_evaluation_configs_from_selected_methods({}) == []
 
     def test_single_field_string_metric(self):
-        from routers.evaluations.config import _derive_evaluation_configs_from_selected_methods
+        from routers.evaluations.config import derive_evaluation_configs_from_selected_methods
 
         methods = {"answer": {"automated": ["bleu"], "field_mapping": {}}}
-        result = _derive_evaluation_configs_from_selected_methods(methods)
+        result = derive_evaluation_configs_from_selected_methods(methods)
         assert len(result) == 1
         assert result[0]["metric"] == "bleu"
         assert result[0]["id"] == "answer_bleu"
 
     def test_object_metric_with_params(self):
-        from routers.evaluations.config import _derive_evaluation_configs_from_selected_methods
+        from routers.evaluations.config import derive_evaluation_configs_from_selected_methods
 
         methods = {
             "answer": {
@@ -1071,11 +1071,11 @@ class TestDeriveEvaluationConfigs:
                 "field_mapping": {},
             }
         }
-        result = _derive_evaluation_configs_from_selected_methods(methods)
+        result = derive_evaluation_configs_from_selected_methods(methods)
         assert result[0]["metric_parameters"] == {"max_order": 2}
 
     def test_field_mapping_respected(self):
-        from routers.evaluations.config import _derive_evaluation_configs_from_selected_methods
+        from routers.evaluations.config import derive_evaluation_configs_from_selected_methods
 
         methods = {
             "answer": {
@@ -1086,38 +1086,38 @@ class TestDeriveEvaluationConfigs:
                 },
             }
         }
-        result = _derive_evaluation_configs_from_selected_methods(methods)
+        result = derive_evaluation_configs_from_selected_methods(methods)
         assert result[0]["prediction_fields"] == ["gen_output"]
         assert result[0]["reference_fields"] == ["gold_answer"]
 
     def test_default_field_mapping(self):
-        from routers.evaluations.config import _derive_evaluation_configs_from_selected_methods
+        from routers.evaluations.config import derive_evaluation_configs_from_selected_methods
 
         methods = {"answer": {"automated": ["bleu"], "field_mapping": {}}}
-        result = _derive_evaluation_configs_from_selected_methods(methods)
+        result = derive_evaluation_configs_from_selected_methods(methods)
         # Default should use the field name itself
         assert result[0]["prediction_fields"] == ["answer"]
         assert result[0]["reference_fields"] == ["answer"]
 
     def test_non_dict_selections_skipped(self):
-        from routers.evaluations.config import _derive_evaluation_configs_from_selected_methods
+        from routers.evaluations.config import derive_evaluation_configs_from_selected_methods
 
         methods = {"answer": "not_a_dict"}
-        result = _derive_evaluation_configs_from_selected_methods(methods)
+        result = derive_evaluation_configs_from_selected_methods(methods)
         assert result == []
 
     def test_display_name_formatting(self):
-        from routers.evaluations.config import _derive_evaluation_configs_from_selected_methods
+        from routers.evaluations.config import derive_evaluation_configs_from_selected_methods
 
         methods = {"answer": {"automated": ["exact_match"], "field_mapping": {}}}
-        result = _derive_evaluation_configs_from_selected_methods(methods)
+        result = derive_evaluation_configs_from_selected_methods(methods)
         assert result[0]["display_name"] == "Exact Match"
 
     def test_multiple_metrics(self):
-        from routers.evaluations.config import _derive_evaluation_configs_from_selected_methods
+        from routers.evaluations.config import derive_evaluation_configs_from_selected_methods
 
         methods = {"answer": {"automated": ["bleu", "rouge", "meteor"], "field_mapping": {}}}
-        result = _derive_evaluation_configs_from_selected_methods(methods)
+        result = derive_evaluation_configs_from_selected_methods(methods)
         assert len(result) == 3
         metrics = [r["metric"] for r in result]
         assert "bleu" in metrics
@@ -1125,17 +1125,17 @@ class TestDeriveEvaluationConfigs:
         assert "meteor" in metrics
 
     def test_enabled_flag(self):
-        from routers.evaluations.config import _derive_evaluation_configs_from_selected_methods
+        from routers.evaluations.config import derive_evaluation_configs_from_selected_methods
 
         methods = {"answer": {"automated": ["bleu"], "field_mapping": {}}}
-        result = _derive_evaluation_configs_from_selected_methods(methods)
+        result = derive_evaluation_configs_from_selected_methods(methods)
         assert result[0]["enabled"] == True  # noqa: E712
 
     def test_no_automated_key(self):
-        from routers.evaluations.config import _derive_evaluation_configs_from_selected_methods
+        from routers.evaluations.config import derive_evaluation_configs_from_selected_methods
 
         methods = {"answer": {"field_mapping": {}}}
-        result = _derive_evaluation_configs_from_selected_methods(methods)
+        result = derive_evaluation_configs_from_selected_methods(methods)
         assert result == []
 
 

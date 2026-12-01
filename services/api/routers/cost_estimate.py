@@ -24,9 +24,7 @@ from auth_module import require_user
 from database import get_async_db
 from models import LLMModel, User
 from project_models import Project
-from routers.projects.helpers import (
-    check_project_accessible_async,
-)
+from services.project_access import check_project_accessible_async
 from evaluation_planning import judge_call_counts, judge_runs, plan_evaluation
 from catalog_flags import reasoning_config_for
 from feature_flags.scope import scoped_flag

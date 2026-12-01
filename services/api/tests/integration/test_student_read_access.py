@@ -19,7 +19,7 @@ from project_models import (
     ProjectShareLink,
     ProjectShareMember,
 )
-from routers.projects.helpers import get_student_read_access
+from services.project_access import get_student_read_access
 
 
 def _user(test_db, tag):

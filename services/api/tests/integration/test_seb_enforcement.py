@@ -27,7 +27,7 @@ from auth_module.models import User as AuthUser
 from main import app
 from models import Organization, OrganizationMembership, User
 from project_models import Annotation, Project, ProjectOrganization, Task
-from routers.projects.helpers import enforce_seb_async, seb_request_allowed_async
+from services.project_access import enforce_seb_async, seb_request_allowed_async
 
 CK = "e" * 64
 BASE = "http://testserver"

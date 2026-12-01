@@ -148,7 +148,7 @@ pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
 # --------------------------------------------------------------- helpers ----
 
 async def test_tier_helper_matrix(async_test_db):
-    from routers.projects.helpers import (
+    from services.project_access import (
         get_effective_project_role_async,
         get_project_access_tier_async,
     )
@@ -180,7 +180,7 @@ async def test_tier_helper_matrix(async_test_db):
 
 
 async def test_manage_shares_rule(async_test_db):
-    from routers.projects.helpers import check_user_can_manage_shares_async
+    from services.project_access import check_user_can_manage_shares_async
     db = async_test_db
     owner, admin, contrib, outsider = [await _user(db) for _ in range(4)]
     personal = await _project(db, owner)
@@ -198,7 +198,7 @@ async def test_manage_shares_rule(async_test_db):
 
 
 async def test_participant_project_ids(async_test_db):
-    from routers.projects.helpers import get_participant_project_ids_async
+    from services.project_access import get_participant_project_ids_async
     db = async_test_db
     owner, u = await _user(db), await _user(db)
     p_share = await _project(db, owner)

@@ -134,7 +134,7 @@ async def _check_personal_projects(
     (keys never carry superadmin powers)."""
     if not project_ids:
         return
-    from routers.projects.helpers import get_accessible_project_ids_async
+    from services.project_access import get_accessible_project_ids_async
 
     plain_user = user.model_copy(update={"is_superadmin": False})
     accessible = set(await get_accessible_project_ids_async(db, plain_user) or [])

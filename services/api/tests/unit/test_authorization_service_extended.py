@@ -375,7 +375,7 @@ class TestGetUserOrgMemberships:
         user.organization_memberships = None
         db = Mock()
 
-        with patch("routers.projects.helpers.get_user_with_memberships") as mock_get:
+        with patch("services.project_access.get_user_with_memberships") as mock_get:
             mock_db_user = Mock()
             mock_db_user.organization_memberships = [Mock(organization_id="org-1")]
             mock_get.return_value = mock_db_user
@@ -388,7 +388,7 @@ class TestGetUserOrgMemberships:
         user.organization_memberships = None
         db = Mock()
 
-        with patch("routers.projects.helpers.get_user_with_memberships") as mock_get:
+        with patch("services.project_access.get_user_with_memberships") as mock_get:
             mock_get.return_value = None
 
             result = self.service._get_user_org_memberships(user, db)

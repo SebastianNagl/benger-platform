@@ -17,7 +17,7 @@ from evaluation_methods import teacher_current_rows, teacher_drafts, teacher_row
 
 from .method_selection import load_method_selection
 
-from routers.projects.helpers import can_read_all_task_content_async
+from services.project_access import can_read_all_task_content_async
 
 
 async def _require_content_access(db, user, project_id: str) -> None:

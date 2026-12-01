@@ -27,7 +27,7 @@ from models import EvaluationRun as DBEvaluationRun  # noqa: F401
 from models import HumanEvaluationSession, LikertScaleEvaluation, PreferenceRanking  # noqa: F401
 from project_models import Annotation, Project, Task  # noqa: F401
 from routers.evaluations.helpers import EvaluationResultsResponse  # noqa: F401
-from routers.projects.helpers import (  # noqa: F401
+from services.project_access import (  # noqa: F401
     check_project_accessible,
     check_project_accessible_async,
 )
@@ -171,7 +171,7 @@ __all__ = [
     "Annotation",
     "Project",
     "Task",
-    # routers.evaluations.helpers / routers.projects.helpers
+    # routers.evaluations.helpers / services.project_access
     "EvaluationResultsResponse",
     "check_project_accessible",
     "check_project_accessible_async",

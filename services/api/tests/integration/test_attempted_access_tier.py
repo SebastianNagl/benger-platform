@@ -166,7 +166,7 @@ async def _add_all(db, *rows):
 
 async def _tier_both(db, user, project_id):
     """Resolve the tier on both lanes and assert they agree."""
-    from routers.projects.helpers import (
+    from services.project_access import (
         get_project_access_tier,
         get_project_access_tier_async,
     )
@@ -186,7 +186,7 @@ pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
 
 
 async def test_tier_matrix_own_submission_survives_every_revocation(async_test_db):
-    from routers.projects.helpers import TIER_ATTEMPTED, TIER_FULL, TIER_PARTICIPANT
+    from services.project_access import TIER_ATTEMPTED, TIER_FULL, TIER_PARTICIPANT
 
     db = async_test_db
     owner, member = _new_user(), _new_user()
@@ -328,7 +328,7 @@ async def test_leaving_keeps_the_submission(async_test_client, async_test_db):
 
 
 async def test_attempted_project_ids_twins(async_test_db):
-    from routers.projects.helpers import (
+    from services.project_access import (
         get_attempted_project_ids,
         get_attempted_project_ids_async,
         get_participant_project_ids_async,
@@ -375,7 +375,7 @@ async def test_attempted_project_ids_twins(async_test_db):
 
 
 async def test_write_tier_helpers():
-    from routers.projects.helpers import (
+    from services.project_access import (
         TIER_ATTEMPTED,
         TIER_FULL,
         TIER_PARTICIPANT,
@@ -396,7 +396,7 @@ async def test_write_tier_helpers():
 
 
 async def test_own_annotation_counts_as_assigned(async_test_db):
-    from routers.projects.helpers import (
+    from services.project_access import (
         check_task_assigned_to_user,
         check_task_assigned_to_user_async,
     )
@@ -425,7 +425,7 @@ async def test_own_annotation_counts_as_assigned(async_test_db):
 
 
 async def test_read_window_exempts_attempted(async_test_db, async_test_client):
-    from routers.projects.helpers import (
+    from services.project_access import (
         TIER_ATTEMPTED,
         TIER_PARTICIPANT,
         enforce_project_read_window,

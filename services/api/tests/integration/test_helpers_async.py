@@ -21,7 +21,7 @@ import pytest
 
 from models import Organization, OrganizationMembership, User
 from project_models import Project, ProjectOrganization
-from routers.projects.helpers import (
+from services.project_access import (
     check_project_accessible_async,
     get_effective_project_role_async,
     get_user_with_memberships_async,

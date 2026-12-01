@@ -1,5 +1,8 @@
 """Bulk export endpoint (streaming JSON/CSV/TSV)."""
-from routers.projects.helpers import can_read_all_task_content, enforce_project_read_window
+from services.project_access import (
+    can_read_all_task_content,
+    enforce_project_read_window,
+)
 
 from ._common import *  # noqa: F401,F403  (binds _common.__all__ — the shared surface)
 
