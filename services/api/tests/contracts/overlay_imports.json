@@ -1,5 +1,5 @@
 {
-  "generated_from": "4dd58f77c87039f2fb8c02031af04474027ddeaf",
+  "generated_from": "ff94d3bd15f2aa9e87831771877854b00afdd7a5",
   "api_shared": [
     {
       "module": "account_activation",
@@ -1025,6 +1025,13 @@
         "benger_extended/workers/falloesung_tasks.py",
         "benger_extended/workers/feedback_judge.py",
         "benger_extended/workers/flashcard_tasks.py"
+      ]
+    },
+    {
+      "module": "model_defaults",
+      "name": "METRIC_MAX_TOKENS_FLOOR",
+      "importers": [
+        "benger_extended/workers/judge_call.py"
       ]
     },
     {
