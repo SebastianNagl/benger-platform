@@ -2399,11 +2399,52 @@ API change).
   - ``evaluation_methods.teacher_drafts``: the waiting drafts a teacher
     view shows (the official config's, or a draft that would stand in for
     it), used by the grids, the cell modal and the per-submission CSV.
+2.102 (2026-12-01): a grading on submit runs every automatic method, and
+  lists only what it runs.
+  - ``metric_filters.is_immediate_eligible`` now admits the semantic metrics
+    (``HEAVY_METRICS``: bertscore, moverscore, semantic_similarity, factcc,
+    qags, coherence); only ``korrektur_*`` stays out. The on-submit worker
+    grades the other methods on the interactive lane and queues the
+    semantic ones under the same run for the new task
+    ``tasks.run_single_sample_heavy_metrics`` on the ``evaluation`` queue
+    (the pool with the embedding models). The run stays ``running`` until
+    their rows are in, so a status reader lists them as pending; the
+    interactive lane already settles the grading (finalize hook, the
+    student's notice) when it graded any method, else the evaluation lane
+    does. ``run_single_sample_evaluation`` returns ``status: "running"`` and
+    ``heavy_lane`` in that case.
+  - ``immediate_eval_dispatch.immediate_configs(db, user_id, configs)``: the
+    one selector of what a grading on submit lists and runs (eligible, and
+    without a metric whose feature flag is off for the submitter, e.g.
+    ``text_pattern``). The dispatcher and the worker use it; an extension
+    that creates the run itself (the ``/immediate`` endpoint) must select
+    through it, so its ``configs`` / ``expected_config_count`` match. The
+    worker removes from a pre-created run's ``configs`` any config it does
+    not run.
+  - ``metric_values.row_score(metrics)``: the one reader of a row's 0..1
+    score, nested (``{"<m>": {"value": ...}}``) and flat (``{"<m>": 0.71,
+    "<m>_details": {...}}``, the generic judge on submit). It skips the
+    Notenpunkte twin, booleans and results awaiting release.
+    ``routers.projects.helpers.attempt_score_from_metrics`` is the same
+    function, so score history, the dashboard and the roster now count the
+    flat judge row.
+  - The cohort roster and leaderboard (``shares._compute_member_scores``)
+    read only the current grading of each cell (``current_scores``).
+  - ``annotation_submission.tasks_closed_to(project, user_id)``: a select of
+    the tasks that would refuse the user's new submission
+    (``maximum_annotations`` reached, no own annotation to update). The
+    task list with ``exclude_my_annotations`` and ``/next`` (open and auto
+    mode) leave them out.
+  - Frontend: ``AvailableMetric.immediate_delayed`` and
+    ``isMetricImmediateDelayed(key)`` (the six semantic metrics; the wizard
+    shows "arrives later" instead of "batch only"), ``immediate_eligible:
+    false`` keeps meaning "never on submit". The project store gains
+    ``leaveFullTask()``, ``@/lib/api/errors`` ``isMaximumAnnotationsError``.
 """
 
 import os
 
-CORE_API_VERSION = "2.100"
+CORE_API_VERSION = "2.102"
 
 
 def extended_required() -> bool:

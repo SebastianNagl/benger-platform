@@ -114,3 +114,13 @@ export function isExamNotReadyError(error: unknown): boolean {
     (detail as { code?: unknown }).code === EXAM_NOT_READY_CODE
   )
 }
+
+/** Whether a failed submission was refused because its task already holds
+ * `maximum_annotations` answers (the API's `MaximumAnnotationsReached`, a 400
+ * whose message the API client surfaces as the error message). */
+export function isMaximumAnnotationsError(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    error.message.includes('Maximum annotations limit reached')
+  )
+}

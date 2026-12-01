@@ -3404,7 +3404,7 @@ def run_single_sample_evaluation(
 
     db = SessionLocal()
     try:
-        from models import EvaluationRun, TaskEvaluation
+        from models import EvaluationRun
         from project_models import Project
 
         # Phase 6.4: snapshot the project's schema state at run-start so

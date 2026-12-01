@@ -352,7 +352,9 @@ export function StepEvaluationMethods({
                                 className="rounded-full bg-sky-100 px-2.5 py-0.5 text-xs font-medium text-sky-700 dark:bg-sky-900/30 dark:text-sky-300"
                                 data-testid={`metric-delayed-${metricKey}`}
                               >
-                                {t('projects.creation.wizard.step7.delayedOnSubmit')}
+                                {t(
+                                  'projects.creation.wizard.step7.delayedOnSubmit',
+                                )}
                               </span>
                             )}
                         </p>

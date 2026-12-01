@@ -4206,6 +4206,7 @@
     },
     "annotationCreator": {
       "submitFailed": "Annotation konnte nicht eingereicht werden",
+      "taskFull": "Diese Aufgabe nimmt keine weiteren Abgaben an: Sie hat die Höchstzahl an Annotationen erreicht. Deine Antwort wurde nicht gespeichert.",
       "taskLabel": "Aufgabe",
       "saving": "Speichern...",
       "autoSaveInfo": "Entwürfe werden lokal in deinem Browser gespeichert. Nur endgültige Einreichungen werden an den Server gesendet."

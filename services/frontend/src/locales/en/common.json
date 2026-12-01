@@ -4206,6 +4206,7 @@
     },
     "annotationCreator": {
       "submitFailed": "Failed to submit annotation",
+      "taskFull": "This task accepts no more submissions: it has reached its maximum number of annotations. Your answer was not saved.",
       "taskLabel": "Task",
       "saving": "Saving...",
       "autoSaveInfo": "Drafts are saved locally in your browser. Only final submissions are sent to the server."

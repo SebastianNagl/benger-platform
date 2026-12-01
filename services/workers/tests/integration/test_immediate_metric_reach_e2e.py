@@ -65,7 +65,12 @@ CONFIGS = [
 
 
 def _textarea(name, text):
-    return {"from_name": name, "to_name": "text", "type": "textarea", "value": {"text": [text]}}
+    return {
+        "from_name": name,
+        "to_name": "text",
+        "type": "textarea",
+        "value": {"text": [text]},
+    }
 
 
 @pytest.fixture
@@ -104,7 +109,9 @@ def grading(db_conn, cleanup, make_user, make_project, make_task, make_annotatio
 def _rows(db_conn, run_id):
     db_conn.expire_all()
     return (
-        db_conn.query(TaskEvaluation).filter(TaskEvaluation.evaluation_id == run_id).all()
+        db_conn.query(TaskEvaluation)
+        .filter(TaskEvaluation.evaluation_id == run_id)
+        .all()
     )
 
 
@@ -119,11 +126,15 @@ def test_dispatch_lists_the_semantic_metric_and_not_a_flagged_off_one(
     user, project, task, annotation = grading
     sent = []
     monkeypatch.setattr(
-        ied, "_dispatch_task", lambda name, kwargs, queue: sent.append((name, kwargs, queue))
+        ied,
+        "_dispatch_task",
+        lambda name, kwargs, queue: sent.append((name, kwargs, queue)),
     )
     _install_extended(monkeypatch)
 
-    outcome = ied.ensure_immediate_evaluation_outcome(db_conn, project, task, annotation)
+    outcome = ied.ensure_immediate_evaluation_outcome(
+        db_conn, project, task, annotation
+    )
     cleanup.evaluation_run_ids.append(outcome.run_id)
 
     assert outcome.status == ied.OUTCOME_DISPATCHED
@@ -143,10 +154,13 @@ def test_semantic_metric_runs_on_the_evaluation_lane_and_reaches_the_run(
     settled, notified, heavy_sends = [], [], []
     _install_extended(
         monkeypatch,
-        get_grading_finalize_fn=lambda run_id, success: settled.append((run_id, success)),
+        get_grading_finalize_fn=lambda run_id, success: settled.append(
+            (run_id, success)
+        ),
     )
     monkeypatch.setattr(
-        tasks, "_notify_immediate_grading_received",
+        tasks,
+        "_notify_immediate_grading_received",
         lambda db, run_id, *a, **k: notified.append(run_id),
     )
     monkeypatch.setattr(
@@ -205,10 +219,16 @@ def test_only_semantic_metrics_settle_on_the_evaluation_lane(
     settled, heavy_sends = [], []
     _install_extended(
         monkeypatch,
-        get_grading_finalize_fn=lambda run_id, success: settled.append((run_id, success)),
+        get_grading_finalize_fn=lambda run_id, success: settled.append(
+            (run_id, success)
+        ),
     )
-    monkeypatch.setattr(tasks, "_notify_immediate_grading_received", lambda *a, **k: None)
-    monkeypatch.setattr(tasks, "_send_heavy_lane", lambda kwargs: heavy_sends.append(kwargs))
+    monkeypatch.setattr(
+        tasks, "_notify_immediate_grading_received", lambda *a, **k: None
+    )
+    monkeypatch.setattr(
+        tasks, "_send_heavy_lane", lambda kwargs: heavy_sends.append(kwargs)
+    )
     run_id = str(uuid.uuid4())
     cleanup.evaluation_run_ids.append(run_id)
 
@@ -239,7 +259,9 @@ def test_worker_unlists_a_method_it_does_not_run(
     method as skipped that the worker simply does not run."""
     user, project, task, annotation = grading
     _install_extended(monkeypatch)
-    monkeypatch.setattr(tasks, "_notify_immediate_grading_received", lambda *a, **k: None)
+    monkeypatch.setattr(
+        tasks, "_notify_immediate_grading_received", lambda *a, **k: None
+    )
     monkeypatch.setattr(tasks, "_send_heavy_lane", lambda kwargs: None)
     run_id = str(uuid.uuid4())
     cleanup.evaluation_run_ids.append(run_id)

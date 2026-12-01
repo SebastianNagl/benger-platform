@@ -6,7 +6,10 @@
  */
 
 import { toast } from '@/components/shared/Toast'
-import { isExamNotReadyError } from '@/lib/api/errors'
+import {
+  isExamNotReadyError,
+  isMaximumAnnotationsError,
+} from '@/lib/api/errors'
 import { projectsAPI } from '@/lib/api/projects'
 import { repeatedImport } from '@/lib/import/repeatedImport'
 import { logger } from '@/lib/utils/logger'
@@ -125,6 +128,10 @@ interface ProjectStore {
     data: any,
     skipAdvance?: boolean,
   ) => Promise<Annotation>
+  /** Leave the current task after the server refused a submission because
+   * the task reached its maximum number of annotations: drop it from the
+   * open-mode cycle (or ask /next in auto mode), so it no longer looks open. */
+  leaveFullTask: () => Promise<void>
 
   evaluateLLMResponses: (projectId: string) => Promise<void>
 
@@ -753,6 +760,41 @@ export const useProjectStore = create<ProjectStore>()(
         }
       },
 
+      leaveFullTask: async () => {
+        if (get().currentProject?.assignment_mode === 'auto') {
+          // Auto mode: /next never hands out a task the user cannot submit.
+          const projectId = get().currentProject?.id
+          if (projectId) {
+            const nextTask = await get().getNextTask(projectId)
+            if (!nextTask) {
+              set({ allTasksCompleted: true })
+            }
+          }
+          return
+        }
+        const { taskCycle, currentTaskIndex } = get()
+        const updatedCycle = taskCycle.filter((_, i) => i !== currentTaskIndex)
+        if (updatedCycle.length === 0) {
+          set({
+            taskCycle: [],
+            currentTask: null,
+            currentTaskPosition: null,
+            currentTaskTotal: null,
+            allTasksCompleted: true,
+          })
+          return
+        }
+        const nextIndex =
+          currentTaskIndex >= updatedCycle.length ? 0 : currentTaskIndex
+        set({
+          taskCycle: updatedCycle,
+          currentTaskIndex: nextIndex,
+          currentTask: updatedCycle[nextIndex],
+          currentTaskPosition: nextIndex + 1,
+          currentTaskTotal: updatedCycle.length,
+        })
+      },
+
       createAnnotation: async (taskId: string, result: any[]) => {
         set({ loading: true, error: null })
         try {
@@ -776,61 +818,15 @@ export const useProjectStore = create<ProjectStore>()(
               ? error.message
               : t('store.project.annotationFailed')
 
-          // Handle "Maximum annotations limit reached" gracefully
-          // This means the task is fully annotated - advance to next task
-          if (message.includes('Maximum annotations limit reached')) {
-            const isAutoMode = get().currentProject?.assignment_mode === 'auto'
-
-            if (isAutoMode) {
-              // Auto mode: fetch next task from API
-              const projectId = get().currentProject?.id
-              set({ loading: false })
-              if (projectId) {
-                const nextTask = await get().getNextTask(projectId)
-                if (!nextTask) {
-                  set({ allTasksCompleted: true })
-                  toast(t('store.project.allTasksAnnotated'), 'success')
-                  return null as unknown as Annotation
-                }
-              }
+          // The task is full: leave it and say where the student is now.
+          if (isMaximumAnnotationsError(error)) {
+            set({ loading: false })
+            await get().leaveFullTask()
+            if (get().allTasksCompleted) {
+              toast(t('store.project.allTasksAnnotated'), 'success')
             } else {
-              const state = get()
-              const { taskCycle, currentTaskIndex } = state
-
-              // Remove the fully-annotated task from the cycle
-              const updatedCycle = taskCycle.filter(
-                (_, i) => i !== currentTaskIndex,
-              )
-
-              if (updatedCycle.length === 0) {
-                // All tasks are fully annotated - trigger auto-redirect
-                set({
-                  taskCycle: [],
-                  currentTask: null,
-                  currentTaskPosition: null,
-                  currentTaskTotal: null,
-                  loading: false,
-                  allTasksCompleted: true,
-                })
-                toast(t('store.project.allTasksAnnotated'), 'success')
-                return null as unknown as Annotation
-              }
-
-              // Advance to next available task
-              const nextIndex =
-                currentTaskIndex >= updatedCycle.length ? 0 : currentTaskIndex
-              const nextTask = updatedCycle[nextIndex]
-
-              set({
-                taskCycle: updatedCycle,
-                currentTaskIndex: nextIndex,
-                currentTask: nextTask,
-                currentTaskPosition: nextIndex + 1,
-                currentTaskTotal: updatedCycle.length,
-                loading: false,
-              })
+              toast(t('store.project.taskFullyAnnotated'), 'info')
             }
-            toast(t('store.project.taskFullyAnnotated'), 'info')
             return null as unknown as Annotation
           }
 

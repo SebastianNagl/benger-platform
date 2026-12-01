@@ -777,6 +777,56 @@ describe('LabelingInterface - manual submit guards', () => {
   })
 })
 
+describe('LabelingInterface - submit refused at the annotation limit', () => {
+  it('says the answer was not saved and leaves the task', async () => {
+    mockApiGet.mockResolvedValue({
+      server_time: new Date().toISOString(),
+      session: null,
+    })
+    const leaveFullTask = jest.fn().mockResolvedValue(undefined)
+    setupMocks({
+      currentProject: {
+        id: 'proj-1',
+        title: 'Plain Project',
+        label_config: '<View/>',
+        immediate_evaluation_enabled: true,
+      },
+      currentTask: { id: 'task-1', data: {} },
+      currentTaskPosition: 1,
+      currentTaskTotal: 2,
+      createAnnotationInternal: jest
+        .fn()
+        .mockRejectedValue(
+          new Error(
+            'Maximum annotations limit reached (1). Cannot add more annotations to this task.',
+          ),
+        ),
+      leaveFullTask,
+    })
+
+    render(<LabelingInterface projectId="proj-1" />)
+    await waitFor(() => {
+      expect(screen.getByTestId('mock-submit')).toBeInTheDocument()
+    })
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('mock-submit'))
+    })
+
+    await waitFor(() => {
+      expect(__mockToast.addToast).toHaveBeenCalledWith(
+        'This task accepts no more submissions: it has reached its maximum number of annotations. Your answer was not saved.',
+        'error',
+        expect.any(Number),
+      )
+    })
+    expect(leaveFullTask).toHaveBeenCalledTimes(1)
+    expect(__mockToast.addToast).not.toHaveBeenCalledWith(
+      'Failed to submit annotation',
+      'error',
+    )
+  })
+})
+
 describe('LabelingInterface - initialization error screen', () => {
   it('renders the init-error screen and the Try Again button is wired to reload', async () => {
     setupMocks({

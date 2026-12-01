@@ -31,7 +31,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
-from sqlalchemy import String, cast, text, update
+from sqlalchemy import String, cast, func, select, text, update
 from sqlalchemy.exc import IntegrityError
 
 #: Fields a submission copies onto its annotation row.
@@ -56,6 +56,43 @@ class MaximumAnnotationsReached(Exception):
             f"Maximum annotations limit reached ({limit}). "
             "Cannot add more annotations to this task."
         )
+
+
+def tasks_closed_to(project, user_id: str):
+    """A select of the ids of ``project``'s tasks that refuse a new
+    submission from ``user_id`` (:func:`persist_submission`), else None when
+    the project sets no limit.
+
+    A task is closed once it holds ``project.maximum_annotations`` submitted
+    answers (not cancelled, with a result), unless the user holds an
+    annotation of their own on it (a draft or an earlier answer): that one
+    is updated in place and never counts against the limit. The queues that
+    offer a user their next task (the task list with
+    ``exclude_my_annotations`` and ``/next``) leave these out, so no task
+    looks open to someone who cannot submit it.
+    """
+    from project_models import Annotation
+
+    limit = getattr(project, "maximum_annotations", 0) or 0
+    if limit <= 0:
+        return None
+    own = select(Annotation.task_id).where(
+        Annotation.project_id == project.id,
+        Annotation.completed_by == user_id,
+        Annotation.was_cancelled == False,  # noqa: E712
+    )
+    return (
+        select(Annotation.task_id)
+        .where(
+            Annotation.project_id == project.id,
+            Annotation.was_cancelled == False,  # noqa: E712
+            Annotation.result != None,  # noqa: E711
+            cast(Annotation.result, String) != "[]",
+            Annotation.task_id.notin_(own),
+        )
+        .group_by(Annotation.task_id)
+        .having(func.count(Annotation.id) >= limit)
+    )
 
 
 def _has_result(result: Any) -> bool:

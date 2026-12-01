@@ -4206,6 +4206,7 @@
     },
     "annotationCreator": {
       "submitFailed": "Impossible de soumettre l'annotation",
+      "taskFull": "Cette tâche n'accepte plus de soumissions : elle a atteint son nombre maximal d'annotations. Ta réponse n'a pas été enregistrée.",
       "taskLabel": "Tâche",
       "saving": "Enregistrement...",
       "autoSaveInfo": "Les brouillons sont enregistrés localement dans votre navigateur. Seules les soumissions définitives sont envoyées au serveur."

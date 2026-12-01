@@ -263,7 +263,11 @@ class TestExtensionLoader:
         # 2.100 (after 2.99; the minor is an integer) adds projects.grading_release_mode (grading_basis release
         # modes) and the current-grading rule that never picks a draft
         # (current_scores.pick_cells, mirror review_status / has_result).
-        assert CORE_API_VERSION == "2.100"
+        # 2.102 runs semantic metrics on submit on the evaluation lane
+        # (tasks.run_single_sample_heavy_metrics), adds the selector
+        # immediate_eval_dispatch.immediate_configs, the row-score reader
+        # metric_values.row_score and annotation_submission.tasks_closed_to.
+        assert CORE_API_VERSION == "2.102"
 
     def test_tasks_with_feedback_for_user_empty_without_package(self):
         """Community edition: no human-feedback workflow -> empty set."""
