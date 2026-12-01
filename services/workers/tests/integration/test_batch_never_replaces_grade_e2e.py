@@ -485,3 +485,69 @@ def test_other_tiers_and_research_configs_fill_no_gap(
     assert not any(released(r) for r in later_rows)
     assert db_conn.get(TaskEvaluation, rows[(exam["ann_ungraded"].id, "free")].id).grading_origin == "gap_fill"
     assert recorded == []
+
+
+@pytest.mark.parametrize("mode", ["immediate", "review"])
+def test_without_immediate_evaluation_the_batch_run_gives_the_grades(
+    mock_judge_mode, db_conn, make_user, make_project, make_task, make_annotation,
+    make_evaluation_run, recorded, mode,
+):
+    """A project with immediate evaluation off grades nobody on submit; the
+    teacher's later "Evaluation starten" run is how its students get a grade.
+    Every answer has a gap, so each row of the run fills it
+    (``grading_origin`` ``gap_fill``) and follows the release mode: in an
+    immediate project it is released, the current grading and announced to
+    every student; in a review project it waits for the teacher, tells
+    nobody and becomes the grade once the teacher releases it."""
+    teacher = make_user(name="Teacher")
+    students = [make_user(name=f"Student {i}") for i in (1, 2)]
+    project = make_project(created_by=teacher.id)
+    assert project.immediate_evaluation_enabled is False
+    project.grading_release_mode = mode
+    task = make_task(project.id, {"musterloesung": "M"}, created_by=teacher.id)
+    answers = [
+        _answer(make_annotation, project, task, s, f"Antwort {i}")
+        for i, s in enumerate(students)
+    ]
+    config = _config("Prüfe die Subsumtion.\n{ground_truth}\n{prediction}")
+    _set_config(db_conn, project, config)
+    exam = {"teacher": teacher, "project": project}
+
+    run, rows = _batch(db_conn, make_evaluation_run, exam, config)
+
+    assert set(rows) == {a.id for a in answers}
+    configs = current_scores.configs_by_id(project.evaluation_config)
+
+    def current():
+        found = current_scores.pick_current(
+            db_conn.query(TaskEvaluation)
+            .filter(TaskEvaluation.annotation_id.in_([a.id for a in answers]))
+            .all(),
+            configs,
+        )
+        return {key[1]: str(current_scores.row_id(row)) for key, row in found.items()}
+
+    if mode == "immediate":
+        assert {r.grading_origin for r in rows.values()} == {"gap_fill"}
+        for row in rows.values():
+            assert current_scores.row_review_status(row) == "released"
+        assert current() == {a.id: rows[a.id].id for a in answers}
+        assert recorded == [sorted(s.id for s in students)]
+        return
+
+    # Review project: the rows wait for the teacher, are nobody's grade yet
+    # and nobody hears about them.
+    assert {r.grading_origin for r in rows.values()} == {"batch"}
+    for row in rows.values():
+        assert current_scores.row_review_status(row) == "draft"
+    assert current() == {}
+    assert recorded == []
+    # The teacher releases the first student's grading: it becomes that
+    # student's grade.
+    released = rows[answers[0].id]
+    details = dict(released.metrics[f"{METRIC}_details"])
+    details["review"] = {"status": "released", "released_by": "teacher"}
+    released.metrics = {**released.metrics, f"{METRIC}_details": details}
+    flag_modified(released, "metrics")
+    db_conn.commit()
+    assert current() == {answers[0].id: released.id}
