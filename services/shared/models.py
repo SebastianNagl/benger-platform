@@ -4648,10 +4648,6 @@ class AnalysisFrameHash(Base):
         Index("ix_analysis_frame_hashes_project_created", "project_id", "created_at"),
     )
 
-    @property
-    def input_project_ids(self) -> list:
-        return AnalysisRun.input_projects(self.normalized_spec, self.project_id)
-
 
 class AnalysisLookupTable(Base):
     """One version of a named lookup table of a project (migration 148).

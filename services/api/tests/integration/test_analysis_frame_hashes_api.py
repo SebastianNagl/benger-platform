@@ -1,6 +1,6 @@
 """The frame-hash API: ``POST /api/projects/{id}/analysis-frame-hashes`` queues
 a hash-only read of a spec's frame and ``GET .../{id}`` returns it. The worker
-body is covered in services/workers/tests/integration/test_analysis_frame_hash_e2e.py;
+body is covered in services/workers/tests/integration/test_analysis_run_e2e.py;
 here ``send_task_safe`` is patched so only the endpoints run.
 """
 
