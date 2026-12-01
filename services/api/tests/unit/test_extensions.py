@@ -115,7 +115,7 @@ class TestExtensionLoader:
         # 2.20 adds the LMS self-service schema (migrations 105/106),
         # public_hosts / user_display / auth_module.org_scope, the five LTI
         # API hooks and the 4-tuple grading dispatch policy with block runs.
-        # The full per-version log lives in services/shared/core_version.py.
+        # The full per-version log lives in docs/core-api-changelog.md.
         # 2.21 makes project read access context-free (every membership
         # counts), adds ProjectResponse.can_edit and the per-row roles.
         # 2.22 retires the selected organization: the creation target and
