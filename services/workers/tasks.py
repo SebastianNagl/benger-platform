@@ -4193,8 +4193,6 @@ def _fail_heavy_lane(
         return skipped
     if settled:
         write_heavy_lane_error_rows(db, run, message)
-        if lock_in_flight_run(db, evaluation_record_id) is None:
-            return skipped
         _complete_immediate_run(
             db,
             evaluation_record_id,

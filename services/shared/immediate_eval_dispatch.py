@@ -598,7 +598,8 @@ def heavy_lane_deadline(run) -> Optional[datetime]:
     """When a run still waiting for its semantic metrics is overdue.
 
     Once the evaluation-lane task has started (``started_at``, stamped by
-    :func:`start_heavy_lane`): the start plus the task's hard time limit
+    :func:`start_heavy_lane` on each start, so a redelivered task counts
+    from its own start): the latest start plus the task's hard time limit
     (``celery_queues.time_limits_for``) plus
     :data:`HEAVY_LANE_DEADLINE_MARGIN`, so the task is dead by then. While
     the job still waits in the queue: the hand-off (``queued_at``) plus
@@ -638,8 +639,9 @@ def lock_in_flight_run(db, run_id):
 def start_heavy_lane(db, run_id) -> bool:
     """Stamp ``heavy_lane.started_at`` on a run still in flight, under
     :func:`lock_in_flight_run`, and commit. False when the run is no longer
-    in flight (settled meanwhile): the task then does nothing. A redelivered
-    task stamps its own start."""
+    in flight (settled meanwhile): the task then does nothing. Every start
+    overwrites the last one, so a task redelivered after a lost worker is
+    measured from its own start (:func:`heavy_lane_deadline`)."""
     from sqlalchemy.orm.attributes import flag_modified
 
     run = lock_in_flight_run(db, run_id)
@@ -673,7 +675,9 @@ def write_heavy_lane_error_rows(db, run, message: str) -> int:
     """An error row with ``message`` for each semantic metric ``run`` handed
     to the evaluation lane that has no row yet (the minimal error row of a
     failed method on submit), so every listed method ends with a row.
-    Commits; returns how many rows it wrote."""
+    Flushes without committing, so a caller holding
+    :func:`lock_in_flight_run` keeps the lock until its own commit; returns
+    how many rows it wrote."""
     from grading_basis import ORIGIN_SUBMIT
 
     lane = _heavy_lane(run)
@@ -705,7 +709,7 @@ def write_heavy_lane_error_rows(db, run, message: str) -> int:
             )
         )
         written += 1
-    db.commit()
+    db.flush()
     return written
 
 
@@ -765,7 +769,8 @@ def settle_overdue_heavy_lane(db, run, *, now=None) -> bool:
     :func:`heavy_lane_deadline` lost them (a task killed at its hard time
     limit, or a job still queued after :data:`HEAVY_LANE_QUEUE_WAIT_LIMIT`).
     Checked again under :func:`lock_in_flight_run`, the lock the
-    evaluation-lane task takes too, so the two never both finish it. It gets an
+    evaluation-lane task takes too and which is held until the single commit
+    that completes the run, so the two never both finish it. It gets an
     error row for each of them without one
     (:func:`write_heavy_lane_error_rows`), its judge runs are settled from
     their rows, it is completed with its metrics aggregated, and, when the

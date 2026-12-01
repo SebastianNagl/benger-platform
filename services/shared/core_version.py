@@ -2567,14 +2567,17 @@ API change).
     for its missing semantic metrics, is completed with its metrics
     aggregated and, unless the interactive lane settled it, settled as
     failed (finalize hook). Two limits: once the task has started
-    (``heavy_lane.started_at``, stamped by ``start_heavy_lane``), its start
+    (``heavy_lane.started_at``, overwritten by ``start_heavy_lane`` on each
+    start, a redelivery after a lost worker included), its latest start
     plus the task's hard limit plus ``HEAVY_LANE_DEADLINE_MARGIN`` (5 min);
     while the job still waits in the queue, the hand-off plus
     ``HEAVY_LANE_QUEUE_WAIT_LIMIT`` (two evaluation batch-cell hard limits,
     2 h), so a job behind a draining teacher batch still delivers its score.
     The settler and the task are exclusive writers: both take
-    ``lock_in_flight_run(db, run_id)`` (``SELECT ... FOR UPDATE``) and act
-    only on a run still in flight, so a run gets one completion, one
+    ``lock_in_flight_run(db, run_id)`` (``SELECT ... FOR UPDATE``), the
+    settler holding it until the one commit that completes the run
+    (``write_heavy_lane_error_rows`` only flushes), and act only on a run
+    still in flight, so a run gets one completion, one
     settlement and one notice. ``_existing_immediate_run`` (dispatcher,
     retrigger) and the hourly sweep call the settler; an extension's status
     reader may too. Also ``write_heavy_lane_error_rows``, ``heavy_lane_metadata``,
