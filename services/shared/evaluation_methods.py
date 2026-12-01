@@ -366,7 +366,11 @@ def gap_filling_row_ids(
 
     rows = list(rows)
     run_ids = {str(i) for i in run_ids}
-    candidates = project_configs(project)
+    stored = getattr(project, "evaluation_config", None)
+    stored = stored if isinstance(stored, Mapping) else {}
+    candidates = _enabled(
+        stored.get("evaluation_configs") or stored.get("multi_field_evaluations") or []
+    )
     selection = build_method_selection(candidates, method_answer)
     allowed: Dict[str, Set[str]] = {}
 

@@ -447,3 +447,21 @@ class TestGapFillingRowIds:
         assert gap_filling_row_ids(
             None, project, rows, [r["id"] for r in rows], self.ANSWER
         ) == {"sem", "free"}
+
+    def test_configs_stored_under_the_legacy_key_fill_a_gap(self):
+        """A project that stores its configs only under the legacy
+        ``multi_field_evaluations`` key, which the grading on submit also
+        reads, keeps the same gap rule."""
+        project = SimpleNamespace(evaluation_config={"multi_field_evaluations": self.CONFIGS})
+        rows = [
+            self._row("free", "free", "batch", minutes=5),
+            self._row("paid", "paid", "batch", minutes=5),
+            self._row("research", "research", "batch", minutes=5),
+            self._row("bob-free", "free", "batch", ann="a2", user="bob", minutes=5),
+            self._row("bob-paid", "paid", "batch", ann="a2", user="bob", minutes=5),
+        ]
+        from evaluation_methods import gap_filling_row_ids
+
+        assert gap_filling_row_ids(
+            None, project, rows, [r["id"] for r in rows], self.ANSWER
+        ) == {"free", "bob-paid"}
