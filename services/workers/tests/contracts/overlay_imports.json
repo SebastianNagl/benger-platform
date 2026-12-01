@@ -378,8 +378,16 @@
     },
     {
       "module": "current_scores",
+      "name": "pick_cells",
+      "importers": [
+        "benger_extended/feedback_review.py"
+      ]
+    },
+    {
+      "module": "current_scores",
       "name": "pick_current",
       "importers": [
+        "benger_extended/api/routers/korrektur.py",
         "benger_extended/feedback_review.py"
       ]
     },
@@ -788,6 +796,13 @@
     {
       "module": "grading_basis",
       "name": "register_grading_basis",
+      "importers": [
+        "benger_extended/__init__.py"
+      ]
+    },
+    {
+      "module": "grading_basis",
+      "name": "register_release_value",
       "importers": [
         "benger_extended/__init__.py"
       ]
