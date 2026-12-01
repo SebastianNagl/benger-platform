@@ -64,7 +64,7 @@ async def score_history(
     that replaced it, a batch row that filled a gap, and the human Korrektur
     (``model_id='human'``). A batch row counts only where its run marked it
     as the gap it filled (``grading_origin`` ``gap_fill``, decided once with
-    the config the grading on submit would use for the student), so a batch
+    the official config the tier selection keeps for the student), so a batch
     or research run that grades every tier variant or a research config adds
     no point for the same attempt; a teacher's run before core 2.101 (no
     ``grading_origin``) stays out as before. Each point carries

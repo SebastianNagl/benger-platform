@@ -351,21 +351,23 @@ def gap_filling_row_ids(
     the answer. Per answer and method group the oldest row of the run (then
     the smaller id) fills the gap when it is a plain batch row
     (``current_scores.gap_fill_only``) with a result that does not wait for
-    a teacher, its config is one the grading on submit would use for that
-    account (``immediate_eval_dispatch``: the enabled immediate-eligible
-    configs, narrowed by the extension's tier selection) and the official
+    a teacher, its config is an enabled config of the project that the
+    extension's tier selection keeps for that account
+    (``immediate_eval_dispatch._select_immediate_configs``; a metric the
+    grading on submit never runs, such as a semantic metric, counts too, so
+    a teacher's later run is how its score reaches the student) and the official
     config of its method group for that account (``method_answer``, the
     ``evaluation_method_selection`` hook's answer the API stored at
     dispatch; research data never counts), and no other row of the
     answer's method group carries a result (a grading on submit, a
     re-grade, an earlier gap fill, a legacy or human row of any config of
     the group)."""
-    from immediate_eval_dispatch import _select_immediate_configs, eligible_configs
+    from immediate_eval_dispatch import _select_immediate_configs
 
     rows = list(rows)
     run_ids = {str(i) for i in run_ids}
-    selection = build_method_selection(project_configs(project), method_answer)
-    candidates = eligible_configs(project)
+    candidates = project_configs(project)
+    selection = build_method_selection(candidates, method_answer)
     allowed: Dict[str, Set[str]] = {}
 
     def allowed_for(user_id: Any) -> Set[str]:

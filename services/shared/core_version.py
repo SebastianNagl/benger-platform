@@ -2468,9 +2468,10 @@ API change).
     method_answer)``) and every reader uses the stored marker, none re-runs
     the tier or method selection. Per answer and method group the run's
     oldest plain batch row fills a gap when it has a result, does not wait
-    for a teacher, its config is one the grading on submit would use for
-    the answer's author (``immediate_eval_dispatch`` eligible configs
-    narrowed by the tier selection) and the official config of its method
+    for a teacher, its config is an enabled config of the project the tier
+    selection keeps for the answer's author (any metric, also one the
+    grading on submit never runs, such as a semantic metric) and the
+    official config of its method
     group for that author (never research data), and no other row of the
     answer's method group has a result. A batch run over graded answers,
     another tier's config or a research config tells nobody. The API stores

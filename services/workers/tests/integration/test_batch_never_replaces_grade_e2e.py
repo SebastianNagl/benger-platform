@@ -676,3 +676,64 @@ def test_without_immediate_evaluation_the_batch_run_gives_the_grades(
     flag_modified(released, "metrics")
     db_conn.commit()
     assert _current(db_conn, exam, ids) == {answers[0].id: released.id}
+
+
+def test_a_later_semantic_run_gives_the_students_its_score(
+    db_conn, exam, make_evaluation_run, recorded, monkeypatch
+):
+    """A semantic metric (``bertscore``) never runs on submit
+    (``metric_filters.is_immediate_eligible``), so a teacher's later batch
+    run is how its score reaches the students. It is its own method, and no
+    answer has a grading of it yet: the run fills that gap for both
+    students, also for the one whose judge cell was graded on submit, keeps
+    the release in this immediate project, makes the rows the current
+    grading of their cells and tells both students. The judge cell keeps
+    its grading on submit. Only the model call is stubbed (no transformer
+    load in the test); everything after it runs as in production."""
+    from ml_evaluation.sample_evaluator import SampleEvaluator
+
+    def _bertscore(self, gt, pred, parameters):
+        return {"value": 0.8, "method": "bertscore", "details": {"lang": "de"}, "error": None}
+
+    monkeypatch.setattr(SampleEvaluator, "_bertscore_with_details", _bertscore)
+    semantic = {
+        "id": "sem",
+        "metric": "bertscore",
+        "prediction_fields": ["human:loesung"],
+        "reference_fields": ["task.musterloesung"],
+        "metric_parameters": {},
+        "enabled": True,
+    }
+    exam["project"].evaluation_config = {"evaluation_configs": [exam["config"], semantic]}
+    flag_modified(exam["project"], "evaluation_config")
+    db_conn.commit()
+
+    run, rows = _batch(db_conn, make_evaluation_run, exam, semantic)
+
+    answers = [exam["ann_graded"].id, exam["ann_ungraded"].id]
+    assert set(rows) == set(answers)
+    for row in rows.values():
+        assert row.evaluation_config_id == "sem"
+        assert row.metrics["bertscore"]["value"] == 0.8
+        assert row.grading_origin == "gap_fill"
+        assert current_scores.row_review_status(row) == "released"
+    assert recorded == [sorted([exam["graded"].id, exam["ungraded"].id])]
+
+    # The current grading per cell, from the full rows and from the mirror.
+    configs = current_scores.configs_by_id(exam["project"].evaluation_config)
+    full = current_scores.pick_current(
+        db_conn.query(TaskEvaluation).filter(TaskEvaluation.annotation_id.in_(answers)).all(),
+        configs,
+    )
+    lite = current_scores.pick_current(
+        db_conn.query(
+            MK.task_evaluation_id.label("id"), MK.task_id, MK.annotation_id,
+            MK.generation_id, MK.field_name, MK.evaluation_config_id,
+            MK.metrics_lite.label("metrics"), MK.created_at, MK.review_status,
+            MK.has_result, MK.gap_fill_only, MK.grading_origin,
+        ).filter(MK.annotation_id.in_(answers)).all(),
+        configs,
+    )
+    current = {str(current_scores.row_id(row)) for row in full.values()}
+    assert current == {str(current_scores.row_id(row)) for row in lite.values()}
+    assert current == {exam["submit_row"].id, *(row.id for row in rows.values())}

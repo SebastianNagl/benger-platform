@@ -353,7 +353,7 @@ class TestReleaseModeOfBatchRuns:
             ],
             mode,
         )
-        # The grading on submit would run these configs: only they fill gaps.
+        # The project's configs: an official one of them fills a gap.
         project.evaluation_config = {"evaluation_configs": configs}
         db.commit()
         if graded_on_submit:

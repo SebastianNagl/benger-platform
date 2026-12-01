@@ -435,9 +435,10 @@ one (the oldest such row with a result fills it and stays, until a re-grade
 or a teacher's release), and `is_batch_result` is true for such a row that is
 not the current score; such a row is never the waiting draft, also when it
 waits for a teacher in a review project. A `batch` row becomes a `gap_fill` row,
-the student's grade, only when it filled a gap with the config the grading on submit would use for
+the student's grade, only when it filled a gap with an enabled config the tier selection keeps for
 the answer's author (the official config of its method group, never research
-data or another tier) and no other row of that method group graded the answer.
+data or another tier; any metric, also one the grading on submit never runs,
+such as a semantic metric) and no other row of that method group graded the answer.
 The run decides that once when it finishes. In an immediate project only such a
 `gap_fill` row keeps the judge's release (`review_status` `released`); the run takes it back from every other
 `batch` row of the run when it finishes, is cancelled or fails. The project's `grading_release_mode`

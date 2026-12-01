@@ -325,8 +325,8 @@ def test_teacher_rows_with_history_follow_the_config_that_supplies_the_cell():
 
 class TestGapFillingRowIds:
     """``gap_filling_row_ids`` (core 2.101): a plain batch row is a student's
-    grade only where it fills a gap with the config the grading on submit
-    would use for the answer's author. Two tier configs of one method group
+    grade only where it fills a gap with an enabled official config the tier
+    selection keeps for the answer's author. Two tier configs of one method group
     (``free`` official for ``alice``, ``paid`` for ``bob``) and a research
     config; the batch path grades all three."""
 
@@ -427,3 +427,23 @@ class TestGapFillingRowIds:
         row = self._row("held", "free", "batch", minutes=5)
         row["metrics"]["llm_judge_custom"]["details"] = {"review": {"status": "draft", "reason": "held"}}
         assert self._ids([row]) == set()
+
+    def test_a_semantic_metric_the_grading_on_submit_never_runs_fills_a_gap(self):
+        """``bertscore`` never runs on submit; a teacher's later run is how
+        its score reaches the student, so its batch row fills the gap. The
+        tier and official-config rules still apply to the judge configs."""
+        heavy = {"id": "sem", "metric": "bertscore", "prediction_fields": ["human:loesung"],
+                 "reference_fields": ["task.musterloesung"]}
+        project = SimpleNamespace(evaluation_config={"evaluation_configs": [*self.CONFIGS, heavy]})
+        rows = [
+            {**self._row("sem", "sem", "batch", minutes=5),
+             "metrics": {"bertscore": {"value": 0.7}}},
+            self._row("free", "free", "batch", minutes=5),
+            self._row("paid", "paid", "batch", minutes=5),
+            self._row("research", "research", "batch", minutes=5),
+        ]
+        from evaluation_methods import gap_filling_row_ids
+
+        assert gap_filling_row_ids(
+            None, project, rows, [r["id"] for r in rows], self.ANSWER
+        ) == {"sem", "free"}
