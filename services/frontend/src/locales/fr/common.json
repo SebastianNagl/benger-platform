@@ -6075,7 +6075,7 @@
       "exportBySubmissionFailed": "Les résultats par copie n'ont pas pu être exportés.",
       "historyBadge": "Historique",
       "batchResultBadge": "Résultat de lot",
-      "batchResultHint": "Résultat d'une évaluation par lot. Il ne remplace jamais l'évaluation à la remise ni une réévaluation ; les étudiants ne le voient que s'il n'existe aucune autre évaluation.",
+      "batchResultHint": "Résultat d'une évaluation par lot. Ce n'est pas la note de l'étudiant, et les étudiants ne le voient pas tant qu'un enseignant ne l'a pas validé.",
       "draftBadge": "Brouillon",
       "draftBadgeStatus": "Brouillon ({status})",
       "draftHint": "Cette évaluation attend la validation d'un enseignant. Les étudiants continuent de voir l'évaluation validée auparavant jusqu'à la validation du brouillon.",

@@ -6075,7 +6075,7 @@
       "exportBySubmissionFailed": "The results per submission could not be exported.",
       "historyBadge": "History",
       "batchResultBadge": "Batch result",
-      "batchResultHint": "Result of a batch run. It never replaces the grading on submit or a re-grade; students only see it when there is no other grading.",
+      "batchResultHint": "Result of a batch run. It is not the student's grade and students do not see it unless a teacher releases it.",
       "draftBadge": "Draft",
       "draftBadgeStatus": "Draft ({status})",
       "draftHint": "This grading waits for a teacher's release. Students keep seeing the grade released before it until the draft is released.",

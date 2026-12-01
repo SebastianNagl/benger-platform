@@ -6075,7 +6075,7 @@
       "exportBySubmissionFailed": "Die Ergebnisse je Abgabe konnten nicht exportiert werden.",
       "historyBadge": "Verlauf",
       "batchResultBadge": "Batch-Ergebnis",
-      "batchResultHint": "Ergebnis eines Batch-Laufs. Es ersetzt keine Bewertung bei Abgabe oder Neubewertung; Studierende sehen es nur, wenn es keine andere Bewertung gibt.",
+      "batchResultHint": "Ergebnis eines Batch-Laufs. Es ist nicht die Bewertung der Studierenden und für sie nicht sichtbar, solange keine Lehrkraft es freigibt.",
       "draftBadge": "Entwurf",
       "draftBadgeStatus": "Entwurf ({status})",
       "draftHint": "Diese Bewertung wartet auf die Freigabe durch eine Lehrkraft. Studierende sehen bis dahin weiter die zuvor freigegebene Bewertung.",
