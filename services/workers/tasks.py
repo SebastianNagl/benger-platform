@@ -360,10 +360,10 @@ from evaluation_planning import (  # noqa: E402,F401
 # 40-100 steps for a real Korrekturbogen — which the 1500-token system default
 # (or a small catalog recommendation) truncates mid-document. The floor only
 # lifts values that came from the "system" / "recommended" tiers; an explicit
-# metric_parameters.max_tokens (user tier) always wins. The number itself
-# (RUBRIC_JUDGE_MAX_TOKENS, measured) lives in model_defaults so the metric
-# registry and the extended rubric lanes set the same budget; it is
-# re-exported here for worker callers.
+# metric_parameters.max_tokens (user tier) always wins. The numbers (measured;
+# the rubric, Falllösung and feedback judges) live in model_defaults so the
+# metric registry and the extension lanes set the same budgets;
+# RUBRIC_JUDGE_MAX_TOKENS is re-exported here for worker callers.
 from model_defaults import (  # noqa: E402
     METRIC_MAX_TOKENS_FLOOR,
     RUBRIC_JUDGE_MAX_TOKENS,  # noqa: F401  re-export
