@@ -3300,15 +3300,22 @@ def _settle_batch_rows(db, evaluation) -> None:
     announced or shown to a student (core 2.101). A re-grade run and a
     grading on submit are left alone, so is a row whose review is anything
     else (a writer's own review, a held draft, a teacher's release). Runs in
-    the caller's transaction."""
+    the caller's transaction, holding a per-project advisory lock until it
+    ends, so two runs of one project settle one after the other and the
+    second sees the first one's ``gap_fill`` rows."""
     meta = evaluation.eval_metadata or {}
     if meta.get("regrade") or meta.get("evaluation_type") == "immediate":
         return
+    from sqlalchemy import text as _text
     from sqlalchemy.orm.attributes import flag_modified
 
     from grading_basis import ORIGIN_BATCH, ORIGIN_GAP_FILL, withdraw_batch_release
     from models import TaskEvaluation
 
+    db.execute(
+        _text("SELECT pg_advisory_xact_lock(hashtext(:k))"),
+        {"k": f"settle_batch_rows:{evaluation.project_id}"},
+    )
     run_ids, gap_ids = _gap_filling_run_rows(db, evaluation)
     ids = sorted(run_ids)
     for i in range(0, len(ids), 1000):

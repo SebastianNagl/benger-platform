@@ -535,3 +535,68 @@ class TestImmediateStamp:
         }
         assert "review" not in judged.metrics["llm_judge_custom_details"]
         assert other.metrics is untouched
+
+
+def test_two_runs_settling_at_once_fill_a_gap_only_once(
+    db_conn, recorded, make_user, make_project, make_task, make_annotation,
+    make_evaluation_run,
+):
+    """Two plain batch runs over the same answer without a grading finalize
+    at overlapping moments. The first to settle holds the project's lock
+    until it commits; the second waits, then sees the first run's gap_fill
+    row and fills nothing. One gap fill, one notice."""
+    import threading
+
+    from sqlalchemy.orm import sessionmaker
+
+    from grading_basis import apply_release_mode, stamp_rows
+
+    teacher, student = make_user("Teacher"), make_user("Student")
+    project = make_project(created_by=teacher.id)
+    configs = apply_release_mode(
+        [{"id": "c1", "metric": "llm_judge_custom", "metric_parameters": {}}], "immediate"
+    )
+    project.evaluation_config = {"evaluation_configs": configs}
+    db_conn.commit()
+    task = make_task(project.id, {"text": "Cas"})
+    annotation = make_annotation(project.id, task.id, student.id, result=[])
+    runs, rows = [], []
+    for _ in range(2):
+        run = make_evaluation_run(project.id, teacher.id, status="completed",
+                                  eval_metadata={"triggered_by": teacher.id})
+        row = {"evaluation_config_id": "c1", "annotation_id": annotation.id,
+               "metrics": {"llm_judge_custom": {"value": 0.7, "details": {}}}}
+        stamp_rows([row], configs)
+        rows.append(_grade(db_conn, run, task.id, annotation_id=annotation.id,
+                           metrics=row["metrics"], grading_origin=row["grading_origin"],
+                           evaluation_config_id="c1"))
+        runs.append(run)
+
+    tasks._settle_batch_rows(db_conn, runs[0])
+
+    other = sessionmaker(bind=db_conn.get_bind(), expire_on_commit=False)()
+    settled = threading.Event()
+
+    def _second():
+        try:
+            second = other.get(EvaluationRun, runs[1].id)
+            tasks._settle_batch_rows(other, second)
+            other.commit()
+        finally:
+            settled.set()
+
+    thread = threading.Thread(target=_second)
+    thread.start()
+    # The second settle waits on the first one's lock.
+    assert not settled.wait(1.0)
+    db_conn.commit()
+    thread.join(10)
+    other.close()
+    assert settled.is_set()
+
+    db_conn.expire_all()
+    origins = [db_conn.get(TaskEvaluation, r.id).grading_origin for r in rows]
+    assert origins == ["gap_fill", "batch"]
+    for run in runs:
+        tasks._notify_batch_grading_received(db_conn, db_conn.get(EvaluationRun, run.id))
+    assert [call["user_ids"] for call in recorded] == [[student.id]]
