@@ -403,7 +403,20 @@ WORKER_ATTR_GATING: Dict[str, str] = {
 
 
 def worker_attr_gating(attr: str) -> str:
-    return WORKER_ATTR_GATING.get(attr, "gated")
+    """Gating class of the worker getter ``attr``.
+
+    Every getter the platform resolves is listed in
+    :data:`WORKER_ATTR_GATING`; an unlisted one raises instead of defaulting
+    to ``gated``, so a new billing or privacy getter cannot silently stop
+    while its package is off for the caller.
+    """
+    try:
+        return WORKER_ATTR_GATING[attr]
+    except KeyError:
+        raise KeyError(
+            f"Worker getter {attr!r} has no gating class: add it to "
+            "extension_registry.WORKER_ATTR_GATING"
+        ) from None
 
 
 def _package_active(name: str, gating: str) -> bool:

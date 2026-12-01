@@ -50,7 +50,7 @@ _extended = None
 # --------------------------------------------------------------------------- #
 # Hook merge policies. A hook key may be implemented by several packages; the
 # policy says how the platform combines their answers. Packages run in hook
-# order: benger_extended first, then the others in load order.
+# order, which is the load order (BENGER_EXTENSIONS), as in the workers.
 # --------------------------------------------------------------------------- #
 #: Every implementation runs, in order; an exception propagates to the caller.
 CALL_ALL = "call_all"
@@ -144,8 +144,9 @@ HOOK_GATING = {
 }
 
 #: Keys the platform calls but an overlay need not implement: without an
-#: implementation the platform keeps its own default.
-OPTIONAL_HOOK_KEYS = frozenset({"evaluation_method_selection"})
+#: implementation the platform keeps its own default (``public_api_enabled``:
+#: the platform's ``public_api`` flag).
+OPTIONAL_HOOK_KEYS = frozenset({"evaluation_method_selection", "public_api_enabled"})
 #: Keys an overlay's handshake test must not require. It should expect every
 #: other key to be implemented.
 PENDING_HOOK_KEYS = OPTIONAL_HOOK_KEYS
@@ -229,16 +230,21 @@ def is_loaded(name):
 
 
 def _packages():
-    """``[(package_name, module)]`` in hook order: benger_extended first
-    (the ``_extended`` alias is authoritative), then the other loaded
-    packages in load order."""
+    """``[(package_name, module)]`` in hook order: the load order
+    (``BENGER_EXTENSIONS``), the same order the workers use. For
+    benger_extended the ``_extended`` alias is authoritative; a stand-in a
+    test set without loading it through the registry comes first."""
     packages = []
-    if _extended:
-        packages.append(("benger_extended", _extended))
+    extended_placed = False
     for ext in registry.loaded():
         if ext.name == "benger_extended":
+            if _extended:
+                packages.append(("benger_extended", _extended))
+            extended_placed = True
             continue
         packages.append((ext.name, ext.module))
+    if _extended and not extended_placed:
+        packages.insert(0, ("benger_extended", _extended))
     return packages
 
 
@@ -482,7 +488,7 @@ def _check_ungated_routes(name, ungated, signatures, required):
 def include_extension_routers(app):
     """Mount every loaded package's routers on ``app``.
 
-    Order: benger_extended first, then the other packages in load order.
+    Order: the hook order (load order, see :func:`_packages`).
     Enforces the prefix policy (:func:`_check_route_prefix`) and detects a
     ``(method, path)`` two packages both claim: that fails startup when the
     later package is required and ``BENGER_EXTENSION_ROUTE_POLICY`` is
