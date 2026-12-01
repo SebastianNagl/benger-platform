@@ -665,8 +665,6 @@ describe('ProjectDetailPage - Surgical Branch Coverage 2', () => {
           default_max_tokens: 2000,
         },
         randomize_task_order: true,
-        questionnaire_enabled: true,
-        questionnaire_config: 'some config',
         skip_queue: 'skip_permanently',
         instructions_always_visible: true,
         conditional_instructions: [

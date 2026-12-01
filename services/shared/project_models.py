@@ -159,10 +159,6 @@ class Project(Base):
         Integer, default=300, server_default="300", nullable=False
     )
 
-    # Post-annotation questionnaire (Issue #1208)
-    questionnaire_enabled = Column(Boolean, default=False, nullable=False)
-    questionnaire_config = Column(Text, nullable=True)  # Label Studio XML for questionnaire
-
     # Additional database columns
     # Note: Legacy Label Studio columns removed in migration 411540fa6c40:
     # show_collab_predictions, evaluate_predictions_automatically, config_has_control_tags,
@@ -1157,63 +1153,6 @@ class TaskDraftCheckpoint(Base):
             "created_at",
         ),
     )
-
-
-class PostAnnotationResponse(Base):
-    """
-    Post-annotation questionnaire response (Issue #1208). FROZEN.
-
-    Since migration 165 every questionnaire answer lives in
-    ``questionnaire_responses`` (:class:`QuestionnaireResponse`, trigger
-    ``after_submit``); the migration copied each row there with its id. This
-    table is no longer written or read and stays for one release so a
-    rollback still finds the answers it held; a later migration drops it.
-    """
-
-    __tablename__ = "post_annotation_responses"
-
-    id = Column(String, primary_key=True, index=True)
-    annotation_id = Column(
-        String,
-        ForeignKey("annotations.id", ondelete="CASCADE"),
-        nullable=False,
-        # One response per annotation (migration 164).
-        unique=True,
-        index=True,
-    )
-    task_id = Column(
-        String,
-        ForeignKey("tasks.id", ondelete="CASCADE"),
-        nullable=False,
-    )
-    project_id = Column(
-        String,
-        ForeignKey("projects.id", ondelete="CASCADE"),
-        nullable=False,
-        index=True,
-    )
-    user_id = Column(
-        String,
-        ForeignKey("users.id", ondelete="CASCADE"),
-        nullable=False,
-    )
-
-    # Questionnaire result in Label Studio format
-    result = Column(JSONB, nullable=False)
-    # SHA-256 of the questionnaire config the response answered (migration
-    # 164), so responses stay attributable to a version after the config is
-    # edited. NULL for responses stored before it.
-    config_hash = Column(String(64), nullable=True)
-
-    # Timestamps
-    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
-
-    __table_args__ = (
-        sa.Index("ix_par_user_project", "user_id", "project_id"),
-    )
-
-    def __repr__(self):
-        return f"<PostAnnotationResponse(id={self.id}, annotation_id={self.annotation_id})>"
 
 
 # --------------------------------------------------------------------------- #

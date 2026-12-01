@@ -3219,15 +3219,6 @@ def _import_questionnaires(ctx: _FullImportContext, project_data: dict) -> None:
         if q.get("id"):
             ctx.id_mappings["questionnaires"][q["id"]] = new_id
         ctx.questionnaire_by_trigger[trigger] = new_id
-    # Mirror the after_submit one into the #1208 project fields (kept for one
-    # release), so an imported project reads the same through both.
-    project = ctx.db.query(Project).filter(Project.id == ctx.new_project_id).first()
-    after = next((q for q in exported if isinstance(q, dict) and q.get("trigger") == AFTER_SUBMIT), None)
-    if project is not None and after is not None:
-        project.questionnaire_enabled = bool(after.get("enabled")) and bool(
-            (after.get("config") or "").strip()
-        )
-        project.questionnaire_config = after.get("config") or None
     ctx.db.flush()
 
 
@@ -3323,9 +3314,10 @@ def _insert_questionnaire_response(ctx: _FullImportContext, data: dict) -> None:
 
 
 def _insert_post_annotation_response(ctx: _FullImportContext, par_data: dict) -> None:
-    """An answer in the #1208 shape: exports from before the questionnaire
-    store, and the copy newer exports keep for one release (skipped here
-    when the ``questionnaire_responses`` section already brought it)."""
+    """An answer in the #1208 shape, from exports made before the
+    questionnaire store (exports from the release after it carry a copy,
+    skipped here when the ``questionnaire_responses`` section already
+    brought it)."""
     old_par_id = par_data.get("id")
     if old_par_id and old_par_id in ctx.id_mappings["questionnaire_responses"]:
         return
@@ -3723,8 +3715,6 @@ def _create_imported_project(
         require_comment_on_skip=project_data.get("require_comment_on_skip", False),
         require_confirm_before_submit=project_data.get("require_confirm_before_submit", False),
         is_archived=False,  # Always import as active project
-        questionnaire_enabled=project_data.get("questionnaire_enabled", False),
-        questionnaire_config=project_data.get("questionnaire_config"),
         randomize_task_order=project_data.get("randomize_task_order", False),
         # Alternating-instruction feature.
         instructions_always_visible=project_data.get(

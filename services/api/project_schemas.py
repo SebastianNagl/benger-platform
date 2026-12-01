@@ -333,13 +333,6 @@ class ProjectUpdate(BaseModel):
     require_comment_on_skip: Optional[bool] = None  # Frontend field
     require_confirm_before_submit: Optional[bool] = None  # Frontend field
     skip_queue: Optional[str] = Field(None, pattern="^(requeue_for_me|requeue_for_others|ignore_skipped)$", description="Skip behavior: requeue_for_me, requeue_for_others, ignore_skipped")
-    # Post-annotation questionnaire (Issue #1208)
-    questionnaire_enabled: Optional[bool] = Field(
-        None, description="Show post-annotation questionnaire after submission"
-    )
-    questionnaire_config: Optional[str] = Field(
-        None, description="Label Studio XML config for post-annotation questionnaire"
-    )
     enable_empty_annotation: Optional[bool] = None
     show_annotation_history: Optional[bool] = None
     # Note: color and sampling fields removed in migration 95726e4be27e
@@ -533,9 +526,6 @@ class ProjectResponse(ProjectBase):
     require_comment_on_skip: bool = False
     require_confirm_before_submit: bool = False
     skip_queue: str = "requeue_for_others"
-    # Post-annotation questionnaire (Issue #1208)
-    questionnaire_enabled: bool = False
-    questionnaire_config: Optional[str] = None
     conditional_instructions: Optional[List[Dict[str, Any]]] = None
     llm_model_ids: Optional[List[str]] = Field(
         None, description="List of LLM model IDs for generation"
@@ -874,32 +864,6 @@ class QuestionnaireAnswerCreate(BaseModel):
             "Omitted: the current version"
         ),
     )
-
-
-# Post-annotation questionnaire schemas (Issue #1208)
-class PostAnnotationResponseCreate(BaseModel):
-    """Schema for submitting a post-annotation questionnaire response"""
-
-    annotation_id: str = Field(..., description="ID of the annotation this response belongs to")
-    result: List[Dict[str, Any]] = Field(
-        ..., description="Questionnaire result in Label Studio format"
-    )
-
-
-class PostAnnotationResponseOut(BaseModel):
-    """Schema for post-annotation questionnaire response"""
-
-    id: str
-    annotation_id: str
-    task_id: str
-    project_id: str
-    user_id: str
-    result: List[Dict[str, Any]]
-    config_hash: Optional[str] = None
-    created_at: datetime
-
-    class Config:
-        from_attributes = True
 
 
 # Review/Feedback schemas (used by extended package routers)

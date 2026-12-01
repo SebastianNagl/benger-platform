@@ -414,7 +414,6 @@ project (`any`) or only for its own projects (`bound`).
 | GET | `/api/projects/{project_id}/tasks/{task_id}/checkpoints` | `annotations:read` | bound |
 | GET | `/api/projects/{project_id}/tasks/{task_id}/checkpoints/{checkpoint_id}` | `annotations:read` | bound |
 | PUT | `/api/projects/{project_id}/tasks/{task_id}/draft` | `annotations:write` | bound |
-| POST | `/api/projects/{project_id}/tasks/{task_id}/questionnaire-response` | `annotations:write` | bound |
 | POST | `/api/projects/{project_id}/tasks/{task_id}/skip` | `annotations:write` | bound |
 | GET | `/api/projects/{project_id}/variant-designs` | `tasks:read_reference` | bound |
 | POST | `/api/projects/{project_id}/variant-designs` | `projects:write` | bound |

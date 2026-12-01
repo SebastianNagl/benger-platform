@@ -30,6 +30,7 @@ from project_models import (
     MarketplaceEntitlement,
     Project,
     ProjectOrganization,
+    ProjectQuestionnaire,
     ProjectShareLink,
     ProjectShareMember,
     Task,
@@ -540,11 +541,17 @@ async def test_task_endpoints_scoped_to_own_submission(async_test_client, async_
         assert r.json()["detail"]["code"] == "attempted_read_only"
         r = await async_test_client.post(f"/api/projects/{p.id}/tasks/{mine.id}/skip", json={})
         assert r.status_code == 403 and r.json()["detail"]["code"] == "attempted_read_only"
-        p.questionnaire_enabled = True
+        db.add(
+            ProjectQuestionnaire(
+                id=str(uuid.uuid4()), project_id=p.id, trigger="after_submit",
+                enabled=True, config='<View><Rating name="q" toName="q" maxRating="5"/></View>',
+                required=True, frequency="once_per_submission", version=1,
+            )
+        )
         await db.commit()
         r = await async_test_client.post(
-            f"/api/projects/{p.id}/tasks/{mine.id}/questionnaire-response",
-            json={"annotation_id": own_ann.id, "result": []},
+            f"/api/projects/{p.id}/questionnaires/after_submit/responses",
+            json={"task_id": mine.id, "annotation_id": own_ann.id, "result": []},
         )
         assert r.status_code == 403, r.text
         assert r.json()["detail"]["code"] == "attempted_read_only"

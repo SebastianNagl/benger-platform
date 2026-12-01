@@ -21,7 +21,6 @@ from auth_module.dependencies import require_user
 from auth_module.models import User as AuthUser
 from models import User
 from project_models import (
-    Annotation,
     Project,
     ProjectOrganization,
     Task,
@@ -46,8 +45,6 @@ def _proj(db, admin, org, **kw):
         created_by=admin.id,
         label_config=kw.get("label_config", _DEFAULT_LABEL_CONFIG),
         is_private=kw.get("is_private", False),
-        questionnaire_enabled=kw.get("questionnaire_enabled", False),
-        questionnaire_config=kw.get("questionnaire_config", None),
     )
     db.add(p)
     db.flush()
@@ -119,8 +116,6 @@ async def _aseed_proj(db, owner, **kw):
         created_by=owner.id,
         label_config=kw.get("label_config", _DEFAULT_LABEL_CONFIG),
         is_private=kw.get("is_private", False),
-        questionnaire_enabled=kw.get("questionnaire_enabled", False),
-        questionnaire_config=kw.get("questionnaire_config", None),
     )
     db.add(p)
     await db.flush()
@@ -307,51 +302,6 @@ class TestDeriveEvaluationConfigs:
 # ==============================================================
 # Timer tests
 # ==============================================================
-
-
-class TestQuestionnaireEndpoints:
-    @pytest.mark.asyncio
-    async def test_submit_questionnaire(self, async_test_client, async_test_db):
-        admin = await _aseed_user(async_test_db)
-        p = await _aseed_proj(
-            async_test_db,
-            admin,
-            questionnaire_enabled=True,
-            questionnaire_config='<View><Choices name="difficulty" toName="text"><Choice value="Easy"/><Choice value="Hard"/></Choices></View>',
-        )
-        t = await _aseed_task(async_test_db, p, admin)
-        ann = Annotation(
-            id=_uid(), task_id=t.id, project_id=p.id,
-            completed_by=admin.id,
-            result=[{"from_name": "answer", "to_name": "text", "type": "choices", "value": {"choices": ["Ja"]}}],
-            was_cancelled=False,
-        )
-        async_test_db.add(ann)
-        await async_test_db.commit()
-
-        with _as_user(admin):
-            resp = await async_test_client.post(
-                f"/api/projects/{p.id}/tasks/{t.id}/questionnaire-response",
-                json={
-                    "annotation_id": ann.id,
-                    "result": [{"from_name": "difficulty", "to_name": "text", "type": "choices", "value": {"choices": ["Easy"]}}],
-                },
-            )
-        assert resp.status_code in (200, 201, 400)
-
-    @pytest.mark.asyncio
-    async def test_questionnaire_not_enabled(self, async_test_client, async_test_db):
-        admin = await _aseed_user(async_test_db)
-        p = await _aseed_proj(async_test_db, admin, questionnaire_enabled=False)
-        t = await _aseed_task(async_test_db, p, admin)
-        await async_test_db.commit()
-
-        with _as_user(admin):
-            resp = await async_test_client.post(
-                f"/api/projects/{p.id}/tasks/{t.id}/questionnaire-response",
-                json={"annotation_id": _uid(), "result": []},
-            )
-        assert resp.status_code in (400, 404)
 
 
 # ==============================================================

@@ -677,11 +677,6 @@ PLATFORM_RULES: List[KeyRule] = _flatten(
             ["annotations:write"],
         ),
         allow("/api/projects/{project_id}/tasks/{task_id}/draft", "annotations:write", methods="PUT"),
-        allow(
-            "/api/projects/{project_id}/tasks/{task_id}/questionnaire-response",
-            "annotations:write",
-            methods="POST",
-        ),
         allow("/api/projects/{project_id}/tasks/{task_id}/skip", "annotations:write", methods="POST"),
         area("/api/projects/{project_id}/tasks/{task_id}/assignments*", ["tasks:read"], ["tasks:write"]),
         area("/api/projects/{project_id}/tasks*", [REF], ["tasks:write"]),

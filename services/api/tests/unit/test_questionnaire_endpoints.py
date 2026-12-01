@@ -1,4 +1,4 @@
-"""Tests for post-annotation questionnaire endpoints (Issue #1208).
+"""Tests for who may read the questionnaire answers of a project.
 
 The questionnaire router was migrated to the async DB lane
 (``Depends(get_async_db)``) and the access preamble now flows through the
@@ -11,8 +11,8 @@ These tests therefore seed real ``Project`` / ``Task`` / ``Annotation`` rows via
 ``async_test_db`` and drive the surface through ``async_test_client`` with
 ``require_user`` overridden per-test. Access-control helpers (not under test
 here) are patched as ``AsyncMock`` so each test isolates the questionnaire
-logic — the assertions (200 success, 400 duplicate, 400 disabled, 404
-nonexistent annotation, 200 creator/superadmin list, 403 denied) are unchanged.
+logic — the assertions (200 creator/superadmin list, 403 denied) are
+unchanged.
 """
 
 import uuid
@@ -27,11 +27,7 @@ from auth_module.models import User as AuthUser
 from main import app
 from models import User
 from project_models import (
-    Annotation,
     Project,
-    ProjectQuestionnaire,
-    QuestionnaireResponse,
-    Task,
 )
 
 
@@ -74,42 +70,15 @@ async def _make_user(db, *, is_superadmin=False):
     return u
 
 
-async def _make_project(db, *, created_by, questionnaire_enabled=True):
+async def _make_project(db, *, created_by):
     p = Project(
         id=_uid(),
         title="Questionnaire Project",
         created_by=created_by,
-        questionnaire_enabled=questionnaire_enabled,
     )
     db.add(p)
     await db.flush()
     return p
-
-
-async def _make_task(db, *, project_id, inner_id=1):
-    t = Task(
-        id=_uid(),
-        project_id=project_id,
-        data={"text": "sample"},
-        inner_id=inner_id,
-    )
-    db.add(t)
-    await db.flush()
-    return t
-
-
-async def _make_annotation(db, *, task_id, project_id, completed_by):
-    a = Annotation(
-        id=_uid(),
-        task_id=task_id,
-        project_id=project_id,
-        completed_by=completed_by,
-        result=[{"from_name": "q1", "to_name": "q1", "type": "choices",
-                 "value": {"choices": ["yes"]}}],
-    )
-    db.add(a)
-    await db.flush()
-    return a
 
 
 # Access-control helpers (not under test here) — patched permissive by default.
@@ -132,128 +101,7 @@ def _patch_access(*, accessible=True, can_edit=True, assigned=True):
 
 @pytest.mark.asyncio
 class TestQuestionnaireEndpoints:
-    """Test questionnaire endpoints at /api/projects/{pid}/tasks/{tid}/questionnaire-response"""
-
-    async def test_submit_questionnaire_success(self, async_test_client, async_test_db):
-        """Submit succeeds with valid data."""
-        user = await _make_user(async_test_db)
-        project = await _make_project(async_test_db, created_by=user.id)
-        task = await _make_task(async_test_db, project_id=project.id)
-        annotation = await _make_annotation(
-            async_test_db, task_id=task.id, project_id=project.id, completed_by=user.id
-        )
-        await async_test_db.commit()
-
-        patches = _patch_access()
-        with _as_user(user), patches[0], patches[1], patches[2]:
-            response = await async_test_client.post(
-                f"/api/projects/{project.id}/tasks/{task.id}/questionnaire-response",
-                json={
-                    "annotation_id": annotation.id,
-                    "result": [{"from_name": "q1", "to_name": "q1", "type": "choices",
-                                "value": {"choices": ["yes"]}}],
-                },
-            )
-        assert response.status_code == 200
-        # A real row was persisted.
-        from sqlalchemy import select
-        row = (
-            await async_test_db.execute(
-                select(QuestionnaireResponse).where(
-                    QuestionnaireResponse.annotation_id == annotation.id
-                )
-            )
-        ).scalar_one_or_none()
-        # Stored in the shared answer store as the after_submit answer.
-        assert row is not None
-        assert row.trigger == "after_submit"
-        assert row.subject_key == f"annotation:{annotation.id}"
-
-    async def test_submit_duplicate_rejected(self, async_test_client, async_test_db):
-        """Duplicate responses rejected (400)."""
-        user = await _make_user(async_test_db)
-        project = await _make_project(async_test_db, created_by=user.id)
-        task = await _make_task(async_test_db, project_id=project.id)
-        annotation = await _make_annotation(
-            async_test_db, task_id=task.id, project_id=project.id, completed_by=user.id
-        )
-        questionnaire = ProjectQuestionnaire(
-            id=_uid(),
-            project_id=project.id,
-            trigger="after_submit",
-            enabled=True,
-            frequency="once_per_submission",
-        )
-        async_test_db.add(questionnaire)
-        await async_test_db.flush()
-        async_test_db.add(
-            QuestionnaireResponse(
-                id=_uid(),
-                project_id=project.id,
-                questionnaire_id=questionnaire.id,
-                trigger="after_submit",
-                annotation_id=annotation.id,
-                task_id=task.id,
-                user_id=user.id,
-                subject_key=f"annotation:{annotation.id}",
-                result=[{"answer": "prior"}],
-            )
-        )
-        await async_test_db.commit()
-
-        patches = _patch_access()
-        with _as_user(user), patches[0], patches[1], patches[2]:
-            response = await async_test_client.post(
-                f"/api/projects/{project.id}/tasks/{task.id}/questionnaire-response",
-                json={
-                    "annotation_id": annotation.id,
-                    "result": [{"from_name": "q1", "to_name": "q1", "type": "choices",
-                                "value": {"choices": ["yes"]}}],
-                },
-            )
-        assert response.status_code == 400
-        assert "already submitted" in response.json()["detail"]
-
-    async def test_submit_disabled_questionnaire_rejected(self, async_test_client, async_test_db):
-        """Disabled questionnaire rejected (400)."""
-        user = await _make_user(async_test_db)
-        project = await _make_project(
-            async_test_db, created_by=user.id, questionnaire_enabled=False
-        )
-        task = await _make_task(async_test_db, project_id=project.id)
-        await async_test_db.commit()
-
-        patches = _patch_access()
-        with _as_user(user), patches[0], patches[1], patches[2]:
-            response = await async_test_client.post(
-                f"/api/projects/{project.id}/tasks/{task.id}/questionnaire-response",
-                json={
-                    "annotation_id": _uid(),
-                    "result": [{"from_name": "q1", "to_name": "q1", "type": "choices",
-                                "value": {"choices": ["yes"]}}],
-                },
-            )
-        assert response.status_code == 400
-        assert "not enabled" in response.json()["detail"]
-
-    async def test_submit_nonexistent_annotation_rejected(self, async_test_client, async_test_db):
-        """Non-existent annotation rejected (404)."""
-        user = await _make_user(async_test_db)
-        project = await _make_project(async_test_db, created_by=user.id)
-        task = await _make_task(async_test_db, project_id=project.id)
-        await async_test_db.commit()
-
-        patches = _patch_access()
-        with _as_user(user), patches[0], patches[1], patches[2]:
-            response = await async_test_client.post(
-                f"/api/projects/{project.id}/tasks/{task.id}/questionnaire-response",
-                json={
-                    "annotation_id": "nonexistent",
-                    "result": [{"from_name": "q1", "to_name": "q1", "type": "choices",
-                                "value": {"choices": ["yes"]}}],
-                },
-            )
-        assert response.status_code == 404
+    """Test GET /api/projects/{pid}/questionnaire-responses."""
 
     async def test_list_responses_permission_creator(self, async_test_client, async_test_db):
         """Project creator can list questionnaire responses."""

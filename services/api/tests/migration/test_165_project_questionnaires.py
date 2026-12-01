@@ -16,6 +16,7 @@ import uuid
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 
+import pytest
 from sqlalchemy import inspect, text
 from sqlalchemy.orm import Session
 
@@ -61,6 +62,21 @@ def _op_context(connection):
         yield
 
 
+@pytest.fixture(autouse=True)
+def _schema_before_172(test_db: Session):
+    """Migration 172 dropped the #1208 columns and ``post_annotation_responses``
+    this revision works on; its downgrade brings them back for the test (the
+    ``test_db`` transaction rolls it back)."""
+    path = os.path.join(
+        os.path.dirname(MIGRATION_PATH), "172_drop_legacy_questionnaire_columns.py"
+    )
+    spec = importlib.util.spec_from_file_location("mig_172_for_165", path)
+    module = importlib.util.module_from_spec(spec)  # type: ignore[arg-type]
+    spec.loader.exec_module(module)  # type: ignore[union-attr]
+    with _op_context(test_db.get_bind()):
+        module.downgrade()
+
+
 def _user(db: Session):
     from models import User
 
@@ -76,12 +92,16 @@ def _user(db: Session):
 def _project(db: Session, user, *, enabled=False, config=None):
     from project_models import Project
 
-    project = Project(
-        id=_uid(), title="Migration 165", created_by=user.id,
-        questionnaire_enabled=enabled, questionnaire_config=config,
-    )
+    project = Project(id=_uid(), title="Migration 165", created_by=user.id)
     db.add(project)
     db.flush()
+    db.execute(
+        text(
+            "UPDATE projects SET questionnaire_enabled = :e, questionnaire_config = :c "
+            "WHERE id = :p"
+        ),
+        {"e": enabled, "c": config, "p": project.id},
+    )
     return project
 
 
