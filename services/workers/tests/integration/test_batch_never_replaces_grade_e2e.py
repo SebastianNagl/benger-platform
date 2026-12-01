@@ -693,7 +693,12 @@ def test_a_later_semantic_run_gives_the_students_its_score(
     from ml_evaluation.sample_evaluator import SampleEvaluator
 
     def _bertscore(self, gt, pred, parameters):
-        return {"value": 0.8, "method": "bertscore", "details": {"lang": "de"}, "error": None}
+        return {
+            "value": 0.8,
+            "method": "bertscore",
+            "details": {"lang": "de"},
+            "error": None,
+        }
 
     monkeypatch.setattr(SampleEvaluator, "_bertscore_with_details", _bertscore)
     semantic = {
@@ -704,7 +709,9 @@ def test_a_later_semantic_run_gives_the_students_its_score(
         "metric_parameters": {},
         "enabled": True,
     }
-    exam["project"].evaluation_config = {"evaluation_configs": [exam["config"], semantic]}
+    exam["project"].evaluation_config = {
+        "evaluation_configs": [exam["config"], semantic]
+    }
     flag_modified(exam["project"], "evaluation_config")
     db_conn.commit()
 
@@ -722,16 +729,28 @@ def test_a_later_semantic_run_gives_the_students_its_score(
     # The current grading per cell, from the full rows and from the mirror.
     configs = current_scores.configs_by_id(exam["project"].evaluation_config)
     full = current_scores.pick_current(
-        db_conn.query(TaskEvaluation).filter(TaskEvaluation.annotation_id.in_(answers)).all(),
+        db_conn.query(TaskEvaluation)
+        .filter(TaskEvaluation.annotation_id.in_(answers))
+        .all(),
         configs,
     )
     lite = current_scores.pick_current(
         db_conn.query(
-            MK.task_evaluation_id.label("id"), MK.task_id, MK.annotation_id,
-            MK.generation_id, MK.field_name, MK.evaluation_config_id,
-            MK.metrics_lite.label("metrics"), MK.created_at, MK.review_status,
-            MK.has_result, MK.gap_fill_only, MK.grading_origin,
-        ).filter(MK.annotation_id.in_(answers)).all(),
+            MK.task_evaluation_id.label("id"),
+            MK.task_id,
+            MK.annotation_id,
+            MK.generation_id,
+            MK.field_name,
+            MK.evaluation_config_id,
+            MK.metrics_lite.label("metrics"),
+            MK.created_at,
+            MK.review_status,
+            MK.has_result,
+            MK.gap_fill_only,
+            MK.grading_origin,
+        )
+        .filter(MK.annotation_id.in_(answers))
+        .all(),
         configs,
     )
     current = {str(current_scores.row_id(row)) for row in full.values()}
