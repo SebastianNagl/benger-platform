@@ -11,6 +11,10 @@ import { OrgApiKeys } from '@/components/organization/OrgApiKeys'
 import { OrgGroups } from '@/components/organization/OrgGroups'
 import { OrgJurisdictionSetting } from '@/components/organization/OrgJurisdictionSetting'
 import { OrgStorageConnections } from '@/components/organization/OrgStorageConnections'
+import {
+  OrgRealNamesSetting,
+  RealNameMarker,
+} from '@/components/organization/RealNamesSetting'
 import { Badge } from '@/components/shared/Badge'
 import { Button } from '@/components/shared/Button'
 import { Card } from '@/components/shared/Card'
@@ -1397,6 +1401,13 @@ export function OrganizationsTab() {
             </div>
           </Card>
 
+          {/* Real names for admins (org admins and superadmins) */}
+          {canManageOrg && (
+            <Card>
+              <OrgRealNamesSetting organizationId={selectedOrganization.id} />
+            </Card>
+          )}
+
           {/* Members Section */}
           <Card>
             <div className="border-b border-zinc-200 p-4 dark:border-zinc-700">
@@ -1528,6 +1539,10 @@ export function OrganizationsTab() {
                               is_lms_account={member.is_lms_account}
                               is_pseudonymized={member.is_pseudonymized}
                               data-testid={`member-lms-badge-${member.user_id}`}
+                            />
+                            <RealNameMarker
+                              shown={member.real_name_via_admin_setting}
+                              data-testid={`member-real-name-${member.user_id}`}
                             />
                           </p>
                           <p className="text-sm text-zinc-500 dark:text-zinc-400">

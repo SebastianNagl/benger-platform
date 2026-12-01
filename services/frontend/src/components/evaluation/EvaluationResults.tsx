@@ -22,6 +22,7 @@ import {
   useResultsData,
   useTaskModelData,
 } from '@/components/evaluation/results/useResultsData'
+import { RealNameMarker } from '@/components/organization/RealNamesSetting'
 import { Button } from '@/components/shared/Button'
 import { Card } from '@/components/shared/Card'
 import { LoadingSpinner } from '@/components/shared/LoadingSpinner'
@@ -44,6 +45,7 @@ import { projectsAPI } from '@/lib/api/projects'
 import { Task } from '@/lib/api/types'
 import { localizedEvalConfigName } from '@/lib/evaluation/evalName'
 import { EMPTY_VALUE, formatDecimal } from '@/lib/i18n/locales'
+import { annotatorLabel } from '@/lib/utils/displayName'
 import { Task as LabelStudioTask } from '@/types/labelStudio'
 import { canStartGeneration } from '@/utils/permissions'
 import {
@@ -1576,9 +1578,14 @@ export function EvaluationResults({
                         </th>
                         {displayModels.map((modelId) => {
                           const isAnnotator = modelId.startsWith('annotator:')
-                          // For annotators, show just the username (strip "Annotator: " prefix and "annotator:" id prefix)
+                          // For annotators, the server's label without its
+                          // "Annotator: " prefix (it can differ from the id
+                          // for an admin's real-name switch).
                           const displayName = isAnnotator
-                            ? modelId.replace(/^annotator:/, '')
+                            ? annotatorLabel(
+                                modelId,
+                                taskModelData.model_names[modelId],
+                              )
                             : taskModelData.model_names[modelId] ||
                               externalModelNames[modelId] ||
                               modelId
@@ -1597,6 +1604,12 @@ export function EvaluationResults({
                                 >
                                   {displayName}
                                 </span>
+                                <RealNameMarker
+                                  shown={(
+                                    taskModelData.real_name_columns || []
+                                  ).includes(modelId)}
+                                  data-testid={`real-name-column-${modelId}`}
+                                />
                               </div>
                             </th>
                           )

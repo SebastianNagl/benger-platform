@@ -290,6 +290,7 @@ project (`any`) or only for its own projects (`bound`).
 | POST | `/api/organizations/{organization_id}/groups/{group_id}/members` | `org:manage` | any |
 | DELETE | `/api/organizations/{organization_id}/groups/{group_id}/members/{user_id}` | `org:manage` | any |
 | PATCH | `/api/organizations/{organization_id}/groups/{group_id}/members/{user_id}` | `org:manage` | any |
+| PUT | `/api/organizations/{organization_id}/groups/{group_id}/real-names` | `org:manage` | any |
 | PUT | `/api/organizations/{organization_id}/jurisdiction` | `org:manage` | any |
 | GET | `/api/organizations/{organization_id}/members` | `org:read` | any |
 | POST | `/api/organizations/{organization_id}/members` | `org:manage` | any |
@@ -298,6 +299,8 @@ project (`any`) or only for its own projects (`bound`).
 | PUT | `/api/organizations/{organization_id}/members/{user_id}/role` | `org:manage` | any |
 | POST | `/api/organizations/{organization_id}/members/{user_id}/verify-email` | `org:manage` | any |
 | PUT | `/api/organizations/{organization_id}/ocr-model` | `org:manage` | any |
+| PUT | `/api/organizations/{organization_id}/real-names` | `org:manage` | any |
+| GET | `/api/organizations/{organization_id}/setting-events` | `org:read` | any |
 | GET | `/api/projects/` | `projects:read` | bound |
 | POST | `/api/projects/` | `projects:write` | bound |
 | PATCH | `/api/projects/annotations/{annotation_id}` | `annotations:write` | bound |

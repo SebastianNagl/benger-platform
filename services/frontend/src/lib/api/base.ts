@@ -177,6 +177,18 @@ export class BaseApiClient {
    * @param mutationEndpoint - The endpoint that was mutated
    */
   private invalidateRelatedCache(mutationEndpoint: string) {
+    // A real-name switch changes the names of every list and grid the
+    // viewer may open (member lists, results, exports) and the switch's
+    // own history; drop every cached GET instead of serving old names.
+    if (
+      /^\/organizations\/[^\/]+(\/groups\/[^\/]+)?\/real-names$/.test(
+        mutationEndpoint,
+      )
+    ) {
+      this.clearCache()
+      return
+    }
+
     // Extract the resource path from the mutation endpoint
     // For example: /organizations/123/members/456 -> /organizations/123
     const segments = mutationEndpoint.split('/')

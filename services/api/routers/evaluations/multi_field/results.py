@@ -62,6 +62,8 @@ async def _evaluated_models(db: AsyncSession, model_id, eval_metadata) -> List[D
 async def _resolve_scope_block(
     db: AsyncSession,
     eval_metadata: Optional[Dict[str, Any]],
+    viewer=None,
+    project_id: Optional[str] = None,
 ) -> Optional[Dict[str, Any]]:
     """Surface the scope filters that the run was dispatched with so the
     frontend detail view can render a "Scoped to: …" line. Resolves
@@ -89,12 +91,22 @@ async def _resolve_scope_block(
         # Preserve the request order so the UI list matches what the user
         # saw in the modal at dispatch time.
         by_id = {row.id: row for row in rows}
+        # Admins whose real-name switch covers an annotator see the name.
+        from services.member_privacy import real_name_access
+
+        switch = await real_name_access(db, viewer, by_id, project_id=project_id)
         for uid in annotator_user_ids:
             row = by_id.get(uid)
             if row is None:
                 annotators.append({"user_id": uid, "display": uid[:8]})
                 continue
             display = row.pseudonym if (row.use_pseudonym and row.pseudonym) else (row.name or row.username)
+            real = row.name or row.username
+            if switch.reveals(uid) and real and real != display:
+                annotators.append(
+                    {"user_id": uid, "display": real, "real_name_via_admin_setting": True}
+                )
+                continue
             annotators.append({"user_id": uid, "display": display})
 
     return {
@@ -514,7 +526,9 @@ async def get_evaluation_run_results(
             # null when the run was a full sweep; otherwise carries the
             # task_ids / model_ids / annotator user_ids+displays that the
             # modal narrowed the run to.
-            "scope": await _resolve_scope_block(db, eval_metadata),
+            "scope": await _resolve_scope_block(
+                db, eval_metadata, current_user, evaluation.project_id
+            ),
             "created_at": evaluation.created_at,
             "completed_at": evaluation.completed_at,
         }
