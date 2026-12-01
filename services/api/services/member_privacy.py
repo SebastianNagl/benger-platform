@@ -13,7 +13,13 @@ shown by pseudonym by default. This module applies the extension hooks
   scoped to the groups they administer
   (``privacy_protected_member_ids(db, org_id, ids, group_ids=...)``, see
   :func:`reveal_group_accounts`), not of whoever is a member of their
-  group: group membership is something a group admin can change. In an org
+  group: group membership is something a group admin can change. That
+  holds while the group's real-name switch is off. When a group admin turns
+  it on, the switch takes precedence: the group's admins see the real
+  names of all the group's members, including LMS accounts of the org's
+  own connections and members they added themselves; LMS accounts of
+  another org's connection stay masked (``shared/real_name_access.py``,
+  see the switches below). In an org
   whose LMS connections only superadmins run, the contributors see the
   names its admins see (:func:`name_admin_org_ids`): the platform operator
   appoints them. This covers names only; their access stays as it is.

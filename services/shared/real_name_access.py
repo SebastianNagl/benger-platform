@@ -12,6 +12,13 @@ are responsible for wherever the app would show a pseudonym:
   ``org_groups.build_select_admin_group_ids``) see the real names of the
   group's members (with an active membership in the group's org). A
   member a group admin adds to the group is revealed to them from then on.
+  While a group's switch is on it takes precedence over the D8 group
+  scoping (``member_privacy``, where a group admin who is not an org admin
+  sees only the LMS accounts of connections scoped to their groups): the
+  group's admins then see all its members, including LMS accounts of the
+  org's own connections (org-wide or another group's). While it is off, D8
+  applies unchanged. The switch is an explicit, audited opt-in
+  (``organization_setting_events``).
 
 One limit holds for both switches: an LMS account of another org's
 connection (the extended rule D8: such an account stays masked even for

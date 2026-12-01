@@ -395,6 +395,51 @@ async def test_a_member_added_to_the_group_is_revealed_at_once(
 
 
 @pytest.mark.asyncio
+async def test_d8_group_scope_holds_while_the_group_switch_is_off(
+    async_test_client, async_test_db
+):
+    """D8: a group admin who is not an org admin does not see an LMS student
+    of the org-wide connection just by adding them to the group. Only the
+    group switch, while it is on, reveals them; off again, they are masked."""
+    w = await _world(async_test_db)
+    student = await _person(async_test_db, "Sina Student", pseudonym="Flinke Wolke")
+    from tests.integration.test_member_privacy import _join
+
+    await _join(async_test_db, w["uni"], student, OrganizationRole.ANNOTATOR)
+    await _link(async_test_db, await _registration(async_test_db, w["uni"]), student)
+    await async_test_db.commit()
+
+    with _as_user(w["gadmin"]):
+        response = await async_test_client.post(
+            f"/api/organizations/{w['uni'].id}/groups/{w['kurs'].id}/members",
+            json={"user_id": student.id, "role": "ANNOTATOR"},
+        )
+    assert response.status_code in (200, 201), response.text
+
+    def assert_masked(row):
+        assert row["is_pseudonymized"] is True, row
+        assert row["user_name"] != student.name, row
+        assert not row.get("user_email"), row
+        assert not row.get("real_name_via_admin_setting"), row
+
+    def assert_revealed(row):
+        assert row["user_name"] == student.name, row
+        assert row["user_email"] == student.email, row
+        assert row["real_name_via_admin_setting"] is True, row
+
+    assert_masked((await _group_roster(async_test_client, w, w["gadmin"]))[student.id])
+    assert_masked((await _org_members(async_test_client, w, w["gadmin"]))[student.id])
+
+    await _switch_group(async_test_client, w, w["gadmin"], True)
+    assert_revealed((await _group_roster(async_test_client, w, w["gadmin"]))[student.id])
+    assert_revealed((await _org_members(async_test_client, w, w["gadmin"]))[student.id])
+
+    await _switch_group(async_test_client, w, w["gadmin"], False)
+    assert_masked((await _group_roster(async_test_client, w, w["gadmin"]))[student.id])
+    assert_masked((await _org_members(async_test_client, w, w["gadmin"]))[student.id])
+
+
+@pytest.mark.asyncio
 async def test_switch_of_another_org_reveals_nothing_here(async_test_client, async_test_db):
     """A switch counts only on its own org's projects."""
     w = await _world(async_test_db)
