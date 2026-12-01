@@ -105,11 +105,7 @@ test.describe('Remaining Pages - Project Review', () => {
       projectId = await helpers.createTestProject('E2E Review Test Project')
     }
 
-    // Skip test if project creation failed entirely
-    if (!projectId) {
-      test.skip(true, 'Could not create test project')
-      return
-    }
+    expect(projectId, 'test project created').toBeTruthy()
 
     // Navigate to the review page
     await page.goto(`${BASE_URL}/projects/${projectId}/review`, {
@@ -196,10 +192,7 @@ test.describe('Remaining Pages - Report Editor', () => {
       projectId = await helpers.createTestProject('E2E Report Edit Test')
     }
 
-    if (!projectId) {
-      test.skip(true, 'Could not create test project')
-      return
-    }
+    expect(projectId, 'test project created').toBeTruthy()
 
     // Navigate to the report editor
     await page.goto(`${BASE_URL}/projects/${projectId}/report/edit`, {
