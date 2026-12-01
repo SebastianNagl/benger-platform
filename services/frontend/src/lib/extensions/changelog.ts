@@ -89,7 +89,7 @@ export function getChangelogEntries(): ChangelogEntry[] {
 
 /**
  * React hook returning the registered entries of active owners.
- * Re-renders when entries are registered (handles async loadExtended) and
+ * Re-renders when entries are registered (handles async loadExtensions) and
  * when the active overlays change.
  */
 export function useChangelogEntries(): ChangelogEntry[] {

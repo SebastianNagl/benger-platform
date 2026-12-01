@@ -152,19 +152,6 @@ export function isExtensionLoaded(name: string): boolean {
 }
 
 /**
- * Legacy entry point from before the overlay list: loads every enabled
- * overlay and reports whether the extended one is registered.
- */
-export async function loadExtended(): Promise<boolean> {
-  const names = await loadExtensions()
-  return names.includes('extended')
-}
-
-export function isExtendedLoaded(): boolean {
-  return isExtensionLoaded('extended')
-}
-
-/**
  * Whether every enabled overlay has had its first load attempt in this page
  * load (registered, or failed and given up for now). Until then their slots
  * are still empty, so a page that renders a slot would show the platform

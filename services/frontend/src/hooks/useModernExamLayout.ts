@@ -8,7 +8,7 @@
  *   1. Community edition → inactive (the modern renderer is extended-only).
  *   2. ModernExamLayout slot not registered (extended bundle absent or still
  *      loading) → inactive. useSlot subscribes to registrations, so a late
- *      loadExtended() flips the result without a reload.
+ *      loadExtensions() flips the result without a reload.
  *   3. User preference (users.exam_layout_prefs via the auth user object,
  *      safe-parsed) must be mode 'modern' or 'state' (the state-specific
  *      interface renders through the same slot; `state` tells hosts to hand

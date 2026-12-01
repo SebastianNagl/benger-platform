@@ -61,12 +61,13 @@ class TestRegistry:
         # The master flag is not coupled to itself.
         assert registry.coupled_master(name) is None
 
-    def test_default_state_from_the_package_or_the_fallback(self):
+    def test_default_state_from_the_package_else_off(self):
         class Pkg:
             DEFAULT_RUNTIME_STATE = "allowlist"
 
         assert registry.master_default_state("benger_fake", Pkg) == STATE_ALLOWLIST
-        assert registry.master_default_state("benger_extended", object()) == STATE_EVERYONE
+        # Without a declaration every package starts off, benger_extended too.
+        assert registry.master_default_state("benger_extended", object()) == STATE_OFF
         assert registry.master_default_state("benger_compliance", object()) == STATE_OFF
 
         class Bad:

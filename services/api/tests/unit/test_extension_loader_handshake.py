@@ -139,14 +139,14 @@ class TestVersionHandshake:
         def _boom(name):
             raise ImportError("no extended overlay in this build")
 
-        monkeypatch.setattr(extensions.importlib, "import_module", _boom)
+        monkeypatch.setattr(registry.importlib, "import_module", _boom)
         assert extensions.load_extended() is False
 
     def test_import_failure_with_require_raises(self, monkeypatch):
         def _boom(name):
             raise ImportError("no extended overlay in this build")
 
-        monkeypatch.setattr(extensions.importlib, "import_module", _boom)
+        monkeypatch.setattr(registry.importlib, "import_module", _boom)
         monkeypatch.setenv("BENGER_REQUIRE_EXTENDED", "true")
         with pytest.raises(RuntimeError, match="Refusing to start"):
             extensions.load_extended()

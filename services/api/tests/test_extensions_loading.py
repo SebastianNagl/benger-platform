@@ -42,7 +42,6 @@ def test_community_edition_degrades_gracefully(monkeypatch):
 
     assert extensions.load_extended() is False
     assert extensions._extended is None
-    assert extensions.get_extended_routers() == []
 
 
 def test_missing_package_raises_when_required(monkeypatch):

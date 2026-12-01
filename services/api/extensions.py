@@ -35,7 +35,6 @@ package attribute ``UNGATED_ROUTES`` (see ``extension_activation``).
 (``None`` when it is not loaded); tests monkeypatch it with stand-ins.
 """
 
-import importlib  # noqa: F401  (tests patch extensions.importlib.import_module)
 import inspect
 import logging
 import os
@@ -92,10 +91,6 @@ HOOK_SPECS = {
     "lti_anonymization_policy": SINGLE_OWNER,
     "public_api_enabled": SINGLE_OWNER,
     "evaluation_method_selection": SINGLE_OWNER,
-    # Reserved for the next phases; the platform does not call them yet.
-    "on_submission_finalized": CALL_ALL,
-    "assessment_transition": SINGLE_OWNER,
-    "external_run_policy": SINGLE_OWNER,
 }
 
 # --------------------------------------------------------------------------- #
@@ -146,21 +141,14 @@ HOOK_GATING = {
     "public_api_enabled": activation.ALWAYS,
     # Which config of a method group the teacher views show; a display rule.
     "evaluation_method_selection": activation.GATED,
-    "on_submission_finalized": activation.GATED,
-    "assessment_transition": activation.GATED,
-    "external_run_policy": activation.GATED,
 }
 
-#: Keys in :data:`HOOK_SPECS` without a platform caller yet.
-RESERVED_HOOK_KEYS = frozenset(
-    {"on_submission_finalized", "assessment_transition", "external_run_policy"}
-)
 #: Keys the platform calls but an overlay need not implement: without an
 #: implementation the platform keeps its own default.
 OPTIONAL_HOOK_KEYS = frozenset({"evaluation_method_selection"})
 #: Keys an overlay's handshake test must not require. It should expect every
 #: other key to be implemented.
-PENDING_HOOK_KEYS = RESERVED_HOOK_KEYS | OPTIONAL_HOOK_KEYS
+PENDING_HOOK_KEYS = OPTIONAL_HOOK_KEYS
 
 #: Routers of packages other than benger_extended must mount below this.
 EXTENSION_ROUTE_ROOT = "/api/ext"
@@ -405,17 +393,6 @@ def emit_ops_event(event, **labels):
 # --------------------------------------------------------------------------- #
 # Routers
 # --------------------------------------------------------------------------- #
-def get_extended_routers():
-    """Return list of (router, kwargs) tuples of ``benger_extended`` only.
-
-    Kept for callers and tests of the single-package loader;
-    :func:`include_extension_routers` mounts every package.
-    """
-    if _extended and hasattr(_extended, "get_routers"):
-        return _extended.get_routers()
-    return []
-
-
 def _route_signatures(routes, prefix=""):
     """``{(method, path)}`` of ``routes``, nested includes flattened.
 

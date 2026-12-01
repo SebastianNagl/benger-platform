@@ -34,14 +34,6 @@ class TestExtensionLoader:
             else:
                 sys.modules.pop("benger_extended", None)
 
-    def test_get_extended_routers_returns_empty_without_package(self):
-        """Community edition: get_extended_routers returns empty list."""
-        from extensions import get_extended_routers
-
-        # Without loading, should return empty
-        result = get_extended_routers()
-        assert result == []
-
     def test_on_annotation_created_noop_without_package(self):
         """Community edition: on_annotation_created is a no-op."""
         from extensions import on_annotation_created
@@ -1061,7 +1053,6 @@ class TestEvaluationMethodSelectionHook:
         assert "evaluation_method_selection" in extensions.OPTIONAL_HOOK_KEYS
         # An overlay's handshake test must not require it.
         assert "evaluation_method_selection" in extensions.PENDING_HOOK_KEYS
-        assert extensions.RESERVED_HOOK_KEYS.isdisjoint(extensions.OPTIONAL_HOOK_KEYS)
 
     def test_community_edition_answers_none(self, monkeypatch):
         import extensions
