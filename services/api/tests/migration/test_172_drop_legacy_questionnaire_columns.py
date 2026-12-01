@@ -114,10 +114,10 @@ def _old_answer(conn, ids: dict) -> str:
 
 
 class TestMigration172:
-    def test_revision_chains_after_170(self):
+    def test_revision_chains_after_171(self):
         mig = _load_migration()
         assert mig.revision == "172_drop_legacy_questionnaire_columns"
-        assert mig.down_revision == "170_grading_release_mode"
+        assert mig.down_revision == "171_grading_origin"
 
     def test_models_no_longer_declare_them(self):
         import project_models

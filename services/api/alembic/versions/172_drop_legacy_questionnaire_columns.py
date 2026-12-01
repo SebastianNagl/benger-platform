@@ -27,7 +27,7 @@ each project's after_submit questionnaire, which the release before this
 one kept them equal to. ``is_published`` comes back FALSE for every project.
 
 Revision ID: 172_drop_legacy_questionnaire_columns
-Revises: 170_grading_release_mode
+Revises: 171_grading_origin
 Create Date: 2026-12-01
 """
 
@@ -39,7 +39,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 
 
 revision = "172_drop_legacy_questionnaire_columns"
-down_revision = "170_grading_release_mode"
+down_revision = "171_grading_origin"
 branch_labels = None
 depends_on = None
 
