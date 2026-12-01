@@ -428,6 +428,48 @@ class TestGapFillingRowIds:
         row["metrics"]["llm_judge_custom"]["details"] = {"review": {"status": "draft", "reason": "held"}}
         assert self._ids([row]) == set()
 
+    def _review_ids(self, rows, answer=ANSWER):
+        from evaluation_methods import gap_filling_row_ids
+
+        project = SimpleNamespace(
+            evaluation_config={"evaluation_configs": self.CONFIGS}, grading_release_mode="review"
+        )
+        run_ids = [r["id"] for r in rows if r["grading_origin"] == "batch"]
+        return gap_filling_row_ids(None, project, rows, run_ids, answer)
+
+    @staticmethod
+    def _held(row):
+        row["metrics"]["llm_judge_custom"]["details"] = {"review": {"status": "draft", "reason": "held"}}
+        return row
+
+    def test_in_a_review_project_a_held_batch_row_fills_the_gap(self):
+        """In a review project every row waits for the teacher: the
+        project's hold does not keep a row from filling a gap, so the
+        teacher's release can make it the grade. The tier, official-config,
+        oldest-row and no-other-result checks still apply."""
+        rows = [
+            self._held(self._row("free", "free", "batch", minutes=5)),
+            self._held(self._row("free-late", "free", "batch", minutes=9)),
+            self._held(self._row("paid", "paid", "batch", minutes=5)),
+            self._held(self._row("research", "research", "batch", minutes=5)),
+            self._held(self._row("bob-paid", "paid", "batch", ann="a2", user="bob", minutes=5)),
+        ]
+        assert self._review_ids(rows) == {"free", "bob-paid"}
+
+    def test_in_a_review_project_a_held_grading_on_submit_leaves_no_gap(self):
+        rows = [
+            self._held(self._row("submit", "free", "submit")),
+            self._held(self._row("free", "free", "batch", minutes=5)),
+        ]
+        assert self._review_ids(rows) == set()
+
+    def test_in_a_review_project_a_held_gap_fill_keeps_the_gap_closed(self):
+        rows = [
+            self._held(self._row("fill", "free", "gap_fill")),
+            self._held(self._row("free", "free", "batch", minutes=5)),
+        ]
+        assert self._review_ids(rows) == set()
+
     def test_a_semantic_metric_the_grading_on_submit_never_runs_fills_a_gap(self):
         """``bertscore`` never runs on submit; a teacher's later run is how
         its score reaches the student, so its batch row fills the gap. The

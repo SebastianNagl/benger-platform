@@ -81,7 +81,12 @@ the run finalizes it decides once which of its answer rows filled a gap and
 stores ``grading_origin = "gap_fill"`` (:data:`ORIGIN_GAP_FILL`) on them;
 every other answer row of the run loses that release again
 (:func:`withdraw_batch_release`, ``tasks._settle_batch_rows``), so a batch
-row is released only where it is the student's grade. A model generation's
+row is released only where it is the student's grade. In a review project
+the gap-filling row stays a held draft, the cell's waiting draft, until a
+teacher releases it (core 2.103). A metric whose writer keeps ``value`` at
+None until release gets it from its :func:`register_release_value` function
+when the platform releases the row, and loses it again with a withdrawn
+release. A model generation's
 row is never held, there is nobody to release it to. A row whose writer
 already stored a review (an overlay judge that holds or releases by itself)
 keeps it, except in a re-grade, whose review always follows the project. The rule is the same for every method: the
@@ -237,6 +242,73 @@ def unregister_grading_basis(metric: str) -> None:
     _SPECS.pop(metric, None)
 
 
+#: ``fn(metrics) -> float | None``: the ``value`` a metric's result carries
+#: once the platform released its row (:func:`register_release_value`).
+ReleaseValue = Callable[[Dict[str, Any]], Optional[float]]
+
+_RELEASE_VALUES: Dict[str, Tuple[ReleaseValue, Optional[str]]] = {}
+
+
+def register_release_value(metric: str, fn: ReleaseValue) -> None:
+    """Declare how the ``value`` of ``metric``'s result follows its release
+    (core 2.103), for a metric whose writer keeps ``value`` at None until a
+    teacher or the judge releases the row (a feedback judge whose score is
+    only the student's once released).
+
+    ``fn(metrics)`` gets the row's whole metrics after the platform stamped
+    the release and returns the 0-1 score the released row carries, or
+    None. The platform calls it when it releases a row by itself
+    (:func:`regrade_release_review` and :func:`batch_release_review` in
+    :func:`stamp_grading_basis`) and stores the answer as the metric
+    blob's ``value``; when a plain batch run's finalize takes that release
+    back (:func:`withdraw_batch_release`) the ``value`` goes back to None.
+    Only the ``{value, method, details}`` shape has a ``value`` to set; a
+    flat metric's number is its score already. A release a teacher or an
+    overlay's own writer stores is the overlay's to value. While the
+    registering package is off for the caller, the function is not called.
+    Re-registering replaces the entry (reload-safe in dev); a replacement by
+    another package is logged."""
+    owner = _registration_owner()
+    held = _RELEASE_VALUES.get(metric)
+    if held is not None and held[1] != owner:
+        logger.warning(
+            "release value of %r registered by %s replaces %s's",
+            metric,
+            owner or "the platform",
+            held[1] or "the platform",
+        )
+    _RELEASE_VALUES[metric] = (fn, owner)
+
+
+def unregister_release_value(metric: str) -> None:
+    _RELEASE_VALUES.pop(metric, None)
+
+
+def _release_value_fn(metric: Any) -> Optional[ReleaseValue]:
+    """The active release-value function of ``metric``, None when there is
+    none or its owner is off."""
+    entry = _RELEASE_VALUES.get(metric) if isinstance(metric, str) else None
+    if entry is None or not _owner_active(entry[1]):
+        return None
+    return entry[0]
+
+
+def _release_value(fn: ReleaseValue, metric: str, metrics: Dict[str, Any]) -> Tuple[bool, Optional[float]]:
+    """``(ok, value)`` of ``fn`` over ``metrics``; ``ok`` is False when it
+    raised or answered something that is no number."""
+    try:
+        value = fn(metrics)
+    except Exception:
+        logger.exception("release value of %s failed", metric)
+        return False, None
+    if value is None:
+        return True, None
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        logger.warning("release value of %s is no number: %r", metric, value)
+        return False, None
+    return True, float(value)
+
+
 def _active_spec(metric: Optional[str]) -> Tuple[bool, Optional[GradingBasisSpec]]:
     """``(registered, spec)``: ``spec`` is None while the owner is off."""
     if not metric or metric not in _SPECS:
@@ -318,7 +390,9 @@ def batch_release_review() -> Dict[str, Any]:
 def withdraw_batch_release(metrics: Any) -> Any:
     """``metrics`` without the :func:`batch_release_review` in the details of
     any of its metrics (a blob's ``details`` or a flat ``<metric>_details``
-    sibling); any other review stays. Returns ``metrics`` itself when it
+    sibling); any other review stays. A blob whose metric has a
+    release-value function (:func:`register_release_value`) gets its
+    ``value`` back to None. Returns ``metrics`` itself when it
     carries none, otherwise a copy, the input is never changed."""
     if not isinstance(metrics, Mapping):
         return metrics
@@ -339,6 +413,8 @@ def withdraw_batch_release(metrics: Any) -> Any:
                 **value,
                 "details": {k: v for k, v in details.items() if k != REVIEW_KEY},
             }
+            if _release_value_fn(key) is not None:
+                out[key]["value"] = None
     return metrics if out is None else out
 
 
@@ -451,7 +527,10 @@ def stamp_grading_basis(
     stored none. A ``batch`` result (a plain batch run's answer row) that did
     not fail of an automatic config that does not hold gets
     :func:`batch_release_review` when the writer stored no review of its
-    own (core 2.101).
+    own (core 2.101). When the platform releases a row so (either release
+    review) and the metric has a release-value function
+    (:func:`register_release_value`, core 2.103), the blob's ``value`` is
+    set from it.
     Returns ``metrics`` itself when there is nothing to stamp (a method
     without a scheme and no draft, a row that holds no result of the
     config's metric); otherwise a copy, the input is never changed.
@@ -498,6 +577,15 @@ def stamp_grading_basis(
     if isinstance(blob, dict):
         blob["details"] = details
         out[metric] = blob
+        release_value = _release_value_fn(metric)
+        if (
+            release_value is not None
+            and draft is not None
+            and draft.get("status") == REVIEW_RELEASED
+        ):
+            ok, value = _release_value(release_value, metric, out)
+            if ok:
+                blob["value"] = value
     else:
         out[details_key(metric)] = details
     return out
@@ -911,9 +999,12 @@ __all__ = [
     "regrade_release_review",
     "regrade_review",
     "register_grading_basis",
+    "register_release_value",
     "scheme_fingerprint",
     "scheme_keys_for",
     "stamp_grading_basis",
     "stamp_rows",
     "unregister_grading_basis",
+    "unregister_release_value",
+    "ReleaseValue",
 ]

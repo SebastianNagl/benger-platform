@@ -351,7 +351,10 @@ def gap_filling_row_ids(
     the answer. Per answer and method group the oldest row of the run (then
     the smaller id) fills the gap when it is a plain batch row
     (``current_scores.gap_fill_only``) with a result that does not wait for
-    a teacher, its config is an enabled config of the project that the
+    a teacher (in a review project, ``grading_basis.project_release_mode``,
+    every row waits for one: there the hold disqualifies no row, the
+    teacher's release makes the gap-filling draft the grade, core 2.103),
+    its config is an enabled config of the project that the
     extension's tier selection keeps for that account
     (``immediate_eval_dispatch._select_immediate_configs``; a metric the
     grading on submit never runs, such as a semantic metric, counts too, so
@@ -362,6 +365,7 @@ def gap_filling_row_ids(
     answer's method group carries a result (a grading on submit, a
     re-grade, an earlier gap fill, a legacy or human row of any config of
     the group)."""
+    from grading_basis import RELEASE_REVIEW, project_release_mode
     from immediate_eval_dispatch import _select_immediate_configs
 
     rows = list(rows)
@@ -372,6 +376,7 @@ def gap_filling_row_ids(
         stored.get("evaluation_configs") or stored.get("multi_field_evaluations") or []
     )
     selection = build_method_selection(candidates, method_answer)
+    review_project = project_release_mode(project) == RELEASE_REVIEW
     allowed: Dict[str, Set[str]] = {}
 
     def allowed_for(user_id: Any) -> Set[str]:
@@ -403,7 +408,7 @@ def gap_filling_row_ids(
             continue
         if not current_scores.row_gap_fill_only(row) or not current_scores.row_has_result(row):
             continue
-        if current_scores.row_awaits_release(row):
+        if current_scores.row_awaits_release(row) and not review_project:
             continue
         answer, method, config_id = method_of(row)
         if (answer, method) in graded or config_id not in allowed_for(_field(row, "completed_by")):

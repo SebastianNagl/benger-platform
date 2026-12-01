@@ -220,6 +220,46 @@ def _current(db, exam, answers=None):
     return by_answer
 
 
+def _drafts(db, exam, answers):
+    """The waiting draft of each answer, from the full rows and from the
+    mirror; both must agree."""
+    configs = current_scores.configs_by_id(exam["project"].evaluation_config)
+    full = current_scores.pick_cells(
+        db.query(TaskEvaluation).filter(TaskEvaluation.annotation_id.in_(answers)).all(),
+        configs,
+    )
+    lite = current_scores.pick_cells(
+        db.query(
+            MK.task_evaluation_id.label("id"),
+            MK.task_id,
+            MK.annotation_id,
+            MK.generation_id,
+            MK.field_name,
+            MK.evaluation_config_id,
+            MK.metrics_lite.label("metrics"),
+            MK.created_at,
+            MK.review_status,
+            MK.has_result,
+            MK.gap_fill_only,
+            MK.grading_origin,
+        )
+        .filter(MK.annotation_id.in_(answers))
+        .all(),
+        configs,
+    )
+    by_answer = {
+        key[1]: str(current_scores.row_id(pick.draft))
+        for key, pick in full.items()
+        if pick.draft is not None
+    }
+    assert by_answer == {
+        key[1]: str(current_scores.row_id(pick.draft))
+        for key, pick in lite.items()
+        if pick.draft is not None
+    }
+    return by_answer
+
+
 def test_a_plain_batch_run_only_fills_gaps(
     db_conn, exam, make_evaluation_run, recorded
 ):
@@ -630,9 +670,11 @@ def test_without_immediate_evaluation_the_batch_run_gives_the_grades(
     Every answer has a gap and the run follows the release mode. In an
     immediate project each row fills its gap (``grading_origin``
     ``gap_fill``), is released, becomes the current grading and is announced
-    to every student. In a review project each row stays a ``batch`` draft
-    that waits for the teacher and tells nobody, and becomes the grade once
-    the teacher releases it."""
+    to every student. In a review project each row fills its gap too but
+    stays a held draft (core 2.103): it is nobody's grade yet and tells
+    nobody, it is its cell's waiting draft (what the teacher's release views
+    list), a later batch run fills no gap again, and the row becomes the
+    grade once the teacher releases it."""
     teacher = make_user(name="Teacher")
     students = [make_user(name=f"Student {i}") for i in (1, 2)]
     project = make_project(created_by=teacher.id)
@@ -651,9 +693,9 @@ def test_without_immediate_evaluation_the_batch_run_gives_the_grades(
 
     ids = [a.id for a in answers]
     assert set(rows) == set(ids)
+    assert {r.grading_origin for r in rows.values()} == {"gap_fill"}
 
     if mode == "immediate":
-        assert {r.grading_origin for r in rows.values()} == {"gap_fill"}
         for row in rows.values():
             assert current_scores.row_review_status(row) == "released"
         assert _current(db_conn, exam, ids) == {a.id: rows[a.id].id for a in answers}
@@ -661,14 +703,23 @@ def test_without_immediate_evaluation_the_batch_run_gives_the_grades(
         return
 
     # Review project: the rows wait for the teacher, are nobody's grade yet
-    # and nobody hears about them.
-    assert {r.grading_origin for r in rows.values()} == {"batch"}
+    # and nobody hears about them, but each is its cell's waiting draft.
     for row in rows.values():
         assert current_scores.row_review_status(row) == "draft"
     assert _current(db_conn, exam, ids) == {}
+    assert _drafts(db_conn, exam, ids) == {a.id: rows[a.id].id for a in answers}
     assert recorded == []
-    # The teacher releases the first student's grading: it becomes that
-    # student's grade.
+
+    # A later batch run finds the gaps filled: its rows stay batch results.
+    later, later_rows = _batch(db_conn, make_evaluation_run, exam, config)
+    assert {r.grading_origin for r in later_rows.values()} == {"batch"}
+    assert _drafts(db_conn, exam, ids) == {a.id: rows[a.id].id for a in answers}
+    assert recorded == []
+
+    # The teacher releases the first student's draft: it becomes that
+    # student's grade. The platform has no release path of its own (the
+    # release views of an extension write this review), so the test writes
+    # the review a teacher's release stores.
     released = rows[answers[0].id]
     details = dict(released.metrics[f"{METRIC}_details"])
     details["review"] = {"status": "released", "released_by": "teacher"}
@@ -676,6 +727,7 @@ def test_without_immediate_evaluation_the_batch_run_gives_the_grades(
     flag_modified(released, "metrics")
     db_conn.commit()
     assert _current(db_conn, exam, ids) == {answers[0].id: released.id}
+    assert _drafts(db_conn, exam, ids) == {answers[1].id: rows[answers[1].id].id}
 
 
 def test_a_later_semantic_run_gives_the_students_its_score(

@@ -2496,11 +2496,42 @@ API change).
     on-submit runs) must follow the same rule to agree with the platform:
     a released re-grade and a gap-filling batch row are the student's
     grade.
+2.103 (2026-12-01): a review project's later run gives grades the teacher
+  can release, and the platform values a row it releases itself.
+  - ``evaluation_methods.gap_filling_row_ids``: in a review project
+    (``grading_basis.project_release_mode``) a held row is no longer
+    disqualified, so a plain batch run's finalize
+    (``tasks._settle_batch_rows``) marks the gap-filling row ``gap_fill``
+    there too, with the same tier, official-config, oldest-row and
+    no-other-result checks. Such a row stays a held draft, is not
+    ``gap_fill_only`` and so is its cell's waiting draft
+    (``current_scores.pick_cells``): the teacher's release views list it and
+    the release makes it the student's grade. Every other held batch row
+    (over a graded answer, of another tier, of a research config) stays a
+    batch result nobody is offered to release. Before, no held batch row was
+    ever marked, so a review project's later run gave no student a grade.
+  - The batch grading notice (``tasks._gap_fill_recipient_rows``) skips a
+    ``gap_fill`` row that waits for a teacher
+    (``current_scores.sql_awaits_release`` over the mirror): its release
+    announces it.
+  - ``grading_basis.register_release_value(metric, fn)`` (and
+    ``unregister_release_value(metric)``, type ``ReleaseValue``):
+    ``fn(metrics) -> float | None`` over the row's whole metrics after the
+    release is stamped. When the platform releases a row itself
+    (``stamp_grading_basis`` writing ``regrade_release_review`` or
+    ``batch_release_review``) it stores ``fn``'s answer as the metric
+    blob's ``value``; ``withdraw_batch_release`` (a plain batch row that
+    filled no gap) sets that ``value`` back to None. Only the ``{value,
+    method, details}`` shape is valued; a function that raises or answers
+    no number leaves ``value`` as it was; owner-tracked and gated like
+    ``register_grading_basis``. A teacher's release and an overlay
+    writer's own release are the overlay's to value: the platform has no
+    teacher release path.
 """
 
 import os
 
-CORE_API_VERSION = "2.101"
+CORE_API_VERSION = "2.103"
 
 
 def extended_required() -> bool:
