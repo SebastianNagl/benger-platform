@@ -895,6 +895,13 @@
     },
     {
       "module": "immediate_eval_dispatch",
+      "name": "immediate_configs",
+      "importers": [
+        "benger_extended/api/routers/immediate_evaluation.py"
+      ]
+    },
+    {
+      "module": "immediate_eval_dispatch",
       "name": "latest_blocked_run",
       "importers": [
         "benger_extended/api/routers/immediate_evaluation.py"
