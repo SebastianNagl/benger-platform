@@ -15,6 +15,7 @@ import os
 import uuid
 from contextlib import contextmanager
 
+import pytest
 from sqlalchemy import inspect, text
 from sqlalchemy.orm import Session
 
@@ -49,6 +50,21 @@ def _op_context(connection):
     ctx = MigrationContext.configure(connection)
     with Operations.context(ctx):
         yield
+
+
+@pytest.fixture(autouse=True)
+def _schema_before_173(test_db: Session):
+    """Migration 173 dropped ``post_annotation_responses``, which this
+    revision works on; its downgrade brings it back for the test (the
+    ``test_db`` transaction rolls it back)."""
+    path = os.path.join(
+        os.path.dirname(MIGRATION_PATH), "173_drop_legacy_questionnaire_columns.py"
+    )
+    spec = importlib.util.spec_from_file_location("mig_173_for_164", path)
+    module = importlib.util.module_from_spec(spec)  # type: ignore[arg-type]
+    spec.loader.exec_module(module)  # type: ignore[union-attr]
+    with _op_context(test_db.get_bind()):
+        module.downgrade()
 
 
 def _indexes(conn) -> dict:

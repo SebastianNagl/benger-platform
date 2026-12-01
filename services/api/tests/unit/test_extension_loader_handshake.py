@@ -139,14 +139,14 @@ class TestVersionHandshake:
         def _boom(name):
             raise ImportError("no extended overlay in this build")
 
-        monkeypatch.setattr(extensions.importlib, "import_module", _boom)
+        monkeypatch.setattr(registry.importlib, "import_module", _boom)
         assert extensions.load_extended() is False
 
     def test_import_failure_with_require_raises(self, monkeypatch):
         def _boom(name):
             raise ImportError("no extended overlay in this build")
 
-        monkeypatch.setattr(extensions.importlib, "import_module", _boom)
+        monkeypatch.setattr(registry.importlib, "import_module", _boom)
         monkeypatch.setenv("BENGER_REQUIRE_EXTENDED", "true")
         with pytest.raises(RuntimeError, match="Refusing to start"):
             extensions.load_extended()
@@ -230,16 +230,32 @@ class TestMultiPackageLoading:
         other = _fake_package("benger_other")
         monkeypatch.setitem(sys.modules, "benger_extended", extended)
         monkeypatch.setitem(sys.modules, "benger_other", other)
-        # Configured after the other package, but it still comes first in
-        # hook order: the alias is authoritative.
+        # Configured after the other package: hook order is the load order,
+        # the same order the workers resolve their getters in.
         monkeypatch.setenv("BENGER_EXTENSIONS", "benger_other,benger_extended")
 
         assert extensions.load_extended() is True
         assert extensions._extended is extended
         assert registry.loaded_names() == ["benger_other", "benger_extended"]
         assert [name for name, _ in extensions._packages()] == [
-            "benger_extended",
             "benger_other",
+            "benger_extended",
+        ]
+        assert [name for name in registry.configured_names()] == [
+            "benger_other",
+            "benger_extended",
+        ]
+
+    def test_an_extended_stand_in_outside_the_registry_comes_first(self, monkeypatch):
+        other = _fake_package("benger_other")
+        monkeypatch.setitem(sys.modules, "benger_other", other)
+        monkeypatch.setenv("BENGER_EXTENSIONS", "benger_other")
+        assert extensions.load_extended() is True
+        stand_in = _fake_package("benger_extended")
+        monkeypatch.setattr(extensions, "_extended", stand_in)
+        assert extensions._packages() == [
+            ("benger_extended", stand_in),
+            ("benger_other", other),
         ]
 
     def test_load_all_is_idempotent(self, monkeypatch):
@@ -471,6 +487,10 @@ class TestHookOwnership:
             "project_real_name_user_ids",
             "projects_real_name_user_ids",
             "lti_anonymization_policy",
+        }
+        # The platform decides these itself when no package implements them.
+        assert extensions.OPTIONAL_HOOK_KEYS == {
+            "evaluation_method_selection",
             "public_api_enabled",
         }
         assert extensions.PENDING_HOOK_KEYS <= set(extensions.HOOK_SPECS)

@@ -125,9 +125,7 @@ def test_questionnaires_and_answers_roundtrip(test_db, full_project, fmt):  # no
         assert [q["trigger"] for q in data["project"]["questionnaires"]] == [
             "after_submit", "before_task", "korrektur"]
         assert len(data["questionnaire_responses"]) == 3 + 3  # + the fixture's after_submit answers
-        # The #1208 section keeps carrying the after_submit answers.
-        assert {r["annotation_id"] for r in data["post_annotation_responses"]} <= {
-            r["annotation_id"] for r in data["questionnaire_responses"]}
+        assert "post_annotation_responses" not in data
     else:
         payload = "".join(stream_export_ndjson(test_db, project.id))
 
@@ -135,7 +133,6 @@ def test_questionnaires_and_answers_roundtrip(test_db, full_project, fmt):  # no
     new_pid = result["project_id"]
 
     assert _snapshot(test_db, new_pid) == _snapshot(test_db, project.id)
-    # Imported once, although the #1208 section repeats the after_submit answers.
     assert test_db.query(QuestionnaireResponse).filter(
         QuestionnaireResponse.project_id == new_pid).count() == 6
 
@@ -148,7 +145,14 @@ def test_an_export_from_before_the_store_imports_its_questionnaire(test_db, full
     project, admin = full_project
     data = json.loads("".join(stream_comprehensive_project_data_json(test_db, project.id)))
     data["project"].pop("questionnaires")
-    data.pop("questionnaire_responses")
+    # The #1208 shape of the after_submit answers, as those exports wrote it.
+    data["post_annotation_responses"] = [
+        {key: r[key] for key in (
+            "id", "annotation_id", "task_id", "project_id", "user_id", "result",
+            "config_hash", "created_at")}
+        for r in data.pop("questionnaire_responses")
+        if r["trigger"] == "after_submit" and r.get("annotation_id")
+    ]
     data["project"]["questionnaire_enabled"] = True
     data["project"]["questionnaire_config"] = AFTER
 

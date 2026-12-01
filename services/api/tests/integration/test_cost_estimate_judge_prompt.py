@@ -278,3 +278,69 @@ class TestRubricJudgePromptEstimate:
         assert body["output_utilization_percent"] is None
         assert body["missing_only"] is True
         assert body["per_judge_cells"] is False
+
+
+class TestEstimateUsesTheWorkersSheet:
+    @pytest.mark.asyncio
+    async def test_selector_with_review_skips_an_unconfirmed_newer_sheet(
+        self, async_test_client, async_test_db
+    ):
+        """With ``rubric_review_required`` the worker grades a selector config
+        with the newest CONFIRMED sheet of that generator; the estimate sizes
+        the same sheet, not a newer one nobody confirmed."""
+        actor = await _seed_user(async_test_db)
+        await _seed_model(async_test_db, JUDGE)
+        project, rubric = await _seed_exam(async_test_db, actor)
+        project.rubric_review_required = True
+        config = project.evaluation_config["evaluation_configs"][0]
+        config["metric_parameters"] = {
+            **config["metric_parameters"],
+            "rubric_selector": {"generator_model_id": "gen-x"},
+        }
+        project.evaluation_config = {"evaluation_configs": [config]}
+        rubric.generator_model_id = "gen-x"
+        rubric.review_state = "confirmed"
+        rubric.created_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        async_test_db.add(TaskRubric(
+            id=str(uuid.uuid4()), task_id=rubric.task_id, project_id=project.id,
+            title="Entwurf", criteria={"s01": {"name": "kurz", "max_score": 1.0}},
+            total_points=1, source="llm", status="candidate", generator_model_id="gen-x",
+            review_state=None, created_at=datetime(2026, 6, 1, tzinfo=timezone.utc),
+        ))
+        sheet = rubric_prompt_text(rubric, include_grade_scale=False)
+        pid = project.id
+        await async_test_db.commit()
+
+        with _as_user(actor):
+            resp = await _post(async_test_client, project_id=pid, mode="evaluation", judge_models=[JUDGE])
+        assert resp.status_code == 200, resp.text
+        parts = (
+            _tokens(TEMPLATE_INSTRUCTIONS) + _tokens(SACHVERHALT) + _tokens(MUSTERLOESUNG)
+            + _tokens(sheet) + _tokens(ANSWER)
+        )
+        assert resp.json()["token_estimate"]["input_mean"] >= parts
+
+    @pytest.mark.asyncio
+    async def test_active_sheet_without_a_scored_step_is_not_used(
+        self, async_test_client, async_test_db
+    ):
+        """The worker treats a sheet without any ``max_score`` as missing, so
+        the estimate is the same as for a task with no sheet row at all."""
+        actor = await _seed_user(async_test_db)
+        await _seed_model(async_test_db, JUDGE)
+        project, rubric = await _seed_exam(async_test_db, actor)
+        rubric.criteria = {k: {**v, "max_score": None} for k, v in rubric.criteria.items()}
+        pid = project.id
+        await async_test_db.commit()
+
+        with _as_user(actor):
+            unscored = await _post(
+                async_test_client, project_id=pid, mode="evaluation", judge_models=[JUDGE]
+            )
+            await async_test_db.delete(rubric)
+            await async_test_db.commit()
+            missing = await _post(
+                async_test_client, project_id=pid, mode="evaluation", judge_models=[JUDGE]
+            )
+        assert unscored.status_code == 200 and missing.status_code == 200
+        assert unscored.json()["token_estimate"] == missing.json()["token_estimate"]

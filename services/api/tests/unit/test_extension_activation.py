@@ -272,16 +272,25 @@ class TestWorkerAttrGating:
             "get_falloesung_bulk_compute_fn",
             "get_inline_judge",
             "get_exam_open_block_fn",
-            "anything_else",
         ):
             assert extension_registry.worker_attr_gating(attr) == activation.GATED
+
+    def test_every_worker_getter_has_a_known_class_and_unlisted_ones_raise(self):
+        assert set(extension_registry.WORKER_ATTR_GATING.values()) <= {
+            activation.ALWAYS,
+            activation.GATED,
+        }
+        with pytest.raises(KeyError, match="no gating class"):
+            extension_registry.worker_attr_gating("anything_else")
 
     def test_master_off_skips_gated_getters_only(self, fake_workers):
         with _with_snapshot(_snapshot(STATE_OFF)):
             with activation.use_context(user_id="u1", inherit=False):
                 assert [n for n, _ in extension_registry.worker_attrs("get_grading_block_fn")] == [PKG]
                 assert extension_registry.worker_attrs("get_notification_brand_host_fn") == []
-                assert extension_registry.first_worker_attr("get_something_new_fn") is None
+                # A getter without a gating class is refused, never resolved.
+                with pytest.raises(KeyError, match="no gating class"):
+                    extension_registry.first_worker_attr("get_something_new_fn")
         with _with_snapshot(_snapshot(STATE_EVERYONE)):
             with activation.use_context(user_id="u1", inherit=False):
                 assert extension_registry.first_worker_attr(

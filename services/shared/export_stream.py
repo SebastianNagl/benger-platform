@@ -108,7 +108,6 @@ from stream_io.serialization import (
     serialize_human_evaluation_result_row,
     serialize_human_evaluation_session_row,
     serialize_likert_scale_evaluation_row,
-    serialize_post_annotation_response_row,
     serialize_preference_ranking_row,
     serialize_project_questionnaires,
     serialize_questionnaire_response_row,
@@ -1363,24 +1362,6 @@ def stream_comprehensive_project_data_json(
         stats["total_questionnaire_responses"] += 1
     yield "],"
 
-    # --- post_annotation_responses (medium): the after_submit answers in the
-    # #1208 shape, kept for one release so older importers still find them.
-    # The importer reads them only for answers the section above lacks. ---
-    yield '"post_annotation_responses": ['
-    first = True
-    par_q = db.query(QuestionnaireResponse).filter(
-        QuestionnaireResponse.project_id == project_id,
-        QuestionnaireResponse.trigger == "after_submit",
-        QuestionnaireResponse.annotation_id.isnot(None),
-    ).order_by(QuestionnaireResponse.created_at, QuestionnaireResponse.id)
-    for r in _drain(par_q):
-        yield ("" if first else ",") + json.dumps(
-            serialize_post_annotation_response_row(r), ensure_ascii=False
-        )
-        first = False
-        stats["total_post_annotation_responses"] += 1
-    yield "],"
-
     # --- users (computed at end from refs collected during the stream) ---
     yield '"users": ['
     first = True
@@ -1408,7 +1389,7 @@ def stream_export_ndjson(
     but as newline-delimited typed records consumable by ``run_ndjson_import`` in
     a single forward pass: a leading ``{"_type":"meta",...,"project":{...}}``
     record, then flat entity records in FK-dependency order (users → tasks →
-    annotations → … → post_annotation_responses), then a trailing
+    annotations → … → questionnaire_responses), then a trailing
     ``{"_type":"end","statistics":{...},"export_complete":true}`` record. That
     ``end`` record is the structural completeness marker that replaces the legacy
     byte-tail ``export_complete`` sentinel.
@@ -1714,8 +1695,7 @@ def stream_export_ndjson(
         stats["total_assignments"] += 1
 
     # --- questionnaire_responses (medium; after annotations and evaluation
-    # runs, whose ids they reference), then the after_submit ones again in the
-    # #1208 record type for older importers (skipped by ours: same ids) ---
+    # runs, whose ids they reference) ---
     for r in _drain(
         db.query(QuestionnaireResponse).filter(
             QuestionnaireResponse.project_id == project_id
@@ -1723,15 +1703,6 @@ def stream_export_ndjson(
     ):
         yield _emit("questionnaire_response", serialize_questionnaire_response_row(r))
         stats["total_questionnaire_responses"] += 1
-    for r in _drain(
-        db.query(QuestionnaireResponse).filter(
-            QuestionnaireResponse.project_id == project_id,
-            QuestionnaireResponse.trigger == "after_submit",
-            QuestionnaireResponse.annotation_id.isnot(None),
-        ).order_by(QuestionnaireResponse.created_at, QuestionnaireResponse.id)
-    ):
-        yield _emit("post_annotation_response", serialize_post_annotation_response_row(r))
-        stats["total_post_annotation_responses"] += 1
 
     # --- end (structural completeness marker; replaces the byte-tail sentinel) ---
     yield _emit("end", {"statistics": stats, "export_complete": True})

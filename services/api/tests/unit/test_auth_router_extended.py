@@ -707,7 +707,7 @@ class TestAuthRouterExtended:
         def override_get_db():
             return mock_db
 
-        with patch("app.auth_module.password_reset.password_reset_service") as mock_prs:
+        with patch("auth_module.password_reset.password_reset_service") as mock_prs:
             mock_prs.send_password_reset_email = AsyncMock(return_value=True)
 
             app.dependency_overrides[get_db] = override_get_db
@@ -726,7 +726,7 @@ class TestAuthRouterExtended:
         def override_get_db():
             return Mock(spec=Session)
 
-        with patch("app.auth_module.password_reset.password_reset_service") as mock_prs:
+        with patch("auth_module.password_reset.password_reset_service") as mock_prs:
             mock_prs.reset_password.return_value = True
 
             app.dependency_overrides[get_db] = override_get_db
@@ -766,7 +766,7 @@ class TestAuthRouterExtended:
         def override_get_db():
             return Mock(spec=Session)
 
-        with patch("app.auth_module.password_reset.password_reset_service") as mock_prs:
+        with patch("auth_module.password_reset.password_reset_service") as mock_prs:
             mock_prs.reset_password.return_value = False
 
             app.dependency_overrides[get_db] = override_get_db

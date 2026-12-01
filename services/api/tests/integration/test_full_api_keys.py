@@ -205,6 +205,34 @@ async def test_superadmin_rights_need_admin_platform(async_test_client, async_te
     assert r.status_code == 200, r.text
 
 
+@pytest.mark.parametrize(
+    "method,path,scopes",
+    [
+        ("DELETE", "/api/organizations/{org}", ["org:manage"]),
+        ("POST", "/api/projects/bulk-restore", ["projects:write"]),
+        ("POST", "/api/projects/bulk-purge", ["projects:write"]),
+        ("POST", "/api/projects/{project}/restore", ["projects:write"]),
+        ("DELETE", "/api/projects/{project}/purge", ["projects:write"]),
+        ("GET", "/api/projects/{project}/purge-jobs/j1", ["projects:read"]),
+        ("POST", "/api/projects/{project}/recalculate-stats", ["projects:write"]),
+        ("GET", "/storage/health", ["files:read"]),
+        ("GET", "/storage/cdn/health", ["files:read"]),
+    ],
+)
+async def test_superadmin_only_routes_ask_for_admin_platform(
+    async_test_client, async_test_db, world, method, path, scopes
+):
+    """Without ``admin:platform`` even a superadmin's key gets
+    ``insufficient_scope`` from the gate, before the handler's own check."""
+    plain = await _personal(async_test_db, world["superadmin"], scopes)
+    url = path.format(org=world["org"].id, project=world["project"].id)
+    kwargs = {"json": {"project_ids": [world["project"].id]}} if "bulk" in path else {}
+    r = await async_test_client.request(method, url, headers=bearer(plain), **kwargs)
+    assert r.status_code == 403, r.text
+    assert _code(r) == "insufficient_scope"
+    assert "admin:platform" in r.json()["detail"]["required_scopes"]
+
+
 async def test_key_creates_org_admin_key(async_test_client, async_test_db, world):
     plain = await _personal(
         async_test_db, world["admin"], ["keys:manage", "org:manage", "projects:read"]

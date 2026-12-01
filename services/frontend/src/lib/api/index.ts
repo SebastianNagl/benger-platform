@@ -498,6 +498,16 @@ export class ApiClient {
   setExamLayout: any
   setOnboardingState: any
 
+  /** Refresh the session (one refresh shared by every client). */
+  refreshSession(): Promise<boolean> {
+    return this.authClient?.refreshSession?.() ?? Promise.resolve(false)
+  }
+
+  /** Access-token lifetime in seconds from the last refresh, if known. */
+  sessionLifetimeSeconds(): number | null {
+    return this.authClient?.sessionLifetimeSeconds?.() ?? null
+  }
+
   // Override setAuthFailureHandler to propagate to all clients
   setAuthFailureHandler(handler: () => void) {
     this.authClient?.setAuthFailureHandler?.(handler)

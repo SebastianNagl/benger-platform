@@ -31,7 +31,6 @@ import { Checkbox } from '@/components/shared/Checkbox'
 import { Input } from '@/components/shared/Input'
 import { Label } from '@/components/shared/Label'
 import type { GradingReleaseMode } from '@/types/labelStudio'
-import type { ReactNode } from 'react'
 
 interface EvaluationDefaultsCardProps {
   t: (key: string, params?: any) => string
@@ -54,8 +53,6 @@ interface EvaluationDefaultsCardProps {
   /** Release mode of every automatic grading (group "Freigabe"). */
   releaseMode?: GradingReleaseMode
   onReleaseModeChange?: (mode: GradingReleaseMode) => void
-  /** Extension content shown as its own group (e.g. Korrektur policy). */
-  korrekturSettings?: ReactNode
 }
 
 export function EvaluationDefaultsCard({
@@ -76,7 +73,6 @@ export function EvaluationDefaultsCard({
   onImmediateEvaluationChange,
   releaseMode,
   onReleaseModeChange,
-  korrekturSettings,
 }: EvaluationDefaultsCardProps) {
   return (
     <SubSection
@@ -333,14 +329,6 @@ export function EvaluationDefaultsCard({
               value={releaseMode ?? 'immediate'}
               onChange={onReleaseModeChange}
             />
-          </SettingsGroup>
-        ) : null}
-        {korrekturSettings ? (
-          <SettingsGroup
-            title={t('project.settings.groups.korrektur')}
-            data-testid="evaluation-korrektur-group"
-          >
-            {korrekturSettings}
           </SettingsGroup>
         ) : null}
       </SettingsGroupStack>

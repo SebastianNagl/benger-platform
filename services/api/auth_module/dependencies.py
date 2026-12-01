@@ -321,9 +321,9 @@ async def is_org_admin_async(db, user, org_id: str) -> bool:
 
     The org-admin rule shared by the organization routers: a superadmin, or
     an active ORG_ADMIN membership in that organization. Group admins do not
-    count (see ``auth_module.org_scope`` for the group-aware scope). Unlike
-    :func:`require_org_admin`, a deactivated organization is not refused
-    here; the routers answer for those with their own 404s.
+    count (see ``auth_module.org_scope`` for the group-aware scope). A deactivated
+    organization is not refused here; the routers answer for those with
+    their own 404s.
     """
     if user is None:
         return False
@@ -361,113 +361,3 @@ async def require_org_admin_async(db, user, org_id: str) -> None:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN, detail=ORG_ADMIN_REQUIRED_DETAIL
         )
-
-
-def require_org_admin(organization_id: Optional[str] = None):
-    """
-    Factory function to create organization admin dependency
-
-    Args:
-        organization_id: The organization to check. Required: without it the
-                        dependency answers 400.
-    """
-
-    def _check_org_admin(
-        request: Request,
-        current_user: User = Depends(require_user),
-        db: Session = Depends(get_db),
-    ) -> User:
-        from models import Organization, OrganizationMembership, OrganizationRole
-
-        # Superadmin always has access
-        if current_user.is_superadmin:
-            return current_user
-
-        # The organization is named by the route, never taken from the
-        # client's selected context.
-        check_org_id = organization_id
-        if not check_org_id:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Organization context required",
-            )
-
-        # Check if user is admin of the organization
-        membership = (
-            db.query(OrganizationMembership)
-            .join(Organization)
-            .filter(
-                OrganizationMembership.user_id == current_user.id,
-                OrganizationMembership.organization_id == check_org_id,
-                OrganizationMembership.role == OrganizationRole.ORG_ADMIN,
-                OrganizationMembership.is_active == True,  # noqa: E712
-                Organization.is_active == True,  # noqa: E712
-            )
-            .first()
-        )
-
-        if not membership:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Organization admin access required",
-            )
-
-        return current_user
-
-    return _check_org_admin
-
-
-def require_org_contributor(organization_id: Optional[str] = None):
-    """
-    Factory function to create organization contributor dependency
-
-    Args:
-        organization_id: The organization to check. Required: without it the
-                        dependency answers 400.
-    """
-
-    def _check_org_contributor(
-        request: Request,
-        current_user: User = Depends(require_user),
-        db: Session = Depends(get_db),
-    ) -> User:
-        from models import Organization, OrganizationMembership, OrganizationRole
-
-        # Superadmin always has access
-        if current_user.is_superadmin:
-            return current_user
-
-        # The organization is named by the route, never taken from the
-        # client's selected context.
-        check_org_id = organization_id
-        if not check_org_id:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Organization context required",
-            )
-
-        # Check if user has contributor or admin role in the organization
-        membership = (
-            db.query(OrganizationMembership)
-            .join(Organization)
-            .filter(
-                OrganizationMembership.user_id == current_user.id,
-                OrganizationMembership.organization_id == check_org_id,
-                OrganizationMembership.role.in_(
-                    [OrganizationRole.CONTRIBUTOR, OrganizationRole.ORG_ADMIN]
-                ),
-                OrganizationMembership.is_active == True,  # noqa: E712
-                Organization.is_active == True,  # noqa: E712
-            )
-            .first()
-        )
-
-        if not membership:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Organization contributor access required",
-            )
-
-        return current_user
-
-    return _check_org_contributor

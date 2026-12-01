@@ -88,6 +88,12 @@ def worker_app(isolated_task_queues):
 
 
 class TestWorkerAttrs:
+    @pytest.fixture(autouse=True)
+    def _fake_getters_have_a_gating_class(self, monkeypatch):
+        # Every getter needs a gating class; the fake ones here are always on.
+        for attr in ("get_thing_fn", "get_other_fn", "get_missing_fn"):
+            monkeypatch.setitem(registry.WORKER_ATTR_GATING, attr, "always")
+
     def test_resolves_lazily_in_configured_order(self, monkeypatch, caplog):
         a = _package("benger_extended", get_thing_fn=lambda: "ext-thing")
         b = _package("benger_two", get_thing_fn=lambda: "two-thing", get_other_fn=lambda: "two")

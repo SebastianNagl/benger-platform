@@ -43,7 +43,7 @@ import { METRIC_ORDER } from '@/lib/api/evaluation-types'
 import { projectsAPI } from '@/lib/api/projects'
 import { Task } from '@/lib/api/types'
 import { localizedEvalConfigName } from '@/lib/evaluation/evalName'
-import { formatDecimal } from '@/lib/i18n/locales'
+import { EMPTY_VALUE, formatDecimal } from '@/lib/i18n/locales'
 import { Task as LabelStudioTask } from '@/types/labelStudio'
 import { canStartGeneration } from '@/utils/permissions'
 import {
@@ -998,10 +998,10 @@ export function EvaluationResults({
   }
 
   // Academic formatting: 3 decimal places for 0-1 scores (ACL/NeurIPS standard)
-  // Returns 'N/A' for null/undefined scores (e.g., failed evaluations)
+  // A dash for null/undefined scores (e.g., failed evaluations)
   const formatScore = (score: number | null | undefined) => {
     if (score === null || score === undefined) {
-      return 'N/A'
+      return EMPTY_VALUE
     }
     return formatDecimal(score, locale, 3)
   }

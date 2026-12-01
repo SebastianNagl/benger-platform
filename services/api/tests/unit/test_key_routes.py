@@ -90,6 +90,17 @@ def test_task_content_needs_read_reference(method, path):
         ("GET", "/api/organizations/manage/users"),
         ("POST", "/api/projects/p1/generations/reparse"),
         ("POST", "/api/admin/evaluation-runs/relabel"),
+        # Handlers that refuse everyone but a superadmin: the rule says so,
+        # so a key without the scope gets insufficient_scope, not a bare 403.
+        ("DELETE", "/api/organizations/o1"),
+        ("POST", "/api/projects/bulk-restore"),
+        ("POST", "/api/projects/bulk-purge"),
+        ("POST", "/api/projects/p1/restore"),
+        ("DELETE", "/api/projects/p1/purge"),
+        ("GET", "/api/projects/p1/purge-jobs/j1"),
+        ("POST", "/api/projects/p1/recalculate-stats"),
+        ("GET", "/storage/health"),
+        ("GET", "/storage/cdn/health"),
     ],
 )
 def test_superadmin_routes_need_admin_platform(method, path):

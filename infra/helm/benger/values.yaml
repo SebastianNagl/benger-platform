@@ -453,7 +453,8 @@ workers:
 # map, staging overrides just replicaCount/resources and inherits the rest.
 #
 # Pools INHERIT workers.{image,env,extraEnv} on purpose:
-#   * CI pins images with `--set workers.image.*` only (extended/cicd.yml), so
+#   * CI pins images with `--set workers.image.*` only (the release
+#     repository's deploy workflow), so
 #     inheriting means no workflow change.
 #   * values-extended.yaml sets workers.extraEnv (BENGER_REQUIRE_EXTENDED, LTI
 #     signing key) — inheriting means the extended overlay needs no edit at all.

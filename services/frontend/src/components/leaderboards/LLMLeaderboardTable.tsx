@@ -29,7 +29,7 @@ import {
 } from '@/lib/api/evaluation-types'
 import type { LLMLeaderboardEntry } from '@/lib/api/leaderboards'
 import { useActiveExtensions } from '@/lib/featureFlags'
-import { intlTag } from '@/lib/i18n/locales'
+import { EMPTY_VALUE, intlTag } from '@/lib/i18n/locales'
 import { CheckIcon, ChevronDownIcon } from '@heroicons/react/20/solid'
 import {
   ChartBarIcon,
@@ -303,7 +303,7 @@ export function LLMLeaderboardTable() {
   // special case.
 
   const formatScore = (score: number | null) => {
-    if (score === null || score === undefined) return 'n/a'
+    if (score === null || score === undefined) return EMPTY_VALUE
     return formatValueForScale(
       score,
       getMetricScale(metric),

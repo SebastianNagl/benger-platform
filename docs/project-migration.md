@@ -407,7 +407,6 @@ keys; the NDJSON export carries the same data as one record per line.
   "korrektur_comments": [...],
   "grading_feedback": [...],
   "questionnaire_responses": [...],
-  "post_annotation_responses": [...],
   "users": [...],
   "statistics": {
     "total_tasks": 100,
@@ -485,9 +484,12 @@ out.
 `before_task`, `after_submit`, `korrektur`) with every saved version, and
 `questionnaire_responses` all their answers; each answer names its moment
 (`trigger`), its task, submission or Korrektur, and the questionnaire version
-it answered. `post_annotation_responses` repeats the `after_submit` answers in
-the older shape for one release so earlier importers still find them; the
-import reads it only for answers `questionnaire_responses` lacks.
+it answered. Exports from before the questionnaire store carry the
+`after_submit` answers in an older `post_annotation_responses` section and
+the questionnaire as `project.questionnaire_enabled` /
+`questionnaire_config`; the import still maps both onto the `after_submit`
+questionnaire, reading the old section only for answers
+`questionnaire_responses` lacks.
 
 ## Security Considerations
 

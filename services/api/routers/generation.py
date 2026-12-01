@@ -62,14 +62,6 @@ logger = logging.getLogger(__name__)
 ENVIRONMENT = get_settings().environment
 
 
-# ============= Helper Functions =============
-
-
-# REFACTORED: Replaced duplicate permission logic with centralized authorization service
-# The _user_can_edit_project function has been replaced with auth_service.can_edit_project()
-# This eliminates code duplication and provides consistent permission checking across the application
-
-
 # ============= Request/Response Models =============
 
 

@@ -52,6 +52,7 @@ jest.mock('@/contexts/I18nContext', () => ({
         'header.hideSidebar': 'Hide sidebar',
         'header.showSidebar': 'Show sidebar',
         'navigation.mobile.toggleNavigation': 'Toggle navigation',
+        'navigation.dashboard': 'Dashboard',
       }
       return translations[key] || key
     },

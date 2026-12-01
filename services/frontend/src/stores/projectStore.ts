@@ -118,15 +118,12 @@ interface ProjectStore {
   ) => Promise<void>
 
   // Annotation actions
-  createAnnotation: (taskId: string, result: any[]) => Promise<Annotation>
   skipTask: (comment?: string) => Promise<void>
   createAnnotationInternal: (
     taskId: string,
     data: any,
     skipAdvance?: boolean,
   ) => Promise<Annotation>
-
-  evaluateLLMResponses: (projectId: string) => Promise<void>
 
   // UI actions
   setSearchQuery: (query: string) => void
@@ -753,93 +750,6 @@ export const useProjectStore = create<ProjectStore>()(
         }
       },
 
-      createAnnotation: async (taskId: string, result: any[]) => {
-        set({ loading: true, error: null })
-        try {
-          const annotation = await get().createAnnotationInternal(taskId, {
-            result,
-            lead_time: Math.random() * 60, // TODO: Track actual time
-          })
-          set({ loading: false })
-
-          // Check if all tasks were completed
-          if (get().allTasksCompleted) {
-            toast(t('store.project.allTasksAnnotated'), 'success')
-          } else {
-            toast(t('store.project.annotationSaved'), 'success')
-          }
-
-          return annotation
-        } catch (error) {
-          const message =
-            error instanceof Error
-              ? error.message
-              : t('store.project.annotationFailed')
-
-          // Handle "Maximum annotations limit reached" gracefully
-          // This means the task is fully annotated - advance to next task
-          if (message.includes('Maximum annotations limit reached')) {
-            const isAutoMode = get().currentProject?.assignment_mode === 'auto'
-
-            if (isAutoMode) {
-              // Auto mode: fetch next task from API
-              const projectId = get().currentProject?.id
-              set({ loading: false })
-              if (projectId) {
-                const nextTask = await get().getNextTask(projectId)
-                if (!nextTask) {
-                  set({ allTasksCompleted: true })
-                  toast(t('store.project.allTasksAnnotated'), 'success')
-                  return null as unknown as Annotation
-                }
-              }
-            } else {
-              const state = get()
-              const { taskCycle, currentTaskIndex } = state
-
-              // Remove the fully-annotated task from the cycle
-              const updatedCycle = taskCycle.filter(
-                (_, i) => i !== currentTaskIndex,
-              )
-
-              if (updatedCycle.length === 0) {
-                // All tasks are fully annotated - trigger auto-redirect
-                set({
-                  taskCycle: [],
-                  currentTask: null,
-                  currentTaskPosition: null,
-                  currentTaskTotal: null,
-                  loading: false,
-                  allTasksCompleted: true,
-                })
-                toast(t('store.project.allTasksAnnotated'), 'success')
-                return null as unknown as Annotation
-              }
-
-              // Advance to next available task
-              const nextIndex =
-                currentTaskIndex >= updatedCycle.length ? 0 : currentTaskIndex
-              const nextTask = updatedCycle[nextIndex]
-
-              set({
-                taskCycle: updatedCycle,
-                currentTaskIndex: nextIndex,
-                currentTask: nextTask,
-                currentTaskPosition: nextIndex + 1,
-                currentTaskTotal: updatedCycle.length,
-                loading: false,
-              })
-            }
-            toast(t('store.project.taskFullyAnnotated'), 'info')
-            return null as unknown as Annotation
-          }
-
-          set({ error: message, loading: false })
-          toast(message, 'error')
-          throw error
-        }
-      },
-
       skipTask: async (comment?: string) => {
         const currentTask = get().currentTask
         const currentProject = get().currentProject
@@ -901,11 +811,6 @@ export const useProjectStore = create<ProjectStore>()(
           toast(errorMessage, 'error')
           throw error
         }
-      },
-
-      evaluateLLMResponses: async (projectId: string) => {
-        // TODO: Implement LLM evaluation
-        toast(t('store.project.evaluationNotImplemented'), 'info')
       },
 
       // UI actions

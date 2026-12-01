@@ -262,7 +262,7 @@ class TestActivateAccount:
 
         send = AsyncMock(return_value=True)
         with patch(
-            "app.auth_module.password_reset.password_reset_service."
+            "auth_module.password_reset.password_reset_service."
             "send_password_reset_email",
             send,
         ):

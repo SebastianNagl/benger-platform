@@ -54,7 +54,7 @@ async def request_password_reset(
     submitted address (429 ``rate_limited``), counted whether or not the
     address exists so the limit is no account oracle.
     """
-    from app.auth_module.password_reset import password_reset_service
+    from auth_module.password_reset import password_reset_service
     from mailer.branding import resolve_email_brand
     from models import User as DBUser
 
@@ -115,7 +115,7 @@ def reset_password(
     """Reset password using a valid reset token (40 submits per hour per
     client IP by default, ``AUTH_IP_LIMIT_RESET_PASSWORD``). A successful
     reset ends every session of the account."""
-    from app.auth_module.password_reset import password_reset_service
+    from auth_module.password_reset import password_reset_service
 
     auth_rate_limit.enforce_ip_limit(request, auth_rate_limit.PASSWORD_RESET_TOKEN)
 

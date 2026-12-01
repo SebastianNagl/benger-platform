@@ -1284,9 +1284,7 @@ class TestBulkMetadataBranches:
                 "/api/projects/tasks/bulk-metadata?merge=true",
                 json={"task_ids": target_ids, "metadata": {"batch": "b1"}},
             )
-        if resp.status_code == 422:
-            pytest.skip("bulk-metadata body binding shape differs; see uncertainty note")
-        assert resp.status_code == 200
+        assert resp.status_code == 200, resp.text
         body = resp.json()
         assert body["updated_count"] == 2
 
