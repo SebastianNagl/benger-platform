@@ -425,12 +425,7 @@ export function EvaluationBuilder({
           newEvaluation.metric,
         ),
       metric_parameters: metricParameters,
-      prediction_fields: dedupeFieldSelection(
-        newEvaluation.prediction_fields,
-        predictionFieldOptions,
-        'prediction',
-        metricDef?.default_prediction_fields,
-      ),
+      prediction_fields: newEvaluation.prediction_fields,
       reference_fields: metricDef?.reference_free
         ? []
         : dedupeFieldSelection(
@@ -463,7 +458,6 @@ export function EvaluationBuilder({
     onEvaluationsChange,
     closeWizard,
     addToast,
-    predictionFieldOptions,
     referenceFieldOptions,
     t,
   ])
@@ -798,7 +792,7 @@ export function EvaluationBuilder({
           : undefined
       case 'reference_fields':
         return newEvaluation.reference_fields.length > 0
-          ? newEvaluation.reference_fields.join(', ')
+          ? [...new Set(shownFields('reference_fields'))].join(', ')
           : undefined
       default:
         return undefined
