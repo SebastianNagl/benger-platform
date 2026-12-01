@@ -2486,3 +2486,32 @@ API change).
     on-submit runs) must follow the same rule to agree with the platform:
     a released re-grade and a gap-filling batch row are the student's
     grade.
+2.102 (2026-12-01): platform cleanup; removes overlay-facing symbols and
+  changes three loader defaults.
+  - Removed: `Settings.cookie_domain`; `auth_module.require_org_admin` and
+    `require_org_contributor`; `extensions.get_extended_routers` (each
+    package's `get_routers()` is read directly),
+    `extensions.RESERVED_HOOK_KEYS` and its three hook specs (`on_submission_finalized`, `assessment_transition`,
+    `external_run_policy`), and the module-level `extensions.importlib`;
+    `feature_flags.registry.MASTER_DEFAULT_FALLBACK`;
+    `metric_filters.is_unreleased_feedback`. Frontend: `loadExtended` and
+    `isExtendedLoaded` (use `loadExtensions`) and the
+    `project-evaluation-settings-section` slot, which nothing registered.
+  - Hook order is the load order (`BENGER_EXTENSIONS`) in the API as in
+    the workers; `benger_extended` no longer runs first.
+  - A package's master flag defaults to off when the package declares no
+    `DEFAULT_RUNTIME_STATE` (the fallback table that kept
+    `benger_extended` on is gone).
+  - `extension_registry.worker_attr_gating` raises `KeyError` for a getter
+    not listed in `WORKER_ATTR_GATING` (before: `gated`).
+  - `extensions.OPTIONAL_HOOK_KEYS` adds `public_api_enabled`: without an
+    implementation the platform's `public_api` flag decides.
+  - Questionnaire compatibility removed: the legacy
+    `POST /{project_id}/tasks/{task_id}/questionnaire-response` route,
+    `project_models.PostAnnotationResponse`,
+    `questionnaire_service.sync_legacy_after_submit` and
+    `serialize_post_annotation_response_row`. `Project.questionnaire_enabled`
+    and `questionnaire_config` are no longer mapped or served; migration 172
+    drops `post_annotation_responses` and `projects.is_published` and keeps
+    the two questionnaire columns for one release (a later revision drops
+    them). Imports of old exports still read the legacy fields.

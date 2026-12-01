@@ -64,8 +64,8 @@ def _op_context(connection):
 
 @pytest.fixture(autouse=True)
 def _schema_before_172(test_db: Session):
-    """Migration 172 dropped the #1208 columns and ``post_annotation_responses``
-    this revision works on; its downgrade brings them back for the test (the
+    """Migration 172 dropped ``post_annotation_responses``, which this
+    revision works on; its downgrade brings it back for the test (the
     ``test_db`` transaction rolls it back)."""
     path = os.path.join(
         os.path.dirname(MIGRATION_PATH), "172_drop_legacy_questionnaire_columns.py"

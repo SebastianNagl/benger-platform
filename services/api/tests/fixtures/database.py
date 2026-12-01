@@ -543,10 +543,20 @@ def _create_tables():
             # trigger and CHECK (create_all never adds a column to an
             # existing table); guarded, so a no-op otherwise.
             _run_migration(conn, "169_grading_review_event_people")
-            # Migration 172 drops the post-annotation questionnaire columns,
-            # projects.is_published and post_annotation_responses. create_all
-            # never drops what the models no longer declare; guarded, so a
-            # no-op otherwise.
+            # Migration 172 drops projects.is_published and
+            # post_annotation_responses (create_all never drops what the
+            # models no longer declare) and gives the unmapped
+            # projects.questionnaire_enabled a server default. Production
+            # keeps both #1208 questionnaire columns for one more release,
+            # so the test DB has them as migration 015 created them.
+            conn.execute(
+                text(
+                    "ALTER TABLE projects "
+                    "ADD COLUMN IF NOT EXISTS questionnaire_enabled BOOLEAN "
+                    "NOT NULL DEFAULT FALSE, "
+                    "ADD COLUMN IF NOT EXISTS questionnaire_config TEXT"
+                )
+            )
             _run_migration(conn, "172_drop_legacy_questionnaire_columns")
     except Exception as e:
         pytest.exit(

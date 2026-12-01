@@ -1,14 +1,14 @@
-"""Migration 172: drop the #1208 questionnaire columns, projects.is_published
-and post_annotation_responses.
+"""Migration 172: drop projects.is_published and post_annotation_responses;
+keep the unmapped #1208 questionnaire columns for one more release.
 
-The models no longer declare them, so the shared test DB (``create_all``
-plus the drift fixup in tests/fixtures/database.py) has none of them:
-``upgrade()`` must be a no-op there, twice. ``downgrade()`` brings them back
-as production had them (refilling the two questionnaire columns from the
-after_submit questionnaire) and a following ``upgrade()`` drops them again.
-An old answer without its copy in ``questionnaire_responses`` makes
-``upgrade()`` raise and drop nothing. Every test runs inside the ``test_db``
-transaction, which rolls back.
+The shared test DB (``create_all`` plus the drift fixup in
+tests/fixtures/database.py) has the two questionnaire columns as production
+does and neither ``is_published`` nor the table: ``upgrade()`` must change
+nothing there, twice. ``downgrade()`` brings ``is_published`` and the table
+back as production had them and a following ``upgrade()`` drops them again,
+leaving the questionnaire columns in place. An old answer without its copy
+in ``questionnaire_responses`` makes ``upgrade()`` raise and drop nothing.
+Every test runs inside the ``test_db`` transaction, which rolls back.
 """
 
 from __future__ import annotations
@@ -36,6 +36,7 @@ MIGRATION_PATH = os.path.normpath(
 
 TABLE = "post_annotation_responses"
 COLUMNS = {"questionnaire_enabled", "questionnaire_config", "is_published"}
+KEPT = {"questionnaire_enabled", "questionnaire_config"}
 CONFIG = '<View><Rating name="confidence" toName="confidence" maxRating="5"/></View>'
 
 
@@ -129,11 +130,25 @@ class TestMigration172:
         assert COLUMNS.isdisjoint(ProjectResponse.model_fields)
         assert COLUMNS.isdisjoint(ProjectUpdate.model_fields)
 
-    def test_upgrade_is_a_noop_without_them(self, test_db: Session):
+    def test_upgrade_keeps_the_questionnaire_columns(self, test_db: Session):
         conn = test_db.get_bind()
-        assert _legacy(conn) == (set(), False)
+        assert _legacy(conn) == (KEPT, False)
         _run(conn, "upgrade", "upgrade")
-        assert _legacy(conn) == (set(), False)
+        assert _legacy(conn) == (KEPT, False)
+        cols = {c["name"]: c for c in inspect(conn).get_columns("projects")}
+        assert cols["questionnaire_enabled"]["nullable"] is False
+        assert "false" in str(cols["questionnaire_enabled"]["default"]).lower()
+        assert cols["questionnaire_config"]["nullable"] is True
+
+    def test_a_project_from_the_model_gets_questionnaire_disabled(self, test_db: Session):
+        conn = test_db.get_bind()
+        _run(conn, "upgrade")
+        ids = _seed(test_db)
+        row = conn.execute(
+            text("SELECT questionnaire_enabled, questionnaire_config FROM projects WHERE id = :p"),
+            {"p": ids["project"]},
+        ).one()
+        assert tuple(row) == (False, None)
 
     def test_downgrade_restores_the_production_shape(self, test_db: Session):
         conn = test_db.get_bind()
@@ -141,8 +156,6 @@ class TestMigration172:
         assert _legacy(conn) == (COLUMNS, True)
         insp = inspect(conn)
         project_cols = {c["name"]: c for c in insp.get_columns("projects")}
-        assert project_cols["questionnaire_enabled"]["nullable"] is False
-        assert project_cols["questionnaire_config"]["nullable"] is True
         assert project_cols["is_published"]["nullable"] is False
         cols = {c["name"]: c["nullable"] for c in insp.get_columns(TABLE)}
         assert cols == {
@@ -167,28 +180,6 @@ class TestMigration172:
             "ix_par_user_project": False,
         }
 
-    def test_downgrade_refills_the_columns_from_after_submit(self, test_db: Session):
-        from project_models import ProjectQuestionnaire
-
-        conn = test_db.get_bind()
-        ids = _seed(test_db)
-        test_db.add(
-            ProjectQuestionnaire(
-                id=_uid(), project_id=ids["project"], trigger="after_submit", enabled=True,
-                config=CONFIG, required=True, frequency="once_per_submission", version=1,
-            )
-        )
-        test_db.flush()
-        _run(conn, "downgrade")
-        row = conn.execute(
-            text(
-                "SELECT questionnaire_enabled, questionnaire_config, is_published "
-                "FROM projects WHERE id = :p"
-            ),
-            {"p": ids["project"]},
-        ).one()
-        assert tuple(row) == (True, CONFIG, False)
-
     def test_upgrade_drops_them_when_every_answer_was_copied(self, test_db: Session):
         from project_models import ProjectQuestionnaire, QuestionnaireResponse
 
@@ -212,7 +203,7 @@ class TestMigration172:
         )
         test_db.flush()
         _run(conn, "upgrade")
-        assert _legacy(conn) == (set(), False)
+        assert _legacy(conn) == (KEPT, False)
 
     def test_upgrade_refuses_when_an_answer_has_no_copy(self, test_db: Session):
         conn = test_db.get_bind()

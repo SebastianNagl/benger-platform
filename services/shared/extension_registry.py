@@ -383,8 +383,9 @@ def worker_module(name: str, *, strict: bool = False) -> Any:
 
 #: Gating class (``extension_activation``) of each worker getter (core
 #: 2.42). Billing, settlement and privacy getters are ALWAYS: switching a
-#: package off must never skip a billing block or unmask a name. Getters not
-#: listed here are GATED (active only for the task's caller/project).
+#: package off must never skip a billing block or unmask a name. Every getter
+#: must be listed here: an unlisted one makes :func:`worker_attr_gating`
+#: raise. GATED getters are active only for the task's caller/project.
 WORKER_ATTR_GATING: Dict[str, str] = {
     "get_grading_dispatch_policy_fn": "always",
     "get_batch_evaluation_policy_fn": "always",

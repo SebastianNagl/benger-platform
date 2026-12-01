@@ -1,4 +1,4 @@
-"""Drop the post-annotation questionnaire leftovers and projects.is_published
+"""Drop post_annotation_responses and projects.is_published
 
 Migration 165 moved the post-annotation questionnaire into
 ``project_questionnaires`` (trigger ``after_submit``) and every answer into
@@ -10,21 +10,29 @@ found it:
   which the API kept in step with the after_submit questionnaire;
 - the ``post_annotation_responses`` table, no longer written or read.
 
-That release has shipped, and no code reads or writes them anymore, so this
-revision drops them. It also drops ``projects.is_published``, which no
+That release has shipped. No deployed code reads or writes the table, so
+this revision drops it. It also drops ``projects.is_published``, which no
 model, access check or query has read since before migration 153 (report
 publication is ``project_reports.is_published`` and stays).
 
+This release stops mapping the two questionnaire columns, but they stay in
+place for one more release: migrations run before the rollout, so the old
+pods, whose model still selects them, keep serving for a while and must find
+them, and a ``helm rollback`` must find them too. Upgrade only sets
+``server_default`` FALSE on ``questionnaire_enabled`` (when it exists), so
+inserts from the new model, which no longer names the column, get FALSE
+instead of violating NOT NULL. A later revision drops both columns once no
+deployed code maps them.
+
 Upgrade first checks that every ``post_annotation_responses`` row has its
 copy in ``questionnaire_responses`` (same id); if one does not, it raises
-and drops nothing, so no answer is lost. Columns and the table that are
-already gone are skipped, so a re-run, or a database built from the models,
-is a no-op.
+and drops nothing, so no answer is lost. What is already gone is skipped,
+so a re-run, or a database built from the models, is a no-op.
 
-Downgrade recreates the columns and the (empty) table as production had
-them before this revision, and refills the two questionnaire columns from
-each project's after_submit questionnaire, which the release before this
-one kept them equal to. ``is_published`` comes back FALSE for every project.
+Downgrade recreates ``is_published`` (FALSE for every project) and the
+(empty) table as production had them before this revision. The
+``questionnaire_enabled`` server default stays, since migration 015 created
+the column with it.
 
 Revision ID: 172_drop_legacy_questionnaire_columns
 Revises: 171_grading_origin
@@ -44,7 +52,6 @@ branch_labels = None
 depends_on = None
 
 _TABLE = "post_annotation_responses"
-_COLUMNS = ("questionnaire_enabled", "questionnaire_config", "is_published")
 
 
 def _tables() -> set:
@@ -57,8 +64,10 @@ def _project_columns() -> set:
 
 def upgrade() -> None:
     tables = _tables()
-    columns = [c for c in _COLUMNS if c in _project_columns()]
-    if _TABLE not in tables and not columns:
+    columns = _project_columns()
+    if _TABLE not in tables and "is_published" not in columns and (
+        "questionnaire_enabled" not in columns
+    ):
         return
     op.execute("SET LOCAL lock_timeout = '5s'")
     bind = op.get_bind()
@@ -82,35 +91,17 @@ def upgrade() -> None:
                 "Copy or delete them, then re-run."
             )
         op.drop_table(_TABLE)
-    for column in columns:
-        op.drop_column("projects", column)
+    if "is_published" in columns:
+        op.drop_column("projects", "is_published")
+    if "questionnaire_enabled" in columns:
+        op.alter_column("projects", "questionnaire_enabled", server_default=sa.false())
 
 
 def downgrade() -> None:
-    columns = _project_columns()
-    if "questionnaire_enabled" not in columns:
-        op.add_column(
-            "projects",
-            sa.Column(
-                "questionnaire_enabled",
-                sa.Boolean(),
-                nullable=False,
-                server_default="false",
-            ),
-        )
-    if "questionnaire_config" not in columns:
-        op.add_column("projects", sa.Column("questionnaire_config", sa.Text(), nullable=True))
-    if "is_published" not in columns:
+    if "is_published" not in _project_columns():
         op.add_column(
             "projects",
             sa.Column("is_published", sa.Boolean(), nullable=False, server_default=sa.false()),
-        )
-    if "project_questionnaires" in _tables():
-        op.execute(
-            "UPDATE projects p SET questionnaire_enabled = q.enabled, "
-            "questionnaire_config = q.config "
-            "FROM project_questionnaires q "
-            "WHERE q.project_id = p.id AND q.trigger = 'after_submit'"
         )
     if _TABLE not in _tables():
         op.create_table(
