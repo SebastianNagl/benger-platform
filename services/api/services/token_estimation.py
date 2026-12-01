@@ -433,21 +433,6 @@ def _generation_answer(generation: Any, field: Optional[str]) -> Tuple[str, Dict
     return _as_text(getattr(generation, "response_content", None)), outputs
 
 
-def _judge_rubric_row(db, task_id: str, metric_parameters: Dict[str, Any]) -> Any:
-    """Same row the worker grades with (active rubric, or the selector's)."""
-    from project_models import TaskRubric
-
-    generator = ((metric_parameters or {}).get("rubric_selector") or {}).get("generator_model_id")
-    query = db.query(TaskRubric).filter(TaskRubric.task_id == task_id)
-    if generator:
-        return (
-            query.filter(TaskRubric.generator_model_id == generator, TaskRubric.status != "archived")
-            .order_by(TaskRubric.created_at.desc())
-            .first()
-        )
-    return query.filter(TaskRubric.status == "active").first()
-
-
 def _scored_steps(criteria: Any) -> int:
     if not isinstance(criteria, dict):
         return 0
@@ -605,6 +590,7 @@ def sample_judge_calls(
     ``metric_parameters`` and optionally ``reference_fields``.
     """
     from rubric_structure import rubric_prompt_text
+    from task_rubric_resolution import resolve_grading_rubric
 
     tasks = _sample_tasks(db=db, project_id=project_id, sample_size=sample_size, seed=seed)
     if not tasks or not configs:
@@ -639,7 +625,8 @@ def sample_judge_calls(
             sheet = ""
             steps = _scored_steps(params.get("custom_criteria"))
             if metric == "llm_judge_rubric":
-                rubric = _judge_rubric_row(db, task.id, params)
+                # The sheet the worker grades with (task_rubric_resolution).
+                rubric = resolve_grading_rubric(db, task, params)
                 if rubric is not None:
                     sheet = rubric_prompt_text(rubric, include_grade_scale=False)
                     steps = _scored_steps(rubric.criteria)
