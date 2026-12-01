@@ -2496,6 +2496,15 @@ API change).
     on-submit runs) must follow the same rule to agree with the platform:
     a released re-grade and a gap-filling batch row are the student's
     grade.
+2.102 (2026-12-01): judge token floors.
+  - ``model_defaults.FALLOESUNG_JUDGE_MAX_TOKENS`` (8000) and
+    ``FEEDBACK_JUDGE_MAX_TOKENS`` (16000), the output budgets of the
+    Falllösung judge and the feedback call. ``METRIC_MAX_TOKENS_FLOOR`` gains
+    ``llm_judge_falloesung`` and ``llm_judge_feedback``, so a default-tier
+    ``max_tokens`` of those metrics is lifted like the rubric judge's, in the
+    bulk lane and in the immediate lane: the immediate dispatch hands the
+    Falllösung and inline-judge helpers ``metric_parameters`` whose
+    ``max_tokens`` is the resolved, floored value the judge run records.
 2.103 (2026-12-01): a review project's later run gives grades the teacher
   can release, and the platform values a row it releases itself.
   - ``evaluation_methods.gap_filling_row_ids``: in a review project

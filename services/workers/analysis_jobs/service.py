@@ -38,6 +38,7 @@ import logging
 import os
 import platform
 import time
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
@@ -181,7 +182,24 @@ def run_analysis_impl(run_id: str, *, session_factory=None, storage=None) -> Dic
         db.close()
 
 
-def _execute(db, run, storage) -> Dict[str, Any]:
+@dataclass
+class FrameRead:
+    """What reading a spec's frame produced: the built frame, the identity
+    records of its code measures, the observation counts of the sources, the
+    resolved lookup tables and the clock reading when the database read
+    ended."""
+
+    built: Any
+    codes: Any
+    source_counts: Dict[str, int]
+    resolved_lookups: Any
+    t_read: float
+
+
+def read_frame(db, run) -> FrameRead:
+    """Build the frame of ``run`` (an analysis run or a frame-hash request:
+    anything with ``project_id`` and ``normalized_spec``) from the database.
+    One path for both, so a frame hash is the hash a run would record."""
     from analysis.codes import CodeInputs
     from analysis.coders import coder_registry, load_overlay_coders
     from analysis.db_source import (
@@ -191,13 +209,9 @@ def _execute(db, run, storage) -> Dict[str, Any]:
         load_judge_values,
         load_lookup_tables,
     )
-    from analysis.frame import build_frame, frame_models, frame_sha256, to_parquet
-    from analysis.runner import run_spec
-    from analysis.version import ENGINE_VERSION
+    from analysis.frame import build_frame
     from analysis_jobs.coding import check_code_validations
-    from models import AnalysisEstimate
 
-    t0 = time.perf_counter()
     spec = run.normalized_spec
     source_counts: Dict[str, int] = {}
     check_input_projects(db, run)
@@ -219,6 +233,21 @@ def _execute(db, run, storage) -> Dict[str, Any]:
         codes=CodeInputs(judge_values=judge_values, judge_stats=judge_stats, coders=coder_registry),
     )
     codes = check_code_validations(db, run.project_id, spec, built.codes)
+    return FrameRead(built, codes, source_counts, resolved_lookups, t_read)
+
+
+def _execute(db, run, storage) -> Dict[str, Any]:
+    from analysis.db_source import check_input_projects
+    from analysis.frame import frame_models, frame_sha256, to_parquet
+    from analysis.runner import run_spec
+    from analysis.version import ENGINE_VERSION
+    from models import AnalysisEstimate
+
+    t0 = time.perf_counter()
+    spec = run.normalized_spec
+    read = read_frame(db, run)
+    built, codes, source_counts, resolved_lookups = read.built, read.codes, read.source_counts, read.resolved_lookups
+    t_read = read.t_read
     frame = built.frame
     frame_hash = built.hash
     parquet = to_parquet(

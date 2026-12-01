@@ -4598,6 +4598,57 @@ class AnalysisEstimate(Base):
         )
 
 
+class AnalysisFrameHash(Base):
+    """A hash-only read of an analysis frame (migration 172).
+
+    The worker builds the frame of a spec exactly as an analysis run does
+    (:func:`analysis_jobs.service.read_frame`) but fits and stores nothing;
+    ``frame_hash`` is the hash the same spec would record on a run over the
+    same data, so a caller can tell that the data changed (for example
+    answers were parsed again) before it decides to reuse an earlier run.
+    The row also records the spec hash, the engine version and the frame's
+    counts. It is not an analysis run: no estimates, no stored frame, not
+    listed with the runs. Rows cascade with the project.
+    """
+
+    __tablename__ = "analysis_frame_hashes"
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    project_id = Column(
+        String, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    created_by = Column(
+        String, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    status = Column(String(20), nullable=False, server_default="pending")
+    spec = Column(JSONB, nullable=False)
+    normalized_spec = Column(JSONB, nullable=False)
+    spec_hash = Column(String(64), nullable=False)
+    spec_version = Column(Integer, nullable=False)
+    engine_version = Column(String(32), nullable=False)
+    # Filled by the worker.
+    frame_hash = Column(String(64), nullable=True)
+    frame_rows = Column(Integer, nullable=True)
+    frame_counts = Column(JSONB, nullable=True)
+    resolved_inputs = Column(JSONB, nullable=True)
+    codes = Column(JSONB, nullable=True)
+    warnings = Column(JSONB, nullable=True)
+    error_message = Column(Text, nullable=True)
+    celery_task_id = Column(String, nullable=True)
+    created_at = Column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    completed_at = Column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending', 'running', 'completed', 'failed')",
+            name="ck_analysis_frame_hashes_status",
+        ),
+        Index("ix_analysis_frame_hashes_project_created", "project_id", "created_at"),
+    )
+
+
 class AnalysisLookupTable(Base):
     """One version of a named lookup table of a project (migration 148).
 

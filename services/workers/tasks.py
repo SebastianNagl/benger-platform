@@ -360,10 +360,10 @@ from evaluation_planning import (  # noqa: E402,F401
 # 40-100 steps for a real Korrekturbogen — which the 1500-token system default
 # (or a small catalog recommendation) truncates mid-document. The floor only
 # lifts values that came from the "system" / "recommended" tiers; an explicit
-# metric_parameters.max_tokens (user tier) always wins. The number itself
-# (RUBRIC_JUDGE_MAX_TOKENS, measured) lives in model_defaults so the metric
-# registry and the extended rubric lanes set the same budget; it is
-# re-exported here for worker callers.
+# metric_parameters.max_tokens (user tier) always wins. The numbers (measured;
+# the rubric, Falllösung and feedback judges) live in model_defaults so the
+# metric registry and the extension lanes set the same budgets;
+# RUBRIC_JUDGE_MAX_TOKENS is re-exported here for worker callers.
 from model_defaults import (  # noqa: E402
     METRIC_MAX_TOKENS_FLOOR,
     RUBRIC_JUDGE_MAX_TOKENS,  # noqa: F401  re-export
@@ -5714,6 +5714,26 @@ def run_analysis(self, run_id: str) -> Dict[str, Any]:
         from analysis_jobs.service import fail_escaped_run
 
         return fail_escaped_run(run_id, exc, session_factory=SessionLocal)
+
+
+# The frame hash of an analysis spec without the analysis
+# (analysis_jobs.frame_hash): the same frame read as tasks.run_analysis, only
+# its content hash is kept. Same queue and idempotence as the run.
+@app.task(
+    name="tasks.hash_analysis_frame",
+    bind=True,
+    acks_late=True,
+    max_retries=0,
+)
+def hash_analysis_frame(self, check_id: str) -> Dict[str, Any]:
+    try:
+        from analysis_jobs.frame_hash import hash_frame_impl
+
+        return hash_frame_impl(check_id, session_factory=SessionLocal)
+    except Exception as exc:
+        from analysis_jobs.frame_hash import fail_escaped_hash
+
+        return fail_escaped_hash(check_id, exc, session_factory=SessionLocal)
 
 
 # A code validation (analysis_jobs.coding): the automatic codes of a coding

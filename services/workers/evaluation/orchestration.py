@@ -78,6 +78,38 @@ def _falloesung_available() -> bool:
     return extension_registry.first_worker_attr("get_falloesung_compute_fn") is not None
 
 
+def _with_judge_max_tokens(
+    db, metric_type: str, metric_params: Optional[Dict[str, Any]]
+) -> Optional[Dict[str, Any]]:
+    """``metric_params`` with the judge's ``max_tokens`` the bulk lane and the
+    judge run's provenance snapshot use: tier-resolved against the judge
+    model's recommendation, then lifted to the metric's floor. Only metrics
+    with a floor get the key; an explicit ``max_tokens`` stays as given."""
+    if metric_type not in tasks.METRIC_MAX_TOKENS_FLOOR:
+        return metric_params
+    params = metric_params or {}
+    judge_model = params.get("judge_model")
+    judges = params.get("judges")
+    if isinstance(judges, list) and judges:
+        judge_model = judges[0].get("judge_model_id") or judge_model
+    judge_model_obj = (
+        db.query(tasks.DBLLMModel).filter(tasks.DBLLMModel.id == judge_model).first()
+        if judge_model
+        else None
+    )
+    value, source, _rec = tasks._resolve_param(
+        key="max_tokens",
+        mode="evaluation",
+        model_recommended=getattr(judge_model_obj, "recommended_parameters", None) or None,
+        project_cfg=None,
+        per_model_cfg=params,
+    )
+    value = tasks._apply_metric_max_tokens_floor(metric_type, value, source)
+    if value is None or value == params.get("max_tokens"):
+        return metric_params
+    return {**params, "max_tokens": value}
+
+
 def _run_immediate_config_job_impl(
     *,
     job: Dict[str, Any],
@@ -153,7 +185,7 @@ def _run_immediate_config_job_impl(
                 field_name=field_name,
                 prediction=str(prediction_value),
                 task_data=task_data,
-                metric_params=metric_params,
+                metric_params=_with_judge_max_tokens(db, metric_type, metric_params),
                 organization_id=organization_id,
                 **extra,
             )
@@ -198,7 +230,7 @@ def _run_immediate_config_job_impl(
                 field_name=field_name,
                 prediction=str(prediction_value),
                 task_data=task_data,
-                metric_params=metric_params,
+                metric_params=_with_judge_max_tokens(db, metric_type, metric_params),
                 organization_id=organization_id,
                 judge_run_id=judge_run_id,
                 evaluation_config_id=evaluation_config_id,
