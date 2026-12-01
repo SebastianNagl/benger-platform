@@ -21,7 +21,7 @@ removed, and log what changed in docs/core-api-changelog.md.
 
 import os
 
-CORE_API_VERSION = "2.103"
+CORE_API_VERSION = "2.104"
 
 
 def extended_required() -> bool:

@@ -257,6 +257,151 @@ class TestStamp:
         assert "review" not in out["llm_judge_custom"]["details"]
 
 
+class TestReleaseValue:
+    """``register_release_value`` (core 2.103): a metric whose writer keeps
+    ``value`` at None until release gets it from the registered function
+    when the platform releases the row itself (a re-grade or a plain batch
+    row of an immediate project), and loses it when a batch run's finalize
+    takes that release back. A dummy function stands in for an overlay's."""
+
+    METRIC = "llm_judge_feedback"
+
+    @pytest.fixture()
+    def valued(self):
+        seen = []
+
+        def _value(metrics):
+            seen.append(copy.deepcopy(metrics))
+            details = metrics[self.METRIC]["details"]
+            if details.get("review", {}).get("status") != "released":
+                return None
+            return details["note"] / 20
+
+        gb.register_release_value(self.METRIC, _value)
+        yield seen
+        gb.unregister_release_value(self.METRIC)
+
+    def _config(self, mode):
+        (config,) = gb.apply_release_mode(
+            [{"id": "c1", "metric": self.METRIC, "metric_parameters": {}}], mode
+        )
+        return config
+
+    def _metrics(self):
+        return {self.METRIC: {"value": None, "details": {"feedback_only": True, "note": 14}}}
+
+    def test_a_release_the_platform_stamps_carries_the_value(self, valued):
+        config = self._config("immediate")
+        for kwargs, reason in (({"regrade": True}, "regrade"), ({"on_submit": True, "batch": True}, "batch")):
+            metrics = self._metrics()
+            before = copy.deepcopy(metrics)
+            out = stamp_grading_basis(metrics, config, **kwargs)
+            assert metrics == before
+            blob = out[self.METRIC]
+            assert blob["details"]["review"]["reason"] == reason
+            assert blob["value"] == pytest.approx(0.7)
+            # The function saw the row with its release stamped.
+            assert valued[-1][self.METRIC]["details"]["review"]["status"] == "released"
+
+    def test_a_draft_or_a_grading_on_submit_keeps_its_value(self, valued):
+        """No platform release, no call: a review project's draft, the
+        grading on submit (released by the overlay's own writer) and a
+        review the writer stored."""
+        review = self._config("review")
+        immediate = self._config("immediate")
+        for config, kwargs in (
+            (review, {"regrade": True}),
+            (review, {"on_submit": True, "batch": True}),
+            (immediate, {"on_submit": True}),
+        ):
+            assert stamp_grading_basis(self._metrics(), config, **kwargs)[self.METRIC]["value"] is None
+        own = self._metrics()
+        own[self.METRIC]["details"]["review"] = {"status": "draft", "reason": "own"}
+        assert stamp_grading_basis(own, immediate, on_submit=True, batch=True)[self.METRIC]["value"] is None
+        assert valued == []
+
+    def test_a_withdrawn_batch_release_takes_the_value_back(self, valued):
+        out = stamp_grading_basis(self._metrics(), self._config("immediate"), on_submit=True, batch=True)
+        assert out[self.METRIC]["value"] == pytest.approx(0.7)
+        withdrawn = gb.withdraw_batch_release(out)
+        assert withdrawn[self.METRIC]["value"] is None
+        assert "review" not in withdrawn[self.METRIC]["details"]
+        assert out[self.METRIC]["value"] == pytest.approx(0.7)
+
+    def test_a_value_the_writer_stored_is_kept_on_withdraw(self):
+        """The function answered no number, so the stamp did not store one:
+        the withdrawn release leaves the writer's value."""
+        gb.register_release_value(self.METRIC, lambda m: None)
+        try:
+            metrics = {self.METRIC: {"value": 0.3, "details": {}}}
+            out = stamp_grading_basis(metrics, self._config("immediate"), on_submit=True, batch=True)
+            assert out[self.METRIC]["value"] == 0.3
+            withdrawn = gb.withdraw_batch_release(out)
+        finally:
+            gb.unregister_release_value(self.METRIC)
+        assert withdrawn[self.METRIC]["value"] == 0.3
+        assert "review" not in withdrawn[self.METRIC]["details"]
+
+    def test_a_value_the_function_failed_to_produce_is_kept_on_withdraw(self):
+        for fn in (lambda m: 1 / 0, lambda m: "0.7"):
+            gb.register_release_value(self.METRIC, fn)
+            try:
+                metrics = {self.METRIC: {"value": 0.3, "details": {}}}
+                out = stamp_grading_basis(metrics, self._config("immediate"), on_submit=True, batch=True)
+                assert out[self.METRIC]["value"] == 0.3
+                withdrawn = gb.withdraw_batch_release(out)
+            finally:
+                gb.unregister_release_value(self.METRIC)
+            assert withdrawn[self.METRIC]["value"] == 0.3
+            assert "review" not in withdrawn[self.METRIC]["details"]
+
+    def test_a_platform_value_is_taken_back_after_its_owner_left(self, monkeypatch, valued):
+        """The withdraw reads only the stamp's record: the value goes back to
+        None after the function was unregistered or its package switched
+        off."""
+        config = self._config("immediate")
+        out = stamp_grading_basis(self._metrics(), config, on_submit=True, batch=True)
+        assert out[self.METRIC]["value"] == pytest.approx(0.7)
+        gb.unregister_release_value(self.METRIC)
+        withdrawn = gb.withdraw_batch_release(out)
+        assert withdrawn[self.METRIC]["value"] is None
+        assert "review" not in withdrawn[self.METRIC]["details"]
+
+        gb.register_release_value(self.METRIC, lambda m: 0.7)
+        out = stamp_grading_basis(self._metrics(), config, on_submit=True, batch=True)
+        monkeypatch.setattr(gb, "_owner_active", lambda owner: False)
+        withdrawn = gb.withdraw_batch_release(out)
+        assert withdrawn[self.METRIC]["value"] is None
+        assert "review" not in withdrawn[self.METRIC]["details"]
+
+    def test_without_a_function_the_value_is_the_writers(self):
+        """An unregistered metric keeps the value its writer stored, also
+        when its batch release is withdrawn."""
+        config = self._config("immediate")
+        metrics = {self.METRIC: {"value": 0.3, "details": {}}}
+        out = stamp_grading_basis(metrics, config, on_submit=True, batch=True)
+        assert out[self.METRIC]["value"] == 0.3
+        assert gb.withdraw_batch_release(out)[self.METRIC]["value"] == 0.3
+
+    def test_a_failing_or_odd_function_leaves_the_value(self):
+        config = self._config("immediate")
+        for fn in (lambda m: 1 / 0, lambda m: "0.7", lambda m: True):
+            gb.register_release_value(self.METRIC, fn)
+            try:
+                metrics = {self.METRIC: {"value": None, "details": {}}}
+                out = stamp_grading_basis(metrics, config, regrade=True)
+                assert out[self.METRIC]["value"] is None
+                assert out[self.METRIC]["details"]["review"]["status"] == "released"
+            finally:
+                gb.unregister_release_value(self.METRIC)
+
+    def test_a_function_of_a_package_that_is_off_is_not_called(self, monkeypatch, valued):
+        monkeypatch.setattr(gb, "_owner_active", lambda owner: False)
+        out = stamp_grading_basis(self._metrics(), self._config("immediate"), regrade=True)
+        assert out[self.METRIC]["value"] is None
+        assert valued == []
+
+
 class TestHeldOnSubmit:
     """A config with ``auto_release: false`` holds its grading on submit
     (core 2.92); every other config releases it as before."""

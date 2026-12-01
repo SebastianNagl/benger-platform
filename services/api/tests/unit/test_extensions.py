@@ -261,11 +261,14 @@ class TestExtensionLoader:
         # write time (grading_basis.regrade_release_review).
         # 2.102 adds the Falllösung and feedback judge token floors
         # (model_defaults.FALLOESUNG_JUDGE_MAX_TOKENS and friends).
-        # 2.103 is the platform cleanup: overlay-facing shims removed, hook
+        # 2.103 lets a review project's gap fill be released by the teacher
+        # (evaluation_methods.gap_filling_row_ids) and adds
+        # grading_basis.register_release_value.
+        # 2.104 is the platform cleanup: overlay-facing shims removed, hook
         # order is the load order, a master flag is off without
         # DEFAULT_RUNTIME_STATE, worker_attr_gating raises for an unlisted
         # getter and public_api_enabled is an optional hook key.
-        assert CORE_API_VERSION == "2.103"
+        assert CORE_API_VERSION == "2.104"
 
     def test_tasks_with_feedback_for_user_empty_without_package(self):
         """Community edition: no human-feedback workflow -> empty set."""
