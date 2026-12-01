@@ -120,7 +120,7 @@ def test_a_regraded_draft_is_no_attempt_score_until_released():
     assert attempt_grade_points_from_metrics(released) == 9.0
 
 
-# --- The flat row shape (core 2.102) -----------------------------------------
+# --- The flat row shape (core 2.103) -----------------------------------------
 # The judge's grading on submit stores its score flat, next to a
 # ``<metric>_details`` sibling: ``{"llm_judge_custom": 0.71,
 # "llm_judge_custom_details": {...}, "raw_score": 0.71}``. One reader serves

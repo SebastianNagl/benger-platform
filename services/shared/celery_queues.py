@@ -139,6 +139,7 @@ TASK_QUEUES: dict[str, str] = {
     "tasks.purge_project": BULK,
     # --- analysis: one analysis run of a variant experiment ---
     "tasks.run_analysis": ANALYSIS,
+    "tasks.hash_analysis_frame": ANALYSIS,
     "tasks.run_code_validation": ANALYSIS,
 }
 

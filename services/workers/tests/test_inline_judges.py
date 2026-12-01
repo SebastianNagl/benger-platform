@@ -247,6 +247,33 @@ class TestImmediateLane:
         assert kwargs["task_data"] == {"sachverhalt": "Cas"}
         db.close.assert_called_once()
 
+    @pytest.mark.parametrize(
+        "metric_params,recommended,sent",
+        [
+            # No max_tokens anywhere: the 1500 system default is lifted to
+            # the 16000 feedback floor (model_defaults.FEEDBACK_JUDGE_MAX_TOKENS).
+            ({}, None, 16000),
+            # A judge model recommending less than the floor is lifted too.
+            ({"judge_model": "gpt-5-mini"}, {"evaluation": {"max_tokens": 4096}}, 16000),
+            # A recommendation above the floor is what the bulk lane sends.
+            ({"judge_model": "gpt-5-mini"}, {"evaluation": {"max_tokens": 64000}}, 64000),
+            # An explicit value is the user's and stays as given.
+            ({"max_tokens": 2000}, None, 2000),
+        ],
+    )
+    def test_the_inline_judge_gets_the_floored_max_tokens(
+        self, metric_params, recommended, sent
+    ):
+        judge = MagicMock()
+        judge.evaluate_single = MagicMock(return_value={"status": "completed"})
+        db = MagicMock()
+        db.query.return_value.filter.return_value.first.return_value = (
+            types.SimpleNamespace(recommended_parameters=recommended)
+        )
+        self._run(judge, dict(metric_params), db)
+        passed = judge.evaluate_single.call_args.kwargs["metric_params"]
+        assert passed == {**metric_params, "max_tokens": sent}
+
     def test_a_switched_off_owner_records_feature_disabled(self):
         # The package that judges the metric is off for this task: no
         # generic judge call, a feature_disabled row instead.
