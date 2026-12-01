@@ -1743,7 +1743,7 @@
       "description": "Gilt für jede automatische Bewertung des Projekts, für Erstbewertungen und Neubewertungen.",
       "immediate": "Bewertungen sofort freigeben",
       "immediateHint": "Teilnehmende sehen jede automatische Bewertung sofort; eine Neubewertung ersetzt die sichtbare Bewertung.",
-      "review": "erst nach Prüfung durch eine Lehrkraft",
+      "review": "Erst nach Prüfung durch eine Lehrkraft",
       "reviewHint": "Jede automatische Bewertung wartet als Entwurf, bis eine Lehrkraft sie freigibt; bis dahin bleibt die zuletzt freigegebene Bewertung sichtbar."
     }
   },
