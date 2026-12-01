@@ -124,7 +124,7 @@ interface SignificanceHeatmapProps {
 ## Usage Example
 
 ```typescript
-import { SignificanceHeatmap } from '@/components/evaluation/charts'
+import { SignificanceHeatmap } from '@/components/evaluation/charts/SignificanceHeatmap'
 
 function EvaluationResults() {
   const modelIds = ['gpt-4', 'claude-3', 'llama-3']
