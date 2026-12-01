@@ -269,7 +269,10 @@ class TestExtensionLoader:
         # write time (grading_basis.regrade_release_review).
         # 2.102 adds the Falllösung and feedback judge token floors
         # (model_defaults.FALLOESUNG_JUDGE_MAX_TOKENS and friends).
-        assert CORE_API_VERSION == "2.102"
+        # 2.103 lets a review project's gap fill be released by the teacher
+        # (evaluation_methods.gap_filling_row_ids) and adds
+        # grading_basis.register_release_value.
+        assert CORE_API_VERSION == "2.103"
 
     def test_tasks_with_feedback_for_user_empty_without_package(self):
         """Community edition: no human-feedback workflow -> empty set."""

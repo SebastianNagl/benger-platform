@@ -405,9 +405,10 @@ def pick_cells(
     ``created_at``, then the smaller id, comes first instead: the first
     batch row that filled a gap stays the grade until a re-grade or a
     teacher's release. A :func:`gap_fill_only` row that waits for its
-    release (a held batch row of a review project, a batch row whose
-    write-time release was taken back) is neither: it is never the waiting
-    draft (:func:`is_batch_result`).
+    release (a held batch row of a review project that filled no gap, a
+    batch row whose write-time release was taken back) is neither: it is
+    never the waiting draft (:func:`is_batch_result`). A held ``gap_fill``
+    row is not :func:`gap_fill_only` and is the waiting draft.
     """
     best: Dict[CellKey, List[Optional[Tuple[tuple, Any, datetime]]]] = {}
     for row in rows:

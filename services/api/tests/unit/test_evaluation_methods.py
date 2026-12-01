@@ -423,10 +423,66 @@ class TestGapFillingRowIds:
         ]
         assert self._ids(rows, run_ids=["this-run"]) == {"this-run"}
 
-    def test_a_held_batch_row_fills_no_gap(self):
-        row = self._row("held", "free", "batch", minutes=5)
+    def test_a_row_its_writer_holds_fills_no_gap(self):
+        """A draft its own writer stored (an overlay judge that holds by
+        itself) is not the platform's hold: nobody is offered to release it
+        as a grade."""
+        for review in ({"status": "draft", "reason": "own"}, {"status": "draft"}):
+            row = self._row("held", "free", "batch", minutes=5)
+            row["metrics"]["llm_judge_custom"]["details"] = {"review": review}
+            assert self._ids([row]) == set()
+
+    def test_rows_held_before_the_project_switched_to_immediate_fill_the_gap(self):
+        """The rows were held while the project reviewed; it is immediate by
+        the time the run finalizes. The platform's hold still disqualifies
+        no row, so the teacher can release the gap-filling draft."""
+        rows = [
+            self._held(self._row("free", "free", "batch", minutes=5)),
+            self._held(self._row("research", "research", "batch", minutes=5)),
+        ]
+        assert self._ids(rows) == {"free"}
+
+    def _review_ids(self, rows, answer=ANSWER):
+        from evaluation_methods import gap_filling_row_ids
+
+        project = SimpleNamespace(
+            evaluation_config={"evaluation_configs": self.CONFIGS}, grading_release_mode="review"
+        )
+        run_ids = [r["id"] for r in rows if r["grading_origin"] == "batch"]
+        return gap_filling_row_ids(None, project, rows, run_ids, answer)
+
+    @staticmethod
+    def _held(row):
         row["metrics"]["llm_judge_custom"]["details"] = {"review": {"status": "draft", "reason": "held"}}
-        assert self._ids([row]) == set()
+        return row
+
+    def test_in_a_review_project_a_held_batch_row_fills_the_gap(self):
+        """In a review project every row waits for the teacher: the
+        project's hold does not keep a row from filling a gap, so the
+        teacher's release can make it the grade. The tier, official-config,
+        oldest-row and no-other-result checks still apply."""
+        rows = [
+            self._held(self._row("free", "free", "batch", minutes=5)),
+            self._held(self._row("free-late", "free", "batch", minutes=9)),
+            self._held(self._row("paid", "paid", "batch", minutes=5)),
+            self._held(self._row("research", "research", "batch", minutes=5)),
+            self._held(self._row("bob-paid", "paid", "batch", ann="a2", user="bob", minutes=5)),
+        ]
+        assert self._review_ids(rows) == {"free", "bob-paid"}
+
+    def test_in_a_review_project_a_held_grading_on_submit_leaves_no_gap(self):
+        rows = [
+            self._held(self._row("submit", "free", "submit")),
+            self._held(self._row("free", "free", "batch", minutes=5)),
+        ]
+        assert self._review_ids(rows) == set()
+
+    def test_in_a_review_project_a_held_gap_fill_keeps_the_gap_closed(self):
+        rows = [
+            self._held(self._row("fill", "free", "gap_fill")),
+            self._held(self._row("free", "free", "batch", minutes=5)),
+        ]
+        assert self._review_ids(rows) == set()
 
     def test_a_semantic_metric_the_grading_on_submit_never_runs_fills_a_gap(self):
         """``bertscore`` never runs on submit; a teacher's later run is how
