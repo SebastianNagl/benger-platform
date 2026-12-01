@@ -14,7 +14,7 @@ import pytest
 from sqlalchemy import select
 
 from models import User
-from project_models import Project, ProjectShareMember
+from project_models import Project
 
 
 @contextmanager
