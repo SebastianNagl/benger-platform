@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from judge_cost_profiles import has_judge_cost_profile, judge_cost_profile
+from metric_filters import task_data_value
 
 logger = logging.getLogger(__name__)
 
@@ -401,8 +402,7 @@ def _judge_reference(task_data: Dict[str, Any], metric: str, reference_fields: S
         if muster:
             return _as_text(muster)
     for ref in reference_fields or []:
-        key = ref[5:] if ref.startswith("task.") else ref
-        value = task_data.get(key)
+        value = task_data_value(task_data, ref)
         if value is not None:
             return _as_text(value)
     return ""

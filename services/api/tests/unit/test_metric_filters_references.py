@@ -49,3 +49,30 @@ def test_graded_reference_fields():
     assert graded_reference_fields(_cfg("bleu")) == REFS
     assert graded_reference_fields(_cfg("text_pattern")) == [""]
     assert graded_reference_fields({"metric": "llm_judge_rubric"}) == []
+
+
+class TestTaskDataValue:
+    """A reference `task.<column>` reads the column however it is spelled."""
+
+    def test_exact_key_wins(self):
+        from metric_filters import task_data_value
+
+        data = {"musterloesung": "a", "musterlösung": "b"}
+        assert task_data_value(data, "task.musterloesung") == "a"
+
+    def test_ascii_reference_reads_umlaut_column(self):
+        from metric_filters import task_data_value
+
+        assert task_data_value({"musterlösung": "x"}, "task.musterloesung") == "x"
+
+    def test_umlaut_reference_reads_ascii_column_and_case_is_ignored(self):
+        from metric_filters import task_data_value
+
+        assert task_data_value({"Musterloesung": "x"}, "musterlösung") == "x"
+
+    def test_missing_column_and_empty_data(self):
+        from metric_filters import task_data_value
+
+        assert task_data_value({"sachverhalt": "x"}, "task.musterloesung") is None
+        assert task_data_value(None, "task.musterloesung") is None
+        assert task_data_value({"a": 1}, "") is None
