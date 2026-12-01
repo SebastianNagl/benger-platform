@@ -191,8 +191,8 @@ ANSWER_TYPE_TO_METRICS = {
 # Immediate-evaluation eligibility lives in the shared metric_filters module
 # (importable by both the API and the worker). Re-exported here because this
 # module is the documented home for metric/answer-type configuration. Heavy /
-# semantic metrics run in batch eval but are gated out of immediate eval; see
-# `metric_filters.HEAVY_METRICS` for the rationale.
+# semantic metrics run on submit on the evaluation lane, after the other
+# methods; see `metric_filters.HEAVY_METRICS`.
 from metric_filters import (  # noqa: E402
     HEAVY_METRICS,
     is_heavy_metric,

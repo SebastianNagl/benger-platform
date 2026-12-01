@@ -28,7 +28,7 @@ from project_models import Annotation, FlashcardReview, Project, Task
 from routers.projects.helpers import (
     attempt_grade_points_from_metrics,
     attempt_score_from_metrics,
-    student_visible_rows,
+    student_grade_rows,
 )
 
 router = APIRouter(prefix="/api/student", tags=["student-dashboard"])
@@ -58,7 +58,10 @@ async def score_history(
     writer produces a top-level ``value``), with the project title and
     timestamp. Ascending by time so the chart plots a progress curve.
 
-    Scoped to the gradings a student actually sees, the current grading of
+    Only grade-bearing rows are points
+    (:func:`routers.projects.helpers.student_grade_rows`: an LLM judge or a
+    Korrektur; lexical and semantic rows only where the project has no
+    grade-bearing method). Scoped to the gradings a student actually sees, the current grading of
     each cell (:func:`routers.projects.helpers.student_visible_rows`): the
     immediate KI grading (``model_id='immediate'``), an explicit re-grade
     that replaced it, a batch row that filled a gap, and the human Korrektur
@@ -107,7 +110,7 @@ async def score_history(
         stmt = stmt.where(Project.origin == "student", Project.kind == "exam")
     rows = (await db.execute(stmt)).all()
     configs = {str(r.project_id): r.evaluation_config for r in rows}
-    visible = student_visible_rows(rows, configs)
+    visible = student_grade_rows(rows, configs)
     out = []
     for r in visible:
         score = attempt_score_from_metrics(r.metrics)

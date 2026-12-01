@@ -7,6 +7,7 @@ import { translate } from '@/lib/utils/translate'
 
 import { BaseApiClient } from './base'
 import type { HistorySeries, ImmediateEvaluationData } from './evaluation-types'
+import { isMetricImmediateDelayed } from './evaluation-types'
 import {
   AddPromptsResponse,
   AnnotationStatistics,
@@ -1092,6 +1093,27 @@ export class EvaluationsClient extends BaseApiClient {
       // Surface partial progress (methods + any results that already landed).
       options?.onUpdate?.(result)
       await new Promise((resolve) => setTimeout(resolve, interval))
+    }
+    // Only the semantic metrics of the evaluation lane still running, after
+    // the rest finished: the grade is there, the rest lands in the results.
+    const methods = last?.methods ?? []
+    const stillComputing = methods
+      .filter((m) => m.status === 'pending')
+      .map((m) => m.metric_name)
+    if (
+      last &&
+      stillComputing.length > 0 &&
+      stillComputing.every(isMetricImmediateDelayed) &&
+      methods.some((m) => m.status === 'done')
+    ) {
+      return {
+        ...last,
+        success: true,
+        message: translate('evaluation.api.stillComputing'),
+        error: null,
+        status: 'completed',
+        still_computing_metrics: stillComputing,
+      }
     }
     // Timed out — return the last partial payload (so any results that DID
     // land still render) marked as a soft failure, rather than discarding it.

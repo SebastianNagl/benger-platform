@@ -456,7 +456,7 @@
           "immediateEvaluation": "Immediate Evaluation",
           "immediateEvaluationHint": "Automatically evaluate annotations immediately after submission",
           "batchOnly": "Batch only",
-          "batchOnlyHint": "This method loads a large model and runs in batch evaluation only, not in immediate feedback.",
+          "batchOnlyHint": "This method runs in batch evaluation only, not in immediate feedback.",
           "name": "Name (optional)",
           "namePlaceholder": "Evaluation method name",
           "predictionField": "Prediction Field",
@@ -3665,6 +3665,7 @@
     },
     "annotationCreator": {
       "submitFailed": "Failed to submit annotation",
+      "taskFull": "This task accepts no more submissions: it has reached its maximum number of annotations. Your answer was not saved.",
       "taskLabel": "Task",
       "saving": "Saving...",
       "autoSaveInfo": "Drafts are saved locally in your browser. Only final submissions are sent to the server."
@@ -5100,7 +5101,8 @@
       "questionsUploaded": "Questions uploaded successfully",
       "promptsUploaded": "Prompts uploaded successfully",
       "takingLonger": "Evaluation is taking longer than expected",
-      "partialResults": "Some methods did not finish within the expected time. Partial results are shown below."
+      "partialResults": "Some methods did not finish within the expected time. Partial results are shown below.",
+      "stillComputing": "The grade is done. The remaining scores are still being computed and will appear in the results."
     },
     "upload": {
       "fileRequired": "File is required for upload",

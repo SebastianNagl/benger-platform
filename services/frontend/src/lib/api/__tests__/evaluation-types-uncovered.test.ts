@@ -24,6 +24,7 @@ import {
   getMetricSummable,
   HUMAN_FIELD_PREFIX,
   isHumanField,
+  isMetricImmediateDelayed,
   isMetricImmediateEligible,
   isModelField,
   isSpecialFieldValue,
@@ -177,9 +178,13 @@ describe('metric scale / summable / immediate-eligible accessors', () => {
     expect(getMetricSummable('totally_unknown_metric')).toBe(false)
   })
 
-  it('returns false for heavy metrics flagged immediate_eligible:false', () => {
-    // bertscore loads a transformer model -> immediate_eligible: false.
-    expect(isMetricImmediateEligible('bertscore')).toBe(false)
+  it('heavy metrics run on submit and arrive later', () => {
+    // bertscore loads a transformer model: the evaluation lane grades it
+    // after the other methods (immediate_delayed), it is not batch only.
+    expect(isMetricImmediateEligible('bertscore')).toBe(true)
+    expect(isMetricImmediateDelayed('bertscore')).toBe(true)
+    expect(isMetricImmediateDelayed('bleu')).toBe(false)
+    expect(isMetricImmediateDelayed('totally_unknown_metric')).toBe(false)
   })
 
   it('returns true for metrics without the flag', () => {

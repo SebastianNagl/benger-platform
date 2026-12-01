@@ -16,8 +16,8 @@ server-side trigger calls so a grade is produced for *every* submit:
   * the ``recover_missing_immediate_evals`` CLI — one-off backfill.
 
 Exactly-once per annotation: a dispatch is skipped when the annotation already
-carries a real eligible-metric score OR a non-failed immediate ``EvaluationRun``
-already references it (matched via the ``annotation_id`` stamped into
+carries a real score of a :func:`graded_metrics` metric OR a non-failed
+immediate ``EvaluationRun`` already references it (matched via the ``annotation_id`` stamped into
 ``eval_metadata``). Returns the ``EvaluationRun`` id (existing or new), or
 ``None`` when the project has no eligible immediate config or the annotation
 has no answer any config can grade. Strictly additive —
@@ -56,10 +56,15 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 import celery_queues
-from metric_filters import is_immediate_eligible
+from metric_filters import (
+    is_grade_bearing_metric,
+    is_heavy_metric,
+    is_immediate_eligible,
+    without_flagged_metrics,
+)
 from models import EvaluationRun, TaskEvaluation
 from project_models import Annotation, Project, Task
-from task_rubric_resolution import RUBRIC_MISSING, split_held_rubric_judges
+from task_rubric_resolution import RUBRIC_MISSING, is_rubric_judge, split_held_rubric_judges
 
 logger = logging.getLogger(__name__)
 
@@ -112,7 +117,8 @@ def _select_immediate_configs(db, user_id, configs, project=None):
 def eligible_configs(project) -> list:
     """Enabled, immediate-eligible evaluation configs for a project.
 
-    Mirrors the ``/immediate`` endpoint's eligibility filter. Does NOT expand
+    The submitter's feature flags are applied per grading on top
+    (:func:`immediate_configs`). Does NOT expand
     the ``selected_methods`` shorthand (that derivation lives in an api-only
     module); callers that need it — currently only the endpoint — compute their
     own config list and pass it via ``configs=``.
@@ -126,8 +132,57 @@ def eligible_configs(project) -> list:
     ]
 
 
+def immediate_configs(db, user_id, configs) -> list:
+    """The configs among ``configs`` that a grading on submit of ``user_id``
+    runs: the immediate-eligible ones (``metric_filters.is_immediate_eligible``)
+    without those whose metric belongs to a feature flag that is off for
+    ``user_id`` (``metric_filters.without_flagged_metrics``, e.g.
+    ``text_pattern``).
+
+    The one rule for what a grading on submit lists and runs. The
+    dispatcher stamps exactly these configs on the run it creates, the worker
+    runs exactly these (and unlists any other a run lists), and the extended
+    edition's ``/immediate`` endpoint selects through it too, so the results
+    modal never shows a method the worker does not run. ``configs`` are the
+    project's enabled configs; their order is kept. A flag that cannot be
+    read answers with its registered default
+    (``feature_flags.worker.flag_enabled_or_default``).
+    """
+    from feature_flags.worker import flag_enabled_or_default
+
+    eligible = [c for c in configs or [] if is_immediate_eligible(c.get("metric", ""))]
+    return without_flagged_metrics(
+        eligible, lambda name: flag_enabled_or_default(db, user_id, name)
+    )
+
+
 def eligible_metrics(configs) -> set:
     return {c.get("metric", "") for c in configs}
+
+
+def graded_metrics(configs) -> set:
+    """The metrics of ``configs`` whose real score makes an answer count as
+    graded, so that no attempt grades it again.
+
+    The grade-bearing ones (``metric_filters.is_grade_bearing_metric``: an
+    LLM judge) when ``configs`` have one, the rule of a student's score: a
+    failed judge is retried even when a lexical or semantic row is in.
+    Without one, any metric except the semantic ones (on-submit best effort,
+    ``metric_filters.HEAVY_METRICS``); only when nothing else is configured
+    do the semantic ones count.
+    """
+    elig = eligible_metrics(configs)
+    grade = {m for m in elig if is_grade_bearing_metric(m)}
+    if grade:
+        return grade
+    return {m for m in elig if not is_heavy_metric(m)} or elig
+
+
+def sweep_configs(configs) -> list:
+    """The configs that can make an answer a candidate of the hourly sweep:
+    every one except the semantic metrics, which run on submit as best
+    effort and are never backfilled."""
+    return [c for c in configs or [] if not is_heavy_metric(c.get("metric", ""))]
 
 
 def row_has_real_score_for(metrics, elig_metrics: set) -> bool:
@@ -352,12 +407,17 @@ def scan_ungraded(db, project, *, cutoff=None):
 
     An annotation with nothing to grade (see :func:`gradable_configs`) is
     not a candidate. A run for it would finish without a grade, so the
-    sweep would dispatch it again every hour, forever.
+    sweep would dispatch it again every hour, forever. Only
+    :func:`sweep_configs` count and only :func:`graded_metrics` grade: a
+    project whose automatic methods are all semantic has no candidates. A
+    sheet judge held on a task without a usable Bewertungsbogen
+    (``split_held_rubric_judges``) grades nothing there, so on that task the
+    rows of the other methods count, as in
+    :func:`ensure_immediate_evaluation`.
     """
-    cfgs = eligible_configs(project)
+    cfgs = sweep_configs(eligible_configs(project))
     if not cfgs:
         return [], []
-    elig = eligible_metrics(cfgs)
 
     q = db.query(Annotation).filter(
         Annotation.project_id == project.id,
@@ -377,8 +437,19 @@ def scan_ungraded(db, project, *, cutoff=None):
         t.id: t
         for t in db.query(Task).filter(Task.id.in_({a.task_id for a in anns})).all()
     }
+    if any(is_rubric_judge(c) for c in cfgs):
+        review_required = bool(getattr(project, "rubric_review_required", False))
+        elig_by_task = {
+            task_id: graded_metrics(
+                split_held_rubric_judges(db, task, cfgs, review_required=review_required)[0]
+            )
+            for task_id, task in tasks_by_id.items()
+        }
+    else:
+        elig_by_task = {}
     candidates, partials = [], []
     for a in anns:
+        elig = elig_by_task.get(a.task_id, graded_metrics(cfgs))
         rows = (
             db.query(TaskEvaluation.metrics)
             .filter(TaskEvaluation.annotation_id == a.id)
@@ -472,6 +543,145 @@ def existing_immediate_run(db, project_id, annotation):
 
 # Old private spelling, kept for the extended overlay (tests/contracts/overlay_imports.json).
 _existing_immediate_run = existing_immediate_run
+
+
+# --------------------------------------------------------------------------- #
+# The evaluation-lane half of a grading on submit (semantic metrics).
+# --------------------------------------------------------------------------- #
+#: ``eval_metadata`` key of a run that handed its semantic metrics to
+#: ``celery_queues.HEAVY_LANE_TASK`` (see :func:`heavy_lane_metadata`).
+HEAVY_LANE_KEY = "heavy_lane"
+
+#: How many deliveries of the evaluation-lane task compute the semantic
+#: metrics. The task is redelivered when its worker is lost (``acks_late``,
+#: ``reject_on_worker_lost``); a message that kills its worker every time
+#: (an OOM while loading a model) stops at the next delivery, which settles
+#: the run without them (:func:`start_heavy_lane`).
+HEAVY_LANE_MAX_DELIVERIES = 3
+
+HEAVY_LANE_GAVE_UP = (
+    "Semantic metric could not be computed: its worker failed "
+    f"{HEAVY_LANE_MAX_DELIVERIES} times"
+)
+
+_HEAVY_JOB_KEYS = ("metric_type", "field_name", "judge_run_id", "evaluation_config_id")
+
+
+def heavy_lane_metadata(task_id, annotation_id, jobs, *, settled: bool) -> dict:
+    """The ``eval_metadata[HEAVY_LANE_KEY]`` of a run whose semantic
+    ``jobs`` were handed to the evaluation lane. ``settled``: the
+    interactive lane already settled the grading."""
+    return {
+        "settled": bool(settled),
+        "task_id": str(task_id),
+        "annotation_id": str(annotation_id) if annotation_id else None,
+        "jobs": [{k: job.get(k) for k in _HEAVY_JOB_KEYS} for job in jobs or []],
+    }
+
+
+def _heavy_lane(run) -> dict:
+    meta = run.eval_metadata if isinstance(run.eval_metadata, dict) else {}
+    lane = meta.get(HEAVY_LANE_KEY)
+    return lane if isinstance(lane, dict) else {}
+
+
+def lock_in_flight_run(db, run_id):
+    """The immediate run ``run_id``, re-read and locked (``SELECT ... FOR
+    UPDATE``) until the session's next commit or rollback, when it is still
+    in flight; else None, with the session rolled back.
+
+    The evaluation-lane task takes it to count its delivery and before it
+    completes or settles the run, so a redelivered task never finishes a
+    run twice.
+    """
+    run = (
+        db.query(EvaluationRun)
+        .filter(EvaluationRun.id == str(run_id))
+        .populate_existing()
+        .with_for_update()
+        .first()
+    )
+    if run is None or run.status not in IN_FLIGHT_RUN_STATUSES:
+        db.rollback()
+        return None
+    return run
+
+
+def start_heavy_lane(db, run_id) -> Optional[int]:
+    """Count a delivery of the evaluation-lane task on its run
+    (``heavy_lane.deliveries``), under :func:`lock_in_flight_run`, and
+    commit before anything is computed. Returns the delivery's number, or
+    None when the run is no longer in flight (the task then does nothing).
+    A delivery past :data:`HEAVY_LANE_MAX_DELIVERIES` computes nothing: it
+    settles the run without the semantic metrics."""
+    from sqlalchemy.orm.attributes import flag_modified
+
+    run = lock_in_flight_run(db, run_id)
+    if run is None:
+        return None
+    lane = _heavy_lane(run)
+    delivery = int(lane.get("deliveries") or 0) + 1
+    meta = dict(run.eval_metadata or {})
+    meta[HEAVY_LANE_KEY] = {**lane, "deliveries": delivery}
+    run.eval_metadata = meta
+    flag_modified(run, "eval_metadata")
+    db.commit()
+    return delivery
+
+
+def heavy_lane_job_has_row(db, run_id, judge_run_id) -> bool:
+    """Whether the semantic job of ``judge_run_id`` already wrote its row."""
+    return (
+        db.query(TaskEvaluation.id)
+        .filter(
+            TaskEvaluation.evaluation_id == str(run_id),
+            TaskEvaluation.judge_run_id == judge_run_id,
+        )
+        .first()
+        is not None
+    )
+
+
+def write_heavy_lane_error_rows(db, run, message: str) -> int:
+    """An error row with ``message`` for each semantic metric ``run`` handed
+    to the evaluation lane that has no row yet (the minimal error row of a
+    failed method on submit), so every listed method ends with a row.
+    Flushes without committing, so a caller holding
+    :func:`lock_in_flight_run` keeps the lock until its own commit; returns
+    how many rows it wrote."""
+    from grading_basis import ORIGIN_SUBMIT
+
+    lane = _heavy_lane(run)
+    written = 0
+    for job in lane.get("jobs") or []:
+        judge_run_id = job.get("judge_run_id") if isinstance(job, dict) else None
+        if not judge_run_id or heavy_lane_job_has_row(db, run.id, judge_run_id):
+            continue
+        metric = job.get("metric_type") or ""
+        db.add(
+            TaskEvaluation(
+                id=str(uuid.uuid4()),
+                evaluation_id=str(run.id),
+                judge_run_id=judge_run_id,
+                evaluation_config_id=job.get("evaluation_config_id"),
+                task_id=lane.get("task_id"),
+                annotation_id=lane.get("annotation_id"),
+                generation_id=None,
+                field_name=job.get("field_name") or "field",
+                answer_type="text",
+                ground_truth="",
+                prediction="",
+                metrics={
+                    metric: {"value": None, "method": metric, "details": {}, "error": message}
+                },
+                error_message=message,
+                passed=False,
+                grading_origin=ORIGIN_SUBMIT,
+            )
+        )
+        written += 1
+    db.flush()
+    return written
 
 
 # --------------------------------------------------------------------------- #
@@ -816,7 +1026,8 @@ def grading_retry_state(db, project, annotation) -> dict:
       retrigger grades it now;
     - ``none``: nothing grades it automatically (no immediate grading on the
       project, the project is deleted, or the sweep skips the answer because
-      no configured grader has anything in it to grade).
+      no configured grader has anything in it to grade, or only semantic
+      metrics are configured: :func:`sweep_configs`).
 
     Says nothing about an answer that already has a grade; callers ask only
     for ungraded ones.
@@ -833,7 +1044,9 @@ def grading_retry_state(db, project, annotation) -> dict:
         or not getattr(project, "immediate_evaluation_enabled", False)
     ):
         return state
-    cfgs = eligible_configs(project)
+    cfgs = sweep_configs(
+        immediate_configs(db, annotation.completed_by, eligible_configs(project))
+    )
     if not cfgs or not gradable_configs(cfgs, parse_annotation_results(annotation)):
         return state
     blocked = latest_blocked_run(db, project.id, annotation)
@@ -943,6 +1156,9 @@ def ensure_immediate_evaluation_outcome(
 ) -> EnsureOutcome:
     """:func:`ensure_immediate_evaluation`, also saying which branch ran."""
     cfgs = configs if configs is not None else eligible_configs(project)
+    # Only what the worker runs is listed and dispatched (feature flags of
+    # the submitter included).
+    cfgs = immediate_configs(db, user_id or getattr(annotation, "completed_by", None), cfgs)
     # Narrow a free/paid judge pair to the solver's tier BEFORE the expected
     # list is stamped, so all server-side triggers agree on the one config that
     # runs (community: no-op). ``user_id`` falls back to the annotation author.
@@ -954,7 +1170,7 @@ def ensure_immediate_evaluation_outcome(
     elig = eligible_metrics(cfgs)
 
     # Already graded → never re-dispatch; surface the grading run.
-    graded = graded_run_id(db, annotation.id, elig)
+    graded = graded_run_id(db, annotation.id, graded_metrics(cfgs))
     if graded is not None:
         return EnsureOutcome(graded, OUTCOME_GRADED)
 
@@ -1018,6 +1234,10 @@ def ensure_immediate_evaluation_outcome(
             RUBRIC_MISSING,
         )
         return EnsureOutcome(run_id, OUTCOME_BLOCKED)
+    if held:
+        graded = graded_run_id(db, annotation.id, graded_metrics(cfgs))
+        if graded is not None:
+            return EnsureOutcome(graded, OUTCOME_GRADED)
 
     # Billing may refuse the grading (extended edition). Keep one failed run
     # with the reason instead of dispatching a task that cannot run.

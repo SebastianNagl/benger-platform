@@ -456,7 +456,7 @@
           "immediateEvaluation": "Sofortige Evaluation",
           "immediateEvaluationHint": "Annotationen automatisch sofort nach dem Absenden evaluieren",
           "batchOnly": "Nur Batch",
-          "batchOnlyHint": "Dieses Verfahren lädt ein großes Modell und läuft nur in der Batch-Evaluation, nicht in der Sofort-Evaluation.",
+          "batchOnlyHint": "Dieses Verfahren läuft nur in der Batch-Evaluation, nicht in der Sofort-Evaluation.",
           "name": "Name (optional)",
           "namePlaceholder": "Name der Evaluierungsmethode",
           "predictionField": "Vorhersagefeld",
@@ -3665,6 +3665,7 @@
     },
     "annotationCreator": {
       "submitFailed": "Annotation konnte nicht eingereicht werden",
+      "taskFull": "Diese Aufgabe nimmt keine weiteren Abgaben an: Sie hat die Höchstzahl an Annotationen erreicht. Deine Antwort wurde nicht gespeichert.",
       "taskLabel": "Aufgabe",
       "saving": "Speichern...",
       "autoSaveInfo": "Entwürfe werden lokal in deinem Browser gespeichert. Nur endgültige Einreichungen werden an den Server gesendet."
@@ -5100,7 +5101,8 @@
       "questionsUploaded": "Fragen erfolgreich hochgeladen",
       "promptsUploaded": "Prompts erfolgreich hochgeladen",
       "takingLonger": "Die Evaluierung dauert länger als erwartet",
-      "partialResults": "Einige Methoden wurden nicht in der erwarteten Zeit fertig. Unten werden Teilergebnisse angezeigt."
+      "partialResults": "Einige Methoden wurden nicht in der erwarteten Zeit fertig. Unten werden Teilergebnisse angezeigt.",
+      "stillComputing": "Die Bewertung ist fertig. Die übrigen Werte werden noch berechnet und erscheinen in den Ergebnissen."
     },
     "upload": {
       "fileRequired": "Für den Upload ist eine Datei erforderlich",

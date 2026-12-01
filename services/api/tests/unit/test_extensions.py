@@ -272,7 +272,11 @@ class TestExtensionLoader:
         # (real_name_access, member_privacy.real_name_access, NameMask.switch_ids).
         # 2.106 gives the overlay's platform imports public homes
         # (services.project_access, auth_module.auth_cookies session helpers).
-        assert CORE_API_VERSION == "2.106"
+        # 2.107 runs semantic metrics on submit on the evaluation lane
+        # (tasks.run_single_sample_heavy_metrics), adds the selector
+        # immediate_eval_dispatch.immediate_configs, the row-score reader
+        # metric_values.row_score and annotation_submission.tasks_closed_to.
+        assert CORE_API_VERSION == "2.107"
 
     def test_tasks_with_feedback_for_user_empty_without_package(self):
         """Community edition: no human-feedback workflow -> empty set."""

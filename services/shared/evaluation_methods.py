@@ -388,8 +388,8 @@ def gap_filling_row_ids(
     gap-filling draft the grade, core 2.103), its config is an enabled
     config of the project that the extension's tier selection keeps for that account
     (``immediate_eval_dispatch._select_immediate_configs``; a metric the
-    grading on submit never runs, such as a semantic metric, counts too, so
-    a teacher's later run is how its score reaches the student) and the official
+    grading on submit does not run for that account counts too, so a
+    teacher's later run is how its score reaches the student) and the official
     config of its method group for that account (``method_answer``, the
     ``evaluation_method_selection`` hook's answer the API stored at
     dispatch; research data never counts), and no other row of the

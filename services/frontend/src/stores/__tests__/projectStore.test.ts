@@ -2,6 +2,7 @@
  * @jest-environment jsdom
  */
 
+import { isMaximumAnnotationsError } from '@/lib/api/errors'
 import { projectsAPI } from '@/lib/api/projects'
 import { mockToast as mockToastSetup } from '@/test-utils/setupTests'
 import { Annotation, Project, Task } from '@/types/labelStudio'
@@ -1337,6 +1338,57 @@ describe('ProjectStore', () => {
       expect(state.currentTaskIndex).toBe(0)
       expect(state.taskCycle).toHaveLength(1)
       expect(state.currentTask?.id).toBe('2')
+    })
+  })
+
+  describe('leaveFullTask', () => {
+    it('drops the current task from an open-mode cycle', async () => {
+      const tasks = [createMockTask({ id: '1' }), createMockTask({ id: '2' })]
+      act(() => {
+        useProjectStore.setState({
+          currentProject: createMockProject({ assignment_mode: 'open' }),
+          currentTask: tasks[0],
+          taskCycle: tasks,
+          currentTaskIndex: 0,
+        })
+      })
+      await act(async () => {
+        await useProjectStore.getState().leaveFullTask()
+      })
+      const state = useProjectStore.getState()
+      expect(state.taskCycle.map((t) => t.id)).toEqual(['2'])
+      expect(state.currentTask?.id).toBe('2')
+    })
+
+    it('ends the queue when the full task was the last one', async () => {
+      act(() => {
+        useProjectStore.setState({
+          currentProject: createMockProject({ assignment_mode: 'open' }),
+          currentTask: createMockTask({ id: '1' }),
+          taskCycle: [createMockTask({ id: '1' })],
+          currentTaskIndex: 0,
+        })
+      })
+      await act(async () => {
+        await useProjectStore.getState().leaveFullTask()
+      })
+      const state = useProjectStore.getState()
+      expect(state.currentTask).toBeNull()
+      expect(state.allTasksCompleted).toBe(true)
+    })
+
+    it('recognises the refusal by its message', () => {
+      expect(
+        isMaximumAnnotationsError(
+          new Error(
+            'Maximum annotations limit reached (1). Cannot add more annotations to this task.',
+          ),
+        ),
+      ).toBe(true)
+      expect(isMaximumAnnotationsError(new Error('nope'))).toBe(false)
+      expect(
+        isMaximumAnnotationsError('Maximum annotations limit reached'),
+      ).toBe(false)
     })
   })
 

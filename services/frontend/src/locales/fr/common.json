@@ -456,7 +456,7 @@
           "immediateEvaluation": "Évaluation immédiate",
           "immediateEvaluationHint": "Évaluer automatiquement les annotations dès leur soumission",
           "batchOnly": "Par lot uniquement",
-          "batchOnlyHint": "Cette méthode charge un grand modèle et ne s'exécute que dans l'évaluation par lot, pas dans l'évaluation immédiate.",
+          "batchOnlyHint": "Cette méthode ne s'exécute que dans l'évaluation par lot, pas dans l'évaluation immédiate.",
           "name": "Nom (facultatif)",
           "namePlaceholder": "Nom de la méthode d'évaluation",
           "predictionField": "Champ de prédiction",
@@ -3665,6 +3665,7 @@
     },
     "annotationCreator": {
       "submitFailed": "Impossible de soumettre l'annotation",
+      "taskFull": "Cette tâche n'accepte plus de soumissions : elle a atteint son nombre maximal d'annotations. Ta réponse n'a pas été enregistrée.",
       "taskLabel": "Tâche",
       "saving": "Enregistrement...",
       "autoSaveInfo": "Les brouillons sont enregistrés localement dans votre navigateur. Seules les soumissions définitives sont envoyées au serveur."
@@ -5100,7 +5101,8 @@
       "questionsUploaded": "Questions téléversées avec succès",
       "promptsUploaded": "Prompts téléversés avec succès",
       "takingLonger": "L'évaluation prend plus de temps que prévu",
-      "partialResults": "Certaines méthodes ne se sont pas terminées dans le délai prévu. Des résultats partiels sont affichés ci-dessous."
+      "partialResults": "Certaines méthodes ne se sont pas terminées dans le délai prévu. Des résultats partiels sont affichés ci-dessous.",
+      "stillComputing": "La note est prête. Les autres scores sont encore en cours de calcul et apparaîtront dans les résultats."
     },
     "upload": {
       "fileRequired": "Un fichier est requis pour le téléversement",

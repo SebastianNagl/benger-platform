@@ -2633,3 +2633,92 @@ API change).
     `tests/unit/test_overlay_surface_policy.py` fails on a pinned import
     of that kind missing from the list and on a listed one the overlay no
     longer imports, so the list only shrinks.
+2.107 (2026-12-01): a grading on submit runs every automatic method, and
+  lists only what it runs.
+  - `metric_filters.is_immediate_eligible` now admits the semantic metrics
+    (`HEAVY_METRICS`: bertscore, moverscore, semantic_similarity, factcc,
+    qags, coherence); only `korrektur_*` stays out. The on-submit worker
+    grades the other methods on the interactive lane and queues the
+    semantic ones under the same run for the new task
+    `tasks.run_single_sample_heavy_metrics` on the `evaluation` queue
+    (the pool with the embedding models). The run stays `running` until
+    their rows are in, so a status reader lists them as pending; the
+    interactive lane already settles the grading (finalize hook, the
+    student's notice) when it graded any method, else the evaluation lane
+    does. `run_single_sample_evaluation` returns `status: "running"` and
+    `heavy_lane` in that case. The run records the hand-off in
+    `eval_metadata["heavy_lane"]` (`settled`, the jobs, and
+    `deliveries`, the count of the task's deliveries). The task is
+    `acks_late` / `reject_on_worker_lost`: a lost worker hands it back,
+    a job whose row is in is not run again, a run no longer in flight is
+    left alone, and the run is completed under its row lock
+    (`immediate_eval_dispatch.lock_in_flight_run`, `SELECT ... FOR
+    UPDATE`), so no delivery completes or settles it twice.
+    `start_heavy_lane` counts each delivery before anything is computed; a
+    delivery past `HEAVY_LANE_MAX_DELIVERIES` (3) computes nothing, writes
+    error rows (`write_heavy_lane_error_rows`, in the same transaction)
+    for the semantic metrics without a row, completes the run and, unless
+    the interactive lane settled it, settles it as failed, so a message that
+    kills its worker every time stops. When the task fails after the
+    interactive lane settled the grading, the run is not failed: the
+    semantic metrics without a row get error rows and the run completes; a
+    semantic-only grading still fails. A job that is never delivered again
+    leaves the run running; a teacher re-run grades the answer.
+    `celery_queues.HEAVY_LANE_TASK` names the task.
+  - What counts as graded for a retry
+    (`immediate_eval_dispatch.graded_metrics`): with an LLM judge on
+    submit only its row, so a failed judge is retried although a lexical or
+    semantic row is in; otherwise any non-semantic metric. Semantic metrics
+    are on-submit best effort and never make an answer a sweep candidate
+    (`sweep_configs`: `scan_ungraded`, `grading_retry_state`), so a
+    project whose only automatic methods are semantic is not backfilled.
+    A sheet judge held for a missing Bewertungsbogen grades nothing, so on
+    that task the remaining methods' rows count (`ensure_immediate_evaluation`
+    after the split, `scan_ungraded` per task).
+  - `immediate_eval_dispatch.immediate_configs(db, user_id, configs)`: the
+    one selector of what a grading on submit lists and runs (eligible, and
+    without a metric whose feature flag is off for the submitter, e.g.
+    `text_pattern`). The dispatcher and the worker use it; an extension
+    that creates the run itself (the `/immediate` endpoint) must select
+    through it, so its `configs` / `expected_config_count` match. The
+    worker removes from a pre-created run's `configs` any config it does
+    not run.
+  - `metric_values.row_score(metrics)`: the one reader of a row's 0..1
+    score, nested (`{"<m>": {"value": ...}}`) and flat (`{"<m>": 0.71,
+    "<m>_details": {...}}`, the generic judge on submit). It skips the
+    Notenpunkte twin, booleans and results awaiting release.
+    `routers.projects.helpers.attempt_score_from_metrics` is the same
+    function, so score history, the dashboard and the roster now count the
+    flat judge row.
+    The semantic results are written later than the others and appear in
+    the results once written; a dedicated lane for them is a follow-up.
+    `celery_queues.TASK_TIME_LIMIT_OVERRIDES` gives
+    `tasks.run_single_sample_heavy_metrics` 600 s soft / 660 s hard.
+  - The cohort roster and leaderboard (`shares._compute_member_scores`)
+    read only the student's grade, by the rule of the other student views
+    (`routers.projects.helpers.student_visible_rows`), not every row.
+  - A student's grade comes from the LLM judge or the human Korrektur, never
+    from a lexical or semantic metric: `metric_filters.is_grade_bearing_metric`
+    (`llm_judge_*`, `korrektur_*`), `row_is_grade_bearing(metrics,
+    run_model_id)` (also any row of a human grading run, `model_id`
+    `"human"`) and `config_has_grade_bearing_metric(evaluation_config)`.
+    `routers.projects.helpers.student_grade_rows` keeps the grade-bearing
+    rows among the student-visible ones; the roster, the cohort leaderboard
+    and `/api/student/score-history` read through it. A project with no
+    enabled grade-bearing method keeps all its visible rows. Lexical and
+    semantic rows still reach the student in the evaluation modal and the
+    results.
+  - `annotation_submission.tasks_closed_to(project, user_id)`: a select of
+    the tasks that would refuse the user's new submission
+    (`maximum_annotations` reached, no own annotation to update). The
+    task list with `exclude_my_annotations` and `/next` (open and auto
+    mode) leave them out.
+  - Frontend: `AvailableMetric.immediate_delayed` and
+    `isMetricImmediateDelayed(key)` (the six semantic metrics; the wizard
+    no longer marks them "batch only"), `immediate_eligible: false` keeps
+    meaning "never on submit". The project store gains
+    `leaveFullTask()`, `@/lib/api/errors` `isMaximumAnnotationsError`.
+    `pollImmediateEvaluation` no longer reports a failure when at its
+    ceiling only delayed metrics are pending and another method finished: it
+    returns `status: "completed"` with `still_computing_metrics` and the
+    message `evaluation.api.stillComputing`.

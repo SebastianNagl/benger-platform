@@ -81,19 +81,18 @@ def metric_key_counts_as_evaluation(key: Optional[str]) -> bool:
 
 
 # ---------------------------------------------------------------------------
-# Immediate-evaluation eligibility
+# Immediate-evaluation eligibility and lanes
 # ---------------------------------------------------------------------------
 # Metrics that load transformer models (sentence-transformers, BERT, NLI,
-# QA/QG pipelines) at compute time. They are fully supported in BATCH
-# evaluation — one model load amortizes over many samples on a warm worker —
-# but are deliberately excluded from IMMEDIATE (per-submit) evaluation:
-#   * a per-submit model load is far too slow for "instant" feedback, and
-#   * stacking those loads on the small interactive worker fleet risks OOM.
-# The immediate-eval dispatcher filters these out and the modal surfaces them
-# as "batch only". Mirrored on the frontend in evaluation-types.ts
-# (`immediate_eligible: false`). Lives here because both the API (dispatch
-# router) and the worker (defense-in-depth) need the same predicate and both
-# have /shared on sys.path.
+# QA/QG pipelines) at compute time. Immediate (per-submit) evaluation runs
+# them like every other automatic method, but not on the interactive worker
+# pool, which loads no local model: the on-submit worker grades the other
+# methods first and hands these to the evaluation lane (the pool that holds
+# the embedding models, ``tasks.run_single_sample_heavy_metrics``). Their
+# results arrive later than the others; the run stays open until they do.
+# Mirrored on the frontend in evaluation-types.ts (`immediate_delayed`).
+# Lives here because the API (dispatch) and the worker need the same set and
+# both have /shared on sys.path.
 HEAVY_METRICS = frozenset(
     {
         "bertscore",
@@ -216,21 +215,63 @@ def row_awaits_release(metrics: Any) -> bool:
 
 
 def is_heavy_metric(metric_name: Optional[str]) -> bool:
-    """True for transformer-model-loading metrics excluded from immediate
-    (per-submit) evaluation. See :data:`HEAVY_METRICS`."""
+    """True for transformer-model-loading metrics, which immediate
+    evaluation runs on the evaluation lane. See :data:`HEAVY_METRICS`."""
     return bool(metric_name) and metric_name in HEAVY_METRICS
 
 
 def is_immediate_eligible(metric_name: Optional[str]) -> bool:
     """Whether a metric may run in immediate (post-submit) evaluation.
 
-    Excludes human-graded Korrektur metrics (``korrektur_*`` — scored by a
-    person, never computed by the worker) and heavy/semantic metrics; every
-    other metric (deterministic + LLM judges) is eligible.
+    Every automatic metric may: deterministic, semantic
+    (:data:`HEAVY_METRICS`, on the evaluation lane) and LLM judges. Only
+    human-graded Korrektur metrics (``korrektur_*``, scored by a person,
+    never computed by the worker) are left out. Which configs one grading
+    runs also depends on the submitter's feature flags
+    (``immediate_eval_dispatch.immediate_configs``).
     """
-    if not metric_name or metric_name.startswith("korrektur_"):
+    return bool(metric_name) and not metric_name.startswith("korrektur_")
+
+
+#: Metric families a student's grade comes from: the LLM judges and the human
+#: Korrektur. Lexical, semantic, classification and code metrics still reach
+#: the student (evaluation modal, results), but they are never the grade.
+GRADE_BEARING_PREFIXES: Tuple[str, ...] = ("llm_judge_", "korrektur_")
+
+
+def is_grade_bearing_metric(metric_name: Any) -> bool:
+    """Whether a metric (key or config ``metric``) yields a student's grade:
+    an LLM judge (``llm_judge_*``) or a Korrektur (``korrektur_*``)."""
+    return isinstance(metric_name, str) and metric_name.startswith(GRADE_BEARING_PREFIXES)
+
+
+def row_is_grade_bearing(metrics: Any, run_model_id: Any = None) -> bool:
+    """Whether a ``task_evaluations`` row is a grade: a row of a human
+    grading run (``model_id`` ``"human"``) or one carrying a grade-bearing
+    metric (:func:`is_grade_bearing_metric`)."""
+    if run_model_id == "human":
+        return True
+    if not isinstance(metrics, dict):
         return False
-    return not is_heavy_metric(metric_name)
+    return any(
+        metric_key_counts_as_evaluation(key) and is_grade_bearing_metric(key) for key in metrics
+    )
+
+
+def config_has_grade_bearing_metric(evaluation_config: Any) -> bool:
+    """Whether a project's ``evaluation_config`` has an enabled grade-bearing
+    method. Without one, a student's score falls back to the project's other
+    metrics."""
+    if not isinstance(evaluation_config, dict):
+        return False
+    return any(
+        isinstance(config, dict)
+        and config.get("enabled", True)
+        and is_grade_bearing_metric(config.get("metric"))
+        for config in evaluation_config.get("evaluation_configs")
+        or evaluation_config.get("multi_field_evaluations")
+        or []
+    )
 
 
 # Metrics that grade the prediction alone (codes such as ``text_pattern``).

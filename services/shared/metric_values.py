@@ -52,3 +52,47 @@ def coerce_metric_value(val: Any) -> float | None:
             if isinstance(legacy_v, (int, float)) and not isinstance(legacy_v, bool):
                 return float(legacy_v)
     return None
+
+
+def row_score(metrics: Any) -> float | None:
+    """The 0..1 score a ``task_evaluations`` row gives its subject, or None.
+
+    The one reader of a row's score for every student-facing surface (score
+    history, cohort roster and leaderboard). It reads both stored shapes:
+
+    * nested: ``{"<metric>": {"value": <0..1>, "details": {...}}}``, written
+      by the lexical, semantic and classification metrics and most judges;
+    * flat: ``{"<metric>": <0..1>, "<metric>_details": {...}}``, written by
+      the generic LLM judge's grading on submit.
+
+    Only keys that are an evaluation of their own count
+    (``metric_filters.metric_key_counts_as_evaluation``): ``raw_score``,
+    ``error``, the ``_details``/``_passed``/``_raw``/``_response`` siblings
+    and the Notenpunkte twin (``<judge>_grade_points``, another scale of the
+    same grading) are not scores. A result that waits for its release
+    (``metric_filters.metric_awaits_release``, in its blob or in the flat
+    ``<metric>_details`` sibling) is not the student's yet. A top-level
+    numeric ``value`` wins first; when a row carries several scores the
+    largest counts. Booleans are never scores.
+    """
+    from metric_filters import metric_awaits_release, metric_key_counts_as_evaluation
+
+    if not isinstance(metrics, dict):
+        return None
+    top = metrics.get("value")
+    if _is_number(top):
+        return float(top)
+    best: float | None = None
+    for key, stored in metrics.items():
+        if key == "value" or not metric_key_counts_as_evaluation(key):
+            continue
+        if metric_awaits_release(metrics, key):
+            continue
+        value = stored.get("value") if isinstance(stored, dict) else stored
+        if _is_number(value):
+            best = float(value) if best is None else max(best, float(value))
+    return best
+
+
+def _is_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)

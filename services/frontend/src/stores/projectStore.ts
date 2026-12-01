@@ -124,6 +124,10 @@ interface ProjectStore {
     data: any,
     skipAdvance?: boolean,
   ) => Promise<Annotation>
+  /** Leave the current task after the server refused a submission because
+   * the task reached its maximum number of annotations: drop it from the
+   * open-mode cycle (or ask /next in auto mode), so it no longer looks open. */
+  leaveFullTask: () => Promise<void>
 
   // UI actions
   setSearchQuery: (query: string) => void
@@ -748,6 +752,41 @@ export const useProjectStore = create<ProjectStore>()(
           console.error('createAnnotationInternal error:', error)
           throw error
         }
+      },
+
+      leaveFullTask: async () => {
+        if (get().currentProject?.assignment_mode === 'auto') {
+          // Auto mode: /next never hands out a task the user cannot submit.
+          const projectId = get().currentProject?.id
+          if (projectId) {
+            const nextTask = await get().getNextTask(projectId)
+            if (!nextTask) {
+              set({ allTasksCompleted: true })
+            }
+          }
+          return
+        }
+        const { taskCycle, currentTaskIndex } = get()
+        const updatedCycle = taskCycle.filter((_, i) => i !== currentTaskIndex)
+        if (updatedCycle.length === 0) {
+          set({
+            taskCycle: [],
+            currentTask: null,
+            currentTaskPosition: null,
+            currentTaskTotal: null,
+            allTasksCompleted: true,
+          })
+          return
+        }
+        const nextIndex =
+          currentTaskIndex >= updatedCycle.length ? 0 : currentTaskIndex
+        set({
+          taskCycle: updatedCycle,
+          currentTaskIndex: nextIndex,
+          currentTask: updatedCycle[nextIndex],
+          currentTaskPosition: nextIndex + 1,
+          currentTaskTotal: updatedCycle.length,
+        })
       },
 
       skipTask: async (comment?: string) => {
