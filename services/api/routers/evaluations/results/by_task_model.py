@@ -1604,8 +1604,8 @@ async def get_sample_result_by_task_model(
                 # whether it is the waiting draft of its cell.
                 "review_status": current_scores.row_review_status(sr),
                 "is_waiting_draft": sr.id in draft_ids,
-                # How the grading came about (submit / regrade / batch, None
-                # before core 2.101), and whether it is a plain batch row
+                # How the grading came about (submit / regrade / batch /
+                # gap_fill, None before core 2.101), and whether it is a plain batch row
                 # that is not the student's grade (labelled "Batch-Ergebnis").
                 "grading_origin": sr.grading_origin,
                 "is_batch_result": current_scores.is_batch_result(sr, current_ids, draft_ids),

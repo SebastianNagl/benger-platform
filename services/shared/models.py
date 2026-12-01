@@ -2431,8 +2431,9 @@ class TaskEvaluation(Base):
     )
     # How the grading of a submitted answer came about (migration 171, core
     # 2.101): ``submit`` (the grading on submit), ``regrade`` (an explicit
-    # re-grade run) or ``batch`` (a plain batch run, "Evaluation starten" or
-    # a research run). NULL for a model generation's row, a human grading
+    # re-grade run), ``batch`` (a plain batch run, "Evaluation starten" or
+    # a research run) or ``gap_fill`` (a batch row its run's finalize found
+    # to fill a gap, the student's grade). NULL for a model generation's row, a human grading
     # and every row written before 2.101. A ``batch`` row never replaces an
     # on-submit or re-grade row as the current grading of its cell
     # (``current_scores``, ``task_evaluation_gap_fill_only``).

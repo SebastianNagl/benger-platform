@@ -3,7 +3,8 @@
 ``task_evaluations.grading_origin`` (``VARCHAR(16)``, NULL): ``submit`` for
 the grading on submit, ``regrade`` for an explicit re-grade run and
 ``batch`` for a plain batch run ("Evaluation starten", research runs), on
-the rows of a submitted answer. A model generation's row, a human grading
+the rows of a submitted answer; a run's finalize later turns the batch row
+that filled a gap into ``gap_fill`` (core 2.101, no schema of its own). A model generation's row, a human grading
 and every row written before this migration stay NULL and rank as before.
 
 The mirror ``task_evaluation_metric_keys`` gets ``grading_origin`` and
