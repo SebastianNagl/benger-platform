@@ -5706,6 +5706,26 @@ def run_analysis(self, run_id: str) -> Dict[str, Any]:
         return fail_escaped_run(run_id, exc, session_factory=SessionLocal)
 
 
+# The frame hash of an analysis spec without the analysis
+# (analysis_jobs.frame_hash): the same frame read as tasks.run_analysis, only
+# its content hash is kept. Same queue and idempotence as the run.
+@app.task(
+    name="tasks.hash_analysis_frame",
+    bind=True,
+    acks_late=True,
+    max_retries=0,
+)
+def hash_analysis_frame(self, check_id: str) -> Dict[str, Any]:
+    try:
+        from analysis_jobs.frame_hash import hash_frame_impl
+
+        return hash_frame_impl(check_id, session_factory=SessionLocal)
+    except Exception as exc:
+        from analysis_jobs.frame_hash import fail_escaped_hash
+
+        return fail_escaped_hash(check_id, exc, session_factory=SessionLocal)
+
+
 # A code validation (analysis_jobs.coding): the automatic codes of a coding
 # project's tasks against its human codes. Idempotent like run_analysis.
 @app.task(

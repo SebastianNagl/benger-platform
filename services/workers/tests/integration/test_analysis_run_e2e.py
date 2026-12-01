@@ -582,3 +582,104 @@ def test_an_input_project_deleted_during_the_run_fails_it_and_leaves_no_frame(db
     assert run.frame_object_key is None and estimates == []
     assert len(uploaded) == 1
     assert not os.path.exists(os.path.join(object_storage.local_storage_path, uploaded[0]))
+
+
+# --------------------------------------------------------------------------- #
+# frame hash without the analysis (tasks.hash_analysis_frame)
+# --------------------------------------------------------------------------- #
+
+
+def _new_frame_hash(db_conn, project, user, spec=None):
+    from models import AnalysisFrameHash
+
+    spec = spec or role_swap_spec()
+    normalized = normalize_spec(spec)
+    row = AnalysisFrameHash(project_id=project.id, created_by=user.id, spec=spec,
+                            normalized_spec=normalized, spec_hash=spec_hash(normalized),
+                            spec_version=SPEC_VERSION, engine_version=ENGINE_VERSION)
+    db_conn.add(row)
+    db_conn.commit()
+    return row
+
+
+def _reload_hash(db_conn, check_id):
+    from models import AnalysisFrameHash
+
+    db_conn.expire_all()
+    return db_conn.query(AnalysisFrameHash).filter(AnalysisFrameHash.id == check_id).one()
+
+
+def test_frame_hash_equals_the_hash_a_run_records(db_conn, seeded):
+    project, user, records = seeded
+    check = _new_frame_hash(db_conn, project, user)
+    out = tasks.hash_analysis_frame.apply(args=[check.id]).get()
+    assert out["status"] == "completed"
+    check = _reload_hash(db_conn, check.id)
+    assert check.status == "completed" and check.error_message is None and check.completed_at is not None
+    assert check.frame_rows == len(records) and check.frame_counts["variant_tasks"] == UNITS * 4
+    assert check.engine_version == ENGINE_VERSION
+    assert check.resolved_inputs["models"] == sorted({r["model_id"] for r in records})
+
+    run = _new_run(db_conn, project, user)
+    tasks.run_analysis.apply(args=[run.id]).get()
+    run, _ = _reload(db_conn, run.id)
+    assert run.status == "completed" and run.frame_hash
+    assert check.frame_hash == run.frame_hash == out["frame_hash"]
+    # nothing but the hash is stored for the request: no estimates, no frame object
+    from models import AnalysisEstimate
+
+    assert db_conn.query(AnalysisEstimate).count() == run.estimates_count
+
+
+def test_frame_hash_changes_when_the_answers_are_parsed_again(db_conn, seeded):
+    from models import Generation
+
+    project, user, _records = seeded
+    first = _new_frame_hash(db_conn, project, user)
+    again = _new_frame_hash(db_conn, project, user)
+    tasks.hash_analysis_frame.apply(args=[first.id]).get()
+    tasks.hash_analysis_frame.apply(args=[again.id]).get()
+    assert _reload_hash(db_conn, first.id).frame_hash == _reload_hash(db_conn, again.id).frame_hash
+
+    gen = (
+        db_conn.query(Generation)
+        .filter(Generation.parse_status == "success")
+        .order_by(Generation.id)
+        .first()
+    )
+    gen.parsed_annotation = _results({"share_p": 0.123456, "credible": "yes"})
+    db_conn.commit()
+    changed = _new_frame_hash(db_conn, project, user)
+    tasks.hash_analysis_frame.apply(args=[changed.id]).get()
+    assert _reload_hash(db_conn, changed.id).frame_hash != _reload_hash(db_conn, first.id).frame_hash
+
+
+def test_a_finished_frame_hash_is_left_alone(db_conn, seeded):
+    project, user, _records = seeded
+    check = _new_frame_hash(db_conn, project, user)
+    tasks.hash_analysis_frame.apply(args=[check.id]).get()
+    first = _reload_hash(db_conn, check.id).completed_at
+    assert tasks.hash_analysis_frame.apply(args=[check.id]).get()["status"] == "skipped"
+    assert _reload_hash(db_conn, check.id).completed_at == first
+
+
+def test_a_frame_that_cannot_be_built_fails_the_request(db_conn, seeded):
+    project, user, _records = seeded
+    spec = role_swap_spec()
+    spec["inputs"] = {"designs": ["no_such_design"]}
+    check = _new_frame_hash(db_conn, project, user, spec)
+    out = tasks.hash_analysis_frame.apply(args=[check.id]).get()
+    check = _reload_hash(db_conn, check.id)
+    assert out["status"] == "failed" and check.status == "failed"
+    assert check.error_message and check.frame_hash is None
+
+
+@pytest.mark.flags_off("variant_experiments")
+def test_frame_hash_of_an_owner_with_the_flag_off_is_not_computed(db_conn, seeded):
+    from feature_flags import FEATURE_DISABLED_MESSAGE
+
+    project, user, _records = seeded
+    check = _new_frame_hash(db_conn, project, user)
+    tasks.hash_analysis_frame.apply(args=[check.id]).get()
+    check = _reload_hash(db_conn, check.id)
+    assert check.status == "failed" and check.error_message == FEATURE_DISABLED_MESSAGE

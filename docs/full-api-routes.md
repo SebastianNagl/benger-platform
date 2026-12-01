@@ -323,6 +323,8 @@ project (`any`) or only for its own projects (`bound`).
 | DELETE | `/api/projects/{project_id}` | `projects:write` | bound |
 | GET | `/api/projects/{project_id}` | `projects:read` | bound |
 | PATCH | `/api/projects/{project_id}` | `projects:write` | bound |
+| POST | `/api/projects/{project_id}/analysis-frame-hashes` | `evaluations:run` | bound |
+| GET | `/api/projects/{project_id}/analysis-frame-hashes/{frame_hash_id}` | `results:read` | bound |
 | GET | `/api/projects/{project_id}/analysis-lookups` | `results:read` | bound |
 | POST | `/api/projects/{project_id}/analysis-lookups` | `evaluations:run` | bound |
 | GET | `/api/projects/{project_id}/analysis-lookups/{name}/versions/{version}` | `results:read` | bound |
