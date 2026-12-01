@@ -625,6 +625,7 @@ PLATFORM_RULES: List[KeyRule] = _flatten(
         allow("/api/projects/{project_id}/generations/*", "runs:read", methods="read"),
         area("/api/projects/{project_id}/analysis-runs", ["results:read"], ["evaluations:run"]),
         area("/api/projects/{project_id}/analysis-lookups*", ["results:read"], ["evaluations:run"]),
+        area("/api/projects/{project_id}/analysis-frame-hashes*", ["results:read"], ["evaluations:run"]),
         # A coding project copies answers into a new project.
         area(
             "/api/projects/{project_id}/coding-projects",
