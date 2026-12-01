@@ -1,7 +1,7 @@
 """
 Reusable access helpers for custom (BYOM) LLM models.
 
-Mirrors the project-access helpers (``routers/projects/helpers.py``
+Mirrors the project-access helpers (``services/project_access.py``
 ``get_accessible_project_ids_async`` and ``routers/projects/deps.py``
 ``require_project_access``), simplified for models: there is no org-context
 tabbing and no ``public_role`` — a custom model is either private (creator

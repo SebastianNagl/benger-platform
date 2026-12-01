@@ -2589,3 +2589,47 @@ API change).
     do. Frontend: ``RealNameMarker``, ``OrgRealNamesSetting``,
     ``GroupRealNamesSetting`` (``@/components/organization/RealNamesSetting``)
     and ``annotatorLabel`` (``@/lib/utils/displayName``).
+2.106 (2026-12-01): public homes for the platform symbols the overlay
+  imported from router modules or under private names.
+  - `services.project_access` holds the project access rules, moved out
+    of `routers.projects.helpers`: membership loading, the accessible
+    project lists, `check_project_accessible(_async)`,
+    `check_project_write_access(_async)`,
+    `can_read_all_task_content(_async)`, the effective roles, the access
+    tiers (`TIER_*`, `get_project_access_tier(_async)`), share
+    management, the read and write windows, `exam_open_block(_async)` with
+    `EXAM_NOT_READY_CODE`, the SEB gate, `get_lti_staff_project_ids
+    (_async)`, `get_soft_deletable_project_ids_async` and
+    `get_student_read_access(_async)`. `build_select_org_exam_participant`
+    and `protected_lti_org_ids(_async)` are the public names of the former
+    `_build_select_org_exam_participant` and `_lti_protected_org_ids
+    (_async)`. `routers.projects.helpers` re-exports the names the
+    overlay imports from it, old private spellings included, until the
+    overlay imports them from the new module.
+  - `services.annotation_service`: `persist_annotation_submission`
+    (moved from `routers.projects.annotations`, still importable there)
+    and `queue_report_refresh`.
+  - `auth_module.auth_cookies` writes every session cookie:
+    `set_session_cookies(response, token_response, request=None, *,
+    refresh_max_age=None)`, `clear_session_cookies(response,
+    request=None)` and `delete_session_cookie`, all with the one Secure
+    rule `cookie_secure(request=None)`: always in production, and on an
+    https request (the first `X-Forwarded-Proto` value, else the URL
+    scheme: `request_is_https`). `expire_legacy_cookies` takes
+    `request` too. `auth_module.session_origin.set_session_origin
+    (response, origin, request=None)` sets the session-origin marker;
+    `clear_session_origin` takes `request`. The platform's login,
+    refresh and logouts use them, so a non-production stack served over
+    https now sets Secure session cookies as well.
+  - Public names, with the old private spelling kept as an alias:
+    `aggregate_summaries.confidence_interval_from_stats`,
+    `immediate_eval_dispatch.existing_immediate_run` and
+    `graded_run_id`, `tasks.clamp_temperature_to_constraint` and
+    `tasks.get_insensitive` (workers), and
+    `services.evaluation.config.derive_evaluation_configs_from_selected_methods`
+    (moved from `routers.evaluations.config`, whose private alias stays).
+  - The overlay's remaining private and `routers.*` imports are listed in
+    the api's `tests/contracts/overlay_import_allowlist.json`;
+    `tests/unit/test_overlay_surface_policy.py` fails on a pinned import
+    of that kind missing from the list and on a listed one the overlay no
+    longer imports, so the list only shrinks.

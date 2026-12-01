@@ -270,26 +270,26 @@ class TestEvaluationConfig:
 
 class TestDeriveEvaluationConfigs:
     def test_derive_from_selected_methods(self):
-        from routers.evaluations.config import _derive_evaluation_configs_from_selected_methods
+        from routers.evaluations.config import derive_evaluation_configs_from_selected_methods
         selected = {
             "answer": {
                 "automated": ["exact_match", {"name": "f1", "parameters": {"average": "weighted"}}],
                 "field_mapping": {"prediction_field": "pred_answer", "reference_field": "ref_answer"},
             }
         }
-        configs = _derive_evaluation_configs_from_selected_methods(selected)
+        configs = derive_evaluation_configs_from_selected_methods(selected)
         assert len(configs) == 2
         assert configs[0]["metric"] == "exact_match"
         assert configs[1]["metric"] == "f1"
         assert configs[1].get("metric_parameters") is not None
 
     def test_derive_empty_methods(self):
-        from routers.evaluations.config import _derive_evaluation_configs_from_selected_methods
-        assert _derive_evaluation_configs_from_selected_methods({}) == []
+        from routers.evaluations.config import derive_evaluation_configs_from_selected_methods
+        assert derive_evaluation_configs_from_selected_methods({}) == []
 
     def test_derive_invalid_selections(self):
-        from routers.evaluations.config import _derive_evaluation_configs_from_selected_methods
-        result = _derive_evaluation_configs_from_selected_methods({"field": "not_a_dict"})
+        from routers.evaluations.config import derive_evaluation_configs_from_selected_methods
+        result = derive_evaluation_configs_from_selected_methods({"field": "not_a_dict"})
         assert result == []
 
 

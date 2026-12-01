@@ -661,7 +661,7 @@ class TestExportProjectProjectNotFound:
 #
 # Both exist because EVERY error path used to leave the EvaluationRun row on
 # "running". That stranded the row twice over: the frontend poller spins to its
-# own 300s ceiling before soft-failing, and `_existing_immediate_run` treats
+# own 300s ceiling before soft-failing, and `existing_immediate_run` treats
 # "running" as in-flight so the hourly sweep never retries the annotation.
 # ===========================================================================
 

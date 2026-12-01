@@ -161,7 +161,7 @@ async def test_a_seb_source_gives_a_seb_coding_project(async_test_client, async_
     from starlette.requests import Request
 
     from auth_module.service import db_user_to_user
-    from routers.projects.helpers import enforce_seb
+    from services.project_access import enforce_seb
 
     project = world["project"]
     project.seb_required = True

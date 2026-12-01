@@ -41,7 +41,7 @@ from routers.generation_revoke import (
     generation_run_task_ids,
     send_generation_trial,
 )
-from routers.projects.helpers import (
+from services.project_access import (
     check_project_accessible_async,
     check_project_write_access_async,
     check_user_can_edit_project_async,

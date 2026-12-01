@@ -23,7 +23,7 @@ from org_groups import (
     lti_staff_role,
     role_at_least,
 )
-from routers.projects.helpers import _resolve_effective_role
+from services.project_access import _resolve_effective_role
 
 ROLES = ("ANNOTATOR", "CONTRIBUTOR", "ORG_ADMIN")
 

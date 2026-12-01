@@ -35,7 +35,7 @@ from models import (
 )
 from org_groups import get_lti_attachment_map, get_lti_attachment_map_async, lti_staff_role
 from project_models import MarketplaceEntitlement, Project, ProjectOrganization, Task
-from routers.projects.helpers import (
+from services.project_access import (
     _decide_project_accessible,
     check_project_accessible,
     check_project_accessible_async,
@@ -834,7 +834,7 @@ async def test_creator_keeps_share_links_on_a_linked_exam(
 # --------------------------------------------------------------------------- #
 # The protected-org rule on non-private exams
 # --------------------------------------------------------------------------- #
-from routers.projects.helpers import (  # noqa: E402
+from services.project_access import (  # noqa: E402
     check_project_write_access,
     check_project_write_access_async,
     check_user_can_edit_project,

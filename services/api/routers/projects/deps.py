@@ -39,7 +39,7 @@ from auth_module import require_user
 from database import get_async_db
 from project_models import Project
 
-from routers.projects.helpers import (
+from services.project_access import (
     check_project_accessible_async,
     check_user_can_edit_project_async,
     get_project_access_tier_async,

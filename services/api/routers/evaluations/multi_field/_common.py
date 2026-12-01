@@ -31,7 +31,7 @@ from models import Generation as DBLLMResponse
 from models import ResponseGeneration as DBResponseGeneration
 from project_models import Annotation, Project, Task
 from routers.evaluations.helpers import celery_app, resolve_user_org_for_project
-from routers.projects.helpers import (
+from services.project_access import (
     check_project_accessible,
     check_project_accessible_async,
     check_project_write_access,
@@ -203,7 +203,7 @@ __all__ = [
     # routers.evaluations.helpers
     "celery_app",
     "resolve_user_org_for_project",
-    # routers.projects.helpers
+    # services.project_access
     "check_project_accessible",
     "check_project_accessible_async",
     "check_project_write_access",

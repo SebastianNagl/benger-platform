@@ -25,7 +25,7 @@ from models import (
     User,
 )
 from project_models import Project, ProjectOrganization, Task
-from routers.projects.helpers import (
+from services.project_access import (
     TIER_FULL,
     TIER_PARTICIPANT,
     get_accessible_project_ids,

@@ -148,7 +148,7 @@ class TestStartHumanEvaluationSession:
         app.dependency_overrides[require_user] = lambda: user
         app.dependency_overrides[get_db] = lambda: mock_db
         try:
-            with patch("routers.projects.helpers.check_user_can_edit_project", return_value=False):
+            with patch("services.project_access.check_user_can_edit_project", return_value=False):
                 resp = client.post(
                     "/api/evaluations/human/session/start",
                     json={"project_id": "p-1", "session_type": "likert"},
@@ -164,7 +164,7 @@ class TestStartHumanEvaluationSession:
         app.dependency_overrides[require_user] = lambda: user
         app.dependency_overrides[get_db] = lambda: mock_db
         try:
-            with patch("routers.projects.helpers.check_user_can_edit_project", return_value=True):
+            with patch("services.project_access.check_user_can_edit_project", return_value=True):
                 resp = client.post(
                     "/api/evaluations/human/session/start",
                     json={"project_id": "p-1", "session_type": "likert"},
@@ -190,7 +190,7 @@ class TestStartHumanEvaluationSession:
         app.dependency_overrides[require_user] = lambda: user
         app.dependency_overrides[get_db] = lambda: mock_db
         try:
-            with patch("routers.projects.helpers.check_user_can_edit_project", return_value=True):
+            with patch("services.project_access.check_user_can_edit_project", return_value=True):
                 resp = client.post(
                     "/api/evaluations/human/session/start",
                     json={
@@ -223,7 +223,7 @@ class TestStartHumanEvaluationSession:
         app.dependency_overrides[require_user] = lambda: user
         app.dependency_overrides[get_db] = lambda: mock_db
         try:
-            with patch("routers.projects.helpers.check_user_can_edit_project", return_value=True):
+            with patch("services.project_access.check_user_can_edit_project", return_value=True):
                 resp = client.post(
                     "/api/evaluations/human/session/start",
                     json={"project_id": "p-1", "session_type": "preference"},

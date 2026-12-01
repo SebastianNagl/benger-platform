@@ -148,7 +148,9 @@ async def _logout_all():
         "services.refresh_token_service.revoke_user_tokens_async",
         new=AsyncMock(return_value=1),
     ):
-        await logout_all_devices(current_user=Mock(id="u"), response=response, db=Mock())
+        await logout_all_devices(
+            request=_request(), current_user=Mock(id="u"), response=response, db=Mock()
+        )
     return _set_cookies(response)
 
 

@@ -270,7 +270,9 @@ class TestExtensionLoader:
         # getter and public_api_enabled is an optional hook key.
         # 2.105 adds the real-name switches of orgs and groups
         # (real_name_access, member_privacy.real_name_access, NameMask.switch_ids).
-        assert CORE_API_VERSION == "2.105"
+        # 2.106 gives the overlay's platform imports public homes
+        # (services.project_access, auth_module.auth_cookies session helpers).
+        assert CORE_API_VERSION == "2.106"
 
     def test_tasks_with_feedback_for_user_empty_without_package(self):
         """Community edition: no human-feedback workflow -> empty set."""

@@ -74,7 +74,7 @@ def _as(db_user: User, *, tier="full", can_edit=False, assigned=True):
         ))
         stack.enter_context(patch("routers.projects.deps.check_user_can_edit_project_async", new=edit))
         stack.enter_context(patch("routers.projects.questionnaire.check_user_can_edit_project_async", new=edit))
-        stack.enter_context(patch("routers.projects.helpers.check_user_can_edit_project_async", new=edit))
+        stack.enter_context(patch("services.project_access.check_user_can_edit_project_async", new=edit))
         stack.enter_context(patch(
             "routers.projects.questionnaire.check_task_assigned_to_user_async",
             new=AsyncMock(return_value=assigned),

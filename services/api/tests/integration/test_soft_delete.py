@@ -209,7 +209,7 @@ async def test_bulk_soft_delete_restore_purge(async_test_client, async_test_db):
 async def test_deleted_project_out_of_score_history_and_participant_map(
     async_test_client, async_test_db
 ):
-    from routers.projects.helpers import get_participant_project_ids_async
+    from services.project_access import get_participant_project_ids_async
 
     db = async_test_db
     owner, member = await _user(db), await _user(db)

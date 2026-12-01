@@ -23,7 +23,7 @@ from auth_module.principal import Principal
 from database import get_async_db
 from project_models import Project, ProjectOrganization, Task, project_listable
 from routers.projects.deps import ProjectAccess
-from routers.projects.helpers import (
+from services.project_access import (
     TIER_ATTEMPTED,
     TIER_FULL,
     TIER_PARTICIPANT,

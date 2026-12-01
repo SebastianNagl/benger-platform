@@ -359,7 +359,7 @@ async def public_visitor_project_ids(db, viewer, project_ids: Iterable[Any]) -> 
     from sqlalchemy.orm import selectinload
 
     from project_models import Project
-    from routers.projects.helpers import resolve_project_roles_batch_async
+    from services.project_access import resolve_project_roles_batch_async
 
     projects = (
         (

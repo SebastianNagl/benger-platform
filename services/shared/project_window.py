@@ -10,7 +10,7 @@ live in ``/shared`` so BOTH the api (request gating) and the workers
 (auto-submit timer, which bypasses the API and must honor the window) compute
 the state identically. The api-side *enforcement* wrappers that add the
 editor-exemption check and raise ``HTTPException`` live in
-``routers/projects/helpers.py`` and call these.
+``services/api/services/project_access.py`` and call these.
 """
 
 from datetime import datetime, timezone

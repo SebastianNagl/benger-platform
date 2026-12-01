@@ -271,7 +271,7 @@ async def get_evaluation_samples(
                 detail="Access denied",
             )
         # Ground truth and predictions of every sample: contributors only.
-        from routers.projects.helpers import can_read_all_task_content_async
+        from services.project_access import can_read_all_task_content_async
 
         sample_project = (
             await db.execute(select(Project).where(Project.id == evaluation.project_id))

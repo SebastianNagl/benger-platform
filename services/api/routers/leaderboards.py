@@ -18,7 +18,7 @@ from auth_module.dependencies import get_current_user
 from database import get_async_db
 from models import EvaluationRun, LLMModel, User
 from project_models import Annotation, Project, ProjectOrganization
-from routers.projects.helpers import (
+from services.project_access import (
     check_project_accessible,
     get_accessible_project_ids_async,
 )
@@ -168,8 +168,7 @@ async def _filter_accessible_project_ids_async(
 ) -> Optional[List[str]]:
     """Async twin of `_filter_accessible_project_ids`.
 
-    `check_project_accessible` is sync-only (sync `db.query`, lives in the
-    off-limits routers/projects/helpers.py with no async twin). Bridge the
+    `check_project_accessible` (services/project_access.py) is sync. Bridge the
     whole per-project filter loop through a single `db.run_sync(...)` so it
     executes on a sync Session bound to THIS async session's connection — one
     round-trip into the sync world rather than N awaits, and it stays inside

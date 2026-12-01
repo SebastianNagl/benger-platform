@@ -43,7 +43,7 @@ from project_models import (
     Project,
     ProjectOrganization,
 )
-from routers.projects.helpers import (
+from services.project_access import (
     get_effective_project_role_async,
     get_entitlement_access_async,
 )

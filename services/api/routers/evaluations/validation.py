@@ -11,9 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from auth_module import User, require_user
 from database import get_async_db
 from project_models import Project
-from routers.projects.helpers import (
-    check_project_accessible_async,
-)
+from services.project_access import check_project_accessible_async
 
 logger = logging.getLogger(__name__)
 

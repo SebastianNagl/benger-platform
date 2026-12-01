@@ -56,8 +56,8 @@ from project_models import (
 from models import TaskEvaluation
 
 from routers.projects.deps import ProjectAccess, require_project_access
-from routers.projects.helpers import (
-    attempt_score_from_metrics,
+from routers.projects.helpers import attempt_score_from_metrics
+from services.project_access import (
     check_user_can_manage_shares_async,
     get_share_access_async,
     get_student_read_access_async,
@@ -404,9 +404,7 @@ async def cohort_leaderboard(
     """
     # Access: full tier (owner/editor/org member) OR any participant (share
     # member, entitled/enrolled student, org-exam participant).
-    from routers.projects.helpers import (
-        get_project_access_tier_async,
-    )
+    from services.project_access import get_project_access_tier_async
 
     if await get_project_access_tier_async(db, current_user, project_id) is None:
         raise HTTPException(status_code=403, detail="Access denied")
@@ -597,10 +595,7 @@ async def get_participation(
     (money, resp. org membership is managed by the org).
     ``share_tokens`` lists only the caller's OWN memberships' link tokens.
     """
-    from routers.projects.helpers import (
-        TIER_ATTEMPTED,
-        get_project_access_tier_async,
-    )
+    from services.project_access import TIER_ATTEMPTED, get_project_access_tier_async
 
     tier = await get_project_access_tier_async(db, current_user, project_id)
     if tier is None:

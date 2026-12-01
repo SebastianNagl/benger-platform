@@ -13,7 +13,7 @@ from auth_module import require_user
 from auth_module.models import User as AuthUser
 from database import get_db
 from project_models import Project, Task, TaskDraft, TaskDraftCheckpoint
-from routers.projects.helpers import (
+from services.project_access import (
     check_task_assigned_to_user,
     enforce_seb,
     get_project_access_tier,

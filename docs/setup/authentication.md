@@ -26,14 +26,11 @@ The `ENVIRONMENT` variable controls authentication behavior:
 - `development` - May have relaxed authentication for local development
 
 ### 2. Cookie Security
-When `ENVIRONMENT=production`:
-- Cookies are set with `secure=True` (HTTPS only)
-- Cookies use `httponly=True` (no JavaScript access)
-- Cookies have proper `samesite` settings
+The session cookies are SameSite=Lax and host-only; `access_token` and `refresh_token` are HttpOnly, the session-origin marker is readable by the frontend. They are all written through `services/api/auth_module/auth_cookies.py` and `session_origin.py` (see `cookie_secure` there for the one Secure rule):
+- With `ENVIRONMENT=production` they are always set with `secure=True` (HTTPS only).
+- In any other environment they are Secure when the request arrived over https (the first `X-Forwarded-Proto` value, else the URL scheme), so a staging or dev stack behind TLS gets Secure cookies while plain http on localhost keeps working.
 
-When `ENVIRONMENT=development`:
-- Cookies may work over HTTP for localhost development
-- Less restrictive CORS settings
+When `ENVIRONMENT=development`, CORS settings are also less restrictive.
 
 ### 3. Rate Limiting
 - Login, token and password-reset requests are limited per account and per IP (`services/api/services/auth_rate_limit.py`).

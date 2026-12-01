@@ -36,7 +36,7 @@ from models import EvaluationRun as DBEvaluationRun
 from models import TaskEvaluation
 from project_models import Task
 from redis_cache import get_redis_client
-from routers.projects.helpers import check_project_accessible
+from services.project_access import check_project_accessible
 
 logger = logging.getLogger(__name__)
 

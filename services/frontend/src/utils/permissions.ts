@@ -8,7 +8,7 @@ import { Project } from '@/types/labelStudio'
 
 /**
  * Resolve the effective role a user holds for a project. Mirrors the backend
- * helper of the same intent (services/api/routers/projects/helpers.py:
+ * helper of the same intent (services/api/services/project_access.py:
  * get_effective_project_role).
  *
  * Order:

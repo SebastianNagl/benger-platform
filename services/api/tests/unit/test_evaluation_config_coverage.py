@@ -26,7 +26,7 @@ from auth_module.models import User as AuthUser
 from database import get_db
 from models import User
 from project_models import Project
-from routers.evaluations.config import _derive_evaluation_configs_from_selected_methods
+from routers.evaluations.config import derive_evaluation_configs_from_selected_methods
 
 
 def _uid() -> str:
@@ -106,17 +106,17 @@ def _mock_db():
 
 
 # ---------------------------------------------------------------------------
-# _derive_evaluation_configs_from_selected_methods
+# derive_evaluation_configs_from_selected_methods
 # ---------------------------------------------------------------------------
 
 
 class TestDeriveEvaluationConfigs:
     def test_empty_methods(self):
-        result = _derive_evaluation_configs_from_selected_methods({})
+        result = derive_evaluation_configs_from_selected_methods({})
         assert result == []
 
     def test_non_dict_selections(self):
-        result = _derive_evaluation_configs_from_selected_methods({"field": "not_a_dict"})
+        result = derive_evaluation_configs_from_selected_methods({"field": "not_a_dict"})
         assert result == []
 
     def test_string_metrics(self):
@@ -129,7 +129,7 @@ class TestDeriveEvaluationConfigs:
                 },
             }
         }
-        result = _derive_evaluation_configs_from_selected_methods(selected)
+        result = derive_evaluation_configs_from_selected_methods(selected)
         assert len(result) == 2
         assert result[0]["metric"] == "rouge_l"
         assert result[0]["prediction_fields"] == ["answer"]
@@ -145,7 +145,7 @@ class TestDeriveEvaluationConfigs:
                 "field_mapping": {},
             }
         }
-        result = _derive_evaluation_configs_from_selected_methods(selected)
+        result = derive_evaluation_configs_from_selected_methods(selected)
         assert len(result) == 1
         assert result[0]["metric"] == "llm_judge_custom"
         assert "metric_parameters" in result[0]
@@ -156,7 +156,7 @@ class TestDeriveEvaluationConfigs:
                 "automated": ["rouge_l"],
             }
         }
-        result = _derive_evaluation_configs_from_selected_methods(selected)
+        result = derive_evaluation_configs_from_selected_methods(selected)
         assert len(result) == 1
         assert result[0]["prediction_fields"] == ["answer"]
         assert result[0]["reference_fields"] == ["answer"]

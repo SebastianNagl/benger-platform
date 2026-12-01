@@ -25,7 +25,7 @@ from models import CodeValidation, CodingProject
 from project_models import Project
 from report_models import ProjectReport
 from report_snapshot import apply_section_visibility, build_report_snapshot, public_snapshot
-from routers.projects.helpers import check_project_accessible
+from services.project_access import check_project_accessible
 from tests.integration.test_report_analyses import _estimate, _project, _run, _set_analyses
 from tests.integration.test_report_snapshot_public import _as_user, _user
 

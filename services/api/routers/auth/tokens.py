@@ -1,9 +1,12 @@
 """Auth: token refresh and logout handlers."""
 from datetime import datetime, timezone
 
-from auth_module.auth_cookies import SESSION_TOKEN_COOKIES, expire_legacy_cookies
+from auth_module.auth_cookies import (
+    clear_session_cookies,
+    delete_session_cookie,
+    set_session_cookies,
+)
 from auth_module.models import SessionResponse
-from auth_module.session_origin import clear_session_origin
 
 from ._common import *  # noqa: F401,F403  (binds _common.__all__ — the shared surface)
 
@@ -39,51 +42,24 @@ def refresh_token_endpoint(
         refresh_token=refresh_token, db=db, user_agent=user_agent, ip_address=ip_address
     )
 
-    _settings = get_settings()
     if not token_response:
         # Clear invalid refresh token cookie
-        response.delete_cookie(
-            key="refresh_token",
-            httponly=True,
-            secure=_settings.is_production,
-            samesite="lax",
-            path="/",
-        )
+        delete_session_cookie(response, "refresh_token", request)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or expired refresh token",
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    # Drop domain-wide token cookies of older releases before the new
-    # host-only ones. The session-origin marker is left alone, as refreshes
-    # always do.
-    expire_legacy_cookies(response, SESSION_TOKEN_COOKIES)
-
-    # Set new access token cookie
-    response.set_cookie(
-        key="access_token",
-        value=token_response.access_token,
-        max_age=ACCESS_TOKEN_EXPIRE_MINUTES * 60,
-        httponly=True,
-        secure=_settings.is_production,
-        samesite="lax",
-        path="/",
-    )
-
-    # Set the successor refresh token cookie (rotation). It lives only as
-    # long as the session it continues.
+    # New access token cookie and the successor refresh token cookie
+    # (rotation), which lives only as long as the session it continues.
+    # Legacy domain-wide token cookies are expired first; the session-origin
+    # marker is left alone, as refreshes always do.
+    refresh_max_age = None
     if token_response.refresh_token:
         remaining = token_response.refresh_token_expires_at - datetime.now(timezone.utc)
-        response.set_cookie(
-            key="refresh_token",
-            value=token_response.refresh_token,
-            max_age=max(0, int(remaining.total_seconds())),
-            httponly=True,
-            secure=_settings.is_production,
-            samesite="lax",
-            path="/",
-        )
+        refresh_max_age = max(0, int(remaining.total_seconds()))
+    set_session_cookies(response, token_response, request, refresh_max_age=refresh_max_age)
 
     # Shaped by response_model=SessionResponse: no token in the body.
     return {
@@ -108,24 +84,7 @@ async def logout(
     if refresh_token:
         await revoke_refresh_token_async(db, refresh_token)
 
-    # Clear both cookies
-    _settings = get_settings()
-    response.delete_cookie(
-        key="access_token",
-        httponly=True,
-        secure=_settings.is_production,
-        samesite="lax",
-        path="/",
-    )
-    response.delete_cookie(
-        key="refresh_token",
-        httponly=True,
-        secure=_settings.is_production,
-        samesite="lax",
-        path="/",
-    )
-    clear_session_origin(response)
-    expire_legacy_cookies(response)
+    clear_session_cookies(response, request)
 
     return {"message": "Logged out successfully"}
 
@@ -135,29 +94,14 @@ async def logout_all_devices(
     current_user: User = Depends(require_user),
     response: Response = None,
     db: AsyncSession = Depends(get_async_db),
+    request: Request = None,
 ):
     """Logout from all devices by revoking all refresh tokens"""
     from services.refresh_token_service import revoke_user_tokens_async
     revoked_count = await revoke_user_tokens_async(db, str(current_user.id))
 
     if response:
-        _settings = get_settings()
-        response.delete_cookie(
-            key="access_token",
-            httponly=True,
-            secure=_settings.is_production,
-            samesite="lax",
-            path="/",
-        )
-        response.delete_cookie(
-            key="refresh_token",
-            httponly=True,
-            secure=_settings.is_production,
-            samesite="lax",
-            path="/",
-        )
-        clear_session_origin(response)
-        expire_legacy_cookies(response)
+        clear_session_cookies(response, request)
 
     return {
         "message": "Logged out from all devices successfully",

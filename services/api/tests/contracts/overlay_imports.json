@@ -1,5 +1,5 @@
 {
-  "generated_from": "a3ec3bdc8abf8daa1034a9b7290611119be57a23",
+  "generated_from": "4dd58f77c87039f2fb8c02031af04474027ddeaf",
   "api_shared": [
     {
       "module": "account_activation",
@@ -227,6 +227,7 @@
         "benger_extended/api/routers/immediate_evaluation.py",
         "benger_extended/api/routers/judge_prompts.py",
         "benger_extended/api/routers/korrektur.py",
+        "benger_extended/api/routers/korrektur_grades.py",
         "benger_extended/api/routers/korrektur_items.py",
         "benger_extended/api/routers/korrektur_peer.py",
         "benger_extended/api/routers/leaderboards_human.py",
@@ -291,6 +292,7 @@
         "benger_extended/api/routers/immediate_evaluation.py",
         "benger_extended/api/routers/judge_prompts.py",
         "benger_extended/api/routers/korrektur.py",
+        "benger_extended/api/routers/korrektur_grades.py",
         "benger_extended/api/routers/korrektur_items.py",
         "benger_extended/api/routers/korrektur_peer.py",
         "benger_extended/api/routers/live_activity.py",
@@ -298,7 +300,8 @@
         "benger_extended/api/routers/marketplace.py",
         "benger_extended/api/routers/reviews.py",
         "benger_extended/api/routers/submission_uploads.py",
-        "benger_extended/api/routers/timer.py"
+        "benger_extended/api/routers/timer.py",
+        "benger_extended/korrektur_access.py"
       ]
     },
     {
@@ -468,6 +471,7 @@
         "benger_extended/api/routers/handwriting_ocr.py",
         "benger_extended/api/routers/immediate_evaluation.py",
         "benger_extended/api/routers/korrektur.py",
+        "benger_extended/api/routers/korrektur_grades.py",
         "benger_extended/api/routers/korrektur_items.py",
         "benger_extended/api/routers/korrektur_peer.py",
         "benger_extended/api/routers/leaderboards_human.py",
@@ -1081,6 +1085,7 @@
       "importers": [
         "benger_extended/api/routers/korrektur.py",
         "benger_extended/api/routers/korrektur_items.py",
+        "benger_extended/korrektur_access.py",
         "benger_extended/korrektur_export.py",
         "benger_extended/korrektur_grading.py"
       ]
@@ -1180,10 +1185,10 @@
       "importers": [
         "benger_extended/api/key_routes.py",
         "benger_extended/api/routers/billing.py",
-        "benger_extended/api/routers/korrektur_items.py",
         "benger_extended/api/routers/lti.py",
         "benger_extended/api/routers/lti_pending.py",
         "benger_extended/api/routers/seb.py",
+        "benger_extended/korrektur_access.py",
         "benger_extended/lti/billing.py",
         "benger_extended/lti/consent.py",
         "benger_extended/lti/grade_enqueue.py",
@@ -1304,9 +1309,9 @@
       "module": "models",
       "name": "OrganizationGroupMembership",
       "importers": [
-        "benger_extended/api/routers/korrektur_items.py",
         "benger_extended/api/routers/live_activity.py",
         "benger_extended/api/routers/submission_uploads.py",
+        "benger_extended/korrektur_access.py",
         "benger_extended/live_activity/presence.py",
         "benger_extended/lti/dynamic_registration.py",
         "benger_extended/lti/provisioning.py",
@@ -1322,7 +1327,6 @@
         "benger_extended/api/routers/exam_tool_providers.py",
         "benger_extended/api/routers/flashcards.py",
         "benger_extended/api/routers/immediate_evaluation.py",
-        "benger_extended/api/routers/korrektur_items.py",
         "benger_extended/api/routers/live_activity.py",
         "benger_extended/api/routers/marketplace.py",
         "benger_extended/api/routers/student_decks.py",
@@ -1330,6 +1334,7 @@
         "benger_extended/api/routers/submission_uploads.py",
         "benger_extended/billing/policy.py",
         "benger_extended/billing/service.py",
+        "benger_extended/korrektur_access.py",
         "benger_extended/live_activity/presence.py",
         "benger_extended/lti/billing.py",
         "benger_extended/lti/dynamic_registration.py",
@@ -1337,6 +1342,7 @@
         "benger_extended/lti/provisioning.py",
         "benger_extended/lti/teacher_access.py",
         "benger_extended/marketplace/service.py",
+        "benger_extended/student_discovery.py",
         "benger_extended/uploads/scope.py"
       ]
     },
@@ -1345,9 +1351,9 @@
       "name": "OrganizationRole",
       "importers": [
         "benger_extended/api/routers/exam_tool_providers.py",
-        "benger_extended/api/routers/korrektur_items.py",
         "benger_extended/api/routers/marketplace.py",
         "benger_extended/billing/service.py",
+        "benger_extended/korrektur_access.py",
         "benger_extended/live_activity/presence.py",
         "benger_extended/lti/dynamic_registration.py",
         "benger_extended/lti/provisioning.py",
@@ -1381,9 +1387,13 @@
         "benger_extended/billing/method_selection.py",
         "benger_extended/grading_files.py",
         "benger_extended/grading_import.py",
+        "benger_extended/korrektur_access.py",
         "benger_extended/korrektur_basis.py",
+        "benger_extended/korrektur_blind.py",
         "benger_extended/korrektur_export.py",
         "benger_extended/korrektur_grading.py",
+        "benger_extended/korrektur_queue.py",
+        "benger_extended/korrektur_rows.py",
         "benger_extended/lti/grade_enqueue.py",
         "benger_extended/lti/grade_sync.py",
         "benger_extended/marketplace/service.py",
@@ -1530,7 +1540,8 @@
       "name": "attachment_group_clause",
       "importers": [
         "benger_extended/api/routers/student_decks.py",
-        "benger_extended/api/routers/student_exams.py"
+        "benger_extended/api/routers/student_exams.py",
+        "benger_extended/student_discovery.py"
       ]
     },
     {
@@ -1727,6 +1738,7 @@
         "benger_extended/billing/method_selection.py",
         "benger_extended/grading_files.py",
         "benger_extended/grading_import.py",
+        "benger_extended/korrektur_access.py",
         "benger_extended/korrektur_basis.py",
         "benger_extended/korrektur_export.py",
         "benger_extended/korrektur_grading.py",
@@ -1793,7 +1805,9 @@
         "benger_extended/api/routers/korrektur.py",
         "benger_extended/api/routers/korrektur_items.py",
         "benger_extended/api/routers/student_exams.py",
+        "benger_extended/korrektur_access.py",
         "benger_extended/korrektur_export.py",
+        "benger_extended/korrektur_queue.py",
         "benger_extended/lti/name_visibility.py",
         "benger_extended/withdrawal.py"
       ]
@@ -1802,7 +1816,8 @@
       "module": "project_models",
       "name": "KorrekturReservation",
       "importers": [
-        "benger_extended/api/routers/korrektur_items.py"
+        "benger_extended/api/routers/korrektur_items.py",
+        "benger_extended/korrektur_queue.py"
       ]
     },
     {
@@ -1816,7 +1831,8 @@
         "benger_extended/billing/policy.py",
         "benger_extended/lti/billing.py",
         "benger_extended/lti/consent.py",
-        "benger_extended/marketplace/service.py"
+        "benger_extended/marketplace/service.py",
+        "benger_extended/student_discovery.py"
       ]
     },
     {
@@ -1884,8 +1900,10 @@
         "benger_extended/exam_tools/exam_lock.py",
         "benger_extended/grading_files.py",
         "benger_extended/grading_import.py",
+        "benger_extended/korrektur_access.py",
         "benger_extended/korrektur_export.py",
         "benger_extended/korrektur_grading.py",
+        "benger_extended/korrektur_queue.py",
         "benger_extended/live_activity/presence.py",
         "benger_extended/lti/billing.py",
         "benger_extended/lti/consent.py",
@@ -1896,6 +1914,7 @@
         "benger_extended/marketplace/service.py",
         "benger_extended/peer_grading.py",
         "benger_extended/student_creation.py",
+        "benger_extended/student_discovery.py",
         "benger_extended/uploads/files.py",
         "benger_extended/uploads/scope.py",
         "benger_extended/workers/auto_submit_timer.py",
@@ -1909,7 +1928,6 @@
       "module": "project_models",
       "name": "ProjectOrganization",
       "importers": [
-        "benger_extended/api/routers/korrektur_items.py",
         "benger_extended/api/routers/live_activity.py",
         "benger_extended/api/routers/lti.py",
         "benger_extended/api/routers/student_decks.py",
@@ -1917,10 +1935,12 @@
         "benger_extended/api/routers/student_sharing.py",
         "benger_extended/api/routers/submission_uploads.py",
         "benger_extended/exam_tools/validation.py",
+        "benger_extended/korrektur_access.py",
         "benger_extended/live_activity/presence.py",
         "benger_extended/lti/billing.py",
         "benger_extended/lti/project_linking.py",
         "benger_extended/marketplace/service.py",
+        "benger_extended/student_discovery.py",
         "benger_extended/uploads/scope.py",
         "benger_extended/workers/ocr_tasks.py"
       ]
@@ -1992,6 +2012,7 @@
         "benger_extended/api/routers/handwriting_ocr.py",
         "benger_extended/api/routers/immediate_evaluation.py",
         "benger_extended/api/routers/korrektur.py",
+        "benger_extended/api/routers/korrektur_grades.py",
         "benger_extended/api/routers/korrektur_items.py",
         "benger_extended/api/routers/korrektur_peer.py",
         "benger_extended/api/routers/live_activity.py",
@@ -2009,16 +2030,18 @@
         "benger_extended/exam_tools/access.py",
         "benger_extended/grading_files.py",
         "benger_extended/grading_import.py",
+        "benger_extended/korrektur_access.py",
         "benger_extended/korrektur_basis.py",
         "benger_extended/korrektur_export.py",
         "benger_extended/korrektur_grading.py",
+        "benger_extended/korrektur_queue.py",
         "benger_extended/lti/exam_gate.py",
         "benger_extended/lti/grade_sync.py",
-        "benger_extended/lti/gradebook.py",
         "benger_extended/lti/name_visibility.py",
         "benger_extended/lti/teacher_access.py",
         "benger_extended/peer_grading.py",
         "benger_extended/student_creation.py",
+        "benger_extended/student_discovery.py",
         "benger_extended/uploads/files.py",
         "benger_extended/uploads/scope.py",
         "benger_extended/workers/auto_submit_timer.py",
@@ -2374,7 +2397,7 @@
       "module": "routers.projects.helpers",
       "name": "_build_select_org_exam_participant",
       "importers": [
-        "benger_extended/api/routers/student_exams.py"
+        "benger_extended/student_discovery.py"
       ]
     },
     {
@@ -2398,12 +2421,11 @@
         "benger_extended/api/routers/billing.py",
         "benger_extended/api/routers/feedback_review.py",
         "benger_extended/api/routers/immediate_evaluation.py",
-        "benger_extended/api/routers/korrektur.py",
-        "benger_extended/api/routers/korrektur_items.py",
         "benger_extended/api/routers/leaderboards_human.py",
         "benger_extended/api/routers/lti.py",
         "benger_extended/api/routers/reviews.py",
-        "benger_extended/api/routers/submission_uploads.py"
+        "benger_extended/api/routers/submission_uploads.py",
+        "benger_extended/korrektur_access.py"
       ]
     },
     {
@@ -2411,7 +2433,7 @@
       "name": "check_project_accessible_async",
       "importers": [
         "benger_extended/api/routers/student_decks.py",
-        "benger_extended/api/routers/student_exams.py"
+        "benger_extended/student_discovery.py"
       ]
     },
     {
@@ -2525,8 +2547,7 @@
       "module": "routers.projects.helpers",
       "name": "get_effective_project_role",
       "importers": [
-        "benger_extended/api/routers/korrektur_items.py",
-        "benger_extended/api/routers/korrektur_peer.py"
+        "benger_extended/korrektur_access.py"
       ]
     },
     {
@@ -2541,12 +2562,11 @@
       "name": "get_project_access_tier",
       "importers": [
         "benger_extended/api/routers/handwriting_ocr.py",
-        "benger_extended/api/routers/korrektur.py",
-        "benger_extended/api/routers/korrektur_peer.py",
         "benger_extended/api/routers/lti.py",
         "benger_extended/api/routers/submission_uploads.py",
         "benger_extended/api/routers/timer.py",
         "benger_extended/grading_files.py",
+        "benger_extended/korrektur_access.py",
         "benger_extended/uploads/scope.py"
       ]
     },
@@ -2877,8 +2897,8 @@
       "module": "services.api_key_service",
       "name": "human_membership_clause",
       "importers": [
-        "benger_extended/api/routers/korrektur_items.py",
-        "benger_extended/api/routers/live_activity.py"
+        "benger_extended/api/routers/live_activity.py",
+        "benger_extended/korrektur_access.py"
       ]
     },
     {
@@ -3172,11 +3192,11 @@
       "name": "display_name",
       "importers": [
         "benger_extended/api/routers/grading_imports.py",
-        "benger_extended/api/routers/korrektur.py",
         "benger_extended/api/routers/korrektur_items.py",
         "benger_extended/api/routers/lti.py",
         "benger_extended/grading_files.py",
         "benger_extended/grading_import.py",
+        "benger_extended/korrektur_people.py",
         "benger_extended/lti/name_visibility.py"
       ]
     },
@@ -3184,8 +3204,8 @@
       "module": "user_display",
       "name": "masked_name",
       "importers": [
-        "benger_extended/api/routers/korrektur.py",
         "benger_extended/api/routers/korrektur_items.py",
+        "benger_extended/korrektur_people.py",
         "benger_extended/lti/name_visibility.py"
       ]
     },

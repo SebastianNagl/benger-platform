@@ -13,7 +13,7 @@ from models import OrganizationGroupMembership, OrganizationMembership, User
 from org_groups import attachment_role, best_role, group_member_fan_in_clause, role_at_least
 from project_models import Annotation, ProjectOrganization
 from routers.projects.deps import ProjectAccess, require_project_access
-from routers.projects.helpers import get_effective_project_role_async
+from services.project_access import get_effective_project_role_async
 from services.member_privacy import (
     real_name_access,
     is_public_visitor,

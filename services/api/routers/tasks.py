@@ -148,7 +148,7 @@ class _DataScope:
 
     def task_clause(self):
         """SQL condition over ``Task``: the rows the caller may see."""
-        from routers.projects.helpers import own_active_annotation_exists
+        from services.project_access import own_active_annotation_exists
 
         narrowed = self.attempted_only | self.assigned_only
         clauses = []
@@ -180,7 +180,7 @@ class _DataScope:
         project keeps only the caller's open assignments. Projects outside the
         scope, and attempted-tier projects (read-only), give no task.
         """
-        from routers.projects.helpers import TIER_ATTEMPTED
+        from services.project_access import TIER_ATTEMPTED
 
         ids = {
             pid
@@ -237,7 +237,7 @@ async def _resolve_data_scope(
     """
     from org_groups import get_user_group_context_async
     from project_window import project_reads_allowed
-    from routers.projects.helpers import (
+    from services.project_access import (
         TIER_ATTEMPTED,
         TIER_FULL,
         TIER_PARTICIPANT,
@@ -397,7 +397,7 @@ def _served_task_meta(task: Task, decisions: Dict[str, Optional[Set[str]]]):
 async def _require_edit_rights(db: AsyncSession, user: AuthUser, tasks: Iterable[Task]) -> None:
     """403 unless ``user`` may edit EVERY project the selected tasks belong
     to. Bulk writes are all-or-nothing: a mixed selection is rejected whole."""
-    from routers.projects.helpers import check_user_can_edit_project_async
+    from services.project_access import check_user_can_edit_project_async
 
     for project_id in sorted({t.project_id for t in tasks}):
         if not await check_user_can_edit_project_async(db, user, project_id):

@@ -23,7 +23,7 @@ from project_models import (
     TaskAssignment,
 )
 from project_schemas import SkipTaskRequest, SkipTaskResponse, TaskResponse
-from routers.projects.helpers import (
+from services.project_access import (
     check_project_accessible,
     check_project_accessible_async,
     check_project_write_access,
@@ -101,7 +101,7 @@ __all__ = [
     "SkipTaskRequest",
     "SkipTaskResponse",
     "TaskResponse",
-    # routers.projects.helpers
+    # services.project_access
     "check_project_accessible",
     "check_project_accessible_async",
     "check_project_write_access",
