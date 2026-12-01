@@ -4096,35 +4096,45 @@ def run_single_sample_heavy_metrics(
     the student, because it graded other methods; otherwise this lane does.
 
     Redelivered when its worker is lost (``acks_late``): a job that already
-    wrote its row is not run again, and a run no longer in flight (settled
-    by ``immediate_eval_dispatch.settle_overdue_heavy_lane``) is left alone.
+    wrote its row is not run again. It shares the run with
+    ``immediate_eval_dispatch.settle_overdue_heavy_lane``: it stamps its
+    start (``start_heavy_lane``) and, before each row and before completing
+    the run, checks under the run's lock (``lock_in_flight_run``) that the
+    run is still in flight; a run the settler finished is left alone.
     """
-    from immediate_eval_dispatch import IN_FLIGHT_RUN_STATUSES, heavy_lane_job_has_row
-    from models import EvaluationRun
+    from immediate_eval_dispatch import (
+        heavy_lane_job_has_row,
+        lock_in_flight_run,
+        start_heavy_lane,
+    )
 
+    skipped = {"status": "skipped", "evaluation_record_id": evaluation_record_id}
     db = SessionLocal()
     try:
-        run = db.query(EvaluationRun).filter(EvaluationRun.id == evaluation_record_id).first()
-        if run is None or run.status not in IN_FLIGHT_RUN_STATUSES:
-            return {"status": "skipped", "evaluation_record_id": evaluation_record_id}
-        jobs = [
-            job
-            for job in jobs
-            if not heavy_lane_job_has_row(db, evaluation_record_id, job["judge_run_id"])
-        ]
-        results = [
-            _run_immediate_config_job(
-                job=job,
-                dispatch_eval_id=evaluation_record_id,
-                project_id=project_id,
-                task_id=task_id,
-                annotation_id=annotation_id,
-                organization_id=organization_id,
-                user_id=user_id,
-                task_data=task_data,
+        if not start_heavy_lane(db, evaluation_record_id):
+            return skipped
+        results = []
+        for job in jobs:
+            if lock_in_flight_run(db, evaluation_record_id) is None:
+                return skipped
+            has_row = heavy_lane_job_has_row(db, evaluation_record_id, job["judge_run_id"])
+            db.commit()
+            if has_row:
+                continue
+            results.append(
+                _run_immediate_config_job(
+                    job=job,
+                    dispatch_eval_id=evaluation_record_id,
+                    project_id=project_id,
+                    task_id=task_id,
+                    annotation_id=annotation_id,
+                    organization_id=organization_id,
+                    user_id=user_id,
+                    task_data=task_data,
+                )
             )
-            for job in jobs
-        ]
+        if lock_in_flight_run(db, evaluation_record_id) is None:
+            return skipped
         _complete_immediate_run(
             db,
             evaluation_record_id,
@@ -4170,16 +4180,21 @@ def _fail_heavy_lane(
     announced by the interactive lane), so it is not failed: each semantic
     metric without a row gets an error row and the run is completed.
     Otherwise as on the interactive lane: keep held rows drafts, fail the
-    run and settle it.
+    run and settle it. Each step first checks under the run's lock
+    (``immediate_eval_dispatch.lock_in_flight_run``) that the run is still
+    in flight; a run the deadline settler finished is left alone.
     """
-    db.rollback()
-    if settled:
-        from immediate_eval_dispatch import write_heavy_lane_error_rows
-        from models import EvaluationRun
+    from immediate_eval_dispatch import lock_in_flight_run, write_heavy_lane_error_rows
 
-        run = db.query(EvaluationRun).filter(EvaluationRun.id == evaluation_record_id).first()
-        if run is not None:
-            write_heavy_lane_error_rows(db, run, message)
+    db.rollback()
+    skipped = {"status": "skipped", "evaluation_record_id": evaluation_record_id}
+    run = lock_in_flight_run(db, evaluation_record_id)
+    if run is None:
+        return skipped
+    if settled:
+        write_heavy_lane_error_rows(db, run, message)
+        if lock_in_flight_run(db, evaluation_record_id) is None:
+            return skipped
         _complete_immediate_run(
             db,
             evaluation_record_id,
@@ -4190,6 +4205,8 @@ def _fail_heavy_lane(
         )
         return {"status": "error", "message": message}
     _hold_committed_gradings(db, evaluation_record_id, evaluation_configs)
+    if lock_in_flight_run(db, evaluation_record_id) is None:
+        return skipped
     _mark_immediate_run_failed(db, evaluation_record_id, message)
     _run_grading_finalize_hook(evaluation_record_id, False)
     return {"status": "error", "message": message}

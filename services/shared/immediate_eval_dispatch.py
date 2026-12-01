@@ -64,7 +64,7 @@ from metric_filters import (
 )
 from models import EvaluationJudgeRun, EvaluationRun, TaskEvaluation
 from project_models import Annotation, Project, Task
-from task_rubric_resolution import RUBRIC_MISSING, split_held_rubric_judges
+from task_rubric_resolution import RUBRIC_MISSING, is_rubric_judge, split_held_rubric_judges
 
 logger = logging.getLogger(__name__)
 
@@ -405,12 +405,15 @@ def scan_ungraded(db, project, *, cutoff=None):
     not a candidate. A run for it would finish without a grade, so the
     sweep would dispatch it again every hour, forever. Only
     :func:`sweep_configs` count and only :func:`graded_metrics` grade: a
-    project whose automatic methods are all semantic has no candidates.
+    project whose automatic methods are all semantic has no candidates. A
+    sheet judge held on a task without a usable Bewertungsbogen
+    (``split_held_rubric_judges``) grades nothing there, so on that task the
+    rows of the other methods count, as in
+    :func:`ensure_immediate_evaluation`.
     """
     cfgs = sweep_configs(eligible_configs(project))
     if not cfgs:
         return [], []
-    elig = graded_metrics(cfgs)
 
     q = db.query(Annotation).filter(
         Annotation.project_id == project.id,
@@ -430,8 +433,19 @@ def scan_ungraded(db, project, *, cutoff=None):
         t.id: t
         for t in db.query(Task).filter(Task.id.in_({a.task_id for a in anns})).all()
     }
+    if any(is_rubric_judge(c) for c in cfgs):
+        review_required = bool(getattr(project, "rubric_review_required", False))
+        elig_by_task = {
+            task_id: graded_metrics(
+                split_held_rubric_judges(db, task, cfgs, review_required=review_required)[0]
+            )
+            for task_id, task in tasks_by_id.items()
+        }
+    else:
+        elig_by_task = {}
     candidates, partials = [], []
     for a in anns:
+        elig = elig_by_task.get(a.task_id, graded_metrics(cfgs))
         rows = (
             db.query(TaskEvaluation.metrics)
             .filter(TaskEvaluation.annotation_id == a.id)
@@ -532,9 +546,19 @@ def _existing_immediate_run(db, project_id, annotation):
 #: ``celery_queues.HEAVY_LANE_TASK`` (see :func:`heavy_lane_metadata`).
 HEAVY_LANE_KEY = "heavy_lane"
 
-#: How long past the task's hard time limit a run may wait for its semantic
-#: metrics before :func:`settle_overdue_heavy_lane` settles it without them.
+#: How long past the task's hard time limit a run whose evaluation-lane task
+#: has started may wait for its semantic metrics before
+#: :func:`settle_overdue_heavy_lane` settles it without them.
 HEAVY_LANE_DEADLINE_MARGIN = timedelta(minutes=5)
+
+#: How long a handed-off semantic job may wait in the ``evaluation`` queue
+#: before it is taken for lost. That queue is FIFO and also carries teacher
+#: batch cells of up to an hour each (``celery_queues.QUEUE_TIME_LIMITS``), so
+#: a job behind a draining batch waits long but still runs: two full
+#: batch-cell hard limits, which normal operation does not reach.
+HEAVY_LANE_QUEUE_WAIT_LIMIT = timedelta(
+    seconds=2 * celery_queues.QUEUE_TIME_LIMITS[celery_queues.EVALUATION][1]
+)
 
 HEAVY_LANE_TIMEOUT = "Semantic metric did not finish in time"
 
@@ -562,19 +586,74 @@ def _heavy_lane(run) -> dict:
     return lane if isinstance(lane, dict) else {}
 
 
-def heavy_lane_deadline(run) -> Optional[datetime]:
-    """When a run still waiting for its semantic metrics is overdue: the
-    hand-off plus the task's hard time limit
-    (``celery_queues.time_limits_for``) plus
-    :data:`HEAVY_LANE_DEADLINE_MARGIN`. None for a run without a hand-off."""
+def _lane_time(lane: dict, key: str) -> Optional[datetime]:
     try:
-        queued = datetime.fromisoformat(_heavy_lane(run).get("queued_at"))
+        moment = datetime.fromisoformat(lane.get(key))
     except (TypeError, ValueError):
         return None
-    if queued.tzinfo is None:
-        queued = queued.replace(tzinfo=timezone.utc)
-    _soft, hard = celery_queues.time_limits_for(celery_queues.HEAVY_LANE_TASK)
-    return queued + timedelta(seconds=hard) + HEAVY_LANE_DEADLINE_MARGIN
+    return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
+
+
+def heavy_lane_deadline(run) -> Optional[datetime]:
+    """When a run still waiting for its semantic metrics is overdue.
+
+    Once the evaluation-lane task has started (``started_at``, stamped by
+    :func:`start_heavy_lane`): the start plus the task's hard time limit
+    (``celery_queues.time_limits_for``) plus
+    :data:`HEAVY_LANE_DEADLINE_MARGIN`, so the task is dead by then. While
+    the job still waits in the queue: the hand-off (``queued_at``) plus
+    :data:`HEAVY_LANE_QUEUE_WAIT_LIMIT`. None for a run without a hand-off.
+    """
+    lane = _heavy_lane(run)
+    started = _lane_time(lane, "started_at")
+    if started is not None:
+        _soft, hard = celery_queues.time_limits_for(celery_queues.HEAVY_LANE_TASK)
+        return started + timedelta(seconds=hard) + HEAVY_LANE_DEADLINE_MARGIN
+    queued = _lane_time(lane, "queued_at")
+    return None if queued is None else queued + HEAVY_LANE_QUEUE_WAIT_LIMIT
+
+
+def lock_in_flight_run(db, run_id):
+    """The immediate run ``run_id``, re-read and locked (``SELECT ... FOR
+    UPDATE``) until the session's next commit or rollback, when it is still
+    in flight; else None, with the session rolled back.
+
+    The evaluation-lane task and :func:`settle_overdue_heavy_lane` both take
+    this lock before they write rows or complete or settle the run, so only
+    one of them finishes it.
+    """
+    run = (
+        db.query(EvaluationRun)
+        .filter(EvaluationRun.id == str(run_id))
+        .populate_existing()
+        .with_for_update()
+        .first()
+    )
+    if run is None or run.status not in IN_FLIGHT_RUN_STATUSES:
+        db.rollback()
+        return None
+    return run
+
+
+def start_heavy_lane(db, run_id) -> bool:
+    """Stamp ``heavy_lane.started_at`` on a run still in flight, under
+    :func:`lock_in_flight_run`, and commit. False when the run is no longer
+    in flight (settled meanwhile): the task then does nothing. A redelivered
+    task stamps its own start."""
+    from sqlalchemy.orm.attributes import flag_modified
+
+    run = lock_in_flight_run(db, run_id)
+    if run is None:
+        return False
+    meta = dict(run.eval_metadata or {})
+    meta[HEAVY_LANE_KEY] = {
+        **_heavy_lane(run),
+        "started_at": datetime.now(timezone.utc).isoformat(),
+    }
+    run.eval_metadata = meta
+    flag_modified(run, "eval_metadata")
+    db.commit()
+    return True
 
 
 def heavy_lane_job_has_row(db, run_id, judge_run_id) -> bool:
@@ -683,8 +762,10 @@ def settle_overdue_heavy_lane(db, run, *, now=None) -> bool:
 
     A run that handed its semantic metrics to the evaluation lane
     (:data:`HEAVY_LANE_KEY`) and is still in flight past
-    :func:`heavy_lane_deadline` lost them (a worker killed at the hard time
-    limit or while loading a model, a message that never ran). It gets an
+    :func:`heavy_lane_deadline` lost them (a task killed at its hard time
+    limit, or a job still queued after :data:`HEAVY_LANE_QUEUE_WAIT_LIMIT`).
+    Checked again under :func:`lock_in_flight_run`, the lock the
+    evaluation-lane task takes too, so the two never both finish it. It gets an
     error row for each of them without one
     (:func:`write_heavy_lane_error_rows`), its judge runs are settled from
     their rows, it is completed with its metrics aggregated, and, when the
@@ -696,10 +777,18 @@ def settle_overdue_heavy_lane(db, run, *, now=None) -> bool:
     (:func:`_existing_immediate_run`), the hourly sweep, and an extension's
     status reader. Returns True when it settled the run.
     """
+    now = now or datetime.now(timezone.utc)
     if run is None or run.status not in IN_FLIGHT_RUN_STATUSES:
         return False
     deadline = heavy_lane_deadline(run)
-    if deadline is None or (now or datetime.now(timezone.utc)) < deadline:
+    if deadline is None or now < deadline:
+        return False
+    run = lock_in_flight_run(db, run.id)
+    if run is None:
+        return False
+    deadline = heavy_lane_deadline(run)
+    if deadline is None or now < deadline:
+        db.rollback()
         return False
     settled = bool(_heavy_lane(run).get("settled"))
     write_heavy_lane_error_rows(db, run, HEAVY_LANE_TIMEOUT)
@@ -1280,6 +1369,10 @@ def ensure_immediate_evaluation_outcome(
             RUBRIC_MISSING,
         )
         return EnsureOutcome(run_id, OUTCOME_BLOCKED)
+    if held:
+        graded = _graded_run_id(db, annotation.id, graded_metrics(cfgs))
+        if graded is not None:
+            return EnsureOutcome(graded, OUTCOME_GRADED)
 
     # Billing may refuse the grading (extended edition). Keep one failed run
     # with the reason instead of dispatching a task that cannot run.

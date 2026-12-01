@@ -2563,13 +2563,21 @@ API change).
     without a row get error rows and the run completes; a semantic-only
     grading still fails.
   - ``immediate_eval_dispatch.settle_overdue_heavy_lane(db, run, now=None)``:
-    a run still in flight past ``heavy_lane_deadline(run)`` (the hand-off
-    plus the task's hard limit plus ``HEAVY_LANE_DEADLINE_MARGIN``, 5 min)
-    gets error rows for its missing semantic metrics, is completed with its
-    metrics aggregated and, unless the interactive lane settled it, settled
-    as failed (finalize hook). ``_existing_immediate_run`` (dispatcher,
-    retrigger) and the hourly sweep call it; an extension's status reader
-    may too. Also ``write_heavy_lane_error_rows``, ``heavy_lane_metadata``,
+    a run still in flight past ``heavy_lane_deadline(run)`` gets error rows
+    for its missing semantic metrics, is completed with its metrics
+    aggregated and, unless the interactive lane settled it, settled as
+    failed (finalize hook). Two limits: once the task has started
+    (``heavy_lane.started_at``, stamped by ``start_heavy_lane``), its start
+    plus the task's hard limit plus ``HEAVY_LANE_DEADLINE_MARGIN`` (5 min);
+    while the job still waits in the queue, the hand-off plus
+    ``HEAVY_LANE_QUEUE_WAIT_LIMIT`` (two evaluation batch-cell hard limits,
+    2 h), so a job behind a draining teacher batch still delivers its score.
+    The settler and the task are exclusive writers: both take
+    ``lock_in_flight_run(db, run_id)`` (``SELECT ... FOR UPDATE``) and act
+    only on a run still in flight, so a run gets one completion, one
+    settlement and one notice. ``_existing_immediate_run`` (dispatcher,
+    retrigger) and the hourly sweep call the settler; an extension's status
+    reader may too. Also ``write_heavy_lane_error_rows``, ``heavy_lane_metadata``,
     ``aggregate_immediate_metrics`` and ``run_grading_finalize_hook`` (the
     worker's finalize hook, now shared). ``celery_queues.HEAVY_LANE_TASK``
     names the task.
@@ -2580,6 +2588,9 @@ API change).
     are on-submit best effort and never make an answer a sweep candidate
     (``sweep_configs``: ``scan_ungraded``, ``grading_retry_state``), so a
     project whose only automatic methods are semantic is not backfilled.
+    A sheet judge held for a missing Bewertungsbogen grades nothing, so on
+    that task the remaining methods' rows count (``ensure_immediate_evaluation``
+    after the split, ``scan_ungraded`` per task).
   - ``immediate_eval_dispatch.immediate_configs(db, user_id, configs)``: the
     one selector of what a grading on submit lists and runs (eligible, and
     without a metric whose feature flag is off for the submitter, e.g.
