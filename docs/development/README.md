@@ -338,7 +338,7 @@ docker run -p 3000:3000 benger-frontend
 
 - [FastAPI Documentation](https://fastapi.tiangolo.com/)
 - [Next.js Documentation](https://nextjs.org/docs)
-- [Native Annotation System Documentation](../native-annotation-system.md)
+- [Native Annotation System Documentation](../user-guides/native-annotation-system.md)
 - [PostgreSQL Documentation](https://www.postgresql.org/docs/)
 - [Docker Documentation](https://docs.docker.com/)
 
