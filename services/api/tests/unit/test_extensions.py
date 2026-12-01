@@ -269,11 +269,14 @@ class TestExtensionLoader:
         # write time (grading_basis.regrade_release_review).
         # 2.102 adds the Falllösung and feedback judge token floors
         # (model_defaults.FALLOESUNG_JUDGE_MAX_TOKENS and friends).
-        # 2.103 runs semantic metrics on submit on the evaluation lane
+        # 2.103 lets a review project's gap fill be released by the teacher
+        # (evaluation_methods.gap_filling_row_ids) and adds
+        # grading_basis.register_release_value.
+        # 2.104 runs semantic metrics on submit on the evaluation lane
         # (tasks.run_single_sample_heavy_metrics), adds the selector
         # immediate_eval_dispatch.immediate_configs, the row-score reader
         # metric_values.row_score and annotation_submission.tasks_closed_to.
-        assert CORE_API_VERSION == "2.103"
+        assert CORE_API_VERSION == "2.104"
 
     def test_tasks_with_feedback_for_user_empty_without_package(self):
         """Community edition: no human-feedback workflow -> empty set."""

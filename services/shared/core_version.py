@@ -2505,7 +2505,43 @@ API change).
     bulk lane and in the immediate lane: the immediate dispatch hands the
     Falllösung and inline-judge helpers ``metric_parameters`` whose
     ``max_tokens`` is the resolved, floored value the judge run records.
-2.103 (2026-12-01): a grading on submit runs every automatic method, and
+2.103 (2026-12-01): a review project's later run gives grades the teacher
+  can release, and the platform values a row it releases itself.
+  - ``evaluation_methods.gap_filling_row_ids``: a row held as the
+    platform's draft (``grading_basis.held_for_teacher``: every waiting
+    result carries ``held_review()``, read from the full metrics, also for a
+    mirror row) is no longer disqualified, whatever the project's mode is
+    at finalize, so in a review project a plain batch run's finalize
+    (``tasks._settle_batch_rows``) marks the gap-filling row ``gap_fill``
+    too, with the same tier, official-config, oldest-row and
+    no-other-result checks. Such a row stays a held draft, is not
+    ``gap_fill_only`` and so is its cell's waiting draft
+    (``current_scores.pick_cells``): the teacher's release views list it and
+    the release makes it the student's grade. Every other held batch row
+    (over a graded answer, of another tier, of a research config) stays a
+    batch result nobody is offered to release. Before, no held batch row was
+    ever marked, so a review project's later run gave no student a grade.
+  - The batch grading notice (``tasks._gap_fill_recipient_rows``) skips a
+    ``gap_fill`` row that waits for a teacher
+    (``current_scores.sql_awaits_release`` over the mirror): its release
+    announces it.
+  - ``grading_basis.register_release_value(metric, fn)`` (and
+    ``unregister_release_value(metric)``, type ``ReleaseValue``):
+    ``fn(metrics) -> float | None`` over the row's whole metrics after the
+    release is stamped. When the platform releases a row itself
+    (``stamp_grading_basis`` writing ``regrade_release_review`` or
+    ``batch_release_review``) and ``fn`` answers a number, it stores it as
+    the metric blob's ``value`` and marks the release review
+    ``grading_basis.RELEASE_VALUE_KEY: True``; ``withdraw_batch_release``
+    (a plain batch row that filled no gap) removes the review with its
+    mark and sets a marked blob's ``value`` back to None, whether or not
+    ``fn`` is still registered or its package on. Only the ``{value,
+    method, details}`` shape is valued; a function that raises or answers
+    no number leaves ``value`` as it was, and its withdraw keeps it; owner-tracked and gated like
+    ``register_grading_basis``. A teacher's release and an overlay
+    writer's own release are the overlay's to value: the platform has no
+    teacher release path.
+2.104 (2026-12-01): a grading on submit runs every automatic method, and
   lists only what it runs.
   - ``metric_filters.is_immediate_eligible`` now admits the semantic metrics
     (``HEAVY_METRICS``: bertscore, moverscore, semantic_similarity, factcc,
@@ -2570,7 +2606,7 @@ API change).
 
 import os
 
-CORE_API_VERSION = "2.103"
+CORE_API_VERSION = "2.104"
 
 
 def extended_required() -> bool:

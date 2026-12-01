@@ -3128,7 +3128,9 @@ def _notify_batch_grading_received(db, evaluation) -> None:
     grading on submit (``evaluation_type = "immediate"``) follow that row
     rule. A plain batch run ("start evaluation", research runs) tells only
     the annotators whose grade it gave: the rows of the run its finalize
-    marked ``grading_origin = "gap_fill"`` (:func:`_settle_batch_rows`: a
+    marked ``grading_origin = "gap_fill"`` that do not wait for a teacher
+    (a review project's gap fill is announced by its release;
+    :func:`_settle_batch_rows`: a
     plain batch row never replaces another grade, and a research or other
     tier config fills nothing; :func:`_gap_fill_recipient_rows`, core
     2.101). Never raises.
@@ -3275,17 +3277,23 @@ def _gap_filling_run_rows(db, evaluation) -> tuple:
 def _gap_fill_recipient_rows(db, evaluation) -> List[tuple]:
     """``(completed_by,)`` of every annotation a plain batch run gave its
     grade by filling a gap: its rows :func:`_settle_batch_rows` marked
-    ``grading_origin = "gap_fill"``."""
+    ``grading_origin = "gap_fill"`` that do not wait for a teacher. A held
+    gap fill of a review project is nobody's grade until the teacher
+    releases it, and that release announces it (core 2.103)."""
+    from sqlalchemy import not_
+
+    from current_scores import sql_awaits_release
     from grading_basis import ORIGIN_GAP_FILL
-    from models import TaskEvaluation
+    from models import TaskEvaluationMetricKeys as MK
     from project_models import Annotation
 
     return (
         db.query(Annotation.completed_by)
-        .join(TaskEvaluation, TaskEvaluation.annotation_id == Annotation.id)
+        .join(MK, MK.annotation_id == Annotation.id)
         .filter(
-            TaskEvaluation.evaluation_id == evaluation.id,
-            TaskEvaluation.grading_origin == ORIGIN_GAP_FILL,
+            MK.evaluation_id == evaluation.id,
+            MK.grading_origin == ORIGIN_GAP_FILL,
+            not_(sql_awaits_release(MK.review_status, MK.metrics_lite)),
             Annotation.completed_by.isnot(None),
         )
         .distinct()
@@ -3299,7 +3307,9 @@ def _settle_batch_rows(db, evaluation) -> None:
     ``grading_origin = "gap_fill"`` and is the student's grade from then on;
     every other ``batch`` row of the run loses the judge's write-time release
     (``grading_basis.batch_release_review``), so it is never released,
-    announced or shown to a student (core 2.101). A re-grade run and a
+    announced or shown to a student (core 2.101). In a review project the
+    gap-filling row stays a held draft: it is its cell's waiting draft, and
+    the teacher's release makes it the grade (core 2.103). A re-grade run and a
     grading on submit are left alone, so is a row whose review is anything
     else (a writer's own review, a held draft, a teacher's release). Runs in
     the caller's transaction, holding a per-project advisory lock until it

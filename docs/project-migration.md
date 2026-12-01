@@ -441,7 +441,9 @@ data or another tier; any metric, also one the grading on submit never runs,
 such as a semantic metric) and no other row of that method group graded the answer.
 The run decides that once when it finishes. In an immediate project only such a
 `gap_fill` row keeps the judge's release (`review_status` `released`); the run takes it back from every other
-`batch` row of the run when it finishes, is cancelled or fails. The project's `grading_release_mode`
+`batch` row of the run when it finishes, is cancelled or fails. In a review project
+the `gap_fill` row stays a draft that waits for the teacher (`is_waiting_draft` true),
+and the teacher's release makes it the student's grade. The project's `grading_release_mode`
 (`immediate` or `review`) travels in `project`; an export without it imports
 as a project that follows its evaluation configs. `is_method_current` is true
 for the score the teacher views show for the row's evaluation method and submission: where an
