@@ -848,6 +848,9 @@ async def _seed_graded_attempt(db, exam, student, *, grader_id):
             task_id=task.id,
             annotation_id=annotation.id,
             field_name="loesung",
+            # The judge and the human Korrektur are two methods (two
+            # configs), so each row is the current grading of its own cell.
+            evaluation_config_id=f"cfg-{metric_key}",
             answer_type="long_text",
             ground_truth="...",
             prediction="Anspruch aus § 433 II BGB...",
@@ -930,6 +933,125 @@ async def test_roster_scores_read_nested_canonical_metrics(
         (own,) = r.json()
         assert own["user_id"] == invitee.id
         assert own["is_current_user"] is True
+
+
+async def _seed_attempt_rows(db, exam, student, rows):
+    """A task, one annotation of ``student`` and one ``task_evaluations`` row
+    per ``(model_id, config_id, metrics, created_at)`` in ``rows``, each in
+    its own run."""
+    from models import EvaluationJudgeRun, EvaluationRun, TaskEvaluation
+    from project_models import Annotation, Task
+
+    task = Task(id=str(uuid.uuid4()), project_id=exam.id, data={"sachverhalt": "S"}, inner_id=1)
+    db.add(task)
+    await db.flush()
+    annotation = Annotation(
+        id=str(uuid.uuid4()), task_id=task.id, project_id=exam.id, completed_by=student.id,
+        result=[{"from_name": "loesung", "value": {"text": ["..."]}}],
+    )
+    db.add(annotation)
+    await db.flush()
+    for model_id, config_id, metrics, created_at in rows:
+        run = EvaluationRun(
+            id=str(uuid.uuid4()), project_id=exam.id, model_id=model_id,
+            evaluation_type_ids=[], metrics={}, created_by=exam.created_by,
+        )
+        db.add(run)
+        await db.flush()
+        judge_run = EvaluationJudgeRun(id=str(uuid.uuid4()), evaluation_id=run.id)
+        db.add(judge_run)
+        await db.flush()
+        db.add(TaskEvaluation(
+            id=str(uuid.uuid4()), evaluation_id=run.id, judge_run_id=judge_run.id,
+            task_id=task.id, annotation_id=annotation.id, field_name="loesung",
+            evaluation_config_id=config_id, answer_type="long_text",
+            ground_truth="M", prediction="...", metrics=metrics, passed=True,
+            created_at=created_at,
+        ))
+    await db.commit()
+    return annotation
+
+
+async def _join(client, owner, member, exam):
+    with _as_user(owner):
+        r = await client.post(f"/api/projects/{exam.id}/shares", json={"password": "klausur2026"})
+        token = r.json()["token"]
+    with _as_user(member):
+        r = await client.post(
+            f"/api/shares/{token}/join", json={"password": "klausur2026", "gdpr_consent": True}
+        )
+        assert r.status_code == 200, r.text
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_cohort_scores_read_only_the_current_grading_of_each_cell(
+    async_test_client, async_test_db
+):
+    """The roster and the cohort leaderboard read a member's current grading
+    (shared/current_scores.py), not every row ever written: a re-grade
+    replaces the earlier grading of its cell, and a draft that waits for the
+    teacher's release is no score yet."""
+    from datetime import timedelta
+
+    owner = await _make_user(async_test_db)
+    member = await _make_user(async_test_db)
+    exam = await _make_exam(async_test_db, owner)
+    await _join(async_test_client, owner, member, exam)
+    t0 = datetime.now(timezone.utc)
+    judge = "cfg-judge"
+    await _seed_attempt_rows(async_test_db, exam, member, [
+        # First grading on submit, then a released re-grade of the same cell.
+        ("immediate", judge, {"llm_judge_custom": 0.9, "raw_score": 0.9}, t0),
+        ("immediate", judge, {"llm_judge_custom": 0.4, "raw_score": 0.4}, t0 + timedelta(minutes=1)),
+        # A newer re-grade that still waits for the teacher.
+        ("immediate", judge, {
+            "llm_judge_custom": 0.95,
+            "llm_judge_custom_details": {"review": {"status": "draft", "reason": "regrade"}},
+        }, t0 + timedelta(minutes=2)),
+    ])
+
+    with _as_user(owner):
+        r = await async_test_client.get(f"/api/projects/{exam.id}/shares/roster")
+        assert r.status_code == 200, r.text
+        (row,) = r.json()
+        assert row["best_score"] == pytest.approx(0.4)
+        assert row["last_score"] == pytest.approx(0.4)
+        assert row["attempts"] == 1
+        r = await async_test_client.get(f"/api/projects/{exam.id}/cohort-leaderboard")
+        assert r.status_code == 200, r.text
+        (ranked,) = r.json()
+        assert ranked["best_score"] == pytest.approx(0.4)
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_score_history_reads_the_flat_judge_row(async_test_client, async_test_db):
+    """The judge's grading on submit is stored flat (``{"llm_judge_custom":
+    0.71, "llm_judge_custom_details": {...}}``), the lexical metrics nested.
+    Both reach the student's score history through the one row-score reader;
+    the flat row's ``_grade_points`` twin is no second score."""
+    owner = await _make_user(async_test_db)
+    student = await _make_user(async_test_db)
+    exam = await _make_exam(async_test_db, owner)
+    t0 = datetime.now(timezone.utc)
+    await _seed_attempt_rows(async_test_db, exam, student, [
+        ("immediate", "cfg-judge", {
+            "llm_judge_custom": 0.71,
+            "llm_judge_custom_details": {"score": 4, "reasoning": "ok"},
+            "raw_score": 0.71,
+        }, t0),
+        ("immediate", "cfg-bleu", {
+            "bleu": {"value": 0.32, "method": "bleu", "details": {}},
+            "raw_score": 0.32,
+        }, t0),
+    ])
+
+    with _as_user(student):
+        r = await async_test_client.get("/api/student/score-history")
+        assert r.status_code == 200, r.text
+        scores = sorted(round(p["score"], 2) for p in r.json())
+    assert scores == [0.32, 0.71]
 
 
 @pytest.mark.integration

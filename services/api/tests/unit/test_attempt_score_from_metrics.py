@@ -118,3 +118,59 @@ def test_a_regraded_draft_is_no_attempt_score_until_released():
         "grade_points": 9, "review": {"status": "released"}}}}
     assert attempt_score_from_metrics(released) == 0.6
     assert attempt_grade_points_from_metrics(released) == 9.0
+
+
+# --- The flat row shape (core 2.102) -----------------------------------------
+# The judge's grading on submit stores its score flat, next to a
+# ``<metric>_details`` sibling: ``{"llm_judge_custom": 0.71,
+# "llm_judge_custom_details": {...}, "raw_score": 0.71}``. One reader serves
+# both shapes (``metric_values.row_score``), so every student surface that
+# reads a row's score sees the judge as it sees the lexical metrics.
+
+
+def test_flat_judge_row_is_an_attempt_score():
+    flat = {
+        "llm_judge_custom": 0.71,
+        "llm_judge_custom_details": {"score": 4, "reasoning": "ok"},
+        "raw_score": 0.71,
+    }
+    assert attempt_score_from_metrics(flat) == 0.71
+
+
+def test_flat_and_nested_rows_read_alike():
+    nested = {"bleu": {"value": 0.32, "method": "bleu", "details": {}}, "raw_score": 0.32}
+    flat = {"bleu": 0.32, "raw_score": 0.32}
+    assert attempt_score_from_metrics(nested) == attempt_score_from_metrics(flat) == 0.32
+
+
+def test_flat_noise_siblings_are_no_score():
+    # The grade-points twin is the same grading on another scale, and the
+    # pass flag is a boolean; neither is a 0..1 score.
+    assert attempt_score_from_metrics({
+        "llm_judge_rubric": 0.6,
+        "llm_judge_rubric_grade_points": 9,
+        "llm_judge_rubric_passed": True,
+        "raw_score": 0.6,
+    }) == 0.6
+    assert attempt_score_from_metrics({"llm_judge_rubric_grade_points": 9}) is None
+    assert attempt_score_from_metrics({"raw_score": 0.6}) is None
+    assert attempt_score_from_metrics({"llm_judge_custom": True}) is None
+
+
+def test_flat_draft_waits_for_its_release():
+    draft = {
+        "llm_judge_custom": 0.6,
+        "llm_judge_custom_details": {"review": {"status": "draft", "reason": "regrade"}},
+    }
+    assert attempt_score_from_metrics(draft) is None
+    released = {
+        "llm_judge_custom": 0.6,
+        "llm_judge_custom_details": {"review": {"status": "released"}},
+    }
+    assert attempt_score_from_metrics(released) == 0.6
+
+
+def test_one_shared_reader():
+    from metric_values import row_score
+
+    assert attempt_score_from_metrics is row_score

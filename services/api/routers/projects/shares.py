@@ -54,7 +54,7 @@ from project_models import (
     Task,
 )
 from models import TaskEvaluation
-
+import current_scores
 from routers.projects.deps import ProjectAccess, require_project_access
 from routers.projects.helpers import (
     attempt_score_from_metrics,
@@ -136,25 +136,34 @@ async def _compute_member_scores(
     """Best/last score per member, computed from ``task_evaluations``.
 
     Scores live canonically in ``task_evaluations`` (never denormalized onto
-    the membership row — that drifts on re-grades). A member's attempt score
-    is the unified 0..1 ``value`` of the evaluation attached to their
-    annotation on this project's tasks, extracted from the nested-canonical
-    ``metrics`` shape ``{"<metric_key>": {"value": ...}}`` via
-    :func:`attempt_score_from_metrics` (metric writers never produce a
-    top-level ``value``; reading one here silently zeroed every roster).
-    ``best`` = max across attempts, ``last`` = the most recent. Returns
+    the membership row — that drifts on re-grades). Only a member's current
+    gradings count, by the one rule every grade reader uses
+    (``current_scores.pick_current``): per cell (answer, method, fields) the
+    newest row the member may see, so a re-grade replaces the grading before
+    it and a draft that waits for the teacher's release is no score yet. A
+    row's score is read by :func:`attempt_score_from_metrics` (nested and
+    flat shapes). ``best`` = max across the current gradings of all attempts,
+    ``last`` = the score of the newest attempt (its newest grading). Returns
     ``{user_id: {"best": float|None, "last": float|None, "attempts": int}}``.
     """
     if not user_ids:
         return {}
 
+    project = (
+        await db.execute(select(Project.evaluation_config).where(Project.id == project_id))
+    ).first()
+    configs = current_scores.configs_by_id(project.evaluation_config if project else None)
     stmt = (
         select(
             Annotation.completed_by.label("user_id"),
             Annotation.id.label("annotation_id"),
-            TaskEvaluation.metrics.label("metrics"),
-            TaskEvaluation.id.label("eval_id"),
             Annotation.created_at.label("attempted_at"),
+            TaskEvaluation.id.label("id"),
+            TaskEvaluation.metrics.label("metrics"),
+            TaskEvaluation.evaluation_config_id.label("evaluation_config_id"),
+            TaskEvaluation.field_name.label("field_name"),
+            TaskEvaluation.generation_id.label("generation_id"),
+            TaskEvaluation.created_at.label("created_at"),
         )
         .select_from(TaskEvaluation)
         .join(Annotation, Annotation.id == TaskEvaluation.annotation_id)
@@ -163,26 +172,28 @@ async def _compute_member_scores(
             Task.project_id == project_id,
             Annotation.completed_by.in_(user_ids),
         )
-        # Secondary key makes "last" deterministic when one annotation
-        # carries several evaluation rows (e.g. AI judge + human Korrektur).
-        .order_by(Annotation.created_at.asc(), TaskEvaluation.created_at.asc())
     )
-    rows = (await db.execute(stmt)).all()
+    rows = (await db.execute(stmt)).mappings().all()
+    current = sorted(
+        current_scores.pick_current(rows, configs).values(),
+        # Ascending by attempt, then by grading: the last scored one is "last".
+        key=lambda r: (r["attempted_at"], r["created_at"], str(r["id"])),
+    )
 
     out: dict[str, dict] = {uid: {"best": None, "last": None, "attempts": 0} for uid in user_ids}
     scored_annotations: set[str] = set()
-    for r in rows:
-        score = attempt_score_from_metrics(r.metrics)
+    for r in current:
+        score = attempt_score_from_metrics(r["metrics"])
         if score is None:
             continue
-        agg = out.setdefault(r.user_id, {"best": None, "last": None, "attempts": 0})
+        agg = out.setdefault(r["user_id"], {"best": None, "last": None, "attempts": 0})
         # An attempt = a distinct scored annotation; one annotation may carry
-        # several evaluation rows (AI judge + human Korrektur) but is still
+        # several current gradings (AI judge + human Korrektur) but is still
         # one attempt.
-        if r.annotation_id not in scored_annotations:
-            scored_annotations.add(r.annotation_id)
+        if r["annotation_id"] not in scored_annotations:
+            scored_annotations.add(r["annotation_id"])
             agg["attempts"] += 1
-        agg["last"] = score  # rows are ascending by time -> last wins
+        agg["last"] = score
         agg["best"] = score if agg["best"] is None else max(agg["best"], score)
     return out
 
