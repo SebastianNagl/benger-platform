@@ -159,26 +159,6 @@ class PromptStructureCreate(PromptStructureBase):
     """Schema for creating a new prompt structure"""
 
 
-class PromptStructureUpdate(BaseModel):
-    """Schema for updating an existing prompt structure"""
-
-    name: Optional[str] = Field(None, min_length=1, max_length=255)
-    description: Optional[str] = None
-    system_prompt: Optional[Union[str, Dict[str, Any]]] = None
-    instruction_prompt: Optional[Union[str, Dict[str, Any]]] = None
-    evaluation_prompt: Optional[Union[str, Dict[str, Any]]] = None
-    # LLM-as-Judge specific fields
-    judge_system_prompt: Optional[str] = None
-    judge_instruction_prompt: Optional[str] = None
-    judge_criteria: Optional[List[str]] = None
-    exclude_from_generation: Optional[bool] = None
-    append_schema_instruction: Optional[bool] = None
-    structured_output: Optional[Literal["auto", "off"]] = None
-    format_retry: Optional[Dict[str, Any]] = None
-    answer_schema: Optional[Dict[str, Any]] = None
-    refusal_heuristic: Optional[Dict[str, Any]] = None
-
-
 class PromptStructureResponse(PromptStructureBase):
     """Schema for prompt structure responses"""
 
@@ -191,30 +171,6 @@ class PromptStructureResponse(PromptStructureBase):
             "it appends nothing."
         ),
     )
-
-
-class GenerationConfigStructures(BaseModel):
-    """Schema for generation_config with prompt structures support"""
-
-    selected_configuration: Dict[str, Any] = Field(
-        default_factory=dict,
-        description="Currently selected configuration with models and active_structures",
-    )
-    prompt_structures: Dict[str, PromptStructureBase] = Field(
-        default_factory=dict, description="Map of structure_key to prompt structure definitions"
-    )
-
-    @field_validator('selected_configuration')
-    @classmethod
-    def validate_selected_config(cls, v):
-        """Ensure selected_configuration has required fields"""
-        if not v:
-            return {"models": [], "active_structures": []}
-        if "models" not in v:
-            v["models"] = []
-        if "active_structures" not in v:
-            v["active_structures"] = []
-        return v
 
 
 # Project schemas
@@ -751,17 +707,6 @@ class TaskBase(BaseModel):
     meta: Optional[Dict[str, Any]] = Field(None, description="Task metadata")
 
 
-class TaskCreate(TaskBase):
-    """Schema for creating a task"""
-
-
-class TaskUpdate(BaseModel):
-    """Schema for updating a task"""
-
-    data: Optional[Dict[str, Any]] = None
-    meta: Optional[Dict[str, Any]] = None
-
-
 class TaskResponse(TaskBase):
     """Schema for task responses"""
 
@@ -820,20 +765,6 @@ class AnnotationCreate(AnnotationBase):
     ai_assisted: Optional[bool] = Field(
         False, description="Whether the annotator was allowed AI assistance (derived server-side from instruction variant)"
     )
-
-
-class AnnotationUpdate(BaseModel):
-    """Schema for updating an annotation"""
-
-    result: Optional[List[Dict[str, Any]]] = None
-    draft: Optional[List[Dict[str, Any]]] = None
-    ground_truth: Optional[bool] = None
-    # Review workflow updates (review_result is one of: approved, rejected, fixed)
-    reviewed_by: Optional[str] = None
-    reviewed_at: Optional[datetime] = None
-    review_result: Optional[str] = None
-    review_annotation: Optional[List[Dict[str, Any]]] = None
-    review_comment: Optional[str] = None
 
 
 class AnnotationResponse(AnnotationBase):
@@ -982,26 +913,6 @@ class ReviewSubmit(BaseModel):
     comment: Optional[str] = Field(None, description="Reviewer feedback comment")
 
 
-class ReviewResponse(BaseModel):
-    """Schema for review action response"""
-
-    annotation_id: str
-    review_result: str
-    reviewed_by: str
-    reviewed_at: datetime
-    review_comment: Optional[str] = None
-
-    class Config:
-        from_attributes = True
-
-
-class ReviewPendingItem(BaseModel):
-    """Schema for an annotation pending review"""
-
-    annotation: AnnotationResponse
-    task: TaskResponse
-
-
 class KorrekturCommentCreate(BaseModel):
     """Schema for creating a korrektur comment"""
 
@@ -1072,17 +983,6 @@ class KorrekturStats(BaseModel):
     korrektur_enabled: bool
 
 
-class KorrekturPendingItem(BaseModel):
-    """Schema for a task in the korrektur list"""
-
-    task: TaskResponse
-    annotation_count: int = 0
-    generation_count: int = 0
-    evaluation_count: int = 0
-    korrektur_count: int = 0
-    unresolved_korrektur_count: int = 0
-
-
 class KorrekturTaskDetail(BaseModel):
     """Schema for full task data in korrektur view"""
 
@@ -1113,81 +1013,6 @@ class ProjectImportData(BaseModel):
     korrektur_comments: Optional[List[Dict[str, Any]]] = None
 
 
-class ComprehensiveProjectExport(BaseModel):
-    """Schema for comprehensive round-trip project export"""
-
-    format_version: str = Field(default="2.0.0", description="Export format version")
-    exported_at: str = Field(..., description="Export timestamp")
-    exported_by: str = Field(..., description="User who exported")
-
-    # Core project data
-    project: Dict[str, Any] = Field(..., description="Project configuration and metadata")
-    tasks: List[Dict[str, Any]] = Field(default=[], description="All project tasks")
-    annotations: List[Dict[str, Any]] = Field(default=[], description="All annotations")
-    generations: List[Dict[str, Any]] = Field(default=[], description="All LLM generations")
-    predictions: List[Dict[str, Any]] = Field(default=[], description="All ML predictions")
-
-    # Configuration data
-    prompts: List[Dict[str, Any]] = Field(default=[], description="Task prompts")
-    response_generations: List[Dict[str, Any]] = Field(default=[], description="Generation jobs")
-
-    # User and assignment data
-    task_assignments: List[Dict[str, Any]] = Field(default=[], description="Task assignments")
-    users: List[Dict[str, Any]] = Field(default=[], description="User references for import")
-
-    # Statistics
-    statistics: Dict[str, Any] = Field(default={}, description="Export statistics")
-
-
-class ComprehensiveProjectImport(BaseModel):
-    """Schema for comprehensive round-trip project import"""
-
-    # Import data (same structure as export)
-    export_data: ComprehensiveProjectExport = Field(..., description="Exported project data")
-
-    # Import options
-    import_options: Dict[str, Any] = Field(default={}, description="Import configuration")
-    user_mappings: Optional[Dict[str, str]] = Field(
-        None, description="Map old user IDs to new user IDs"
-    )
-    conflict_resolution: Dict[str, str] = Field(default={}, description="How to handle conflicts")
-    preserve_timestamps: bool = Field(True, description="Keep original timestamps")
-    preserve_user_assignments: bool = Field(
-        True, description="Keep user assignments if users exist"
-    )
-
-
-class ProjectExportRequest(BaseModel):
-    """Schema for export requests"""
-
-    format: str = Field(..., description="Export format: json, csv, tsv, coco, conll")
-    download: bool = Field(True, description="Download as file")
-    filters: Optional[Dict[str, Any]] = Field(None, description="Export filters")
-    include_annotations: bool = Field(True, description="Include annotations")
-    include_predictions: bool = Field(False, description="Include predictions")
-
-
-# LLM specific schemas (BenGER features)
-class LLMGenerationRequest(BaseModel):
-    """Schema for LLM generation requests"""
-
-    model_ids: Optional[List[str]] = Field(
-        None, description="Models to use (overrides project config)"
-    )
-    prompt_template: Optional[str] = Field(None, description="Custom prompt template")
-    temperature: float = Field(0.7, ge=0.0, le=2.0, description="Generation temperature")
-    max_tokens: Optional[int] = Field(None, ge=1, le=8192, description="Maximum tokens")
-    task_ids: Optional[List[int]] = Field(None, description="Specific tasks (default: all)")
-
-
-class LLMEvaluationRequest(BaseModel):
-    """Schema for LLM evaluation requests"""
-
-    evaluation_types: List[str] = Field(..., description="Evaluation methods to apply")
-    include_human_annotations: bool = Field(True, description="Include human annotations")
-    include_llm_responses: bool = Field(True, description="Include LLM responses")
-
-
 # Pagination response
 class PaginatedResponse(BaseModel, Generic[T]):
     """Generic paginated response"""
@@ -1197,29 +1022,6 @@ class PaginatedResponse(BaseModel, Generic[T]):
     page: int
     page_size: int
     pages: int
-
-
-# Label configuration helpers
-class LabelConfigField(BaseModel):
-    """Schema for label config field definition"""
-
-    name: str = Field(..., description="Field name")
-    type: str = Field(..., description="Field type: Text, TextArea, Choices, etc.")
-    to_name: Optional[str] = Field(None, description="Target field name")
-    required: bool = Field(False, description="Is field required")
-    placeholder: Optional[str] = Field(None, description="Placeholder text")
-    choices: Optional[List[str]] = Field(None, description="Choices for Choices field")
-    rows: Optional[int] = Field(None, description="Rows for TextArea")
-
-
-class LabelConfigTemplate(BaseModel):
-    """Schema for label configuration templates"""
-
-    name: str = Field(..., description="Template name")
-    description: Optional[str] = Field(None, description="Template description")
-    config: str = Field(..., description="Label Studio XML config")
-    task_type: str = Field(..., description="Task type this template is for")
-    is_default: bool = Field(False, description="Is default for task type")
 
 
 # Skip task schemas
