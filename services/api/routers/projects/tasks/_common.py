@@ -16,7 +16,6 @@ from database import get_async_db, get_db
 from models import EvaluationRun, Generation, TaskEvaluation, User
 from project_models import (
     Annotation,
-    PostAnnotationResponse,
     Project,
     ProjectOrganization,
     SkippedTask,
@@ -93,7 +92,6 @@ __all__ = [
     "User",
     # project_models
     "Annotation",
-    "PostAnnotationResponse",
     "Project",
     "ProjectOrganization",
     "SkippedTask",

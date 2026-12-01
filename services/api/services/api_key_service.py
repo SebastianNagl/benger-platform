@@ -740,10 +740,6 @@ def revoke_all_for_user_sync(db: Session, user_id: str, by=None, reason=None) ->
     return _revoke_sync(db, _personal_conditions(user_id), by, reason)
 
 
-async def revoke_all_for_user(db: AsyncSession, user_id: str, by=None, reason=None) -> int:
-    return await _revoke(db, _personal_conditions(user_id), by, reason)
-
-
 def build_count_active_personal_keys(user_ids: Sequence[str]):
     return (
         select(ApiKey.user_id, func.count(ApiKey.id))
@@ -840,10 +836,6 @@ async def list_keys_for_org(
 
 async def list_keys_for_user(db: AsyncSession, user_id: str) -> List[ApiKey]:
     return list((await db.execute(build_select_keys_for_user(user_id))).scalars())
-
-
-def list_keys_for_user_sync(db: Session, user_id: str) -> List[ApiKey]:
-    return list(db.execute(build_select_keys_for_user(user_id)).scalars())
 
 
 # ---------------------------------------------------------------------------
@@ -1037,13 +1029,6 @@ def _build_touch_last_used(key_id: str, ip: Optional[str], when: datetime):
     )
 
 
-async def touch_last_used(
-    db: AsyncSession, key_id: str, ip: Optional[str] = None, when: Optional[datetime] = None
-) -> bool:
-    result = await db.execute(_build_touch_last_used(key_id, ip, when or _now()))
-    return (result.rowcount or 0) > 0
-
-
 def touch_last_used_sync(
     db: Session, key_id: str, ip: Optional[str] = None, when: Optional[datetime] = None
 ) -> bool:
@@ -1067,6 +1052,3 @@ async def record_usage(db: AsyncSession, events: Sequence[Dict[str, Any]]) -> in
         await db.execute(_build_touch_last_used(key_id, row["ip_address"], row["created_at"]))
     return len(rows)
 
-
-def build_delete_usage_older_than(cutoff: datetime):
-    return delete(ApiKeyUsageEvent).where(ApiKeyUsageEvent.created_at < cutoff)

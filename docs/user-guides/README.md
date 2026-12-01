@@ -2,41 +2,29 @@
 
 Welcome to the BenGER user documentation. This section contains guides tailored to different user roles and use cases.
 
-## Quick Start Guides
+## Guides
 
-- **[Getting Started](getting-started.md)** - First steps for new users
-- **[Registration & Setup](registration.md)** - Account creation and initial setup
+### Administration
+- **[Admin Guide](admin-guide.md)** - Administrative functions
+- **[Organization Management](organization-management.md)** - Organizations, members and roles
+- **[Task Assignment and Access Control](task-assignment-rbac.md)** - Who sees and works on which task
+- **[Managing Multiple Projects](managing-multiple-projects.md)** - Working across projects
 
-## Role-Based Guides
-
-### For Administrators
-- **[Admin Guide](admin-guide.md)** - Complete administrative functions
-- **[User Management](user-management.md)** - Managing users and permissions
-- **[System Configuration](system-config.md)** - Platform configuration
-
-### For Contributors  
-- **[Contributor Guide](contributor-guide.md)** - Creating tasks and managing projects
-- **[Task Creation](task-creation.md)** - Step-by-step task setup
-- **[Data Upload](data-upload.md)** - Uploading and managing documents
-
-### For Annotators
-- **[Annotator Guide](annotator-guide.md)** - Document annotation workflow
-- **[Native Annotation System](annotation-system.md)** - Using the annotation interface
-- **[Quality Guidelines](annotation-quality.md)** - Best practices for annotations
-
-## Feature Guides
-
-- **[Data Import & Export](data-import-export.md)** - Complete guide to data import/export including BenGER JSON format
+### Projects and data
+- **[Task Types](TASK_TYPES.md)** - The task types a project can use
+- **[Data Import Guide](data-import-guide.md)** - Importing tasks
+- **[Data Formats](data-formats.md)** - Formats the import and export understand
+- **[Data Import & Export](data-import-export.md)** - Complete guide including the BenGER JSON format
+- **[Per-item Answers](per-item-answers.md)** - `<Repeater>` and indexed fields
 - **[Variant Designs](variant-designs.md)** - Declaring, checking and freezing variant experiments (counterfactual and robustness tests)
-- **[Evaluation System](evaluation.md)** - Running model evaluations
-- **[Public API](../public-api.md)** - Using the BenGER API with per-organisation access keys (ships with the next release)
-- **[Export & Integration](export.md)** - Exporting data and integrations
+- **[Project Data Tabs](project-data-tabs.md)** - The data views of a project
+- **[Task Visibility](task-visibility.md)** - Task visibility API
+- **[Object Storage and CDN](object-storage-cdn-guide.md)** - File storage setup
 
-## Troubleshooting
-
-- **[Common Issues](common-issues.md)** - Solutions to frequent problems
-- **[FAQ](faq.md)** - Frequently asked questions
-- **[Support](support.md)** - Getting help
+### Annotation and evaluation
+- **[Native Annotation System](native-annotation-system.md)** - Using the annotation interface
+- **[Inter-annotator Agreement](inter-annotator-agreement.md)** - Agreement metrics
+- **[Public API](../public-api.md)** - Using the BenGER API with per-organisation access keys
 
 ## Language Versions
 

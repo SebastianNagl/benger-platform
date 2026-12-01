@@ -38,7 +38,6 @@ from metric_filters import (  # noqa: F401 — re-exported for legacy callers
     _METRIC_EXCLUDED_KEYS,
     _METRIC_NOISE_SUFFIXES,
     _metric_key_is_real,
-    is_unreleased_feedback,
     metric_awaits_release,
     metric_key_counts_as_evaluation,
 )

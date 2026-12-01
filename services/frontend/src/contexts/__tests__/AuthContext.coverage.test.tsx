@@ -13,7 +13,7 @@
  *   - refreshOrganizations via refreshAuth.
  *   - signup with invitation but no organizations -> flash + /dashboard
  *     (721-724).
- *   - silentTokenRefresh network-error catch (166-168).
+ *   - the session timer swallows a failed refresh.
  */
 import '@/test-utils/locationMock'
 
@@ -145,6 +145,8 @@ describe('AuthContext - coverage complement', () => {
     setOrganizationContextProvider: jest.fn(),
     clearCache: jest.fn(),
     getUser: jest.fn().mockResolvedValue(mockUser),
+    refreshSession: jest.fn().mockResolvedValue(true),
+    sessionLifetimeSeconds: jest.fn().mockReturnValue(null),
     getUserContexts: jest
       .fn()
       .mockResolvedValue({ user: mockUser, organizations: [] }),
@@ -402,14 +404,13 @@ describe('AuthContext - coverage complement', () => {
     expect(mockRouter.push).not.toHaveBeenCalled()
   })
 
-  it('silentTokenRefresh swallows a network error (returns without throwing)', async () => {
+  it('the session timer swallows a failed refresh (returns without throwing)', async () => {
     const { result } = renderHook(() => useAuth(), { wrapper })
     await waitForInit()
     await waitFor(() => expect(result.current.isLoading).toBe(false))
 
-    // Make the periodic refresh's fetch reject; the 25-min interval handler
-    // must not throw.
-    ;(global.fetch as jest.Mock).mockRejectedValue(new Error('network down'))
+    // Make the periodic refresh reject; the timer must not throw.
+    mockApiClient.refreshSession.mockRejectedValue(new Error('network down'))
 
     await act(async () => {
       jest.advanceTimersByTime(25 * 60 * 1000)
@@ -417,6 +418,7 @@ describe('AuthContext - coverage complement', () => {
     })
 
     // Still authenticated; the rejected refresh was caught silently.
+    expect(mockApiClient.refreshSession).toHaveBeenCalled()
     expect(result.current.user).toEqual(mockUser)
   })
 })

@@ -167,7 +167,6 @@ async def _make_project(db, admin, org, **kw):
         min_annotations_per_task=kw.get("min_annotations_per_task", 1),
         maximum_annotations=kw.get("maximum_annotations", 0),
         skip_queue=kw.get("skip_queue", "requeue_for_others"),
-        questionnaire_enabled=kw.get("questionnaire_enabled", False),
         generation_config=kw.get("generation_config", None),
         evaluation_config=kw.get("evaluation_config", None),
         created_at=datetime.now(timezone.utc),
@@ -245,7 +244,6 @@ def _sync_project(db, admin, org, **kw):
         min_annotations_per_task=kw.get("min_annotations_per_task", 1),
         maximum_annotations=kw.get("maximum_annotations", 0),
         skip_queue=kw.get("skip_queue", "requeue_for_others"),
-        questionnaire_enabled=kw.get("questionnaire_enabled", False),
     )
     db.add(p)
     db.flush()

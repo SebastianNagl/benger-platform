@@ -202,7 +202,7 @@ class TestPasswordResetMailOutcome:
             "database.SessionLocal"
         ):
             sg_class.return_value.send_message = send_message
-            from app.auth_module.password_reset import password_reset_service
+            from auth_module.password_reset import password_reset_service
 
             return await password_reset_service.send_password_reset_email(
                 db=MagicMock(), user=user, base_url="https://x.example", language="de"

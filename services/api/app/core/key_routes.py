@@ -283,6 +283,17 @@ PLATFORM_RULES: List[KeyRule] = _flatten(
         allow("/api/users", "admin:platform", methods="read", neutral=True),
         allow("/api/users/{user_id}*", "admin:platform", neutral=True),
         allow("/storage/cdn/invalidate", "admin:platform", neutral=True),
+        allow("/storage/health", "files:read", "admin:platform", methods="read", neutral=True),
+        allow("/storage/cdn/health", "files:read", "admin:platform", methods="read", neutral=True),
+        # Deleting an organization is superadmin only (the handler refuses
+        # everyone else), before the organization area below.
+        allow(
+            "/api/organizations/{organization_id}",
+            "org:manage",
+            "admin:platform",
+            methods="DELETE",
+            neutral=True,
+        ),
         # -- account -------------------------------------------------------- #
         # Notification texts name the project they come from (a grading in
         # a project, a new project of the organization). The counts, the
@@ -600,6 +611,21 @@ PLATFORM_RULES: List[KeyRule] = _flatten(
             methods="POST",
             bind=("body:project_ids",),
         ),
+        # Restoring and purging deleted projects is superadmin only.
+        allow(
+            "/api/projects/bulk-restore",
+            "projects:write",
+            "admin:platform",
+            methods="POST",
+            bind=("body:project_ids",),
+        ),
+        allow(
+            "/api/projects/bulk-purge",
+            "projects:write",
+            "admin:platform",
+            methods="POST",
+            bind=("body:project_ids",),
+        ),
         allow("/api/projects/bulk-*", "projects:write", methods="POST", bind=("body:project_ids",)),
         area("/api/projects/project-imports*", ["projects:read"], ["projects:write", "tasks:write"]),
         allow("/api/projects/tasks/bulk-metadata", "tasks:write", methods="PATCH"),
@@ -622,6 +648,22 @@ PLATFORM_RULES: List[KeyRule] = _flatten(
         # Re-parse of stored answers rewrites their parse result: superadmin
         # only (the handler requires it too), before the read rule below.
         allow("/api/projects/{project_id}/generations/reparse", "admin:platform", methods="POST"),
+        # Superadmin only as well (restore, purge and its job, the stats
+        # recalculation), before the project area at the end.
+        allow("/api/projects/{project_id}/restore", "projects:write", "admin:platform", methods="POST"),
+        allow("/api/projects/{project_id}/purge", "projects:write", "admin:platform", methods="DELETE"),
+        allow(
+            "/api/projects/{project_id}/purge-jobs/{job_id}",
+            "projects:read",
+            "admin:platform",
+            methods="read",
+        ),
+        allow(
+            "/api/projects/{project_id}/recalculate-stats",
+            "projects:write",
+            "admin:platform",
+            methods="POST",
+        ),
         allow("/api/projects/{project_id}/generations/*", "runs:read", methods="read"),
         area("/api/projects/{project_id}/analysis-runs", ["results:read"], ["evaluations:run"]),
         area("/api/projects/{project_id}/analysis-lookups*", ["results:read"], ["evaluations:run"]),
@@ -678,11 +720,6 @@ PLATFORM_RULES: List[KeyRule] = _flatten(
             ["annotations:write"],
         ),
         allow("/api/projects/{project_id}/tasks/{task_id}/draft", "annotations:write", methods="PUT"),
-        allow(
-            "/api/projects/{project_id}/tasks/{task_id}/questionnaire-response",
-            "annotations:write",
-            methods="POST",
-        ),
         allow("/api/projects/{project_id}/tasks/{task_id}/skip", "annotations:write", methods="POST"),
         area("/api/projects/{project_id}/tasks/{task_id}/assignments*", ["tasks:read"], ["tasks:write"]),
         area("/api/projects/{project_id}/tasks*", [REF], ["tasks:write"]),

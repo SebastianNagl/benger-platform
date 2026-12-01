@@ -34,14 +34,6 @@ class TestExtensionLoader:
             else:
                 sys.modules.pop("benger_extended", None)
 
-    def test_get_extended_routers_returns_empty_without_package(self):
-        """Community edition: get_extended_routers returns empty list."""
-        from extensions import get_extended_routers
-
-        # Without loading, should return empty
-        result = get_extended_routers()
-        assert result == []
-
     def test_on_annotation_created_noop_without_package(self):
         """Community edition: on_annotation_created is a no-op."""
         from extensions import on_annotation_created
@@ -115,7 +107,7 @@ class TestExtensionLoader:
         # 2.20 adds the LMS self-service schema (migrations 105/106),
         # public_hosts / user_display / auth_module.org_scope, the five LTI
         # API hooks and the 4-tuple grading dispatch policy with block runs.
-        # The full per-version log lives in services/shared/core_version.py.
+        # The full per-version log lives in docs/core-api-changelog.md.
         # 2.21 makes project read access context-free (every membership
         # counts), adds ProjectResponse.can_edit and the per-row roles.
         # 2.22 retires the selected organization: the creation target and
@@ -272,8 +264,13 @@ class TestExtensionLoader:
         # 2.103 lets a review project's gap fill be released by the teacher
         # (evaluation_methods.gap_filling_row_ids) and adds
         # grading_basis.register_release_value.
-        # 2.104 gives the overlay's platform imports public homes (services.project_access, auth_module.auth_cookies session helpers).
-        assert CORE_API_VERSION == "2.104"
+        # 2.104 is the platform cleanup: overlay-facing shims removed, hook
+        # order is the load order, a master flag is off without
+        # DEFAULT_RUNTIME_STATE, worker_attr_gating raises for an unlisted
+        # getter and public_api_enabled is an optional hook key.
+        # 2.105 gives the overlay's platform imports public homes
+        # (services.project_access, auth_module.auth_cookies session helpers).
+        assert CORE_API_VERSION == "2.105"
 
     def test_tasks_with_feedback_for_user_empty_without_package(self):
         """Community edition: no human-feedback workflow -> empty set."""
@@ -1067,7 +1064,6 @@ class TestEvaluationMethodSelectionHook:
         assert "evaluation_method_selection" in extensions.OPTIONAL_HOOK_KEYS
         # An overlay's handshake test must not require it.
         assert "evaluation_method_selection" in extensions.PENDING_HOOK_KEYS
-        assert extensions.RESERVED_HOOK_KEYS.isdisjoint(extensions.OPTIONAL_HOOK_KEYS)
 
     def test_community_edition_answers_none(self, monkeypatch):
         import extensions

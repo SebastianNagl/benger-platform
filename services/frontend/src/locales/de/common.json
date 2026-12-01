@@ -21,11 +21,8 @@
     "knowledge": "Wissen",
     "signIn": "Anmelden",
     "projectData": "Daten",
-    "members": "Mitglieder",
-    "review": "Überprüfung",
     "myTasks": "Meine Aufgaben",
     "metadata": "Metadaten",
-    "admin": "Administrator",
     "profile": "Profil",
     "task": "Aufgabe",
     "mobile": {
@@ -44,12 +41,10 @@
   "auth": {
     "profileSettings": "Profil-Einstellungen",
     "notificationSettings": "Benachrichtigungs-Einstellungen",
-    "modelSettings": "Eigene Modelle",
     "userManagement": "Benutzerverwaltung",
     "signOut": "Abmelden",
     "signIn": "Anmelden",
     "signUp": "Registrieren",
-    "loggedIn": "Willkommen zurück!",
     "guard": {
       "loading": "Laden...",
       "authRequired": "Anmeldung erforderlich",
@@ -98,9 +93,6 @@
     "title": "Dashboard",
     "subtitle": "Verwalte deine Annotationsprojekte und verfolge den Fortschritt",
     "subtitlePersonal": "Deine offenen Klausuren und Aufgaben, deine Antworten und Ergebnisse auf einen Blick",
-    "totalQuestions": "Gesamte Fragen",
-    "recentDocuments": "Letzte Aufgaben",
-    "viewAll": "Alle anzeigen",
     "quickActions": "Schnellaktionen",
     "stats": {
       "projects": "Projekte",
@@ -151,29 +143,9 @@
       "description": "Bewerte und vergleiche Modellleistung gegen menschliche Annotationen",
       "button": "Evaluierungen anzeigen"
     },
-    "createNewTask": {
-      "title": "Neue Aufgabe erstellen",
-      "description": "Eine neue Annotations- oder Evaluierungsaufgabe einrichten",
-      "button": "Aufgabe erstellen"
-    },
-    "uploadData": {
-      "title": "Daten hochladen",
-      "description": "Dokumente für Annotation importieren",
-      "button": "Dateien hochladen"
-    },
-    "viewEvaluations": {
-      "title": "Evaluierungen anzeigen",
-      "description": "Abgeschlossene Evaluierungen und Metriken überprüfen",
-      "button": "Ergebnisse anzeigen"
-    },
     "personal": {
       "title": "Meine Lernstatistik",
-      "subtitle": "Deine Bewertungen, dein Lernfortschritt und fällige Karten",
       "empty": "Noch keine Bewertungen oder Lernsitzungen.",
-      "collapse": "Einklappen",
-      "expand": "Ausklappen",
-      "show": "Anzeigen",
-      "hide": "Ausblenden",
       "unavailable": "Die Lernstatistik ist in dieser Edition nicht verfügbar."
     },
     "statsUnavailable": "Die Statistiken konnten gerade nicht berechnet werden. Die Werte unten sind deshalb nicht verfügbar, nicht null.",
@@ -183,7 +155,6 @@
     "title": "Projekte",
     "subtitle": "Verwalte deine Annotationsprojekte und verfolge den Fortschritt",
     "archivedSubtitle": "Archivierte Projekte anzeigen und verwalten",
-    "search": "Suchen",
     "archived": "Archiviert",
     "activeProjects": "Aktive Projekte",
     "backToProjects": "Zurück zu Projekten",
@@ -222,8 +193,7 @@
       "organization": "Organisation",
       "tasks": "Aufgaben",
       "annotations": "ANNOTATIONEN",
-      "progress": "Fortschritt",
-      "actions": "Aktionen"
+      "progress": "Fortschritt"
     },
     "noProjects": "Keine Projekte gefunden",
     "noArchivedProjects": "Keine archivierten Projekte.",
@@ -231,8 +201,6 @@
     "noProjectsMatchFilters": "Keine Projekte entsprechen deinen Filtern",
     "adjustFilters": "Versuche, deine Suchkriterien anzupassen",
     "bulkActions": {
-      "delete": "Löschen",
-      "export": "Exportieren",
       "archive": "Archivieren",
       "unarchive": "Aus Archiv holen",
       "archiveTitle": "Projekte archivieren",
@@ -250,12 +218,6 @@
       "editMetadata": "Metadaten bearbeiten",
       "archiveSelected": "Ausgewählte archivieren",
       "deleteSelected": "Ausgewählte löschen"
-    },
-    "pagination": {
-      "showing": "Zeige",
-      "of": "von",
-      "results": "Ergebnissen",
-      "rowsPerPage": "Zeilen pro Seite"
     },
     "creation": {
       "wizard": {
@@ -495,10 +457,6 @@
           "immediateEvaluationHint": "Annotationen automatisch sofort nach dem Absenden evaluieren",
           "batchOnly": "Nur Batch",
           "batchOnlyHint": "Dieses Verfahren lädt ein großes Modell und läuft nur in der Batch-Evaluation, nicht in der Sofort-Evaluation.",
-          "falloesungConfig": "Standard-Falllösung-Konfiguration",
-          "points": "Pkt",
-          "maxTokens": "Max Tokens",
-          "allModelOutputs": "Alle Modellausgaben",
           "name": "Name (optional)",
           "namePlaceholder": "Name der Evaluierungsmethode",
           "predictionField": "Vorhersagefeld",
@@ -672,7 +630,6 @@
         "button": "Klausur strukturiert erfassen",
         "title": "Klausur strukturiert erfassen",
         "apply": "Übernehmen",
-        "appliedHint": "Übernommen — die Klausur wird beim Erstellen als Aufgabe importiert.",
         "autoHint": "Die Klausur wird beim Erstellen des Projekts automatisch als Aufgabe importiert.",
         "missingParts": "Noch nicht ausgefüllt: {parts}. Die Klausur wird trotzdem als Aufgabe importiert und kann später ergänzt werden.",
         "hint": "Sachverhalt, Musterlösung und optionale Teile als eine Klausur-Aufgabe anlegen — Labeling-Vorlage und KI-Korrektur werden automatisch gesetzt."
@@ -683,38 +640,14 @@
       "accessDeniedDescription": "Nur Superadmins, Organisationsadministratoren und Mitwirkende können auf Projektdaten zugreifen",
       "backToOverview": "Zurück zur Projektübersicht",
       "import": "Daten importieren",
-      "export": "Daten exportieren",
       "importSuccess": "Daten erfolgreich importiert",
       "importAlreadyImported": "Diese Datei wurde am {date} bereits in dieses Projekt importiert. Es wurde nichts hinzugefügt.",
       "importFailed": "Fehler beim Importieren der Daten",
-      "importLinkedExamSingleTask": "Diese Klausur ist als Ganzes mit einer Aktivität einer Lernplattform verknüpft und hat daher genau eine Aufgabe. Verknüpfe die Aktivität zuerst mit der Aufgabe der Klausur, danach kannst du weitere Aufgaben importieren.",
-      "exportSuccess": "Daten erfolgreich exportiert",
-      "exportFailed": "Fehler beim Exportieren der Daten"
-    },
-    "tabs": {
-      "members": "Mitglieder",
-      "organizations": "Organisationen",
-      "data": "Daten",
-      "overview": "Übersicht"
+      "importLinkedExamSingleTask": "Diese Klausur ist als Ganzes mit einer Aktivität einer Lernplattform verknüpft und hat daher genau eine Aufgabe. Verknüpfe die Aktivität zuerst mit der Aufgabe der Klausur, danach kannst du weitere Aufgaben importieren."
     },
     "list": {
-      "title": "Projekte",
-      "subtitle": "Verwalte deine Annotationsprojekte und verfolge den Fortschritt",
       "newProject": "Neues Projekt",
       "searchPlaceholder": "Projekte suchen...",
-      "activeProjects": "Aktive Projekte",
-      "archived": "Archiviert",
-      "noProjectsFound": "Keine Projekte gefunden",
-      "noActiveProjects": "Keine aktiven Projekte",
-      "noArchivedProjects": "Keine archivierten Projekte",
-      "tryAdjusting": "Versuche, deine Suchkriterien anzupassen",
-      "createFirst": "Erstelle dein erstes Projekt, um zu beginnen",
-      "createProject": "Projekt erstellen",
-      "archivedAppear": "Archivierte Projekte werden hier angezeigt",
-      "noDescription": "Keine Beschreibung",
-      "tasks": "Aufgaben",
-      "progress": "Fortschritt",
-      "annotations": "{count} Annotationen",
       "deleteProjectsTitle": "Projekte löschen",
       "deleteProjectsMessage": "Bist du sicher, dass du {count} Projekte löschen möchtest? Diese Aktion kann nicht rückgängig gemacht werden.",
       "delete": "Löschen",
@@ -855,59 +788,6 @@
       "docSecurityNote": "Sicherheitshinweis:",
       "docSecurityNoteText": "Sensible Felder wie 'annotations', 'ground_truth', 'reference_answer' werden automatisch gefiltert und niemals an LLMs gesendet."
     },
-    "fieldMapping": {
-      "title": "Feldzuordnung & Vorlage",
-      "editTemplate": "Vorlage bearbeiten",
-      "fieldMappingStatus": "Status der Feldzuordnung",
-      "validationError": "Validierungsfehler - Diese Felder sind nicht in den Daten vorhanden:",
-      "validationErrorHint": "Dies führt zu Annotationsfehlern. Aktualisiere deine Vorlage oder importiere neue Daten.",
-      "unusedFields": "Ungenutzte Felder in deinen Daten:",
-      "unusedFieldsHint": "Erwäge, deine Vorlage zu aktualisieren, um diese Felder zu verwenden.",
-      "labelingConfiguration": "Labeling-Konfiguration",
-      "generateFromData": "Aus Daten generieren",
-      "placeholder": "Gib deine Label Studio-Konfiguration ein...",
-      "updateTemplate": "Vorlage aktualisieren",
-      "autoConfigureTemplate": "Vorlage automatisch konfigurieren",
-      "updateFailed": "Aktualisierung fehlgeschlagen: {error}",
-      "failedUpdateTemplate": "Vorlage konnte nicht aktualisiert werden"
-    },
-    "generationTab": {
-      "tasksWithGenerations": "{count} Aufgaben mit Generierungen",
-      "modelsUsed": "{count} verwendete Modelle",
-      "allModels": "Alle Modelle",
-      "export": "Exportieren",
-      "searchPlaceholder": "Prompts und Antworten durchsuchen...",
-      "showingTasks": "{showing} von {total} Aufgaben mit LLM-Generierungen",
-      "taskId": "Aufgabe #{id}",
-      "responses": "{count} Antworten",
-      "prompt": "Prompt",
-      "llmResponses": "LLM-Antworten",
-      "viewTaskDetails": "Aufgabendetails anzeigen",
-      "noMatchingGenerations": "Keine LLM-Generierungen entsprechen deinen Filtern",
-      "noGenerationsFound": "Keine LLM-Generierungen für dieses Projekt gefunden",
-      "generateResponsesToSee": "Generiere Antworten mit den LLM-Modellen, um sie hier zu sehen"
-    },
-    "evaluationTab": {
-      "evaluatedCount": "{count} ausgewertet",
-      "pendingCount": "{count} ausstehend",
-      "allTasks": "Alle Aufgaben",
-      "evaluated": "Ausgewertet",
-      "pending": "Ausstehend",
-      "export": "Exportieren",
-      "searchPlaceholder": "Auswertungen durchsuchen...",
-      "showingTasks": "{showing} von {total} Aufgaben mit Auswertungsdaten",
-      "taskId": "Aufgaben-ID",
-      "taskData": "Aufgabendaten",
-      "status": "Status",
-      "accuracy": "Genauigkeit",
-      "f1Score": "F1-Wert",
-      "confidence": "Konfidenz",
-      "model": "Modell",
-      "evaluatedColumn": "Ausgewertet",
-      "noMatchingEvaluations": "Keine Auswertungen entsprechen deinen Filtern",
-      "noEvaluationData": "Noch keine Auswertungsdaten verfügbar",
-      "metricsWillAppear": "Auswertungsmetriken erscheinen hier, sobald Aufgaben ausgewertet wurden"
-    },
     "taskAssignment": {
       "assigningTasks": "{count} Aufgabe(n) zuweisen",
       "distributionMethod": "Verteilungsmethode",
@@ -988,7 +868,6 @@
     "wizard": {
       "projectCreatedWithTasks": "Projekt erfolgreich erstellt mit {count} importierten Aufgaben!",
       "projectCreated": "Projekt erfolgreich erstellt!",
-      "orgAssignFailed": "Das Projekt wurde erstellt, aber den ausgewählten Organisationen konnte es nicht zugewiesen werden. Bitte weise sie in den Projekteinstellungen zu.",
       "importDataFailed": "Datenimport fehlgeschlagen: {error}",
       "importDataTimeout": "Der Datenimport ist nach {minutes} Minuten nicht fertig. Das Projekt wurde angelegt; schau später nach, ob seine Aufgaben angekommen sind, oder importiere sie auf der Projektseite erneut.",
       "unknownError": "Unbekannter Fehler",
@@ -1085,19 +964,7 @@
       "title": "Label-Konfiguration",
       "configured": "Konfiguriert",
       "notConfigured": "Nicht konfiguriert",
-      "editConfiguration": "Konfiguration bearbeiten",
-      "noConfigSet": "Keine Label-Konfiguration festgelegt",
-      "configureLabels": "Labels konfigurieren",
       "fieldReferenceHelp": "Verweise in deinem XML mit der Syntax $feldname auf Felder der Aufgabendaten (z. B. $text, $question)."
-    },
-    "generationStructure": {
-      "title": "Generierungsstruktur",
-      "configured": "Konfiguriert",
-      "notConfigured": "Nicht konfiguriert",
-      "editStructure": "Struktur bearbeiten",
-      "noStructureConfigured": "Keine Generierungsstruktur konfiguriert",
-      "description": "Konfiguriere, wie Daten für LLM-Modelle strukturiert werden sollen",
-      "configureStructure": "Struktur konfigurieren"
     },
     "annotationConfiguration": {
       "title": "Annotationskonfiguration"
@@ -1115,10 +982,6 @@
       "title": "Annotationsanweisungen",
       "configured": "Konfiguriert",
       "notConfigured": "Nicht konfiguriert",
-      "editInstructions": "Anweisungen bearbeiten",
-      "noInstructions": "Keine Annotationsanweisungen bereitgestellt.",
-      "clickToAdd": "Klicke auf 'Anweisungen bearbeiten', um welche hinzuzufügen.",
-      "saveInstructions": "Anweisungen speichern",
       "placeholder": "Annotationsanweisungen eingeben..."
     },
     "conditionalInstructions": {
@@ -1141,15 +1004,11 @@
       "errorLoading": "Nicht konfiguriert",
       "selectedCount": "{selected} von {total} ausgewählt",
       "noModelsAvailable": "Keine Modelle verfügbar",
-      "description": "Modelle für LLM-Antwortgenerierung auswählen",
       "loadingModels": "Verfügbare Modelle werden geladen...",
       "noApiKeys": "Keine API-Schlüssel konfiguriert. Bitte konfiguriere API-Schlüssel in deinem Profil, um LLM-Modelle zu verwenden.",
       "configureApiKeys": "API-Schlüssel konfigurieren",
       "failedToLoad": "Fehler beim Laden der Modelle. Bitte versuche es später erneut.",
-      "modelsSelected": "{count} von {total} Modellen ausgewählt",
-      "saveSelection": "Auswahl speichern",
       "noModelsForProfile": "Keine Modelle verfügbar. Bitte konfiguriere API-Schlüssel in deinem Profil.",
-      "onlyCreatorCanSelect": "Nur der Projektersteller und Administratoren können Modelle auswählen.",
       "temperature": "Temp",
       "temperatureFixed": "Dieses Modell erfordert Temperatur=1",
       "temperatureTooltip": "Antwortzufälligkeit (0=Greedy Decoding)",
@@ -1170,7 +1029,6 @@
       "noStructuresYet": "Noch keine Prompt-Strukturen konfiguriert. Erstelle deine erste Struktur, um verschiedene Prompting-Strategien für die Generierung zu definieren.",
       "active": "Aktiv",
       "referencesFields": "Verweist auf Felder:",
-      "editStructure": "Struktur bearbeiten",
       "addPromptStructure": "Prompt-Struktur hinzufügen",
       "editPromptStructure": "Prompt-Struktur bearbeiten",
       "structureKey": "Struktur-Schlüssel",
@@ -1192,7 +1050,6 @@
       "deleting": "Wird gelöscht...",
       "delete": "Löschen",
       "loadingStructures": "Prompt-Strukturen werden geladen...",
-      "onlyCreatorCanManage": "Nur der Projektersteller kann Prompt-Strukturen verwalten",
       "fieldReferenceHelp": "Verwende die Syntax $feldname oder $verschachtelter.pfad, um in deinen Prompts auf Felder der Aufgabendaten zu verweisen.",
       "format": {
         "instructionAppended": "Hängt die Antwortfelder an den Prompt an",
@@ -1280,21 +1137,13 @@
     },
     "evaluation": {
       "title": "Evaluierungskonfiguration",
-      "fieldsConfigured": "{count} Felder konfiguriert",
-      "fieldConfiguredWithMethods": "{fields} Feld konfiguriert ({methods} Methode)",
-      "fieldsConfiguredWithMethods": "{fields} Felder konfiguriert ({methods} Methoden)",
       "notConfigured": "Nicht konfiguriert",
-      "multiFieldConfigSingular": "{count} Konfiguration",
-      "multiFieldConfigPlural": "{count} Konfigurationen",
       "evaluationConfigSingular": "{count} Konfiguration",
       "evaluationConfigPlural": "{count} Konfigurationen",
-      "description": "Evaluierungsmethoden zur Ausführung auswählen",
-      "configureFirst": "Konfiguriere zuerst die Label-Konfiguration, um Evaluierungsmethoden zu aktivieren",
       "runCta": "Evaluierung starten"
     },
     "evaluationDefaults": {
       "description": "Standardeinstellungen für alle LLM-Judge-Evaluierungen in diesem Projekt",
-      "save": "Speichern",
       "defaultTemperature": "Standard-Temperatur",
       "temperatureHelp": "Wird für LLM-Judge verwendet, sofern nicht pro Evaluierung überschrieben (0.0 = deterministisch)",
       "temperatureHelpModeOverride": "Wird ignoriert: aktive Strategie befüllt Temperatur pro Judge-Modell.",
@@ -1315,7 +1164,6 @@
     "generationDefaults": {
       "title": "Generierungs-Standardeinstellungen",
       "description": "Standardeinstellungen für alle LLM-Generierungen in diesem Projekt",
-      "save": "Speichern",
       "defaultTemperature": "Standard-Temperatur",
       "temperatureHelp": "Wird für alle Modelle verwendet, sofern nicht pro Modell überschrieben (0.0 = deterministisch)",
       "temperatureHelpModeOverride": "Wird ignoriert: aktive Strategie befüllt Temperatur pro Modell.",
@@ -1337,12 +1185,9 @@
       "title": "Einstellungen",
       "annotationSettingsTitle": "Annotationsablauf & -verhalten",
       "minAnnotations": "{count} min. Annotationen",
-      "editSettings": "Einstellungen bearbeiten",
-      "saveSettings": "Einstellungen speichern",
       "studentAccess": {
         "links": {
           "title": "Freigabe-Links",
-          "help": "Passwortgeschützte Einladungslinks. Wer beitritt, wird Teilnehmende/r.",
           "empty": "Noch keine Freigabe-Links.",
           "create": "Link erstellen",
           "creating": "Wird erstellt…",
@@ -1355,9 +1200,6 @@
           "listedBadge": "Gelistet",
           "revokedBadge": "Widerrufen",
           "expires": "bis {date}",
-          "uses": "{count} Beitritte",
-          "usesCapped": "{count} / {max} Beitritte",
-          "copy": "Link kopieren",
           "copied": "Link kopiert",
           "copyError": "Link konnte nicht kopiert werden.",
           "rotate": "Passwort erneuern",
@@ -1372,17 +1214,11 @@
         },
         "participants": {
           "title": "Teilnehmende",
-          "help": "Über Freigabe-Links beigetretene Personen.",
           "empty": "Noch keine Teilnehmenden.",
-          "name": "Name",
-          "attempts": "Versuche",
-          "best": "Beste",
-          "last": "Letzte",
           "joined": "Beigetreten",
           "remove": "Entfernen",
           "confirmRemove": "{name} entfernen? Die Person verliert den Zugang; bisherige Versuche bleiben erhalten.",
-          "removed": "Teilnehmende/r entfernt.",
-          "error": "Teilnehmende konnten nicht geladen werden."
+          "removed": "Teilnehmende/r entfernt."
         }
       },
       "featureVisibility": {
@@ -1409,17 +1245,10 @@
         "annotatorStepDetailHelp": "Wenn aktiviert, sehen Annotatoren nach ihrer Abgabe die Punkte und Begründungen zu jedem Schritt des Bewertungsbogens. Note und Gesamtpunkte sind immer sichtbar. Die Hinweise des Bewertungsbogens bleiben verborgen, solange die Musterlösung nicht angezeigt wird. Sie ist unabhängig von der Musterlösung: neue Projekte zeigen die Schritte standardmäßig an. Bei älteren Projekten, in denen sie nie gesetzt wurde, übernimmt sie den Wert der Einstellung darüber.",
         "restorableCheckpoints": "Wiederherstellbare Zwischenstände speichern",
         "restorableCheckpointsHelp": "Speichert regelmäßig (alle 5 Minuten) Zwischenstände der laufenden Bearbeitung, sodass Annotatoren einen früheren Stand wiederherstellen können. Die Zwischenstände bleiben auch nach der Abgabe erhalten.",
-        "samplingMethod": "Aufgaben-Sampling-Methode",
-        "samplingMethodHelp": "Wie Aufgaben den Annotatoren präsentiert werden",
         "modes": {
           "open": "Offen (Alle Mitglieder können alle Aufgaben sehen)",
           "manual": "Manuell (Aufgaben müssen Benutzern zugewiesen werden)",
           "auto": "Automatisch (Automatisch an Annotatoren verteilen)"
-        },
-        "sampling": {
-          "sequential": "Sequenziell",
-          "random": "Zufällig",
-          "uniform": "Gleichmäßig"
         },
         "annotations": {
           "single": "1 (Einzelannotation)",
@@ -1460,10 +1289,6 @@
         "requireConfirmBeforeSubmit": "Bestätigung vor Abgabe erforderlich",
         "requireConfirmBeforeSubmitHelp": "Annotatoren müssen eine Bestätigungscheckbox ankreuzen, bevor sie abgeben können. Wird bei automatischer Abgabe nach Zeitablauf übersprungen."
       },
-      "annotationTimeLimit": "Zeitlimit für Annotation",
-      "annotationTimeLimitDescription": "Maximale Zeit für jede Annotationsaufgabe festlegen",
-      "timeLimitMinutes": "Zeitlimit",
-      "minutes": "Minuten",
       "review": {
         "title": "Überprüfungsphase",
         "enableReview": "Überprüfungsphase aktivieren",
@@ -1477,15 +1302,6 @@
         "bothHelp": "Prüfer wählt zwischen direkter Bearbeitung oder unabhängiger Annotation",
         "allowSelfReview": "Selbstüberprüfung erlauben",
         "allowSelfReviewDescription": "Wenn aktiviert, können Annotatoren ihre eigenen Annotationen überprüfen"
-      },
-      "korrektur": {
-        "title": "Korrektur-Phase",
-        "enable": "Korrektur aktivieren",
-        "enableDescription": "Wird im Projekt-Wizard unter Evaluation Methods → Human Evaluation aktiviert.",
-        "highlightLabels": "Hervorhebungs-Labels",
-        "highlightLabelsDescription": "Farbige Labels zur Texthervorhebung in der Korrektur definieren",
-        "labelName": "Label-Name",
-        "addLabel": "Label hinzufügen"
       },
       "accessWindow": {
         "title": "Zeitfenster für den Zugriff",
@@ -1505,7 +1321,6 @@
         "parameters": "Parameter",
         "runs": "Läufe",
         "timing": "Zeitpunkt",
-        "korrektur": "Korrektur",
         "release": "Freigabe"
       }
     },
@@ -1515,12 +1330,10 @@
       "allTasksAnnotated": "Alle Aufgaben annotiert",
       "projectData": "Projektdaten",
       "myTasks": "Meine Aufgaben",
-      "workloadDashboard": "Arbeitsbelastung-Dashboard",
       "generation": "Generierung",
       "evaluations": "Evaluierungen",
       "reviewWorkflow": "Review-Workflow",
-      "korrektur": "Menschl. Korrektur",
-      "members": "Mitglieder"
+      "korrektur": "Menschl. Korrektur"
     },
     "billing": {
       "title": "Abrechnung",
@@ -1566,7 +1379,6 @@
         "unpublish": "Veröffentlichung zurückziehen",
         "processing": "Wird verarbeitet...",
         "confirmPublishTitle": "Bericht veröffentlichen?",
-        "confirmPublishMessage": "Dadurch wird der Bericht für alle Benutzer in den Projektorganisationen sichtbar.",
         "confirmUnpublishTitle": "Veröffentlichung zurückziehen?",
         "confirmUnpublishMessage": "Dadurch wird der Bericht aus der öffentlichen Berichtsliste entfernt. Du kannst ihn später erneut veröffentlichen.",
         "cancel": "Abbrechen",
@@ -1622,15 +1434,10 @@
           "interpretationPlaceholder": "Gib eine Interpretation der Evaluierungsergebnisse an",
           "conclusions": "Schlussfolgerungen (optional)",
           "conclusionsPlaceholder": "Fasse die wichtigsten Erkenntnisse und Schlussfolgerungen zusammen",
-          "visibleMetrics": "Im Diagramm sichtbare Metriken",
           "visibleMetricsHint": "Deaktiviere Metriken, die du nicht veröffentlichen möchtest.",
           "selectAll": "Alle auswählen",
           "clearAll": "Alle abwählen",
-          "noMetricsAvailable": "Für dieses Projekt liegen noch keine Evaluierungsmetriken vor.",
-          "availableViews": "Verfügbare Diagrammansichten",
-          "availableViewsHint": "Wähle, zwischen welchen Visualisierungen der Bericht-Leser wechseln kann.",
-          "defaultView": "Standardansicht",
-          "defaultViewHint": "Ansicht, die beim Öffnen des Berichts angezeigt wird."
+          "noMetricsAvailable": "Für dieses Projekt liegen noch keine Evaluierungsmetriken vor."
         },
         "savedSuccessfully": "Bericht erfolgreich gespeichert",
         "failedToSave": "Fehler beim Speichern des Berichts",
@@ -1642,7 +1449,6 @@
       "cancel": "Abbrechen",
       "saving": "Wird gespeichert...",
       "titlePlaceholder": "Beschreibung hinzufügen...",
-      "titleCannotBeEmpty": "Titel kann nicht leer sein",
       "addDescription": "Beschreibung hinzufügen"
     },
     "sharing": {
@@ -1685,8 +1491,7 @@
       "cannotLeaveAttempted": "Deine Abgabe bleibt für dich einsehbar. Diesen Zugang kannst du nicht verlassen."
     },
     "deck": {
-      "title": "Kartenstapel",
-      "subtitle": "Lernen, Karten verwalten, exportieren"
+      "title": "Kartenstapel"
     },
     "icon": {
       "saveFailed": "Symbol konnte nicht gespeichert werden."
@@ -2322,15 +2127,11 @@
     "changing": "Wird geändert...",
     "changePasswordButton": "Passwort ändern",
     "accountInfo": "Kontoinformationen",
-    "accountStatus": "Kontostatus:",
-    "active": "Aktiv",
-    "inactive": "Inaktiv",
     "memberSince": "Mitglied seit:",
     "lastUpdated": "Zuletzt aktualisiert:",
     "apiKeysManagement": "API-Schlüssel-Verwaltung",
     "hide": "Ausblenden",
     "show": "Anzeigen",
-    "apiSettings": "API-Einstellungen",
     "apiKeysDescription": "Verwalte deine persönlichen API-Schlüssel für LLM-Anbieter. Diese Schlüssel werden verschlüsselt und sicher gespeichert.",
     "orgProvidesKeys": "Für Projekte in {names} stellt die Organisation die API-Schlüssel bereit. Deine eigenen Schlüssel gelten für private Projekte.",
     "optionalInfo": "Weitere Informationen",
@@ -2348,12 +2149,6 @@
     "legalDescription": "Dein juristischer Hintergrund und deine Expertise",
     "legalExpertiseLevel": "Juristische Expertise-Stufe",
     "selectExpertiseLevel": "Wähle deine Expertise-Stufe",
-    "expertiseLevel0": "0 - Keine juristische Erfahrung",
-    "expertiseLevel1": "1 - Grundlegende juristische Kenntnisse",
-    "expertiseLevel2": "2 - Einige juristische Ausbildung",
-    "expertiseLevel3": "3 - Jurastudent oder Rechtsassistent",
-    "expertiseLevel4": "4 - Junior-Jurist",
-    "expertiseLevel5": "5 - Erfahrener Jurist",
     "germanProficiency": "Deutschkenntnisse",
     "selectGender": "Geschlecht auswählen",
     "selectGermanProficiency": "Wähle dein Sprachniveau",
@@ -2364,19 +2159,7 @@
     "examBundesland": "Bundesland des Examens",
     "selectExamBundesland": "Bundesland wählen",
     "examBundeslandHelp": "Das Bundesland, in dem du dein Staatsexamen schreibst oder geschrieben hast.",
-    "legalSpecializations": "Rechtliche Spezialisierungen",
     "germanStateExams": "Deutsche Juristische Staatsexamina",
-    "stateExamsDescription": "Optional: Informationen zu deinen deutschen Staatsexamina",
-    "stateExamsCount": "Anzahl abgeschlossener Staatsexamina",
-    "selectExamsCount": "Anzahl der Examina auswählen",
-    "examsCount0": "0 - Keine Examina abgeschlossen",
-    "examsCount1": "1 - Erstes Staatsexamen",
-    "examsCount2": "2 - Beide Staatsexamina",
-    "firstStateExam": "Erstes Staatsexamen",
-    "secondStateExam": "Zweites Staatsexamen",
-    "examLocation": "Ort (z.B. Bayern, Berlin)",
-    "examDate": "Datum des Examens",
-    "examGrade": "Erhaltene Note",
     "privacySettings": "Datenschutz-Einstellungen",
     "yourPseudonym": "Dein Pseudonym",
     "pseudonymNote": "Dein eindeutiges Pseudonym zum Schutz deiner Privatsphäre",
@@ -2408,7 +2191,6 @@
     "competencePublic": "Ich bin zuversichtlich, juristische Fragestellungen im Bereich des Öffentlichen Rechts selbstständig und korrekt bearbeiten zu können.",
     "competenceCriminal": "Ich bin zuversichtlich, juristische Fragestellungen im Bereich des Strafrechts selbstständig und korrekt bearbeiten zu können.",
     "gradesTitle": "Akademische Noten",
-    "gradesDescription": "Gib deine Noten ein, sofern diese auf dein Erfahrungsniveau zutreffen.",
     "gradeZwischenpruefung": "Durchschnittsnote Zwischenprüfung",
     "gradeVorgeruecktenubung": "Durchschnittsnote Übung für Fortgeschrittene",
     "gradeFirstStaatsexamen": "Durchschnittsnote Erstes Staatsexamen",
@@ -2416,7 +2198,6 @@
     "lastConfirmed": "Zuletzt bestätigt",
     "psychometricScales": "Psychometrische Skalen",
     "psychometricScalesDescription": "Bitte bewerte deine Zustimmung zu den folgenden Aussagen.",
-    "psychometricDescription": "Bitte bewerte deine Zustimmung zu den folgenden Aussagen.",
     "atiS": {
       "title": "ATI-S (Affinität zur Technologieinteraktion - Kurzform)",
       "item1": "Ich beschäftige mich gern genauer mit technischen Systemen.",
@@ -2503,18 +2284,10 @@
     "noData": "Keine Annotationen für diesen Zeitraum gefunden.",
     "noSearchResults": "Keine Annotatoren gefunden, die deiner Suche entsprechen.",
     "retry": "Erneut versuchen",
-    "filterByProject": "Nach Projekt filtern:",
     "allProjects": "Alle Projekte",
-    "projects": "Projekte",
     "projectsSelected": "Projekte",
     "searchPlaceholder": "Nach Name oder Pseudonym suchen...",
-    "showSearch": "Suche anzeigen",
-    "hideSearch": "Suche ausblenden",
     "notStarted": "Noch nicht begonnen",
-    "llmComingSoon": {
-      "title": "LLM-Bestenliste demnächst verfügbar",
-      "description": "LLM-Leistungsrankings werden in einem zukünftigen Update verfügbar sein."
-    },
     "llm": {
       "loadFailed": "LLM-Rangliste konnte nicht geladen werden",
       "firstPlace": "1. Platz",
@@ -2535,8 +2308,6 @@
       "noDataTitle": "Keine Ranglisten-Daten",
       "noDataDescription": "Keine LLM-Evaluierungen für die ausgewählten Filter gefunden.",
       "model": "Modell",
-      "provider": "Anbieter",
-      "evaluations": "Evaluierungen",
       "samples": "Stichproben",
       "generations": "Generierungen",
       "lastEvaluated": "Zuletzt evaluiert",
@@ -2575,35 +2346,16 @@
   },
   "fields": {
     "pdf": {
-      "title": "PDF-Betrachter",
-      "loading": "PDF wird geladen...",
       "loadError": "Fehler beim Laden der PDF",
       "noFile": "Keine PDF-Datei verfügbar",
       "page": "Seite",
-      "of": "von",
       "zoom": "Zoom",
       "zoomIn": "Vergrößern",
       "zoomOut": "Verkleinern",
-      "resetZoom": "Zoom zurücksetzen",
-      "fitToWidth": "An Breite anpassen",
-      "fitToPage": "An Seite anpassen",
-      "rotate": "Drehen",
-      "rotateLeft": "Nach links drehen",
-      "rotateRight": "Nach rechts drehen",
-      "download": "Herunterladen",
-      "print": "Drucken",
       "fullscreen": "Vollbild",
-      "exitFullscreen": "Vollbild verlassen",
-      "navigation": "Navigation",
       "previousPage": "Vorherige Seite",
       "nextPage": "Nächste Seite",
-      "goToPage": "Gehe zu Seite",
       "pageNumber": "Seitennummer",
-      "invalidPage": "Ungültige Seitennummer",
-      "search": "Suchen",
-      "searchPlaceholder": "Im Dokument suchen...",
-      "noResults": "Keine Ergebnisse gefunden",
-      "resultCount": "{current} von {total} Ergebnissen",
       "placeholder": "PDF-Betrachter-Platzhalter",
       "placeholderDescription": "In einer Produktionsumgebung würde dies den tatsächlichen PDF-Inhalt mit einer Bibliothek wie react-pdf oder pdfjs-dist anzeigen.",
       "currentSettings": "Aktuelle Einstellungen:",
@@ -2628,9 +2380,7 @@
     "clickToRemove": "Klicken zum Entfernen",
     "highlightInstructions": "Text auswählen zum Hervorheben. Hervorgehobenen Text anklicken zum Entfernen.",
     "highlightsCount": "Hervorhebungen ({count})",
-    "remove": "Entfernen",
-    "yes": "Ja",
-    "no": "Nein"
+    "remove": "Entfernen"
   },
   "login": {
     "title": "Bei deinem Konto anmelden",
@@ -2645,7 +2395,6 @@
     "loading": "Lädt...",
     "button": "Anmelden",
     "redirecting": "Weiterleitung...",
-    "autoLoginFailed": "Automatische Anmeldung fehlgeschlagen. Bitte melde dich manuell an.",
     "failed": "Anmeldung fehlgeschlagen"
   },
   "register": {
@@ -2671,8 +2420,6 @@
     "usernameRequired": "Bitte gib einen Benutzernamen ein",
     "emailRequired": "Bitte gib eine E-Mail-Adresse ein",
     "nameRequired": "Bitte gib deinen Namen ein",
-    "competenceRequired": "Bitte bewerte deine Kompetenz in allen Rechtsgebieten",
-    "psychometricRequired": "Bitte beantworte alle Fragen der psychometrischen Skalen",
     "optionalPageNotice": "Diese Seite ist optional und kann übersprungen werden. Wenn du diese Angaben machen möchtest, werden sie ausschließlich anonymisiert für unsere Forschung verwendet.",
     "researchConsent": {
       "required": "Um ein Konto zu erstellen, musst du der Forschungsdatennutzungsrichtlinie zustimmen"
@@ -2694,11 +2441,9 @@
     "legalExpertiseLevel": "Juristische Expertise",
     "legalExpertiseLevelRequired": "Bitte wähle deine juristische Expertise aus",
     "germanProficiencyLabel": "Deutschkenntnisse",
-    "germanProficiencyRequired": "Bitte wähle dein Deutschniveau aus",
     "degreeProgramType": "Studiengang",
     "currentSemester": "Aktuelles Semester",
     "currentSemesterPlaceholder": "z.B. 5",
-    "legalSpecializations": "Rechtsbereiche",
     "optionalField": "(optional)",
     "selectOption": "Bitte wählen...",
     "expertiseLevel": {
@@ -2723,16 +2468,6 @@
       "promotion": "Promotion",
       "notApplicable": "Nicht zutreffend"
     },
-    "specialization": {
-      "civilLaw": "Zivilrecht",
-      "criminalLaw": "Strafrecht",
-      "publicAdministrativeLaw": "Öffentliches Recht/Verwaltungsrecht",
-      "euInternationalLaw": "EU-Recht/Völkerrecht",
-      "taxLaw": "Steuerrecht",
-      "laborLaw": "Arbeitsrecht",
-      "ipLaw": "Geistiges Eigentum",
-      "other": "Sonstiges"
-    },
     "steps": {
       "account": "Kontoinformationen",
       "legalBackground": "Juristischer Hintergrund",
@@ -2748,7 +2483,6 @@
       "preferNotToSay": "Keine Angabe"
     },
     "competence": {
-      "title": "Subjektive juristische Kompetenz",
       "description": "Schätze deine selbst wahrgenommene Kompetenz in den folgenden Rechtsgebieten ein.",
       "civil": "Ich bin zuversichtlich, juristische Fragestellungen im Bereich des Zivilrechts selbstständig und korrekt bearbeiten zu können.",
       "public": "Ich bin zuversichtlich, juristische Fragestellungen im Bereich des Öffentlichen Rechts selbstständig und korrekt bearbeiten zu können.",
@@ -2801,50 +2535,12 @@
     "tabs": {
       "data": "Daten",
       "dataSynthesis": "Datensynthese"
-    },
-    "sections": {
-      "dataOverview": "Datenübersicht",
-      "uploadData": "Daten hochladen"
-    },
-    "breadcrumb": "Daten",
-    "noData": "Noch keine Daten hochgeladen",
-    "uploadPrompt": "Beginne mit dem Hochladen deines ersten Datensatzes",
-    "comingSoon": "Diese Funktion befindet sich derzeit in der Entwicklung und wird bald verfügbar sein.",
-    "importData": {
-      "title": "Daten importieren",
-      "description": "Lade JSON-, CSV- oder andere Datenformate hoch, um mit der Annotation zu beginnen."
-    },
-    "exportData": {
-      "title": "Daten exportieren",
-      "description": "Lade deine annotierten Daten in verschiedenen Formaten herunter."
     }
   },
   "generation": {
     "title": "Generierung",
-    "comingSoon": "Diese Funktion befindet sich derzeit in der Entwicklung und wird bald verfügbar sein.",
-    "changeProject": "Projekt wechseln",
     "project": "Projekt",
     "selectProject": "Projekt auswählen",
-    "featureDisabled": "Generierungsfunktion ist nicht aktiviert",
-    "overallProgress": "Gesamtfortschritt",
-    "liveUpdates": "Live-Updates",
-    "modelsCompleted": "{completed} von {total} Modellen abgeschlossen",
-    "pauseAll": "Alle pausieren",
-    "resumeAll": "Alle fortsetzen",
-    "retryFailed": "Fehlgeschlagene wiederholen",
-    "generatingResponses": "Generiere Antworten...",
-    "generationComplete": "Generierung abgeschlossen",
-    "generationFailed": "Generierung fehlgeschlagen",
-    "generationStopped": "Generierung gestoppt",
-    "generationPaused": "Generierung pausiert",
-    "waitingToStart": "Warte auf Start...",
-    "connectionError": "Verbindungsfehler aufgetreten",
-    "connectionFallback": "Verbindung konnte nicht aufrechterhalten werden. Verwende Polling-Fallback.",
-    "connectionFailed": "Verbindung zu Fortschrittsupdates fehlgeschlagen",
-    "stopped": "gestoppt",
-    "paused": "pausiert",
-    "resumed": "fortgesetzt",
-    "retrying": "Wiederhole Generierung",
     "projectSelector": {
       "searchPlaceholder": "Projekte nach Name, Beschreibung oder Organisation durchsuchen...",
       "showing": "Zeige {count} von {total} Projekten",
@@ -2869,114 +2565,7 @@
       "loadFailed": "Projekte konnten nicht geladen werden: {error}",
       "openSettings": "Zu den Einstellungen von {title}"
     },
-    "steps": {
-      "selectProject": "Projekt auswählen",
-      "configure": "Konfigurieren",
-      "generate": "Generieren",
-      "results": "Ergebnisse"
-    },
-    "errors": {
-      "failedToLoadProject": "Fehler beim Laden des Projekts",
-      "invalidProjectSelected": "Ungültiges Projekt ausgewählt",
-      "needsModelsConfigured": "Projekt benötigt konfigurierte Modelle in den Projekteinstellungen",
-      "missingConfiguration": "Warnung: Projekt fehlt {missing}. Generierung funktioniert möglicherweise nicht richtig.",
-      "failedToLoadDetails": "Fehler beim Laden der Projektdetails",
-      "failedToStart": "Fehler beim Starten der Generierung",
-      "selectAtLeastOneModel": "Bitte wähle mindestens ein Modell aus",
-      "selectAtLeastOneStructure": "Bitte wähle mindestens eine Struktur aus",
-      "exportFailed": "Export fehlgeschlagen: {error}",
-      "refreshFailed": "Aktualisierung der Generierungen fehlgeschlagen",
-      "saveFailed": "Fehler beim Speichern der Konfiguration",
-      "stopFailed": "Fehler beim Stoppen der Generierung",
-      "pauseFailed": "Fehler beim Pausieren der Generierung",
-      "resumeFailed": "Fehler beim Fortsetzen der Generierung",
-      "retryFailed": "Fehler beim Wiederholen der Generierung",
-      "allFailed": "Generierung beendet: alle {failed} Antworten fehlgeschlagen."
-    },
-    "success": {
-      "projectSelected": "Projekt erfolgreich ausgewählt",
-      "queued": "{count} Generierungsjobs für {models} Modelle in Warteschlange. Geschätzte Zeit: {time} Minuten",
-      "exported": "{count} LLM-Generierungen exportiert",
-      "refreshed": "Generierungen erfolgreich aktualisiert",
-      "configSaved": "Konfiguration erfolgreich gespeichert",
-      "stopped": "Generierung gestoppt",
-      "paused": "Generierung pausiert",
-      "resumed": "Generierung fortgesetzt",
-      "allComplete": "Generierung abgeschlossen! Alle {count} Aufgaben erfolgreich beendet.",
-      "completeWithFailures": "Generierung beendet: {completed} von {total} erfolgreich, {failed} fehlgeschlagen."
-    },
-    "modal": {
-      "title": "Massengenerierung starten",
-      "generationOptions": "Generierungsoptionen",
-      "generationMode": "Generierungsmodus",
-      "selectModels": "Modelle auswählen",
-      "selectStructures": "Prompt-Strukturen auswählen",
-      "startGeneration": "Generierung starten",
-      "starting": "Wird gestartet...",
-      "cancel": "Abbrechen",
-      "close": "Schließen",
-      "selectAll": "Alle auswählen",
-      "clearAll": "Alle abwählen"
-    },
-    "perModelTokenLimits": "Pro-Modell Token-Limits",
-    "perModelTokenLimitsDescription": "Leer lassen, um den Standardwert zu verwenden. Setze einen benutzerdefinierten Wert, um ihn für bestimmte Modelle zu überschreiben.",
     "thinkingCapable": "Thinking",
-    "maxTokens": "Max Tokens",
-    "defaultLabel": "Standard",
-    "enabled": "Aktiviert",
-    "modes": {
-      "missingOnly": "Nur fehlende generieren",
-      "missingOnlyDesc": "Nur für Aufgaben-Modell-Kombinationen generieren, die noch nicht generiert wurden",
-      "all": "Alle generieren",
-      "allDesc": "Alle Aufgaben-Modell-Kombinationen neu generieren (überschreibt vorhandene)"
-    },
-    "counts": {
-      "modelSelected": "{count} Modell ausgewählt",
-      "modelSelected_plural": "{count} Modelle ausgewählt",
-      "structureSelected": "{count} Struktur ausgewählt",
-      "structureSelected_plural": "{count} Strukturen ausgewählt",
-      "tasksWithGenerations": "{count} Aufgaben mit Generierungen",
-      "modelsUsed": "{count} Modelle verwendet",
-      "totalGenerationsPerTask": "Gesamtanzahl Generierungen pro Aufgabe:",
-      "generationFormula": "{models} Modell × {structures} Struktur = {total} Generierung",
-      "generationFormula_plural": "{models} Modelle × {structures} Strukturen = {total} Generierungen"
-    },
-    "status": {
-      "completed": "Abgeschlossen",
-      "failed": "Fehlgeschlagen",
-      "running": "Läuft",
-      "pending": "Ausstehend",
-      "notGenerated": "Nicht generiert",
-      "allStatuses": "Alle Status",
-      "realTimeActive": "Echtzeit-Updates aktiv",
-      "clickToViewResult": "Klicken zum Anzeigen des Ergebnisses",
-      "clickToViewError": "Klicken zum Anzeigen des Fehlers",
-      "inProgress": "Generierung läuft...",
-      "queued": "Generierung in Warteschlange..."
-    },
-    "table": {
-      "task": "Aufgabe",
-      "taskId": "ID: {id}",
-      "noTextData": "Keine Textdaten"
-    },
-    "empty": {
-      "noModels": "Keine Modelle für Generierung konfiguriert",
-      "configureFirst": "Konfiguriere zuerst Modelle in den Projekteinstellungen",
-      "selectOneOrMore": "Wähle ein oder mehrere Modelle aus, um Antworten zu generieren"
-    },
-    "search": {
-      "placeholder": "Aufgaben durchsuchen...",
-      "promptsPlaceholder": "Prompts und Antworten durchsuchen..."
-    },
-    "buttons": {
-      "startGeneration": "Generierung starten",
-      "export": "Exportieren",
-      "refresh": "Aktualisieren",
-      "pause": "Pausieren",
-      "stop": "Stoppen",
-      "resume": "Fortsetzen",
-      "retry": "Wiederholen"
-    },
     "progress": {
       "exporting": "LLM-Generierungen werden exportiert...",
       "preparing": "{count} Aufgaben werden vorbereitet",
@@ -2985,35 +2574,11 @@
       "complete": "Export abgeschlossen!",
       "refreshing": "LLM-Generierungen werden aktualisiert..."
     },
-    "models": {
-      "selectModels": "Modelle auswählen",
-      "apiKeyRequired": "API-Schlüssel erforderlich",
-      "allModels": "Alle Modelle"
-    },
     "prompts": {
-      "title": "Prompts",
       "system": "System-Prompt",
       "systemPlaceholder": "Sie sind ein erfahrener Annotator. Befolgen Sie die Anweisungen sorgfältig...",
       "instruction": "Anweisungs-Prompt",
       "instructionPlaceholder": "Bitte vervollständigen Sie die folgende Annotationsaufgabe..."
-    },
-    "advanced": {
-      "title": "Erweiterte Einstellungen"
-    },
-    "info": {
-      "backgroundNote": "Hinweis: Die Generierung läuft im Hintergrund. Du kannst weg navigieren und später zurückkehren, um den Fortschritt zu überprüfen. Echtzeit-Updates werden angezeigt, wenn du auf dieser Seite bleibst."
-    },
-    "llmGeneration": {
-      "title": "LLM-Generierung",
-      "description": "Generiere Antworten mit mehreren Sprachmodellen auf deinen Projektdaten."
-    },
-    "batchProcessing": {
-      "title": "Stapelverarbeitung",
-      "description": "Verarbeite mehrere Aufgaben und Prompts effizient in Stapeln."
-    },
-    "modelComparison": {
-      "title": "Modellvergleich",
-      "description": "Vergleiche Ausgaben verschiedener Modelle nebeneinander."
     },
     "results": {
       "searchPlaceholder": "Aufgaben und Antworten suchen...",
@@ -3030,11 +2595,6 @@
       "noMatchingResults": "Keine Ergebnisse entsprechen deinen Filtern",
       "noResultsYet": "Noch keine Generierungsergebnisse verfügbar",
       "generateFirst": "Generiere zuerst Antworten, um sie hier zu sehen"
-    },
-    "warnings": {
-      "missingPrompts": "Prompts für alle Aufgaben",
-      "missingStructure": "Generierungsstruktur",
-      "warningMessage": "Warnung: Dem Projekt fehlt {missing}. Die Generierung funktioniert möglicherweise nicht richtig."
     },
     "taskList": {
       "realTimeActive": "Echtzeit-Updates aktiv",
@@ -3111,33 +2671,6 @@
       "systemPrompt": "System-Prompt",
       "instructionPrompt": "Anweisungs-Prompt"
     },
-    "configurator": {
-      "selectModels": "Modelle auswählen",
-      "apiKeyRequired": "API-Schlüssel erforderlich",
-      "noModelsHint": "Wähle ein oder mehrere Modelle aus, um Antworten zu generieren",
-      "prompts": "Prompts",
-      "systemPrompt": "System-Prompt",
-      "instructionPrompt": "Anweisungs-Prompt",
-      "advancedSettings": "Erweiterte Einstellungen",
-      "temperature": "Temperatur",
-      "maxTokens": "Max. Tokens",
-      "batchSize": "Batch-Größe",
-      "seed": "Seed",
-      "presentationMode": "Präsentationsmodus",
-      "autoDetect": "Automatisch erkennen",
-      "useLabelConfig": "Label-Konfiguration verwenden",
-      "templateMode": "Vorlagenmodus",
-      "rawJson": "Rohes JSON",
-      "saving": "Wird gespeichert...",
-      "saveConfiguration": "Konfiguration speichern",
-      "startGeneration": "Generierung starten",
-      "enableReasoning": "Reasoning-Modus aktivieren",
-      "enableThinking": "Denken aktivieren",
-      "instructionPromptPlaceholder": "Bitte führen Sie die folgende Annotationsaufgabe aus...",
-      "reasoningLevel": "Denk-/Reasoning-Stufe",
-      "systemPromptPlaceholder": "Sie sind ein erfahrener Annotator. Befolgen Sie die Anweisungen sorgfältig...",
-      "thinkingBudget": "Denkbudget (Tokens)"
-    },
     "controlModal": {
       "title": "Massen-Generierung starten",
       "generationOptions": "Generierungsoptionen",
@@ -3209,8 +2742,6 @@
     "read": "Gelesen",
     "allTypes": "Alle Typen",
     "searchPlaceholder": "Benachrichtigungen durchsuchen...",
-    "viewOptions": "Anzeigeoptionen",
-    "gridView": "Rasteransicht",
     "listView": "Listenansicht",
     "analytics": {
       "typesTitle": "Benachrichtigungstypen",
@@ -3243,12 +2774,7 @@
     "noNotifications": "Noch keine Benachrichtigungen",
     "noNotificationsDescription": "Du siehst hier Benachrichtigungen, wenn du Updates hast",
     "noMatches": "Keine Benachrichtigungen entsprechen deinen Filtern",
-    "typeAssignment": "Zuweisung",
-    "typeComment": "Kommentar",
-    "typeApproval": "Genehmigung",
-    "typeSystem": "System",
     "markRead": "Als gelesen markieren",
-    "markUnread": "Als ungelesen markieren",
     "delete": "Löschen",
     "deleteConfirm": "Möchtest du diese Benachrichtigung wirklich löschen?",
     "deleted": "Benachrichtigung gelöscht",
@@ -3258,9 +2784,6 @@
     "unreadCount": "Ungelesen",
     "readCount": "Gelesen",
     "byType": "Nach Typ",
-    "byDate": "Nach Datum",
-    "averageResponseTime": "Durchschnittliche Antwortzeit",
-    "mostActive": "Aktivste Zeit",
     "recentActivity": "Letzte Aktivität",
     "subtitle": "Bleib auf dem Laufenden über deine Aufgaben, Evaluierungen und Systemaktualisierungen.",
     "new": "Neu",
@@ -3300,7 +2823,6 @@
     "preferencesUpdated": "Benachrichtigungseinstellungen aktualisiert",
     "preferencesUpdateFailed": "Aktualisierung der Einstellungen fehlgeschlagen",
     "loadFailed": "Benachrichtigungen konnten nicht geladen werden",
-    "groupedLoadFailed": "Gruppierte Benachrichtigungen konnten nicht geladen werden",
     "content": {
       "project_created": {
         "title": "Neues Projekt erstellt: {project_title}",
@@ -3483,9 +3005,7 @@
         "Verwaltungsakten",
         "Beschlüssen"
       ],
-      "suffix": "?",
-      "line1": "Juristische KI-Evaluierung",
-      "line2": "Einfach gemacht"
+      "suffix": "?"
     },
     "heroSubtitle": "Zusammen untersuchen wir mit BenGER (Benchmark for German Law), wie viel Vertrauen tatsächlich gerechtfertigt ist. Dafür bauen wir ein umfassendes Evaluierungsframework für LLMs im deutschen Recht. Mach mit!",
     "cta": {
@@ -3495,37 +3015,11 @@
       "studentPrompt": "Du bist Studierende:r?",
       "studentLink": "Wechsel zu Vertretbar, der Plattform für Studierende"
     },
-    "trust": {
-      "sectionSubtitle": "Zuverlässigkeit & Vertrauen",
-      "sectionTitle": "Warum Experten BenGER vertrauen",
-      "sectionDescription": "Unsere Plattform kombiniert akademische Exzellenz mit praktischer Anwendbarkeit für vertrauenswürdige KI-Bewertungen im Rechtsbereich.",
-      "academicExcellence": "Wissenschaftliche Exzellenz",
-      "academicExcellenceDescription": "Entwickelt an der TUM mit strengen wissenschaftlichen Standards. Alle Bewertungsmethoden sind peer-reviewed und in der Fachwelt anerkannt.",
-      "discoverResearch": "Forschung entdecken",
-      "fullTransparency": "Vollständige Transparenz",
-      "fullTransparencyDescription": "Open Source Ansatz mit öffentlich zugänglichen Algorithmen. Nachvollziehbare Bewertungskriterien ohne versteckte „Black Box“ Prozesse.",
-      "viewCode": "Code ansehen",
-      "legalExpertise": "Juristische Fachkompetenz",
-      "legalExpertiseDescription": "Speziell für deutsches Recht entwickelt von Rechtsexperten. Berücksichtigt die Komplexität und Nuancen der deutschen Rechtsordnung.",
-      "dataManagementComingSoon": "Datenmanagement (Coming soon)",
-      "evaluationsCompleted": "Durchgeführte Evaluationen",
-      "scientificallyValidated": "Wissenschaftlich validiert",
-      "availability": "Verfügbarkeit",
-      "enterpriseInfrastructure": "Enterprise-Grade Infrastruktur",
-      "integratedLlmModels": "Integrierte LLM-Modelle",
-      "fromGptToClaude": "Von GPT bis Claude",
-      "supportMaintenance": "Support & Wartung",
-      "alwaysAvailable": "Immer verfügbar"
-    },
-    "logo": {
-      "subtitle": "Benchmark for German Law"
-    },
     "nav": {
       "information": "Information",
       "news": "News & Publikationen",
       "people": "Gruppe & Netzwerk",
-      "license": "Lizenz & Zitation",
-      "login": "Anmelden"
+      "license": "Lizenz & Zitation"
     },
     "information": {
       "title": "Über BenGER",
@@ -3894,17 +3388,6 @@
         }
       ]
     },
-    "ctaSection": {
-      "title": "Bereit, juristische KI zu evaluieren?",
-      "subtitle": "Werde Teil unserer Forschungsgemeinschaft und beginne noch heute mit dem Benchmarking von LLMs im deutschen Recht.",
-      "button": "Loslegen",
-      "login": "Bereits ein Konto?",
-      "trustBadges": {
-        "noCard": "Kostenlos für Forschende",
-        "immediate": "Sofortiger Zugang",
-        "validated": "Wissenschaftlich validiert"
-      }
-    },
     "rotatingText": {
       "loading": "Laden..."
     }
@@ -3913,14 +3396,6 @@
     "title": "Changelog",
     "intro": "Neue Funktionen und Verbesserungen im Überblick.",
     "empty": "Noch keine Einträge."
-  },
-  "footer": {
-    "imprint": "Impressum",
-    "dataProtection": "Datenschutz",
-    "github": "GitHub",
-    "followOnNotion": "Folge uns auf Notion",
-    "copyright": "Copyright",
-    "allRightsReserved": "Alle Rechte vorbehalten."
   },
   "settings": {
     "notifications": {
@@ -4095,8 +3570,7 @@
     "labels": {
       "tips": "Gut zu wissen",
       "pitfalls": "Typische Stolpersteine",
-      "permalink": "Link zu dieser Anleitung",
-      "related": "Siehe auch"
+      "permalink": "Link zu dieser Anleitung"
     },
     "contact": {
       "text": "Nicht gefunden, wonach du suchst?",
@@ -4122,19 +3596,14 @@
     "close": "Schließen",
     "done": "Fertig",
     "add": "Hinzufügen",
-    "expand": "Erweitern",
-    "collapse": "Einklappen",
     "retry": "Erneut versuchen",
     "backToProjects": "Zurück zu Projekten",
     "backToProject": "Zurück zum Projekt",
     "previous": "Zurück",
     "next": "Weiter",
-    "of": "von",
     "yes": "Ja",
     "no": "Nein",
     "notes": "Notizen",
-    "and": "und",
-    "accessDenied": "Zugriff verweigert",
     "loadingProject": "Projekt wird geladen...",
     "pageOf": "Seite {page} von {totalPages}",
     "redirecting": "Weiterleitung...",
@@ -4144,7 +3613,6 @@
       "search": "Suche",
       "filters": "Filter",
       "all": "Alle",
-      "noMatches": "Keine Ergebnisse für deine Filter",
       "sortBy": "Sortieren nach",
       "order": "Reihenfolge",
       "asc": "Aufsteigend",
@@ -4185,17 +3653,10 @@
     "model": "Modell",
     "models": "Modelle",
     "export": "Exportieren",
-    "clear": "Auswahl aufheben",
     "menu": "Menü",
     "refresh": "Aktualisieren",
     "unknownUser": "Unbekannter Nutzer",
     "noMatches": "Keine Treffer"
-  },
-  "validation": {
-    "required": "Dieses Feld ist erforderlich",
-    "invalidEmail": "Ungültiges E-Mail-Format",
-    "passwordTooShort": "Passwort zu kurz",
-    "passwordMismatch": "Passwörter stimmen nicht überein"
   },
   "labeling": {
     "display": {
@@ -4235,22 +3696,6 @@
       "uploadFile": "Datei hochladen",
       "orDragAndDrop": "oder per Drag & Drop",
       "anyFileType": "Beliebiger Dateityp"
-    },
-    "pdfViewer": {
-      "previousPage": "Vorherige Seite (Pfeiltaste links)",
-      "nextPage": "Nächste Seite (Pfeiltaste rechts)",
-      "zoomOut": "Verkleinern (Ctrl/Cmd -)",
-      "zoomIn": "Vergrößern (Ctrl/Cmd +)",
-      "performanceMetrics": "Leistungskennzahlen",
-      "fullscreen": "Vollbild (Ctrl/Cmd F)",
-      "downloadPdf": "PDF herunterladen",
-      "noPdfLoaded": "Kein PDF geladen",
-      "highlights": "Markierungen",
-      "page": "Seite",
-      "removeHighlight": "Markierung entfernen",
-      "renderingPage": "Seite {page} wird gerendert...",
-      "remove": "Entfernen",
-      "cached": "Zwischengespeichert"
     },
     "textHighlight": {
       "highlightWith": "Markieren mit",
@@ -4308,19 +3753,6 @@
       "proTipText": "Klare Richtlinien verbessern die Annotationsqualität und reduzieren den Überarbeitungsbedarf. Füge nach Möglichkeit Beispiele hinzu.",
       "cancel": "Abbrechen",
       "save": "Richtlinien speichern"
-    },
-    "taskDescription": {
-      "title": "Aufgabenbeschreibung",
-      "subtitle": "Gib eine optionale Beschreibung für deine Aufgabe ein, damit Benutzer deren Zweck verstehen.",
-      "textareaLabel": "Beschreibung",
-      "textareaPlaceholder": "Beschreibe den Zweck und die Ziele dieser Aufgabe...",
-      "tipsTitle": "Tipps zum Verfassen von Aufgabenbeschreibungen:",
-      "tipItem1": "Erkläre den Zweck und die Ziele der Aufgabe",
-      "tipItem2": "Erwähne erforderliches Fachwissen",
-      "tipItem3": "Gib Kontext zu erwarteten Ergebnissen",
-      "tipItem4": "Notiere besondere Anweisungen oder Einschränkungen",
-      "cancel": "Abbrechen",
-      "save": "Beschreibung speichern"
     }
   },
   "admin": {
@@ -4349,16 +3781,8 @@
     "globalUsers": "Globale Benutzer",
     "usersOrganizations": "Benutzer & Organisationen",
     "usersOrganizationsDescription": "Verwalte Benutzer, Organisationen und deren Berechtigungen in einer einheitlichen Oberfläche",
-    "userManagement": "Benutzerverwaltung",
     "defaultConfiguration": "Standard-Konfiguration",
     "featureFlags": "Feature Flags",
-    "orgManagement": "Organisationsverwaltung",
-    "createOrg": "Organisation erstellen",
-    "inviteUser": "Benutzer einladen",
-    "addUser": "Benutzer hinzufügen",
-    "editOrg": "Organisation bearbeiten",
-    "deleteOrg": "Organisation löschen",
-    "confirmDelete": "Löschen bestätigen",
     "accessDenied": "Zugriff verweigert",
     "accessDeniedDesc": "Du benötigst Superadmin-Rechte, um auf diese Seite zuzugreifen.",
     "emailVerificationModal": {
@@ -4371,104 +3795,11 @@
       "processing": "Wird verarbeitet..."
     },
     "users": {
-      "title": "Benutzerverwaltung",
       "loading": "Benutzer werden geladen...",
       "updateFailed": "Aktualisierung des Superadmin-Status fehlgeschlagen",
       "deleteFailed": "Löschen des Benutzers fehlgeschlagen",
-      "selectOrganization": "Organisation auswählen",
       "updating": "Wird aktualisiert...",
       "regularUser": "Regulärer Benutzer",
-      "tabs": {
-        "users": "Benutzer",
-        "organizations": "Organisationen"
-      },
-      "orgSelector": {
-        "selectOrg": "Organisation auswählen",
-        "createNew": "Neue Organisation erstellen",
-        "noOrgs": "Keine Organisationen verfügbar"
-      },
-      "createOrg": {
-        "title": "Neue Organisation erstellen",
-        "name": "Organisationsname",
-        "namePlaceholder": "Organisationsname eingeben",
-        "slug": "Organisations-Slug",
-        "slugPlaceholder": "organisations-slug",
-        "description": "Beschreibung",
-        "descriptionPlaceholder": "Optionale Organisationsbeschreibung",
-        "creating": "Wird erstellt...",
-        "create": "Organisation erstellen",
-        "cancel": "Abbrechen",
-        "failed": "Erstellung der Organisation fehlgeschlagen. Bitte versuche es erneut."
-      },
-      "invite": {
-        "title": "Benutzer einladen",
-        "email": "E-Mail-Adresse",
-        "emailPlaceholder": "benutzer@example.com",
-        "role": "Rolle",
-        "inviting": "Wird gesendet...",
-        "send": "Einladung senden",
-        "cancel": "Abbrechen",
-        "failed": "Senden der Einladung fehlgeschlagen. Bitte versuche es erneut."
-      },
-      "addUser": {
-        "title": "Bestehenden Benutzer hinzufügen",
-        "selectUser": "Benutzer auswählen",
-        "selectUserPlaceholder": "Benutzer zum Hinzufügen auswählen",
-        "role": "Rolle",
-        "adding": "Wird hinzugefügt...",
-        "add": "Benutzer hinzufügen",
-        "cancel": "Abbrechen",
-        "failed": "Hinzufügen des Benutzers zur Organisation fehlgeschlagen. Bitte versuche es erneut.",
-        "alreadyMember": "Dieser Benutzer ist bereits Mitglied der Organisation.",
-        "noPermission": "Du hast keine Berechtigung, Benutzer zu dieser Organisation hinzuzufügen.",
-        "notFound": "Benutzer oder Organisation nicht gefunden.",
-        "invalidRequest": "Ungültige Anfrage: Bitte überprüfe die Benutzer- und Rollenauswahl."
-      },
-      "roles": {
-        "orgAdmin": "Org Admin",
-        "contributor": "Mitwirkender",
-        "annotator": "Annotator"
-      },
-      "members": {
-        "title": "Organisationsmitglieder",
-        "name": "Name",
-        "email": "E-Mail",
-        "role": "Rolle",
-        "joined": "Beigetreten",
-        "actions": "Aktionen",
-        "updateRole": "Rolle aktualisieren",
-        "remove": "Aus Organisation entfernen",
-        "updateFailed": "Aktualisierung der Mitgliederrolle fehlgeschlagen. Bitte versuche es erneut.",
-        "removeFailed": "Entfernen des Mitglieds fehlgeschlagen. Bitte versuche es erneut."
-      },
-      "invitations": {
-        "title": "Ausstehende Einladungen",
-        "email": "E-Mail",
-        "role": "Rolle",
-        "sent": "Gesendet",
-        "actions": "Aktionen",
-        "cancel": "Einladung stornieren",
-        "cancelFailed": "Stornierung der Einladung fehlgeschlagen. Bitte versuche es erneut."
-      },
-      "orgDetails": {
-        "name": "Name",
-        "slug": "Slug",
-        "description": "Beschreibung",
-        "members": "Mitglieder",
-        "created": "Erstellt",
-        "edit": "Bearbeiten",
-        "save": "Speichern",
-        "cancel": "Abbrechen",
-        "saving": "Wird gespeichert...",
-        "updateFailed": "Aktualisierung der Organisation fehlgeschlagen. Bitte versuche es erneut."
-      },
-      "deleteConfirm": {
-        "title": "Löschen bestätigen",
-        "message": "Bist du sicher, dass du dieses Mitglied aus der Organisation entfernen möchtest?",
-        "delete": "Entfernen",
-        "cancel": "Abbrechen",
-        "deleting": "Wird entfernt..."
-      },
       "noPermission": "Du hast keine Berechtigung, Benutzer zu verwalten.",
       "columnUser": "Benutzer",
       "columnEmail": "E-Mail",
@@ -4643,7 +3974,6 @@
         "pseudonymTitle": "Du siehst das Pseudonym. Klarnamen und E-Mail-Adresse sehen nur die Admins der Organisation, zu deren Lernplattform das Konto gehört.",
         "emailHidden": "E-Mail verborgen"
       },
-      "customModelKeys": "Schlüssel für eigene Modelle",
       "groups": {
         "button": "Gruppen",
         "dialogTitle": "Gruppen",
@@ -4802,94 +4132,6 @@
       "ocrModel": "Handschrift-Erkennung",
       "toolProviders": "Hilfsmittel-Anbieter"
     },
-    "usersPage": {
-      "breadcrumb": {
-        "dashboard": "Dashboard",
-        "userManagement": "Benutzerverwaltung"
-      },
-      "title": "Benutzerverwaltung",
-      "subtitle": "Systembenutzer, Rollen und Organisationsmitgliedschaften verwalten",
-      "tabs": {
-        "globalUserRoles": "Globale Benutzerrollen",
-        "organizationRoles": "Organisationsrollen"
-      },
-      "loadingUsers": "Benutzer werden geladen...",
-      "failedToLoadUsers": "Benutzer konnten nicht geladen werden",
-      "columnUser": "Benutzer",
-      "columnEmail": "E-Mail",
-      "columnEmailVerification": "E-Mail-Verifizierung",
-      "columnSuperadminStatus": "Superadmin-Status",
-      "columnActions": "Aktionen",
-      "verified": "Verifiziert",
-      "unverified": "Nicht verifiziert",
-      "adminMethod": "Admin",
-      "verifyEmail": "E-Mail verifizieren",
-      "updating": "Wird aktualisiert...",
-      "superadmin": "Superadmin",
-      "regularUser": "Regulärer Benutzer",
-      "deleting": "Wird gelöscht...",
-      "userSelected": "{count} Benutzer ausgewählt",
-      "usersSelected": "{count} Benutzer ausgewählt",
-      "bulkVerifyEmails": "E-Mails gesammelt verifizieren",
-      "clearSelection": "Auswahl aufheben",
-      "selectOrganization": "Organisation auswählen",
-      "createOrganization": "Organisation erstellen",
-      "members": "Mitglieder",
-      "created": "Erstellt",
-      "save": "Speichern",
-      "cancel": "Abbrechen",
-      "edit": "Bearbeiten",
-      "invite": "Einladen",
-      "addUser": "Benutzer hinzufügen",
-      "pendingInvitations": "Ausstehende Einladungen",
-      "noPendingInvitations": "Keine ausstehenden Einladungen",
-      "expires": "Läuft ab",
-      "noOrgSelected": "Keine Organisation ausgewählt",
-      "noOrgSelectedDesc": "Wähle eine Organisation aus dem Dropdown oben, um deren Mitglieder und Einladungen zu verwalten.",
-      "deleteUser": "Benutzer löschen",
-      "deleteUserConfirm": "Bist du sicher, dass du diesen Benutzer löschen möchtest? Diese Aktion kann nicht rückgängig gemacht werden.",
-      "delete": "Löschen",
-      "createNewOrganization": "Neue Organisation erstellen",
-      "organizationName": "Organisationsname",
-      "urlSlug": "URL-Slug",
-      "descriptionOptional": "Beschreibung (Optional)",
-      "create": "Erstellen",
-      "inviteNewMember": "Neues Mitglied einladen",
-      "emailAddress": "E-Mail-Adresse",
-      "role": "Rolle",
-      "sendInvitation": "Einladung senden",
-      "addUserToOrganization": "Benutzer zur Organisation hinzufügen",
-      "selectUser": "Benutzer auswählen",
-      "chooseUser": "Benutzer auswählen...",
-      "roles": {
-        "annotator": "Annotator",
-        "contributor": "Mitwirkender",
-        "admin": "Admin"
-      },
-      "emailVerifiedSuccess": "E-Mail erfolgreich verifiziert",
-      "successTitle": "Erfolg",
-      "emailVerifyFailed": "E-Mail-Verifizierung fehlgeschlagen",
-      "errorTitle": "Fehler",
-      "updateSuperadminFailed": "Aktualisierung des Superadmin-Status fehlgeschlagen",
-      "failedToDeleteUser": "Benutzer konnte nicht gelöscht werden",
-      "pleaseSelectUsers": "Bitte wähle Benutzer zur Verifizierung aus",
-      "selectionRequired": "Auswahl erforderlich",
-      "noOrgsAvailable": "Keine Organisationen zur Verifizierung verfügbar",
-      "orgRequired": "Organisation erforderlich",
-      "pleaseSelectOrg": "Bitte wähle zuerst eine Organisation aus",
-      "bulkVerifyReason": "Gesammelte E-Mail-Verifizierung durch Admin",
-      "bulkVerifyResult": "Verifiziert: {success}, Übersprungen: {skipped}, Fehler: {errors}",
-      "bulkVerifyComplete": "Gesammelte Verifizierung abgeschlossen",
-      "bulkVerifyFailed": "Gesammelte E-Mail-Verifizierung fehlgeschlagen",
-      "bulkVerifyError": "Fehler bei gesammelter Verifizierung",
-      "orgCreationFailed": "Organisationserstellung fehlgeschlagen",
-      "invitationFailed": "Einladung fehlgeschlagen",
-      "updateFailed": "Aktualisierung fehlgeschlagen",
-      "removeMemberFailed": "Entfernen des Mitglieds fehlgeschlagen",
-      "addUserFailed": "Benutzer hinzufügen fehlgeschlagen",
-      "cancelInvitationFailed": "Stornierung der Einladung fehlgeschlagen",
-      "orgUpdateFailed": "Aktualisierung der Organisation fehlgeschlagen"
-    },
     "lti": {
       "extendedRequired": "Die LTI-Verwaltung erfordert die Extended Edition."
     },
@@ -4933,139 +4175,13 @@
       }
     }
   },
-  "taskCreate": {
-    "title": "Neue Aufgabe erstellen",
-    "subtitle": "Eine neue Annotations- oder Evaluierungsaufgabe einrichten",
-    "loading": "Aufgabe wird erstellt...",
-    "success": "Aufgabe erfolgreich erstellt",
-    "error": "Fehler beim Erstellen der Aufgabe"
-  },
   "organizationsPage": {
-    "title": "Organisationen",
-    "subtitle": "Verwalte deine Organisationen und deren Mitglieder",
-    "yourOrganizations": "Deine Organisationen",
-    "members": "Mitglieder",
-    "inviteMember": "Mitglied einladen",
-    "selectAnOrganization": "Wähle eine Organisation aus, um Details anzuzeigen",
-    "noOrganizations": "Keine Organisationen",
-    "noOrganizationsDesc": "Du hast keinen Admin-Zugriff auf Organisationen.",
-    "goToDashboard": "Zum Dashboard",
-    "loadingOrganizations": "Organisationen werden geladen...",
-    "failedToLoadOrganizations": "Organisationen konnten nicht geladen werden",
-    "failedToLoadMembers": "Organisationsmitglieder konnten nicht geladen werden",
-    "noMembersYet": "Noch keine Mitglieder. Lade jemanden ein, um zu beginnen.",
-    "inviteToOrganization": "Mitglied zu {orgName} einladen",
-    "emailAddress": "E-Mail-Adresse",
-    "role": "Rolle",
-    "cancel": "Abbrechen",
-    "sendInvitation": "Einladung senden",
-    "sending": "Wird gesendet...",
-    "invitationSent": "Einladung an {email} gesendet",
-    "failedToSendInvitation": "Einladung konnte nicht gesendet werden",
-    "invitationAlreadyExists": "Eine Einladung wurde bereits an {email} gesendet",
-    "invalidEmailAddress": "Bitte gib eine gültige E-Mail-Adresse ein",
-    "rateLimitExceeded": "Zu viele Einladungen gesendet. Bitte warte, bevor du weitere sendest",
-    "networkError": "Netzwerkfehler. Bitte überprüfe deine Verbindung und versuche es erneut",
-    "confirmRemoveMember": "Bist du sicher, dass du {memberName} aus {orgName} entfernen möchtest?",
-    "memberRemoved": "{memberName} aus Organisation entfernt",
-    "failedToRemoveMember": "Mitglied konnte nicht entfernt werden",
-    "memberRoleUpdated": "Mitgliederrolle aktualisiert",
-    "failedToUpdateRole": "Rolle konnte nicht aktualisiert werden",
-    "joined": "Beigetreten {timeAgo}",
-    "roles": {
-      "ANNOTATOR": "Annotator",
-      "CONTRIBUTOR": "Mitwirkender",
-      "ORG_ADMIN": "Admin"
-    },
-    "roleDescriptions": {
-      "ANNOTATOR": "Annotator - Kann Aufgaben annotieren",
-      "CONTRIBUTOR": "Mitwirkender - Kann Inhalte erstellen und verwalten",
-      "ORG_ADMIN": "Admin - Kann Organisation verwalten"
-    },
-    "membersCount": "Mitglieder",
-    "emailPlaceholder": "kollege@example.com"
-  },
-  "aria": {
-    "toggleNavigation": "Navigation umschalten",
-    "toggleFilters": "Filter umschalten",
-    "search": "Suchen",
-    "sortBy": "Sortieren nach",
-    "filterBy": "Filtern nach"
-  },
-  "dataPage": {
-    "title": "Datenmanagement",
-    "subtitle": "Daten für Annotationsaufgaben hochladen, verwalten und synthetisieren",
-    "tabs": {
-      "data": "📁 Daten",
-      "synthesis": "🔬 Datensynthese"
-    },
-    "sections": {
-      "overview": "Datenübersicht",
-      "upload": "Daten hochladen",
-      "synthesis": "Datensynthese"
-    },
-    "access": {
-      "restricted": "Zugriff beschränkt",
-      "restrictedDescription": "Diese Funktion ist nur für Administratoren und Mitwirkende verfügbar. Bitte wende dich an deinen Organisationsadministrator für Zugriff."
-    },
-    "upload": {
-      "selectTask": "Aufgabe auswählen",
-      "selectTaskPlaceholder": "Wähle eine Aufgabe zum Hochladen von Daten",
-      "uploadFile": "Datei hochladen",
-      "description": "Beschreibung (Optional)",
-      "descriptionPlaceholder": "Beschreibung für diesen Upload hinzufügen",
-      "button": "Datei hochladen",
-      "uploading": "Wird hochgeladen...",
-      "validation": {
-        "selectBoth": "Bitte wähle sowohl eine Datei als auch eine Aufgabe aus"
-      }
-    },
-    "synthesis": {
-      "generateData": "Daten generieren",
-      "createPrompt": "Prompt erstellen",
-      "generating": "Wird generiert...",
-      "successGenerated": "Erfolgreich {count} Dokumente generiert und in Aufgabe '{taskName}' hochgeladen",
-      "errorGenerated": "Fehler beim Generieren der Daten: {error}"
-    },
-    "table": {
-      "name": "Name",
-      "format": "Format",
-      "documents": "Dokumente",
-      "size": "Größe",
-      "uploaded": "Hochgeladen",
-      "actions": "Aktionen",
-      "delete": "Löschen",
-      "deleting": "Wird gelöscht..."
-    },
-    "emptyState": {
-      "noData": "Keine hochgeladenen Daten gefunden",
-      "getStarted": "Lade unten einige Daten hoch, um zu beginnen"
-    }
-  },
-  "dataFormats": {
-    "title": "Datenformate",
-    "description": "Erfahre mehr über unterstützte Datenformate und lade Vorlagen für BenGER herunter",
-    "accessRestricted": "Zugriff beschränkt",
-    "accessRestrictedDescription": "Diese Funktion ist nur für authentifizierte Benutzer verfügbar. Bitte melde dich an, um auf die Datenformat-Dokumentation zuzugreifen.",
-    "subtitle": "BenGER einheitliches JSON-Format für alle Aufgaben-Import- und -Export-Operationen",
-    "sections": {
-      "universalTemplate": "🌟 Universelles Vorlagensystem",
-      "downloadTemplate": "Lade die universelle Vorlage herunter, die mit allen Aufgabentypen (QA, QAR, etc.) funktioniert",
-      "exportFormat": "📄 BenGER Export-Format",
-      "completeSchema": "Vollständige Schema-Struktur",
-      "supportedTypes": "Unterstützte Aufgabentypen",
-      "quickStart": "🚀 Schnellstart-Anleitung",
-      "requirements": "✅ Anforderungen"
-    }
+    "failedToLoadOrganizations": "Organisationen konnten nicht geladen werden"
   },
   "evaluation": {
-    "copyLatex": "LaTeX kopieren",
     "title": "Evaluierungs-Dashboard",
-    "subtitle": "Wähle ein Projekt aus, um Evaluierungsaktivitäten zu verwalten und zu überwachen",
-    "disabled": "Das Evaluierungssystem ist derzeit deaktiviert.",
     "accessDenied": "Zugriff verweigert",
     "noMethodsConfigured": "Keine Evaluierungsmethoden konfiguriert",
-    "onlyEvaluateMissing": "Nur nicht evaluierte Generierungen auswerten",
     "inflight": {
       "heading": "{count} Auswertung(en) laufen gerade",
       "samples": "Samples",
@@ -5102,143 +4218,11 @@
       "singleAria": "Diesen Lauf abbrechen"
     },
     "dashboard": {
-      "title": "Evaluierungs-Dashboard",
-      "description": "Modellleistung über Metriken hinweg mit statistischer Strenge vergleichen",
-      "selectProject": "Projekt auswählen",
-      "totalEvaluations": "Evaluierungen gesamt",
-      "modelsEvaluated": "Evaluierte Modelle",
-      "bestModel": "Bestes Modell",
-      "noModelsEvaluated": "Keine Modelle evaluiert",
-      "averageScore": "Durchschnittlicher Score",
-      "modelLeaderboard": "Modell-Rangliste",
-      "modelComparisonRadar": "Modellvergleich (Radar)",
-      "modelComparisonBar": "Modellvergleich (Balken)",
-      "statisticalSignificance": "Statistische Signifikanz (p-Werte)",
-      "significanceDescription": "Paarweise Signifikanztests zwischen Modellen. * p<0,05, ** p<0,01, *** p<0,001",
-      "modelA": "Modell A",
-      "modelB": "Modell B",
-      "metric": "Metrik",
-      "pValue": "p-Wert",
-      "significance": "Signifikanz",
-      "effectSize": "Effektstärke",
-      "selectProjectPrompt": "Wähle ein Projekt aus, um Evaluierungsergebnisse anzuzeigen",
-      "significanceLoadFailed": "Die Signifikanzdaten konnten nicht geladen werden",
-      "loadProjectFailed": "Projekt konnte nicht geladen werden: {error}",
-      "loadProjectDataFailed": "Projektdaten konnten nicht geladen werden: {error}"
+      "significanceLoadFailed": "Die Signifikanzdaten konnten nicht geladen werden"
     },
     "runNew": "Neue Evaluierung starten",
-    "comingSoon": "Evaluierungsfunktionen werden bald verfügbar sein",
-    "generateResponses": {
-      "title": "LLM-Antworten generieren",
-      "description": "Generiere Antworten von verschiedenen Sprachmodellen für deine Evaluierungsaufgaben"
-    },
-    "compareResults": {
-      "title": "Ergebnisse vergleichen",
-      "description": "Vergleiche die Leistung verschiedener Modelle über mehrere Metriken hinweg"
-    },
-    "metrics": {
-      "title": "Evaluierungsmetriken",
-      "description": "Konfiguriere und führe verschiedene Evaluierungsmetriken für deine Datensätze aus"
-    },
-    "stats": {
-      "total": "Gesamte Evaluierungen",
-      "completed": "Abgeschlossen",
-      "uniqueModels": "Eindeutige Modelle",
-      "uniqueTasks": "Eindeutige Aufgaben"
-    },
-    "search": {
-      "placeholder": "Evaluierungen suchen..."
-    },
     "filters": {
-      "allStatus": "Alle Status",
-      "title": "Filter",
-      "clearAll": "Alle entfernen",
-      "status": "Status",
-      "passed": "Bestanden",
-      "failed": "Fehlgeschlagen",
-      "skipped": "Übersprungen",
-      "scoreRange": "Punktebereich",
-      "minScore": "Minimale Punktzahl",
-      "maxScore": "Maximale Punktzahl",
-      "minGreaterThanMax": "Die minimale Punktzahl darf nicht größer als die maximale sein",
-      "fields": "Felder",
-      "searchFields": "Felder suchen...",
-      "noFields": "Keine Felder gefunden",
-      "providers": "Anbieter",
-      "searchProviders": "Anbieter suchen...",
-      "noProviders": "Keine Anbieter gefunden",
-      "dateRange": "Zeitraum",
-      "startDate": "Startdatum",
-      "endDate": "Enddatum",
-      "startAfterEnd": "Das Startdatum darf nicht nach dem Enddatum liegen",
-      "activeFilters": "Aktive Filter:",
-      "removeFilter": "Filter {label} entfernen",
-      "moreCount": "+{count} weitere",
-      "typeEval": "Eval",
-      "typeModel": "Modell",
-      "typeMetric": "Metrik",
-      "typeFields": "Felder",
-      "typeAnnotator": "Annotator",
-      "typeAgg": "Agg",
-      "typeStat": "Stat",
-      "typeChart": "Diagramm"
-    },
-    "sort": {
-      "date": "Datum",
-      "status": "Status",
-      "model": "Modell"
-    },
-    "emptyState": {
-      "noMatching": "Keine passenden Aufgaben",
-      "noEvaluated": "Noch keine evaluierten Aufgaben"
-    },
-    "pdfReport": {
-      "configTitle": "PDF-Bericht Konfiguration",
-      "reportFormat": "Berichtsformat",
-      "academicFormat": "Akademisch (Formal, vollständige Methodik)",
-      "businessFormat": "Business (Zusammenfassung)",
-      "academicDescription": "Enthält Methodikabschnitt, Zitate und detaillierte statistische Analyse",
-      "businessDescription": "Kompaktes Format mit Kernergebnissen und Visualisierungen",
-      "includeSections": "Abschnitte einbeziehen",
-      "resultsTables": "Ergebnistabellen",
-      "visualizations": "Visualisierungen",
-      "statisticalAnalysis": "Statistische Analyse",
-      "selectModels": "Modelle auswählen",
-      "selectMetrics": "Metriken auswählen",
-      "generating": "PDF wird generiert...",
-      "generatePdf": "PDF generieren",
-      "previewTitle": "Berichtsvorschau",
-      "reportTitle": "Evaluierungsbericht: {project}",
-      "generatedOn": "Generiert am",
-      "format": "Format:",
-      "academicLabel": "Akademisch",
-      "businessLabel": "Business-Zusammenfassung",
-      "executiveSummary": "Zusammenfassung",
-      "topPerformingModel": "Bestes Modell",
-      "averageScore": "Durchschnittliche Bewertung:",
-      "methodology": "Methodik",
-      "evaluationMetrics": "Evaluierungsmetriken",
-      "metricsEmployed": "Die folgenden Metriken wurden für die Evaluierung verwendet:",
-      "statisticalAnalysisSection": "Statistische Analyse",
-      "statisticalMethodology": "Die Ergebnisse enthalten 95%-Konfidenzintervalle, sofern anwendbar. Statistische Signifikanztests wurden mittels paarweiser Vergleiche mit Signifikanzniveaus bei p < 0,05, p < 0,01 und p < 0,001 durchgeführt.",
-      "results": "Ergebnisse",
-      "rank": "Rang",
-      "model": "Modell",
-      "average": "Durchschnitt",
-      "statisticalSignificance": "Statistische Signifikanz",
-      "comparison": "Vergleich",
-      "pValue": "p-Wert",
-      "significant": "Signifikant",
-      "effectSize": "Effektstärke",
-      "performanceSummary": "Leistungsübersicht",
-      "modelsEvaluated": "Evaluierte Modelle",
-      "metricsComputed": "Berechnete Metriken",
-      "bestScore": "Beste Bewertung",
-      "footerGenerated": "Bericht generiert vom BenGER Evaluierungsframework am",
-      "academicDisclaimer": "Dieser Bericht wurde unter Verwendung etablierter Evaluierungsmetriken aus begutachteter akademischer Literatur erstellt. Alle Metriken sind gemäß ihren Originalspezifikationen implementiert.",
-      "selectionSummary": "Modelle: {models}, Metriken: {metrics}",
-      "summaryIntro": "Dieser Bericht zeigt die Evaluierungsergebnisse von Sprachmodellen (Anzahl: {models}) über Metriken (Anzahl: {metrics}).",
-      "versus": "{a} vs. {b}"
+      "moreCount": "+{count} weitere"
     },
     "results": {
       "showing": "Zeige {current} von {total} evaluierten Aufgaben",
@@ -5341,36 +4325,8 @@
         "noResults": "Noch keine Bewertungsergebnisse"
       }
     },
-    "card": {
-      "title": "Bewertung",
-      "status": "Status",
-      "model": "Modell",
-      "date": "Datum",
-      "score": "Bewertung",
-      "viewDetails": "Details anzeigen",
-      "delete": "Löschen",
-      "download": "Herunterladen"
-    },
     "steps": {
-      "projectSelection": "Projektauswahl",
-      "automatic": "Automatisch",
-      "llmAsJudge": "LLM-als-Richter",
       "human": "Mensch"
-    },
-    "advancedPromptConfig": {
-      "title": "Erweiterte Prompt-Konfiguration",
-      "customized": "angepasst"
-    },
-    "customPrompt": {
-      "title": "Benutzerdefiniertes Prompt-Template",
-      "useDefault": "Standard verwenden",
-      "loadPreset": "Vorlage laden",
-      "insertVariable": "Variable einfügen",
-      "placeholder": "Gib hier dein benutzerdefiniertes Prompt-Template ein...",
-      "missingRequired": "Erforderliche Variablen fehlen:",
-      "missingRecommended": "Empfohlene Variablen fehlen:",
-      "helpText": "Benutzerdefinierte Prompts müssen Template-Variablen enthalten. Das LLM muss mit JSON antworten, das 'score' und 'justification' enthält.",
-      "showVariableReference": "Variablen-Referenz anzeigen"
     },
     "customCriteria": {
       "title": "Benutzerdefinierte Evaluierungskriterien",
@@ -5400,27 +4356,6 @@
         "excellent": "Ausgezeichnet",
         "describe": "beschreibe, was eine Punktzahl von {score} ausmacht"
       }
-    },
-    "promptPreview": {
-      "title": "Prompt-Vorschau",
-      "lines": "Zeilen",
-      "variables": "Vars",
-      "templateView": "Template",
-      "previewView": "Vorschau",
-      "sampleDataNote": "Vorschau mit substituierten Beispieldaten:",
-      "showSampleData": "Beispieldatenwerte anzeigen"
-    },
-    "fieldMapping": {
-      "title": "Benutzerdefinierte Feldzuordnungen",
-      "helpText": "Ordne Vorlagenvariablen den Task-Datenfeldern zu. Verwende {{variable_name}} in deinem Prompt.",
-      "addMapping": "Zuordnung hinzufügen",
-      "variableName": "Variablenname",
-      "variablePlaceholder": "domain",
-      "taskField": "Task-Datenfeld",
-      "selectField": "Feld auswählen...",
-      "noMappings": "Keine Feldzuordnungen definiert. Klicke auf \"Zuordnung hinzufügen\", um eine zu erstellen.",
-      "reservedVariable": "Reservierter Variablenname",
-      "availableFields": "Verfügbare Felder in deinen Tasks:"
     },
     "dimensions": {
       "title": "Evaluierungsdimensionen",
@@ -5504,22 +4439,6 @@
         "name": "Skalenangemessenheit"
       }
     },
-    "taskFields": {
-      "loading": "Felder werden geladen...",
-      "fetchError": "Fehler beim Laden verfügbarer Felder",
-      "noFields": "Keine Felder in Task-Daten gefunden",
-      "noFieldsReference": "Keine Felder gefunden. Importiere Tasks, um verfügbare Felder zu sehen.",
-      "topLevelFields": "Felder auf oberster Ebene",
-      "nestedFields": "Verschachtelte Felder",
-      "referenceTitle": "Verfügbare Task-Felder",
-      "clickToCopy": "Klicke auf einen Feldnamen, um ihn in die Zwischenablage zu kopieren",
-      "manualPlaceholder": "z.B. $context.field",
-      "enterManually": "Benutzerdefinierten Pfad eingeben..."
-    },
-    "llmJudgeClassic": "Klassischer LLM Judge",
-    "llmJudgeClassicDescription": "Bewertung mit vordefinierten Dimensionen (Hilfsbereitschaft, Korrektheit, Flüssigkeit, etc.)",
-    "llmJudgeCustom": "Benutzerdefinierter LLM Judge",
-    "llmJudgeCustomDescription": "Erstelle eine vollständig benutzerdefinierte Bewertung mit eigenem Prompt und Kriterien",
     "customLLMJudge": {
       "hint": "Konfiguriere deinen eigenen Bewertungs-Prompt und Kriterien. Verwende Template-Variablen wie {prediction} und {ground_truth}."
     },
@@ -5534,11 +4453,8 @@
         "metrics": "Metriken",
         "selectMetrics": "Auswählen...",
         "allMetrics": "Alle Metriken",
-        "annotators": "Annotatoren",
-        "allAnnotators": "Alle Annotatoren",
         "aggregation": "Analyseebene",
         "statistics": "Statistik",
-        "params": "Parameter",
         "view": "Ansicht",
         "selectAll": "Alle auswählen",
         "clearAll": "Alle löschen",
@@ -5556,42 +4472,6 @@
         "estimands": "Schätzgrößen",
         "family": "Familie",
         "allFamilies": "Alle Familien"
-      },
-      "params": {
-        "configure": "Konfigurieren",
-        "rouge": {
-          "title": "ROUGE",
-          "variant": "Variante",
-          "rouge1": "ROUGE-1 (Unigramme)",
-          "rouge2": "ROUGE-2 (Bigramme)",
-          "rougeL": "ROUGE-L (LCS)",
-          "rougeLsum": "ROUGE-Lsum"
-        },
-        "bleu": {
-          "title": "BLEU",
-          "ngramOrder": "N-Gramm-Ordnung",
-          "bleu1": "BLEU-1 (Unigramme)",
-          "bleu2": "BLEU-2 (Bigramme)",
-          "bleu3": "BLEU-3 (Trigramme)",
-          "bleu4": "BLEU-4 (4-Gramme)",
-          "smoothing": "Glättung",
-          "method1": "Methode 1 (Add 1)",
-          "method2": "Methode 2 (Add 0.1)",
-          "method3": "Methode 3 (NIST)",
-          "method4": "Methode 4 (Exponentiell)"
-        },
-        "meteor": {
-          "title": "METEOR",
-          "alpha": "α",
-          "beta": "β",
-          "gamma": "γ"
-        },
-        "chrf": {
-          "title": "chrF",
-          "charNgram": "Zeichen",
-          "wordNgram": "Wort",
-          "beta": "β"
-        }
       },
       "chart": {
         "title": "Diagrammvisualisierung",
@@ -5619,12 +4499,6 @@
           "description": "Für dieses Projekt sind keine Evaluierungsmethoden konfiguriert.",
           "action": "In Projekteinstellungen konfigurieren"
         },
-        "noResults": {
-          "title": "Noch keine Evaluierungsergebnisse",
-          "description": "Evaluierungsmethoden sind konfiguriert. Führe eine Evaluierung durch, um Ergebnisse zu sehen.",
-          "starting": "Evaluierung wird gestartet...",
-          "action": "Evaluierung jetzt starten"
-        },
         "selectProject": {
           "title": "Projekt auswählen",
           "description": "Wähle oben ein Projekt aus dem Dropdown-Menü aus, um dessen Evaluierungsergebnisse anzuzeigen."
@@ -5643,13 +4517,6 @@
         "reconnecting": "Verbindung wird wiederhergestellt...",
         "attempt": "Versuch"
       },
-      "modal": {
-        "close": "Schließen",
-        "title": "Evaluierung ausführen",
-        "mode": "Evaluierungsmodus",
-        "evaluateMissingOnly": "Nur fehlende/fehlerhafte evaluieren",
-        "evaluateMissingDescription": "Evaluiert nur Generierungen, die noch nicht evaluiert wurden oder Fehler hatten"
-      },
       "resultType": {
         "label": "Ergebnis",
         "metrics": "Metriken",
@@ -5661,63 +4528,12 @@
         "engine": "Engine"
       }
     },
-    "export": {
-      "title": "Ergebnisse exportieren",
-      "exporting": "Exportieren...",
-      "export": "Exportieren",
-      "pdfDescription": "Publikationsfertige PDF mit Diagrammen und Tabellen",
-      "pngDescription": "Hochauflösendes Bild (300 DPI)",
-      "csvDescription": "Rohdaten mit allen Metriken",
-      "latexDescription": "Booktabs-Tabellencode (in Zwischenablage kopiert)",
-      "exportedSuccess": "Ergebnisse als {format} exportiert",
-      "exportFailed": "Export der Ergebnisse fehlgeschlagen",
-      "latexCopied": "LaTeX-Tabelle in die Zwischenablage kopiert",
-      "evaluationResults": "Evaluierungsergebnisse",
-      "modelPerformance": "Modell-Leistungsmetriken",
-      "modelColumn": "Modell",
-      "modelsEvaluated": "Evaluierte Modelle",
-      "metricsComputed": "Berechnete Metriken",
-      "bestScore": "Beste Punktzahl",
-      "averageScore": "Durchschnittliche Punktzahl"
-    },
-    "savedConfigs": {
-      "saveView": "Ansicht speichern",
-      "saved": "Gespeichert ({count})",
-      "saveTitle": "Aktuelle Konfiguration speichern",
-      "configName": "Konfigurationsname *",
-      "configNamePlaceholder": "z.B. ROUGE-Vergleich - GPT vs Claude",
-      "description": "Beschreibung (optional)",
-      "descriptionPlaceholder": "Notizen zu dieser Konfiguration hinzufügen...",
-      "configPreview": "Konfigurationsvorschau",
-      "cancel": "Abbrechen",
-      "saveConfig": "Konfiguration speichern",
-      "noConfigs": "Noch keine gespeicherten Konfigurationen",
-      "defaultConfig": "Standardkonfiguration",
-      "setAsDefault": "Als Standard festlegen",
-      "deleteConfig": "Konfiguration löschen",
-      "evalTypes": "{count} Evaluierungstypen",
-      "models": "{count} Modelle",
-      "metrics": "{count} Metriken",
-      "chart": "{type}-Diagramm",
-      "today": "Heute",
-      "yesterday": "Gestern",
-      "daysAgo": "vor {count} Tagen"
-    },
     "metricParams": {
-      "show": "Anzeigen",
-      "hide": "Ausblenden",
-      "advancedParameters": "Erweiterte Parameter",
-      "configure": "{metric}-Parameter konfigurieren",
-      "resetToDefaults": "Auf Standardwerte zurücksetzen",
       "bleu": {
-        "maxNgramOrder": "Max. N-Gramm-Ordnung",
-        "maxNgramOrderHelp": "Höchste N-Gramm-Ordnung (1-4). 1 für sehr kurze Texte, 4 als Standard.",
         "ngram1": "1 (nur Unigramme)",
         "ngram2": "2 (bis Bigramme)",
         "ngram3": "3 (bis Trigramme)",
         "ngram4": "4 (bis 4-Gramme) - Standard",
-        "smoothingMethod": "Glättungsmethode",
-        "smoothingMethodHelp": "Glättungsmethode für kurze Sätze (Methode 1, 2, 3, 4).",
         "smoothing1": "Methode 1 (Epsilon addieren)",
         "smoothing2": "Methode 2 (1 addieren)",
         "smoothing3": "Methode 3 (NIST geometrisch)",
@@ -5796,67 +4612,7 @@
       "oneStructureSelected": "1 Prompt-Struktur ausgewählt",
       "structuresSelected": "{count} Prompt-Strukturen ausgewählt"
     },
-    "llmJudge": {
-      "title": "LLM-als-Richter Evaluation",
-      "evaluationApproach": "Evaluationsansatz",
-      "judgeModel": "Richter-Modell",
-      "primaryJudgeModel": "Primäres Richter-Modell",
-      "selectModel": "Modell auswählen...",
-      "additionalJudgeModels": "Zusätzliche Richter-Modelle (für Konsens)",
-      "judgesSelected": "{count} Richter ausgewählt (Inter-Richter-Übereinstimmung wird berechnet)",
-      "evaluationCriteria": "Evaluationskriterien",
-      "judgePromptStructure": "Richter-Prompt-Struktur (Optional)",
-      "useDefaultPrompt": "Standard-Prompt verwenden",
-      "showAdvancedOptions": "Erweiterte Optionen anzeigen",
-      "hideAdvancedOptions": "Erweiterte Optionen ausblenden",
-      "temperature": "Temperatur",
-      "temperatureDesc": "0.0 empfohlen für Reproduzierbarkeit (deterministisch)",
-      "maxTokens": "Max. Tokens",
-      "maxTokensDesc": "Maximale Tokens für Richter-Antwort (100-4000)",
-      "customJudgePrompt": "Benutzerdefinierter Richter-Prompt (Überschreibung)",
-      "customPromptPlaceholder": "Benutzerdefinierte Prompt-Vorlage eingeben. Unterstützt: {candidate}, {reference}, {criterion}, {rubric}",
-      "cancel": "Abbrechen",
-      "starting": "Wird gestartet...",
-      "startEvaluation": "Evaluation starten"
-    },
     "methodSelector": {
-      "loading": "Evaluierungskonfiguration wird geladen...",
-      "saving": "Speichern...",
-      "saveConfiguration": "Konfiguration speichern",
-      "labelConfigRequired": "Label-Konfiguration erforderlich",
-      "labelConfigRequiredDesc": "Konfiguriere zuerst deine Label-Konfiguration, um Evaluierungsmethoden zu aktivieren. Alle verfügbaren Methoden werden unten als Referenz angezeigt (deaktiviert).",
-      "methodsSelected": "{count} Methoden ausgewählt",
-      "selectedCount": "{selected}/{total} ausgewählt",
-      "fieldMappingConfig": "Feldzuordnungskonfiguration",
-      "fieldMappingConfigDesc": "Gib an, welches Vorhersagefeld mit welchem Ground-Truth-Feld für Evaluierungsmetriken verglichen werden soll.",
-      "predictionField": "Vorhersagefeld",
-      "selectPredictionField": "Vorhersagefeld auswählen...",
-      "predictionFieldDesc": "LLM-Antwortfeld zur Evaluierung",
-      "referenceField": "Referenzfeld",
-      "selectGroundTruthField": "Ground-Truth-Feld auswählen...",
-      "referenceFieldDesc": "Ground-Truth-/Annotationsfeld zum Vergleich",
-      "automatedMetrics": "Automatisierte Metriken",
-      "humanEvaluation": "Manuelle Evaluierung",
-      "humanEvaluationDesc": "Manuelle Evaluierungsmethoden",
-      "notAvailable": "N/V",
-      "statusStable": "Stabil",
-      "statusBeta": "Beta",
-      "statusComingSoon": "In Kürze",
-      "answerType": {
-        "binary": "Binär (Ja/Nein)",
-        "singleChoice": "Einfachauswahl",
-        "multipleChoice": "Mehrfachauswahl",
-        "numeric": "Numerisch",
-        "rating": "Bewertung",
-        "ranking": "Rangfolge",
-        "shortText": "Kurztext",
-        "longText": "Langtext",
-        "structuredText": "Strukturierter Text",
-        "spanSelection": "Span-Auswahl",
-        "boundingBox": "Begrenzungsrahmen",
-        "taxonomy": "Taxonomie",
-        "custom": "Benutzerdefiniert/Unbekannt"
-      },
       "category": {
         "lexical": "Lexikalische Metriken",
         "classification": "Klassifikationsmetriken",
@@ -5917,16 +4673,6 @@
         "precision": "Richtig Positive / (Richtig Positive + Falsch Positive)",
         "recall": "Richtig Positive / (Richtig Positive + Falsch Negative)",
         "f1": "Harmonisches Mittel von Precision und Recall",
-        "cohenKappa": "Inter-Rater-Übereinstimmungsstatistik",
-        "confusionMatrix": "Matrix mit Vorhersage vs. tatsächliche Klassen",
-        "jaccard": "Schnittmenge über Vereinigung der ausgewählten Elemente",
-        "hammingLoss": "Anteil falscher Vorhersagen",
-        "subsetAccuracy": "Exakte Übereinstimmung für alle Auswahlen",
-        "mae": "Mittlerer Absoluter Fehler",
-        "rmse": "Wurzel des Mittleren Quadratischen Fehlers",
-        "mape": "Mittlerer Absoluter Prozentualer Fehler",
-        "r2": "Bestimmtheitsmaß",
-        "correlation": "Pearson-Korrelationskoeffizient",
         "bleu": "BLEU-4 mit N-Gramm-Präzision und Kürzungspenalität (konfigurierbar)",
         "rouge": "ROUGE-L mit längster gemeinsamer Teilfolge (konfigurierbar)",
         "meteor": "METEOR mit Stemming und Synonymabgleich (konfigurierbar)",
@@ -5937,16 +4683,6 @@
         "qags": "Frage-Antwort-basierte Zusammenfassungsqualität",
         "semanticSimilarity": "Kosinus-Ähnlichkeit von Embeddings",
         "coherence": "Textkohärenz und -fluss",
-        "agreement": "Inter-Annotator-Übereinstimmung",
-        "preference": "Blindes Präferenz-Ranking",
-        "likert": "Likert-Skala-Bewertungen (1-5)",
-        "ranking": "Rangreihenfolge der Antworten",
-        "detailedReview": "Umfassende manuelle Überprüfung",
-        "fieldAccuracy": "JSON-Feldvergleich auf Feldebene mit Unterstützung verschachtelter strukturierter Texte",
-        "partialMatch": "Unscharfer Span-Abgleich mit Teilbewertung basierend auf Zeichenüberlappung",
-        "boundaryAccuracy": "Nur-Grenz-Vergleich: 0,5 für übereinstimmenden Anfang ODER Ende, 1,0 für beides",
-        "pathAccuracy": "Vollständiger hierarchischer Pfadabgleich mit Ebenengewichten (tiefer = wichtiger)",
-        "lcaAccuracy": "Niedrigster Gemeinsamer Vorfahre - Nähebewertung für Taxonomiehierarchien",
         "llmJudgeClassic": "Evaluierung anhand vordefinierter Dimensionen (Hilfsbereitschaft, Korrektheit, Fluss usw.)",
         "llmJudgeCustom": "Erstelle eine vollständig benutzerdefinierte Evaluierung mit eigenem Prompt und Kriterien",
         "llmJudgeFalloesung": "Bewertung juristischer Klausuren mit einem Schema aus 10 Dimensionen und Notenpunkten",
@@ -5961,27 +4697,6 @@
       }
     },
     "sampleResults": {
-      "errorLoading": "Fehler beim Laden der Stichprobenergebnisse",
-      "fetchError": "Stichprobenergebnisse konnten nicht abgerufen werden",
-      "loading": "Stichprobenergebnisse werden geladen...",
-      "noResults": "Keine Stichprobenergebnisse für die aktuellen Filter gefunden.",
-      "showFilters": "Filter anzeigen",
-      "hideFilters": "Filter ausblenden",
-      "resetFilters": "Filter zurücksetzen",
-      "exportResults": "Ergebnisse exportieren",
-      "status": "Status",
-      "all": "Alle",
-      "passed": "Bestanden",
-      "failed": "Fehlgeschlagen",
-      "fieldName": "Feldname",
-      "allFields": "Alle Felder",
-      "minScore": "Min. Score",
-      "maxScore": "Max. Score",
-      "sampleId": "Stichproben-ID",
-      "groundTruth": "Ground Truth",
-      "prediction": "Vorhersage",
-      "score": "Score",
-      "moreMetrics": "+{count} weitere",
       "fleissAcrossRuns": "Fleiss κ über {n} Läufe"
     },
     "multiFieldResults": {
@@ -5989,8 +4704,6 @@
       "failedLoadResults": "Ergebnisse konnten nicht geladen werden",
       "failedLoadTaskData": "Aufgabendaten konnten nicht geladen werden",
       "tryAgain": "Erneut versuchen",
-      "notConfigured": "Evaluierungen nicht konfiguriert",
-      "notConfiguredDesc": "Für dieses Projekt sind keine Evaluierungsmethoden konfiguriert. Konfiguriere Evaluierungsmethoden in den Projekteinstellungen.",
       "noResultsYet": "Noch keine Evaluierungsergebnisse",
       "noResultsYetDesc": "Evaluierungsmethoden sind konfiguriert. Führe eine Evaluierung durch, um Ergebnisse zu sehen.",
       "starting": "Starten...",
@@ -5999,9 +4712,6 @@
       "runNow": "Jetzt starten",
       "refresh": "Aktualisieren",
       "modelComparison": "Modellvergleich",
-      "latestPerModel": "Neueste pro Modell",
-      "allRuns": "Alle Durchläufe",
-      "metric": "Metrik",
       "perTaskResults": "Ergebnisse pro Aufgabe",
       "task": "Aufgabe",
       "average": "Durchschnitt",
@@ -6060,13 +4770,11 @@
       "withdrawn": "Zurückgezogen",
       "noAnnotationResults": "Keine Annotationsergebnisse",
       "noAnnotationData": "Keine Annotationsdaten für diese Aufgabe verfügbar",
-      "clickToViewData": "Verfügbare Daten anzeigen (noch keine Evaluierung)",
       "reEvaluate": "Neu evaluieren",
       "reEvaluateQueued": "Neu-Evaluierung für diese Aufgabe eingereiht",
       "reEvaluateFailed": "Neu-Evaluierung konnte nicht gestartet werden",
       "selectMetrics": "Metriken für die Neu-Evaluierung auswählen",
       "close": "Schließen",
-      "showHistory": "Verlauf",
       "withResults": "mit Ergebnissen",
       "includeHistory": "Verlauf einbeziehen",
       "showResearch": "Forschungsdaten einbeziehen",
@@ -6088,36 +4796,6 @@
       "byRunChart": "Diagramm pro Lauf splitten",
       "runsAggregateTooltip": "Standardabweichung über verschiedene Evaluierungsläufe (Mehrfachlauf-Funktion)",
       "tabsLabel": "Reiter"
-    },
-    "dashboardTemplates": {
-      "title": "Dashboard-Vorlage",
-      "selectPreset": "Eine Vorkonfiguration auswählen",
-      "maxModels": "Max. Modelle",
-      "metrics": "Metriken",
-      "features": "Funktionen",
-      "radarChart": "Radardiagramm",
-      "barChart": "Balkendiagramm",
-      "trends": "Trends",
-      "significance": "Signifikanz",
-      "ci": "KI",
-      "export": "Export",
-      "active": "Aktiv",
-      "apply": "Anwenden",
-      "helpText": "Vorlagen bieten Vorkonfigurationen für einen schnellen Dashboard-Aufbau. Wähle eine Vorlage aus und passe sie nach Bedarf an.",
-      "templates": {
-        "quick-compare": {
-          "name": "Schnellvergleich",
-          "description": "Schneller Vergleich zwischen zwei Modellen mit wichtigen Metriken. Ideal für A/B-Tests während der Entwicklung."
-        },
-        "full-analysis": {
-          "name": "Vollständige Analyse",
-          "description": "Komplettes Evaluierungs-Dashboard mit allen Modellen, Metriken und statistischen Analysen. Am besten für umfassende Forschung."
-        },
-        "publication-ready": {
-          "name": "Publikationsfertig",
-          "description": "Akademisches Format mit Standard-NLG-Metriken, Konfidenzintervallen und Exportoptionen für wissenschaftliche Arbeiten."
-        }
-      }
     },
     "confusionMatrix": {
       "count": "Anzahl",
@@ -6188,20 +4866,6 @@
         "fitTitle": "Modellanpassung"
       }
     },
-    "scoreDistribution": {
-      "title": "Score-Verteilung",
-      "failedToLoad": "Verteilungsdaten konnten nicht geladen werden",
-      "noData": "Keine Verteilungsdaten verfügbar",
-      "mean": "Mittelwert",
-      "median": "Median",
-      "stdDev": "Standardabw.",
-      "range": "Bereich",
-      "q2Median": "Q2 (Median)",
-      "count": "Anzahl",
-      "scoreRange": "Score-Bereich",
-      "samplesCount": "{count} Stichproben",
-      "frequency": "Häufigkeit"
-    },
     "resultsTable": {
       "noResults": "Keine Evaluierungsergebnisse verfügbar",
       "scoreHigh": "Score ≥ 0,7",
@@ -6252,23 +4916,6 @@
       "model": "Modell",
       "judgeResponse": "{metric}: Antwort des Judges"
     },
-    "sampleScoresTable": {
-      "failedToLoad": "Stichprobenergebnisse konnten nicht geladen werden",
-      "noResults": "Keine Stichprobenergebnisse für diese Evaluierung verfügbar.",
-      "filter": "Filter",
-      "all": "Alle",
-      "passedOnly": "Nur bestanden",
-      "failedOnly": "Nur fehlgeschlagen",
-      "showingOf": "Zeige {shown} von {total} Stichproben",
-      "status": "Status",
-      "taskId": "Aufgaben-ID",
-      "field": "Feld",
-      "reference": "Referenz",
-      "prediction": "Vorhersage",
-      "previous": "Zurück",
-      "next": "Weiter",
-      "pageOf": "Seite {page} von {total}"
-    },
     "metricSelector": {
       "selectMetrics": "Metriken auswählen",
       "selectedCount": "{selected} von {total} Metriken ausgewählt",
@@ -6294,9 +4941,6 @@
       "maxSelectionWarning": "Es können maximal {max} Modelle zum Vergleich ausgewählt werden.",
       "noSearchResults": "Keine Modelle zu deiner Suche gefunden.",
       "noModels": "Keine Modelle verfügbar.",
-      "evaluations": "{count} Evaluierungen",
-      "rank": "Rang #{rank}",
-      "avg": "Durchschn.",
       "noModelsAvailable": "Keine Modelle verfügbar. Hinterlege API-Schlüssel in deinen Profileinstellungen."
     },
     "aggregation": {
@@ -6389,26 +5033,6 @@
         "medianLabel": "Median",
         "run": "Lauf"
       },
-      "heatmap": {
-        "fieldCombinationScores": "Feldkombinations-Scores",
-        "referenceField": "Referenzfeld",
-        "predictionField": "Vorhersagefeld",
-        "csvDownloaded": "CSV heruntergeladen",
-        "latexCopied": "LaTeX in Zwischenablage kopiert",
-        "latexCopyFailed": "LaTeX konnte nicht kopiert werden",
-        "exportCsv": "CSV exportieren",
-        "exportLatex": "LaTeX exportieren",
-        "legend": "Legende",
-        "colorScale": "Farbskala",
-        "highScore": "Hoher Score (nahe 1,0)",
-        "mediumScore": "Mittlerer Score (um 0,5)",
-        "lowScore": "Niedriger Score (nahe 0,0)",
-        "noteLabel": "Hinweis",
-        "noteText": "Jede Zelle zeigt den {metric}-Score für eine bestimmte Vorhersagefeld-×-Referenzfeld-Kombination. Fahre mit der Maus über Zellen für exakte Werte. Klicke auf Zellen, um Einzelergebnisse anzuzeigen.",
-        "scoreRange": "Score-Bereich",
-        "min": "Min",
-        "max": "Max"
-      },
       "significance": {
         "effectSize": "Effektstärke",
         "pValue": "p-Wert",
@@ -6445,19 +5069,6 @@
       "pAdjustedShort": "p adj. {p}",
       "series": "Reihe"
     },
-    "fieldPair": {
-      "label": "Feldpaare",
-      "selectPlaceholder": "Feldpaare auswählen...",
-      "allPairs": "Alle Feldpaare",
-      "nSelected": "{n} ausgewählt",
-      "selectAll": "Alle auswählen",
-      "clear": "Zurücksetzen",
-      "modelResponses": "Modellantworten",
-      "humanAnnotations": "Menschliche Annotationen",
-      "selectedCount": "{selected} von {total} ausgewählt",
-      "resultCount": "{count} Ergebnisse",
-      "noResults": "(keine Ergebnisse)"
-    },
     "scoreCard": {
       "infoAbout": "Informationen über {metric}",
       "sampleSize": "n = {n}",
@@ -6465,12 +5076,6 @@
       "ciLabel": "{level}% KI",
       "ciShort": "KI",
       "acrossRuns": "über {n} Läufe"
-    },
-    "tabExport": {
-      "exporting": "Evaluierungen werden exportiert...",
-      "preparing": "{count} Evaluierungen werden vorbereitet",
-      "refreshing": "Evaluierungen werden aktualisiert...",
-      "refreshLabel": "Evaluierungen aktualisieren"
     },
     "api": {
       "questionsUploaded": "Fragen erfolgreich hochgeladen",
@@ -6589,40 +5194,6 @@
       "version": "Version {version}"
     }
   },
-  "about": {
-    "title": "Über BenGER",
-    "description": "Erfahre mehr über BenGER, ein Framework zur Evaluation von Large Language Models (LLMs) im juristischen Bereich, entwickelt an der Technischen Universität München (TUM).",
-    "subtitle": "**BenGER (BENchmark for GERman Law)** ist ein Forschungsprojekt der Technischen Universität München im Bereich Legal Technology. Wir untersuchen die Tauglichkeit von Large Language Models (LLMs) für juristische Tätigkeiten.",
-    "description2": "Eines der Kern-Projekte hierfür ist die Schaffung einer holistischen Benchmark: Unter dem Namen BenGER (BENchmark for GERman Law) bauen wir zunächst ein Framework, in dem sich eine solche Benchmark realisieren lässt, und füllen diese im Anschluss in Kooperation mit weiteren Universitäten, Unternehmen und NGOs inkrementell mit Inhalten.",
-    "sections": {
-      "partners": "Kooperationspartner",
-      "license": "Lizenz"
-    },
-    "content": {
-      "partnersDesc": "Wir arbeiten mit verschiedenen Partnern aus Wissenschaft, Wirtschaft und Gesellschaft zusammen, um BenGER zu einem umfassenden Benchmark für deutsches Recht zu entwickeln:",
-      "tum": "Technische Universität München",
-      "tumDesc": "Lehrstuhl für Legal Technology",
-      "daimlerBenzStiftung": "Daimler Benz Stiftung",
-      "daimlerBenzStiftungDesc": "Förderung von Exzellenz in Wissenschaft und Bildung",
-      "tuBraunschweig": "TU Braunschweig",
-      "tuBraunschweigDesc": "Technische Universität Braunschweig",
-      "konstanz": "Universität Konstanz",
-      "konstanzDesc": "University of Konstanz",
-      "saarland": "Universität des Saarlandes",
-      "saarlandDesc": "Saarland University",
-      "freiburg": "Universität Freiburg",
-      "freiburgDesc": "Albert-Ludwigs-Universität Freiburg",
-      "goettingen": "Universität Göttingen",
-      "goettingenDesc": "Georg-August-Universität Göttingen",
-      "ltv": "Legal Tech Verband (LTV)",
-      "ltvDesc": "Deutscher Legal Tech Verband",
-      "noxtua": "Noxtua",
-      "noxtuaDesc": "Kooperationspartner"
-    },
-    "license": {
-      "description": "Das Projekt ist unter CC-BY lizensiert."
-    }
-  },
   "legal": {
     "imprint": {
       "title": "Impressum",
@@ -6675,17 +5246,6 @@
       "securityText": "Wir setzen angemessene technische und organisatorische Maßnahmen zum Schutz deiner personenbezogenen Daten vor unbefugtem Zugriff, Veränderung, Offenlegung oder Zerstörung um. Dazu gehören Verschlüsselung sensibler Daten, sichere Serverumgebungen, regelmäßige Sicherheitsupdates und Zugriffskontrollen. Jedoch ist keine Methode der Übertragung über das Internet zu 100% sicher.",
       "contact": "Kontakt für Datenschutzangelegenheiten",
       "contactText": "Bei Fragen zu dieser Datenschutzerklärung oder zur Ausübung deiner Rechte wende dich bitte an:\n\nTechnische Universität München\nDatenschutzbeauftragte/r\nArcisstraße 21\n80333 München\nDeutschland\nE-Mail: datenschutz@tum.de\n\nDu hast auch das Recht, eine Beschwerde bei einer Aufsichtsbehörde einzureichen, insbesondere in dem Mitgliedstaat deines gewöhnlichen Aufenthalts, deines Arbeitsplatzes oder des Orts des mutmaßlichen Verstoßes."
-    },
-    "general": {
-      "keyFeatures": "Hauptfunktionen",
-      "coreComponents": "Kernkomponenten",
-      "workerTasks": "Worker-Aufgaben",
-      "coreFeatures": "Kernfunktionen",
-      "performanceImprovements": "Performance-Verbesserungen",
-      "keyCapabilities": "Hauptfähigkeiten",
-      "implementation": "Implementierung",
-      "workflowSteps": "Workflow-Schritte",
-      "usage": "Verwendung"
     }
   },
   "search": {
@@ -6875,7 +5435,6 @@
       },
       "parameters": {
         "title": "Parameter konfigurieren",
-        "description": "Passe metrikspezifische Parameter an.",
         "descriptionWithMetric": "Passe metrikspezifische Parameter für {metric} an."
       },
       "review": {
@@ -6909,25 +5468,11 @@
       "modelSideWithoutGenerations": "„{name}“ bewertet Modellantworten{fields}, dieses Projekt hat aber keine. Es hat {count} eingereichte Antwort(en). Um diese zu bewerten, wähle ein menschliches Feld wie human:loesung oder __all_human__.",
       "humanSideWithoutAnswers": "„{name}“ bewertet eingereichte Antworten{fields}, dieses Projekt hat aber keine. Es hat {count} Modellantwort(en). Um diese zu bewerten, wähle ein Modellfeld wie __all_model__."
     },
-    "metrics": {
-      "lexicalMetrics": "Lexikalische Metriken",
-      "lexicalDescription": "Zeichenketten- und Oberflächenebene-Matching",
-      "semanticMetrics": "Semantische Metriken",
-      "semanticDescription": "Bedeutungs- und Einbettungs-basierte Ähnlichkeit",
-      "factualityMetrics": "Faktualitätsmetriken",
-      "factualityDescription": "Faktenüberprüfung und Konsistenz",
-      "llmJudgeMetrics": "LLM-Richter-Metriken",
-      "llmJudgeDescription": "KI-basierte qualitative Bewertung",
-      "stable": "stabil",
-      "beta": "Beta",
-      "experimental": "experimentell"
-    },
     "parameters": {
       "answerType": "Antworttyp",
       "autoDetected": "automatisch erkannt",
       "detected": "Erkannt:",
       "judgeModel": "Richter-Modell",
-      "evaluationCriteria": "Evaluierungskriterien",
       "dimensionsOptionalWithCustomCriteria": "Du hast unten benutzerdefinierte Kriterien definiert. Vordefinierte Dimensionen sind optional.",
       "dimensionsValidationError": "Bitte wähle mindestens eine Dimension aus oder definiere benutzerdefinierte Kriterien im erweiterten Bereich.",
       "defaultParameters": "Diese Metrik verwendet Standardparameter. Keine Konfiguration erforderlich.",
@@ -6958,7 +5503,6 @@
       "resetToRecommended": "Zurücksetzen auf Empfohlen",
       "noRecommendation": "Keine Empfehlung",
       "noRecommendationForKey": "Keine Empfehlung für diesen Parameter",
-      "divergentRecommendations": "Verschiedene Empfehlungen pro Modell",
       "additionalJudges": "Zusätzliche Judges (Ensemble)",
       "additionalJudgesHelp": "Mehrere Judges erzeugen Inter-Judge-Agreement (Cohen/Fleiss kappa, Pearson).",
       "ensembleAndRuns": "Ensemble & Läufe",
@@ -7028,12 +5572,7 @@
     "list": {
       "predictions": "Vorhersagen:",
       "references": "Referenzen:",
-      "parameters": "Parameter:",
-      "disabled": "deaktiviert",
-      "enable": "Aktivieren",
-      "disable": "Deaktivieren",
-      "edit": "Bearbeiten",
-      "remove": "Entfernen"
+      "disabled": "deaktiviert"
     },
     "emptyState": {
       "title": "Noch keine Evaluierungen konfiguriert.",
@@ -7055,9 +5594,7 @@
       "deleted": "Evaluierung entfernt"
     },
     "runEvaluation": {
-      "configsWillBeEvaluated": "{count} Konfiguration(en) werden evaluiert",
-      "running": "Wird ausgeführt...",
-      "run": "Evaluierung starten"
+      "running": "Wird ausgeführt..."
     },
     "judgeTemplates": {
       "text": {
@@ -7131,7 +5668,6 @@
     "examLayout": {
       "openPanel": "{label} öffnen",
       "minimizePanel": "{label} minimieren",
-      "minimize": "Minimieren",
       "textTab": "Text",
       "commentsTab": "Kommentare",
       "saveField": "Speichern",
@@ -7168,7 +5704,6 @@
     "errors": {
       "failedToLoadTask": "Aufgabe konnte nicht geladen werden",
       "noTasksAvailable": "Keine Aufgaben zur Annotation in diesem Projekt verfügbar.",
-      "pleaseProvideAnnotation": "Bitte gib eine Annotation ab",
       "initializationError": "Initialisierungsfehler",
       "tryAgain": "Erneut versuchen",
       "alreadySubmitted": "Annotation wurde bereits eingereicht",
@@ -7177,25 +5712,10 @@
       "initFailed": "Die Annotationsoberfläche konnte nicht initialisiert werden"
     },
     "interface": {
-      "title": "Annotationsschnittstelle",
-      "loading": "Annotationsschnittstelle wird geladen...",
-      "error": "Fehler beim Laden der Annotationsschnittstelle",
-      "noConfig": "Keine Annotationskonfiguration verfügbar",
       "submit": "Absenden",
       "submitting": "Wird abgesendet...",
       "skip": "Überspringen",
-      "update": "Aktualisieren",
       "cancel": "Abbrechen",
-      "reset": "Zurücksetzen",
-      "clear": "Löschen",
-      "save": "Speichern",
-      "delete": "Löschen",
-      "confirm": "Bestätigen",
-      "addRegion": "Region hinzufügen",
-      "deleteRegion": "Region löschen",
-      "noAnnotations": "Noch keine Annotationen",
-      "annotationSaved": "Annotation erfolgreich gespeichert",
-      "annotationFailed": "Fehler beim Speichern der Annotation",
       "skipShortcut": "(Strg+ESC)",
       "submitShortcut": "(Strg+Enter)",
       "confirmDone": "Ich bestätige, dass ich die Annotationsanweisungen gelesen habe und bereit bin, abzuschicken",
@@ -7208,23 +5728,16 @@
       "configError": "Konfigurationsfehler",
       "taskData": "Aufgabendaten:",
       "taskPosition": "Aufgabe {current} von {total}",
-      "maxAnnotationsReached": "Maximales Annotationslimit für diese Aufgabe erreicht",
-      "instructions": "Anweisungen",
-      "showInstructions": "Anweisungen anzeigen",
-      "hideInstructions": "Anweisungen ausblenden",
       "skipCommentRequired": "Bitte gib einen Grund für das Überspringen an",
       "skipCommentPlaceholder": "Warum überspringst du diese Aufgabe?",
       "skipCommentTitle": "Aufgabe überspringen",
-      "skipCommentMessage": "Bitte erkläre, warum du diese Aufgabe überspringst:",
-      "provideSkipComment": "Grund für Überspringen angeben"
+      "skipCommentMessage": "Bitte erkläre, warum du diese Aufgabe überspringst:"
     },
     "modal": {
       "save": "Speichern",
       "cancel": "Abbrechen",
       "saved": "Gespeichert",
       "saveFailed": "Speichern fehlgeschlagen",
-      "dbSaved": "Änderungen in Datenbank gespeichert",
-      "changesSaved": "Änderungen gespeichert",
       "prevField": "Vorheriges Feld (Alt+Links)",
       "prevFieldAria": "Zum vorherigen Feld navigieren",
       "nextField": "Nächstes Feld (Alt+Rechts)",
@@ -7251,7 +5764,6 @@
       "readyDescription": "Du hast {minutes} Minuten Zeit, um diese Annotation abzuschließen. Der Timer startet, wenn du auf Start klickst, und kann nicht pausiert oder neu gestartet werden.",
       "readyWarning": "Ein Neuladen der Seite setzt den Timer nicht zurück.",
       "startButton": "Starten",
-      "startError": "Timer konnte nicht gestartet werden",
       "timeOverTitle": "Zeit abgelaufen",
       "timeOverDescription": "Deine Zeit ist abgelaufen. Deine Arbeit wurde in der zuletzt gespeicherten Form abgesendet.",
       "continueButton": "Weiter"
@@ -7264,59 +5776,13 @@
       "close": "Schließen"
     },
     "comparison": {
-      "title": "Annotationsvergleich",
       "description": "Vergleiche Annotationen verschiedener Annotatoren",
-      "noAnnotations": "Keine Annotationen zum Vergleichen",
-      "selectAnnotators": "Annotatoren auswählen",
-      "annotator": "Annotator",
-      "annotation": "Annotation",
-      "timestamp": "Zeitstempel",
-      "agreement": "Übereinstimmung",
-      "disagreement": "Nichtübereinstimmung",
-      "conflicts": "Konflikte",
-      "resolved": "Gelöst",
-      "unresolved": "Ungelöst",
-      "resolve": "Lösen",
-      "resolving": "Wird gelöst...",
-      "resolved_success": "Konflikt gelöst",
-      "resolved_failed": "Fehler beim Lösen des Konflikts",
-      "viewDetails": "Details anzeigen",
-      "hideDetails": "Details ausblenden",
-      "metrics": {
-        "title": "Übereinstimmungsmetriken",
-        "cohensKappa": "Cohens Kappa",
-        "fleissKappa": "Fleiss' Kappa",
-        "iaa": "Inter-Annotator-Übereinstimmung",
-        "percentage": "Prozentuale Übereinstimmung",
-        "total": "Annotationen gesamt",
-        "agreements": "Übereinstimmungen",
-        "disagreements": "Nichtübereinstimmungen"
-      },
-      "filters": {
-        "showAll": "Alle anzeigen",
-        "showAgreements": "Übereinstimmungen anzeigen",
-        "showDisagreements": "Nichtübereinstimmungen anzeigen",
-        "showResolved": "Gelöste anzeigen",
-        "showUnresolved": "Ungelöste anzeigen"
-      },
-      "actions": {
-        "exportComparison": "Vergleich exportieren",
-        "exportMetrics": "Metriken exportieren",
-        "resolveAll": "Alle lösen",
-        "resetComparison": "Vergleich zurücksetzen"
-      },
       "messages": {
-        "loading": "Annotationen werden geladen...",
-        "comparing": "Annotationen werden verglichen...",
         "noData": "Keine Annotationsdaten verfügbar",
-        "selectTwo": "Wähle mindestens zwei Annotatoren zum Vergleichen aus",
-        "exportSuccess": "Vergleich erfolgreich exportiert",
-        "exportFailed": "Fehler beim Exportieren des Vergleichs",
         "loadFailed": "Fehler beim Laden der Annotationen",
         "projectLoadFailed": "Fehler beim Laden der Projektdaten",
         "annotationSubmitted": "Annotation erfolgreich eingereicht!",
         "annotationUpdated": "Annotation erfolgreich aktualisiert!",
-        "pdfLoadError": "Fehler beim Laden des PDFs",
         "loadingUserAnnotation": "Deine Annotation wird geladen...",
         "waitingForAnnotation": "Bitte warte, während wir deine neu erstellte Annotation abrufen"
       },
@@ -7411,7 +5877,6 @@
       "successTitle": "Annotation gespeichert",
       "errorTitle": "Evaluierungsfehler",
       "evaluationServiceError": "Die Evaluierung konnte nicht durchgeführt werden. Bitte versuche es erneut.",
-      "resultsTitle": "Evaluierungsergebnisse",
       "passed": "Bestanden",
       "failed": "Nicht bestanden",
       "evaluationTime": "Evaluiert in {time}ms",
@@ -7427,7 +5892,6 @@
         "overallAssessment": "Gesamtbewertung",
         "improvementTips": "Verbesserungsbereiche"
       },
-      "allMethods": "Alle",
       "skipEvaluation": "Evaluierung überspringen",
       "methods": "Methoden",
       "methodPending": "Wird ausgewertet …",
@@ -7474,21 +5938,15 @@
       "previous": "Zurück",
       "next": "Weiter",
       "bulkExport": "Massenexport",
-      "archiveTasks": "Aufgaben archivieren",
-      "deleteTasks": "Aufgaben löschen"
+      "archiveTasks": "Aufgaben archivieren"
     },
     "filters": {
       "hideSearch": "Suche ausblenden",
-      "showSearch": "Suche einblenden",
-      "all": "Alle",
-      "completed": "Abgeschlossen",
-      "incomplete": "Unvollständig"
+      "showSearch": "Suche einblenden"
     },
     "messages": {
       "exporting": "Exportiere Daten...",
-      "preparingTasks": "{count} Aufgaben werden vorbereitet",
       "fetchingData": "Daten werden vom Server abgerufen...",
-      "processingSelected": "{count} ausgewählte Aufgaben werden verarbeitet...",
       "exportComplete": "Export abgeschlossen!",
       "exportedTasks": "{count} ausgewählte Aufgaben exportiert",
       "exportFailed": "Export fehlgeschlagen: {error}",
@@ -7521,14 +5979,9 @@
       "selected": "{count} ausgewählt",
       "showing": "{current} von {total} Aufgaben werden angezeigt",
       "tasksCount": "Aufgaben: {current} / {total}",
-      "submittedAnnotations": "Eingereichte Annotationen: {count}",
-      "generations": "Generierungen: {count}",
       "viewMetadata": "Klicke, um alle Metadaten anzuzeigen/zu bearbeiten",
       "pageAllSelected": "Alle {count} Aufgaben auf dieser Seite sind ausgewählt.",
       "selectAllMatching": "Alle {count} passenden Aufgaben auswählen"
-    },
-    "shortcuts": {
-      "keyboard": "Tastenkombinationen: Pfeiltasten (Seiten navigieren), Strg/Cmd +/- (Zoom), Strg/Cmd+0 (Zoom zurücksetzen)"
     }
   },
   "emailVerification": {
@@ -7650,8 +6103,6 @@
     "sending": "Wird gesendet...",
     "sent": "Zurücksetzungslink gesendet",
     "sentDescription": "Überprüfe deine E-Mails für den Passwort-Zurücksetzungslink",
-    "notFound": "E-Mail nicht gefunden",
-    "notFoundDescription": "Es existiert kein Konto mit dieser E-Mail-Adresse",
     "backToLogin": "Zurück zur Anmeldung",
     "newPassword": "Neues Passwort",
     "confirmPassword": "Passwort bestätigen",
@@ -7659,13 +6110,10 @@
     "resetting": "Wird zurückgesetzt...",
     "success": "Passwort erfolgreich zurückgesetzt",
     "successDescription": "Du kannst dich jetzt mit deinem neuen Passwort anmelden",
-    "expired": "Zurücksetzungslink abgelaufen",
     "expiredDescription": "Dieser Zurücksetzungslink ist abgelaufen. Bitte fordere einen neuen an.",
-    "invalid": "Ungültiger Zurücksetzungslink",
     "invalidDescription": "Dieser Zurücksetzungslink ist ungültig oder wurde bereits verwendet.",
     "mismatch": "Passwörter stimmen nicht überein",
     "tooShort": "Passwort muss mindestens 12 Zeichen lang sein",
-    "tooWeak": "Passwort ist zu schwach",
     "tryAgainLink": "erneut versuchen"
   },
   "reports": {
@@ -7999,53 +6447,15 @@
       }
     },
     "title": "Berichte",
-    "description": "Veröffentlichte Projekt-Evaluationsberichte anzeigen",
     "noReports": "Keine veröffentlichten Berichte",
     "noReportsDescription": "Es wurden noch keine Berichte veröffentlicht. Veröffentliche Berichte von Projektdetailseiten, um sie hier sichtbar zu machen.",
     "tasks": "Aufgaben",
     "annotations": "Annotationen",
     "models": "Modelle evaluiert",
     "analyses": "Analysen",
-    "viewReport": "Bericht anzeigen",
-    "comingSoon": "Berichte in Kürze verfügbar",
-    "comingSoonDescription": "Die Berichtsfunktion wird derzeit entwickelt. Hier kannst du später veröffentlichte Evaluierungsergebnisse einsehen.",
-    "workInProgress": "In Bearbeitung",
     "loadFailed": "Berichte konnten nicht geladen werden",
-    "accessDeniedMessage": "Nur Superadmins und Organisationsadministratoren haben Zugriff auf Berichte.",
     "loadingReports": "Berichte werden geladen...",
-    "published": "Veröffentlicht",
-    "detail": {
-      "backToReports": "Zurück zu Berichten",
-      "loadingReport": "Bericht wird geladen...",
-      "reportNotFound": "Bericht nicht gefunden",
-      "failedToLoadReport": "Bericht konnte nicht geladen werden",
-      "retry": "Erneut versuchen",
-      "publishedOn": "Veröffentlicht am {date}",
-      "tasks": "Aufgaben",
-      "annotations": "Annotationen",
-      "participants": "Teilnehmer",
-      "viewAll": "Alle anzeigen",
-      "modelsEvaluated": "Evaluierte Modelle",
-      "project": "Projekt",
-      "data": "Daten",
-      "defaultDataText": "Dieses Projekt enthält {count} Aufgaben zur Evaluierung.",
-      "annotationsSection": "Annotationen",
-      "defaultAnnotationsText": "Insgesamt wurden {annotationCount} Annotationen von {participantCount} Teilnehmern erfasst.",
-      "generation": "Generierung",
-      "defaultGenerationText": "Folgende Sprachmodelle wurden zur Generierung von Antworten verwendet:",
-      "evaluationResults": "Evaluierungsergebnisse",
-      "interpretation": "Interpretation",
-      "performanceByModel": "Leistung nach Modell",
-      "performanceByAnnotator": "Leistung nach Annotator",
-      "annotator": "Annotator",
-      "qaMetrics": "QA-Metriken (0-1 Skala)",
-      "llmJudgeMetrics": "LLM-Richter-Metriken (1-5 Skala)",
-      "model": "Modell",
-      "score": "Punktzahl",
-      "conclusions": "Schlussfolgerungen",
-      "close": "Schließen",
-      "annotationCount": "{count} Annotationen"
-    }
+    "published": "Veröffentlicht"
   },
   "evaluations": {
     "card": {
@@ -8055,10 +6465,7 @@
         "running": "Läuft",
         "failed": "Fehlgeschlagen",
         "pending": "Ausstehend"
-      },
-      "moreMetrics": "+{count} weitere Metriken",
-      "samples": "{count} Stichproben",
-      "viewDetails": "Details anzeigen"
+      }
     },
     "detail": {
       "back": "Zurück",
@@ -8159,13 +6566,6 @@
         "modelIdentities": "Modellidentitäten",
         "modelLabel": "Modell {id}"
       }
-    },
-    "taskCard": {
-      "taskId": "Aufgaben-ID",
-      "model": "Modell",
-      "status": "Status",
-      "lastRun": "Letzter Durchlauf",
-      "viewAll": "Alle Evaluierungen für diese Aufgabe anzeigen"
     }
   },
   "errors": {
@@ -8353,18 +6753,13 @@
     "title": "LLM Modelle",
     "subtitle": "Alle {count} verfügbaren Sprachmodelle und ihre Konfigurationen",
     "searchPlaceholder": "Modelle suchen...",
-    "filterByProvider": "Nach Anbieter filtern",
     "allProviders": "Alle Anbieter",
     "columns": {
       "model": "Modell",
-      "provider": "Anbieter",
       "description": "Beschreibung",
       "capabilities": "Fähigkeiten",
-      "pricing": "Preise (pro 1M Tokens)",
-      "status": "Status"
+      "pricing": "Preise (pro 1M Tokens)"
     },
-    "active": "Aktiv",
-    "inactive": "Inaktiv",
     "input": "Eingabe",
     "output": "Ausgabe",
     "noModels": "Keine Modelle gefunden",
@@ -8374,7 +6769,6 @@
     "close": "Schließen",
     "modelCount": "{count} Modelle",
     "fetchFailed": "Modelle konnten nicht geladen werden",
-    "unknownError": "Unbekannter Fehler",
     "detail": {
       "scoresByProject": "Ergebnisse nach Projekt",
       "project": "Projekt",
@@ -8407,31 +6801,11 @@
     "tempFixedAt": "Temp.: fest auf {value}",
     "tempMin": "Temp.: min. {value}"
   },
-  "howto": {
-    "videoComingSoonNote": "Video-Tutorials werden in einem zukünftigen Update verfügbar sein. Folge vorerst den schriftlichen Anleitungen oben."
-  },
   "toasts": {
-    "success": {
-      "saved": "Erfolgreich gespeichert",
-      "created": "Erfolgreich erstellt",
-      "updated": "Erfolgreich aktualisiert",
-      "deleted": "Erfolgreich gelöscht",
-      "copied": "In Zwischenablage kopiert",
-      "exported": "Erfolgreich exportiert",
-      "refreshed": "Erfolgreich aktualisiert",
-      "started": "Erfolgreich gestartet",
-      "stopped": "Erfolgreich gestoppt",
-      "discarded": "Änderungen verworfen"
-    },
     "error": {
       "saveFailed": "Speichern fehlgeschlagen",
-      "loadFailed": "Laden fehlgeschlagen",
-      "createFailed": "Erstellen fehlgeschlagen",
       "updateFailed": "Aktualisieren fehlgeschlagen",
-      "deleteFailed": "Löschen fehlgeschlagen",
-      "exportFailed": "Export fehlgeschlagen",
-      "copyFailed": "Kopieren fehlgeschlagen",
-      "generic": "Ein Fehler ist aufgetreten"
+      "deleteFailed": "Löschen fehlgeschlagen"
     },
     "project": {
       "deleted": "Projekt erfolgreich gelöscht",
@@ -8449,35 +6823,16 @@
       "evaluationDefaultsSaveFailed": "Evaluierungs-Standardeinstellungen konnten nicht gespeichert werden: {error}",
       "generationDefaultsSaveFailed": "Generierungs-Standardeinstellungen konnten nicht gespeichert werden: {error}",
       "evaluationConfigsSaveFailed": "Evaluierungsmethoden konnten nicht gespeichert werden: {error}",
-      "evaluationConfigsSavedWithWarnings": "Gespeichert. Einige Evaluierungen werden so nichts bewerten: {warnings}",
-      "evaluationFailed": "Evaluierung konnte nicht gestartet werden"
+      "evaluationConfigsSavedWithWarnings": "Gespeichert. Einige Evaluierungen werden so nichts bewerten: {warnings}"
     },
     "projects": {
       "deleted": "{count} Projekte erfolgreich gelöscht",
-      "archived": "{count} Projekte erfolgreich archiviert",
-      "unarchived": "{count} Projekte erfolgreich wiederhergestellt",
       "archiveFailed": "Projekte konnten nicht archiviert werden",
       "unarchiveFailed": "Projekte konnten nicht wiederhergestellt werden",
       "deleteFailed": "Projekte konnten nicht gelöscht werden",
       "selectJsonOrZip": "Bitte wähle einen Projektexport (.json, .ndjson, .gz oder .zip)"
     },
-    "task": {
-      "created": "Aufgabe erfolgreich erstellt",
-      "loadFailed": "Aufgabe konnte nicht geladen werden",
-      "nameRequired": "Aufgabenname ist erforderlich",
-      "noAnnotations": "Keine Annotationen für diese Aufgabe verfügbar",
-      "idNotAvailable": "Aufgaben-ID nicht verfügbar",
-      "projectOrTaskIdMissing": "Projekt-ID oder Aufgaben-ID nicht verfügbar",
-      "annotationsFailed": "Annotationen konnten nicht geladen werden",
-      "metadataUpdated": "Metadaten erfolgreich aktualisiert",
-      "metadataFailed": "Metadaten konnten nicht aktualisiert werden",
-      "invalidJson": "Ungültiges JSON-Format. Bitte überprüfe die Syntax.",
-      "guidelinesUpdated": "Annotationsrichtlinien erfolgreich aktualisiert",
-      "guidelinesFailed": "Annotationsrichtlinien konnten nicht aktualisiert werden: {error}",
-      "assigned": "Aufgaben erfolgreich zugewiesen"
-    },
     "tasks": {
-      "loadFailed": "Zugewiesene Aufgaben konnten nicht geladen werden",
       "markedComplete": "Aufgaben erfolgreich als abgeschlossen markiert",
       "markedIncomplete": "Aufgaben erfolgreich als nicht abgeschlossen markiert",
       "updateFailed": "Aufgaben konnten nicht aktualisiert werden",
@@ -8486,11 +6841,9 @@
     "generation": {
       "selectModel": "Bitte wähle mindestens ein Modell",
       "selectStructure": "Bitte wähle mindestens eine Struktur",
-      "projectSelected": "Projekt erfolgreich ausgewählt",
       "configSaved": "Konfiguration erfolgreich gespeichert",
       "invalidProject": "Ungültiges Projekt ausgewählt",
       "needsModels": "Projekt benötigt konfigurierte Modelle in den Projekteinstellungen",
-      "loadFailed": "Projekt konnte nicht geladen werden",
       "featureNotEnabled": "Generierungsfunktion ist nicht aktiviert",
       "resultsFailed": "Generierungsergebnisse konnten nicht geladen werden",
       "exported": "{count} Ergebnisse erfolgreich exportiert",
@@ -8508,12 +6861,10 @@
       "resultsFailed": "Evaluierungsergebnisse konnten nicht geladen werden",
       "dataFailed": "Evaluierungsdaten konnten nicht geladen werden",
       "startFailed": "Evaluierung konnte nicht gestartet werden",
-      "exported": "{count} Evaluierungen erfolgreich exportiert",
       "exportedFormat": "Ergebnisse erfolgreich als {format} exportiert",
       "exportFailed": "Ergebnisse konnten nicht exportiert werden",
       "refreshed": "Evaluierungen erfolgreich aktualisiert",
       "refreshFailed": "Evaluierungen konnten nicht aktualisiert werden",
-      "latexCopied": "LaTeX-Tabelle in Zwischenablage kopiert",
       "latexCodeCopied": "LaTeX-Code in Zwischenablage kopiert",
       "latexCopyFailed": "LaTeX-Code konnte nicht kopiert werden",
       "complete": "Evaluierung abgeschlossen! {count} Samples evaluiert.",
@@ -8529,19 +6880,9 @@
       "selectWinner": "Bitte wähle einen Gewinner oder markiere als Unentschieden"
     },
     "import": {
-      "success": "{count} Elemente erfolgreich importiert",
-      "invalidJson": "Ungültige JSON-Datei",
-      "failed": "Import fehlgeschlagen",
-      "selectTemplate": "Bitte wähle eine Vorlage"
-    },
-    "draft": {
-      "saved": "Entwurf erfolgreich gespeichert",
-      "saveFailed": "Entwurf konnte nicht gespeichert werden",
-      "loaded": "Entwurf erfolgreich geladen"
+      "failed": "Import fehlgeschlagen"
     },
     "admin": {
-      "noChanges": "Keine Änderungen anzuwenden",
-      "changesDiscarded": "Änderungen verworfen",
       "orgCreated": "Organisation erfolgreich erstellt",
       "orgUpdated": "Organisation erfolgreich aktualisiert",
       "orgDeleted": "Organisation erfolgreich gelöscht",
@@ -8552,15 +6893,7 @@
       "userAdded": "Benutzer erfolgreich hinzugefügt"
     },
     "template": {
-      "loadFailed": "Vorlage konnte nicht geladen werden",
-      "fixErrors": "Bitte behebe die Fehler vor dem Absenden",
       "annotationUpdated": "Annotationsvorlage erfolgreich aktualisiert"
-    },
-    "metadata": {
-      "updated": "Metadaten erfolgreich aktualisiert",
-      "updateFailed": "Metadaten konnten nicht aktualisiert werden",
-      "noMetadata": "Keine Metadaten zum Aktualisieren",
-      "bulkUpdated": "Metadaten für {count} Aufgaben erfolgreich aktualisiert"
     },
     "auth": {
       "sessionExpired": "Deine Sitzung ist abgelaufen. Bitte melde dich erneut an."
@@ -8590,9 +6923,6 @@
     "variablePlaceholder": "domain",
     "taskField": "Task-Datenfeld",
     "selectField": "Feld auswählen...",
-    "sampleValue": "Beispiel",
-    "topLevelFields": "Felder auf oberster Ebene",
-    "nestedFields": "Verschachtelte Felder",
     "reservedVariable": "Reservierter Variablenname",
     "availableFields": "Verfügbare Felder in deinen Aufgaben:"
   },
@@ -8606,7 +6936,6 @@
     "typeSpecific": "Typspezifische Dimensionen",
     "custom": "Benutzerdefinierte Dimensionen",
     "customNote": "Benutzerdefinierte Dimensionen werden immer ausgewertet. Verwalte diese im Abschnitt Benutzerdefinierte Kriterien unten.",
-    "addCustom": "Benutzerdefinierte Dimension hinzufügen",
     "recommended": "Empfohlen für {answerType}",
     "noDimensions": "Wähle mindestens eine Dimension zur Bewertung"
   },
@@ -8675,9 +7004,6 @@
         "deepinfra": {
           "description": "Llama, Qwen, DeepSeek Modelle"
         },
-        "glm": {
-          "description": "GLM-4 Modelle"
-        },
         "grok": {
           "description": "Grok Modelle"
         },
@@ -8699,9 +7025,7 @@
       "groupPaysSaved": "Einstellung für die Gruppe gespeichert"
     },
     "customModelKeys": {
-      "dialogTitle": "Gemeinsame Schlüssel für eigene Modelle",
       "dialogDescription": "Hinterlege einen gemeinsamen API-Schlüssel pro eigenem Modell, damit nicht jedes Mitglied einen eigenen eingeben muss.",
-      "adminOnly": "Nur Organisationsadministratoren können gemeinsame Schlüssel für eigene Modelle einsehen und verwalten.",
       "sharedModeActive": "Die gemeinsame Abrechnung ist aktiv. Diese gemeinsamen Schlüssel werden für Generierungen der Organisation verwendet, wenn ein Mitglied keinen persönlichen Schlüssel hinterlegt hat.",
       "sharedModeInactive": "Die gemeinsame Abrechnung ist deaktiviert. Mitglieder verwenden derzeit ihre eigenen Schlüssel, daher werden diese gemeinsamen Schlüssel noch nicht verwendet. Aktiviere „Organisation stellt API-Schlüssel bereit“ im API-Schlüssel-Dialog, um sie zu aktivieren.",
       "configuredCount": "Für {configured} von {total} gemeinsam genutzten eigenen Modellen ist ein Schlüssel konfiguriert. Schlüssel werden mit allen Mitgliedern geteilt und sicher verschlüsselt.",
@@ -8718,9 +7042,7 @@
       "saveFailed": "Gemeinsamer Schlüssel konnte nicht gespeichert werden",
       "endpointChanged": "Der Endpunkt dieses Modells hat sich geändert. Bitte prüfe die neue Adresse und gib den Schlüssel erneut ein.",
       "keyRemoved": "Gemeinsamer Schlüssel für {model} entfernt",
-      "removeFailed": "Gemeinsamer Schlüssel konnte nicht entfernt werden",
-      "encryptedInfo": "Gemeinsame Schlüssel werden verschlüsselt und sicher gespeichert.",
-      "sharedInfo": "Ein gemeinsamer Schlüssel wird nur verwendet, wenn die Organisation API-Schlüssel bereitstellt und das Mitglied keinen persönlichen Schlüssel für das Modell hat."
+      "removeFailed": "Gemeinsamer Schlüssel konnte nicht entfernt werden"
     }
   },
   "review": {
@@ -8813,12 +7135,6 @@
       "projectGuidance": "Hinweise des Projekts"
     },
     "stats": {
-      "totalTasks": "Aufgaben gesamt",
-      "withFeedback": "Mit Korrektur",
-      "withoutFeedback": "Ohne Korrektur",
-      "totalComments": "Kommentare",
-      "unresolvedComments": "Ungelöst",
-      "falloesungGrades": "Falllösung-Bewertungen",
       "falloesungGradesShort": "Bewertungen"
     },
     "filter": {
@@ -8876,7 +7192,6 @@
     },
     "totalItems": "{count} Elemente",
     "noItems": "Keine Elemente",
-    "assignedCount": "{count} zugewiesen",
     "gradedCount": "{count} korrigiert",
     "skip": {
       "action": "Überspringen",
@@ -8904,8 +7219,6 @@
         "all_unassigned": "Alle nicht zugewiesenen",
         "all": "Alle Elemente"
       },
-      "recipients": "An folgende Personen",
-      "noMembers": "Keine zuweisbaren Mitglieder",
       "submit": "{count} zuweisen",
       "successSingle": "{count} Korrektor(en) zugewiesen",
       "successBulk": "{count} Zuweisungen angelegt",
@@ -9043,7 +7356,6 @@
       "loadingRubric": "Lade Rubrik …",
       "noDimensions": "Keine Dimensionen konfiguriert. Definiere die Rubrik in der Evaluation-Konfiguration.",
       "noDimensionsConfigured": "Keine Rubrik konfiguriert. Definiere custom_criteria in der Evaluation-Konfiguration (LLM Judge oder Korrektur).",
-      "noScores": "Keine Dimensionen erfasst.",
       "overallAssessment": "Gesamtwürdigung",
       "submit": "Bewertung speichern",
       "submitError": "Speichern fehlgeschlagen",
@@ -9057,7 +7369,6 @@
       "gradePreview": "{np} / 18 Notenpunkte",
       "totalBe": "{score} / {max} BE",
       "sectionSubtotal": "{score} / {max} BE",
-      "draftRestored": "Entwurf wiederhergestellt.",
       "noSteps": "Der Bewertungsbogen enthält keine Schritte."
     },
     "render": {
@@ -9073,107 +7384,7 @@
     "backToDashboard": "Zurück zum Dashboard",
     "selectTask": "Aufgabe auswählen",
     "selectTaskMessage": "Wähle eine Aufgabe aus dem Dropdown oben, um detaillierte Analysen und Leistungskennzahlen anzuzeigen.",
-    "browseTasks": "Aufgaben durchsuchen",
-    "noModels": {
-      "title": "Keine Modelle verfügbar",
-      "defaultMessage": "Keine Modelle verfügbar. Konfiguriere API-Schlüssel, um auf LLM-Modelle zuzugreifen.",
-      "configureKeys": "API-Schlüssel konfigurieren",
-      "providerListIntro": "Du musst API-Schlüssel für mindestens einen Anbieter konfigurieren:"
-    }
-  },
-  "feedback": {
-    "wasHelpful": "War diese Seite hilfreich?",
-    "yes": "Ja",
-    "no": "Nein",
-    "thanks": "Vielen Dank für dein Feedback!"
-  },
-  "taskCreation": {
-    "simplified": {
-      "title": "Neue Aufgabe erstellen",
-      "subtitle": "Nur der Aufgabenname ist erforderlich. Du kannst später weitere Details hinzufügen.",
-      "taskBasics": "Grundlagen",
-      "taskBasicsDesc": "Benenne deine Aufgabe und wähle eine Vorlage",
-      "taskData": "Aufgabendaten",
-      "taskDataDesc": "Fragen, Inhalte hinzufügen oder Daten importieren",
-      "settings": "Einstellungen",
-      "settingsDesc": "Datenschutz- und Organisationseinstellungen",
-      "completed": "Abgeschlossen",
-      "taskName": "Aufgabenname",
-      "taskNamePlaceholder": "z.B. Deutsches Vertragsrecht QA",
-      "descriptionOptional": "Beschreibung (Optional)",
-      "descriptionPlaceholder": "Worum geht es bei dieser Aufgabe?",
-      "template": "Vorlage",
-      "browseTemplates": "Alle Vorlagen durchsuchen →",
-      "itemsImported": "{count} Einträge importiert",
-      "noDataImported": "Noch keine Daten importiert",
-      "importData": "Daten importieren",
-      "selectTemplateHelp": "Wähle eine Vorlage, um Aufgabendaten zu konfigurieren, oder importiere Daten direkt.",
-      "visibility": "Sichtbarkeit",
-      "private": "Privat - Nur für zugewiesene Organisationen zugänglich",
-      "public": "Öffentlich - Für alle authentifizierten Benutzer zugänglich",
-      "assignedOrganizations": "Zugewiesene Organisationen",
-      "cancel": "Abbrechen",
-      "saving": "Speichern...",
-      "saveDraft": "Entwurf speichern",
-      "creating": "Wird erstellt...",
-      "createTask": "Aufgabe erstellen",
-      "helperText": "Du kannst jederzeit weitere Details hinzufügen und Daten importieren, nachdem die Aufgabe erstellt wurde.",
-      "taskNameRequired": "Aufgabenname ist erforderlich",
-      "draftSaved": "Entwurf erfolgreich gespeichert",
-      "draftSaveFailed": "Entwurf konnte nicht gespeichert werden",
-      "selectTemplate": "Bitte wähle eine Vorlage",
-      "taskCreated": "Aufgabe erfolgreich erstellt!",
-      "taskCreateFailed": "Aufgabe konnte nicht erstellt werden",
-      "draftLoaded": "Entwurf geladen",
-      "importSuccess": "{count} Einträge erfolgreich importiert"
-    },
-    "dataImport": {
-      "title": "Daten importieren",
-      "subtitle": "Daten für Vorlage {template} importieren",
-      "stepUpload": "Hochladen",
-      "stepPreview": "Vorschau",
-      "stepMapping": "Zuordnung",
-      "stepValidation": "Validierung",
-      "dragDrop": "Dateien hierher ziehen",
-      "dropHere": "Dateien hier ablegen",
-      "orClickBrowse": "oder klicke zum Durchsuchen",
-      "supportedFormats": "Unterstützte Formate: CSV, TSV, JSON",
-      "existingDataWarning": "Du hast bereits {count} Einträge. Neue Daten werden zu bestehenden Daten hinzugefügt.",
-      "options": "Optionen",
-      "skipEmptyRows": "Leere Zeilen überspringen",
-      "trimWhitespace": "Leerzeichen entfernen",
-      "autoDetectNumbers": "Zahlen automatisch erkennen",
-      "dataPreview": "Datenvorschau",
-      "showingRows": "Erste 5 Zeilen von {count} Gesamtzeilen",
-      "back": "Zurück",
-      "nextMapFields": "Weiter: Felder zuordnen",
-      "mapColumns": "Spalten den Vorlagenfeldern zuordnen",
-      "fieldType": "Typ: {type}",
-      "selectColumn": "-- Spalte auswählen --",
-      "noTransform": "Keine Transformation",
-      "trim": "Leerzeichen entfernen",
-      "lowercase": "Kleinbuchstaben",
-      "uppercase": "Großbuchstaben",
-      "toNumber": "In Zahl umwandeln",
-      "toBoolean": "In Boolean umwandeln",
-      "nextValidate": "Weiter: Validieren",
-      "validationResults": "Validierungsergebnisse",
-      "allValid": "Alle Daten sind gültig!",
-      "itemsReady": "{count} Einträge bereit zum Import",
-      "foundIssues": "{count} Probleme gefunden",
-      "errorWarningCount": "{errors} Fehler, {warnings} Warnungen",
-      "row": "Zeile",
-      "field": "Feld",
-      "issue": "Problem",
-      "importing": "Importieren...",
-      "importItems": "{count} Einträge importieren",
-      "importSuccess": "{count} Einträge erfolgreich importiert",
-      "importFailed": "Import fehlgeschlagen",
-      "invalidJson": "Ungültige JSON-Datei",
-      "fieldRequired": "{field} ist erforderlich",
-      "mustBeNumber": "{field} muss eine Zahl sein",
-      "mustBeEmail": "{field} muss eine gültige E-Mail-Adresse sein"
-    }
+    "browseTasks": "Aufgaben durchsuchen"
   },
   "shared": {
     "userApiKeys": {
@@ -9181,7 +7392,6 @@
       "descAnthropic": "Zugriff auf Claude-Modelle",
       "descGoogle": "Zugriff auf Gemini-Modelle",
       "descDeepinfra": "Zugriff auf Llama, Qwen, DeepSeek Modelle",
-      "descGlm": "Zugriff auf GLM-4, GLM-4.5, GLM-4.6, GLM-4.7 Modelle",
       "descGrok": "Zugriff auf Grok-2, Grok-3, Grok-4 Modelle",
       "descMistral": "Zugriff auf Mistral Large, Medium, Small, Codestral Modelle",
       "descCohere": "Zugriff auf Command A, Command R+, Command R Modelle",
@@ -9275,274 +7485,14 @@
       "runningExam": "Das Zeitfenster ist gerade offen: Die Änderung gilt sofort für eine laufende Prüfung."
     }
   },
-  "templates": {
-    "builder": {
-      "title": "Vorlagen-Editor",
-      "showPreview": "Vorschau anzeigen",
-      "hidePreview": "Vorschau ausblenden",
-      "showCode": "Code anzeigen",
-      "hideCode": "Code ausblenden",
-      "fieldComponents": "Feldkomponenten",
-      "fields": "Felder",
-      "settings": "Einstellungen",
-      "validationErrors": "Validierungsfehler",
-      "noFieldsTitle": "Noch keine Felder hinzugefügt",
-      "noFieldsDescription": "Klicke auf eine Feldkomponente in der linken Seitenleiste, um sie zur Vorlage hinzuzufügen.",
-      "templateName": "Vorlagenname",
-      "enterTemplateName": "Vorlagenname eingeben...",
-      "description": "Beschreibung",
-      "enterDescription": "Beschreibung eingeben...",
-      "category": "Kategorie",
-      "version": "Version",
-      "preview": "Vorschau",
-      "code": "Code",
-      "untitledTemplate": "Unbenannte Vorlage",
-      "noDescription": "Keine Beschreibung",
-      "selectAnOption": "Option auswählen...",
-      "fieldCount": "{count} Felder konfiguriert",
-      "cancel": "Abbrechen",
-      "saving": "Speichern...",
-      "saveTemplate": "Vorlage speichern",
-      "editField": "Feld bearbeiten",
-      "fieldName": "Feldname",
-      "label": "Bezeichnung",
-      "placeholder": "Platzhalter",
-      "requiredField": "Pflichtfeld",
-      "choices": "Auswahlmöglichkeiten",
-      "choice": "Auswahl",
-      "addChoice": "+ Auswahl hinzufügen",
-      "saveChanges": "Änderungen speichern",
-      "validation": {
-        "nameRequired": "Vorlagenname ist erforderlich",
-        "descriptionRequired": "Vorlagenbeschreibung ist erforderlich",
-        "fieldsRequired": "Mindestens ein Feld ist erforderlich",
-        "duplicateFields": "Doppelte Feldnamen: {names}"
-      },
-      "fieldTypes": {
-        "textInput": "Texteingabe",
-        "textArea": "Textbereich",
-        "numberInput": "Zahleneingabe",
-        "dropdown": "Dropdown",
-        "multiSelect": "Mehrfachauswahl",
-        "checkbox": "Kontrollkästchen",
-        "datePicker": "Datumsauswahl",
-        "fileUpload": "Datei-Upload",
-        "imageUpload": "Bild-Upload",
-        "textHighlighting": "Texthervorhebung",
-        "pdfViewer": "PDF-Betrachter",
-        "richTextEditor": "Rich-Text-Editor",
-        "rating": "Bewertung"
-      },
-      "fieldDescriptions": {
-        "textInput": "Einzeilige Texteingabe",
-        "textArea": "Mehrzeilige Texteingabe",
-        "numberInput": "Numerisches Eingabefeld",
-        "dropdown": "Einzelauswahl-Dropdown",
-        "multiSelect": "Mehrfachauswahl-Dropdown",
-        "checkbox": "Wahr/Falsch-Kontrollkästchen",
-        "datePicker": "Datums-Eingabefeld",
-        "fileUpload": "Datei-Upload-Feld",
-        "imageUpload": "Bild-Upload und Anzeige",
-        "textHighlighting": "Texthervorhebung und Annotation",
-        "pdfViewer": "PDF-Dokumentbetrachter",
-        "richTextEditor": "Rich-Text-Editor mit Formatierung",
-        "rating": "Sternebewertung"
-      },
-      "categories": {
-        "input": "Eingabe",
-        "display": "Anzeige",
-        "media": "Medien",
-        "advanced": "Erweitert"
-      },
-      "categoryOptions": {
-        "qa": "Frage & Antwort",
-        "generation": "Textgenerierung",
-        "classification": "Klassifikation",
-        "document": "Dokumentenverarbeitung",
-        "annotation": "Annotation"
-      }
-    },
-    "share": {
-      "title": "Vorlage teilen",
-      "version": "Version",
-      "category": "Kategorie",
-      "fieldsLabel": "Felder",
-      "sharedSuccessfully": "Vorlage wurde erfolgreich geteilt!",
-      "shareSettings": "Freigabe-Einstellungen",
-      "accessLevel": "Zugriffsebene",
-      "private": "Privat",
-      "privateDescription": "Nur eingeladene Mitarbeiter können zugreifen",
-      "public": "Öffentlich",
-      "publicDescription": "Jeder mit dem Link kann zugreifen",
-      "permissions": "Berechtigungen",
-      "allowComments": "Kommentare erlauben",
-      "allowEditing": "Bearbeitung erlauben",
-      "requireAuthentication": "Authentifizierung erforderlich",
-      "hideAdvanced": "Erweiterte Einstellungen ausblenden",
-      "showAdvanced": "Erweiterte Einstellungen anzeigen",
-      "expiration": "Ablaufdatum",
-      "maxCollaborators": "Max. Mitarbeiter",
-      "noLimit": "Kein Limit",
-      "emailNotifications": "E-Mail-Benachrichtigungen",
-      "newComments": "Neue Kommentare",
-      "templateEdits": "Vorlagen-Bearbeitungen",
-      "newShares": "Neue Freigaben",
-      "cancel": "Abbrechen",
-      "shareTemplate": "Vorlage teilen",
-      "sharing": "Wird geteilt..."
-    },
-    "performance": {
-      "title": "Leistungsanalyse",
-      "loading": "Leistungsdaten werden geladen...",
-      "errorTitle": "Fehler beim Laden der Analyse",
-      "close": "Schließen",
-      "stable": "stabil",
-      "last7Days": "Letzte 7 Tage",
-      "last30Days": "Letzte 30 Tage",
-      "last90Days": "Letzte 90 Tage",
-      "tabs": {
-        "overview": "Übersicht",
-        "fieldAnalysis": "Feldanalyse",
-        "trends": "Trends",
-        "optimization": "Optimierung"
-      },
-      "overallScore": "Gesamtleistungsbewertung",
-      "overallScoreDescription": "Zusammengesetzte Bewertung basierend auf Abschlussrate, Zeit, Zufriedenheit und Fehlern",
-      "totalUsage": "Gesamtnutzung",
-      "uniqueUsers": "{count} einzelne Nutzer",
-      "completionRate": "Abschlussrate",
-      "abandoned": "{percent}% abgebrochen",
-      "avgCompletionTime": "Durchschn. Bearbeitungszeit",
-      "perTaskCompletion": "Pro Aufgabenabschluss",
-      "satisfactionScore": "Zufriedenheitswert",
-      "notAvailable": "k.A.",
-      "userRatings": "Nutzerbewertungen",
-      "usageOverTime": "Nutzung im Zeitverlauf",
-      "completionRateTrend": "Abschlussraten-Trend",
-      "keyInsights": "Wichtige Erkenntnisse",
-      "fieldLevelPerformance": "Feldbasierte Leistung",
-      "completionTime": "Bearbeitungszeit",
-      "skipRate": "Überspringrate",
-      "errorRate": "Fehlerrate",
-      "clarity": "Klarheit",
-      "difficulty": "Schwierigkeit",
-      "suggestions": "Vorschläge",
-      "performanceTrends": "Leistungstrends",
-      "recentTrendAnalysis": "Aktuelle Trendanalyse",
-      "significance": "Signifikanz",
-      "optimizationRecommendations": "Optimierungsempfehlungen",
-      "effort": "Aufwand",
-      "quickWins": "Schnelle Erfolge"
-    },
-    "gallery": {
-      "title": "Vorlagengalerie",
-      "subtitle": "Wähle eine Vorlage für einen schnellen Start",
-      "navigate": "Navigieren",
-      "select": "Auswählen",
-      "preview": "Vorschau",
-      "close": "Schließen",
-      "createTemplate": "Vorlage erstellen",
-      "import": "Importieren",
-      "exportAll": "Alle exportieren",
-      "collaborate": "Zusammenarbeiten",
-      "searchPlaceholder": "Vorlagen durchsuchen...",
-      "smartCategories": "Smarte Kategorien",
-      "recommended": "Empfohlen",
-      "suggestions": "Vorschläge",
-      "favorites": "Favoriten",
-      "saved": "gespeichert",
-      "recentlyUsed": "Zuletzt verwendet",
-      "templates": "Vorlagen",
-      "allCategories": "Alle Kategorien",
-      "allTemplates": "Alle Vorlagen",
-      "templatesFound": "Vorlagen gefunden",
-      "forQuery": "für \"{query}\"",
-      "edit": "Bearbeiten",
-      "export": "Exportieren",
-      "share": "Teilen",
-      "performance": "Leistung",
-      "noTemplatesFound": "Keine Vorlagen gefunden",
-      "noTemplatesHint": "Versuche, deine Suche oder den Kategoriefilter anzupassen",
-      "templatePreview": "Vorlagenvorschau",
-      "useThisTemplate": "Diese Vorlage verwenden",
-      "cancel": "Abbrechen"
-    },
-    "form": {
-      "failedToLoadTemplate": "Vorlage konnte nicht geladen werden",
-      "fixErrorsBeforeSubmitting": "Bitte behebe die Fehler vor dem Absenden",
-      "loadingTemplate": "Vorlage wird geladen...",
-      "submit": "Absenden"
-    },
-    "collaboration": {
-      "title": "Zusammenarbeit",
-      "activeUsers": "Aktive Nutzer",
-      "editing": "Bearbeitet {field}",
-      "lastSeen": "Zuletzt gesehen {time}",
-      "shareTemplate": "Vorlage teilen",
-      "comments": "Kommentare",
-      "access": "Zugriff",
-      "activity": "Aktivität",
-      "addComment": "Kommentar hinzufügen",
-      "commentPlaceholder": "Einen Kommentar hinterlassen...",
-      "general": "Allgemein",
-      "comment": "Kommentieren",
-      "markAsResolved": "Als gelöst markieren",
-      "accessManagement": "Zugriffsverwaltung",
-      "addPeople": "Personen hinzufügen",
-      "unknownUser": "Unbekannter Nutzer",
-      "noEmail": "Keine E-Mail",
-      "viewer": "Betrachter",
-      "editor": "Bearbeiter",
-      "owner": "Eigentümer",
-      "recentActivity": "Letzte Aktivität",
-      "actionCreated": "hat erstellt",
-      "actionUpdated": "hat aktualisiert",
-      "actionShared": "hat geteilt",
-      "actionCommentedOn": "hat kommentiert",
-      "justNow": "Gerade eben",
-      "minutesAgo": "vor {count} Min.",
-      "hoursAgo": "vor {count} Std."
-    },
-    "bulkOps": {
-      "processing": "{operation} wird verarbeitet... {progress}%",
-      "preparing": "Vorbereitung für {operation}...",
-      "operation": "Vorgang",
-      "cancelOperation": "Vorgang abbrechen",
-      "close": "Schließen",
-      "completed": "Abgeschlossen",
-      "progress": "Fortschritt",
-      "processedSuccessfully": "{count} Vorlage(n) erfolgreich verarbeitet",
-      "failed": "{count} Vorlage(n) fehlgeschlagen",
-      "errors": "Fehler",
-      "viewDetails": "Details anzeigen",
-      "done": "Fertig"
-    },
-    "preview": {
-      "selectOption": "Option auswählen...",
-      "moreFields": "weitere Felder...",
-      "formPreview": "Formularvorschau",
-      "totalFields": "Felder gesamt",
-      "required": "Pflichtfelder",
-      "annotation": "Annotation",
-      "evaluation": "Auswertung",
-      "viewDetails": "Details anzeigen"
-    }
-  },
   "layout": {
     "minimal": {
-      "imprint": "Impressum",
-      "dataProtection": "Datenschutz",
-      "followOnNotion": "Folge uns auf Notion",
-      "allRightsReserved": "Alle Rechte vorbehalten.",
-      "globalNav": "Global",
-      "pageTitle": "Minimale Seite",
-      "pageDescription": "Diese Seite hat ein eigenes Layout und umgeht alle Provider und komplexen Komponenten."
+      "globalNav": "Global"
     },
     "footer": {
       "imprint": "Impressum",
       "dataProtection": "Datenschutzerklärung",
       "changelog": "Changelog",
-      "followNotion": "Folge uns auf Notion",
       "followGithub": "Folge uns auf GitHub",
       "allRightsReserved": "Alle Rechte vorbehalten."
     },
@@ -9629,18 +7579,12 @@
       "imported": "{count} Aufgaben erfolgreich importiert",
       "alreadyImported": "Diese Daten wurden bereits in das Projekt importiert. Es wurde nichts hinzugefügt.",
       "importFailed": "Daten konnten nicht importiert werden",
-      "allTasksAnnotated": "Alle Aufgaben erfolgreich annotiert",
-      "annotationSaved": "Annotation gespeichert",
-      "annotationFailed": "Annotation konnte nicht gespeichert werden",
-      "taskFullyAnnotated": "Aufgabe bereits vollständig annotiert, weiter zur nächsten Aufgabe",
       "skipFailed": "Aufgabe konnte nicht übersprungen werden",
-      "taskSkipped": "Aufgabe übersprungen",
-      "evaluationNotImplemented": "LLM-Auswertung noch nicht implementiert"
+      "taskSkipped": "Aufgabe übersprungen"
     }
   },
   "progress": {
-    "cancel": "Abbrechen",
-    "dismiss": "Schließen"
+    "cancel": "Abbrechen"
   },
   "runs": {
     "title": "Läufe",
@@ -9859,10 +7803,7 @@
       "copyModelId": "Modell-ID kopieren"
     },
     "page": {
-      "title": "Eigene Modelle",
       "subtitle": "Registriere OpenAI-kompatible Modelle und nutze sie für die Generierung und als LLM-Judge",
-      "breadcrumbSettings": "Einstellungen",
-      "breadcrumbModels": "Eigene Modelle",
       "register": "Modell registrieren",
       "loading": "Modelle werden geladen...",
       "loadFailed": "Eigene Modelle konnten nicht geladen werden",
@@ -9882,20 +7823,11 @@
     },
     "catalog": {
       "communityTitle": "Community-Modelle",
-      "communityDescription": "Von Nutzern registrierte Modelle, die für dich sichtbar sind. Verwaltung und API-Schlüssel findest du unter Eigene Modelle.",
-      "communityEmpty": "Keine Community-Modelle sichtbar",
-      "manageLink": "Eigene Modelle verwalten",
-      "columns": {
-        "owner": "Besitzer",
-        "endpointModel": "Endpunkt-Modell",
-        "visibility": "Sichtbarkeit"
-      }
+      "communityEmpty": "Keine Community-Modelle sichtbar"
     }
   },
   "costEstimate": {
     "title": "Kostenschätzung",
-    "subtitleGeneration": "Geschätzte Kosten für die geplante Generierung.",
-    "subtitleEvaluation": "Geschätzte Kosten für die geplante Evaluierung (Judge-Aufrufe).",
     "loading": "Tokens zählen und Preise ermitteln…",
     "totalLabel": "Geschätzte Gesamtkosten",
     "breakdown": "{tasks} Tasks × {runs} Lauf/Läufe × {models} Modell(e)",
@@ -10897,11 +8829,6 @@
     }
   },
   "student": {
-    "toggle": {
-      "toStudent": "Zur Studierendenansicht wechseln",
-      "toExpert": "Zur Expertenansicht wechseln",
-      "label": "Ansicht"
-    },
     "view": {
       "student": "Studierendenansicht",
       "expert": "Expertenansicht"
@@ -10923,7 +8850,6 @@
       "tierPro": "Pro",
       "builder": "KI-Generator"
     },
-    "loading": "Wird geladen …",
     "account": {
       "standaloneAccess": "Zugang ohne Lernplattform einrichten"
     },
@@ -10983,9 +8909,6 @@
       },
       "scoreOverTime": {
         "empty": "Noch keine Klausurversuche.",
-        "score": "Notenpunkte",
-        "seriesHuman": "Mensch",
-        "seriesKi": "KI-Korrektur",
         "title": "Notenverlauf"
       },
       "title": "Meine Lernstatistik",
@@ -11094,18 +9017,6 @@
       "noneDue": "Heute nichts fällig. Gut gemacht!",
       "notFound": "Stapel nicht gefunden.",
       "share": {
-        "copied": "Link kopiert.",
-        "copyError": "Kopieren fehlgeschlagen.",
-        "create": "Teilen",
-        "created": "Freigabe-Link erstellt.",
-        "error": "Freigabe fehlgeschlagen.",
-        "hint": "Beitretende benötigen dieses Passwort und lernen mit ihrem eigenen Wiederholungsplan. Erneuern ersetzt den alten Link.",
-        "link": "Freigabe-Link",
-        "listed": "Im Verzeichnis auflisten, damit andere Studierende ihn finden (Passwort bleibt erforderlich).",
-        "needPassword": "Bitte ein Passwort festlegen.",
-        "password": "Zugangspasswort",
-        "passwordPlaceholder": "z.B. bgb2026",
-        "rotate": "Erneuern",
         "title": "Stapel teilen"
       },
       "stats": {
@@ -11174,7 +9085,6 @@
       "reEnroll": "Wieder hinzufügen",
       "noMatches": "Keine Treffer für „{query}“.",
       "previouslyEnrolled": "Du hattest diese Klausur bereits in deiner Sammlung.",
-      "searchLabel": "Verzeichnis durchsuchen",
       "searchPlaceholder": "Nach Titel oder Anbieter suchen…"
     },
     "exam": {
@@ -11215,7 +9125,6 @@
         "parts": {
           "add": "Inhalt hinzufügen",
           "chars": "{count} Zeichen",
-          "criteria": "{count} Kriterien",
           "empty": "Leer",
           "hint": "Klicke einen Inhalt an, um Text einzufügen oder eine Datei hochzuladen.",
           "remove": "Entfernen",
@@ -11275,12 +9184,9 @@
       "result": {
         "details": "Korrektur ansehen",
         "graded": "Korrigiert",
-        "humanFeedback": "Von einem Menschen korrigiert",
-        "humanFeedbackHint": "Deine Abgabe wurde von einem Menschen korrigiert.",
         "notPassed": "Nicht bestanden",
         "passed": "Bestanden",
         "pendingHint": "Das Ergebnis erscheint hier automatisch.",
-        "pointsSuffix": "/ 18 Punkte",
         "title": "Deine Korrektur",
         "waiting": "Warte auf Korrektur …",
         "waitingRetryHint": "Die Korrektur wird automatisch erneut versucht.",
@@ -11289,19 +9195,15 @@
         "tabs": {
           "angabe": "Angabe",
           "submission": "Abgabe",
-          "musterloesung": "Musterlösung",
-          "ki": "KI-Korrektur",
-          "human": "Menschliche Korrektur"
+          "musterloesung": "Musterlösung"
         },
         "tasksTitle": "Deine Klausuren",
         "openTasks": "{count} von {total} Klausuren noch offen",
-        "taskFallback": "Klausur {n}",
-        "beLine": "{score} / {max} BE"
+        "taskFallback": "Klausur {n}"
       },
       "review": "Abgabe ansehen",
       "roster": {
         "attempts": "{count} Versuche",
-        "empty": "Noch niemand beigetreten.",
         "title": "Teilnehmende"
       },
       "settings": {
@@ -11318,18 +9220,6 @@
         "title": "Einstellungen"
       },
       "share": {
-        "copied": "Link kopiert.",
-        "copyError": "Kopieren fehlgeschlagen.",
-        "create": "Teilen",
-        "created": "Freigabe-Link erstellt.",
-        "error": "Freigabe fehlgeschlagen.",
-        "hint": "Eingeladene benötigen dieses Passwort, um beizutreten. Erneuern ersetzt den alten Link.",
-        "link": "Freigabe-Link",
-        "listed": "Im Verzeichnis auflisten, damit andere Studierende sie finden (Passwort bleibt erforderlich).",
-        "needPassword": "Bitte ein Passwort festlegen.",
-        "password": "Zugangspasswort",
-        "passwordPlaceholder": "z.B. klausur2026",
-        "rotate": "Erneuern",
         "title": "Klausur teilen"
       },
       "solve": "Klausur lösen",
@@ -11342,14 +9232,12 @@
       "closed": "Beendet",
       "create": "Neue Klausur",
       "empty": "Noch keine Klausuren. Erstelle deine erste Klausur, um zu üben.",
-      "gradePoints": "{points} Punkte",
       "graded": "Korrigiert",
       "joined": "Beigetreten",
       "loadError": "Klausuren konnten nicht geladen werden.",
       "notAttempted": "Noch nicht bearbeitet",
       "sammlung": "Klausurensammlung",
       "taskProgress": "{solved} von {total} Klausuren",
-      "avgGradePoints": "Ø {points} Punkte",
       "opensAt": "Öffnet {date}",
       "remove": "Entfernen",
       "removeTitle": "Aus meiner Liste entfernen",
@@ -11364,7 +9252,6 @@
       "attempts": "Versuche",
       "boardError": "Bestenliste konnte nicht geladen werden.",
       "empty": "Noch keine Versuche in dieser Kohorte.",
-      "loadError": "Klausuren konnten nicht geladen werden.",
       "name": "Name",
       "noShared": "Du hast noch keine geteilten Klausuren. Teile eine Klausur, um eine Kohorten-Bestenliste zu sehen.",
       "rank": "Rang",
@@ -11453,7 +9340,6 @@
       "itemCount": "Anzahl Karten",
       "submit": "Erzeugen",
       "running": "Wird erstellt — das kann 1–3 Minuten dauern…",
-      "charCount": "{count} Zeichen",
       "tooLong": "Das Skript ist zu lang (max. {max} Zeichen).",
       "skriptTooShort": "Das Skript ist zu kurz (mindestens 200 Zeichen).",
       "error": "Erzeugung fehlgeschlagen.",
@@ -11543,7 +9429,6 @@
     "gradingTemplate": "Bewertungs-Prompt (Vorlage)",
     "gradingTemplateHelp": "Platzhalter: {context}, {ground_truth}, {prediction}, {bewertungsbogen} (der Bogen der jeweiligen Aufgabe) sowie alle Felder aus task.data.",
     "intro": "Jede Aufgabe wird gegen ihren eigenen Bewertungsbogen bewertet – hochgeladen, per KI erzeugt oder von Hand angelegt (Aufgabenseite → Bewertungsbogen). Die Bögen tragen Bewertungseinheiten je Prüfungsschritt und optional einen eigenen Notenschlüssel.",
-    "noStructures": "Keine Prompt-Strukturen vorhanden. Lege zuerst unter „Prompt-Strukturen\" einen Erzeugungs-Prompt an (Platzhalter wie {sachverhalt} und {musterlösung} werden pro Aufgabe ersetzt).",
     "notExcludedHint": "Dieser Prompt läuft aktuell auch bei impliziten Generierungsläufen mit.",
     "promptPlaceholder": "Prompt wählen…",
     "promptStructure": "Prompt für die Bogen-Erzeugung",
@@ -11566,7 +9451,6 @@
     "guidance": "Bewertungshinweise",
     "hide": "Einklappen",
     "human": "manuell",
-    "points": "Punkte",
     "pointsShort": "Pkt.",
     "show": "Anzeigen",
     "step": "Prüfungspunkt",
@@ -11642,13 +9526,11 @@
     "total": "Gesamt: {points} BE · {count} Schritte",
     "declaredTotal": "Laut Datei: {points} BE",
     "totalMismatch": "Die Summe der Schritte ({points} BE) weicht von der in der Datei angegebenen Gesamtsumme ({declared} BE) ab.",
-    "steps": "{count} Schritte",
     "empty": "Noch kein Bogen. Lade einen Korrekturbogen hoch, lass die KI einen Vorschlag erstellen oder lege den ersten Schritt an.",
     "adoptScale": "Der Bogen enthält einen Notenschlüssel. Als Notenschlüssel der Klausur übernehmen?",
     "adoptScaleConfirm": "Übernehmen",
     "adoptScaleDismiss": "Ignorieren",
     "keyboardHint": "Tastatur: Tab/Shift+Tab ein-/ausrücken, Alt+↑/↓ verschieben, Enter neuer Schritt.",
-    "aiNoModels": "Für keinen Anbieter ist ein API-Schlüssel hinterlegt — der Bogen kann nicht per KI erzeugt werden. Hochladen und Selbst-Anlegen funktionieren weiterhin.",
     "structureOffer": "Die Datei hat keine erkennbare Tabelle mit Punktwerten. Ein Modell kann versuchen, die Gliederung daraus abzuleiten — das Ergebnis ist ein Entwurf, den du hier prüfst.",
     "structureRun": "Mit KI strukturieren",
     "structuring": "Wird strukturiert…",
@@ -11661,8 +9543,6 @@
     "structurePayerOrgUnnamed": "Bezahlt von deiner Organisation ({model}). Du brauchst keinen eigenen API-Schlüssel."
   },
   "rubricResult": {
-    "title": "Bewertungsbogen",
-    "totalLine": "{score} / {max} BE",
     "gradePoints": "{np} / 18 Notenpunkte",
     "passed": "Bestanden",
     "notPassed": "Nicht bestanden",
@@ -11670,10 +9550,8 @@
     "sourceHuman": "Mensch",
     "emphasis": "Schwerpunkt",
     "hints": "Hinweise",
-    "reason": "Begründung",
     "overallAssessment": "Gesamtwürdigung",
     "sectionSubtotal": "{score} / {max} BE",
-    "stepsCount": "{count} Schritte",
     "expandAll": "Alle aufklappen",
     "collapseAll": "Alle zuklappen",
     "notRevealed": "Die einzelnen Schritte der Bewertung sind nicht freigegeben.",
@@ -11713,9 +9591,6 @@
     "projectDefaultHint": "Ohne eigenen Notenschlüssel gilt der Standard: bestanden ab 50 % der Gesamtpunktzahl.",
     "projectEnable": "Eigenen Notenschlüssel festlegen",
     "projectClear": "Standard-Notenschlüssel verwenden",
-    "projectSave": "Notenschlüssel speichern",
-    "projectSaving": "Wird gespeichert…",
-    "projectSaved": "Notenschlüssel gespeichert.",
     "projectSaveError": "Notenschlüssel konnte nicht gespeichert werden.",
     "wizardHint": "Optional: die Punkte-zu-Notenpunkte-Tabelle dieses Projekts. Ohne eigenen Notenschlüssel gilt der Standard — bestanden ab 50 % der Gesamtpunktzahl. Der Schlüssel lässt sich später auf der Projektseite ändern.",
     "builderHint": "Optional: eigene Punkte-zu-Notenpunkte-Tabelle für die erzeugte Klausur. Ohne eigenen Schlüssel gilt der Standard — bestanden ab 50 %.",
@@ -11903,7 +9778,6 @@
     },
     "open": "Feedback",
     "edit": "Feedback bearbeiten",
-    "close": "Feedback einklappen",
     "panelHint": "Zufrieden mit der Korrektur? Und gibt es sonst etwas, das wir wissen sollten?",
     "general": {
       "title": "Allgemeines Feedback",
@@ -11930,7 +9804,6 @@
     "newKey": "Neuer Schlüssel",
     "columns": {
       "name": "Name",
-      "prefix": "Kennung",
       "scopes": "Berechtigungen",
       "role": "Rolle",
       "group": "Gruppe",
@@ -12235,7 +10108,6 @@
       "title": "Löschen bestätigen",
       "message": "Möchtest du {item} wirklich löschen? Diese Aktion kann nicht rückgängig gemacht werden.",
       "thisItem": "dieses Element",
-      "thisMember": "dieses Mitglied",
       "namedUser": "den Benutzer „{name}“"
     }
   },

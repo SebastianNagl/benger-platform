@@ -70,16 +70,6 @@ async function createFullFeaturedProject(
           ],
           show_instruction: true,
           instructions: 'General instructions for all annotators.',
-          // Enable post-annotation questionnaire
-          questionnaire_enabled: true,
-          questionnaire_config: `<View>
-            <Header value="How confident are you in your annotation?"/>
-            <Choices name="confidence" toName="text" choice="single" required="true">
-              <Choice value="very_confident"/>
-              <Choice value="somewhat_confident"/>
-              <Choice value="not_confident"/>
-            </Choices>
-          </View>`,
           // Enable immediate evaluation
           immediate_evaluation_enabled: true,
         }),
@@ -87,6 +77,33 @@ async function createFullFeaturedProject(
       if (!configResp.ok) {
         const err = await configResp.text()
         return { error: `Config: ${configResp.status} ${err}` }
+      }
+
+      // Enable the after-submit questionnaire
+      const questionnaireResp = await fetch(
+        `/api/projects/${projectId}/questionnaires/after_submit`,
+        {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({
+            enabled: true,
+            config: `<View>
+            <Header value="How confident are you in your annotation?"/>
+            <Choices name="confidence" toName="text" choice="single" required="true">
+              <Choice value="very_confident"/>
+              <Choice value="somewhat_confident"/>
+              <Choice value="not_confident"/>
+            </Choices>
+          </View>`,
+          }),
+        },
+      )
+      if (!questionnaireResp.ok) {
+        const err = await questionnaireResp.text()
+        return {
+          error: `Questionnaire: ${questionnaireResp.status} ${err}`,
+        }
       }
 
       return { projectId }
@@ -135,6 +152,22 @@ async function getProjectSettings(
     })
     if (!resp.ok) return {}
     return await resp.json()
+  }, projectId)
+}
+
+async function getAfterSubmitQuestionnaire(
+  page: Page,
+  projectId: string,
+): Promise<Record<string, unknown> | undefined> {
+  return await page.evaluate(async (id) => {
+    const resp = await fetch(`/api/projects/${id}/questionnaires`, {
+      credentials: 'include',
+    })
+    if (!resp.ok) return undefined
+    const body = await resp.json()
+    return body.questionnaires.find(
+      (q: { trigger: string }) => q.trigger === 'after_submit',
+    )
   }, projectId)
 }
 
@@ -275,10 +308,10 @@ test.describe('Randomized Order with Annotation Features', () => {
       5,
     )
 
-    // Verify questionnaire enabled
-    const settings = await getProjectSettings(page, testProjectId!)
-    expect(settings.questionnaire_enabled).toBe(true)
-    expect(settings.questionnaire_config).toBeTruthy()
+    // Verify the after-submit questionnaire is active
+    const afterSubmit = await getAfterSubmitQuestionnaire(page, testProjectId!)
+    expect(afterSubmit?.active).toBe(true)
+    expect(afterSubmit?.config).toBeTruthy()
 
     // Navigate to annotation UI
     await page.goto(`${BASE_URL}/projects/${testProjectId}/label`)
@@ -447,7 +480,6 @@ test.describe('Randomized Order with Annotation Features', () => {
           </View>`,
           randomize_task_order: true,
           immediate_evaluation_enabled: true,
-          questionnaire_enabled: false,
         }),
       })
       if (!configResp.ok) return { error: `Config: ${configResp.status}` }

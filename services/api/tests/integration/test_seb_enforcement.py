@@ -717,25 +717,6 @@ async def test_pinned_browser_exam_key_over_http(async_test_db, async_test_clien
 
 
 @pytest.mark.asyncio
-async def test_questionnaire_response_is_gated(async_test_db, async_test_client):
-    db = async_test_db
-    w = await _async_world(db)
-    p, task = w["project"], w["tasks"][0]
-    p.questionnaire_enabled = True
-    submission = _submission(w, task)
-    db.add(submission)
-    await db.flush()
-    path = f"/api/projects/{p.id}/tasks/{task.id}/questionnaire-response"
-    body = {"annotation_id": submission.id, "result": [{"from_name": "q", "value": {"rating": 3}}]}
-    with _as_user(w["student"]):
-        r = await async_test_client.post(path, json=body)
-        assert r.status_code == 403 and r.json()["detail"]["code"] == "seb_required"
-        r = await async_test_client.post(path, json=body, headers=_proof(path))
-        assert r.status_code == 200, r.text
-
-
-
-@pytest.mark.asyncio
 async def test_before_task_questionnaire_is_gated(async_test_db, async_test_client):
     """The before-task questionnaire belongs to the exam like the task: in a
     Safe Exam Browser exam it is asked inside SEB, and outside it neither its

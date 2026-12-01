@@ -230,32 +230,6 @@ class TestSettings:
             resp = await _save(async_test_client, w, "before_task", config=BEFORE)
         assert resp.status_code == 403
 
-    async def test_after_submit_keeps_the_1208_fields_in_step(self, async_test_client, async_test_db):
-        w = await _world(async_test_db)
-        with _as(w["owner"], can_edit=True):
-            resp = await _save(async_test_client, w, "after_submit", config=AFTER)
-        assert resp.status_code == 200
-        await async_test_db.refresh(w["project"])
-        assert w["project"].questionnaire_enabled is True
-        assert w["project"].questionnaire_config == AFTER
-
-    async def test_patch_of_the_1208_fields_writes_the_after_submit_questionnaire(
-        self, async_test_client, async_test_db
-    ):
-        w = await _world(async_test_db)
-        with _as(w["owner"], can_edit=True), patch(
-            "routers.projects.crud.check_user_can_edit_project_async",
-            new=AsyncMock(return_value=True),
-        ):
-            resp = await async_test_client.patch(
-                f"/api/projects/{w['project'].id}",
-                json={"questionnaire_enabled": True, "questionnaire_config": AFTER},
-            )
-            listed = await async_test_client.get(_base(w))
-        assert resp.status_code == 200, resp.text
-        after = next(q for q in listed.json()["questionnaires"] if q["trigger"] == "after_submit")
-        assert after["enabled"] is True and after["config"] == AFTER and after["version"] == 1
-
     async def test_participants_see_only_active_moments_and_never_the_graders(
         self, async_test_client, async_test_db
     ):
@@ -446,16 +420,15 @@ class TestAfterSubmit:
             answer = await async_test_client.post(
                 f"{_base(w)}/after_submit/responses",
                 json={"annotation_id": ann.id, "result": CONFIDENCE})
-            legacy = await async_test_client.post(
-                f"/api/projects/{w['project'].id}/tasks/{ann.task_id}/questionnaire-response",
+            again = await async_test_client.post(
+                f"{_base(w)}/after_submit/responses",
                 json={"annotation_id": ann.id, "result": CONFIDENCE})
         assert due.json()["due"] is True
         assert answer.status_code == 200, answer.text
         assert answer.json()["subject_key"] == f"annotation:{ann.id}"
         assert answer.json()["task_id"] == ann.task_id
-        # The #1208 route sees the same answer.
-        assert legacy.status_code == 400
-        assert "already submitted" in legacy.json()["detail"]
+        assert again.status_code == 409
+        assert again.json()["detail"]["code"] == "questionnaire_already_answered"
 
     async def test_only_the_own_submission(self, async_test_client, async_test_db):
         w = await _world(async_test_db)
@@ -613,21 +586,3 @@ class TestReading:
         assert resp.status_code == 403
         assert csv_resp.status_code == 403
 
-
-@pytest.mark.asyncio
-async def test_legacy_columns_without_a_row_still_work(async_test_client, async_test_db):
-    """A project whose #1208 columns were written past the API (no
-    after_submit row) is read through them and gets its row on first use."""
-    w = await _world(async_test_db)
-    w["project"].questionnaire_enabled = True
-    w["project"].questionnaire_config = AFTER
-    await async_test_db.commit()
-    with _as(w["student"], tier="participant"):
-        due = await async_test_client.get(
-            f"{_base(w)}/after_submit/status", params={"annotation_id": w["annotation"].id})
-    assert due.json()["due"] is True
-    rows = (await async_test_db.execute(
-        select(ProjectQuestionnaire).where(ProjectQuestionnaire.project_id == w["project"].id)
-    )).scalars().all()
-    assert [(r.trigger, r.version, r.config) for r in rows] == [("after_submit", 1, AFTER)]
-    assert (await async_test_db.execute(select(QuestionnaireResponse))).scalars().all() == []

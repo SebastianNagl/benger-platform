@@ -79,7 +79,6 @@ class TestCommunityEdition:
         app = _app()
         assert extensions.include_extension_routers(app) == 0
         assert _paths(app) == {"/api/projects/x"}
-        assert extensions.get_extended_routers() == []
 
 
 class TestPrefixPolicy:
@@ -92,8 +91,6 @@ class TestPrefixPolicy:
         app = _app()
         assert extensions.include_extension_routers(app) == 2
         assert {"/api/projects/{id}/timer", "/internal/metrics"} <= _paths(app)
-        # The single-package accessor still answers for benger_extended.
-        assert len(extensions.get_extended_routers()) == 2
 
     def test_other_packages_mount_under_their_namespace(self, monkeypatch):
         comp = _package(

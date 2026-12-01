@@ -1,6 +1,0 @@
-export { AuthButton } from './AuthButton'
-export { AuthGuard } from './AuthGuard'
-export { LoginModal } from './LoginModal'
-export { ProtectedRoute } from './ProtectedRoute'
-export { SignupModal } from './SignupModal'
-export { SimpleAuthProvider as SimpleAuth } from './SimpleAuth'

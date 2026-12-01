@@ -574,7 +574,7 @@ class TestPassword:
         mock_db.query.return_value = mock_q
         app.dependency_overrides[get_db] = lambda: mock_db
         try:
-            with patch("app.auth_module.password_reset.password_reset_service") as mock_prs:
+            with patch("auth_module.password_reset.password_reset_service") as mock_prs:
                 mock_prs.send_password_reset_email = AsyncMock(return_value=True)
                 resp = client.post(
                     "/api/auth/request-password-reset",
@@ -606,7 +606,7 @@ class TestPassword:
         mock_db = _mock_db()
         app.dependency_overrides[get_db] = lambda: mock_db
         try:
-            with patch("app.auth_module.password_reset.password_reset_service") as mock_prs:
+            with patch("auth_module.password_reset.password_reset_service") as mock_prs:
                 mock_prs.reset_password.return_value = True
                 resp = client.post(
                     "/api/auth/reset-password",
@@ -625,7 +625,7 @@ class TestPassword:
         mock_db = _mock_db()
         app.dependency_overrides[get_db] = lambda: mock_db
         try:
-            with patch("app.auth_module.password_reset.password_reset_service") as mock_prs:
+            with patch("auth_module.password_reset.password_reset_service") as mock_prs:
                 mock_prs.reset_password.return_value = False
                 resp = client.post(
                     "/api/auth/reset-password",

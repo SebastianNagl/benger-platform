@@ -168,6 +168,8 @@ describe('AuthContext', () => {
 
     // Mock ApiClient implementation
     mockApiClient = {
+      refreshSession: jest.fn().mockResolvedValue(true),
+      sessionLifetimeSeconds: jest.fn().mockReturnValue(null),
       setAuthFailureHandler: jest.fn(),
       setOrganizationContextProvider: jest.fn(),
       clearCache: jest.fn(),
@@ -872,32 +874,46 @@ describe('AuthContext', () => {
       // User should be loaded
       expect(mockApiClient.getUser).toHaveBeenCalled()
 
-      expect(global.fetch).not.toHaveBeenCalledWith(
-        '/api/auth/refresh',
-        expect.any(Object),
-      )
+      expect(mockApiClient.refreshSession).not.toHaveBeenCalled()
 
-      // Fast-forward 25 minutes and let interval fire
+      // Fast-forward 25 minutes (the lifetime is not known yet)
       await act(async () => {
         jest.advanceTimersByTime(25 * 60 * 1000)
         await Promise.resolve()
       })
 
-      // Should have called refresh
-      expect(global.fetch).toHaveBeenCalledWith('/api/auth/refresh', {
-        method: 'POST',
-        credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-        },
+      // The shared client refresh ran
+      expect(mockApiClient.refreshSession).toHaveBeenCalledTimes(1)
+    })
+
+    it('refreshes five minutes before the lifetime the last refresh reported', async () => {
+      mockApiClient.sessionLifetimeSeconds.mockReturnValue(60 * 60)
+      const wrapper = ({ children }: { children: React.ReactNode }) => (
+        <AuthProvider>{children}</AuthProvider>
+      )
+
+      renderHook(() => useAuth(), { wrapper })
+      await act(async () => {
+        jest.advanceTimersByTime(150)
+        await Promise.resolve()
       })
+      expect(mockApiClient.getUser).toHaveBeenCalled()
+
+      await act(async () => {
+        jest.advanceTimersByTime(54 * 60 * 1000)
+        await Promise.resolve()
+      })
+      expect(mockApiClient.refreshSession).not.toHaveBeenCalled()
+
+      await act(async () => {
+        jest.advanceTimersByTime(60 * 1000)
+        await Promise.resolve()
+      })
+      expect(mockApiClient.refreshSession).toHaveBeenCalledTimes(1)
     })
 
     it('handles token refresh failure silently', async () => {
-      ;(global.fetch as jest.Mock).mockResolvedValue({
-        ok: false,
-        status: 401,
-      })
+      mockApiClient.refreshSession.mockRejectedValue(new Error('offline'))
 
       const wrapper = ({ children }: { children: React.ReactNode }) => (
         <AuthProvider>{children}</AuthProvider>
@@ -920,7 +936,7 @@ describe('AuthContext', () => {
       })
 
       // Should not crash or throw
-      expect(global.fetch).toHaveBeenCalled()
+      expect(mockApiClient.refreshSession).toHaveBeenCalled()
     })
 
     it('clears refresh interval on unmount', async () => {
@@ -946,7 +962,7 @@ describe('AuthContext', () => {
       })
 
       // Should not call fetch after unmount
-      expect(global.fetch).not.toHaveBeenCalled()
+      expect(mockApiClient.refreshSession).not.toHaveBeenCalled()
     })
   })
 
@@ -1933,13 +1949,7 @@ describe('AuthContext', () => {
       })
 
       // Should have called refresh at least once
-      expect(global.fetch).toHaveBeenCalledWith('/api/auth/refresh', {
-        method: 'POST',
-        credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-      })
+      expect(mockApiClient.refreshSession).toHaveBeenCalled()
     })
 
     it('continues refreshing on subsequent intervals', async () => {
@@ -1965,14 +1975,14 @@ describe('AuthContext', () => {
         await Promise.resolve()
       })
 
-      const firstCallCount = (global.fetch as jest.Mock).mock.calls.length
+      const firstCallCount = mockApiClient.refreshSession.mock.calls.length
 
       await act(async () => {
         jest.advanceTimersByTime(25 * 60 * 1000) // Second refresh
         await Promise.resolve()
       })
 
-      const secondCallCount = (global.fetch as jest.Mock).mock.calls.length
+      const secondCallCount = mockApiClient.refreshSession.mock.calls.length
 
       // Should have made additional refresh calls
       expect(secondCallCount).toBeGreaterThan(firstCallCount)
@@ -2004,7 +2014,7 @@ describe('AuthContext', () => {
       })
 
       // Should not have called refresh after unmount
-      expect(global.fetch).not.toHaveBeenCalled()
+      expect(mockApiClient.refreshSession).not.toHaveBeenCalled()
     })
   })
 

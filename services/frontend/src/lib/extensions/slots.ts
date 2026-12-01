@@ -61,7 +61,7 @@ export function getSlot(name: string): ComponentType<any> | null {
 
 /**
  * React hook that returns the component for a slot.
- * Re-renders when slots are registered (handles async loadExtended) and when
+ * Re-renders when slots are registered (handles async loadExtensions) and when
  * the active overlays change.
  */
 export function useSlot(name: string): ComponentType<any> | null {

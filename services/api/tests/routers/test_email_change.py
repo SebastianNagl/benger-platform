@@ -412,7 +412,7 @@ class TestEmailChangeAndOtherLinks:
             await _change_email(
                 async_client, user, f"ec-reset-{uuid.uuid4().hex[:8]}@example.org"
             )
-        from app.auth_module.password_reset import password_reset_service
+        from auth_module.password_reset import password_reset_service
 
         with patch.object(
             password_reset_service,

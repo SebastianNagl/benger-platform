@@ -60,8 +60,6 @@ export interface Project {
   require_comment_on_skip: boolean
   require_confirm_before_submit: boolean
   skip_queue?: 'requeue_for_me' | 'requeue_for_others' | 'ignore_skipped'
-  questionnaire_enabled: boolean
-  questionnaire_config: string | null
   enable_empty_annotation: boolean
   // Note: Removed in migrations 411540fa6c40 and 95726e4be27e:
   // show_annotation_history, show_ground_truth_first, show_overlap_first,
