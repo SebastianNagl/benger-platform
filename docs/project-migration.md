@@ -430,10 +430,12 @@ submission's grading came about (`submit`, `regrade` or `batch`; empty for
 model generations, human gradings and rows written before core 2.101) and
 travels with the row: a `batch` row of a plain batch run no teacher released
 never replaces another grading of its cell, it only fills a cell without
-one, and `is_batch_result` is true for such a row that is not the current
-score. In an immediate project only a gap-filling `batch` row keeps the
+one (the oldest such row with a result fills it and stays, until a re-grade
+or a teacher's release), and `is_batch_result` is true for such a row that is
+not the current score; such a row is never the waiting draft, also when it
+waits for a teacher in a review project. In an immediate project only a gap-filling `batch` row keeps the
 judge's release (`review_status` `released`); the run takes it back from every
-other `batch` row of the run when it finishes. The project's `grading_release_mode`
+other `batch` row of the run when it finishes, is cancelled or fails. The project's `grading_release_mode`
 (`immediate` or `review`) travels in `project`; an export without it imports
 as a project that follows its evaluation configs. `is_method_current` is true
 for the score the teacher views show for the row's evaluation method and submission: where an

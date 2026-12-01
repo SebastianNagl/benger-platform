@@ -9,8 +9,11 @@ grading on submit, so the current grading, what the mirror readers pick and
 the notice stay as they were, and the run takes the judge's write-time
 release back from it when it finishes; its row of the second
 answer fills the gap, becomes that student's grade and is announced to that
-student only. An explicit re-grade after a scheme change replaces both
-grades and is announced. The judge runs in its built-in E2E mock (no
+student only; a later batch run replaces neither. A feedback-only judge's
+batch row over the graded answer is a batch result, never a waiting draft.
+A cancelled run and a crashed finalize take the release back too. An
+explicit re-grade after a scheme change replaces both grades and is
+announced. The judge runs in its built-in E2E mock (no
 network); assertions are on the persisted rows and the shared current-grade
 rule over both the full rows and the mirror.
 """
@@ -212,21 +215,23 @@ def test_a_plain_batch_run_only_fills_gaps(db_conn, exam, make_evaluation_run, r
 def test_a_forced_batch_never_replaces_the_grading_on_submit(
     db_conn, exam, make_evaluation_run, recorded
 ):
-    first, _rows = _batch(db_conn, make_evaluation_run, exam, exam["config"])
+    first, first_rows = _batch(db_conn, make_evaluation_run, exam, exam["config"])
     recorded.clear()
     current_before = _current(db_conn, exam)
 
     second, rows = _batch(db_conn, make_evaluation_run, exam, exam["config"])
 
     assert {r.grading_origin for r in rows.values()} == {"batch"}
-    # A newer batch row replaces an older batch row in the gap it filled,
-    # never the grading on submit.
-    assert _current(db_conn, exam) == {
+    # A later batch row replaces neither the grading on submit nor the
+    # first batch row that filled the gap, keeps no release and tells nobody.
+    assert _current(db_conn, exam) == current_before == {
         exam["ann_graded"].id: exam["submit_row"].id,
-        exam["ann_ungraded"].id: rows[exam["ann_ungraded"].id].id,
+        exam["ann_ungraded"].id: first_rows[exam["ann_ungraded"].id].id,
     }
-    assert current_before[exam["ann_graded"].id] == exam["submit_row"].id
-    assert recorded == [[exam["ungraded"].id]]
+    for row in rows.values():
+        assert "review" not in row.metrics[f"{METRIC}_details"]
+    assert recorded == []
+    assert second.eval_metadata.get("annotators_notified") is not True
     assert first.id != second.id
 
 
@@ -247,3 +252,167 @@ def test_a_regrade_replaces_the_grades_and_is_announced(
     assert _current(db_conn, exam) == {ann: row.id for ann, row in rows.items()}
     assert recorded == [sorted([exam["graded"].id, exam["ungraded"].id])]
     assert run.eval_metadata.get("annotators_notified") is True
+
+
+def _restore_batch_release(db, row):
+    """``row`` as a run leaves it that never reached its normal finish: the
+    judge's write-time release still on it."""
+    details = dict(row.metrics[f"{METRIC}_details"])
+    details["review"] = {"status": "released", "released_by": "judge", "reason": "batch"}
+    row.metrics = {**row.metrics, f"{METRIC}_details": details}
+    flag_modified(row, "metrics")
+    db.commit()
+
+
+def test_a_cancelled_run_takes_the_release_back(db_conn, exam, make_evaluation_run, recorded):
+    run, rows = _batch(db_conn, make_evaluation_run, exam, exam["config"])
+    graded_row, gap_row = rows[exam["ann_graded"].id], rows[exam["ann_ungraded"].id]
+    _restore_batch_release(db_conn, graded_row)
+    run.status = "cancelled"
+    db_conn.commit()
+
+    tasks.finalize_evaluation_run(None, run.id)
+
+    db_conn.expire_all()
+    assert "review" not in db_conn.get(TaskEvaluation, graded_row.id).metrics[f"{METRIC}_details"]
+    assert db_conn.get(TaskEvaluation, gap_row.id).metrics[f"{METRIC}_details"]["review"][
+        "reason"
+    ] == "batch"
+    assert db_conn.get(EvaluationRun, run.id).status == "cancelled"
+
+
+def test_a_crashed_finalize_takes_the_release_back(
+    db_conn, exam, make_evaluation_run, recorded, monkeypatch
+):
+    run, rows = _batch(db_conn, make_evaluation_run, exam, exam["config"])
+    graded_row = rows[exam["ann_graded"].id]
+    _restore_batch_release(db_conn, graded_row)
+    run.status = "running"
+    db_conn.commit()
+
+    def _crash(*_a, **_k):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(tasks, "_finalize_judge_runs_by_rows", _crash)
+    tasks.finalize_evaluation_run(None, run.id)
+
+    db_conn.expire_all()
+    assert db_conn.get(EvaluationRun, run.id).status == "failed"
+    assert "review" not in db_conn.get(TaskEvaluation, graded_row.id).metrics[f"{METRIC}_details"]
+
+
+FEEDBACK = "llm_judge_feedback"
+
+
+class _FeedbackJudge:
+    """A feedback judge (the French judge of the extension): written
+    feedback and no score, no review of its own."""
+
+    @staticmethod
+    def compute(**kwargs):
+        return {"feedback_markdown": f"Retour : {kwargs['prediction']}"}
+
+    @staticmethod
+    def build_row(*, result, error_message):
+        return {
+            "metrics": {
+                FEEDBACK: {
+                    "value": None,
+                    "method": FEEDBACK,
+                    "details": {"feedback_only": True, **(result or {})},
+                    "error": error_message,
+                }
+            },
+            "passed": not error_message,
+        }
+
+
+@pytest.fixture()
+def feedback_exam(exam, db_conn, make_evaluation_run, monkeypatch):
+    """The exam with a feedback-only config instead of the scored judge; the
+    first answer's grading on submit is a feedback the judge released."""
+    import evaluation.cell_evaluator as cell_evaluator
+
+    monkeypatch.setattr(
+        cell_evaluator, "resolve_inline_judge",
+        lambda metric: _FeedbackJudge if metric == FEEDBACK else None,
+    )
+    config = {
+        "id": "fb",
+        "metric": FEEDBACK,
+        "prediction_fields": ["human:loesung"],
+        "reference_fields": ["task.musterloesung"],
+        "metric_parameters": {"judges": [{"judge_model_id": "gpt-4o", "runs": 1}]},
+        "enabled": True,
+    }
+    _set_config(db_conn, exam["project"], config)
+    submit_run = make_evaluation_run(exam["project"].id, exam["graded"].id, model_id="immediate",
+                                     status="completed")
+    judge_run = EvaluationJudgeRun(id=str(uuid.uuid4()), evaluation_id=submit_run.id,
+                                   status="completed")
+    db_conn.add(judge_run)
+    db_conn.commit()
+    submit_row = TaskEvaluation(
+        id=str(uuid.uuid4()), evaluation_id=submit_run.id, judge_run_id=judge_run.id,
+        task_id=exam["ann_graded"].task_id, annotation_id=exam["ann_graded"].id,
+        field_name="loesung", evaluation_config_id="fb", answer_type="text", ground_truth="M",
+        prediction="Antwort eins", passed=True,
+        metrics={FEEDBACK: {"value": None, "details": {
+            "feedback_only": True, "feedback_markdown": "Bien.",
+            "review": {"status": "released", "released_by": "judge"},
+        }}},
+    )
+    db_conn.add(submit_row)
+    db_conn.flush()
+    tasks._stamp_immediate_grading_basis(
+        [submit_row], apply_release_mode([config], "immediate")
+    )
+    db_conn.commit()
+    return {**exam, "config": config, "submit_row": submit_row}
+
+
+def test_a_feedback_batch_row_over_a_graded_answer_is_a_batch_result_not_a_draft(
+    db_conn, feedback_exam, make_evaluation_run, recorded
+):
+    exam = feedback_exam
+    run, rows = _batch(db_conn, make_evaluation_run, exam, exam["config"])
+
+    over, gap = rows[exam["ann_graded"].id], rows[exam["ann_ungraded"].id]
+    assert over.grading_origin == gap.grading_origin == "batch"
+    assert over.metrics[FEEDBACK]["value"] is None and over.metrics[FEEDBACK]["details"]["feedback_only"]
+    # Its write-time release is taken back; the gap fill keeps it.
+    assert "review" not in over.metrics[FEEDBACK]["details"]
+    assert gap.metrics[FEEDBACK]["details"]["review"] == {
+        "status": "released", "released_by": "judge", "reason": "batch",
+    }
+    configs = current_scores.configs_by_id(exam["project"].evaluation_config)
+    answers = [exam["ann_graded"].id, exam["ann_ungraded"].id]
+    picks = current_scores.pick_cells(
+        db_conn.query(TaskEvaluation).filter(
+            TaskEvaluation.annotation_id.in_(answers),
+            TaskEvaluation.evaluation_config_id == "fb",
+        ).all(),
+        configs,
+    )
+    by_answer = {key[1]: pick for key, pick in picks.items()}
+    assert len(by_answer) == len(picks) == 2
+    graded_pick = by_answer[exam["ann_graded"].id]
+    assert graded_pick.current.id == exam["submit_row"].id
+    assert graded_pick.draft is None
+    assert by_answer[exam["ann_ungraded"].id].current.id == gap.id
+    current_ids = {p.current.id for p in picks.values() if p.current is not None}
+    assert current_scores.is_batch_result(over, current_ids, set())
+    assert not current_scores.is_batch_result(gap, current_ids, set())
+    # The mirror readers pick the same.
+    mirror = current_scores.pick_cells(
+        db_conn.query(
+            MK.task_evaluation_id.label("id"), MK.task_id, MK.annotation_id, MK.generation_id,
+            MK.field_name, MK.evaluation_config_id, MK.metrics_lite.label("metrics"),
+            MK.created_at, MK.review_status, MK.has_result, MK.gap_fill_only, MK.grading_origin,
+        ).filter(MK.annotation_id.in_(answers), MK.evaluation_config_id == "fb").all(),
+        configs,
+    )
+    assert {
+        key[1]: (current_scores.row_id(p.current), p.draft) for key, p in mirror.items()
+    } == {exam["ann_graded"].id: (exam["submit_row"].id, None), exam["ann_ungraded"].id: (gap.id, None)}
+    assert recorded == [[exam["ungraded"].id]]

@@ -130,6 +130,10 @@ async def test_a_gap_filling_batch_grade_is_shown(async_test_client, async_test_
     assert await _history(async_test_client, student) == [0.8]
     assert (await _stats(async_test_client, student))["released_results"] == 1
 
+    # A later batch or research run never replaces the gap-filled grade.
+    await _grade(db, ungraded, model_id="gpt-5", origin="batch", value=0.5, minutes=10)
+    assert await _history(async_test_client, student) == [0.8]
+
 
 async def test_an_explicit_regrade_replaces_the_grade_shown(async_test_client, async_test_db):
     db = async_test_db

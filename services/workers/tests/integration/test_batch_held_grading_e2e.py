@@ -13,7 +13,7 @@ import pytest
 from sqlalchemy.orm.attributes import flag_modified
 
 import tasks
-from current_scores import pick_cells, pick_current
+from current_scores import is_batch_result, pick_cells, pick_current
 from metric_filters import row_awaits_release
 from models import EvaluationRun, TaskEvaluation
 
@@ -140,6 +140,8 @@ def test_a_batch_over_a_released_grading_keeps_that_one_visible(
     [current] = pick_current(visible).values()
     assert current.id == released.id
     # The teacher views apply the same rule to every row: the released
-    # grading stays current, the held one waits next to it as a draft.
+    # grading stays current; the held plain batch row is no waiting draft
+    # but a batch result until a teacher releases it (core 2.101).
     [pick] = pick_cells(rows).values()
-    assert (pick.current.id, pick.draft.id) == (released.id, held.id)
+    assert (pick.current.id, pick.draft) == (released.id, None)
+    assert is_batch_result(held, {released.id}, set())

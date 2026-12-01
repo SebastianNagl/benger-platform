@@ -11,7 +11,7 @@ must pick the same current row of every cell, and the SQL twins of the two
 row rules (``task_evaluation_review_status``, ``task_evaluation_has_result``)
 must agree with Python on every shape. Since core 2.101 a plain batch row
 (``grading_origin`` ``batch``, ``task_evaluation_gap_fill_only``) ranks below
-every other row with a result in all of them.
+every other row with a result in all of them, the oldest such row first.
 """
 
 import json
@@ -137,7 +137,36 @@ CELLS = {
     ),
     "held plain batch draft next to the grading on submit": (
         [(0, _judge(0.8, "released"), "submit"), (60, _judge(0.3, "draft", reason="held"), "batch")],
-        (0, 1),
+        (0, None),
+    ),
+    "withdrawn feedback batch row after the grading on submit": (
+        [(0, _judge(0.8), "submit"), (60, _judge(None, feedback_only=True), "batch")], (0, None),
+    ),
+    "feedback-only gap fill": (
+        [
+            (0, FAILED, "submit"),
+            (60, {"llm_judge_custom": {"value": None, "details": {
+                "feedback_only": True,
+                "review": {"status": "released", "released_by": "judge", "reason": "batch"},
+            }}}, "batch"),
+        ],
+        (1, None),
+    ),
+    "second batch over a gap fill": (
+        [
+            (0, FAILED, "submit"),
+            (30, _released_by(0.3, "judge", "batch"), "batch"),
+            (60, _released_by(0.6, "judge", "batch"), "batch"),
+        ],
+        (1, None),
+    ),
+    "two rows of one run in one cell": (
+        [(30, _released_by(0.3, "judge", "batch"), "batch"),
+         (30, _released_by(0.9, "judge", "batch"), "batch")],
+        (0, None),
+    ),
+    "failed first gap fill then a successful one": (
+        [(0, FAILED, "batch"), (60, _released_by(0.6, "judge", "batch"), "batch")], (1, None),
     ),
 }
 
@@ -179,10 +208,13 @@ def parity_rows(test_db, test_users):
                          completed_by=admin.id, result=[], was_cancelled=False)
         test_db.add(ann)
         test_db.flush()
+        # A cell's row ids ascend with the row index, so rows of the same
+        # minute break their tie in the order listed.
+        cell_ids = sorted(_uid() for _ in rows)
         ids = []
         for index, (minutes, metrics, *origin) in enumerate(rows):
             row = TaskEvaluation(
-                id=_uid(), evaluation_id=run.id, judge_run_id=judges[index].id, task_id=task.id,
+                id=cell_ids[index], evaluation_id=run.id, judge_run_id=judges[index].id, task_id=task.id,
                 annotation_id=ann.id, field_name="human:loesung", evaluation_config_id=CFG,
                 answer_type="text", ground_truth="M", prediction="A", metrics=metrics,
                 passed=True, created_at=T0 + timedelta(minutes=minutes),

@@ -75,7 +75,8 @@ goes out. A plain batch run's answer row is released too (``reason:
 "batch"``, :func:`batch_release_review`), but it only fills a gap: its
 ``grading_origin`` ``batch`` makes it rank below every on-submit and re-grade
 row of its cell (``current_scores.gap_fill_only``), so it becomes the
-student's grade only where none exists, and only then is it announced. When
+student's grade only where none exists (the first such row stays it until a
+re-grade), and only then is it announced. When
 the run finalizes, every answer row of it that did not become the current
 grading of its cell loses that release again (:func:`withdraw_batch_release`,
 ``tasks._withdraw_noncurrent_batch_releases``), so a batch row is released

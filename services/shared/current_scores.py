@@ -328,22 +328,49 @@ def row_gap_fill_only(row: Any, metrics_attr: str = "metrics") -> bool:
     return gap_fill_only(_get(row, GRADING_ORIGIN_ATTR), _get(row, metrics_attr))
 
 
-def _rank(row: Any, metrics_attr: str) -> tuple:
+class _Reversed:
+    """A sort key that orders its value backwards (oldest first among the
+    gap-filling rows of :func:`_rank`)."""
+
+    __slots__ = ("value",)
+
+    def __init__(self, value: Any) -> None:
+        self.value = value
+
+    def __eq__(self, other: Any) -> bool:
+        return isinstance(other, _Reversed) and self.value == other.value
+
+    def __lt__(self, other: "_Reversed") -> bool:
+        return self.value > other.value
+
+    def __gt__(self, other: "_Reversed") -> bool:
+        return self.value < other.value
+
+
+def _created_at(row: Any) -> datetime:
     created_at = _get(row, "created_at") or _EPOCH
     if isinstance(created_at, datetime) and created_at.tzinfo is None:
         created_at = created_at.replace(tzinfo=timezone.utc)
+    return created_at
+
+
+def _rank(row: Any, metrics_attr: str) -> tuple:
     metrics = _get(row, metrics_attr)
+    gap_fill = row_gap_fill_only(row, metrics_attr)
+    created_at: Any = _created_at(row)
+    row_key: Any = str(_get(row, "id") or _get(row, "task_evaluation_id") or "")
+    if gap_fill:
+        created_at, row_key = _Reversed(created_at), _Reversed(row_key)
     return (
         not row_is_feedback_only(metrics),
         row_has_result(row, metrics_attr),
-        not row_gap_fill_only(row, metrics_attr),
+        not gap_fill,
         created_at,
-        str(_get(row, "id") or _get(row, "task_evaluation_id") or ""),
+        row_key,
     )
 
 
 _RANK_HAS_RESULT = 1
-_RANK_CREATED_AT = 3
 
 
 @dataclass
@@ -374,22 +401,31 @@ def pick_cells(
     human rows, then rows with a result, then rows that are not
     :func:`gap_fill_only` (a plain batch row never replaces another grade),
     then the newest ``created_at``, then the larger id (so equal timestamps
-    stay deterministic).
+    stay deterministic). Among :func:`gap_fill_only` rows the oldest
+    ``created_at``, then the smaller id, comes first instead: the first
+    batch row that filled a gap stays the grade until a re-grade or a
+    teacher's release. A :func:`gap_fill_only` row that waits for its
+    release (a held batch row of a review project, a batch row whose
+    write-time release was taken back) is neither: it is never the waiting
+    draft (:func:`is_batch_result`).
     """
-    best: Dict[CellKey, List[Optional[Tuple[tuple, Any]]]] = {}
+    best: Dict[CellKey, List[Optional[Tuple[tuple, Any, datetime]]]] = {}
     for row in rows:
         key = cell_key(row, configs_by_id)
-        rank = _rank(row, metrics_attr)
-        slot = 1 if row_awaits_release(row, metrics_attr) else 0
         held = best.setdefault(key, [None, None])
+        if row_awaits_release(row, metrics_attr):
+            if row_gap_fill_only(row, metrics_attr):
+                continue
+            slot = 1
+        else:
+            slot = 0
+        rank = _rank(row, metrics_attr)
         if held[slot] is None or rank > held[slot][0]:
-            held[slot] = (rank, row)
+            held[slot] = (rank, row, _created_at(row))
     out: Dict[CellKey, CellPick] = {}
     for key, (current, draft) in best.items():
         if draft is not None and current is not None:
-            current_has_result = current[0][_RANK_HAS_RESULT]
-            current_at = current[0][_RANK_CREATED_AT]
-            if current_has_result and draft[0][_RANK_CREATED_AT] <= current_at:
+            if current[0][_RANK_HAS_RESULT] and draft[2] <= current[2]:
                 draft = None
         out[key] = CellPick(
             current=current[1] if current is not None else None,
@@ -608,15 +644,19 @@ def sql_current_rank_order(
     are the mirror's ``review_status``, ``has_result`` and ``gap_fill_only``
     columns, or :func:`sql_review_status`, :func:`sql_has_result` and
     :func:`sql_gap_fill_only` of a full metrics column; ``metrics_col`` may
-    be the lite metrics."""
-    from sqlalchemy import Boolean, func
+    be the lite metrics. Among gap-filling rows the oldest comes first, as
+    in :func:`pick_cells`."""
+    from sqlalchemy import Boolean, case, func
 
+    gap_fill = func.coalesce(gap_fill_col, False, type_=Boolean)
     return [
         sql_awaits_release(review_col, metrics_col).asc(),
         sql_is_feedback_only(metrics_col).asc(),
         has_result_col.desc(),
-        func.coalesce(gap_fill_col, False, type_=Boolean).asc(),
+        gap_fill.asc(),
+        case((gap_fill, created_col)).asc(),
         created_col.desc(),
+        case((gap_fill, id_col)).asc(),
         id_col.desc(),
     ]
 

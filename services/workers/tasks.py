@@ -3316,6 +3316,24 @@ def _withdraw_noncurrent_batch_releases(db, evaluation) -> None:
                 flag_modified(row, "metrics")
 
 
+def _withdraw_batch_releases_of_ended_run(db, evaluation_id: str) -> None:
+    """:func:`_withdraw_noncurrent_batch_releases` for a run that ended
+    without its normal completion (cancelled, or a finalize that crashed),
+    committed. Never raises."""
+    try:
+        from models import EvaluationRun
+
+        evaluation = db.query(EvaluationRun).filter(EvaluationRun.id == evaluation_id).first()
+        if evaluation is not None:
+            _withdraw_noncurrent_batch_releases(db, evaluation)
+            db.commit()
+    except Exception as withdraw_err:
+        logger.error(
+            f"batch releases of run {evaluation_id} not withdrawn: {withdraw_err}"
+        )
+        db.rollback()
+
+
 @app.task(name="tasks.run_single_sample_evaluation", bind=True)
 def run_single_sample_evaluation(
     self,
@@ -4961,6 +4979,8 @@ def finalize_evaluation_run(
             return {"status": "skipped", "reason": "evaluation_not_found"}
 
         if evaluation.status in ("completed", "failed", "cancelled"):
+            if evaluation.status == "cancelled":
+                _withdraw_batch_releases_of_ended_run(db, evaluation_id)
             logger.info(
                 f"finalize_evaluation_run: eval {evaluation_id} already terminal "
                 f"({evaluation.status}); no-op"
@@ -5182,6 +5202,7 @@ def finalize_evaluation_run(
                 _notify_evaluation_failed(db, ev)
         except Exception:
             pass
+        _withdraw_batch_releases_of_ended_run(db, evaluation_id)
         return {"status": "error", "evaluation_id": evaluation_id, "error": str(e)}
     finally:
         db.close()

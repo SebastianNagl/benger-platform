@@ -433,10 +433,43 @@ class TestPlainBatchRowsOnlyFillGaps:
         batch = _origin(_row("b", field_name=self.BATCH_FIELD, minutes=60, score=None), "batch")
         assert cs.current_row_ids([failed, batch], CONFIGS) == {"s"}
 
-    def test_among_batch_rows_the_newest_wins(self):
+    def test_the_first_gap_fill_stays_the_grade(self):
+        """A later batch or research row never replaces a gap-filled grade."""
         old = _origin(_row("b1", field_name=self.BATCH_FIELD, minutes=0, score=0.3), "batch")
         new = _origin(_row("b2", field_name=self.BATCH_FIELD, minutes=60, score=0.6), "batch")
-        assert cs.current_row_ids([old, new], CONFIGS) == {"b2"}
+        assert cs.current_row_ids([old, new], CONFIGS) == {"b1"}
+        assert cs.current_row_ids([new, old], CONFIGS) == {"b1"}
+        assert cs.is_batch_result(new, {"b1"})
+
+    def test_two_rows_of_one_run_in_one_cell_take_the_smaller_id(self):
+        a = _origin(_row("b-a", field_name=self.BATCH_FIELD, minutes=5, score=0.3), "batch")
+        b = _origin(_row("b-b", field_name=self.BATCH_FIELD, minutes=5, score=0.9), "batch")
+        assert cs.current_row_ids([b, a], CONFIGS) == {"b-a"}
+
+    def test_a_failed_first_gap_fill_is_no_grade(self):
+        failed = _origin(_row("b1", field_name=self.BATCH_FIELD, minutes=0, score=None), "batch")
+        later = _origin(_row("b2", field_name=self.BATCH_FIELD, minutes=60, score=0.6), "batch")
+        assert cs.current_row_ids([failed, later], CONFIGS) == {"b2"}
+
+    def test_a_regrade_replaces_a_gap_filled_grade(self):
+        fill = _origin(_row("b1", field_name=self.BATCH_FIELD, minutes=0, score=0.3), "batch")
+        regrade = _origin(_row("r", field_name=self.BATCH_FIELD, minutes=60, score=0.6), "regrade")
+        assert cs.current_row_ids([fill, regrade], CONFIGS) == {"r"}
+
+    def test_a_feedback_batch_row_whose_release_was_taken_back_is_no_draft(self):
+        """A feedback-only result without a review waits for its release; as
+        a batch row over a graded answer it is a batch result, never the
+        cell's waiting draft."""
+        submit = _origin(_row("s", field_name="human:loesung", minutes=0, score=0.8), "submit")
+        feedback = _origin(
+            {**_row("b", field_name=self.BATCH_FIELD, minutes=60),
+             "metrics": {"llm_judge_custom": {"value": None, "details": {"feedback_only": True}}}},
+            "batch",
+        )
+        assert cs.row_awaits_release(feedback)
+        (pick,) = cs.pick_cells([submit, feedback], CONFIGS).values()
+        assert (pick.current["id"], pick.draft) == ("s", None)
+        assert cs.is_batch_result(feedback, {"s"}, set())
 
     def test_a_batch_row_a_teacher_released_ranks_like_any_grading(self):
         submit = _origin(_row("s", field_name="human:loesung", minutes=0, score=0.8), "submit")
@@ -464,16 +497,31 @@ class TestPlainBatchRowsOnlyFillGaps:
         assert not cs.gap_fill_only("submit", {"llm_judge_custom": 0.4})
         assert not cs.gap_fill_only(None, {"llm_judge_custom": 0.4})
 
-    def test_a_batch_draft_in_a_review_project_waits_and_is_no_batch_result(self):
+    def test_a_held_batch_row_in_a_review_project_is_a_batch_result_not_a_draft(self):
+        released = _origin(
+            _review(_row("s", field_name="human:loesung", minutes=0, score=0.8), "released"), "submit"
+        )
+        held = _origin(
+            _review(_row("b", field_name=self.BATCH_FIELD, minutes=60, score=0.3), "draft"), "batch"
+        )
+        (pick,) = cs.pick_cells([released, held], CONFIGS).values()
+        assert (pick.current["id"], pick.draft) == ("s", None)
+        assert cs.is_batch_result(held, {"s"}, set())
+        # Alone in its cell it is no grade either until a teacher releases it.
+        assert cs.pick_cells([held], CONFIGS) == {
+            cs.cell_key(held, CONFIGS): cs.CellPick(current=None, draft=None)
+        }
+
+    def test_a_regrade_draft_stays_the_waiting_draft(self):
         released = _origin(
             _review(_row("s", field_name="human:loesung", minutes=0, score=0.8), "released"), "submit"
         )
         draft = _origin(
-            _review(_row("b", field_name=self.BATCH_FIELD, minutes=60, score=0.3), "draft"), "batch"
+            _review(_row("r", field_name=self.BATCH_FIELD, minutes=60, score=0.3), "draft", "regrade"),
+            "regrade",
         )
         (pick,) = cs.pick_cells([released, draft], CONFIGS).values()
-        assert (pick.current["id"], pick.draft["id"]) == ("s", "b")
-        assert not cs.is_batch_result(draft, {"s"}, {"b"})
+        assert (pick.current["id"], pick.draft["id"]) == ("s", "r")
 
     def test_the_mirror_columns_give_the_same_pick_as_the_full_metrics(self):
         rows = [

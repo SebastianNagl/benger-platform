@@ -2416,7 +2416,14 @@ API change).
     cell that carries a result as well, however new: it is the current
     grading only where no on-submit, re-grade, legacy or human row of the
     cell has a result (a gap the batch run filled; a failed grading on
-    submit is no grade). A batch row a teacher released ranks like any
+    submit is no grade). Among such batch rows the oldest with a result
+    comes first (``created_at`` ascending, then id ascending), so the first
+    batch row that filled a gap stays the grade until a re-grade or a
+    teacher's release; a later batch or research run never replaces it.
+    Such a batch row that waits for its release (a held batch row of a
+    review project, a batch row whose release was taken back) is never the
+    waiting draft of its cell: teacher views label it a batch result until
+    a teacher releases it. A batch row a teacher released ranks like any
     other row. Model generations are unaffected. The rank tuple gains that
     key after ``has_result``; ``is_batch_result(row, current_ids,
     draft_ids)`` tells a plain batch row that is neither current nor the
@@ -2445,8 +2452,9 @@ API change).
     the run finalizes, every answer row of it that is not the current grading
     of its cell loses that review again
     (``grading_basis.withdraw_batch_release``,
-    ``tasks._withdraw_noncurrent_batch_releases``), so only a gap-filling
-    batch row stays released. In a review project it stays a held draft.
+    ``tasks._withdraw_noncurrent_batch_releases``; also for a cancelled run
+    and a finalize that crashed), so only a gap-filling batch row stays
+    released. In a review project it stays a held draft.
     ``REVIEW_RELEASED`` is exported.
   - The batch grading notice (``tasks._notify_batch_grading_received``):
     a re-grade run and a grading on submit count rows by the released-row
