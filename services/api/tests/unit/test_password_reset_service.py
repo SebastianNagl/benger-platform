@@ -10,7 +10,7 @@ which is the only thing stubbed. This is the test layer that catches:
   * call-site/method-signature drift between PasswordResetService and EmailService
 
 Coverage that already exists under test_auth_router_coverage.py mocks
-`app.auth_module.password_reset.password_reset_service`, so it cannot see
+`auth_module.password_reset.password_reset_service`, so it cannot see
 either class of bug.
 """
 
@@ -56,7 +56,7 @@ async def test_send_password_reset_email_end_to_end(mock_db, mock_user, monkeypa
         sg_instance.send_message = MagicMock(return_value={"status": "success"})
         mock_sg_class.return_value = sg_instance
 
-        from app.auth_module.password_reset import password_reset_service
+        from auth_module.password_reset import password_reset_service
 
         ok = await password_reset_service.send_password_reset_email(
             db=mock_db,
@@ -100,7 +100,7 @@ async def test_send_password_reset_email_propagates_sendgrid_failure(
         )
         mock_sg_class.return_value = sg_instance
 
-        from app.auth_module.password_reset import password_reset_service
+        from auth_module.password_reset import password_reset_service
 
         ok = await password_reset_service.send_password_reset_email(
             db=mock_db, user=mock_user, base_url="https://fallback.example", language="en"
@@ -123,7 +123,7 @@ async def test_send_password_reset_email_uses_username_when_name_missing(
         sg_instance.send_message = MagicMock(return_value={"status": "success"})
         mock_sg_class.return_value = sg_instance
 
-        from app.auth_module.password_reset import password_reset_service
+        from auth_module.password_reset import password_reset_service
 
         ok = await password_reset_service.send_password_reset_email(
             db=mock_db, user=mock_user, base_url="https://fallback.example", language="en"
@@ -148,7 +148,7 @@ async def test_send_password_reset_email_falls_back_to_base_url(
         sg_instance.send_message = MagicMock(return_value={"status": "success"})
         mock_sg_class.return_value = sg_instance
 
-        from app.auth_module.password_reset import password_reset_service
+        from auth_module.password_reset import password_reset_service
 
         await password_reset_service.send_password_reset_email(
             db=mock_db, user=mock_user, base_url="https://fallback.example", language="en"

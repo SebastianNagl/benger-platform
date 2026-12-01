@@ -56,7 +56,7 @@ def _active(db, user_id):
 
 class TestPasswordResetRevokes:
     def test_service_reset_revokes_every_session(self, test_db):
-        from app.auth_module.password_reset import password_reset_service
+        from auth_module.password_reset import password_reset_service
 
         token = f"tok-{uuid.uuid4().hex}"
         user = _make_user(
@@ -92,7 +92,7 @@ class TestPasswordResetRevokes:
         assert _active(test_db, user.id) == 0
 
     def test_failed_reset_revokes_nothing(self, test_db):
-        from app.auth_module.password_reset import password_reset_service
+        from auth_module.password_reset import password_reset_service
 
         user = _make_user(test_db)
         create_refresh_token(test_db, user.id)
