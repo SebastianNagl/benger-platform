@@ -784,7 +784,8 @@ def apply_generation_stats(
 
 # The project access rules live in services/project_access.py. These names
 # stay importable from here for the extended overlay until it imports them
-# from there (pinned in tests/contracts/overlay_imports.json).
+# from there (pinned in tests/contracts/overlay_imports.json; exam_open_block
+# for its tests).
 from services.project_access import (  # noqa: E402,F401  (overlay compatibility)
     EXAM_NOT_READY_CODE,
     TIER_ATTEMPTED,
@@ -806,6 +807,7 @@ from services.project_access import (  # noqa: E402,F401  (overlay compatibility
     enforce_project_write_window_async,
     enforce_seb,
     enforce_seb_async,
+    exam_open_block,
     get_effective_project_role,
     get_lti_staff_project_ids_async,
     get_project_access_tier,
