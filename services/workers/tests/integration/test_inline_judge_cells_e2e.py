@@ -173,7 +173,7 @@ def test_bulk_cell_sends_and_records_the_feedback_floor(
     user = make_user()
     judge = make_llm_model(provider="OpenAI")
     project = make_project(created_by=user.id)
-    task = make_task(project.id, {"sachverhalt": "case text"}, created_by=user.id)
+    task = make_task(project.id, {"sachverhalt": "case text", "musterloesung": "reference text"}, created_by=user.id)
     make_annotation(
         project.id, task.id, completed_by=user.id,
         result=[{"from_name": "loesung", "type": "textarea", "value": {"text": "answer text"}}],
