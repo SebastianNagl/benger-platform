@@ -160,6 +160,47 @@ def test_generation_cell_writes_score_less_feedback_rows(
     assert row.metrics["llm_judge_feedback"]["value"] is None
 
 
+def test_bulk_cell_sends_and_records_the_feedback_floor(
+    db_conn, make_user, make_llm_model, make_project, make_task,
+    make_annotation, make_evaluation_run, feedback_overlay,
+):
+    """A config without max_tokens on a judge model without a recommendation
+    resolves to the 1500 system default; the feedback judge needs its 16000
+    budget (model_defaults.FEEDBACK_JUDGE_MAX_TOKENS), and the judge run
+    records the value that was sent."""
+    from models import EvaluationJudgeRun
+
+    user = make_user()
+    judge = make_llm_model(provider="OpenAI")
+    project = make_project(created_by=user.id)
+    task = make_task(project.id, {"sachverhalt": "case text"}, created_by=user.id)
+    make_annotation(
+        project.id, task.id, completed_by=user.id,
+        result=[{"from_name": "loesung", "type": "textarea", "value": {"text": "answer text"}}],
+    )
+    run = make_evaluation_run(project.id, user.id, status="pending")
+    db_conn.commit()
+    config = _config("human:loesung")
+    config["metric_parameters"]["judges"] = [{"judge_model_id": judge.id, "runs": 1}]
+
+    tasks.run_evaluation(
+        evaluation_id=run.id, project_id=project.id, evaluation_configs=[config],
+    )
+    db_conn.expire_all()
+
+    [call] = feedback_overlay.calls
+    assert call["max_tokens"] == 16000
+    [judge_run] = (
+        db_conn.query(EvaluationJudgeRun)
+        .filter(EvaluationJudgeRun.evaluation_id == run.id)
+        .all()
+    )
+    recorded = judge_run.metric_parameters_snapshot["_param_provenance"]["max_tokens"]
+    assert recorded["value"] == 16000
+    assert recorded["floored_from"] == 1500
+    assert recorded["floored_for_metric"] == "llm_judge_feedback"
+
+
 @pytest.fixture()
 def switched_off_overlay(monkeypatch):
     """The package that judges llm_judge_feedback is off for the task."""

@@ -336,13 +336,12 @@ class TestApplyMetricMaxTokensFloor:
 
     def test_other_judge_floors_are_pinned(self):
         """Falllösung needs about 4000 tokens on gpt-5-mini with margin notes
-        (measured 4015), the feedback call and the grading call keep the
-        budgets the feedback judge used to hard-code."""
+        (measured 4015), the feedback call keeps the budget the feedback
+        judge used to hard-code."""
         import model_defaults
 
         assert model_defaults.FALLOESUNG_JUDGE_MAX_TOKENS == 8000
         assert model_defaults.FEEDBACK_JUDGE_MAX_TOKENS == 16000
-        assert model_defaults.FEEDBACK_GRADING_MAX_TOKENS == 6000
 
     @pytest.mark.parametrize(
         "metric,expected",

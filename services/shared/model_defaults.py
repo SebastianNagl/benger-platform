@@ -36,24 +36,18 @@ hard-coded in the extension live here too:
   the feedback has nine sections plus an exhaustive error table, and the
   reasoning models think inside the same budget. This is the budget the
   feedback judge used as its minimum.
-- ``FEEDBACK_GRADING_MAX_TOKENS`` (``llm_judge_feedback``, the grading call):
-  a short JSON object, still with thinking. The grading call is a second call
-  of the same metric, so it has its own constant and no entry in
-  ``METRIC_MAX_TOKENS_FLOOR`` (one floor per metric).
 """
 
 DEFAULT_JUDGE_MODEL_ID = "gpt-5.4-mini"
 
 RUBRIC_JUDGE_MAX_TOKENS = 32000
 
-# Per-metric floors on a DEFAULT-tier max_tokens (see the module docstring
-# and tasks._apply_metric_max_tokens_floor for the tier rule).
 FALLOESUNG_JUDGE_MAX_TOKENS = 8000
 
 FEEDBACK_JUDGE_MAX_TOKENS = 16000
 
-FEEDBACK_GRADING_MAX_TOKENS = 6000
-
+# Per-metric floors on a DEFAULT-tier max_tokens (see the module docstring
+# and tasks._apply_metric_max_tokens_floor for the tier rule).
 METRIC_MAX_TOKENS_FLOOR = {
     "llm_judge_rubric": RUBRIC_JUDGE_MAX_TOKENS,
     "llm_judge_falloesung": FALLOESUNG_JUDGE_MAX_TOKENS,
