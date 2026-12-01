@@ -34,14 +34,6 @@ class TestExtensionLoader:
             else:
                 sys.modules.pop("benger_extended", None)
 
-    def test_get_extended_routers_returns_empty_without_package(self):
-        """Community edition: get_extended_routers returns empty list."""
-        from extensions import get_extended_routers
-
-        # Without loading, should return empty
-        result = get_extended_routers()
-        assert result == []
-
     def test_on_annotation_created_noop_without_package(self):
         """Community edition: on_annotation_created is a no-op."""
         from extensions import on_annotation_created
@@ -115,7 +107,7 @@ class TestExtensionLoader:
         # 2.20 adds the LMS self-service schema (migrations 105/106),
         # public_hosts / user_display / auth_module.org_scope, the five LTI
         # API hooks and the 4-tuple grading dispatch policy with block runs.
-        # The full per-version log lives in services/shared/core_version.py.
+        # The full per-version log lives in docs/core-api-changelog.md.
         # 2.21 makes project read access context-free (every membership
         # counts), adds ProjectResponse.can_edit and the per-row roles.
         # 2.22 retires the selected organization: the creation target and
@@ -251,7 +243,40 @@ class TestExtensionLoader:
         # onBeforeTaskQuestionnairePending.
         # 2.94 adds the MetricEditorProps hooks onDraftChange and
         # onSaveTransform.
-        assert CORE_API_VERSION == "2.94"
+        # 2.95 adds the compliance-owned project-page slot
+        # ProjectAssessmentPanel.
+        # 2.96 adds who attested a compliance assessment (attested_by,
+        # attested_by_key_id, transition_assessment's actor_id/actor_key_id).
+        # 2.97 moves the people of grading_review_events into person columns
+        # (split_review_people, GRADING_REVIEW_PERSON_COLUMNS,
+        # GRADING_REVIEW_EVENT_NULLABLE_LINKS).
+        # 2.99 drops the extended tasks.* names from the platform's routing
+        # table: every extension routes the tasks it registers itself.
+        # 2.100 (after 2.99; the minor is an integer) adds projects.grading_release_mode (grading_basis release
+        # modes) and the current-grading rule that never picks a draft
+        # (current_scores.pick_cells, mirror review_status / has_result).
+        # 2.101 adds task_evaluations.grading_origin: a plain batch row only
+        # fills a gap (current_scores.gap_fill_only, sql_current_rank_order's
+        # gap_fill_col), and an immediate project's re-grade is released at
+        # write time (grading_basis.regrade_release_review).
+        # 2.102 adds the Falllösung and feedback judge token floors
+        # (model_defaults.FALLOESUNG_JUDGE_MAX_TOKENS and friends).
+        # 2.103 lets a review project's gap fill be released by the teacher
+        # (evaluation_methods.gap_filling_row_ids) and adds
+        # grading_basis.register_release_value.
+        # 2.104 is the platform cleanup: overlay-facing shims removed, hook
+        # order is the load order, a master flag is off without
+        # DEFAULT_RUNTIME_STATE, worker_attr_gating raises for an unlisted
+        # getter and public_api_enabled is an optional hook key.
+        # 2.105 adds the real-name switches of orgs and groups
+        # (real_name_access, member_privacy.real_name_access, NameMask.switch_ids).
+        # 2.106 gives the overlay's platform imports public homes
+        # (services.project_access, auth_module.auth_cookies session helpers).
+        # 2.107 runs semantic metrics on submit on the evaluation lane
+        # (tasks.run_single_sample_heavy_metrics), adds the selector
+        # immediate_eval_dispatch.immediate_configs, the row-score reader
+        # metric_values.row_score and annotation_submission.tasks_closed_to.
+        assert CORE_API_VERSION == "2.107"
 
     def test_tasks_with_feedback_for_user_empty_without_package(self):
         """Community edition: no human-feedback workflow -> empty set."""
@@ -1045,7 +1070,6 @@ class TestEvaluationMethodSelectionHook:
         assert "evaluation_method_selection" in extensions.OPTIONAL_HOOK_KEYS
         # An overlay's handshake test must not require it.
         assert "evaluation_method_selection" in extensions.PENDING_HOOK_KEYS
-        assert extensions.RESERVED_HOOK_KEYS.isdisjoint(extensions.OPTIONAL_HOOK_KEYS)
 
     def test_community_edition_answers_none(self, monkeypatch):
         import extensions

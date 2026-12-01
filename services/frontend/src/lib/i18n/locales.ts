@@ -65,6 +65,12 @@ export function readStoredLocale(): Locale {
 }
 
 /**
+ * What a table cell or tooltip shows for a value that is missing (no score,
+ * a failed evaluation): one dash in every language.
+ */
+export const EMPTY_VALUE = '—'
+
+/**
  * Locale-aware replacement for `value.toFixed(digits)` in user-visible text:
  * always `digits` fraction digits, with the UI language's decimal separator
  * ("9,3" in de/fr, "9.3" in en). Keep `toFixed` for data (exports, payloads).

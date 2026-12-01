@@ -92,7 +92,6 @@ async def _seed_full_project_async(
     db,
     admin,
     *,
-    questionnaire_enabled=False,
     num_tasks=3,
     is_private=False,
     assignment_mode="open",
@@ -123,7 +122,6 @@ async def _seed_full_project_async(
         is_private=is_private,
         label_config="<View><Text name='text' value='$text'/><TextArea name='answer' toName='text'/></View>",
         assignment_mode=assignment_mode,
-        questionnaire_enabled=questionnaire_enabled,
         min_annotations_per_task=1,
         maximum_annotations=2,
     )
@@ -164,7 +162,7 @@ async def _seed_full_project_async(
     return {"project": project, "tasks": tasks, "org": org}
 
 
-def create_project_fixture(db, users, questionnaire_enabled=False,
+def create_project_fixture(db, users,
                           num_tasks=3, is_private=False,  # noqa: E128
                           assignment_mode="open"):  # noqa: E128
     """Create a complete project with org, membership, and tasks."""
@@ -187,7 +185,6 @@ def create_project_fixture(db, users, questionnaire_enabled=False,
         is_private=is_private,
         label_config="<View><Text name='text' value='$text'/><TextArea name='answer' toName='text'/></View>",
         assignment_mode=assignment_mode,
-        questionnaire_enabled=questionnaire_enabled,
         min_annotations_per_task=1,
         maximum_annotations=2,
     )
@@ -811,9 +808,7 @@ class TestQuestionnaireEndpoints:
         # list_questionnaire_responses is async-lane (require_project_access ->
         # get_async_db). Superadmin satisfies the min_role="edit" requirement.
         admin = await _make_admin(async_test_db)
-        data = await _seed_full_project_async(
-            async_test_db, admin, questionnaire_enabled=True
-        )
+        data = await _seed_full_project_async(async_test_db, admin)
         await async_test_db.commit()
         pid = data["project"].id
 

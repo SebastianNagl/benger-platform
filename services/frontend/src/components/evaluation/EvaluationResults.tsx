@@ -22,6 +22,7 @@ import {
   useResultsData,
   useTaskModelData,
 } from '@/components/evaluation/results/useResultsData'
+import { RealNameMarker } from '@/components/organization/RealNamesSetting'
 import { Button } from '@/components/shared/Button'
 import { Card } from '@/components/shared/Card'
 import { LoadingSpinner } from '@/components/shared/LoadingSpinner'
@@ -43,7 +44,8 @@ import { METRIC_ORDER } from '@/lib/api/evaluation-types'
 import { projectsAPI } from '@/lib/api/projects'
 import { Task } from '@/lib/api/types'
 import { localizedEvalConfigName } from '@/lib/evaluation/evalName'
-import { formatDecimal } from '@/lib/i18n/locales'
+import { EMPTY_VALUE, formatDecimal } from '@/lib/i18n/locales'
+import { annotatorLabel } from '@/lib/utils/displayName'
 import { Task as LabelStudioTask } from '@/types/labelStudio'
 import { canStartGeneration } from '@/utils/permissions'
 import {
@@ -998,10 +1000,10 @@ export function EvaluationResults({
   }
 
   // Academic formatting: 3 decimal places for 0-1 scores (ACL/NeurIPS standard)
-  // Returns 'N/A' for null/undefined scores (e.g., failed evaluations)
+  // A dash for null/undefined scores (e.g., failed evaluations)
   const formatScore = (score: number | null | undefined) => {
     if (score === null || score === undefined) {
-      return 'N/A'
+      return EMPTY_VALUE
     }
     return formatDecimal(score, locale, 3)
   }
@@ -1361,6 +1363,19 @@ export function EvaluationResults({
                           task.scores[mid] ?? null,
                         ]),
                       ),
+                      // Gradings waiting for a teacher's release, next to
+                      // the scores (never in them), with their review state.
+                      drafts: Object.fromEntries(
+                        displayModels
+                          .filter((mid) => task.drafts?.[mid])
+                          .map((mid) => [
+                            fileLabel(mid).name,
+                            {
+                              value: task.drafts![mid].value,
+                              review_status: task.drafts![mid].review_status,
+                            },
+                          ]),
+                      ),
                     })),
                   }
                   const blob = new Blob([JSON.stringify(exportData, null, 2)], {
@@ -1373,19 +1388,42 @@ export function EvaluationResults({
                   a.click()
                   URL.revokeObjectURL(url)
                 } else {
-                  const modelHeaders = displayModels.map(
-                    (mid) => fileLabel(mid).name,
+                  // A column with a waiting draft anywhere gets two more
+                  // columns: the draft's score and its review state.
+                  const quote = (value: string) =>
+                    `"${value.replace(/"/g, '""')}"`
+                  const draftColumns = new Set(
+                    displayModels.filter((mid) =>
+                      taskModelData.tasks.some((task) => task.drafts?.[mid]),
+                    ),
                   )
+                  const modelHeaders = displayModels.flatMap((mid) => {
+                    const name = fileLabel(mid).name
+                    return draftColumns.has(mid)
+                      ? [
+                          name,
+                          `${name} (${t('evaluation.multiFieldResults.draftBadge')})`,
+                          `${name} (${t('evaluation.multiFieldResults.draftBadge')}, review state)`,
+                        ]
+                      : [name]
+                  })
                   const header = ['task_id', 'preview', ...modelHeaders].join(
                     ',',
                   )
                   const rows = taskModelData.tasks.map((task) => {
-                    const scores = displayModels.map(
-                      (mid) => task.scores[mid] ?? '',
-                    )
+                    const scores = displayModels.flatMap((mid) => {
+                      const score = task.scores[mid] ?? ''
+                      if (!draftColumns.has(mid)) return [score]
+                      const draft = task.drafts?.[mid]
+                      return [
+                        score,
+                        draft ? draft.value : '',
+                        draft?.review_status ? quote(draft.review_status) : '',
+                      ]
+                    })
                     return [
                       task.task_id,
-                      `"${(task.task_preview || '').replace(/"/g, '""')}"`,
+                      quote(task.task_preview || ''),
                       ...scores,
                     ].join(',')
                   })
@@ -1540,9 +1578,14 @@ export function EvaluationResults({
                         </th>
                         {displayModels.map((modelId) => {
                           const isAnnotator = modelId.startsWith('annotator:')
-                          // For annotators, show just the username (strip "Annotator: " prefix and "annotator:" id prefix)
+                          // For annotators, the server's label without its
+                          // "Annotator: " prefix (it can differ from the id
+                          // for an admin's real-name switch).
                           const displayName = isAnnotator
-                            ? modelId.replace(/^annotator:/, '')
+                            ? annotatorLabel(
+                                modelId,
+                                taskModelData.model_names[modelId],
+                              )
                             : taskModelData.model_names[modelId] ||
                               externalModelNames[modelId] ||
                               modelId
@@ -1561,6 +1604,12 @@ export function EvaluationResults({
                                 >
                                   {displayName}
                                 </span>
+                                <RealNameMarker
+                                  shown={(
+                                    taskModelData.real_name_columns || []
+                                  ).includes(modelId)}
+                                  data-testid={`real-name-column-${modelId}`}
+                                />
                               </div>
                             </th>
                           )
@@ -1612,6 +1661,25 @@ export function EvaluationResults({
                               const hasClickableData = isAnnotatorModel
                                 ? task.annotator_columns?.includes(modelId)
                                 : task.generation_models?.includes(modelId)
+                              // A grading waiting for a teacher's release:
+                              // shown under the score, never instead of it.
+                              const draft = task.drafts?.[modelId]
+                              const draftBadge = draft ? (
+                                <span
+                                  className="block cursor-pointer text-xs font-normal text-violet-700 hover:underline dark:text-violet-300"
+                                  title={t(
+                                    'evaluation.multiFieldResults.draftHint',
+                                  )}
+                                  data-testid="cell-draft"
+                                  onClick={() =>
+                                    handleScoreClick(task.task_id, modelId)
+                                  }
+                                >
+                                  {t('evaluation.multiFieldResults.draftCell', {
+                                    score: formatScore(draft.value),
+                                  })}
+                                </span>
+                              ) : null
 
                               return (
                                 <td
@@ -1644,6 +1712,7 @@ export function EvaluationResults({
                                       n/a
                                     </span>
                                   )}
+                                  {draftBadge}
                                 </td>
                               )
                             })}

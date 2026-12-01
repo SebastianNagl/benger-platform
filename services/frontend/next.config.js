@@ -12,7 +12,6 @@ const useNewConfig = process.env.FEATURE_FLAG_NEW_CONFIG !== 'false'
  * Unified Next.js Configuration
  * Consolidated from 8 scattered config files with environment-aware configuration
  * Follows 2025 industry standards with feature flag support
- * NOTE: This is a copy of config/next/next.config.js for Docker build compatibility
  */
 // Extension overlays. NEXT_PUBLIC_BENGER_EXTENSIONS lists the enabled overlay
 // names in load order (e.g. "extended,compliance"); when it is unset or blank
@@ -103,11 +102,9 @@ const nextConfig = {
     unoptimized: isDevelopment || isTesting,
   },
 
-  // TypeScript and ESLint handling based on environment
+  // A type error fails the build (CI runs the same check as `tsc --noEmit`).
   typescript: {
-    // Temporarily ignore TypeScript errors to fix CI/CD
-    // TODO: Re-enable once Next.js type generation bug is fixed
-    ignoreBuildErrors: true,
+    ignoreBuildErrors: false,
   },
 
   // Environment-specific optimizations

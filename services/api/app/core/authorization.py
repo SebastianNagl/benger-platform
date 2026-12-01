@@ -5,15 +5,12 @@ Eliminates duplicate permission checking logic across routers.
 
 import logging
 from enum import Enum
-from functools import wraps
-from typing import Callable, List, Optional
+from typing import List
 
-from fastapi import Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
-from auth_module import User, require_user
-from database import get_db
+from auth_module import User
 from project_models import Project
 
 logger = logging.getLogger(__name__)
@@ -74,7 +71,7 @@ class AuthorizationService:
             return user.organization_memberships
 
         # Pydantic User model: query DB for actual memberships
-        from routers.projects.helpers import get_user_with_memberships
+        from services.project_access import get_user_with_memberships
 
         db_user = get_user_with_memberships(db, str(user.id))
         if db_user and db_user.organization_memberships:
@@ -91,7 +88,7 @@ class AuthorizationService:
         if hasattr(user, 'organization_memberships') and user.organization_memberships != None:  # noqa: E711
             return user.organization_memberships
 
-        from routers.projects.helpers import get_user_with_memberships_async
+        from services.project_access import get_user_with_memberships_async
 
         db_user = await get_user_with_memberships_async(db, str(user.id))
         if db_user and db_user.organization_memberships:
@@ -127,7 +124,7 @@ class AuthorizationService:
         for everyone else before calling this. Every active membership
         counts, whatever organization the client has selected.
 
-        The decision applies the exam carve-out of ``helpers._org_grants_full_tier``
+        The decision applies the exam carve-out of ``project_access._org_grants_full_tier``
         (``org_groups.grants_full_tier``): an ANNOTATOR membership confers no
         project-level permission on an exam-kind project, because for an exam
         those permissions expose the Musterlösung, the Bewertungsbogen
@@ -433,34 +430,6 @@ class AuthorizationService:
             and getattr(project, "kind", None) == "exam"
         )
 
-    def check_organization_access(
-        self, user: User, organization_id: str, permission: Permission, db: Session
-    ) -> bool:
-        """
-        Check if a user has access to an organization with specific permission.
-
-        Args:
-            user: User making the request
-            organization_id: Organization ID to check access for
-            permission: Required permission
-            db: Database session
-
-        Returns:
-            True if user has access, False otherwise
-        """
-        # Superadmins have all permissions
-        if user.is_superadmin:
-            return True
-
-        # Check organization membership
-        memberships = self._get_user_org_memberships(user, db)
-        membership = next((m for m in memberships if m.organization_id == organization_id), None)
-
-        if not membership:
-            return False
-
-        return self._check_org_role_permission(membership.role, permission)
-
     def _check_org_role_permission(self, role: str, permission: Permission) -> bool:
         """
         Check if an organization role has a specific permission.
@@ -534,132 +503,7 @@ class AuthorizationService:
 
         return permission in role_permissions.get(role_str, [])
 
-    def require_permission(
-        self, permission: Permission, resource_getter: Optional[Callable] = None
-    ):
-        """
-        Decorator to require specific permission for an endpoint.
-
-        Args:
-            permission: Required permission
-            resource_getter: Optional function to get the resource (project, org, etc.)
-
-        Returns:
-            Decorator function
-        """
-
-        def decorator(func: Callable) -> Callable:
-            @wraps(func)
-            async def wrapper(
-                *args,
-                current_user: User = Depends(require_user),
-                db: Session = Depends(get_db),
-                **kwargs,
-            ):
-                # If resource_getter is provided, get the resource and check access
-                if resource_getter:
-                    resource = await resource_getter(*args, db=db, **kwargs)
-
-                    if isinstance(resource, Project):
-                        if not self.check_project_access(current_user, resource, permission, db):
-                            raise HTTPException(
-                                status_code=status.HTTP_403_FORBIDDEN,
-                                detail=f"Insufficient permissions for {permission.value}",
-                            )
-                    # Add other resource types as needed
-
-                # Check if user is superadmin for admin permissions
-                elif permission in [
-                    Permission.ADMIN_VIEW,
-                    Permission.ADMIN_EDIT,
-                ]:
-                    if not current_user.is_superadmin:
-                        raise HTTPException(
-                            status_code=status.HTTP_403_FORBIDDEN, detail="Admin access required"
-                        )
-
-                return await func(*args, current_user=current_user, db=db, **kwargs)
-
-            return wrapper
-
-        return decorator
-
-    def can_edit_project(self, user: User, project: Project, db: Session) -> bool:
-        """
-        Check if user can edit a project.
-        Convenience method for common use case.
-        """
-        return self.check_project_access(user, project, Permission.PROJECT_EDIT, db)
-
-    def can_delete_project(self, user: User, project: Project, db: Session) -> bool:
-        """
-        Check if user can delete a project.
-        Convenience method for common use case.
-        """
-        return self.check_project_access(user, project, Permission.PROJECT_DELETE, db)
-
-    def filter_accessible_projects(
-        self, user: User, projects: List[Project], permission: Permission, db: Session
-    ) -> List[Project]:
-        """
-        Filter a list of projects to only those the user has access to.
-
-        Args:
-            user: User to check access for
-            projects: List of projects to filter
-            permission: Required permission
-            db: Database session
-
-        Returns:
-            List of accessible projects
-        """
-        if user.is_superadmin:
-            return projects
-
-        return [
-            project
-            for project in projects
-            if self.check_project_access(user, project, permission, db)
-        ]
 
 
 # Global authorization service instance
 auth_service = AuthorizationService()
-
-
-# Convenience decorators
-def require_project_view():
-    """Decorator to require project view permission."""
-    return auth_service.require_permission(Permission.PROJECT_VIEW)
-
-
-def require_project_edit():
-    """Decorator to require project edit permission."""
-    return auth_service.require_permission(Permission.PROJECT_EDIT)
-
-
-def require_project_delete():
-    """Decorator to require project delete permission."""
-    return auth_service.require_permission(Permission.PROJECT_DELETE)
-
-
-def require_admin():
-    """Decorator to require admin permission."""
-    return auth_service.require_permission(Permission.ADMIN_VIEW)
-
-
-def require_superadmin():
-    """Decorator to require superadmin status."""
-
-    def decorator(func: Callable) -> Callable:
-        @wraps(func)
-        async def wrapper(*args, current_user: User = Depends(require_user), **kwargs):
-            if not current_user.is_superadmin:
-                raise HTTPException(
-                    status_code=status.HTTP_403_FORBIDDEN, detail="Superadmin access required"
-                )
-            return await func(*args, current_user=current_user, **kwargs)
-
-        return wrapper
-
-    return decorator

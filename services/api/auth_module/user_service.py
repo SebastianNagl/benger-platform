@@ -571,9 +571,6 @@ def delete_user(db: Session, user_id: str) -> bool:
             ("projects", "created_by"),
             ("annotations", "completed_by"),
             ("task_assignments", "assigned_by"),
-            ("data_exports", "exported_by"),
-            ("data_imports", "imported_by"),
-            ("default_config_history", "changed_by"),
             ("export_jobs", "requested_by"),
             ("flexible_annotations", "created_by"),
             ("import_jobs", "requested_by"),
@@ -583,19 +580,14 @@ def delete_user(db: Session, user_id: str) -> bool:
             ("project_organizations", "assigned_by"),
             ("project_reports", "created_by"),
             ("prompts", "created_by"),
-            ("task_templates", "created_by"),
-            ("template_sharing", "shared_by"),
-            ("template_versions", "created_by"),
         ]
         nullify = [
             ("annotations", "reviewed_by"),
             ("api_keys", "revoked_by"),
             ("api_key_usage_events", "user_id"),
-            ("default_evaluation_configs", "updated_by"),
             ("default_prompts", "updated_by"),
             ("korrektur_comments", "resolved_by"),
             ("project_reports", "published_by"),
-            ("tags", "created_by"),
             ("users", "email_verified_by_id"),
         ]
         delete_rows = [

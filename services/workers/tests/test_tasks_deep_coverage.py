@@ -1350,13 +1350,17 @@ class TestRunSingleSampleEvaluationParallel:
         assert by_metric.get("chrf") == "completed"
         assert by_metric.get("llm_judge_falloesung") == "error"
 
-    def test_heavy_metric_is_filtered_out(self, monkeypatch):
-        """Heavy/semantic metrics are skipped by the worker even if dispatched
-        — defense in depth behind the router's filter."""
+    def test_heavy_metric_goes_to_the_evaluation_lane(self, monkeypatch):
+        """A semantic metric is part of the grading on submit, but the
+        interactive lane never computes it (its pool holds no embedding
+        model): it is queued for the evaluation lane after the other
+        methods, and the run stays open for it."""
         mock_evaluator = MagicMock()
         mock_evaluator._compute_metric_with_details.return_value = {
             "value": 0.4, "method": "chrf", "details": {}, "error": None,
         }
+        sent = []
+        monkeypatch.setattr(tasks_module, "_send_heavy_lane", sent.append)
         with patch(
             "ml_evaluation.sample_evaluator.SampleEvaluator",
             return_value=mock_evaluator,
@@ -1376,10 +1380,13 @@ class TestRunSingleSampleEvaluationParallel:
                 annotation_results={"loesung": "Meine Lösung"},
                 task_data={"musterloesung": "Muster"},
             )
-        assert result["status"] == "completed"
+        assert result["status"] == "running"
+        assert result["heavy_lane"] == ["bertscore"]
         metrics = {r.get("metric") for r in result["results"]}
-        assert "chrf" in metrics
-        assert "bertscore" not in metrics  # gated out — never computed
+        assert metrics == {"chrf"}  # bertscore is not computed on this lane
+        (kwargs,) = sent
+        assert [j["metric_type"] for j in kwargs["jobs"]] == ["bertscore"]
+        assert kwargs["settled"] is True
 
 
 # ===========================================================================

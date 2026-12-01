@@ -86,9 +86,16 @@ const sharedCache = {
   lastKnownUserId: null as string | null,
 }
 
+// One token refresh at a time for the whole app: every resource client, and
+// the session timer in AuthContext, wait for the same request. ``expiresIn``
+// is the access-token lifetime (seconds) the last refresh reported.
+const sharedSession = {
+  refresh: null as Promise<boolean> | null,
+  expiresIn: null as number | null,
+}
+
 export class BaseApiClient {
   private onAuthFailure?: () => void
-  private refreshPromise: Promise<boolean> | null = null
   private activeRequests = new Set<string>()
   private requestQueue: Array<() => void> = []
   /** Queue wait limit in ms; an instance field so tests can shorten it. */
@@ -170,6 +177,18 @@ export class BaseApiClient {
    * @param mutationEndpoint - The endpoint that was mutated
    */
   private invalidateRelatedCache(mutationEndpoint: string) {
+    // A real-name switch changes the names of every list and grid the
+    // viewer may open (member lists, results, exports) and the switch's
+    // own history; drop every cached GET instead of serving old names.
+    if (
+      /^\/organizations\/[^\/]+(\/groups\/[^\/]+)?\/real-names$/.test(
+        mutationEndpoint,
+      )
+    ) {
+      this.clearCache()
+      return
+    }
+
     // Extract the resource path from the mutation endpoint
     // For example: /organizations/123/members/456 -> /organizations/123
     const segments = mutationEndpoint.split('/')
@@ -327,6 +346,27 @@ export class BaseApiClient {
   }
 
   /**
+   * Refresh the session, sharing a refresh that is already on its way (from
+   * any client). Resolves true when the server issued new tokens.
+   */
+  refreshSession(): Promise<boolean> {
+    if (!sharedSession.refresh) {
+      sharedSession.refresh = this.refreshAccessToken().finally(() => {
+        sharedSession.refresh = null
+      })
+    }
+    return sharedSession.refresh
+  }
+
+  /**
+   * Lifetime in seconds of the access token the last refresh issued, or
+   * null while no refresh has reported one.
+   */
+  sessionLifetimeSeconds(): number | null {
+    return sharedSession.expiresIn
+  }
+
+  /**
    * Attempt to refresh the access token using the refresh token
    */
   private async refreshAccessToken(): Promise<boolean> {
@@ -340,7 +380,16 @@ export class BaseApiClient {
       })
 
       if (response.ok) {
-        // New tokens are set as cookies by the server
+        // New tokens are set as cookies by the server; the body names
+        // their lifetime.
+        try {
+          const body = await response.json()
+          if (typeof body?.expires_in === 'number' && body.expires_in > 0) {
+            sharedSession.expiresIn = body.expires_in
+          }
+        } catch {
+          // A body that is not JSON still means a successful refresh.
+        }
         return true
       } else {
         return false
@@ -395,11 +444,7 @@ export class BaseApiClient {
           // users to /login while the refresh (fired by a parallel
           // request) was still on its way.
           if (!retriedAfterRefresh) {
-            if (!this.refreshPromise) {
-              this.refreshPromise = this.refreshAccessToken()
-            }
-            const refreshed = await this.refreshPromise
-            this.refreshPromise = null
+            const refreshed = await this.refreshSession()
             if (refreshed) {
               return this.authCheckRequest(endpoint, options, true)
             }
@@ -600,11 +645,7 @@ export class BaseApiClient {
 
       // outcome.kind === 'refresh': one token refresh, then retry once.
       // Ensure only one refresh happens at a time
-      if (!this.refreshPromise) {
-        this.refreshPromise = this.refreshAccessToken()
-      }
-      const refreshSuccess = await this.refreshPromise
-      this.refreshPromise = null
+      const refreshSuccess = await this.refreshSession()
       if (refreshSuccess) {
         refreshed = true
         continue

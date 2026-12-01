@@ -5,6 +5,7 @@ import { useAuth } from '@/contexts/AuthContext'
 import { useI18n } from '@/contexts/I18nContext'
 import { rateLimitMessage } from '@/lib/api/errors'
 import { Dialog, DialogBackdrop, DialogPanel } from '@headlessui/react'
+import Link from 'next/link'
 import React, { useState } from 'react'
 
 interface LoginModalProps {
@@ -109,6 +110,17 @@ export function LoginModal({ isOpen, onClose }: LoginModalProps) {
                 className="mt-1"
                 placeholder={t('loginModal.passwordPlaceholder')}
               />
+            </div>
+
+            <div className="text-sm">
+              <Link
+                href="/reset-password"
+                onClick={handleClose}
+                className="font-medium text-emerald-600 hover:text-emerald-500 dark:text-emerald-400 dark:hover:text-emerald-300"
+                data-testid="auth-login-forgot-password-link"
+              >
+                {t('login.forgotPassword')}
+              </Link>
             </div>
 
             <div className="flex gap-3 pt-4">

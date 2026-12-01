@@ -81,19 +81,18 @@ def metric_key_counts_as_evaluation(key: Optional[str]) -> bool:
 
 
 # ---------------------------------------------------------------------------
-# Immediate-evaluation eligibility
+# Immediate-evaluation eligibility and lanes
 # ---------------------------------------------------------------------------
 # Metrics that load transformer models (sentence-transformers, BERT, NLI,
-# QA/QG pipelines) at compute time. They are fully supported in BATCH
-# evaluation — one model load amortizes over many samples on a warm worker —
-# but are deliberately excluded from IMMEDIATE (per-submit) evaluation:
-#   * a per-submit model load is far too slow for "instant" feedback, and
-#   * stacking those loads on the small interactive worker fleet risks OOM.
-# The immediate-eval dispatcher filters these out and the modal surfaces them
-# as "batch only". Mirrored on the frontend in evaluation-types.ts
-# (`immediate_eligible: false`). Lives here because both the API (dispatch
-# router) and the worker (defense-in-depth) need the same predicate and both
-# have /shared on sys.path.
+# QA/QG pipelines) at compute time. Immediate (per-submit) evaluation runs
+# them like every other automatic method, but not on the interactive worker
+# pool, which loads no local model: the on-submit worker grades the other
+# methods first and hands these to the evaluation lane (the pool that holds
+# the embedding models, ``tasks.run_single_sample_heavy_metrics``). Their
+# results arrive later than the others; the run stays open until they do.
+# Mirrored on the frontend in evaluation-types.ts (`immediate_delayed`).
+# Lives here because the API (dispatch) and the worker need the same set and
+# both have /shared on sys.path.
 HEAVY_METRICS = frozenset(
     {
         "bertscore",
@@ -147,56 +146,132 @@ def metric_awaits_release(metrics: Any, key: Any) -> bool:
     return isinstance(key, str) and details_await_release(metrics.get(f"{key}_details"))
 
 
-def is_unreleased_feedback(blob: Any) -> bool:
-    """Whether a metric blob is a feedback-only judge result still waiting for
-    its release (``details.feedback_only``, core 2.41); the feedback case of
-    :func:`blob_awaits_release`."""
-    if not isinstance(blob, dict):
-        return False
-    details = blob.get("details")
-    return (
-        isinstance(details, dict)
-        and details.get("feedback_only") is True
-        and details_await_release(details)
-    )
+#: ``review.status`` of a grading its student may see.
+REVIEW_RELEASED = "released"
+#: The review status a waiting result without a status string reports (a
+#: feedback-only judge result without a review, a non-string status).
+REVIEW_WAITING_DEFAULT = "draft"
+
+
+def details_review_status(details: Any) -> Optional[str]:
+    """The release state one metric's details record: ``None`` when they
+    record none, ``"released"``, or the status of a result still waiting
+    for its release (:func:`details_await_release`): the stored
+    ``review.status`` when it is a string, else ``"draft"``."""
+    if not isinstance(details, dict):
+        return None
+    review = details.get("review")
+    status = review.get("status") if isinstance(review, dict) else None
+    if status is not None:
+        if isinstance(status, str):
+            return status
+        return REVIEW_WAITING_DEFAULT
+    return REVIEW_WAITING_DEFAULT if details.get("feedback_only") is True else None
+
+
+def row_review_status(metrics: Any) -> Optional[str]:
+    """The release state of a ``task_evaluations`` row: ``None`` for a row
+    that was never held (no metric of it records a review or waits), else
+    the first (alphabetically) waiting status of its metrics
+    (:func:`details_review_status`), else ``"released"``.
+
+    Reads every metric blob's ``details`` and every flat
+    ``<metric>_details`` sibling, as :func:`row_awaits_release` does. The
+    SQL twin is ``task_evaluation_review_status(jsonb)``
+    (``models.TASK_EVALUATION_REVIEW_STATUS_FUNCTION``), which the trigger
+    of ``task_evaluation_metric_keys`` stores per row as ``review_status``.
+    """
+    if not isinstance(metrics, dict):
+        return None
+    statuses = []
+    for key, blob in metrics.items():
+        if isinstance(blob, dict):
+            statuses.append(details_review_status(blob.get("details")))
+            if isinstance(key, str) and key.endswith("_details"):
+                statuses.append(details_review_status(blob))
+    waiting = sorted(s for s in statuses if s is not None and s != REVIEW_RELEASED)
+    if waiting:
+        return waiting[0]
+    return REVIEW_RELEASED if REVIEW_RELEASED in statuses else None
+
+
+def review_status_awaits_release(status: Optional[str]) -> bool:
+    """Whether a row with release state ``status``
+    (:func:`row_review_status`) still waits for its release."""
+    return status is not None and status != REVIEW_RELEASED
 
 
 def row_awaits_release(metrics: Any) -> bool:
     """Whether a ``task_evaluations`` row holds a result still waiting for its
     release (:func:`details_await_release`), in a metric blob or in the flat
-    ``<metric>_details`` sibling of a flat row.
+    ``<metric>_details`` sibling of a flat row (:func:`row_review_status`).
 
     Its submitter cannot see such a row yet, so no "grading received" notice
     may announce it; the release itself is the moment to tell them. The
     batch notice (``tasks._notify_batch_grading_received``) is stricter in
     SQL: it counts a row with a review only when the judge released it.
     """
-    if not isinstance(metrics, dict):
-        return False
-    for key, blob in metrics.items():
-        if blob_awaits_release(blob):
-            return True
-        if isinstance(key, str) and key.endswith("_details") and details_await_release(blob):
-            return True
-    return False
+    return review_status_awaits_release(row_review_status(metrics))
 
 
 def is_heavy_metric(metric_name: Optional[str]) -> bool:
-    """True for transformer-model-loading metrics excluded from immediate
-    (per-submit) evaluation. See :data:`HEAVY_METRICS`."""
+    """True for transformer-model-loading metrics, which immediate
+    evaluation runs on the evaluation lane. See :data:`HEAVY_METRICS`."""
     return bool(metric_name) and metric_name in HEAVY_METRICS
 
 
 def is_immediate_eligible(metric_name: Optional[str]) -> bool:
     """Whether a metric may run in immediate (post-submit) evaluation.
 
-    Excludes human-graded Korrektur metrics (``korrektur_*`` — scored by a
-    person, never computed by the worker) and heavy/semantic metrics; every
-    other metric (deterministic + LLM judges) is eligible.
+    Every automatic metric may: deterministic, semantic
+    (:data:`HEAVY_METRICS`, on the evaluation lane) and LLM judges. Only
+    human-graded Korrektur metrics (``korrektur_*``, scored by a person,
+    never computed by the worker) are left out. Which configs one grading
+    runs also depends on the submitter's feature flags
+    (``immediate_eval_dispatch.immediate_configs``).
     """
-    if not metric_name or metric_name.startswith("korrektur_"):
+    return bool(metric_name) and not metric_name.startswith("korrektur_")
+
+
+#: Metric families a student's grade comes from: the LLM judges and the human
+#: Korrektur. Lexical, semantic, classification and code metrics still reach
+#: the student (evaluation modal, results), but they are never the grade.
+GRADE_BEARING_PREFIXES: Tuple[str, ...] = ("llm_judge_", "korrektur_")
+
+
+def is_grade_bearing_metric(metric_name: Any) -> bool:
+    """Whether a metric (key or config ``metric``) yields a student's grade:
+    an LLM judge (``llm_judge_*``) or a Korrektur (``korrektur_*``)."""
+    return isinstance(metric_name, str) and metric_name.startswith(GRADE_BEARING_PREFIXES)
+
+
+def row_is_grade_bearing(metrics: Any, run_model_id: Any = None) -> bool:
+    """Whether a ``task_evaluations`` row is a grade: a row of a human
+    grading run (``model_id`` ``"human"``) or one carrying a grade-bearing
+    metric (:func:`is_grade_bearing_metric`)."""
+    if run_model_id == "human":
+        return True
+    if not isinstance(metrics, dict):
         return False
-    return not is_heavy_metric(metric_name)
+    return any(
+        metric_key_counts_as_evaluation(key) and is_grade_bearing_metric(key) for key in metrics
+    )
+
+
+def config_has_grade_bearing_metric(evaluation_config: Any) -> bool:
+    """Whether a project's ``evaluation_config`` has an enabled grade-bearing
+    method. Without one, a student's score falls back to the project's other
+    metrics."""
+    if not isinstance(evaluation_config, dict):
+        return False
+    return any(
+        isinstance(config, dict)
+        and config.get("enabled", True)
+        and is_grade_bearing_metric(config.get("metric"))
+        for config in evaluation_config.get("evaluation_configs")
+        or evaluation_config.get("multi_field_evaluations")
+        or []
+    )
 
 
 # Metrics that grade the prediction alone (codes such as ``text_pattern``).
@@ -246,6 +321,38 @@ _PROMPT_PLACEHOLDER = re.compile(r"\{\{?\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}?\}")
 
 def _reference_field_name(ref: str) -> str:
     return ref[5:] if ref.startswith("task.") else ref
+
+
+_FOLD_TABLE = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "ß": "ss"})
+
+
+def fold_field_key(name: str) -> str:
+    """A data column name as compared across spellings: lower case, umlauts
+    and eszett written out, so ``musterlösung`` and ``musterloesung`` are one
+    column. Keep in step with ``foldFieldKey`` in the frontend's
+    ``evaluation-types.ts``, which ticks the same column in the config wizard."""
+    return name.lower().translate(_FOLD_TABLE)
+
+
+def task_data_value(data: Any, reference: str) -> Any:
+    """The value a reference field (``task.<column>`` or a bare column) reads
+    from a task's data, or ``None``.
+
+    An exact key wins; otherwise the first column that folds to the same name
+    (:func:`fold_field_key`) is read, so a stored ``task.musterloesung`` finds
+    a ``musterlösung`` column. The one lookup the wizard, the batch worker and
+    the cost estimate share.
+    """
+    if not isinstance(data, dict) or not isinstance(reference, str) or not reference:
+        return None
+    key = _reference_field_name(reference)
+    if key in data:
+        return data[key]
+    folded = fold_field_key(key)
+    for column, value in data.items():
+        if isinstance(column, str) and fold_field_key(column) == folded:
+            return value
+    return None
 
 
 def judge_reads_references_itself(config: Any) -> bool:

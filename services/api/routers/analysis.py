@@ -19,6 +19,10 @@ Routes:
   first.
 * ``GET /api/analysis-runs/{analysis_run_id}``: one run with its normalized spec,
   hashes, versions, counts, fits, warnings and timings.
+* ``POST /api/projects/{project_id}/analysis-frame-hashes``: hash the frame a
+  spec would analyse without running it (edit rights); 202, then ``GET
+  .../analysis-frame-hashes/{id}`` returns the ``frame_hash`` a run of that
+  spec over the same data would record.
 * ``GET /api/analysis-runs/{analysis_run_id}/estimates``: its estimates in engine
   order with their row ids, filterable by estimand, contrast, scope, family and
   status.
@@ -55,10 +59,10 @@ from auth_module import require_user
 from celery_client import send_task_safe
 from database import get_async_db
 from feature_flags.deps import require_variant_experiments
-from models import AnalysisEstimate, AnalysisLookupTable, AnalysisRun
+from models import AnalysisEstimate, AnalysisFrameHash, AnalysisLookupTable, AnalysisRun
 from project_models import Project
 from routers.projects.deps import ProjectAccess, require_project_access
-from routers.projects.helpers import (
+from services.project_access import (
     can_read_all_task_content_async,
     check_project_accessible_async,
 )
@@ -290,6 +294,23 @@ async def check_run_inputs(
         raise _spec_error(errors)
 
 
+async def validated_spec(
+    db: AsyncSession, project: Project, user, spec: Any, principal=None
+) -> Dict[str, Any]:
+    """The normalized form of ``spec`` after every check a run (or a frame
+    hash) of ``project`` needs: the spec grammar, access to the further
+    projects and lookup tables it names, and its code references; 422 or 403
+    otherwise."""
+    normalized = normalize_or_422(spec)
+    await check_run_inputs(db, project, user, normalized, principal)
+    from routers.coding import check_spec_code_references
+
+    problems = await check_spec_code_references(db, user, project.id, normalized)
+    if problems:
+        raise _spec_error(problems)
+    return normalized
+
+
 async def create_run(
     db: AsyncSession, project: Project, user, spec: Any, name: Optional[str], principal=None
 ) -> AnalysisRun:
@@ -298,13 +319,7 @@ async def create_run(
     from analysis.spec import spec_hash
     from analysis.version import ENGINE_VERSION, SPEC_VERSION
 
-    normalized = normalize_or_422(spec)
-    await check_run_inputs(db, project, user, normalized, principal)
-    from routers.coding import check_spec_code_references
-
-    problems = await check_spec_code_references(db, user, project.id, normalized)
-    if problems:
-        raise _spec_error(problems)
+    normalized = await validated_spec(db, project, user, spec, principal)
     run = AnalysisRun(
         project_id=project.id,
         created_by=user.id,
@@ -553,6 +568,108 @@ async def download_analysis_frame(
 # --------------------------------------------------------------------------
 # Lookup tables
 # --------------------------------------------------------------------------
+
+
+def serialize_frame_hash(row: AnalysisFrameHash) -> Dict[str, Any]:
+    return {
+        "id": row.id,
+        "project_id": row.project_id,
+        "status": row.status,
+        "spec_hash": row.spec_hash,
+        "spec_version": row.spec_version,
+        "engine_version": row.engine_version,
+        "frame_hash": row.frame_hash,
+        "frame_rows": row.frame_rows,
+        "frame_counts": row.frame_counts,
+        "resolved_inputs": row.resolved_inputs,
+        "codes": row.codes,
+        "warnings": row.warnings,
+        "normalized_spec": row.normalized_spec,
+        "error_message": row.error_message,
+        "created_by": row.created_by,
+        "created_at": _iso(row.created_at),
+        "completed_at": _iso(row.completed_at),
+    }
+
+
+@router.post("/api/projects/{project_id}/analysis-frame-hashes", status_code=202)
+async def start_frame_hash(
+    project_id: str,
+    request: Request,
+    body: Dict[str, Any] = Body(...),
+    access: ProjectAccess = Depends(require_project_access(min_role="edit")),
+    db: AsyncSession = Depends(get_async_db),
+):
+    """Hash the frame a spec would analyse, without running the analysis:
+    ``{"spec": {...}}``. The worker reads the data exactly as a run does and
+    records the frame's content hash (the ``frame_hash`` a run of this spec
+    over the same data would store), so a caller can tell that the data
+    changed since an earlier run (answers parsed again, tasks added) before
+    it reuses that run. 202 with the request; poll
+    ``GET .../analysis-frame-hashes/{id}`` until ``status`` is ``completed``
+    (``failed`` carries ``error_message``)."""
+    from analysis.spec import spec_hash
+    from analysis.version import ENGINE_VERSION, SPEC_VERSION
+
+    if "spec" not in body:
+        raise _spec_error(["/: the body needs a 'spec' object"])
+    principal = getattr(request.state, "principal", None)
+    normalized = await validated_spec(db, access.project, access.user, body["spec"], principal)
+    row = AnalysisFrameHash(
+        project_id=access.project.id,
+        created_by=access.user.id,
+        status="pending",
+        spec=body["spec"],
+        normalized_spec=normalized,
+        spec_hash=spec_hash(normalized),
+        spec_version=SPEC_VERSION,
+        engine_version=ENGINE_VERSION,
+    )
+    db.add(row)
+    await db.commit()
+    await db.refresh(row)
+    try:
+        result = send_task_safe("tasks.hash_analysis_frame", args=[row.id])
+        row.celery_task_id = getattr(result, "id", None)
+        await db.commit()
+    except Exception as exc:  # noqa: BLE001 - the broker is unreachable
+        logger.error("frame hash %s could not be queued: %s", row.id, exc)
+        row.status = "failed"
+        row.error_message = "The analysis queue is unavailable; start the request again."
+        await db.commit()
+        raise HTTPException(
+            status_code=503,
+            detail={"code": "analysis_queue_unavailable", "message": row.error_message},
+        )
+    await db.refresh(row)
+    return JSONResponse(
+        status_code=202,
+        content=serialize_frame_hash(row),
+        headers={"Location": f"/api/projects/{project_id}/analysis-frame-hashes/{row.id}"},
+    )
+
+
+@router.get("/api/projects/{project_id}/analysis-frame-hashes/{frame_hash_id}")
+async def get_frame_hash(
+    project_id: str,
+    frame_hash_id: str,
+    request: Request,
+    access: ProjectAccess = Depends(require_project_access()),
+    db: AsyncSession = Depends(get_async_db),
+):
+    """One frame-hash request. 404 unless it belongs to the project and the
+    user may read every further project its spec reads (as for a run)."""
+    row = (
+        await db.execute(
+            select(AnalysisFrameHash)
+            .where(AnalysisFrameHash.id == frame_hash_id)
+            .where(AnalysisFrameHash.project_id == project_id)
+        )
+    ).scalar_one_or_none()
+    principal = getattr(request.state, "principal", None)
+    if row is None or not await may_read_run_inputs(db, access.user, row, principal):
+        raise HTTPException(status_code=404, detail="Frame hash not found")
+    return serialize_frame_hash(row)
 
 
 def serialize_lookup(row: AnalysisLookupTable, *, rows: bool = False) -> Dict[str, Any]:

@@ -241,7 +241,7 @@ describe('SampleResultsTable Component', () => {
       ]
       render(<SampleResultsTable data={nullMetricSample} />)
 
-      expect(screen.getByText('N/A')).toBeInTheDocument()
+      expect(screen.getByText('—')).toBeInTheDocument()
     })
   })
 
@@ -828,7 +828,7 @@ describe('SampleResultsTable: structured metric blobs', () => {
     expect(screen.getAllByText('0.750').length).toBeGreaterThan(0)
     // A blob without a numeric value shows N/A instead of throwing.
     expect(screen.getByText('Judge Metric Errored')).toBeInTheDocument()
-    expect(screen.getAllByText('N/A').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('—').length).toBeGreaterThan(0)
   })
 
   it('uses a registered cell renderer in the expanded grid too', async () => {

@@ -190,7 +190,7 @@ describe('useModernExamLayout', () => {
     expect(setup({ labelConfig: '<View' }).result.current.active).toBe(false)
   })
 
-  it('flips active once the slot registers (late loadExtended)', () => {
+  it('flips active once the slot registers (late loadExtensions)', () => {
     const { result, rerender } = setup({ slotRegistered: false })
     expect(result.current.active).toBe(false)
 

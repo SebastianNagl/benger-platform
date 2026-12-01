@@ -419,20 +419,20 @@ class TestGetEvaluationType:
 
 
 class TestDeriveEvaluationConfigs:
-    """Test the _derive_evaluation_configs_from_selected_methods helper."""
+    """Test the derive_evaluation_configs_from_selected_methods helper."""
 
     def test_empty_selected_methods(self):
-        from routers.evaluations.config import _derive_evaluation_configs_from_selected_methods
-        result = _derive_evaluation_configs_from_selected_methods({})
+        from routers.evaluations.config import derive_evaluation_configs_from_selected_methods
+        result = derive_evaluation_configs_from_selected_methods({})
         assert result == []
 
     def test_non_dict_selections(self):
-        from routers.evaluations.config import _derive_evaluation_configs_from_selected_methods
-        result = _derive_evaluation_configs_from_selected_methods({"field1": "not_a_dict"})
+        from routers.evaluations.config import derive_evaluation_configs_from_selected_methods
+        result = derive_evaluation_configs_from_selected_methods({"field1": "not_a_dict"})
         assert result == []
 
     def test_with_string_metrics(self):
-        from routers.evaluations.config import _derive_evaluation_configs_from_selected_methods
+        from routers.evaluations.config import derive_evaluation_configs_from_selected_methods
         selected = {
             "answer": {
                 "automated": ["bleu", "rouge_l"],
@@ -442,7 +442,7 @@ class TestDeriveEvaluationConfigs:
                 },
             }
         }
-        result = _derive_evaluation_configs_from_selected_methods(selected)
+        result = derive_evaluation_configs_from_selected_methods(selected)
         assert len(result) == 2
         assert result[0]["metric"] == "bleu"
         assert result[0]["prediction_fields"] == ["pred_answer"]
@@ -450,7 +450,7 @@ class TestDeriveEvaluationConfigs:
         assert result[1]["metric"] == "rouge_l"
 
     def test_with_dict_metrics_and_parameters(self):
-        from routers.evaluations.config import _derive_evaluation_configs_from_selected_methods
+        from routers.evaluations.config import derive_evaluation_configs_from_selected_methods
         selected = {
             "text": {
                 "automated": [
@@ -462,30 +462,30 @@ class TestDeriveEvaluationConfigs:
                 },
             }
         }
-        result = _derive_evaluation_configs_from_selected_methods(selected)
+        result = derive_evaluation_configs_from_selected_methods(selected)
         assert len(result) == 1
         assert result[0]["metric"] == "llm_judge"
         assert result[0]["metric_parameters"] == {"model": "gpt-4"}
 
     def test_with_no_field_mapping(self):
-        from routers.evaluations.config import _derive_evaluation_configs_from_selected_methods
+        from routers.evaluations.config import derive_evaluation_configs_from_selected_methods
         selected = {
             "answer": {
                 "automated": ["bleu"],
             }
         }
-        result = _derive_evaluation_configs_from_selected_methods(selected)
+        result = derive_evaluation_configs_from_selected_methods(selected)
         assert len(result) == 1
         # Should use field_name as default for both pred and ref
         assert result[0]["prediction_fields"] == ["answer"]
         assert result[0]["reference_fields"] == ["answer"]
 
     def test_with_empty_metric_name(self):
-        from routers.evaluations.config import _derive_evaluation_configs_from_selected_methods
+        from routers.evaluations.config import derive_evaluation_configs_from_selected_methods
         selected = {
             "answer": {
                 "automated": [{"name": ""}],
             }
         }
-        result = _derive_evaluation_configs_from_selected_methods(selected)
+        result = derive_evaluation_configs_from_selected_methods(selected)
         assert result == []  # Empty name should be skipped

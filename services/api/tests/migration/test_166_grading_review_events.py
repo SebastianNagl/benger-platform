@@ -31,8 +31,7 @@ T2 = "2026-11-21T10:30:00+00:00"
 T3 = "2026-11-22T12:15:00+00:00"
 
 
-def _load():
-    name = "166_grading_review_events"
+def _load(name="166_grading_review_events"):
     spec = importlib.util.spec_from_file_location(f"mig_{name}", os.path.join(VERSIONS, f"{name}.py"))
     module = importlib.util.module_from_spec(spec)  # type: ignore[arg-type]
     spec.loader.exec_module(module)  # type: ignore[union-attr]
@@ -376,6 +375,9 @@ class TestBackfill:
         conn = test_db.get_bind()
         mig = _load()
         with _op_context(conn):
+            # The table as migration 166 left it: migration 169 (people only
+            # in columns) comes after it and moves what this backfill wrote.
+            _load("169_grading_review_event_people").downgrade()
             mig.upgrade()
             mig.upgrade()  # nothing twice
 

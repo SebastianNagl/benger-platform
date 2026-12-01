@@ -46,7 +46,7 @@ from app.core.authorization import Permission, auth_service
 from auth_module import User, require_user
 from database import get_async_db
 from project_models import Project, Task, TaskRubric, project_is_deleted
-from routers.projects.helpers import (
+from services.project_access import (
     can_read_all_task_content_async,
     check_user_can_edit_project_async,
 )

@@ -4,7 +4,7 @@ korrektur (extended) routers.
 Both surfaces touch the same `task_assignments` table with the same
 status-transition + existence-check shape, so the primitives live here.
 Higher-level role-bypass logic (e.g. `check_task_assigned_to_user` in
-`routers/projects/helpers.py`, `_check_korrektur_permission` in
+`services/project_access.py`, `_check_korrektur_permission` in
 `benger_extended/api/routers/korrektur.py`) stays local to each surface —
 those policies differ (annotator-vs-corrector role names, blind semantics,
 etc.) and shouldn't be force-merged.
@@ -27,7 +27,7 @@ from project_models import TaskAssignment
 
 # Statuses that count as "the user owns this row" — assigned/in_progress are
 # active work, completed grants read access (see callsite invariants in
-# helpers.py:check_task_assigned_to_user and korrektur.py).
+# services/project_access.py:check_task_assigned_to_user and korrektur.py).
 _ACTIVE_OR_DONE = ("assigned", "in_progress", "completed")
 
 

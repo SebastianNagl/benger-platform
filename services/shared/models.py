@@ -439,6 +439,13 @@ class Organization(Base):
     description = Column(Text, nullable=True)
     settings = Column(JSON, nullable=True, default={})  # Organization-specific configuration
     is_active = Column(Boolean, default=True, nullable=False)
+    # On: the org's admins (and superadmins working in it) see its members'
+    # real names wherever the app shows a pseudonym. Off by default. Read
+    # through shared/real_name_access.py, changed through
+    # PUT /organizations/{id}/real-names (which records the change).
+    admins_see_real_names = Column(
+        Boolean, nullable=False, default=False, server_default=sa.false()
+    )
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
 
@@ -446,7 +453,6 @@ class Organization(Base):
     memberships = relationship("OrganizationMembership", back_populates="organization")
     groups = relationship("OrganizationGroup", back_populates="organization")
     invitations = relationship("Invitation", back_populates="organization")
-    task_templates = relationship("TaskTemplate", back_populates="organization")
     # tasks relationship now handled via many-to-many backref
 
     def __repr__(self):
@@ -507,6 +513,12 @@ class OrganizationGroup(Base):
     # The group's legal system ('DE' / 'FR'): NULL = follow the org's
     # settings.jurisdiction. Read through org_jurisdiction.group_jurisdiction.
     jurisdiction = Column(String(8), nullable=True)
+    # On: the group's admins see the real names of the group's members
+    # wherever the app shows a pseudonym. Off by default. Read through
+    # shared/real_name_access.py.
+    admins_see_real_names = Column(
+        Boolean, nullable=False, default=False, server_default=sa.false()
+    )
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
 
@@ -574,6 +586,49 @@ class OrganizationGroupMembership(Base):
             f"<OrganizationGroupMembership(group_id={self.group_id}, "
             f"user_id={self.user_id}, role={self.role})>"
         )
+
+
+class OrganizationSettingEvent(Base):
+    """History of changes to an organization's or a group's settings.
+
+    One row per change: who (``actor_user_id``), when, which setting, and
+    the old and new value. ``group_id`` names the group whose setting
+    changed (NULL = the organization's own); ``group_name`` is a snapshot,
+    so an entry stays readable after the group is deleted. Ids and values
+    only, no personal data. Read by the org's admins and superadmins
+    (``GET /organizations/{id}/setting-events``). Written today for the
+    real-name switches (``admins_see_real_names``).
+    """
+
+    __tablename__ = "organization_setting_events"
+
+    id = Column(String, primary_key=True)
+    organization_id = Column(
+        String,
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    group_id = Column(
+        String,
+        ForeignKey("organization_groups.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    group_name = Column(String(255), nullable=True)
+    actor_user_id = Column(
+        String, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    setting = Column(String(64), nullable=False)
+    old_value = Column(JSON, nullable=True)
+    new_value = Column(JSON, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (
+        Index(
+            "ix_organization_setting_events_org_created",
+            "organization_id",
+            "created_at",
+        ),
+    )
 
 
 class OrganizationApiKey(Base):
@@ -2018,218 +2073,6 @@ class EvaluationType(Base):
 # Project model removed - old task system cleanup
 
 
-class Tag(Base):
-    """Tag model for task categorization (Issue #262)
-
-    Stores normalized tags with metadata for efficient searching and filtering.
-    Tags are stored both here for normalization and as arrays in tasks for performance.
-    """
-
-    __tablename__ = "tags"
-
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    name = Column(String(100), unique=True, nullable=False, index=True)
-    normalized_name = Column(String(100), nullable=False, index=True)  # Lowercase, trimmed
-    color = Column(String(7), nullable=True)  # Hex color code
-    description = Column(Text, nullable=True)
-    usage_count = Column(Integer, default=0, nullable=False)  # Track usage frequency
-
-    # Metadata
-    created_by = Column(String, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
-    created_at = Column(DateTime(timezone=True), server_default=func.now())
-    updated_at = Column(DateTime(timezone=True), onupdate=func.now())
-
-    # Relationships
-    creator = relationship("User", foreign_keys=[created_by])
-
-    def __repr__(self):
-        return f"<Tag(id={self.id}, name={self.name}, usage_count={self.usage_count})>"
-
-
-class TaskTemplate(Base):
-    """Task template for unified configuration and display system
-
-    Issue #219: Enhanced with inheritance, versioning, and sharing capabilities.
-    Stores JSON-based templates that define task structure, display rules,
-    validation, LLM integration, and evaluation criteria.
-    """
-
-    __tablename__ = "task_templates"
-
-    id = Column(String, primary_key=True, index=True)
-    name = Column(String, nullable=False)
-    version = Column(String, nullable=False, default="1.0")  # Legacy version field
-    semantic_version = Column(String, nullable=False, default="1.0.0")  # Semantic versioning
-    version_notes = Column(Text)  # Release notes for this version
-    description = Column(Text)
-    category = Column(String)  # References template_categories.name
-
-    # Inheritance support
-    parent_template_id = Column(String, ForeignKey("task_templates.id", ondelete="SET NULL"))
-
-    # JSON schema defining the template structure
-    schema = Column(JSON, nullable=False)
-
-    # Template metadata
-    is_active = Column(Boolean, default=True, nullable=False)
-    is_system = Column(Boolean, default=False, nullable=False)  # System templates can't be edited
-    is_public = Column(Boolean, default=False, nullable=False)  # Public templates visible to all
-
-    # Organization and sharing
-    organization_id = Column(String, ForeignKey("organizations.id", ondelete="CASCADE"))
-
-    # Marketplace features
-    tags = Column(Text)  # Searchable tags
-    usage_count = Column(Integer, default=0, nullable=False)  # Track usage
-    rating = Column(Float)  # Average rating (1-5)
-    rating_count = Column(Integer, default=0, nullable=False)  # Number of ratings
-    last_used_at = Column(DateTime(timezone=True))  # Last time template was used
-    preview_image_url = Column(String)  # Preview image for template gallery
-
-    # Additional metadata (for extensibility)
-    template_metadata = Column(JSON)
-
-    # Tracking
-    created_by = Column(String, ForeignKey("users.id"), nullable=False)
-    created_at = Column(DateTime(timezone=True), server_default=func.now())
-    updated_at = Column(DateTime(timezone=True), onupdate=func.now())
-
-    # Relationships
-    creator = relationship("User", foreign_keys=[created_by])
-    organization = relationship("Organization", back_populates="task_templates")
-    parent_template = relationship("TaskTemplate", remote_side=[id], backref="child_templates")
-    versions = relationship(
-        "TemplateVersion", back_populates="template", cascade="all, delete-orphan"
-    )
-    sharing_settings = relationship(
-        "TemplateSharing", back_populates="template", cascade="all, delete-orphan"
-    )
-    ratings = relationship(
-        "TemplateRating", back_populates="template", cascade="all, delete-orphan"
-    )
-
-    def __repr__(self):
-        return f"<TaskTemplate(id={self.id}, name={self.name}, version={self.semantic_version})>"
-
-
-class TemplateVersion(Base):
-    """Version history for task templates"""
-
-    __tablename__ = "template_versions"
-
-    id = Column(String, primary_key=True, index=True)
-    template_id = Column(
-        String, ForeignKey("task_templates.id", ondelete="CASCADE"), nullable=False
-    )
-    version = Column(String, nullable=False)  # Semantic version
-    schema = Column(JSON, nullable=False)  # Template schema at this version
-    version_notes = Column(Text)  # Release notes
-    created_by = Column(String, ForeignKey("users.id"), nullable=False)
-    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
-    is_major_version = Column(Boolean, default=False, nullable=False)
-    parent_version_id = Column(String, ForeignKey("template_versions.id", ondelete="SET NULL"))
-
-    # Relationships
-    template = relationship("TaskTemplate", back_populates="versions")
-    creator = relationship("User")
-    parent_version = relationship("TemplateVersion", remote_side=[id])
-
-    # Constraints
-    __table_args__ = (
-        sa.UniqueConstraint("template_id", "version", name="unique_template_version"),
-    )
-
-    def __repr__(self):
-        return f"<TemplateVersion(id={self.id}, template_id={self.template_id}, version={self.version})>"
-
-
-class TemplateSharing(Base):
-    """Template sharing settings between organizations"""
-
-    __tablename__ = "template_sharing"
-
-    id = Column(String, primary_key=True, index=True)
-    template_id = Column(
-        String, ForeignKey("task_templates.id", ondelete="CASCADE"), nullable=False
-    )
-    shared_with_organization_id = Column(
-        String, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False
-    )
-    permission = Column(String, nullable=False)  # 'view', 'use', or 'edit'
-    shared_by = Column(String, ForeignKey("users.id"), nullable=False)
-    shared_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
-    expires_at = Column(DateTime(timezone=True))
-
-    # Relationships
-    template = relationship("TaskTemplate", back_populates="sharing_settings")
-    shared_with_organization = relationship("Organization")
-    shared_by_user = relationship("User")
-
-    # Constraints
-    __table_args__ = (
-        sa.UniqueConstraint(
-            "template_id", "shared_with_organization_id", name="unique_template_sharing"
-        ),
-    )
-
-    def __repr__(self):
-        return f"<TemplateSharing(id={self.id}, template_id={self.template_id}, shared_with={self.shared_with_organization_id})>"
-
-
-class TemplateRating(Base):
-    """User ratings and reviews for templates"""
-
-    __tablename__ = "template_ratings"
-
-    id = Column(String, primary_key=True, index=True)
-    template_id = Column(
-        String, ForeignKey("task_templates.id", ondelete="CASCADE"), nullable=False
-    )
-    user_id = Column(String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
-    rating = Column(Integer, nullable=False)  # 1-5 stars
-    review = Column(Text)
-    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
-    updated_at = Column(DateTime(timezone=True), onupdate=func.now())
-
-    # Relationships
-    template = relationship("TaskTemplate", back_populates="ratings")
-    user = relationship("User")
-
-    # Constraints
-    __table_args__ = (
-        sa.UniqueConstraint("template_id", "user_id", name="unique_template_rating"),
-        sa.CheckConstraint("rating >= 1 AND rating <= 5", name="check_rating_range"),
-    )
-
-    def __repr__(self):
-        return f"<TemplateRating(id={self.id}, template_id={self.template_id}, user_id={self.user_id}, rating={self.rating})>"
-
-
-class TemplateCategory(Base):
-    """Categories for organizing templates"""
-
-    __tablename__ = "template_categories"
-
-    id = Column(String, primary_key=True, index=True)
-    name = Column(String, nullable=False, unique=True)
-    display_name = Column(String, nullable=False)
-    description = Column(Text)
-    icon = Column(String)  # Icon identifier or URL
-    parent_category_id = Column(String, ForeignKey("template_categories.id", ondelete="SET NULL"))
-    sort_order = Column(Integer, default=0, nullable=False)
-    is_active = Column(Boolean, default=True, nullable=False)
-    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
-    updated_at = Column(DateTime(timezone=True), onupdate=func.now())
-
-    # Relationships
-    parent_category = relationship("TemplateCategory", remote_side=[id], backref="subcategories")
-
-    def __repr__(self):
-        return (
-            f"<TemplateCategory(id={self.id}, name={self.name}, display_name={self.display_name})>"
-        )
-
-
 class UploadedData(Base):
     """Uploaded data files database model"""
 
@@ -2642,6 +2485,15 @@ class TaskEvaluation(Base):
     created_by = Column(
         String, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
+    # How the grading of a submitted answer came about (migration 171, core
+    # 2.101): ``submit`` (the grading on submit), ``regrade`` (an explicit
+    # re-grade run), ``batch`` (a plain batch run, "Evaluation starten" or
+    # a research run) or ``gap_fill`` (a batch row its run's finalize found
+    # to fill a gap, the student's grade). NULL for a model generation's row, a human grading
+    # and every row written before 2.101. A ``batch`` row never replaces an
+    # on-submit or re-grade row as the current grading of its cell
+    # (``current_scores``, ``task_evaluation_gap_fill_only``).
+    grading_origin = Column(String(16), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     # Stamped on every ORM update (migration 106), so in-place grade changes
     # (human revisions, grade-scale recomputes) are detectable. NULL = the
@@ -2696,6 +2548,19 @@ class TaskEvaluationMetricKeys(Base):
     field_name = Column(String, nullable=False)
     created_at = Column(DateTime(timezone=True), nullable=False)
     metrics_lite = Column(JSONB, nullable=False)
+    # Migration 170: what ``current_scores`` needs from the ``details`` the
+    # lite metrics drop. ``review_status``: ``task_evaluation_review_status``
+    # (NULL for a row never held, ``released``, else the waiting status);
+    # ``has_result``: ``task_evaluation_has_result`` (a score or a
+    # successful feedback-only judge result).
+    review_status = Column(String, nullable=True)
+    has_result = Column(Boolean, nullable=False, server_default=sa.false())
+    # Migration 171: the row's ``grading_origin`` and
+    # ``task_evaluation_gap_fill_only(grading_origin, metrics)`` (a plain
+    # batch row a teacher has not released: it ranks below on-submit and
+    # re-grade rows, ``current_scores``).
+    grading_origin = Column(String(16), nullable=True)
+    gap_fill_only = Column(Boolean, nullable=False, server_default=sa.false())
 
 
 # The function that derives the keys and the triggers that keep
@@ -2717,7 +2582,109 @@ ALTER TABLE task_evaluation_metric_keys
     ADD COLUMN IF NOT EXISTS task_id VARCHAR,
     ADD COLUMN IF NOT EXISTS field_name VARCHAR,
     ADD COLUMN IF NOT EXISTS created_at TIMESTAMP WITH TIME ZONE,
-    ADD COLUMN IF NOT EXISTS metrics_lite JSONB
+    ADD COLUMN IF NOT EXISTS metrics_lite JSONB,
+    ADD COLUMN IF NOT EXISTS review_status VARCHAR,
+    ADD COLUMN IF NOT EXISTS has_result BOOLEAN NOT NULL DEFAULT false,
+    ADD COLUMN IF NOT EXISTS grading_origin VARCHAR(16),
+    ADD COLUMN IF NOT EXISTS gap_fill_only BOOLEAN NOT NULL DEFAULT false
+"""
+# Migration 171's column of ``task_evaluations``, for a long-lived test
+# database whose table create_all built before it.
+TASK_EVALUATIONS_GRADING_ORIGIN_COLUMN = (
+    "ALTER TABLE task_evaluations ADD COLUMN IF NOT EXISTS grading_origin VARCHAR(16)"
+)
+# The release state of a row, the SQL twin of
+# ``metric_filters.row_review_status``: per metric, the details of a blob
+# (``m[k].details``) and a flat ``<metric>_details`` sibling; a review with a
+# non-null status gives that status (a non-string one: ``draft``), else a
+# ``feedback_only`` result gives ``draft``. The row's state is the smallest
+# status other than ``released``, else ``released``, else NULL.
+TASK_EVALUATION_REVIEW_STATUS_FUNCTION = """
+CREATE OR REPLACE FUNCTION task_evaluation_review_status(m jsonb) RETURNS varchar AS $fn$
+    WITH d AS (
+        SELECT v -> 'details' AS details
+        FROM jsonb_each(CASE WHEN jsonb_typeof(m) = 'object' THEN m ELSE '{}'::jsonb END) AS j(k, v)
+        WHERE jsonb_typeof(v) = 'object' AND jsonb_typeof(v -> 'details') = 'object'
+        UNION ALL
+        SELECT v
+        FROM jsonb_each(CASE WHEN jsonb_typeof(m) = 'object' THEN m ELSE '{}'::jsonb END) AS j(k, v)
+        WHERE jsonb_typeof(v) = 'object' AND right(k, 8) = '_details'
+    ), s AS (
+        SELECT CASE
+            WHEN jsonb_typeof(details -> 'review') = 'object'
+                 AND COALESCE(jsonb_typeof(details -> 'review' -> 'status'), 'null') <> 'null'
+            THEN CASE WHEN jsonb_typeof(details -> 'review' -> 'status') = 'string'
+                      THEN details -> 'review' ->> 'status' ELSE 'draft' END
+            WHEN details -> 'feedback_only' = 'true'::jsonb THEN 'draft'
+        END AS status
+        FROM d
+    )
+    SELECT COALESCE(
+        (SELECT min(status COLLATE "C") FROM s WHERE status <> 'released'),
+        (SELECT 'released' FROM s WHERE status = 'released' LIMIT 1)
+    )
+$fn$ LANGUAGE sql IMMUTABLE PARALLEL SAFE
+"""
+# Whether a row may only fill a gap (migration 171), the SQL twin of
+# ``current_scores.gap_fill_only``: its ``grading_origin`` is ``batch`` and
+# no metric's details (a blob's ``details``, or a flat ``<metric>_details``
+# sibling) record a teacher's release (``review.status = "released"`` and
+# ``review.released_by = "teacher"``).
+TASK_EVALUATION_GAP_FILL_ONLY_FUNCTION = """
+CREATE OR REPLACE FUNCTION task_evaluation_gap_fill_only(origin varchar, m jsonb)
+RETURNS boolean AS $fn$
+    SELECT COALESCE(origin = 'batch', false) AND NOT EXISTS (
+        SELECT 1
+        FROM jsonb_each(CASE WHEN jsonb_typeof(m) = 'object' THEN m ELSE '{}'::jsonb END) AS j(k, v),
+        LATERAL (
+            SELECT v -> 'details' AS d
+            UNION ALL
+            SELECT v WHERE right(k, 8) = '_details'
+        ) x
+        WHERE jsonb_typeof(v) = 'object'
+          AND jsonb_typeof(x.d) = 'object'
+          AND jsonb_typeof(x.d -> 'review') = 'object'
+          AND x.d -> 'review' ->> 'status' = 'released'
+          AND x.d -> 'review' ->> 'released_by' = 'teacher'
+    )
+$fn$ LANGUAGE sql IMMUTABLE PARALLEL SAFE
+"""
+# Whether a row carries a result, the SQL twin of
+# ``current_scores.row_has_score`` over the full metrics: a non-error metric
+# that is a number, a ``{"value": <number>}`` blob, a successful
+# ``feedback_only`` judge result, or (not for ``*_response`` keys) a blob
+# ``metric_values.coerce_metric_value`` reads a number from (the primary key
+# of a dict ``value``, else ``total_score`` or ``score``). ``error`` is
+# truthy as in Python: anything but null, false, 0, "", [] and {}.
+TASK_EVALUATION_HAS_RESULT_FUNCTION = """
+CREATE OR REPLACE FUNCTION task_evaluation_has_result(m jsonb) RETURNS boolean AS $fn$
+    SELECT COALESCE(bool_or(
+        k <> 'error' AND (
+            jsonb_typeof(v) = 'number'
+            OR (jsonb_typeof(v) = 'object' AND (
+                jsonb_typeof(v -> 'value') = 'number'
+                OR (jsonb_typeof(v -> 'details') = 'object'
+                    AND v -> 'details' -> 'feedback_only' = 'true'::jsonb
+                    AND (v -> 'error' IS NULL OR v -> 'error' IN (
+                        'null'::jsonb, 'false'::jsonb, '0'::jsonb, '""'::jsonb,
+                        '[]'::jsonb, '{}'::jsonb)))
+                OR (right(k, 9) <> '_response' AND (
+                    jsonb_typeof(v -> 'total_score') = 'number'
+                    OR jsonb_typeof(v -> 'score') = 'number'
+                    OR (jsonb_typeof(v -> 'value') = 'object' AND jsonb_typeof(
+                        v -> 'value' -> NULLIF(CASE
+                            WHEN v -> 'primary_metric_key' IS NULL OR v -> 'primary_metric_key' IN (
+                                'null'::jsonb, 'false'::jsonb, '0'::jsonb, '""'::jsonb,
+                                '[]'::jsonb, '{}'::jsonb)
+                            THEN (SELECT key FROM jsonb_object_keys(v -> 'value') AS key LIMIT 1)
+                            WHEN jsonb_typeof(v -> 'primary_metric_key') = 'string'
+                            THEN v ->> 'primary_metric_key'
+                        END, '')) = 'number')
+                ))
+            ))
+        )), false)
+    FROM jsonb_each(CASE WHEN jsonb_typeof(m) = 'object' THEN m ELSE '{}'::jsonb END) AS j(k, v)
+$fn$ LANGUAGE sql IMMUTABLE PARALLEL SAFE
 """
 # The metrics without the heavy nested fields (``details``, ``method``,
 # ``raw``, ``justification``) of each metric value; ``{}`` when metrics is
@@ -2755,12 +2722,16 @@ BEGIN
         INSERT INTO task_evaluation_metric_keys (
             task_evaluation_id, evaluation_id, annotation_id, generation_id,
             evaluation_config_id, metric_keys, task_id, field_name, created_at,
-            metrics_lite
+            metrics_lite, review_status, has_result, grading_origin, gap_fill_only
         ) VALUES (
             NEW.id, NEW.evaluation_id, NEW.annotation_id, NEW.generation_id,
             NEW.evaluation_config_id, task_evaluation_metric_keys(NEW.metrics),
             NEW.task_id, NEW.field_name, NEW.created_at,
-            task_evaluation_metrics_lite(NEW.metrics)
+            task_evaluation_metrics_lite(NEW.metrics),
+            task_evaluation_review_status(NEW.metrics),
+            task_evaluation_has_result(NEW.metrics),
+            NEW.grading_origin,
+            task_evaluation_gap_fill_only(NEW.grading_origin, NEW.metrics)
         )
         ON CONFLICT (task_evaluation_id) DO UPDATE SET
             evaluation_id = EXCLUDED.evaluation_id,
@@ -2771,7 +2742,11 @@ BEGIN
             task_id = EXCLUDED.task_id,
             field_name = EXCLUDED.field_name,
             created_at = EXCLUDED.created_at,
-            metrics_lite = EXCLUDED.metrics_lite;
+            metrics_lite = EXCLUDED.metrics_lite,
+            review_status = EXCLUDED.review_status,
+            has_result = EXCLUDED.has_result,
+            grading_origin = EXCLUDED.grading_origin,
+            gap_fill_only = EXCLUDED.gap_fill_only;
     END IF;
     RETURN NULL;
 END;
@@ -2781,7 +2756,7 @@ TASK_EVALUATION_METRIC_KEYS_ROW_TRIGGER = """
 CREATE OR REPLACE TRIGGER trg_task_evaluation_metric_keys
 AFTER INSERT OR DELETE OR UPDATE OF
     id, evaluation_id, annotation_id, generation_id, evaluation_config_id, metrics,
-    task_id, field_name, created_at
+    task_id, field_name, created_at, grading_origin
 ON task_evaluations
 FOR EACH ROW EXECUTE FUNCTION task_evaluation_metric_keys_sync()
 """
@@ -2798,10 +2773,14 @@ TASK_EVALUATION_METRIC_KEYS_INDEXES = (
     "ON task_evaluation_metric_keys (annotation_id)",
 )
 TASK_EVALUATION_METRIC_KEYS_DDL = (
+    TASK_EVALUATIONS_GRADING_ORIGIN_COLUMN,
     TASK_EVALUATION_METRIC_KEYS_COLUMNS,
     *TASK_EVALUATION_METRIC_KEYS_INDEXES,
     TASK_EVALUATION_METRICS_LITE_FUNCTION,
     TASK_EVALUATION_METRIC_KEYS_FUNCTION,
+    TASK_EVALUATION_REVIEW_STATUS_FUNCTION,
+    TASK_EVALUATION_HAS_RESULT_FUNCTION,
+    TASK_EVALUATION_GAP_FILL_ONLY_FUNCTION,
     TASK_EVALUATION_METRIC_KEYS_SYNC_FUNCTION,
     TASK_EVALUATION_METRIC_KEYS_ROW_TRIGGER,
     TASK_EVALUATION_METRIC_KEYS_TRUNCATE_TRIGGER,
@@ -2843,12 +2822,28 @@ class GradingReviewEvent(Base):
     which). The latest backfilled entry of a review carries it as
     ``review_after``.
 
-    A ``BEFORE UPDATE`` trigger (migration 166, and
-    :data:`GRADING_REVIEW_EVENTS_APPEND_ONLY_DDL` on a schema built from the
-    models) refuses every UPDATE except setting ``task_evaluation_id``,
-    ``annotation_id`` and/or ``actor_id`` to NULL, which their ``ON DELETE
-    SET NULL`` actions need. DELETE stays allowed (project and task
-    cascades, account erasure).
+    People are only ever in columns, never in the JSON (core 2.97,
+    migration 169): ``actor_id`` is who made the step, and the people a
+    review snapshot names (``reviewed_by``, ``checked_by``) are
+    ``reviewed_by_before``, ``checked_by_before``, ``reviewed_by_after`` and
+    ``checked_by_after``. A writer may still hand in snapshots that carry
+    them, or a ``diff`` whose ``changes`` list has an entry for
+    ``reviewed_by`` or ``checked_by`` (``{"field": ..., "before": ...,
+    "after": ...}``): :func:`_grading_review_event_people_to_columns` moves
+    them to their columns on insert (a column the writer set wins) and
+    strips them from the JSON. A CHECK refuses ``reviewed_by`` and
+    ``checked_by`` keys in ``review_before``, ``review_after``, ``context``
+    and ``diff``, and such entries in ``diff.changes``, so no other path
+    stores them either. Every person column is ``ON DELETE SET NULL``, so
+    deleting an account empties it and leaves no id of that person in the
+    entry.
+
+    A ``BEFORE UPDATE`` trigger (migrations 166 and 169, and
+    :data:`GRADING_REVIEW_EVENTS_DDL` on a schema built from the
+    models) refuses every UPDATE except one: setting link columns
+    (:data:`GRADING_REVIEW_EVENT_NULLABLE_LINKS`: the grading, the
+    submission and the person columns) to NULL, which their ``ON DELETE SET
+    NULL`` actions need. DELETE stays allowed (project and task cascades).
     """
 
     __tablename__ = "grading_review_events"
@@ -2868,6 +2863,12 @@ class GradingReviewEvent(Base):
     evaluation_config_id = Column(String, nullable=True)
     metric = Column(String(64), nullable=True)
     actor_id = Column(String, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    # The people the review snapshots name (their ``reviewed_by`` and
+    # ``checked_by``), kept here instead of in the JSON (migration 169).
+    reviewed_by_before = Column(String, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    checked_by_before = Column(String, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    reviewed_by_after = Column(String, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    checked_by_after = Column(String, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     event = Column(String(24), nullable=False)
     created_at = Column(
         DateTime(timezone=True), server_default=func.now(), nullable=False, index=True
@@ -2884,35 +2885,177 @@ class GradingReviewEvent(Base):
     )
 
 
-# The append-only rule of ``grading_review_events``. Migration 166 runs the
-# same statements (kept verbatim there; a migration never imports the
-# models); a schema built with ``Base.metadata.create_all`` (the test
-# databases) gets them through the ``after_create`` listener below.
+#: The keys of a review snapshot that name a person (a user id).
+GRADING_REVIEW_PERSON_KEYS = ("reviewed_by", "checked_by")
+#: Where each of them goes: ``(JSON column, key) -> person column``.
+GRADING_REVIEW_PERSON_COLUMNS = {
+    ("review_before", "reviewed_by"): "reviewed_by_before",
+    ("review_before", "checked_by"): "checked_by_before",
+    ("review_after", "reviewed_by"): "reviewed_by_after",
+    ("review_after", "checked_by"): "checked_by_after",
+}
+#: The person columns besides ``actor_id``.
+GRADING_REVIEW_PERSON_FIELDS = tuple(GRADING_REVIEW_PERSON_COLUMNS.values())
+#: The columns the append-only trigger lets an UPDATE set to NULL (their
+#: ``ON DELETE SET NULL`` actions), and nothing else.
+GRADING_REVIEW_EVENT_NULLABLE_LINKS = (
+    "task_evaluation_id",
+    "annotation_id",
+    "actor_id",
+    *GRADING_REVIEW_PERSON_FIELDS,
+)
+
+
+def split_review_people(snapshot):
+    """``(snapshot without its person keys, {key: user id})`` for a review
+    snapshot (``review_before`` / ``review_after``). A snapshot that is no
+    dict comes back as is; a person key whose value is empty is dropped
+    without an id. Pure: the input is not changed."""
+    if not isinstance(snapshot, dict) or not any(k in snapshot for k in GRADING_REVIEW_PERSON_KEYS):
+        return snapshot, {}
+    people = {}
+    rest = {}
+    for key, value in snapshot.items():
+        if key in GRADING_REVIEW_PERSON_KEYS:
+            if value is not None and value != "":
+                people[key] = str(value)
+        else:
+            rest[key] = value
+    return rest, people
+
+
+def split_diff_people(diff):
+    """``(diff without its people, {person column: user id})`` for the
+    ``diff`` of an entry. An entry of ``diff["changes"]`` whose ``field`` is
+    ``reviewed_by`` or ``checked_by`` names a person: its ``before`` goes to
+    the ``_before`` column, its ``after`` to the ``_after`` column (the first
+    entry with an id wins), and the entry is dropped; so are top-level
+    ``reviewed_by`` / ``checked_by`` keys. A ``changes`` list left empty is
+    dropped, and a diff left empty becomes ``None``. A diff that is no dict
+    or names nobody comes back as is. Pure: the input is not changed."""
+    if not isinstance(diff, dict):
+        return diff, {}
+    changes = diff.get("changes")
+    if not isinstance(changes, list):
+        changes = None
+    person_changes, kept = [], []
+    for change in changes or ():
+        names_person = isinstance(change, dict) and change.get("field") in GRADING_REVIEW_PERSON_KEYS
+        (person_changes if names_person else kept).append(change)
+    if not person_changes and not any(k in diff for k in GRADING_REVIEW_PERSON_KEYS):
+        return diff, {}
+    people = {}
+    for change in person_changes:
+        for side, json_column in (("before", "review_before"), ("after", "review_after")):
+            value = change.get(side)
+            column = GRADING_REVIEW_PERSON_COLUMNS[(json_column, change["field"])]
+            if value is not None and value != "" and column not in people:
+                people[column] = str(value)
+    rest = {k: v for k, v in diff.items() if k not in GRADING_REVIEW_PERSON_KEYS}
+    if changes is not None:
+        if kept:
+            rest["changes"] = kept
+        else:
+            del rest["changes"]
+    return rest or None, people
+
+
+@sa_event.listens_for(GradingReviewEvent, "before_insert")
+def _grading_review_event_people_to_columns(mapper, connection, target):
+    """Move the people a review snapshot or the ``diff`` names into their
+    columns (see :class:`GradingReviewEvent`), so a writer that still hands
+    in JSON with ``reviewed_by`` / ``checked_by`` stores them only there. A
+    column the writer set itself wins; the snapshots come before the
+    ``diff``. An id that is no longer a user fills no column (as ``ON
+    DELETE SET NULL`` would have left it) and is stripped all the same. The
+    JSON is replaced by a copy, never changed in place (a writer may share
+    one dict between entries)."""
+    named = []
+    for json_column in ("review_before", "review_after"):
+        original = getattr(target, json_column)
+        snapshot, people = split_review_people(original)
+        if snapshot is not original:
+            setattr(target, json_column, snapshot)
+        named.extend(
+            (GRADING_REVIEW_PERSON_COLUMNS[(json_column, key)], user_id)
+            for key, user_id in people.items()
+        )
+    diff, people = split_diff_people(target.diff)
+    if diff is not target.diff:
+        target.diff = diff
+    named.extend(people.items())
+    named = [(column, user_id) for column, user_id in named if getattr(target, column) is None]
+    if not named:
+        return
+    users = set(
+        connection.execute(
+            sa.select(User.id).where(User.id.in_({user_id for _, user_id in named}))
+        ).scalars()
+    )
+    for column, user_id in named:
+        if user_id in users and getattr(target, column) is None:
+            setattr(target, column, user_id)
+
+
+# The append-only rule of ``grading_review_events`` and its CHECK against
+# people in the JSON. Migrations 166 and 169 run the same statements (kept
+# verbatim there; a migration never imports the models); a schema built
+# with ``Base.metadata.create_all`` (the test databases) gets them through
+# the ``after_create`` listener below.
 GRADING_REVIEW_EVENTS_APPEND_ONLY_FUNCTION = """
 CREATE OR REPLACE FUNCTION grading_review_events_append_only() RETURNS trigger AS $fn$
+DECLARE
+    -- The one exception: an UPDATE may set these link columns to NULL (the
+    -- grading, the submission and the people; their ON DELETE SET NULL
+    -- actions, e.g. when an account is deleted) and change nothing else.
+    links CONSTANT text[] := ARRAY[@LINKS@];
+    old_row CONSTANT jsonb := to_jsonb(OLD);
+    new_row CONSTANT jsonb := to_jsonb(NEW);
+    link text;
 BEGIN
-    IF (to_jsonb(NEW) - 'task_evaluation_id' - 'annotation_id' - 'actor_id')
-           IS DISTINCT FROM (to_jsonb(OLD) - 'task_evaluation_id' - 'annotation_id' - 'actor_id')
-       OR (NEW.task_evaluation_id IS DISTINCT FROM OLD.task_evaluation_id AND NEW.task_evaluation_id IS NOT NULL)
-       OR (NEW.annotation_id IS DISTINCT FROM OLD.annotation_id AND NEW.annotation_id IS NOT NULL)
-       OR (NEW.actor_id IS DISTINCT FROM OLD.actor_id AND NEW.actor_id IS NOT NULL) THEN
+    IF (new_row - links) IS DISTINCT FROM (old_row - links) THEN
         RAISE EXCEPTION 'grading_review_events is append-only'
             USING ERRCODE = 'restrict_violation';
     END IF;
+    FOREACH link IN ARRAY links LOOP
+        IF new_row -> link IS DISTINCT FROM old_row -> link
+           AND jsonb_typeof(new_row -> link) IS DISTINCT FROM 'null' THEN
+            RAISE EXCEPTION 'grading_review_events is append-only'
+                USING ERRCODE = 'restrict_violation';
+        END IF;
+    END LOOP;
     RETURN NEW;
 END;
 $fn$ LANGUAGE plpgsql
-"""
+""".replace("@LINKS@", ", ".join(f"'{c}'" for c in GRADING_REVIEW_EVENT_NULLABLE_LINKS))
 GRADING_REVIEW_EVENTS_APPEND_ONLY_TRIGGER = """
 CREATE TRIGGER trg_grading_review_events_append_only
 BEFORE UPDATE ON grading_review_events
 FOR EACH ROW EXECUTE FUNCTION grading_review_events_append_only()
 """
-GRADING_REVIEW_EVENTS_APPEND_ONLY_DDL = (
+# No person in the JSON (migration 169). PostgreSQL only (``?|``), like the
+# trigger, so it is added as DDL rather than as a table CheckConstraint.
+GRADING_REVIEW_EVENTS_NO_PEOPLE_IN_JSON = """
+ALTER TABLE grading_review_events ADD CONSTRAINT ck_grading_review_events_no_people_in_json
+CHECK (
+    NOT (jsonb_typeof(review_before) = 'object' AND review_before ?| ARRAY['reviewed_by', 'checked_by'])
+    AND NOT (jsonb_typeof(review_after) = 'object' AND review_after ?| ARRAY['reviewed_by', 'checked_by'])
+    AND NOT (jsonb_typeof(context) = 'object' AND context ?| ARRAY['reviewed_by', 'checked_by'])
+    AND NOT (jsonb_typeof(diff) = 'object' AND diff ?| ARRAY['reviewed_by', 'checked_by'])
+    AND NOT (
+        jsonb_typeof(diff -> 'changes') = 'array'
+        AND jsonb_path_exists(
+            diff -> 'changes', 'strict $[*] ? (@.field == "reviewed_by" || @.field == "checked_by")'
+        )
+    )
+)
+"""
+GRADING_REVIEW_EVENTS_DDL = (
     GRADING_REVIEW_EVENTS_APPEND_ONLY_FUNCTION,
     GRADING_REVIEW_EVENTS_APPEND_ONLY_TRIGGER,
+    GRADING_REVIEW_EVENTS_NO_PEOPLE_IN_JSON,
 )
-for _statement in GRADING_REVIEW_EVENTS_APPEND_ONLY_DDL:
+for _statement in GRADING_REVIEW_EVENTS_DDL:
     sa_event.listen(
         GradingReviewEvent.__table__,
         "after_create",
@@ -2924,8 +3067,10 @@ del _statement
 def backfill_task_evaluation_metric_keys(connection) -> None:
     """Add the mirror rows a database is missing and fill the columns of
     migration 139 where they are empty, then make those NOT NULL, e.g. for a
-    long-lived test database whose task evaluations predate the triggers.
-    Deployed databases are filled by migrations 138 and 139."""
+    long-lived test database whose task evaluations predate the triggers,
+    and bring the columns of migrations 170 and 171 up to date. Deployed
+    databases are filled by migrations 138, 139 and 170 (171 needs no fill:
+    no row has an origin before it)."""
     connection.execute(
         text(
             "INSERT INTO task_evaluation_metric_keys (task_evaluation_id, evaluation_id, "
@@ -2947,6 +3092,29 @@ def backfill_task_evaluation_metric_keys(connection) -> None:
             "ALTER TABLE task_evaluation_metric_keys "
             "ALTER COLUMN task_id SET NOT NULL, ALTER COLUMN field_name SET NOT NULL, "
             "ALTER COLUMN created_at SET NOT NULL, ALTER COLUMN metrics_lite SET NOT NULL"
+        )
+    )
+    # Migration 170's columns.
+    connection.execute(
+        text(
+            "UPDATE task_evaluation_metric_keys k SET "
+            "review_status = task_evaluation_review_status(te.metrics), "
+            "has_result = task_evaluation_has_result(te.metrics) "
+            "FROM task_evaluations te WHERE te.id = k.task_evaluation_id AND ("
+            "k.review_status IS DISTINCT FROM task_evaluation_review_status(te.metrics) "
+            "OR k.has_result IS DISTINCT FROM task_evaluation_has_result(te.metrics))"
+        )
+    )
+    # Migration 171's columns.
+    connection.execute(
+        text(
+            "UPDATE task_evaluation_metric_keys k SET "
+            "grading_origin = te.grading_origin, "
+            "gap_fill_only = task_evaluation_gap_fill_only(te.grading_origin, te.metrics) "
+            "FROM task_evaluations te WHERE te.id = k.task_evaluation_id AND ("
+            "k.grading_origin IS DISTINCT FROM te.grading_origin "
+            "OR k.gap_fill_only IS DISTINCT FROM "
+            "task_evaluation_gap_fill_only(te.grading_origin, te.metrics))"
         )
     )
 
@@ -3462,44 +3630,6 @@ class HumanEvaluationResult(Base):
         return f"<HumanEvaluationResult(id={self.id}, response_id={self.response_id}, evaluator_id={self.evaluator_id})>"
 
 
-class HumanEvaluationMapping(Base):
-    """Mapping between anonymized response IDs and actual model responses for human evaluation"""
-
-    __tablename__ = "human_evaluation_mappings"
-
-    id = Column(String, primary_key=True, index=True)
-    config_id = Column(String, ForeignKey("human_evaluation_configs.id"), nullable=False)
-    anonymous_response_id = Column(String, nullable=False)  # ID shown to evaluators
-    actual_response_id = Column(
-        String, nullable=True
-    )  # Actual LLMResponse.id (null for human responses)
-    model_id = Column(String, nullable=True)  # Actual model ID (null for human responses)
-    anonymous_model_name = Column(
-        String, nullable=False
-    )  # Name shown to evaluators (Model_A, Human_Expert, etc.)
-    response_text = Column(Text, nullable=False)  # The response text being evaluated
-    response_type = Column(String, nullable=False)  # "llm" or "human"
-    question_data = Column(JSON, nullable=False)  # Associated question/prompt data
-    display_order = Column(Integer, nullable=False)  # Order for consistent display
-    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
-
-    # Relationships
-    config = relationship("HumanEvaluationConfig")
-
-    # Unique constraints
-    __table_args__ = (
-        sa.UniqueConstraint(
-            "config_id",
-            "anonymous_response_id",
-            name="unique_anonymous_response_per_config",
-        ),
-        sa.UniqueConstraint("config_id", "display_order", name="unique_display_order_per_config"),
-    )
-
-    def __repr__(self):
-        return f"<HumanEvaluationMapping(id={self.id}, anonymous_id={self.anonymous_response_id}, model={self.anonymous_model_name})>"
-
-
 class HumanEvaluationSession(Base):
     """Human evaluation session tracking (Issue #483)"""
 
@@ -3587,32 +3717,6 @@ class LikertScaleEvaluation(Base):
 
     def __repr__(self):
         return f"<LikertScaleEvaluation(id={self.id}, dimension={self.dimension}, rating={self.rating})>"
-
-
-class HumanEvaluationDimension(Base):
-    """Configurable dimensions for Likert scale evaluation (Issue #483)"""
-
-    __tablename__ = "human_evaluation_dimensions"
-
-    id = Column(String, primary_key=True, index=True)
-    project_id = Column(
-        String, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True
-    )
-    dimension_name = Column(String(100), nullable=False)
-    description = Column(Text, nullable=True)
-    scale_labels = Column(
-        JSON, nullable=True
-    )  # e.g., {"1": "Strongly Disagree", "5": "Strongly Agree"}
-    is_active = Column(Boolean, default=True, nullable=False)
-    display_order = Column(Integer, default=0, nullable=False)
-    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
-
-    __table_args__ = (
-        UniqueConstraint('project_id', 'dimension_name', name='unique_project_dimension'),
-    )
-
-    def __repr__(self):
-        return f"<HumanEvaluationDimension(id={self.id}, name={self.dimension_name})>"
 
 
 # Note: IgnoredEnterpriseProject class removed in migration 411540fa6c40 (legacy enterprise feature)
@@ -3704,57 +3808,6 @@ class FeatureFlagTarget(Base):
 
 # DefaultPrompts class removed - Issue #759 deprecated the prompts system
 # The new system uses generation_structure (JSONB field in projects table)
-
-
-class DefaultEvaluationConfig(Base):
-    """Default evaluation configurations for each task type"""
-
-    __tablename__ = "default_evaluation_configs"
-
-    task_type = Column(String, primary_key=True, index=True)
-    evaluation_method_ids = Column(JSON, nullable=True)  # List of evaluation method IDs
-    generation_config = Column(JSON, nullable=True)  # LLM generation configuration
-
-    # Metadata
-    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
-    updated_at = Column(
-        DateTime(timezone=True),
-        onupdate=func.now(),
-        server_default=func.now(),
-        nullable=False,
-    )
-    updated_by = Column(String, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
-
-    # Relationships
-    updater = relationship("User", foreign_keys=[updated_by])
-
-    def __repr__(self):
-        return f"<DefaultEvaluationConfig(task_type={self.task_type})>"
-
-
-class DefaultConfigHistory(Base):
-    """Audit trail for default configuration changes"""
-
-    __tablename__ = "default_config_history"
-
-    id = Column(String, primary_key=True, index=True)
-    config_type = Column(String, nullable=False)  # 'prompts' or 'evaluation'
-    task_type = Column(String, nullable=False, index=True)
-    old_config = Column(JSON, nullable=True)
-    new_config = Column(JSON, nullable=False)
-    change_reason = Column(Text, nullable=True)
-
-    # Metadata
-    changed_by = Column(String, ForeignKey("users.id"), nullable=False)
-    changed_at = Column(
-        DateTime(timezone=True), server_default=func.now(), nullable=False, index=True
-    )
-
-    # Relationships
-    changer = relationship("User", foreign_keys=[changed_by])
-
-    def __repr__(self):
-        return f"<DefaultConfigHistory(id={self.id}, config_type={self.config_type}, task_type={self.task_type})>"
 
 
 # ===================================================================
@@ -4263,6 +4316,13 @@ class ComplianceAssessment(Base):
     limitations_text = Column(Text, nullable=True)
     registered_at = Column(DateTime(timezone=True), nullable=True)
     attested_at = Column(DateTime(timezone=True), nullable=True)
+    # Who attested (migration 168): the user and, when they acted through an
+    # access key, that key. Stamped by ``compliance_records.transition_assessment``
+    # together with ``attested_at``; NULL for attestations before 168.
+    attested_by = Column(String, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    attested_by_key_id = Column(
+        String, ForeignKey("api_keys.id", ondelete="SET NULL"), nullable=True
+    )
     created_by = Column(String, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     created_by_key_id = Column(
         String, ForeignKey("api_keys.id", ondelete="SET NULL"), nullable=True
@@ -4592,6 +4652,57 @@ class AnalysisEstimate(Base):
             f"<AnalysisEstimate(run={self.run_id}, estimand={self.estimand_id}, "
             f"scope={self.scope}, status={self.status})>"
         )
+
+
+class AnalysisFrameHash(Base):
+    """A hash-only read of an analysis frame (migration 172).
+
+    The worker builds the frame of a spec exactly as an analysis run does
+    (:func:`analysis_jobs.service.read_frame`) but fits and stores nothing;
+    ``frame_hash`` is the hash the same spec would record on a run over the
+    same data, so a caller can tell that the data changed (for example
+    answers were parsed again) before it decides to reuse an earlier run.
+    The row also records the spec hash, the engine version and the frame's
+    counts. It is not an analysis run: no estimates, no stored frame, not
+    listed with the runs. Rows cascade with the project.
+    """
+
+    __tablename__ = "analysis_frame_hashes"
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    project_id = Column(
+        String, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    created_by = Column(
+        String, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    status = Column(String(20), nullable=False, server_default="pending")
+    spec = Column(JSONB, nullable=False)
+    normalized_spec = Column(JSONB, nullable=False)
+    spec_hash = Column(String(64), nullable=False)
+    spec_version = Column(Integer, nullable=False)
+    engine_version = Column(String(32), nullable=False)
+    # Filled by the worker.
+    frame_hash = Column(String(64), nullable=True)
+    frame_rows = Column(Integer, nullable=True)
+    frame_counts = Column(JSONB, nullable=True)
+    resolved_inputs = Column(JSONB, nullable=True)
+    codes = Column(JSONB, nullable=True)
+    warnings = Column(JSONB, nullable=True)
+    error_message = Column(Text, nullable=True)
+    celery_task_id = Column(String, nullable=True)
+    created_at = Column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    completed_at = Column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending', 'running', 'completed', 'failed')",
+            name="ck_analysis_frame_hashes_status",
+        ),
+        Index("ix_analysis_frame_hashes_project_created", "project_id", "created_at"),
+    )
 
 
 class AnalysisLookupTable(Base):

@@ -10,6 +10,7 @@ from model_availability import (
     inactive_official_model_ids,
 )
 from models import User as DBUser
+from routers.evaluations.results.method_selection import method_answer_sync
 from services.usage_limits import check_active_runs_sync
 
 
@@ -547,6 +548,9 @@ def run_evaluation(
                 # this request, for traceability from the LLM run back to
                 # the parallel ongoing human runs.
                 "human_eval_run_ids": human_run_ids,
+                # Which config of a method group is a student's official one
+                # (evaluation_methods): the worker's gap-fill rule reads it.
+                "method_answer": method_answer_sync(db, project),
             },
         )
 

@@ -10,7 +10,7 @@ Pure helpers under test (deterministic, no DB):
   * _period_cutoff          — period -> time-window cutoff
   * _coerce_metric_value    — JSON metric value -> float | None
   * _confidence_interval    — sample -> 95% t-CI of the mean
-  * _confidence_interval_from_stats — (mean, sd, n) -> the same t-CI; the
+  * confidence_interval_from_stats — (mean, sd, n) -> the same t-CI; the
                               leaderboard SQL rollup feeds it
   * metric_key_is_real      — the noise filter that decides which metric
                               keys count toward an aggregate (re-exported by
@@ -49,7 +49,7 @@ import aggregate_summaries as agg  # noqa: E402
 from aggregate_summaries import (  # noqa: E402
     _coerce_metric_value,
     _confidence_interval,
-    _confidence_interval_from_stats,
+    confidence_interval_from_stats,
     _period_cutoff,
     _sql_coerce_metric_value,
 )
@@ -280,29 +280,29 @@ class TestConfidenceIntervalFromStats:
     )
     def test_matches_raw_value_ci(self, values):
         mean, sd, n = self._stats(values)
-        lo, hi = _confidence_interval_from_stats(mean, sd, n)
+        lo, hi = confidence_interval_from_stats(mean, sd, n)
         ref_lo, ref_hi = _confidence_interval(values)
         assert lo == pytest.approx(ref_lo, abs=1e-9)
         assert hi == pytest.approx(ref_hi, abs=1e-9)
 
     def test_exact_two_sample_bounds(self):
         # mean 3, sd sqrt(2), n 2 -> sem 1.0, t(0.975, 1) = 12.7062...
-        lo, hi = _confidence_interval_from_stats(3.0, 2 ** 0.5, 2)
+        lo, hi = confidence_interval_from_stats(3.0, 2 ** 0.5, 2)
         assert lo == pytest.approx(-9.706204736174694, abs=1e-9)
         assert hi == pytest.approx(15.706204736174694, abs=1e-9)
 
     def test_fewer_than_two_samples_returns_none_none(self):
-        assert _confidence_interval_from_stats(0.5, None, 1) == (None, None)
-        assert _confidence_interval_from_stats(0.5, 0.0, 1) == (None, None)
-        assert _confidence_interval_from_stats(0.0, None, 0) == (None, None)
+        assert confidence_interval_from_stats(0.5, None, 1) == (None, None)
+        assert confidence_interval_from_stats(0.5, 0.0, 1) == (None, None)
+        assert confidence_interval_from_stats(0.0, None, 0) == (None, None)
 
     def test_zero_sd_collapses_to_the_mean(self):
-        assert _confidence_interval_from_stats(5.0, 0.0, 3) == (5.0, 5.0)
+        assert confidence_interval_from_stats(5.0, 0.0, 3) == (5.0, 5.0)
 
     def test_non_finite_or_missing_sd_collapses_to_the_mean(self):
-        assert _confidence_interval_from_stats(5.0, float("inf"), 3) == (5.0, 5.0)
-        assert _confidence_interval_from_stats(5.0, float("nan"), 3) == (5.0, 5.0)
-        assert _confidence_interval_from_stats(5.0, None, 3) == (5.0, 5.0)
+        assert confidence_interval_from_stats(5.0, float("inf"), 3) == (5.0, 5.0)
+        assert confidence_interval_from_stats(5.0, float("nan"), 3) == (5.0, 5.0)
+        assert confidence_interval_from_stats(5.0, None, 3) == (5.0, 5.0)
 
     def test_scipy_missing_returns_none_none(self, monkeypatch):
         import builtins
@@ -315,7 +315,7 @@ class TestConfidenceIntervalFromStats:
             return real_import(name, *args, **kwargs)
 
         monkeypatch.setattr(builtins, "__import__", _fake_import)
-        assert _confidence_interval_from_stats(3.0, 1.0, 5) == (None, None)
+        assert confidence_interval_from_stats(3.0, 1.0, 5) == (None, None)
 
 
 class TestSqlCoerceMetricValueShape:

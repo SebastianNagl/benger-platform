@@ -17,6 +17,9 @@ export interface ExamToolsConfig {
   tools: ExamToolEntry[]
 }
 
+/** How automatic gradings reach participants (projects.grading_release_mode). */
+export type GradingReleaseMode = 'immediate' | 'review'
+
 export interface Project {
   id: string
   title: string
@@ -57,8 +60,6 @@ export interface Project {
   require_comment_on_skip: boolean
   require_confirm_before_submit: boolean
   skip_queue?: 'requeue_for_me' | 'requeue_for_others' | 'ignore_skipped'
-  questionnaire_enabled: boolean
-  questionnaire_config: string | null
   enable_empty_annotation: boolean
   // Note: Removed in migrations 411540fa6c40 and 95726e4be27e:
   // show_annotation_history, show_ground_truth_first, show_overlap_first,
@@ -110,6 +111,12 @@ export interface Project {
 
   // Immediate evaluation (extended feature)
   immediate_evaluation_enabled?: boolean
+
+  // Whether automatic gradings reach participants at once or wait for a
+  // teacher's release. null: not stored, the project follows its configs;
+  // effective_grading_release_mode (read-only) is the mode that applies.
+  grading_release_mode?: GradingReleaseMode | null
+  effective_grading_release_mode?: GradingReleaseMode
 
   // Peer review: participants may grade each other's submissions (feedback
   // only, never a grade). Only an effective role of ORG_ADMIN changes it.

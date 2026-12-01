@@ -243,6 +243,30 @@ describe('BaseApiClient - Comprehensive Coverage', () => {
 
       expect(result).toBe(false)
     })
+
+    it('shares one refresh across clients and records the token lifetime', async () => {
+      let resolveRefresh: (value: unknown) => void = () => {}
+      ;(global.fetch as jest.Mock).mockReturnValueOnce(
+        new Promise((resolve) => {
+          resolveRefresh = resolve
+        }),
+      )
+      const other = new BaseApiClient()
+
+      const first = client.refreshSession()
+      const second = other.refreshSession()
+      resolveRefresh({
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+        json: async () => ({ expires_in: 3600 }),
+      })
+
+      await expect(Promise.all([first, second])).resolves.toEqual([true, true])
+      expect(global.fetch).toHaveBeenCalledTimes(1)
+      expect(client.sessionLifetimeSeconds()).toBe(3600)
+      expect(other.sessionLifetimeSeconds()).toBe(3600)
+    })
   })
 
   describe('cache shared across client instances', () => {
@@ -273,6 +297,35 @@ describe('BaseApiClient - Comprehensive Coverage', () => {
       expect(members).toHaveLength(2)
       expect(global.fetch).toHaveBeenCalledTimes(3)
     })
+
+    it.each([
+      '/organizations/org1/real-names',
+      '/organizations/org1/groups/g1/real-names',
+    ])(
+      'a real-name switch write (%s) drops every cached name list',
+      async (endpoint) => {
+        const client = new TestApiClient()
+        localStorageMock.getItem.mockReturnValue('admin')
+        ;(global.fetch as jest.Mock)
+          .mockResolvedValueOnce(jsonResponse([{ name: 'Kluge Eule' }]))
+          .mockResolvedValueOnce(jsonResponse([]))
+          .mockResolvedValueOnce(jsonResponse({ ok: true }))
+          .mockResolvedValueOnce(jsonResponse([{ name: 'Anna Beispiel' }]))
+          .mockResolvedValueOnce(jsonResponse([{ new_value: true }]))
+
+        await client.get('/evaluations/projects/p1/evaluated-models')
+        await client.get('/organizations/org1/setting-events')
+        await client.put(endpoint, { enabled: true })
+        const models = await client.get(
+          '/evaluations/projects/p1/evaluated-models',
+        )
+        const events = await client.get('/organizations/org1/setting-events')
+
+        expect(models).toEqual([{ name: 'Anna Beispiel' }])
+        expect(events).toEqual([{ new_value: true }])
+        expect(global.fetch).toHaveBeenCalledTimes(5)
+      },
+    )
 
     it('serves a GET cached by one instance to another', async () => {
       const first = new TestApiClient()

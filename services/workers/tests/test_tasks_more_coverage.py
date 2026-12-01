@@ -9,7 +9,7 @@ here):
 
 - ``_row_has_score`` — the REAL tasks.py predicate (bare float / {value: …}
   dict / bool-skip / error-skip branches).
-- ``_clamp_temperature_to_constraint`` — the one remaining branch
+- ``clamp_temperature_to_constraint`` — the one remaining branch
   test_param_resolution.py doesn't hit: ``temperature`` sub-config not a dict.
 - ``cleanup_project_data`` — error path + the TESTING-env redis URL branch.
 - ``send_bulk_invitations_task`` — per-invitation apply_async fan-out
@@ -45,7 +45,7 @@ if workers_root not in sys.path:
 import tasks as tasks_module
 from tasks import (
     _build_sample_evaluator_for_cell,
-    _clamp_temperature_to_constraint,
+    clamp_temperature_to_constraint,
     _reconstruct_judge_evaluators_for_cell,
     _row_has_score,
     cleanup_project_data,
@@ -105,7 +105,7 @@ class TestRowHasScoreReal:
 
 
 # ===========================================================================
-# _clamp_temperature_to_constraint — the remaining branch:
+# clamp_temperature_to_constraint — the remaining branch:
 # the "temperature" sub-config is present but not a dict.
 # ===========================================================================
 
@@ -115,12 +115,12 @@ class TestClampTempConfigNotDict:
         # `parameter_constraints["temperature"]` is a string, not a dict →
         # treated as "no constraints"; value unchanged, no clamp recorded.
         constraints = {"temperature": "not-a-dict"}
-        assert _clamp_temperature_to_constraint(0.42, constraints) == (0.42, None)
+        assert clamp_temperature_to_constraint(0.42, constraints) == (0.42, None)
 
     def test_temperature_subconfig_missing_falls_to_range_passthrough(self):
         # No "temperature" key → `.get(...) or {}` yields an empty dict, the
         # supported-default True path with no min/max → unchanged.
-        assert _clamp_temperature_to_constraint(0.3, {"max_tokens": {}}) == (0.3, None)
+        assert clamp_temperature_to_constraint(0.3, {"max_tokens": {}}) == (0.3, None)
 
 
 # ===========================================================================

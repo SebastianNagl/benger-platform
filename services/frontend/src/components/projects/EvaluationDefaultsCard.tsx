@@ -19,6 +19,7 @@ import type {
   DefaultsMode,
   RecommendedConsensus,
 } from '@/components/projects/GenerationDefaultsCard'
+import { GradingReleaseModeChoice } from '@/components/projects/GradingReleaseModeChoice'
 import {
   SettingField,
   SettingRow,
@@ -29,7 +30,7 @@ import { SubSection } from '@/components/projects/SubSection'
 import { Checkbox } from '@/components/shared/Checkbox'
 import { Input } from '@/components/shared/Input'
 import { Label } from '@/components/shared/Label'
-import type { ReactNode } from 'react'
+import type { GradingReleaseMode } from '@/types/labelStudio'
 
 interface EvaluationDefaultsCardProps {
   t: (key: string, params?: any) => string
@@ -49,8 +50,9 @@ interface EvaluationDefaultsCardProps {
   /** Sofortige Evaluation (group "Zeitpunkt"). */
   immediateEvaluation?: boolean
   onImmediateEvaluationChange?: (enabled: boolean) => void
-  /** Extension content shown as its own group (e.g. Korrektur policy). */
-  korrekturSettings?: ReactNode
+  /** Release mode of every automatic grading (group "Freigabe"). */
+  releaseMode?: GradingReleaseMode
+  onReleaseModeChange?: (mode: GradingReleaseMode) => void
 }
 
 export function EvaluationDefaultsCard({
@@ -69,7 +71,8 @@ export function EvaluationDefaultsCard({
   setRunsPerTask,
   immediateEvaluation,
   onImmediateEvaluationChange,
-  korrekturSettings,
+  releaseMode,
+  onReleaseModeChange,
 }: EvaluationDefaultsCardProps) {
   return (
     <SubSection
@@ -315,12 +318,17 @@ export function EvaluationDefaultsCard({
             />
           </SettingsGroup>
         ) : null}
-        {korrekturSettings ? (
+        {onReleaseModeChange ? (
           <SettingsGroup
-            title={t('project.settings.groups.korrektur')}
-            data-testid="evaluation-korrektur-group"
+            title={t('project.settings.groups.release')}
+            description={t('project.gradingRelease.description')}
+            data-testid="evaluation-release-group"
           >
-            {korrekturSettings}
+            <GradingReleaseModeChoice
+              t={t}
+              value={releaseMode ?? 'immediate'}
+              onChange={onReleaseModeChange}
+            />
           </SettingsGroup>
         ) : null}
       </SettingsGroupStack>

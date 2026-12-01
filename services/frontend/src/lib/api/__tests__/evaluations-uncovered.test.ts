@@ -239,6 +239,108 @@ describe('EvaluationsClient - uncovered methods', () => {
       })
       expect(result.error).toBe('evaluation.api.partialResults')
     })
+
+    const pollPastCeiling = async (pending: Record<string, unknown>) => {
+      jest.useFakeTimers()
+      requestSpy.mockResolvedValue(pending)
+      const promise = client.pollImmediateEvaluation('p1', 't1', 'eval-1', {
+        intervalMs: 10,
+        timeoutMs: 5,
+      })
+      await jest.advanceTimersByTimeAsync(10)
+      return promise
+    }
+
+    it('reports the grade as done when only semantic metrics are still computing at the ceiling', async () => {
+      const judgeResult = {
+        field_name: 'loesung',
+        display_name: 'Lösung',
+        metrics: [{ metric_name: 'llm_judge_custom', value: 0.55 }],
+      }
+      const result = await pollPastCeiling({
+        success: false,
+        task_id: 't1',
+        status: 'running',
+        message: 'working',
+        results: [judgeResult],
+        methods: [
+          {
+            metric_name: 'llm_judge_custom',
+            display_name: 'Judge',
+            status: 'done',
+          },
+          {
+            metric_name: 'bertscore',
+            display_name: 'BERTScore',
+            status: 'pending',
+          },
+          {
+            metric_name: 'semantic_similarity',
+            display_name: 'Sim',
+            status: 'pending',
+          },
+        ],
+      })
+
+      expect(result).toMatchObject({
+        success: true,
+        status: 'completed',
+        message: 'evaluation.api.stillComputing',
+        results: [judgeResult],
+        still_computing_metrics: ['bertscore', 'semantic_similarity'],
+      })
+      expect(result.error).toBeNull()
+    })
+
+    it('keeps the soft failure when a non-semantic method is still pending at the ceiling', async () => {
+      const result = await pollPastCeiling({
+        success: false,
+        task_id: 't1',
+        status: 'running',
+        message: 'working',
+        results: [],
+        methods: [
+          { metric_name: 'bleu', display_name: 'BLEU', status: 'done' },
+          {
+            metric_name: 'llm_judge_custom',
+            display_name: 'Judge',
+            status: 'pending',
+          },
+          {
+            metric_name: 'bertscore',
+            display_name: 'BERTScore',
+            status: 'pending',
+          },
+        ],
+      })
+
+      expect(result).toMatchObject({
+        success: false,
+        status: 'failed',
+        message: 'evaluation.api.takingLonger',
+        error: 'evaluation.api.partialResults',
+      })
+      expect(result.still_computing_metrics).toBeUndefined()
+    })
+
+    it('keeps the soft failure when no method has finished yet', async () => {
+      const result = await pollPastCeiling({
+        success: false,
+        task_id: 't1',
+        status: 'running',
+        message: 'working',
+        results: [],
+        methods: [
+          {
+            metric_name: 'bertscore',
+            display_name: 'BERTScore',
+            status: 'pending',
+          },
+        ],
+      })
+
+      expect(result).toMatchObject({ success: false, status: 'failed' })
+    })
   })
 
   describe('cancel endpoints', () => {

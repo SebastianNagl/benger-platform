@@ -35,7 +35,7 @@ import {
   getMetricCell,
   getMetricDetail,
 } from '@/lib/extensions/metricRenderers'
-import { formatDecimal } from '@/lib/i18n/locales'
+import { EMPTY_VALUE, formatDecimal } from '@/lib/i18n/locales'
 import {
   CheckCircleIcon,
   ChevronDownIcon,
@@ -105,7 +105,7 @@ function formatMetric(key: string, raw: unknown, locale: string): ReactNode {
       return formatMetricNumber(key, value, locale)
     }
   }
-  return 'N/A'
+  return EMPTY_VALUE
 }
 
 /** Metric keys a reader cares about: companion values stay hidden. */

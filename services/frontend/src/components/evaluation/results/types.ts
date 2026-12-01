@@ -98,6 +98,15 @@ export interface ProjectEvaluationResults {
   total_count: number
 }
 
+/** A grading that waits for a teacher's release (current_scores.pick_cells). */
+export interface CellDraft {
+  value: number
+  /** The waiting review status ("draft", or the overlay's own status). */
+  review_status: string | null
+  created_at: string | null
+  task_evaluation_id: string
+}
+
 /** Per-task/model data table payload from getProjectResultsByTaskModel. */
 export interface TaskModelData {
   evaluation_id: string
@@ -106,6 +115,9 @@ export interface TaskModelData {
   /** File-safe labels for annotator columns (account id + pseudonym).
    *  `model_names` can hold a real name; a download must not. */
   model_export_labels?: Record<string, { id: string; name: string }>
+  // Annotator columns labelled by real name only because of an admin's
+  // real-name switch (the grid marks them).
+  real_name_columns?: string[]
   tasks: Array<{
     task_id: string
     task_preview: string
@@ -113,6 +125,9 @@ export interface TaskModelData {
     has_annotation?: boolean
     generation_models?: string[]
     annotator_columns?: string[]
+    /** Per column, the grading that waits for a teacher's release: shown
+     *  next to the score as a draft, never instead of it. */
+    drafts?: Record<string, CellDraft>
   }>
   summary: Record<string, { avg: number; count: number; model_name: string }>
 }
@@ -147,8 +162,18 @@ export interface EvaluationDetailData {
     evaluation_id: string
     /** The row's evaluation config (null for legacy rows without one). */
     evaluation_config_id?: string | null
-    /** The current score of its cell; false for history rows. */
+    /** The current score of its cell; false for history rows and drafts. */
     is_current?: boolean
+    /** The row's release state: null when never held, "released", else the
+     *  status of a draft waiting for a teacher's release. */
+    review_status?: string | null
+    /** The draft of its cell that waits for a teacher's release. */
+    is_waiting_draft?: boolean
+    /** How the grading came about: "submit", "regrade", "batch" or "gap_fill" (null for
+     *  model generations, human gradings and rows before core 2.101). */
+    grading_origin?: string | null
+    /** A plain batch row that is not the student's grade ("Batch-Ergebnis"). */
+    is_batch_result?: boolean
     /** False when the row is research data for its subject. */
     is_official?: boolean
     /** The official config this row stands in for when that config has no

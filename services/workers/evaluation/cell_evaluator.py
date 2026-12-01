@@ -27,6 +27,7 @@ from metric_filters import (
     graded_reference_fields,
     is_reference_free,
     judge_reads_references_itself,
+    task_data_value,
 )
 from task_rubric_resolution import (
     NO_RUBRIC_ERROR,
@@ -42,8 +43,7 @@ def _first_task_reference(task, reference_fields) -> Any:
     for ref in reference_fields or []:
         if not ref:
             continue
-        key = ref[5:] if ref.startswith("task.") else ref
-        value = data.get(key)
+        value = task_data_value(data, ref)
         if value is not None:
             return value
     return None
@@ -156,14 +156,14 @@ def _build_judge_context(
     """
     import tasks
 
-    _get_insensitive = tasks._get_insensitive
+    get_insensitive = tasks.get_insensitive
     data = task_data or {}
     context = ""
     if include_case:
         case_text = (
-            _get_insensitive(data, "text")
-            or _get_insensitive(data, "input")
-            or _get_insensitive(data, "sachverhalt")
+            get_insensitive(data, "text")
+            or get_insensitive(data, "input")
+            or get_insensitive(data, "sachverhalt")
             or ""
         )
         context = str(case_text) if case_text else ""
@@ -171,12 +171,12 @@ def _build_judge_context(
         ("bearbeitervermerk", "## Bearbeitervermerk"),
         ("zusatzmaterial", "## Zusatzmaterial"),
     ):
-        value = str(_get_insensitive(data, key) or "").strip()
+        value = str(get_insensitive(data, key) or "").strip()
         if value:
             block = f"{heading}\n\n{value}"
             context = f"{context}\n\n{block}" if context else block
     if include_korrekturhinweise:
-        hints = str(_get_insensitive(data, "korrekturhinweise") or "").strip()
+        hints = str(get_insensitive(data, "korrekturhinweise") or "").strip()
         if hints:
             hint_block = (
                 "Zusätzliche Hinweise für die Korrektur "
@@ -384,7 +384,7 @@ def evaluate_generation_cell_impl(
     _classify_cell_failure = tasks._classify_cell_failure
     _extract_field_value_from_annotation = tasks._extract_field_value_from_annotation
     _extract_field_value_from_parsed_annotation = tasks._extract_field_value_from_parsed_annotation
-    _get_insensitive = tasks._get_insensitive
+    get_insensitive = tasks.get_insensitive
     _llm_judge_columns_from_result = tasks._llm_judge_columns_from_result
     _pop_judge_reasoning = tasks._pop_judge_reasoning
     _normalize_field_key = tasks._normalize_field_key
@@ -536,16 +536,15 @@ def evaluate_generation_cell_impl(
                     if not ref_field:
                         ground_truth = None
                     elif ref_field.startswith("task."):
-                        data_field = ref_field[5:]
-                        ground_truth = task.data.get(data_field) if task.data else None
+                        ground_truth = task_data_value(task.data, ref_field)
                     elif ground_truth_annotation:
                         ground_truth = _extract_field_value_from_annotation(
                             ground_truth_annotation.result or [], ref_field
                         )
-                        if ground_truth is None and task.data and ref_field in task.data:
-                            ground_truth = task.data.get(ref_field)
+                        if ground_truth is None:
+                            ground_truth = task_data_value(task.data, ref_field)
                     else:
-                        ground_truth = task.data.get(ref_field) if task.data else None
+                        ground_truth = task_data_value(task.data, ref_field)
                     if ground_truth is None and reads_references_itself:
                         ground_truth = _first_task_reference(
                             task, config.get("reference_fields")[1:]
@@ -626,25 +625,25 @@ def evaluate_generation_cell_impl(
                             # The Falllösung hook takes the exam parts and
                             # the hints as separate kwargs.
                             bearbeitervermerk = (
-                                _get_insensitive(task.data, "bearbeitervermerk")
+                                get_insensitive(task.data, "bearbeitervermerk")
                                 if task.data
                                 else ""
                             ) or ""
                             zusatzmaterial = (
-                                _get_insensitive(task.data, "zusatzmaterial")
+                                get_insensitive(task.data, "zusatzmaterial")
                                 if task.data
                                 else ""
                             ) or ""
                             korrekturhinweise = (
-                                _get_insensitive(task.data, "korrekturhinweise")
+                                get_insensitive(task.data, "korrekturhinweise")
                                 if task.data
                                 else ""
                             ) or ""
                             eval_ground_truth = str(ground_truth) if ground_truth else ""
                             if metric in ("llm_judge_falloesung", "llm_judge_rubric") and task.data:
                                 muster = (
-                                    _get_insensitive(task.data, "musterloesung")
-                                    or _get_insensitive(task.data, "musterlösung")
+                                    get_insensitive(task.data, "musterloesung")
+                                    or get_insensitive(task.data, "musterlösung")
                                 )
                                 if muster:
                                     eval_ground_truth = str(muster)
@@ -785,7 +784,7 @@ def evaluate_generation_cell_impl(
                                         ),
                                     )()
                                     sachverhalt = (
-                                        _get_insensitive(task.data, "sachverhalt")
+                                        get_insensitive(task.data, "sachverhalt")
                                         if task.data
                                         else ""
                                     )
@@ -1150,7 +1149,7 @@ def evaluate_annotation_cell_impl(
     _bump_evaluation_counters = tasks._bump_evaluation_counters
     _classify_cell_failure = tasks._classify_cell_failure
     _extract_field_value_from_annotation = tasks._extract_field_value_from_annotation
-    _get_insensitive = tasks._get_insensitive
+    get_insensitive = tasks.get_insensitive
     _llm_judge_columns_from_result = tasks._llm_judge_columns_from_result
     _pop_judge_reasoning = tasks._pop_judge_reasoning
     _normalize_field_key = tasks._normalize_field_key
@@ -1289,11 +1288,8 @@ def evaluate_annotation_cell_impl(
                         if gt_key not in gt_cache:
                             if not ref_field:
                                 gt_cache[gt_key] = None
-                            elif ref_field.startswith("task."):
-                                data_field = ref_field[5:]
-                                gt_cache[gt_key] = task.data.get(data_field) if task.data else None
                             else:
-                                gt_cache[gt_key] = task.data.get(ref_field) if task.data else None
+                                gt_cache[gt_key] = task_data_value(task.data, ref_field)
                         ground_truth = gt_cache[gt_key]
                         if ground_truth is None and reads_references_itself:
                             ground_truth = _first_task_reference(
@@ -1347,8 +1343,8 @@ def evaluate_annotation_cell_impl(
                                 eval_ground_truth = str(ground_truth) if ground_truth else ""
                                 if metric in ("llm_judge_falloesung", "llm_judge_rubric") and task.data:
                                     muster = (
-                                        _get_insensitive(task.data, "musterloesung")
-                                        or _get_insensitive(task.data, "musterlösung")
+                                        get_insensitive(task.data, "musterloesung")
+                                        or get_insensitive(task.data, "musterlösung")
                                     )
                                     if muster:
                                         eval_ground_truth = str(muster)
@@ -1491,7 +1487,7 @@ def evaluate_annotation_cell_impl(
                                             ),
                                         )()
                                         sachverhalt = (
-                                            _get_insensitive(task.data, "sachverhalt")
+                                            get_insensitive(task.data, "sachverhalt")
                                             if task.data
                                             else ""
                                         )

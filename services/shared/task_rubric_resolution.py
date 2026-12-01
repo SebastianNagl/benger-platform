@@ -17,9 +17,15 @@ Selection:
   newest non-archived sheet, the lever for crossed rubric-source x judge
   designs. On a project with ``rubric_review_required`` only a sheet a person
   confirmed (``review_state == 'confirmed'``) counts there, so the selector
-  never grades with a sheet that bypassed the check. The default path needs
-  no such filter: in those projects a sheet becomes active only once
-  confirmed (``task_rubric_service.activate_task_rubric``).
+  never grades with a sheet that bypassed the check. The default path takes
+  the active sheet as it is: while the flag is on, a sheet is activated only
+  once confirmed (``task_rubric_service.activate_task_rubric``), but
+  switching the flag on leaves a sheet that was already active in place, and
+  it keeps grading.
+
+Every reader that sizes or runs a sheet judge goes through
+:func:`resolve_grading_rubric`, the cost estimate included, so estimate and
+execution use the same sheet.
 
 A sheet whose ``criteria`` carry no ``max_score`` cannot drive the
 multi-dimension grading and counts as missing.

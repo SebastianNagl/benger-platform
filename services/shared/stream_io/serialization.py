@@ -59,7 +59,6 @@ def empty_export_stats() -> dict:
         "total_likert_scale_evaluations": 0,
         "total_members": 0,
         "total_assignments": 0,
-        "total_post_annotation_responses": 0,
         "total_questionnaire_responses": 0,
         "total_grading_feedback": 0,
     }
@@ -94,8 +93,6 @@ def build_project_export_data(project, organization_id) -> dict:
         "require_comment_on_skip": project.require_comment_on_skip,
         "require_confirm_before_submit": project.require_confirm_before_submit,
         "is_archived": project.is_archived,
-        "questionnaire_enabled": project.questionnaire_enabled,
-        "questionnaire_config": project.questionnaire_config,
         "randomize_task_order": project.randomize_task_order,
         "instructions_always_visible": project.instructions_always_visible,
         "conditional_instructions": project.conditional_instructions,
@@ -129,6 +126,7 @@ def build_project_export_data(project, organization_id) -> dict:
         "annotator_step_detail_after_submit": (
             project.annotator_step_detail_after_submit
         ),
+        "grading_release_mode": getattr(project, "grading_release_mode", None),
         "immediate_evaluation_enabled": project.immediate_evaluation_enabled,
         "annotation_time_limit_enabled": project.annotation_time_limit_enabled,
         "annotation_time_limit_seconds": project.annotation_time_limit_seconds,
@@ -358,21 +356,6 @@ def serialize_questionnaire_response_row(r) -> dict:
         "subject_key": r.subject_key,
         "skipped": bool(r.skipped),
         "result": r.result,
-        "created_at": _iso(r.created_at),
-    }
-
-
-def serialize_post_annotation_response_row(r) -> dict:
-    """An after_submit answer in the #1208 ``post_annotation_responses``
-    shape, which exports keep carrying for one release."""
-    return {
-        "id": r.id,
-        "annotation_id": r.annotation_id,
-        "task_id": r.task_id,
-        "project_id": r.project_id,
-        "user_id": r.user_id,
-        "result": r.result,
-        "config_hash": r.config_hash,
         "created_at": _iso(r.created_at),
     }
 

@@ -16,7 +16,7 @@ from feature_flags.deps import flag_on
 from feature_flags.registry import VARIANT_EXPERIMENTS
 from generation_fidelity import max_runs_per_task
 from project_models import Project
-from routers.projects.helpers import check_project_accessible_async
+from services.project_access import check_project_accessible_async
 
 router = APIRouter()
 

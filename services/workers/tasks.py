@@ -57,7 +57,7 @@ def _apply_metric_max_tokens_floor(
     return floor
 
 
-def _clamp_temperature_to_constraint(
+def clamp_temperature_to_constraint(
     temperature: Optional[float],
     parameter_constraints: Optional[Dict[str, Any]],
 ) -> Tuple[Optional[float], Optional[float]]:
@@ -92,6 +92,10 @@ def _clamp_temperature_to_constraint(
     if temperature is not None and max_temp is not None and temperature > max_temp:
         return max_temp, pre
     return temperature, None
+
+
+# Old private spelling, kept for the extended overlay (tests/contracts/overlay_imports.json).
+_clamp_temperature_to_constraint = clamp_temperature_to_constraint
 
 
 def _resolve_param(
@@ -146,7 +150,7 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 
-def _get_insensitive(d: dict, key: str, default=""):
+def get_insensitive(d: dict, key: str, default=""):
     """Get a value from dict with case-insensitive key lookup. Prefers exact match."""
     if key in d:
         return d[key]
@@ -155,6 +159,10 @@ def _get_insensitive(d: dict, key: str, default=""):
         if k.lower() == lower:
             return d[k]
     return default
+
+
+# Old private spelling, kept for the extended overlay (tests/contracts/overlay_imports.json).
+_get_insensitive = get_insensitive
 
 
 # Raw control characters that must never reach persisted judge text —
@@ -360,10 +368,10 @@ from evaluation_planning import (  # noqa: E402,F401
 # 40-100 steps for a real Korrekturbogen — which the 1500-token system default
 # (or a small catalog recommendation) truncates mid-document. The floor only
 # lifts values that came from the "system" / "recommended" tiers; an explicit
-# metric_parameters.max_tokens (user tier) always wins. The number itself
-# (RUBRIC_JUDGE_MAX_TOKENS, measured) lives in model_defaults so the metric
-# registry and the extended rubric lanes set the same budget; it is
-# re-exported here for worker callers.
+# metric_parameters.max_tokens (user tier) always wins. The numbers (measured;
+# the rubric, Falllösung and feedback judges) live in model_defaults so the
+# metric registry and the extension lanes set the same budgets;
+# RUBRIC_JUDGE_MAX_TOKENS is re-exported here for worker callers.
 from model_defaults import (  # noqa: E402
     METRIC_MAX_TOKENS_FLOOR,
     RUBRIC_JUDGE_MAX_TOKENS,  # noqa: F401  re-export
@@ -649,7 +657,7 @@ def _mark_immediate_run_failed(
 
     Every error path used to leave the row on ``running``. That is not a cosmetic
     detail: the frontend poller keeps spinning until its own 540s ceiling and
-    only then soft-fails, AND ``_existing_immediate_run`` treats ``running`` as
+    only then soft-fails, AND ``existing_immediate_run`` treats ``running`` as
     in-flight, so the hourly sweep never retries the annotation either. The
     dispatch path in shared/immediate_eval_dispatch.py already guards this same
     case; this is the worker-side half.
@@ -1896,6 +1904,15 @@ def run_evaluation(
                 [c for c in evaluation_configs if c.get("enabled", True)],
                 lambda name: flag_enabled_or_default(db, evaluation.created_by, name),
             )
+            # The project's release mode decides, for every config alike,
+            # whether its gradings of submitted answers (first gradings and
+            # re-gradings) are released or wait for a teacher
+            # (grading_basis.apply_release_mode).
+            from grading_basis import apply_release_mode, project_release_mode
+
+            enabled_configs = apply_release_mode(
+                enabled_configs, project_release_mode(project, enabled_configs)
+            )
             if not enabled_configs:
                 evaluation.status = "failed"
                 evaluation.error_message = "No enabled evaluation configurations"
@@ -2107,7 +2124,7 @@ def run_evaluation(
                             judge_constraints = (
                                 getattr(judge_model_obj, "parameter_constraints", None) or None
                             )
-                            judge_temp, _temp_clamped_from = _clamp_temperature_to_constraint(
+                            judge_temp, _temp_clamped_from = clamp_temperature_to_constraint(
                                 judge_temp, judge_constraints
                             )
                             if _temp_clamped_from is not None and "temperature" in judge_provenance:
@@ -2561,8 +2578,9 @@ def run_evaluation(
                 if evaluation.eval_metadata else None
             )
 
-            # A re-grade cell runs only the configs it re-grades and writes
-            # its answer rows as drafts (grading_basis.stamp_rows).
+            # A re-grade cell runs only the configs it re-grades; in a review
+            # project it writes its answer rows as drafts, in an immediate
+            # one they replace the visible grading (grading_basis.stamp_rows).
             regrade_kwargs = {"regrade": True} if outdated_only else {}
             header_sigs = []
             for (cell_task_id, cell_gen_id, cell_already_done) in gen_cells:
@@ -2952,24 +2970,32 @@ def _run_grading_finalize_hook(evaluation_run_id: str, success: bool) -> None:
 def _stamp_immediate_grading_basis(task_evals, configs) -> None:
     """Record on each row of an immediate grading the grading scheme its
     config graded it on and, for a config that holds its grading on submit
-    (``auto_release: false``), the held draft review
+    (a project in review mode, ``grading_basis.holds_first_grading``), the
+    held draft review
     (``grading_basis.stamp_grading_basis(..., on_submit=True)``).
 
     Each config job already stores the held draft with its own row
     (``evaluation.orchestration``); this is the final pass over the run's
     rows once they are all in, and the failure handlers apply it to the rows
     committed before a run failed (:func:`_hold_committed_gradings`). A row
-    that already has a review keeps it. Never raises: a missing fingerprint
-    only makes the row count as current until the next grading; a failed
-    stamp is logged as an error.
+    that already has a review keeps it. Each row of a submitted answer
+    without an origin gets ``grading_origin = "submit"`` (core 2.101). Never
+    raises: a missing fingerprint only makes the row count as current until
+    the next grading; a failed stamp is logged as an error.
     """
     try:
         from sqlalchemy.orm.attributes import flag_modified
 
-        from grading_basis import stamp_grading_basis
+        from grading_basis import ORIGIN_SUBMIT, stamp_grading_basis
 
         by_id = {str(c.get("id")): c for c in configs or [] if c.get("id")}
         for row in task_evals or []:
+            if (
+                getattr(row, "annotation_id", None)
+                and not getattr(row, "generation_id", None)
+                and getattr(row, "grading_origin", None) is None
+            ):
+                row.grading_origin = ORIGIN_SUBMIT
             config = by_id.get(str(row.evaluation_config_id))
             if config is None:
                 continue
@@ -2982,8 +3008,10 @@ def _stamp_immediate_grading_basis(task_evals, configs) -> None:
 
 
 def _hold_committed_gradings(db, evaluation_run_id: str, configs) -> None:
-    """Apply :func:`_stamp_immediate_grading_basis` to the rows a failed run
-    already committed and commit it, so a held grading stays a draft."""
+    """Apply :func:`_stamp_immediate_grading_basis` to the rows a run already
+    committed and commit it: the rows of a failed run (so a held grading
+    stays a draft), and the rows the interactive lane wrote while the
+    evaluation lane still grades the semantic metrics."""
     try:
         from models import TaskEvaluation
 
@@ -3101,53 +3129,33 @@ def _notify_batch_grading_received(db, evaluation) -> None:
     ``details.review.released_by = "judge"``). Any other such row, a draft
     or a row a teacher released later, tells nobody here: the overlay's
     release path announces a teacher's release, so a run resumed after one
-    cannot notify a second time. Never raises.
+    cannot notify a second time.
+
+    A re-grade (``eval_metadata.regrade``, whose rows an immediate project
+    releases at write time, ``grading_basis.regrade_release_review``) and a
+    grading on submit (``evaluation_type = "immediate"``) follow that row
+    rule. A plain batch run ("start evaluation", research runs) tells only
+    the annotators whose grade it gave: the rows of the run its finalize
+    marked ``grading_origin = "gap_fill"`` that do not wait for a teacher
+    (a review project's gap fill is announced by its release;
+    :func:`_settle_batch_rows`: a
+    plain batch row never replaces another grade, and a research or other
+    tier config fills nothing; :func:`_gap_fill_recipient_rows`, core
+    2.101). Never raises.
     """
     try:
         meta = evaluation.eval_metadata or {}
         if meta.get("annotators_notified"):
             return
 
-        from sqlalchemy import text as _text
         from sqlalchemy.orm.attributes import flag_modified
 
         from notification_service import notify_evaluation_received
 
-        rows = db.execute(
-            _text(
-                """
-                SELECT DISTINCT a.completed_by
-                FROM task_evaluations te
-                JOIN annotations a ON a.id = te.annotation_id
-                WHERE te.evaluation_id = :eid AND a.completed_by IS NOT NULL
-                  AND NOT COALESCE(
-                    CASE WHEN jsonb_typeof(te.metrics) = 'object' THEN EXISTS (
-                      SELECT 1
-                      FROM jsonb_each(te.metrics) m,
-                      LATERAL (
-                        SELECT CASE
-                          WHEN jsonb_typeof(m.value) <> 'object' THEN NULL
-                          WHEN right(m.key, 8) = '_details' THEN m.value
-                          ELSE m.value -> 'details'
-                        END AS d
-                      ) x
-                      WHERE jsonb_typeof(x.d) = 'object'
-                        AND (
-                          x.d ->> 'feedback_only' = 'true'
-                          OR x.d -> 'review' ->> 'status' IS NOT NULL
-                        )
-                        AND NOT COALESCE(
-                          x.d -> 'review' ->> 'status' = 'released'
-                          AND x.d -> 'review' ->> 'released_by' = 'judge',
-                          false
-                        )
-                    ) END,
-                    false
-                  )
-                """
-            ),
-            {"eid": evaluation.id},
-        ).all()
+        if meta.get("regrade") or meta.get("evaluation_type") == "immediate":
+            rows = _released_recipient_rows(db, evaluation)
+        else:
+            rows = _gap_fill_recipient_rows(db, evaluation)
         started_by = meta.get("triggered_by") or evaluation.created_by
         recipients = sorted(
             {str(row[0]) for row in rows} - ({str(started_by)} if started_by else set())
@@ -3175,6 +3183,375 @@ def _notify_batch_grading_received(db, evaluation) -> None:
             db.rollback()
         except Exception:
             pass
+
+
+def _released_recipient_rows(db, evaluation) -> List[tuple]:
+    """``(completed_by,)`` of every annotation the run graded with a row its
+    student may see by the row rule of :func:`_notify_batch_grading_received`."""
+    from sqlalchemy import text as _text
+
+    return db.execute(
+        _text(
+            """
+            SELECT DISTINCT a.completed_by
+            FROM task_evaluations te
+            JOIN annotations a ON a.id = te.annotation_id
+            WHERE te.evaluation_id = :eid AND a.completed_by IS NOT NULL
+              AND NOT COALESCE(
+                CASE WHEN jsonb_typeof(te.metrics) = 'object' THEN EXISTS (
+                  SELECT 1
+                  FROM jsonb_each(te.metrics) m,
+                  LATERAL (
+                    SELECT CASE
+                      WHEN jsonb_typeof(m.value) <> 'object' THEN NULL
+                      WHEN right(m.key, 8) = '_details' THEN m.value
+                      ELSE m.value -> 'details'
+                    END AS d
+                  ) x
+                  WHERE jsonb_typeof(x.d) = 'object'
+                    AND (
+                      x.d ->> 'feedback_only' = 'true'
+                      OR x.d -> 'review' ->> 'status' IS NOT NULL
+                    )
+                    AND NOT COALESCE(
+                      x.d -> 'review' ->> 'status' = 'released'
+                      AND x.d -> 'review' ->> 'released_by' = 'judge',
+                      false
+                    )
+                ) END,
+                false
+              )
+            """
+        ),
+        {"eid": evaluation.id},
+    ).all()
+
+
+def _gap_filling_run_rows(db, evaluation) -> tuple:
+    """``(run_ids, gap_ids)`` of a plain batch run: the ids of its rows of a
+    submitted answer, and those of them that fill a gap
+    (``evaluation_methods.gap_filling_row_ids`` over every row of their
+    answers, with the method selection the API stored at dispatch,
+    ``eval_metadata.method_answer``, and the tier selection of now). Only
+    :func:`_settle_batch_rows` asks this."""
+    from evaluation_methods import gap_filling_row_ids
+    from models import TaskEvaluationMetricKeys as MK
+    from project_models import Annotation, Project
+
+    run_rows = (
+        db.query(MK.task_evaluation_id, MK.annotation_id)
+        .filter(
+            MK.evaluation_id == evaluation.id,
+            MK.annotation_id.isnot(None),
+            MK.generation_id.is_(None),
+        )
+        .all()
+    )
+    if not run_rows:
+        return set(), set()
+    run_ids = {str(row_id) for row_id, _ in run_rows}
+    annotation_ids = sorted({str(annotation_id) for _, annotation_id in run_rows})
+    project = db.query(Project).filter(Project.id == evaluation.project_id).first()
+    method_answer = (evaluation.eval_metadata or {}).get("method_answer")
+    gap_ids: set = set()
+    for i in range(0, len(annotation_ids), 1000):
+        cell_rows = (
+            db.query(
+                MK.task_evaluation_id.label("id"),
+                MK.task_id,
+                MK.annotation_id,
+                MK.generation_id,
+                MK.field_name,
+                MK.evaluation_config_id,
+                MK.metrics_lite.label("metrics"),
+                MK.created_at,
+                MK.review_status,
+                MK.has_result,
+                MK.gap_fill_only,
+                MK.grading_origin,
+                Annotation.completed_by,
+            )
+            .join(Annotation, Annotation.id == MK.annotation_id)
+            .filter(
+                MK.annotation_id.in_(annotation_ids[i : i + 1000]),
+                MK.generation_id.is_(None),
+            )
+            .all()
+        )
+        gap_ids |= gap_filling_row_ids(db, project, cell_rows, run_ids, method_answer)
+    return run_ids, gap_ids
+
+
+def _gap_fill_recipient_rows(db, evaluation) -> List[tuple]:
+    """``(completed_by,)`` of every annotation a plain batch run gave its
+    grade by filling a gap: its rows :func:`_settle_batch_rows` marked
+    ``grading_origin = "gap_fill"`` that do not wait for a teacher. A held
+    gap fill of a review project is nobody's grade until the teacher
+    releases it, and that release announces it (core 2.103)."""
+    from sqlalchemy import not_
+
+    from current_scores import sql_awaits_release
+    from grading_basis import ORIGIN_GAP_FILL
+    from models import TaskEvaluationMetricKeys as MK
+    from project_models import Annotation
+
+    return (
+        db.query(Annotation.completed_by)
+        .join(MK, MK.annotation_id == Annotation.id)
+        .filter(
+            MK.evaluation_id == evaluation.id,
+            MK.grading_origin == ORIGIN_GAP_FILL,
+            not_(sql_awaits_release(MK.review_status, MK.metrics_lite)),
+            Annotation.completed_by.isnot(None),
+        )
+        .distinct()
+        .all()
+    )
+
+
+def _settle_batch_rows(db, evaluation) -> None:
+    """Decide once which answer rows of a plain batch run filled a gap
+    (:func:`_gap_filling_run_rows`) and store it: such a row gets
+    ``grading_origin = "gap_fill"`` and is the student's grade from then on;
+    every other ``batch`` row of the run loses the judge's write-time release
+    (``grading_basis.batch_release_review``), so it is never released,
+    announced or shown to a student (core 2.101). In a review project the
+    gap-filling row stays a held draft: it is its cell's waiting draft, and
+    the teacher's release makes it the grade (core 2.103). A re-grade run and a
+    grading on submit are left alone, so is a row whose review is anything
+    else (a writer's own review, a held draft, a teacher's release). Runs in
+    the caller's transaction, holding a per-project advisory lock until it
+    ends, so two runs of one project settle one after the other and the
+    second sees the first one's ``gap_fill`` rows."""
+    meta = evaluation.eval_metadata or {}
+    if meta.get("regrade") or meta.get("evaluation_type") == "immediate":
+        return
+    from sqlalchemy import text as _text
+    from sqlalchemy.orm.attributes import flag_modified
+
+    from grading_basis import ORIGIN_BATCH, ORIGIN_GAP_FILL, withdraw_batch_release
+    from models import TaskEvaluation
+
+    db.execute(
+        _text("SELECT pg_advisory_xact_lock(hashtext(:k))"),
+        {"k": f"settle_batch_rows:{evaluation.project_id}"},
+    )
+    run_ids, gap_ids = _gap_filling_run_rows(db, evaluation)
+    ids = sorted(run_ids)
+    for i in range(0, len(ids), 1000):
+        rows = (
+            db.query(TaskEvaluation)
+            .filter(
+                TaskEvaluation.id.in_(ids[i : i + 1000]),
+                TaskEvaluation.grading_origin == ORIGIN_BATCH,
+            )
+            .all()
+        )
+        for row in rows:
+            if str(row.id) in gap_ids:
+                row.grading_origin = ORIGIN_GAP_FILL
+                continue
+            withdrawn = withdraw_batch_release(row.metrics)
+            if withdrawn is not row.metrics:
+                row.metrics = withdrawn
+                flag_modified(row, "metrics")
+
+
+def _settle_batch_rows_of_ended_run(db, evaluation_id: str) -> None:
+    """:func:`_settle_batch_rows` for a run that ended
+    without its normal completion (cancelled, or a finalize that crashed),
+    committed. Never raises."""
+    try:
+        from models import EvaluationRun
+
+        evaluation = db.query(EvaluationRun).filter(EvaluationRun.id == evaluation_id).first()
+        if evaluation is not None:
+            _settle_batch_rows(db, evaluation)
+            db.commit()
+    except Exception as withdraw_err:
+        logger.error(
+            f"batch rows of run {evaluation_id} not settled: {withdraw_err}"
+        )
+        db.rollback()
+
+
+def _complete_immediate_run(
+    db,
+    dispatch_eval_id: str,
+    eligible_configs: List[Dict[str, Any]],
+    *,
+    graded: bool,
+    skipped_configs: List[Dict[str, Any]],
+    annotation_id: Optional[str],
+) -> None:
+    """Flip a grading on submit to ``completed`` once all its methods have
+    written their rows: settle its judge runs, stamp the grading basis on its
+    rows and roll their scores up into ``EvaluationRun.metrics``.
+
+    ``graded`` False: no config found an answer, the run records
+    ``nothing_to_grade`` with ``skipped_configs``. Called by the lane that
+    finishes the grading: ``run_single_sample_evaluation``, or
+    ``run_single_sample_heavy_metrics`` when the grading has semantic
+    metrics.
+    """
+    from models import EvaluationRun, TaskEvaluation
+    from task_rubric_resolution import RUBRIC_MISSING
+
+    # Settle the judge_run children from their produced rows BEFORE the
+    # parent flips terminal — the immediate path used to skip this
+    # entirely, stranding every immediate grading's judge_runs at
+    # 'running' with NULL completed_at/samples_evaluated forever.
+    _finalize_judge_runs_by_rows(db, dispatch_eval_id)
+
+    # Mark the dispatch run as completed and aggregate metrics
+    eval_run = db.query(EvaluationRun).filter(EvaluationRun.id == dispatch_eval_id).first()
+    if eval_run:
+        from datetime import datetime as _dt_now
+
+        eval_run.status = "completed"
+        eval_run.completed_at = _dt_now.now()
+
+        if not graded:
+            # Nothing to grade: no config found an answer (empty
+            # submission, missing field, or model-only configs). Say so
+            # on the run instead of finishing silently. It stays
+            # `completed`, so the results modal lists the methods as
+            # skipped rather than as a failed grading.
+            eval_run.samples_evaluated = 0
+            skip_reasons = {c.get("reason") for c in skipped_configs}
+            eval_run.eval_metadata = {
+                **(eval_run.eval_metadata or {}),
+                "nothing_to_grade": {
+                    # Every config waited for a sheet: say so, the
+                    # grading is not empty, it is not possible yet.
+                    "reason": (
+                        RUBRIC_MISSING
+                        if skip_reasons == {RUBRIC_MISSING}
+                        else "no_prediction_value"
+                    ),
+                    "skipped_configs": skipped_configs,
+                },
+            }
+            logger.warning(
+                "[SingleSampleEval] run %s annotation %s: nothing to grade, "
+                "all %d config(s) skipped",
+                dispatch_eval_id,
+                annotation_id,
+                len(skipped_configs),
+            )
+
+        # Aggregate TaskEvaluation scores into EvaluationRun.metrics
+        # so the comparison table on /evaluations can display them.
+        # Re-query in this session — the rows were written by the worker
+        # threads' sessions and committed.
+        task_evals = db.query(TaskEvaluation).filter(
+            TaskEvaluation.evaluation_id == dispatch_eval_id
+        ).all()
+        _stamp_immediate_grading_basis(task_evals, eligible_configs)
+
+        if task_evals:
+            from collections import defaultdict
+            metric_scores = defaultdict(list)
+            skip_suffixes = ("_details", "_response", "_raw", "_passed")
+            for te in task_evals:
+                field_name = te.field_name or "annotation"
+                for metric_name, score in (te.metrics or {}).items():
+                    if metric_name == "raw_score" or any(metric_name.endswith(s) for s in skip_suffixes):
+                        continue
+                    # Unified shape {value, method, details}: pull the
+                    # numeric `value`. Legacy bare floats pass straight
+                    # through. Anything else (None/str/dict-without-value)
+                    # is not aggregatable.
+                    if isinstance(score, dict):
+                        inner = score.get("value")
+                        if isinstance(inner, (int, float)):
+                            metric_scores[(field_name, metric_name)].append(inner)
+                    elif isinstance(score, (int, float)):
+                        metric_scores[(field_name, metric_name)].append(score)
+
+            aggregated = {}
+            for (field_name, metric_name), scores in metric_scores.items():
+                # `f"{field_name}|{metric_name}"` is the key shape the
+                # /evaluations comparison table already parses for batch
+                # runs, so it renders immediate runs with no extra parser.
+                # Note this rollup is a lossy SUMMARY, not byte-parity with
+                # batch: batch encodes the config id into field_name, so two
+                # configs grading the same field with the same metric stay
+                # distinct there, whereas here they average into one bucket.
+                # The per-config breakdown is preserved in the TaskEvaluation
+                # rows (and surfaced per-method by the modal); this map is
+                # only the headline number for the comparison table.
+                key = f"{field_name}|{metric_name}"
+                aggregated[key] = sum(scores) / len(scores)
+
+            eval_run.metrics = aggregated
+            eval_run.samples_evaluated = len(task_evals)
+            # Unlocks the per-sample drill-down on the eval detail page
+            # (frontend gates the samples fetch on this flag) — batch
+            # finalization sets it, the immediate path never did.
+            eval_run.has_sample_results = True
+
+            # Normalize eval_metadata to include evaluation_configs with full structure
+            if eval_run.eval_metadata and "configs" in eval_run.eval_metadata and "evaluation_configs" not in eval_run.eval_metadata:
+                eval_run.eval_metadata = {
+                    **eval_run.eval_metadata,
+                    "evaluation_configs": [
+                        {
+                            "id": c.get("metric", ""),
+                            "metric": c.get("metric", ""),
+                            "display_name": c.get("display_name", c.get("metric", "")),
+                            "prediction_fields": [],
+                            "reference_fields": [],
+                            "enabled": True,
+                        }
+                        for c in eval_run.eval_metadata["configs"]
+                    ],
+                }
+
+        db.commit()
+
+
+def _settle_immediate_grading(
+    db,
+    dispatch_eval_id: str,
+    results: List[Any],
+    project_id: str,
+    task_id: str,
+    annotation_id: Optional[str],
+    *,
+    graded: bool,
+) -> None:
+    """Settle a grading on submit once (the extension's finalize hook) and,
+    when it succeeded, tell the student it arrived.
+
+    A run that graded nothing is not a successful grading: the finalize
+    hook voids a metered ledger row (no charge, a claimed free slot is
+    released) and no "grade received" notice goes out. A grading whose
+    semantic metrics still run on the evaluation lane is settled by the
+    lane that graded its other methods, as soon as their results are in;
+    the evaluation lane settles it only when it had no other method.
+    """
+    grading_succeeded = graded and not any(
+        isinstance(r, dict) and r.get("status") == "error" for r in results
+    )
+    _run_grading_finalize_hook(dispatch_eval_id, grading_succeeded)
+    if grading_succeeded:
+        _notify_immediate_grading_received(
+            db, dispatch_eval_id, project_id, task_id, annotation_id
+        )
+
+
+from celery_queues import HEAVY_LANE_TASK  # noqa: E402
+
+
+def _send_heavy_lane(kwargs: Dict[str, Any]) -> None:
+    """Queue the semantic metrics of a grading on submit on the evaluation
+    lane (``celery_queues``: the pool that holds the embedding models)."""
+    import celery_queues
+
+    app.send_task(
+        HEAVY_LANE_TASK, kwargs=kwargs, queue=celery_queues.queue_for(HEAVY_LANE_TASK)
+    )
 
 
 @app.task(name="tasks.run_single_sample_evaluation", bind=True)
@@ -3213,7 +3590,7 @@ def run_single_sample_evaluation(
 
     db = SessionLocal()
     try:
-        from models import EvaluationRun, TaskEvaluation
+        from models import EvaluationRun
         from project_models import Project
 
         # Phase 6.4: snapshot the project's schema state at run-start so
@@ -3224,6 +3601,17 @@ def run_single_sample_evaluation(
         project_for_snapshot = (
             db.query(Project).filter(Project.id == project_id).first()
         )
+        # The project's release mode decides, for every config alike,
+        # whether this grading is released or waits for a teacher
+        # (grading_basis.apply_release_mode); the failure handlers below hold
+        # committed rows with the same configs.
+        if project_for_snapshot is not None:
+            from grading_basis import apply_release_mode, project_release_mode
+
+            evaluation_configs = apply_release_mode(
+                evaluation_configs,
+                project_release_mode(project_for_snapshot, evaluation_configs),
+            )
         run_provenance: Dict[str, Any] = {}
         if project_for_snapshot is not None:
             run_provenance = {
@@ -3235,19 +3623,15 @@ def run_single_sample_evaluation(
                 "spacy_de_model_version": "de_core_news_md@3.7.0",
             }
 
-        # Immediate eval runs deterministic metrics + LLM judges only.
-        # Human-graded Korrektur (scored by a person) and heavy/semantic
-        # metrics (transformer-model loads — too slow for instant feedback,
-        # OOM risk on the interactive fleet) are filtered out. The dispatcher
-        # already excludes them; doing it here too guarantees expected ==
-        # actual so the polling endpoint's completion detection is exact.
-        from feature_flags.worker import flag_enabled_or_default
-        from metric_filters import is_immediate_eligible, without_flagged_metrics
+        # The one rule for what a grading on submit runs
+        # (immediate_eval_dispatch.immediate_configs): every automatic method
+        # except human Korrektur and a metric whose feature flag is off for
+        # the submitter. The dispatcher lists the same configs; a run listed
+        # by another path loses the ones left out here (below), so the
+        # polling endpoint's completion detection stays exact.
+        from immediate_eval_dispatch import immediate_configs
 
-        eligible_configs = without_flagged_metrics(
-            [c for c in evaluation_configs if is_immediate_eligible(c.get("metric", ""))],
-            lambda name: flag_enabled_or_default(db, user_id, name),
-        )
+        eligible_configs = immediate_configs(db, user_id, evaluation_configs)
 
         # Per-dispatch EvaluationRun. The API pre-creates this row at dispatch
         # (so polling finds the expected method list immediately); get-or-create
@@ -3295,6 +3679,20 @@ def run_single_sample_evaluation(
             if not meta.get("configs"):
                 meta["configs"] = configs_meta
                 meta["expected_config_count"] = len(eligible_configs)
+            else:
+                # A listed method this grading does not run (e.g. a metric of
+                # a feature flag that is off for the submitter) is no method
+                # of this run: the modal would show it as skipped for a
+                # reason it never had.
+                run_ids = {c["id"] for c in configs_meta}
+                listed = [
+                    c
+                    for c in meta["configs"]
+                    if isinstance(c, dict) and (c.get("id") or c.get("metric")) in run_ids
+                ]
+                if len(listed) != len(meta["configs"]):
+                    meta["configs"] = listed
+                    meta["expected_config_count"] = len(listed)
             eval_run.eval_metadata = meta
             eval_run.status = "running"
             flag_modified(eval_run, "eval_metadata")
@@ -3466,7 +3864,7 @@ def run_single_sample_evaluation(
                 judge_constraints = (
                     getattr(judge_model_obj, "parameter_constraints", None) or None
                 )
-                _clamped_temp, _temp_clamped_from = _clamp_temperature_to_constraint(
+                _clamped_temp, _temp_clamped_from = clamp_temperature_to_constraint(
                     judge_provenance["temperature"]["value"], judge_constraints
                 )
                 if _temp_clamped_from is not None:
@@ -3550,12 +3948,10 @@ def run_single_sample_evaluation(
             )
             reference_value = None
 
+            from metric_filters import task_data_value
+
             for rf in ref_fields:
-                if rf.startswith("task."):
-                    data_field = rf[5:]
-                    reference_value = task_data.get(data_field) if task_data else None
-                elif task_data and rf in task_data:
-                    reference_value = task_data.get(rf)
+                reference_value = task_data_value(task_data, rf)
                 if reference_value is not None:
                     break
 
@@ -3597,8 +3993,14 @@ def run_single_sample_evaluation(
         # ---- Fan out: each job computes + persists in its OWN session on a
         # worker thread. LLM judges are I/O-bound, so wall-clock ≈ slowest
         # job, not the sum — which keeps a multi-method submit inside the
-        # frontend's poll budget. Heavy/semantic metrics are already gated
-        # out, so no transformer-model loads land on these threads. ----
+        # frontend's poll budget. Semantic metrics (HEAVY_METRICS) load
+        # embedding models, which this pool does not hold: they go to the
+        # evaluation lane once the other methods are graded, and the run
+        # stays open (the modal lists them as pending) until they are in. ----
+        from metric_filters import is_heavy_metric
+
+        heavy_jobs = [j for j in jobs if is_heavy_metric(j["metric_type"])]
+        jobs = [j for j in jobs if not is_heavy_metric(j["metric_type"])]
         results = []
         if jobs:
             from concurrent.futures import ThreadPoolExecutor
@@ -3627,131 +4029,63 @@ def run_single_sample_evaluation(
                         logger.error(f"[SingleSampleEval] config job crashed: {e}")
                         results.append({"status": "error", "error": str(e)})
 
-        # Settle the judge_run children from their produced rows BEFORE the
-        # parent flips terminal — the immediate path used to skip this
-        # entirely, stranding every immediate grading's judge_runs at
-        # 'running' with NULL completed_at/samples_evaluated forever.
-        _finalize_judge_runs_by_rows(db, dispatch_eval_id)
+        if heavy_jobs:
+            # This lane's rows are the student's results already: give them
+            # their grading basis and origin now (the evaluation lane's
+            # completion stamps its own rows; a stamped row keeps its stamp).
+            _hold_committed_gradings(db, dispatch_eval_id, eligible_configs)
+            # What the evaluation lane needs to close the run without its
+            # results (immediate_eval_dispatch.write_heavy_lane_error_rows).
+            from immediate_eval_dispatch import HEAVY_LANE_KEY, heavy_lane_metadata
 
-        # Mark the dispatch run as completed and aggregate metrics
-        eval_run = db.query(EvaluationRun).filter(EvaluationRun.id == dispatch_eval_id).first()
-        if eval_run:
-            from datetime import datetime as _dt_now
-
-            eval_run.status = "completed"
-            eval_run.completed_at = _dt_now.now()
-
-            if not jobs:
-                # Nothing to grade: no config found an answer (empty
-                # submission, missing field, or model-only configs). Say so
-                # on the run instead of finishing silently. It stays
-                # `completed`, so the results modal lists the methods as
-                # skipped rather than as a failed grading.
-                eval_run.samples_evaluated = 0
-                skip_reasons = {c.get("reason") for c in skipped_configs}
-                eval_run.eval_metadata = {
-                    **(eval_run.eval_metadata or {}),
-                    "nothing_to_grade": {
-                        # Every config waited for a sheet: say so, the
-                        # grading is not empty, it is not possible yet.
-                        "reason": (
-                            RUBRIC_MISSING
-                            if skip_reasons == {RUBRIC_MISSING}
-                            else "no_prediction_value"
-                        ),
-                        "skipped_configs": skipped_configs,
-                    },
-                }
-                logger.warning(
-                    "[SingleSampleEval] run %s annotation %s: nothing to grade, "
-                    "all %d config(s) skipped",
-                    dispatch_eval_id,
-                    annotation_id,
-                    len(skipped_configs),
-                )
-
-            # Aggregate TaskEvaluation scores into EvaluationRun.metrics
-            # so the comparison table on /evaluations can display them.
-            # Re-query in this session — the rows were written by the worker
-            # threads' sessions and committed.
-            task_evals = db.query(TaskEvaluation).filter(
-                TaskEvaluation.evaluation_id == dispatch_eval_id
-            ).all()
-            _stamp_immediate_grading_basis(task_evals, eligible_configs)
-
-            if task_evals:
-                from collections import defaultdict
-                metric_scores = defaultdict(list)
-                skip_suffixes = ("_details", "_response", "_raw", "_passed")
-                for te in task_evals:
-                    field_name = te.field_name or "annotation"
-                    for metric_name, score in (te.metrics or {}).items():
-                        if metric_name == "raw_score" or any(metric_name.endswith(s) for s in skip_suffixes):
-                            continue
-                        # Unified shape {value, method, details}: pull the
-                        # numeric `value`. Legacy bare floats pass straight
-                        # through. Anything else (None/str/dict-without-value)
-                        # is not aggregatable.
-                        if isinstance(score, dict):
-                            inner = score.get("value")
-                            if isinstance(inner, (int, float)):
-                                metric_scores[(field_name, metric_name)].append(inner)
-                        elif isinstance(score, (int, float)):
-                            metric_scores[(field_name, metric_name)].append(score)
-
-                aggregated = {}
-                for (field_name, metric_name), scores in metric_scores.items():
-                    # `f"{field_name}|{metric_name}"` is the key shape the
-                    # /evaluations comparison table already parses for batch
-                    # runs, so it renders immediate runs with no extra parser.
-                    # Note this rollup is a lossy SUMMARY, not byte-parity with
-                    # batch: batch encodes the config id into field_name, so two
-                    # configs grading the same field with the same metric stay
-                    # distinct there, whereas here they average into one bucket.
-                    # The per-config breakdown is preserved in the TaskEvaluation
-                    # rows (and surfaced per-method by the modal); this map is
-                    # only the headline number for the comparison table.
-                    key = f"{field_name}|{metric_name}"
-                    aggregated[key] = sum(scores) / len(scores)
-
-                eval_run.metrics = aggregated
-                eval_run.samples_evaluated = len(task_evals)
-                # Unlocks the per-sample drill-down on the eval detail page
-                # (frontend gates the samples fetch on this flag) — batch
-                # finalization sets it, the immediate path never did.
-                eval_run.has_sample_results = True
-
-                # Normalize eval_metadata to include evaluation_configs with full structure
-                if eval_run.eval_metadata and "configs" in eval_run.eval_metadata and "evaluation_configs" not in eval_run.eval_metadata:
-                    eval_run.eval_metadata = {
-                        **eval_run.eval_metadata,
-                        "evaluation_configs": [
-                            {
-                                "id": c.get("metric", ""),
-                                "metric": c.get("metric", ""),
-                                "display_name": c.get("display_name", c.get("metric", "")),
-                                "prediction_fields": [],
-                                "reference_fields": [],
-                                "enabled": True,
-                            }
-                            for c in eval_run.eval_metadata["configs"]
-                        ],
-                    }
-
+            eval_run.eval_metadata = {
+                **(eval_run.eval_metadata or {}),
+                HEAVY_LANE_KEY: heavy_lane_metadata(
+                    task_id, annotation_id, heavy_jobs, settled=bool(jobs)
+                ),
+            }
+            flag_modified(eval_run, "eval_metadata")
             db.commit()
-
-        # A run that graded nothing is not a successful grading: the finalize
-        # hook voids a metered ledger row (no charge, a claimed free slot is
-        # released) and no "grade received" notice goes out.
-        grading_succeeded = bool(jobs) and not any(
-            isinstance(r, dict) and r.get("status") == "error" for r in results
-        )
-        _run_grading_finalize_hook(dispatch_eval_id, grading_succeeded)
-
-        if grading_succeeded:
-            _notify_immediate_grading_received(
-                db, dispatch_eval_id, project_id, task_id, annotation_id
+            # Queued before this lane settles: a failed send fails the run
+            # through the handlers below, with one settlement.
+            _send_heavy_lane(
+                {
+                    "evaluation_record_id": dispatch_eval_id,
+                    "project_id": project_id,
+                    "task_id": task_id,
+                    "annotation_id": annotation_id,
+                    "jobs": heavy_jobs,
+                    "evaluation_configs": eligible_configs,
+                    "task_data": task_data,
+                    "organization_id": organization_id,
+                    "user_id": user_id,
+                    "settled": bool(jobs),
+                }
             )
+            if jobs:
+                _settle_immediate_grading(
+                    db, dispatch_eval_id, results, project_id, task_id, annotation_id,
+                    graded=True,
+                )
+            return {
+                "status": "running",
+                "evaluation_record_id": evaluation_record_id,
+                "results": results,
+                "heavy_lane": [j["metric_type"] for j in heavy_jobs],
+            }
+
+        _complete_immediate_run(
+            db,
+            dispatch_eval_id,
+            eligible_configs,
+            graded=bool(jobs),
+            skipped_configs=skipped_configs,
+            annotation_id=annotation_id,
+        )
+        _settle_immediate_grading(
+            db, dispatch_eval_id, results, project_id, task_id, annotation_id,
+            graded=bool(jobs),
+        )
 
         return {
             "status": "completed",
@@ -3783,6 +4117,168 @@ def run_single_sample_evaluation(
         return {"status": "error", "message": str(e)}
     finally:
         db.close()
+
+
+@app.task(name=HEAVY_LANE_TASK, bind=True, acks_late=True, reject_on_worker_lost=True)
+def run_single_sample_heavy_metrics(
+    self,
+    evaluation_record_id: str,
+    project_id: str,
+    task_id: str,
+    annotation_id: Optional[str],
+    jobs: List[Dict[str, Any]],
+    evaluation_configs: List[Dict[str, Any]],
+    task_data: Dict[str, Any],
+    organization_id: Optional[str] = None,
+    user_id: Optional[str] = None,
+    settled: bool = False,
+) -> Dict[str, Any]:
+    """The semantic metrics of a grading on submit, on the evaluation lane.
+
+    ``run_single_sample_evaluation`` (interactive lane) grades every other
+    method of the grading, prepares one job per semantic metric
+    (``metric_filters.HEAVY_METRICS``: they load embedding models, which
+    only this lane's pool holds) and queues them here under the same run.
+    Each job writes its row as on the interactive lane (a failing one writes
+    an error row); then the run is completed with every method's row in.
+    ``settled``: the interactive lane already settled the grading and told
+    the student, because it graded other methods; otherwise this lane does.
+
+    Redelivered when its worker is lost (``acks_late``,
+    ``reject_on_worker_lost``). Each delivery is counted on the run
+    (``immediate_eval_dispatch.start_heavy_lane``); a job that already wrote
+    its row is not run again, and a run no longer in flight is left alone.
+    A delivery past ``HEAVY_LANE_MAX_DELIVERIES`` computes nothing: the
+    semantic metrics without a row get error rows and the run is closed
+    (:func:`_close_heavy_lane`), so a message that kills its worker every
+    time stops. The run is completed under its lock (``lock_in_flight_run``),
+    so no delivery completes or settles it twice.
+    """
+    from immediate_eval_dispatch import (
+        HEAVY_LANE_GAVE_UP,
+        HEAVY_LANE_MAX_DELIVERIES,
+        heavy_lane_job_has_row,
+        lock_in_flight_run,
+        start_heavy_lane,
+    )
+
+    skipped = {"status": "skipped", "evaluation_record_id": evaluation_record_id}
+    db = SessionLocal()
+    try:
+        delivery = start_heavy_lane(db, evaluation_record_id)
+        if delivery is None:
+            return skipped
+        if delivery > HEAVY_LANE_MAX_DELIVERIES:
+            logger.error(
+                "[SingleSampleEval] heavy lane: delivery %d of run %s, giving up",
+                delivery,
+                evaluation_record_id,
+            )
+            run = lock_in_flight_run(db, evaluation_record_id)
+            if run is None:
+                return skipped
+            _close_heavy_lane(
+                db, run, evaluation_configs, annotation_id, settled, HEAVY_LANE_GAVE_UP
+            )
+            return {"status": "error", "message": HEAVY_LANE_GAVE_UP}
+        results = []
+        for job in jobs:
+            if heavy_lane_job_has_row(db, evaluation_record_id, job["judge_run_id"]):
+                continue
+            results.append(
+                _run_immediate_config_job(
+                    job=job,
+                    dispatch_eval_id=evaluation_record_id,
+                    project_id=project_id,
+                    task_id=task_id,
+                    annotation_id=annotation_id,
+                    organization_id=organization_id,
+                    user_id=user_id,
+                    task_data=task_data,
+                )
+            )
+        if lock_in_flight_run(db, evaluation_record_id) is None:
+            return skipped
+        _complete_immediate_run(
+            db,
+            evaluation_record_id,
+            evaluation_configs,
+            graded=True,
+            skipped_configs=[],
+            annotation_id=annotation_id,
+        )
+        if not settled:
+            _settle_immediate_grading(
+                db, evaluation_record_id, results, project_id, task_id, annotation_id,
+                graded=True,
+            )
+        return {
+            "status": "completed",
+            "evaluation_record_id": evaluation_record_id,
+            "results": results,
+        }
+    except SoftTimeLimitExceeded:
+        logger.error(
+            "[SingleSampleEval] heavy lane: soft time limit exceeded for run %s",
+            evaluation_record_id,
+        )
+        return _fail_heavy_lane(
+            db, evaluation_record_id, evaluation_configs, annotation_id, settled,
+            "Evaluation timed out",
+        )
+    except Exception as e:
+        logger.error(f"[SingleSampleEval] heavy lane failed: {e}")
+        return _fail_heavy_lane(
+            db, evaluation_record_id, evaluation_configs, annotation_id, settled, str(e)
+        )
+    finally:
+        db.close()
+
+
+def _close_heavy_lane(db, run, evaluation_configs, annotation_id, settled, message):
+    """Complete ``run`` (locked by the caller) without the semantic metrics
+    that have no row: each gets an error row with ``message``, written in
+    the same transaction. Unless the interactive lane settled the grading,
+    it is settled as failed."""
+    from immediate_eval_dispatch import write_heavy_lane_error_rows
+
+    write_heavy_lane_error_rows(db, run, message)
+    _complete_immediate_run(
+        db,
+        run.id,
+        evaluation_configs,
+        graded=True,
+        skipped_configs=[],
+        annotation_id=annotation_id,
+    )
+    if not settled:
+        _run_grading_finalize_hook(run.id, False)
+
+
+def _fail_heavy_lane(
+    db, evaluation_record_id, evaluation_configs, annotation_id, settled, message
+):
+    """The evaluation lane's failure handling, on a run still in flight
+    (``immediate_eval_dispatch.lock_in_flight_run``).
+
+    ``settled``: the run already holds the student's grading (settled and
+    announced by the interactive lane), so it is not failed: it is closed
+    with error rows (:func:`_close_heavy_lane`). Otherwise as on the
+    interactive lane: keep held rows drafts, fail the run and settle it.
+    """
+    from immediate_eval_dispatch import lock_in_flight_run
+
+    db.rollback()
+    run = lock_in_flight_run(db, evaluation_record_id)
+    if run is None:
+        return {"status": "skipped", "evaluation_record_id": evaluation_record_id}
+    if settled:
+        _close_heavy_lane(db, run, evaluation_configs, annotation_id, settled, message)
+        return {"status": "error", "message": message}
+    _hold_committed_gradings(db, evaluation_record_id, evaluation_configs)
+    _mark_immediate_run_failed(db, evaluation_record_id, message)
+    _run_grading_finalize_hook(evaluation_record_id, False)
+    return {"status": "error", "message": message}
 
 
 # Phase 5: _evaluate_falloesung_single moved to
@@ -3846,21 +4342,86 @@ def _evaluate_llm_judge_single(
 # order, and runs the version handshake the API's extensions.py runs, so a
 # mismatched package surfaces loudly at startup, not in a silent dispatch
 # error during evaluation. Community edition (no package): a clean no-op.
+import celery_queues as _celery_queues  # noqa: E402
 import extension_registry as _extension_registry  # noqa: E402
+from worker_celery import apply_task_annotations  # noqa: E402
 
-for _ext in _extension_registry.load_all():
-    _ext_workers = _extension_registry.worker_module(_ext.name, strict=True)
-    _ext_register_tasks = getattr(_ext_workers, "register_tasks", None)
-    if _ext_register_tasks is None:
-        continue
-    with _extension_registry.owner(_ext.name):
-        _ext_register_tasks(app)
-    logger.info("Worker: %s Celery tasks registered", _ext.name)
-    # NOTE: register_metric_handlers is wired through
-    # ml_evaluation/__init__.py at module-import time (Phase 1) so
-    # the registry is already populated by the time the worker
-    # starts dispatching. We do NOT re-register here; that would
-    # replace the handler with itself and emit a noisy warning.
+
+def _app_task_names(celery_app) -> set:
+    """Names of the tasks on ``celery_app``, bound or still pending.
+
+    Before the app is finalized ``@app.task`` leaves a proxy in
+    ``app._pending`` instead of a task in ``app._tasks``; its name is read
+    from the decorator's arguments so the app is not finalized early.
+    """
+    names = set(celery_app._tasks)
+    for proxy in list(celery_app._pending):
+        if proxy.__evaluated__():
+            continue
+        fun = object.__getattribute__(proxy, "_Proxy__args")[0]
+        kwargs = object.__getattribute__(proxy, "_Proxy__kwargs")
+        names.add(kwargs.get("name") or celery_app.gen_task_name(fun.__name__, fun.__module__))
+    return names
+
+
+def _finalize_time_task_names() -> set:
+    """Names any app gains when it is finalized: Celery's built-in tasks and
+    every shared task connected so far, read from a throwaway app."""
+    from celery import Celery
+
+    probe = Celery("extension-task-probe", set_as_current=False)
+    probe.finalize()
+    return set(probe._tasks)
+
+
+def _check_extension_tasks_routed(package: str, task_names) -> None:
+    """Every task ``package`` registers must be routed by its get_task_queues().
+
+    An unrouted task would fall back to the default queue with that queue's
+    time limits. A required package refuses to start; an optional one logs.
+    """
+    unrouted = sorted(
+        name for name in task_names if _celery_queues.task_owner(name) != package
+    )
+    if not unrouted:
+        return
+    _celery_queues.note_unrouted_extension_tasks(package, unrouted)
+    message = (
+        f"Extension package {package} registers Celery tasks its get_task_queues() "
+        f"does not route: {unrouted}"
+    )
+    if _extension_registry.is_required(package):
+        raise RuntimeError(
+            f"{message}. {_extension_registry.requirement_source(package)} is set: "
+            "refusing to start."
+        )
+    logger.error("%s; they fall back to %r.", message, _celery_queues.DEFAULT_QUEUE)
+
+
+def _register_extension_tasks() -> None:
+    """Load the extension packages and register their tasks onto ``app``."""
+    for ext in _extension_registry.load_all():
+        ext_workers = _extension_registry.worker_module(ext.name, strict=True)
+        register_tasks = getattr(ext_workers, "register_tasks", None)
+        if register_tasks is None:
+            continue
+        before = _app_task_names(app) | _finalize_time_task_names()
+        with _extension_registry.owner(ext.name):
+            register_tasks(app)
+        _check_extension_tasks_routed(ext.name, _app_task_names(app) - before)
+        logger.info("Worker: %s Celery tasks registered", ext.name)
+        # NOTE: register_metric_handlers is wired through
+        # ml_evaluation/__init__.py at module-import time (Phase 1) so
+        # the registry is already populated by the time the worker
+        # starts dispatching. We do NOT re-register here; that would
+        # replace the handler with itself and emit a noisy warning.
+    # The packages' get_task_queues() names joined the routing table during
+    # load_all(); rebuild the annotations so a package task that sets no time
+    # limit of its own gets its queue's limits (its own limits always win).
+    apply_task_annotations()
+
+
+_register_extension_tasks()
 if not _extension_registry.loaded():
     logger.info("Worker: community edition (no extension package loaded)")
 else:
@@ -4746,6 +5307,8 @@ def finalize_evaluation_run(
             return {"status": "skipped", "reason": "evaluation_not_found"}
 
         if evaluation.status in ("completed", "failed", "cancelled"):
+            if evaluation.status == "cancelled":
+                _settle_batch_rows_of_ended_run(db, evaluation_id)
             logger.info(
                 f"finalize_evaluation_run: eval {evaluation_id} already terminal "
                 f"({evaluation.status}); no-op"
@@ -4871,6 +5434,7 @@ def finalize_evaluation_run(
         label_run_from_rows(db, evaluation)
         from sqlalchemy.orm.attributes import flag_modified
         flag_modified(evaluation, "eval_metadata")
+        _settle_batch_rows(db, evaluation)
         db.commit()
 
         # Event-driven recompute removed: leaderboards refresh on a fixed
@@ -4966,6 +5530,7 @@ def finalize_evaluation_run(
                 _notify_evaluation_failed(db, ev)
         except Exception:
             pass
+        _settle_batch_rows_of_ended_run(db, evaluation_id)
         return {"status": "error", "evaluation_id": evaluation_id, "error": str(e)}
     finally:
         db.close()
@@ -5448,6 +6013,26 @@ def run_analysis(self, run_id: str) -> Dict[str, Any]:
         from analysis_jobs.service import fail_escaped_run
 
         return fail_escaped_run(run_id, exc, session_factory=SessionLocal)
+
+
+# The frame hash of an analysis spec without the analysis
+# (analysis_jobs.frame_hash): the same frame read as tasks.run_analysis, only
+# its content hash is kept. Same queue and idempotence as the run.
+@app.task(
+    name="tasks.hash_analysis_frame",
+    bind=True,
+    acks_late=True,
+    max_retries=0,
+)
+def hash_analysis_frame(self, check_id: str) -> Dict[str, Any]:
+    try:
+        from analysis_jobs.frame_hash import hash_frame_impl
+
+        return hash_frame_impl(check_id, session_factory=SessionLocal)
+    except Exception as exc:
+        from analysis_jobs.frame_hash import fail_escaped_hash
+
+        return fail_escaped_hash(check_id, exc, session_factory=SessionLocal)
 
 
 # A code validation (analysis_jobs.coding): the automatic codes of a coding

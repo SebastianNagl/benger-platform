@@ -7,8 +7,8 @@ from routers.projects.helpers import (
     calculate_project_stats,
     calculate_project_stats_batch,
     get_project_organizations,
-    get_user_with_memberships,
 )
+from services.project_access import get_user_with_memberships
 
 
 def test_calculate_project_stats_batch_with_projects():

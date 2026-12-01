@@ -25,6 +25,7 @@ import { useActivityTracker } from '@/hooks/useActivityTracker'
 import { useExternalPasteGuard } from '@/hooks/useExternalPasteGuard'
 import { useModernExamLayout } from '@/hooks/useModernExamLayout'
 import { useServerDraftSync } from '@/hooks/useServerDraftSync'
+import { isMaximumAnnotationsError } from '@/lib/api/errors'
 import { projectsAPI } from '@/lib/api/projects'
 import {
   questionnairesAPI,
@@ -87,6 +88,7 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
     loading,
     getNextTask,
     createAnnotationInternal,
+    leaveFullTask,
     skipTask,
     fetchProject,
     fetchProjectTasks,
@@ -129,6 +131,15 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
 
   const [serverClockOffset, setServerClockOffset] = useState<number>(0)
   const hasSubmittedRef = useRef(false)
+
+  // The server refused the submission because the task already holds its
+  // maximum number of answers: say so (the answer was not saved) and leave
+  // the task, so it no longer looks open.
+  const refuseFullTask = async () => {
+    hasSubmittedRef.current = false
+    addToast(t('labeling.annotationCreator.taskFull'), 'error', 10000)
+    await leaveFullTask()
+  }
 
   // Instructions modal state
   const [showInstructionsModal, setShowInstructionsModal] = useState(false)
@@ -1213,6 +1224,10 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
             } as any)
           } catch (err) {
             logger.error('Auto-submit failed:', err)
+            if (isMaximumAnnotationsError(err)) {
+              await refuseFullTask()
+              return
+            }
             if (isStrictMode) setStrictTimerPhase('time_over')
             return
           }
@@ -1494,6 +1509,10 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
                     } catch (error) {
                       console.error('Failed to submit annotation:', error)
                       hasSubmittedRef.current = false
+                      if (isMaximumAnnotationsError(error)) {
+                        await refuseFullTask()
+                        return
+                      }
                       addToast(
                         t('labeling.annotationCreator.submitFailed'),
                         'error',

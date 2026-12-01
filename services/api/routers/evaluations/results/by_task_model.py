@@ -11,13 +11,14 @@ reaches both the handler's direct call and the helper's internal call.
 from ._common import *  # noqa: F401,F403  (binds _common.__all__ — the shared surface)
 import current_scores
 from human_graded_metrics import sql_scored_run
-from user_display import masked_name
+from services.member_privacy import real_name_access
+from user_display import display_name, masked_name
 
-from evaluation_methods import teacher_current_rows, teacher_rows
+from evaluation_methods import teacher_current_rows, teacher_drafts, teacher_rows
 
 from .method_selection import load_method_selection
 
-from routers.projects.helpers import can_read_all_task_content_async
+from services.project_access import can_read_all_task_content_async
 
 
 async def _require_content_access(db, user, project_id: str) -> None:
@@ -42,6 +43,11 @@ async def _add_annotator_cells(
     model_export_labels: dict,
     selection=None,
     configs_by_id=None,
+    drafts=None,
+    task_drafts=None,
+    viewer=None,
+    project_id=None,
+    revealed_columns=None,
 ) -> None:
     """Add the annotator columns (``annotator:<display>``) to a grid.
 
@@ -55,10 +61,23 @@ async def _add_annotator_cells(
     official config's, else another config of the group that has a score
     for the cell, with their history when ``include_history`` is set);
     ``configs_by_id`` are the project's configs, which decide a row's cell.
+
+    ``drafts`` are the waiting drafts of those cells (gradings waiting for a
+    teacher's release, ``current_scores.pick_cells``); each column's newest
+    draft with a score goes into ``task_drafts[task_id][column]`` as
+    ``{value, review_status, created_at, task_evaluation_id}``, next to the
+    cell's score and never instead of it.
+
+    ``viewer`` and ``project_id``: an admin whose real-name switch covers an
+    annotator (``real_name_access``) sees the real name in the column's
+    label and in the download; the column id keeps the pseudonym-based
+    ``annotator:<display>``, which stored runs and the reverse lookups key
+    on. Such columns go into ``revealed_columns``.
     """
     from models import User as DBUser
 
-    annotation_ids = list({r.annotation_id for r in rows if r.annotation_id})
+    drafts = list(drafts or [])
+    annotation_ids = list({r.annotation_id for r in [*rows, *drafts] if r.annotation_id})
     if not annotation_ids:
         return
     annotations_with_users = (
@@ -90,10 +109,47 @@ async def _add_annotator_cells(
         a.id: (a.user_id, masked_name(user_id=a.user_id, pseudonym=a.pseudonym))
         for a in annotations_with_users
     }
+    switch = await real_name_access(
+        db,
+        viewer,
+        {a.user_id for a in annotations_with_users},
+        project_id=project_id,
+    )
+    real_label_map = {
+        a.id: display_name(a, True)
+        for a in annotations_with_users
+        if switch.reveals(a.user_id)
+    }
     user_of = {a.id: a.user_id for a in annotations_with_users}
     shown = None
     if selection is not None:
         shown = teacher_rows(selection, rows, user_of, configs_by_id)
+
+    def _column(r) -> str:
+        display = annotator_name_map.get(r.annotation_id, "Unknown")
+        synthetic_model_id = f"annotator:{display}"
+        if synthetic_model_id not in model_scores:
+            model_scores[synthetic_model_id] = []
+            model_ids.append(synthetic_model_id)
+        real_label = real_label_map.get(r.annotation_id)
+        export_user_id, export_label = annotator_export_map.get(r.annotation_id, (None, "Unknown"))
+        screen_label = display
+        if real_label:
+            screen_label = real_label
+            # The switch changes the screen label, the download label or
+            # both (the download names nobody without it); mark the column
+            # whenever it changes either.
+            if (real_label != display or real_label != export_label) and (
+                revealed_columns is not None
+            ):
+                revealed_columns.add(synthetic_model_id)
+            export_label = real_label
+        model_name_map[synthetic_model_id] = f"Annotator: {screen_label}"
+        model_export_labels[synthetic_model_id] = {
+            "id": f"annotator:{export_user_id or 'unknown'}",
+            "name": f"Annotator: {export_label}",
+        }
+        return synthetic_model_id
 
     cells: dict = {}  # {(task_id, synthetic_model_id): [(official, created_at, score), ...]}
     for r in rows:
@@ -102,17 +158,7 @@ async def _add_annotator_cells(
         score = _extract_primary_score(r.metrics)
         if score is None:
             continue
-        display = annotator_name_map.get(r.annotation_id, "Unknown")
-        synthetic_model_id = f"annotator:{display}"
-        if synthetic_model_id not in model_scores:
-            model_scores[synthetic_model_id] = []
-            model_ids.append(synthetic_model_id)
-        model_name_map[synthetic_model_id] = f"Annotator: {display}"
-        export_user_id, export_label = annotator_export_map.get(r.annotation_id, (None, "Unknown"))
-        model_export_labels[synthetic_model_id] = {
-            "id": f"annotator:{export_user_id or 'unknown'}",
-            "name": f"Annotator: {export_label}",
-        }
+        synthetic_model_id = _column(r)
         own = shown is None or shown[current_scores.row_id(r)] is None
         cells.setdefault((r.task_id, synthetic_model_id), []).append((own, r.created_at, score))
 
@@ -125,6 +171,30 @@ async def _add_annotator_cells(
             value = max(entries, key=lambda e: (e[0], e[1] or epoch))[2]
         task_scores.setdefault(task_id, {})[synthetic_model_id] = value
         model_scores[synthetic_model_id].append(value)
+
+    if task_drafts is None:
+        return
+    if shown is not None:
+        shown_drafts = teacher_drafts(selection, rows, drafts, shown, user_of, configs_by_id)
+        drafts = [r for r in drafts if current_scores.row_id(r) in shown_drafts]
+    for r in drafts:
+        score = _extract_primary_score(r.metrics)
+        if score is None:
+            continue
+        synthetic_model_id = _column(r)
+        held = task_drafts.setdefault(r.task_id, {}).get(synthetic_model_id)
+        if held is not None and (held["_at"] or epoch) >= (r.created_at or epoch):
+            continue
+        task_drafts[r.task_id][synthetic_model_id] = {
+            "value": score,
+            "review_status": current_scores.row_review_status(r),
+            "created_at": r.created_at.isoformat() if r.created_at else None,
+            "task_evaluation_id": current_scores.row_id(r),
+            "_at": r.created_at,
+        }
+    for by_column in task_drafts.values():
+        for draft in by_column.values():
+            draft.pop("_at", None)
 
 
 @router.get("/{evaluation_id}/results/by-task-model")
@@ -259,9 +329,18 @@ async def get_results_by_task_model(
                             TaskEvaluation.metrics,
                             TaskEvaluation.created_at,
                             TaskEvaluation.id,
+                            review_col=current_scores.sql_review_status(TaskEvaluation.metrics),
+                            has_result_col=current_scores.sql_has_result(TaskEvaluation.metrics),
+                            gap_fill_col=current_scores.sql_gap_fill_only(
+                                TaskEvaluation.metrics, TaskEvaluation.grading_origin
+                            ),
                         ),
                     )
                     .label("rn"),
+                    current_scores.sql_awaits_release(
+                        current_scores.sql_review_status(TaskEvaluation.metrics),
+                        TaskEvaluation.metrics,
+                    ).label("awaits_release"),
                 )
                 .join(
                     GenerationModel,
@@ -282,7 +361,7 @@ async def get_results_by_task_model(
                         ranked_results.c.generation_id,
                         ranked_results.c.model_id,
                     )
-                    .where(ranked_results.c.rn == 1)
+                    .where(ranked_results.c.rn == 1, ~ranked_results.c.awaits_release)
                 )
             ).all()
 
@@ -295,23 +374,31 @@ async def get_results_by_task_model(
         # silently surfacing an evaluation of an older annotation —
         # which is what the user explicitly asked for.
 
+        annotation_drafts: list = []
         if aggregate_mean:
-            annotation_eval_results = (
-                await db.execute(
-                    select(
-                        TaskEvaluation.task_id,
-                        TaskEvaluation.annotation_id,
-                        TaskEvaluation.field_name,
-                        TaskEvaluation.metrics,
-                        TaskEvaluation.created_at,
+            # Every row of the history, but no draft waiting for its release:
+            # it is no grading yet.
+            annotation_eval_results = [
+                row
+                for row in (
+                    await db.execute(
+                        select(
+                            TaskEvaluation.task_id,
+                            TaskEvaluation.annotation_id,
+                            TaskEvaluation.field_name,
+                            TaskEvaluation.metrics,
+                            TaskEvaluation.created_at,
+                            TaskEvaluation.grading_origin,
+                        )
+                        .where(
+                            TaskEvaluation.evaluation_id == evaluation_id,
+                            TaskEvaluation.generation_id == None,  # noqa: E711
+                            TaskEvaluation.annotation_id != None,  # noqa: E711
+                        )
                     )
-                    .where(
-                        TaskEvaluation.evaluation_id == evaluation_id,
-                        TaskEvaluation.generation_id == None,  # noqa: E711
-                        TaskEvaluation.annotation_id != None,  # noqa: E711
-                    )
-                )
-            ).all()
+                ).all()
+                if not current_scores.row_awaits_release(row)
+            ]
         else:
             latest_ann = (
                 select(
@@ -342,6 +429,7 @@ async def get_results_by_task_model(
                         TaskEvaluation.evaluation_config_id,
                         TaskEvaluation.metrics,
                         TaskEvaluation.created_at,
+                        TaskEvaluation.grading_origin,
                     ).where(
                         TaskEvaluation.evaluation_id == evaluation_id,
                         TaskEvaluation.generation_id == None,  # noqa: E711
@@ -350,12 +438,13 @@ async def get_results_by_task_model(
                     )
                 )
             ).all()
-            # The current row per cell (shared/current_scores.py).
-            annotation_eval_results = list(
-                current_scores.pick_current(candidate_ann_evals, run_configs_by_id).values()
-            )
+            # The current row per cell (shared/current_scores.py) and the
+            # draft waiting for its release next to it.
+            picks = current_scores.pick_cells(candidate_ann_evals, run_configs_by_id).values()
+            annotation_eval_results = [p.current for p in picks if p.current is not None]
+            annotation_drafts = [p.draft for p in picks if p.draft is not None]
 
-        if not sample_results and not annotation_eval_results:
+        if not sample_results and not annotation_eval_results and not annotation_drafts:
             return {
                 "evaluation_id": evaluation_id,
                 "models": [],
@@ -375,6 +464,8 @@ async def get_results_by_task_model(
         )
         model_name_map = {m.id: m.name for m in llm_models}
         model_export_labels: dict = {}
+        # Annotator columns labelled by real name because of a switch.
+        revealed_columns: set = set()
 
         # For models not in LLMModel table, use the model_id as the name
         for model_id in model_ids:
@@ -391,6 +482,7 @@ async def get_results_by_task_model(
         all_task_ids = list(set(
             [r.task_id for r in sample_results if r.task_id]
             + [r.task_id for r in annotation_eval_results if r.task_id]
+            + [r.task_id for r in annotation_drafts if r.task_id]
         ))
         task_preview_map: dict = {}
         if all_task_ids:
@@ -445,7 +537,8 @@ async def get_results_by_task_model(
                 model_scores_list[model_id].append(mean)
 
         # Process annotation-based results as synthetic annotator "models"
-        if annotation_eval_results:
+        task_drafts: dict = {}
+        if annotation_eval_results or annotation_drafts:
             await _add_annotator_cells(
                 db,
                 annotation_eval_results,
@@ -455,20 +548,27 @@ async def get_results_by_task_model(
                 model_ids=model_ids,
                 model_name_map=model_name_map,
                 model_export_labels=model_export_labels,
+                drafts=annotation_drafts,
+                task_drafts=task_drafts,
+                viewer=current_user,
+                project_id=evaluation.project_id,
+                revealed_columns=revealed_columns,
             )
 
         # Build response
         tasks_response = []
         for task_id in all_task_ids:
             scores = task_model_scores.get(task_id, {})
-            if scores:
-                tasks_response.append(
-                    {
-                        "task_id": task_id,
-                        "task_preview": task_preview_map.get(task_id, ""),
-                        "scores": scores,
-                    }
-                )
+            drafts = task_drafts.get(task_id) or {}
+            if scores or drafts:
+                entry = {
+                    "task_id": task_id,
+                    "task_preview": task_preview_map.get(task_id, ""),
+                    "scores": scores,
+                }
+                if drafts:
+                    entry["drafts"] = drafts
+                tasks_response.append(entry)
 
         # Sort tasks by task_id for consistent ordering
         tasks_response.sort(key=lambda x: x["task_id"])
@@ -496,6 +596,9 @@ async def get_results_by_task_model(
             # File-safe twin of `model_names` for the annotator columns: what
             # the grid's CSV / JSON download writes instead.
             "model_export_labels": model_export_labels,
+            # Annotator columns whose label shows a real name only because
+            # an admin's real-name switch is on (the view marks them).
+            "real_name_columns": sorted(revealed_columns),
             "tasks": tasks_response,
             "summary": summary,
         }
@@ -901,10 +1004,18 @@ async def get_project_results_by_task_model(
                 .over(
                     partition_by=cell_partition,
                     order_by=current_scores.sql_current_rank_order(
-                        MK.metrics_lite, MK.created_at, MK.task_evaluation_id
+                        MK.metrics_lite,
+                        MK.created_at,
+                        MK.task_evaluation_id,
+                        review_col=MK.review_status,
+                        has_result_col=MK.has_result,
+                        gap_fill_col=MK.gap_fill_only,
                     ),
                 )
                 .label("rn"),
+                current_scores.sql_awaits_release(MK.review_status, MK.metrics_lite).label(
+                    "awaits_release"
+                ),
             )
             .where(*gen_filters)
         ).subquery()
@@ -922,7 +1033,7 @@ async def get_project_results_by_task_model(
                     ranked.c.created_at,
                 )
                 .join(GenerationModel, ranked.c.generation_id == GenerationModel.id)
-                .where(ranked.c.rn == 1)
+                .where(ranked.c.rn == 1, ~ranked.c.awaits_release)
             )
         ).all()
         gen_shown = None
@@ -971,6 +1082,10 @@ async def get_project_results_by_task_model(
             MK.evaluation_config_id,
             MK.metrics_lite.label("metrics"),
             MK.created_at,
+            MK.review_status,
+            MK.has_result,
+            MK.gap_fill_only,
+            MK.grading_origin,
         ).where(
             # Same semi-join run scope as the gen branch (issue #280);
             # still no run-status filter (#278).
@@ -988,22 +1103,32 @@ async def get_project_results_by_task_model(
                 latest_ann_ids_subq.c.ann_id == MK.annotation_id,
             )
         annotation_eval_results = (await db.execute(ann_query)).all()
+        annotation_drafts: list = []
         if not include_history:
-            # The current row per cell (shared/current_scores.py); the
-            # project's configs resolve the on-submit rows labelled with a
-            # model-side selector to the answer field they graded.
-            annotation_eval_results = list(
-                current_scores.pick_current(
-                    annotation_eval_results, project_configs_by_id
-                ).values()
-            )
-        if selection is not None and annotation_eval_results:
+            # The current row per cell (shared/current_scores.py) and the
+            # draft waiting for its release next to it; the project's
+            # configs resolve the on-submit rows labelled with a model-side
+            # selector to the answer field they graded.
+            picks = current_scores.pick_cells(
+                annotation_eval_results, project_configs_by_id
+            ).values()
+            annotation_eval_results = [p.current for p in picks if p.current is not None]
+            annotation_drafts = [p.draft for p in picks if p.draft is not None]
+        else:
+            # Every row of the history, but no draft waiting for its release.
+            annotation_eval_results = [
+                r for r in annotation_eval_results if not current_scores.row_awaits_release(r)
+            ]
+        if selection is not None and (annotation_eval_results or annotation_drafts):
             submitter_ids = (
                 await db.execute(
                     select(Annotation.completed_by)
                     .where(
                         Annotation.id.in_(
-                            list({r.annotation_id for r in annotation_eval_results})
+                            list(
+                                {r.annotation_id for r in annotation_eval_results}
+                                | {r.annotation_id for r in annotation_drafts}
+                            )
                         )
                     )
                     .distinct()
@@ -1011,7 +1136,7 @@ async def get_project_results_by_task_model(
             ).scalars().all()
             selection = await load_method_selection(db, project, submitter_ids)
 
-        if not sample_results and not annotation_eval_results:
+        if not sample_results and not annotation_eval_results and not annotation_drafts:
             return {
                 "project_id": project_id,
                 "models": [],
@@ -1031,6 +1156,8 @@ async def get_project_results_by_task_model(
         )
         model_name_map = {m.id: m.name for m in llm_models}
         model_export_labels: dict = {}
+        # Annotator columns labelled by real name because of a switch.
+        revealed_columns: set = set()
 
         # For models not in LLMModel table, use the model_id as the name
         for model_id in model_ids:
@@ -1083,7 +1210,8 @@ async def get_project_results_by_task_model(
             model_scores[model_id].append(cell_score)
 
         # Process annotation-based results: add as synthetic annotator "models"
-        if annotation_eval_results:
+        task_drafts: dict = {}
+        if annotation_eval_results or annotation_drafts:
             await _add_annotator_cells(
                 db,
                 annotation_eval_results,
@@ -1095,6 +1223,11 @@ async def get_project_results_by_task_model(
                 model_export_labels=model_export_labels,
                 selection=selection,
                 configs_by_id=project_configs_by_id,
+                drafts=annotation_drafts,
+                task_drafts=task_drafts,
+                viewer=current_user,
+                project_id=project_id,
+                revealed_columns=revealed_columns,
             )
 
         # Get ALL project tasks (not just evaluated ones) so unevaluated tasks
@@ -1133,6 +1266,11 @@ async def get_project_results_by_task_model(
                     # clickable-n/a behavior: empty cell + annotation present
                     # = clickable (open the annotation), no annotation = grey.
                     "annotator_columns": list(annot_cols),
+                    # Per column, the grading that waits for a teacher's
+                    # release (shown labelled as a draft next to the score,
+                    # never instead of it): {value, review_status,
+                    # created_at, task_evaluation_id}.
+                    "drafts": task_drafts.get(tid, {}),
                 }
             )
 
@@ -1154,6 +1292,9 @@ async def get_project_results_by_task_model(
             # File-safe twin of `model_names` for the annotator columns: what
             # the grid's CSV / JSON download writes instead.
             "model_export_labels": model_export_labels,
+            # Annotator columns whose label shows a real name only because
+            # an admin's real-name switch is on (the view marks them).
+            "real_name_columns": sorted(revealed_columns),
             "tasks": tasks_response,
             "summary": summary,
             # Phase 6.3: how many historical runs were suppressed by
@@ -1365,7 +1506,12 @@ async def get_sample_result_by_task_model(
         project_configs_by_id = current_scores.configs_by_id(
             getattr(project, "evaluation_config", None)
         )
-        current_ids = current_scores.current_row_ids(sample_results, project_configs_by_id)
+        # A grading that waits for a teacher's release is never current; the
+        # newest of them in a cell is that cell's waiting draft, listed next
+        # to the current row and labelled as a draft.
+        cell_picks = current_scores.pick_cells(sample_results, project_configs_by_id).values()
+        current_ids = {p.current.id for p in cell_picks if p.current is not None}
+        draft_ids = {p.draft.id for p in cell_picks if p.draft is not None}
 
         submitter_of: dict = {}
         annotation_ids = list({sr.annotation_id for sr in sample_results if sr.annotation_id})
@@ -1423,10 +1569,22 @@ async def get_sample_result_by_task_model(
             return selection.is_official(_config_of(sr), submitter_of.get(sr.annotation_id))
 
         if not include_research and selection is not None:
-            sample_results = [sr for sr in sample_results if str(sr.id) in shown]
+            shown_drafts = teacher_drafts(
+                selection,
+                [p.current for p in cell_picks if p.current is not None],
+                [p.draft for p in cell_picks if p.draft is not None],
+                shown,
+                submitter_of,
+                project_configs_by_id,
+            )
+            sample_results = [
+                sr for sr in sample_results if str(sr.id) in shown or str(sr.id) in shown_drafts
+            ]
 
         if not include_history:
-            sample_results = [sr for sr in sample_results if sr.id in current_ids]
+            sample_results = [
+                sr for sr in sample_results if sr.id in current_ids or sr.id in draft_ids
+            ]
             if not model_id.startswith("annotator:") and not generation_id:
                 # The model's latest generation only, like the grid's cell.
                 latest_gen = (
@@ -1490,6 +1648,16 @@ async def get_sample_result_by_task_model(
                 "evaluation_config_id": _config_of(sr) or None,
                 # The current row of its cell; the others are history.
                 "is_current": sr.id in current_ids,
+                # The row's release state (None: never held; "released";
+                # else the status of a draft waiting for a teacher), and
+                # whether it is the waiting draft of its cell.
+                "review_status": current_scores.row_review_status(sr),
+                "is_waiting_draft": sr.id in draft_ids,
+                # How the grading came about (submit / regrade / batch /
+                # gap_fill, None before core 2.101), and whether it is a plain batch row
+                # that is not the student's grade (labelled "Batch-Ergebnis").
+                "grading_origin": sr.grading_origin,
+                "is_batch_result": current_scores.is_batch_result(sr, current_ids, draft_ids),
                 # False when the row is research data for its subject.
                 "is_official": _official(sr),
                 # The official config this row's score stands in for, when

@@ -931,7 +931,7 @@ class TestRequestPasswordReset:
         user = _mock_user()
         db.query.return_value.filter.return_value.first.return_value = user
 
-        with patch("app.auth_module.password_reset.password_reset_service") as mock_svc:
+        with patch("auth_module.password_reset.password_reset_service") as mock_svc:
             mock_svc.send_password_reset_email = AsyncMock(return_value=True)
             result = await request_password_reset(
                 reset_request=PasswordResetRequest(email="test@example.com"),
@@ -949,7 +949,7 @@ class TestRequestPasswordReset:
         user = _mock_user()
         db.query.return_value.filter.return_value.first.return_value = user
 
-        with patch("app.auth_module.password_reset.password_reset_service") as mock_svc:
+        with patch("auth_module.password_reset.password_reset_service") as mock_svc:
             mock_svc.send_password_reset_email = AsyncMock(side_effect=Exception("SMTP fail"))
             result = await request_password_reset(
                 reset_request=PasswordResetRequest(email="test@example.com"),
@@ -971,7 +971,7 @@ class TestResetPassword:
 
         db = _mock_db()
 
-        with patch("app.auth_module.password_reset.password_reset_service") as mock_svc:
+        with patch("auth_module.password_reset.password_reset_service") as mock_svc:
             mock_svc.reset_password.return_value = True
             result = reset_password(
                 reset_confirm=PasswordResetConfirm(
@@ -1004,7 +1004,7 @@ class TestResetPassword:
 
         db = _mock_db()
 
-        with patch("app.auth_module.password_reset.password_reset_service") as mock_svc:
+        with patch("auth_module.password_reset.password_reset_service") as mock_svc:
             mock_svc.reset_password.return_value = False
             with pytest.raises(HTTPException) as exc_info:
                 reset_password(

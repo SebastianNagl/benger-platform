@@ -1093,7 +1093,7 @@ class TestGetTaskBranches:
 @pytest.mark.integration
 class TestCheckTaskAssignedToUserAsyncMultiRow:
     """Regression for the ``.scalar_one_or_none()`` → ``.scalars().first()`` fix
-    in ``helpers.check_task_assigned_to_user_async``.
+    in ``project_access.check_task_assigned_to_user_async``.
 
     The ``(task_id, user_id)`` lookup is only PARTIALLY unique: the
     ``uniq_task_level_assignment`` index is ``WHERE target_type='task'``, so
@@ -1108,7 +1108,7 @@ class TestCheckTaskAssignedToUserAsyncMultiRow:
     async def test_two_item_level_assignments_same_task_user_returns_true(
         self, async_test_db, seeded
     ):
-        from routers.projects.helpers import check_task_assigned_to_user_async
+        from services.project_access import check_task_assigned_to_user_async
 
         users, org = seeded
         annotator = users[2]  # org role ANNOTATOR — does NOT bypass the check
@@ -1284,9 +1284,7 @@ class TestBulkMetadataBranches:
                 "/api/projects/tasks/bulk-metadata?merge=true",
                 json={"task_ids": target_ids, "metadata": {"batch": "b1"}},
             )
-        if resp.status_code == 422:
-            pytest.skip("bulk-metadata body binding shape differs; see uncertainty note")
-        assert resp.status_code == 200
+        assert resp.status_code == 200, resp.text
         body = resp.json()
         assert body["updated_count"] == 2
 

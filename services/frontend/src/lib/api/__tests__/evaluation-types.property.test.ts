@@ -46,6 +46,7 @@ import {
   GROUPED_METRICS,
   HUMAN_FIELD_PREFIX,
   isHumanField,
+  isMetricImmediateDelayed,
   isMetricImmediateEligible,
   isModelField,
   isSpecialFieldValue,
@@ -327,33 +328,41 @@ describe('display-scale resolution — properties', () => {
       },
     )
 
-    const EXPECTED_IMMEDIATE: Record<string, boolean> = {
-      // Heavy / transformer-loading metrics are batch-only.
-      bertscore: false,
-      moverscore: false,
-      semantic_similarity: false,
-      factcc: false,
-      qags: false,
-      coherence: false,
-      // Light metrics stay immediate-eligible (no explicit flag => default).
-      bleu: true,
-      rouge: true,
-      exact_match: true,
-      accuracy: true,
-      llm_judge_classic: true,
+    // Every core metric runs in the grading on submit; the six that load a
+    // transformer model run on the evaluation lane, so their result arrives
+    // after the others (metric_filters.HEAVY_METRICS on the backend).
+    const EXPECTED_DELAYED: Record<string, boolean> = {
+      bertscore: true,
+      moverscore: true,
+      semantic_similarity: true,
+      factcc: true,
+      qags: true,
+      coherence: true,
+      bleu: false,
+      rouge: false,
+      exact_match: false,
+      accuracy: false,
+      llm_judge_classic: false,
     }
-    it.each(Object.entries(EXPECTED_IMMEDIATE))(
-      '%s immediate_eligible=%s',
-      (key, eligible) => {
-        expect(isMetricImmediateEligible(key)).toBe(eligible)
+    it.each(Object.entries(EXPECTED_DELAYED))(
+      '%s immediate_delayed=%s and immediate-eligible',
+      (key, delayed) => {
+        expect(isMetricImmediateDelayed(key)).toBe(delayed)
+        expect(isMetricImmediateEligible(key)).toBe(true)
       },
     )
 
-    it('exactly the six heavy metrics opt out of immediate eligibility', () => {
-      // A drift guard: if a future edit flips immediate_eligible on the wrong
-      // metric, this set comparison catches it.
-      const heavy = Object.entries(METRIC_DEFINITIONS)
+    it('no core metric opts out of the grading on submit', () => {
+      const optedOut = Object.entries(METRIC_DEFINITIONS)
         .filter(([, d]) => d.immediate_eligible === false)
+        .map(([k]) => k)
+      expect(optedOut).toEqual([])
+    })
+
+    it('exactly the six heavy metrics arrive later on submit', () => {
+      // A drift guard against metric_filters.HEAVY_METRICS.
+      const heavy = Object.entries(METRIC_DEFINITIONS)
+        .filter(([, d]) => d.immediate_delayed === true)
         .map(([k]) => k)
         .sort()
       expect(heavy).toEqual(

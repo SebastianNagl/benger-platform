@@ -85,6 +85,8 @@ from sqlalchemy.orm import joinedload
 # models must be imported before project_models so the User mapper is registered
 # when project_models' relationships resolve (see benger-platform CLAUDE.md).
 from models import (
+    GRADING_REVIEW_PERSON_COLUMNS,
+    GRADING_REVIEW_PERSON_FIELDS,
     EvaluationJudgeRun,
     EvaluationRun,
     EvaluationRunMetric,
@@ -100,6 +102,8 @@ from models import (
     ResponseGeneration,
     TaskEvaluation,
     User,
+    split_diff_people,
+    split_review_people,
 )
 from project_models import (
     Annotation,
@@ -689,6 +693,16 @@ class _NestedTopFields:
             if value is not None and not isinstance(value, list):
                 raise ImportValidationError(422, f"Field '{key}' must be a list")
             setattr(self, key, value)
+
+
+def _grading_origin(te_data: Any) -> Optional[str]:
+    """The ``grading_origin`` of an exported task evaluation, when it is a
+    known one (``grading_basis.ORIGINS``); else None, so a row from an
+    export before core 2.101 ranks as before."""
+    from grading_basis import ORIGINS
+
+    value = te_data.get("grading_origin") if isinstance(te_data, dict) else None
+    return value if value in ORIGINS else None
 
 
 def _remap_rubric_ids(metrics, rubric_id_mapping):
@@ -1392,6 +1406,7 @@ def run_nested_import(
                 processing_time_ms=eval_data.get("processing_time_ms"),
                 judge_prompts_used=eval_data.get("judge_prompts_used"),
                 raw_reasoning=eval_data.get("raw_reasoning"),
+                grading_origin=_grading_origin(eval_data),
                 # Grader identity (human korrektur rows); see comment above.
                 created_by=eval_data.get("created_by"),
                 # Per-config linkage — pass through verbatim (stable strings).
@@ -2461,8 +2476,11 @@ def _insert_grading_review_event(ctx: _FullImportContext, data: dict) -> None:
     pointed at their imported rows (NULL when they did not come along, as
     after their deletion). The person follows ``matched_user_ids`` (the same
     account, the same person by email, or their own placeholder), else
-    NULL: a review is never attributed to whoever runs the import. The JSON
-    columns round-trip as exported."""
+    NULL: a review is never attributed to whoever runs the import. The same
+    holds for the people its review snapshots name (the person columns,
+    core 2.97); an export from before 2.97 still has them inside
+    ``review_before`` / ``review_after`` or ``diff``, and they move to their
+    columns the same way. The JSON columns otherwise round-trip as exported."""
     if not isinstance(data, dict):
         return
     task_id = ctx.id_mappings["tasks"].get(data.get("task_id"))
@@ -2470,9 +2488,24 @@ def _insert_grading_review_event(ctx: _FullImportContext, data: dict) -> None:
     if not task_id or not isinstance(event, str) or not event:
         return
     values = {field: data.get(field) for field in GRADING_REVIEW_EVENT_FIELDS}
+    people = {
+        column: ctx.matched_user_ids.get(data.get(column))
+        for column in GRADING_REVIEW_PERSON_FIELDS
+    }
+    for json_column in ("review_before", "review_after", "context"):
+        values[json_column], named = split_review_people(values[json_column])
+        for key, source_id in named.items():
+            column = GRADING_REVIEW_PERSON_COLUMNS.get((json_column, key))
+            if column and people[column] is None:
+                people[column] = ctx.matched_user_ids.get(source_id)
+    values["diff"], named = split_diff_people(values["diff"])
+    for column, source_id in named.items():
+        if people[column] is None:
+            people[column] = ctx.matched_user_ids.get(source_id)
     ctx.db.add(
         GradingReviewEvent(
             **values,
+            **people,
             id=str(uuid.uuid4()),
             project_id=ctx.new_project_id,
             task_id=task_id,
@@ -2799,6 +2832,7 @@ def _insert_task_evaluation(ctx: _FullImportContext, te_data: dict) -> None:
             processing_time_ms=te_data.get("processing_time_ms"),
             judge_prompts_used=te_data.get("judge_prompts_used"),
             raw_reasoning=te_data.get("raw_reasoning"),
+            grading_origin=_grading_origin(te_data),
             judge_run_id=judge_run_id,
             # Per-config linkage — config ids are stable strings, not remapped.
             evaluation_config_id=te_data.get("evaluation_config_id"),
@@ -3185,15 +3219,6 @@ def _import_questionnaires(ctx: _FullImportContext, project_data: dict) -> None:
         if q.get("id"):
             ctx.id_mappings["questionnaires"][q["id"]] = new_id
         ctx.questionnaire_by_trigger[trigger] = new_id
-    # Mirror the after_submit one into the #1208 project fields (kept for one
-    # release), so an imported project reads the same through both.
-    project = ctx.db.query(Project).filter(Project.id == ctx.new_project_id).first()
-    after = next((q for q in exported if isinstance(q, dict) and q.get("trigger") == AFTER_SUBMIT), None)
-    if project is not None and after is not None:
-        project.questionnaire_enabled = bool(after.get("enabled")) and bool(
-            (after.get("config") or "").strip()
-        )
-        project.questionnaire_config = after.get("config") or None
     ctx.db.flush()
 
 
@@ -3289,9 +3314,10 @@ def _insert_questionnaire_response(ctx: _FullImportContext, data: dict) -> None:
 
 
 def _insert_post_annotation_response(ctx: _FullImportContext, par_data: dict) -> None:
-    """An answer in the #1208 shape: exports from before the questionnaire
-    store, and the copy newer exports keep for one release (skipped here
-    when the ``questionnaire_responses`` section already brought it)."""
+    """An answer in the #1208 shape, from exports made before the
+    questionnaire store (exports from the release after it carry a copy,
+    skipped here when the ``questionnaire_responses`` section already
+    brought it)."""
     old_par_id = par_data.get("id")
     if old_par_id and old_par_id in ctx.id_mappings["questionnaire_responses"]:
         return
@@ -3689,8 +3715,6 @@ def _create_imported_project(
         require_comment_on_skip=project_data.get("require_comment_on_skip", False),
         require_confirm_before_submit=project_data.get("require_confirm_before_submit", False),
         is_archived=False,  # Always import as active project
-        questionnaire_enabled=project_data.get("questionnaire_enabled", False),
-        questionnaire_config=project_data.get("questionnaire_config"),
         randomize_task_order=project_data.get("randomize_task_order", False),
         # Alternating-instruction feature.
         instructions_always_visible=project_data.get(
@@ -3726,6 +3750,13 @@ def _create_imported_project(
         # switch", which is what those projects did.
         annotator_step_detail_after_submit=project_data.get(
             "annotator_step_detail_after_submit"
+        ),
+        # Absent (an older export) or unknown: NULL, the copy follows its
+        # configs as its source did (grading_basis.project_release_mode).
+        grading_release_mode=(
+            project_data.get("grading_release_mode")
+            if project_data.get("grading_release_mode") in ("immediate", "review")
+            else None
         ),
         immediate_evaluation_enabled=_setting(
             project_data, "immediate_evaluation_enabled", False

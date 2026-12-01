@@ -8,6 +8,7 @@ from .blinding import (
     visible_data_keys_by_project_async,
     visible_keys_match,
 )
+from annotation_submission import tasks_closed_to
 from routers.projects.deps import ProjectAccess, require_project_access
 from sqlalchemy import exists
 from services.member_privacy import NameMask, project_name_mask
@@ -19,7 +20,7 @@ def listing_org_role(memberships, attachment_groups, user_groups=None):
     (``attachment_groups``: {org_id: group_id|None}; the group role decides
     on a grouped attachment, see ``org_groups.attachment_role``). ``None``
     when no attachment gives one (participants, public visitors)."""
-    from routers.projects.helpers import _best_attachment_role
+    from services.project_access import _best_attachment_role
 
     return _best_attachment_role(memberships, attachment_groups, user_groups)
 
@@ -164,6 +165,10 @@ async def list_project_tasks(
                 func.length(func.cast(Annotation.result, String)) > 2,
             ),
         ).where(Annotation.id == None)  # noqa: E711
+        # A task that would refuse this user's submission is not open to them.
+        closed = tasks_closed_to(project, current_user.id)
+        if closed is not None:
+            query = query.where(Task.id.notin_(closed))
 
     # Exclude skipped tasks based on skip_queue setting
     skip_queue = getattr(project, 'skip_queue', 'requeue_for_others')
@@ -698,22 +703,9 @@ async def get_next_task(
             )
 
             # Enforce maximum_annotations: exclude tasks at the limit
-            if project.maximum_annotations > 0:
-                # Exclude tasks with enough completed non-cancelled annotations
-                fully_annotated = (
-                    select(Annotation.task_id)
-                    .where(
-                        Annotation.project_id == project_id,
-                        Annotation.was_cancelled == False,  # noqa: E712
-                        Annotation.result != None,  # noqa: E711
-                        func.length(func.cast(Annotation.result, String)) > 2,
-                    )
-                    .group_by(Annotation.task_id)
-                    .having(func.count(Annotation.id) >= project.maximum_annotations)
-                )
-                candidate_query = candidate_query.where(
-                    Task.id.notin_(fully_annotated)
-                )
+            closed = tasks_closed_to(project, current_user.id)
+            if closed is not None:
+                candidate_query = candidate_query.where(Task.id.notin_(closed))
 
                 # Also exclude tasks with enough active assignments (reserved slots)
                 # Prevents wasteful double-assignment when users request /next sequentially
@@ -823,6 +815,10 @@ async def get_next_task(
                 )
                 .where(Annotation.id == None)  # User hasn't annotated this task  # noqa: E711
             )
+            # Nor a task that would refuse this user's submission.
+            closed = tasks_closed_to(project, current_user.id)
+            if closed is not None:
+                unannotated_query = unannotated_query.where(Task.id.notin_(closed))
 
             # Apply skip exclusions
             if my_skips_query is not None:

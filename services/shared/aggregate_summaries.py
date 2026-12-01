@@ -141,7 +141,7 @@ def _confidence_interval(values: List[float]) -> Tuple[Optional[float], Optional
     return mean - half, mean + half
 
 
-def _confidence_interval_from_stats(
+def confidence_interval_from_stats(
     mean: float, sd: Optional[float], n: int
 ) -> Tuple[Optional[float], Optional[float]]:
     """95% t-CI of the mean from summary statistics.
@@ -168,6 +168,10 @@ def _confidence_interval_from_stats(
         return mean, mean
     half = float(sem * stats.t.ppf(0.975, n - 1))
     return mean - half, mean + half
+
+
+# Old private spelling, kept for the extended overlay (tests/contracts/overlay_imports.json).
+_confidence_interval_from_stats = confidence_interval_from_stats
 
 
 # --------------------------------------------------------------------------- #
@@ -814,7 +818,7 @@ def _aggregate_leaderboard_rows(
         else:
             mean = total / n
             score = round(mean, 4)
-            ci_lower, ci_upper = _confidence_interval_from_stats(mean, sd, n)
+            ci_lower, ci_upper = confidence_interval_from_stats(mean, sd, n)
         rows.append(
             {
                 "model_id": model_id,
@@ -1509,7 +1513,7 @@ def aggregate_model_project_rows(
     out: Dict[str, Dict[str, Any]] = {}
     for (project_id, metric_key), (n, total, sd) in buckets.items():
         mean = total / n
-        ci_lower, ci_upper = _confidence_interval_from_stats(mean, sd, n)
+        ci_lower, ci_upper = confidence_interval_from_stats(mean, sd, n)
         entry = out.setdefault(
             project_id,
             {"metrics": {}, **meta.get(project_id, _empty_bucket_meta())},

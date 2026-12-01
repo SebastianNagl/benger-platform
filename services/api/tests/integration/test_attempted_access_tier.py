@@ -30,6 +30,7 @@ from project_models import (
     MarketplaceEntitlement,
     Project,
     ProjectOrganization,
+    ProjectQuestionnaire,
     ProjectShareLink,
     ProjectShareMember,
     Task,
@@ -166,7 +167,7 @@ async def _add_all(db, *rows):
 
 async def _tier_both(db, user, project_id):
     """Resolve the tier on both lanes and assert they agree."""
-    from routers.projects.helpers import (
+    from services.project_access import (
         get_project_access_tier,
         get_project_access_tier_async,
     )
@@ -186,7 +187,7 @@ pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
 
 
 async def test_tier_matrix_own_submission_survives_every_revocation(async_test_db):
-    from routers.projects.helpers import TIER_ATTEMPTED, TIER_FULL, TIER_PARTICIPANT
+    from services.project_access import TIER_ATTEMPTED, TIER_FULL, TIER_PARTICIPANT
 
     db = async_test_db
     owner, member = _new_user(), _new_user()
@@ -328,7 +329,7 @@ async def test_leaving_keeps_the_submission(async_test_client, async_test_db):
 
 
 async def test_attempted_project_ids_twins(async_test_db):
-    from routers.projects.helpers import (
+    from services.project_access import (
         get_attempted_project_ids,
         get_attempted_project_ids_async,
         get_participant_project_ids_async,
@@ -375,7 +376,7 @@ async def test_attempted_project_ids_twins(async_test_db):
 
 
 async def test_write_tier_helpers():
-    from routers.projects.helpers import (
+    from services.project_access import (
         TIER_ATTEMPTED,
         TIER_FULL,
         TIER_PARTICIPANT,
@@ -396,7 +397,7 @@ async def test_write_tier_helpers():
 
 
 async def test_own_annotation_counts_as_assigned(async_test_db):
-    from routers.projects.helpers import (
+    from services.project_access import (
         check_task_assigned_to_user,
         check_task_assigned_to_user_async,
     )
@@ -425,7 +426,7 @@ async def test_own_annotation_counts_as_assigned(async_test_db):
 
 
 async def test_read_window_exempts_attempted(async_test_db, async_test_client):
-    from routers.projects.helpers import (
+    from services.project_access import (
         TIER_ATTEMPTED,
         TIER_PARTICIPANT,
         enforce_project_read_window,
@@ -540,11 +541,17 @@ async def test_task_endpoints_scoped_to_own_submission(async_test_client, async_
         assert r.json()["detail"]["code"] == "attempted_read_only"
         r = await async_test_client.post(f"/api/projects/{p.id}/tasks/{mine.id}/skip", json={})
         assert r.status_code == 403 and r.json()["detail"]["code"] == "attempted_read_only"
-        p.questionnaire_enabled = True
+        db.add(
+            ProjectQuestionnaire(
+                id=str(uuid.uuid4()), project_id=p.id, trigger="after_submit",
+                enabled=True, config='<View><Rating name="q" toName="q" maxRating="5"/></View>',
+                required=True, frequency="once_per_submission", version=1,
+            )
+        )
         await db.commit()
         r = await async_test_client.post(
-            f"/api/projects/{p.id}/tasks/{mine.id}/questionnaire-response",
-            json={"annotation_id": own_ann.id, "result": []},
+            f"/api/projects/{p.id}/questionnaires/after_submit/responses",
+            json={"task_id": mine.id, "annotation_id": own_ann.id, "result": []},
         )
         assert r.status_code == 403, r.text
         assert r.json()["detail"]["code"] == "attempted_read_only"

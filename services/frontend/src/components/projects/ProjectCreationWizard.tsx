@@ -44,11 +44,17 @@ import { extractFieldsFromLabelConfig } from '@/lib/labelConfig/fieldExtractor'
 import { canCreateInOrganization } from '@/lib/permissions/groupScope'
 import { defaultIconForKind } from '@/lib/projectKind'
 import { useProjectStore } from '@/stores/projectStore'
+import type { GradingReleaseMode } from '@/types/labelStudio'
 import { ArrowLeftIcon, ArrowRightIcon } from '@heroicons/react/24/outline'
 import { useRouter } from 'next/navigation'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { wizardDataJurisdictions } from './wizard/jurisdictions'
 import { preselectActiveOrganization } from './wizard/orgPreselect'
+import {
+  kindPresetPartial,
+  withReleaseModePreselection,
+  wizardReleaseMode,
+} from './wizard/releaseMode'
 import { StepAnnotationInstructions } from './wizard/StepAnnotationInstructions'
 import { StepDataImport } from './wizard/StepDataImport'
 import { StepEvaluationMethods } from './wizard/StepEvaluationMethods'
@@ -523,10 +529,10 @@ export function ProjectCreationWizard() {
           // registered type's own preset refines it afterwards.
           const preset = getWizardKindPreset(next.projectKind)
           if (preset) {
-            Object.assign(next, preset(next))
+            Object.assign(next, kindPresetPartial(next, preset))
           }
           if (registeredType?.preset) {
-            Object.assign(next, registeredType.preset(next))
+            Object.assign(next, kindPresetPartial(next, registeredType.preset))
           }
         }
         // Reverse coupling: picking the Karteikarten template while the type
@@ -546,7 +552,7 @@ export function ProjectCreationWizard() {
             next.icon = defaultIconForKind('flashcard_collection')
           }
         }
-        return next
+        return withReleaseModePreselection(next)
       })
     },
     [allTemplates],
@@ -556,7 +562,7 @@ export function ProjectCreationWizard() {
   // carries its visibility choice, so the organization preselection stays off.
   const replaceWizardData = useCallback((data: WizardData) => {
     setVisibilityTouched(true)
-    setWizardData(data)
+    setWizardData(withReleaseModePreselection(data))
   }, [])
 
   const draftCtl = useWizardDraft({
@@ -741,6 +747,7 @@ export function ProjectCreationWizard() {
       icon?: string | null
       organization_id?: string
       organization_group_id?: string | null
+      grading_release_mode: GradingReleaseMode
     } = {
       title: wizardData.title.trim(),
       description: wizardData.description.trim(),
@@ -750,6 +757,9 @@ export function ProjectCreationWizard() {
       kind:
         wizardData.projectKind === 'generic' ? null : wizardData.projectKind,
       icon: wizardData.icon.trim() || null,
+      grading_release_mode:
+        wizardData.settings.grading_release_mode ??
+        wizardReleaseMode(wizardData),
     }
     if (wizardData.visibility === 'private') {
       createData.is_private = true
@@ -958,6 +968,8 @@ export function ProjectCreationWizard() {
       s.annotation_time_limit_enabled
     updatePayload.annotation_time_limit_seconds =
       s.annotation_time_limit_seconds
+    updatePayload.grading_release_mode =
+      s.grading_release_mode ?? wizardReleaseMode(wizardData)
     updatePayload.strict_timer_enabled = s.strict_timer_enabled
     updatePayload.window_start_at = s.window_start_at
     updatePayload.window_end_at = s.window_end_at

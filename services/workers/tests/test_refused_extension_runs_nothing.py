@@ -95,14 +95,14 @@ def switched_off(monkeypatch):
     return overlay
 
 
-def _run_falloesung_immediately():
+def _run_falloesung_immediately(metric_params=None):
     import tasks as tasks_module
     from tasks import _run_immediate_config_job
 
     db = MagicMock()
     job = {
         "metric_type": FALLOESUNG,
-        "metric_params": {},
+        "metric_params": metric_params if metric_params is not None else {},
         "field_name": "loesung",
         "prediction_value": "answer text",
         "reference_value": "",
@@ -176,6 +176,22 @@ class TestImmediateFalloesung:
             result, _rows = _run_falloesung_immediately()
         overlay.compute.assert_called_once()
         assert result == {"status": "completed", "score": 1.0}
+
+    def test_an_unset_max_tokens_reaches_the_judge_at_the_floor(self, monkeypatch):
+        # gpt-5-mini needs about 4000 completion tokens with margin notes, so
+        # the extension's old 4096 default came back empty; the judge gets
+        # the 8000 floor (model_defaults.FALLOESUNG_JUDGE_MAX_TOKENS) instead.
+        overlay = _overlay(monkeypatch, compatible=[CORE_API_VERSION])
+        with patch("evaluation.orchestration._hold_written_row"):
+            _run_falloesung_immediately({"margin_notes": True})
+        sent = overlay.compute.call_args.kwargs["metric_params"]
+        assert sent == {"margin_notes": True, "max_tokens": 8000}
+
+    def test_an_explicit_max_tokens_reaches_the_judge_unchanged(self, monkeypatch):
+        overlay = _overlay(monkeypatch, compatible=[CORE_API_VERSION])
+        with patch("evaluation.orchestration._hold_written_row"):
+            _run_falloesung_immediately({"max_tokens": 3000})
+        assert overlay.compute.call_args.kwargs["metric_params"] == {"max_tokens": 3000}
 
 
 class TestTierConfigSelector:

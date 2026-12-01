@@ -390,3 +390,53 @@ describe('StepEvaluationMethods — stored fields spelled unlike the options', (
     expect(configs[0].reference_fields).toEqual(['task.musterloesung'])
   })
 })
+
+describe('StepEvaluationMethods - methods of the grading on submit', () => {
+  it('does not mark a semantic metric as batch only', () => {
+    setup([], { immediateEvaluationEnabled: true })
+    expect(screen.getByTestId('wizard-metric-bertscore')).toBeInTheDocument()
+    expect(screen.queryByTestId('metric-batch-only-bertscore')).toBeNull()
+  })
+
+  it('still marks a metric registered as never graded on submit', () => {
+    registerMetric('teacher_only_judge', {
+      name: 'teacher_only_judge',
+      display_name: 'Teacher Only Judge',
+      description: 'Graded on the teacher run',
+      category: 'Answer Judges',
+      status: 'stable',
+      supports_parameters: false,
+      immediate_eligible: false,
+    })
+    registerMetricGroup({
+      name: 'Answer Judges',
+      description: 'Registered by an overlay',
+      metrics: ['teacher_only_judge'],
+    })
+    setup([], { immediateEvaluationEnabled: true })
+    expect(
+      screen.getByTestId('metric-batch-only-teacher_only_judge'),
+    ).toBeInTheDocument()
+  })
+
+  it('shows no batch-only badge while the grading on submit is off', () => {
+    registerMetric('teacher_only_judge', {
+      name: 'teacher_only_judge',
+      display_name: 'Teacher Only Judge',
+      description: 'Graded on the teacher run',
+      category: 'Answer Judges',
+      status: 'stable',
+      supports_parameters: false,
+      immediate_eligible: false,
+    })
+    registerMetricGroup({
+      name: 'Answer Judges',
+      description: 'Registered by an overlay',
+      metrics: ['teacher_only_judge'],
+    })
+    setup([], { immediateEvaluationEnabled: false })
+    expect(
+      screen.queryByTestId('metric-batch-only-teacher_only_judge'),
+    ).toBeNull()
+  })
+})

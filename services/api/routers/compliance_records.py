@@ -264,6 +264,8 @@ def assessment_dict(row: ComplianceAssessment) -> dict:
         "limitations_text": row.limitations_text,
         "registered_at": _iso(row.registered_at),
         "attested_at": _iso(row.attested_at),
+        "attested_by": row.attested_by,
+        "attested_by_key_id": row.attested_by_key_id,
         "created_by": row.created_by,
         "created_by_key_id": row.created_by_key_id,
         "created_at": _iso(row.created_at),
@@ -476,7 +478,7 @@ async def _check_targets(
             raise HTTPException(status_code=422, detail="system_model_id: unknown model")
     project_id = fields.get("project_id")
     if project_id:
-        from routers.projects.helpers import (
+        from services.project_access import (
             check_project_accessible_async,
             get_effective_project_role_async,
         )

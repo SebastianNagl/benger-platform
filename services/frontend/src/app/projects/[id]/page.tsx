@@ -15,6 +15,10 @@
 'use client'
 
 import { ProjectAnalysesSection } from '@/components/analysis/ProjectAnalysesSection'
+import {
+  COMPLIANCE_SLOTS,
+  ComplianceInlineSlot,
+} from '@/components/compliance/ComplianceSlot'
 import { EvaluationBuilder } from '@/components/evaluation/EvaluationBuilder'
 import { EvaluationControlModal } from '@/components/evaluation/EvaluationControlModal'
 import { GenerationControlModal } from '@/components/generation/GenerationControlModal'
@@ -108,6 +112,7 @@ import { evaluationsPath } from '@/lib/results/paths'
 import { logger } from '@/lib/utils/logger'
 import { useUIStore } from '@/stores'
 import { useProjectStore } from '@/stores/projectStore'
+import type { GradingReleaseMode } from '@/types/labelStudio'
 import { computeWindowState } from '@/utils/projectWindow'
 import {
   CheckCircleIcon,
@@ -440,15 +445,6 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
   // deep-merging eval-config endpoint), so the card's auto-save lifecycle
   // stays untouched. Community builds register nothing → card unchanged.
   const ProjectGradeScale = useSlot('project-evaluation-grade-scale')
-  // Extension rows inside the Evaluation settings sub-section (e.g. grading
-  // policy switches stored on an evaluation config). The slot gets the
-  // config list being edited and hands a changed list back through
-  // `onEvaluationConfigsChange`, which runs the card's own dirty and
-  // debounced-save path; it never saves by itself. Community builds register
-  // nothing → the sub-section is unchanged.
-  const ProjectEvaluationSettingsSection = useSlot(
-    'project-evaluation-settings-section',
-  )
   // A section of its own inside the evaluation card, after the methods, for
   // how people grade (e.g. the human grading settings). It saves itself like
   // the grade scale slot and is not part of the card's auto-save. Community
@@ -510,6 +506,9 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
   const [evaluationSettings, setEvaluationSettings] = useState({
     immediate_evaluation_enabled: false,
   })
+  // The stored release mode (null: not stored, the configs decide).
+  const [gradingReleaseMode, setGradingReleaseMode] =
+    useState<GradingReleaseMode | null>(null)
 
   // Conditional instructions state
   const [conditionalInstructions, setConditionalInstructions] = useState<
@@ -932,6 +931,7 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
         immediate_evaluation_enabled:
           (currentProject as any).immediate_evaluation_enabled || false,
       })
+      setGradingReleaseMode(currentProject.grading_release_mode ?? null)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- Using currentProject.id instead of currentProject to prevent unnecessary re-renders
   }, [currentProject?.id])
@@ -1723,6 +1723,7 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
   const evaluationBuffer = useAutoSaveBuffer({
     values: {
       settings: evaluationSettings,
+      releaseMode: gradingReleaseMode,
       defaults: {
         mode: evalDefaultsMode,
         temperature: evalDefaultTemperature,
@@ -1746,9 +1747,14 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
         // write the evaluation_config JSONB column via unlocked server-side
         // read-merge-writes (#289). The settings PATCH goes first so the
         // store's currentProject updates don't interleave either.
-        if (legs.includes('settings')) {
+        if (legs.includes('settings') || legs.includes('releaseMode')) {
           try {
-            await updateProject(projectId, values.settings)
+            await updateProject(projectId, {
+              ...(legs.includes('settings') ? values.settings : {}),
+              ...(legs.includes('releaseMode')
+                ? { grading_release_mode: values.releaseMode }
+                : {}),
+            })
           } catch (error) {
             const errorMessage =
               error instanceof Error
@@ -1772,6 +1778,8 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
     },
     restore: (previous) => {
       if (previous.settings) setEvaluationSettings(previous.settings)
+      if ('releaseMode' in previous)
+        setGradingReleaseMode(previous.releaseMode ?? null)
       if (previous.defaults) {
         setEvalDefaultsMode(previous.defaults.mode)
         setEvalDefaultTemperature(previous.defaults.temperature)
@@ -2541,17 +2549,14 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
                             immediate_evaluation_enabled: enabled,
                           })
                         }
-                        korrekturSettings={
-                          ProjectEvaluationSettingsSection ? (
-                            <ProjectEvaluationSettingsSection
-                              projectId={projectId || ''}
-                              evaluationConfigs={evaluationConfigs}
-                              onEvaluationConfigsChange={
-                                handleEvaluationConfigsChange
-                              }
-                            />
-                          ) : null
+                        releaseMode={
+                          gradingReleaseMode ??
+                          currentProject?.effective_grading_release_mode
                         }
+                        onReleaseModeChange={(mode) => {
+                          markEvaluationDirty()
+                          setGradingReleaseMode(mode)
+                        }}
                       />
 
                       {/* Grading section (extended slot, e.g. Korrektur):
@@ -3208,6 +3213,21 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
                   {t('project.report.editReport')}
                 </Button>
               </div>
+            </div>
+          )}
+
+          {/* Compliance overlay (optional slot): e.g. running an assessment
+              plan for the project. Renders nothing while the overlay is off
+              for the viewer or registers no panel. */}
+          {!isDeletedView && accessTierKnown && !isParticipant && (
+            <div
+              data-testid="project-assessment-panel"
+              className="empty:hidden"
+            >
+              <ComplianceInlineSlot
+                slot={COMPLIANCE_SLOTS.projectAssessmentPanel}
+                props={{ project: currentProject }}
+              />
             </div>
           )}
         </div>

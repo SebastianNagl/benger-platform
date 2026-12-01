@@ -292,7 +292,7 @@ class TestAPIIntegration:
 
         try:
             # Mock the get_user_with_memberships function
-            with patch("routers.projects.helpers.get_user_with_memberships") as mock_get_user_with_memberships:
+            with patch("services.project_access.get_user_with_memberships") as mock_get_user_with_memberships:
                 # Mock user with memberships
                 mock_user = Mock()
                 mock_user.id = auth_user.id
@@ -418,7 +418,7 @@ class TestAPIIntegration:
         app.dependency_overrides[require_user] = mock_require_user
 
         try:
-            with patch("routers.projects.helpers.get_user_with_memberships") as mock_get_user:
+            with patch("services.project_access.get_user_with_memberships") as mock_get_user:
                 mock_user = Mock()
                 mock_user.id = auth_user.id
                 mock_user.is_superadmin = True
@@ -458,7 +458,7 @@ class TestAPIIntegration:
         app.dependency_overrides[require_user] = mock_require_user
 
         try:
-            with patch("routers.projects.helpers.get_user_with_memberships") as mock_get_user:
+            with patch("services.project_access.get_user_with_memberships") as mock_get_user:
                 mock_user = Mock()
                 mock_user.id = auth_user.id
                 mock_user.is_superadmin = True
@@ -498,7 +498,7 @@ class TestAPIIntegration:
         app.dependency_overrides[require_user] = mock_require_user
 
         try:
-            with patch("routers.projects.helpers.get_user_with_memberships") as mock_get_user:
+            with patch("services.project_access.get_user_with_memberships") as mock_get_user:
                 mock_user = Mock()
                 mock_user.id = auth_user.id
                 mock_user.is_superadmin = True
@@ -552,7 +552,7 @@ class TestAPIIntegration:
         app.dependency_overrides[require_user] = mock_require_user
 
         try:
-            with patch("routers.projects.helpers.get_user_with_memberships") as mock_get_user:
+            with patch("services.project_access.get_user_with_memberships") as mock_get_user:
                 mock_user = Mock()
                 mock_user.id = auth_user.id
                 mock_user.is_superadmin = True

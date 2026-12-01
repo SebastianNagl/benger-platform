@@ -274,6 +274,10 @@ export interface ImmediateEvaluationData {
   completed_metrics?: string[] | null
   /** Per-method status for the streaming sidebar (added with parallel eval). */
   methods?: ImmediateMethodStatus[] | null
+  /** Set by the poller when it stops waiting while only the metrics that
+   * arrive later on submit (`isMetricImmediateDelayed`) are still running:
+   * their scores are written later and appear in the results. */
+  still_computing_metrics?: string[] | null
 }
 
 /**
@@ -441,12 +445,17 @@ export interface AvailableMetric {
   /** Same, for `reference_fields`. */
   default_reference_fields?: string[]
   /** Whether this metric may run in IMMEDIATE (post-submit) evaluation.
-   * Heavy/semantic metrics (BERTScore, MoverScore, semantic similarity,
-   * FactCC, QAGS, coherence) load transformer models at compute time — fine
-   * for batch eval, too slow/heavy for instant per-submit feedback — so they
-   * set this `false` and are filtered out of immediate dispatch (mirrors
-   * `metric_filters.HEAVY_METRICS` on the backend). Defaults to `true`. */
+   * Defaults to `true`; every core metric does. An overlay sets `false` for
+   * a method it grades on the teacher's run only, and the wizard marks it
+   * "batch only". */
   immediate_eligible?: boolean
+  /** The metric runs in immediate evaluation on the evaluation lane: it
+   * loads a transformer model (BERTScore, MoverScore, semantic similarity,
+   * FactCC, QAGS, coherence), which the interactive workers do not hold, so
+   * its result arrives after the other methods' while the results modal
+   * lists it as pending. Mirrors `metric_filters.HEAVY_METRICS` on the
+   * backend. Defaults to `false`. */
+  immediate_delayed?: boolean
 }
 
 /**
@@ -1120,6 +1129,20 @@ export function resolveDefaultFieldSelection(
 /** Prefix of a reference field read from the task's data, not an annotation. */
 export const TASK_DATA_FIELD_PREFIX = 'task.'
 
+/**
+ * A data column name as the worker compares it: lower case, umlauts and
+ * eszett written out (`musterlösung` and `musterloesung` are one column).
+ * Keep in step with `fold_field_key` in `services/shared/metric_filters.py`.
+ */
+export function foldFieldKey(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/ä/g, 'ae')
+    .replace(/ö/g, 'oe')
+    .replace(/ü/g, 'ue')
+    .replace(/ß/g, 'ss')
+}
+
 /** The side (`human` or `model`) a metric's declared prediction defaults
  * grade, from the first declared entry that names one. */
 function declaredPredictionSide(
@@ -1151,7 +1174,9 @@ function declaredPredictionSide(
  * picker showed the raw value, matching none of its options.
  *
  * - An exact option match wins.
- * - A reference `task.<column>` is the data option `<column>`. A bare
+ * - A reference `task.<column>` is the data option `<column>`, also when the
+ *   column is spelled with umlauts or other case (`task.musterloesung` is the
+ *   column `musterlösung`, as the worker reads it). A bare
  *   reference is left alone: the worker reads it from the ground-truth
  *   annotation first and the task data second, so it names no single option.
  * - A bare prediction field is the `human:` or `model:` option of that name
@@ -1172,7 +1197,13 @@ export function matchFieldOption(
   if (role === 'reference') {
     if (!stored.startsWith(TASK_DATA_FIELD_PREFIX)) return undefined
     const column = stored.slice(TASK_DATA_FIELD_PREFIX.length)
-    return options.find((o) => o.kind === 'data' && o.value === column)
+    return (
+      options.find((o) => o.kind === 'data' && o.value === column) ??
+      options.find(
+        (o) =>
+          o.kind === 'data' && foldFieldKey(o.value) === foldFieldKey(column),
+      )
+    )
   }
   if (
     !stored ||
@@ -1203,6 +1234,20 @@ export function shownFieldSelection(
   return stored.map(
     (v) => matchFieldOption(v, options, role, declaredPrediction)?.value ?? v,
   )
+}
+
+/** A stored selection without repeats: of several spellings of one option
+ * (`task.musterloesung` and `musterlösung`) only the first is kept, so the
+ * field is graded once. Values that stand for no option are kept as they are
+ * unless stored twice. */
+export function dedupeFieldSelection(
+  stored: string[],
+  options: FieldOption[],
+  role: 'prediction' | 'reference',
+  declaredPrediction?: string[],
+): string[] {
+  const shown = shownFieldSelection(stored, options, role, declaredPrediction)
+  return stored.filter((_, i) => shown.indexOf(shown[i]) === i)
 }
 
 /**
@@ -1391,8 +1436,9 @@ export const METRIC_DEFINITIONS: Record<string, AvailableMetric> = {
     supports_parameters: false,
     display_scale: '0-1',
     summable: false,
-    // Loads a transformer model — batch eval only, not immediate feedback.
-    immediate_eligible: false,
+    // Loads a transformer model: graded on submit by the evaluation lane,
+    // after the other methods.
+    immediate_delayed: true,
   },
   moverscore: {
     name: 'moverscore',
@@ -1405,7 +1451,7 @@ export const METRIC_DEFINITIONS: Record<string, AvailableMetric> = {
     supports_parameters: false,
     display_scale: '0-1',
     summable: false,
-    immediate_eligible: false,
+    immediate_delayed: true,
   },
   semantic_similarity: {
     name: 'semantic_similarity',
@@ -1418,7 +1464,7 @@ export const METRIC_DEFINITIONS: Record<string, AvailableMetric> = {
     supports_parameters: false,
     display_scale: '0-1',
     summable: false,
-    immediate_eligible: false,
+    immediate_delayed: true,
   },
 
   // Factuality Metrics
@@ -1440,7 +1486,7 @@ export const METRIC_DEFINITIONS: Record<string, AvailableMetric> = {
     },
     display_scale: '0-1',
     summable: false,
-    immediate_eligible: false,
+    immediate_delayed: true,
   },
   qags: {
     name: 'qags',
@@ -1453,7 +1499,7 @@ export const METRIC_DEFINITIONS: Record<string, AvailableMetric> = {
     supports_parameters: false,
     display_scale: '0-1',
     summable: false,
-    immediate_eligible: false,
+    immediate_delayed: true,
   },
   coherence: {
     name: 'coherence',
@@ -1466,7 +1512,7 @@ export const METRIC_DEFINITIONS: Record<string, AvailableMetric> = {
     supports_parameters: false,
     display_scale: '0-1',
     summable: false,
-    immediate_eligible: false,
+    immediate_delayed: true,
   },
 
   // Codes
@@ -1749,15 +1795,25 @@ export function getMetricSummable(key: string): boolean {
 }
 
 /**
- * Whether a metric may run in immediate (post-submit) evaluation. Heavy /
- * semantic metrics opt out via `immediate_eligible: false`; everything else
- * (and any unregistered key) defaults to eligible. Mirrors
- * `metric_filters.is_immediate_eligible` on the backend — the dispatcher is
- * authoritative; this lets the wizard mark a metric as "batch only" in the UI.
+ * Whether a metric may run in immediate (post-submit) evaluation. A metric
+ * opts out via `immediate_eligible: false` (an overlay's teacher-run-only
+ * method); everything else (and any unregistered key) defaults to eligible.
+ * The dispatcher (`immediate_eval_dispatch.immediate_configs`) is
+ * authoritative; this lets the wizard mark a metric as "batch only".
  */
 export function isMetricImmediateEligible(key: string): boolean {
   const def = getMetricDefinitions()[key]
   return def?.immediate_eligible !== false
+}
+
+/**
+ * Whether a metric's result arrives after the others in immediate
+ * evaluation, because it runs on the evaluation lane
+ * (`immediate_delayed: true`, mirrors `metric_filters.HEAVY_METRICS`).
+ */
+export function isMetricImmediateDelayed(key: string): boolean {
+  const def = getMetricDefinitions()[key]
+  return def?.immediate_delayed === true
 }
 
 /**

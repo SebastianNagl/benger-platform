@@ -27,11 +27,11 @@ from models import (
 )
 from project_models import (
     Annotation,
-    PostAnnotationResponse,
     Project,
     ProjectOrganization,
     Task,
 )
+from tests.fixtures.questionnaires import after_submit_answer
 
 
 def _setup_project_with_data(db, users, *, add_annotations=True, add_generations=True,
@@ -124,16 +124,14 @@ def _setup_project_with_data(db, users, *, add_annotations=True, add_generations
 
     if add_questionnaire and add_annotations:
         for ann in annotations[:1]:
-            qr_id = str(uuid.uuid4())
-            qr = PostAnnotationResponse(
-                id=qr_id,
+            qr = after_submit_answer(
+                db,
+                project_id=pid,
                 annotation_id=ann.id,
                 task_id=ann.task_id,
-                project_id=pid,
                 user_id=users[1].id,
                 result={"difficulty": 3, "confidence": "high"},
             )
-            db.add(qr)
             qr_list.append(qr)
         db.commit()
 

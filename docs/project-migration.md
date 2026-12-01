@@ -407,7 +407,6 @@ keys; the NDJSON export carries the same data as one record per line.
   "korrektur_comments": [...],
   "grading_feedback": [...],
   "questionnaire_responses": [...],
-  "post_annotation_responses": [...],
   "users": [...],
   "statistics": {
     "total_tasks": 100,
@@ -419,10 +418,34 @@ keys; the NDJSON export carries the same data as one record per line.
 `evaluations` holds the project's evaluation runs, `task_assignments` the task
 assignments (see above), and `users` the pseudonymous user placeholders.
 `task_evaluations` keeps every grading run; each row's `is_current` is true
-for the current score of its cell (the newest row with a score for its
-submission and evaluation config, see `services/shared/current_scores.py`)
-and false for a superseded one. `is_method_current` is true for the score the
-teacher views show for the row's evaluation method and submission: where an
+for the current score of its cell (the newest released or never-held row with
+a result for its submission and evaluation config, see
+`services/shared/current_scores.py`) and false for a superseded one or a
+draft. `review_status` carries the row's release state (empty for a row never
+held, `released`, else the waiting status), and `is_waiting_draft` is true for
+the draft of its cell that waits for a teacher's release, shown next to the
+current score and never instead of it. `grading_origin` says how a
+submission's grading came about (`submit`, `regrade`, `batch` or `gap_fill`, a
+`batch` row whose run decided it filled a gap and is the student's grade; empty for
+model generations, human gradings and rows written before core 2.101) and
+travels with the row: a `batch` row of a plain batch run no teacher released
+never replaces another grading of its cell, it only fills a cell without
+one (the oldest such row with a result fills it and stays, until a re-grade
+or a teacher's release), and `is_batch_result` is true for such a row that is
+not the current score; such a row is never the waiting draft, also when it
+waits for a teacher in a review project. A `batch` row becomes a `gap_fill` row,
+the student's grade, only when it filled a gap with an enabled config the tier selection keeps for
+the answer's author (the official config of its method group, never research
+data or another tier; any metric, also one the grading on submit never runs,
+such as a semantic metric) and no other row of that method group graded the answer.
+The run decides that once when it finishes. In an immediate project only such a
+`gap_fill` row keeps the judge's release (`review_status` `released`); the run takes it back from every other
+`batch` row of the run when it finishes, is cancelled or fails. In a review project
+the `gap_fill` row stays a draft that waits for the teacher (`is_waiting_draft` true),
+and the teacher's release makes it the student's grade. The project's `grading_release_mode`
+(`immediate` or `review`) travels in `project`; an export without it imports
+as a project that follows its evaluation configs. `is_method_current` is true
+for the score the teacher views show for the row's evaluation method and submission: where an
 extension groups several configs as one method, the official config's
 current score, else the current score of another config of the group, whose
 `stands_in_for_config_id` then names the official config it replaces (see
@@ -445,19 +468,28 @@ active sheet that is not confirmed in as a candidate.
 `grading_review_events` holds the review history of the gradings in
 `task_evaluations` (who drafted, edited, checked or released which grading
 when, with the review before and after); that key only appears when the
-project has a history. The import points every entry at the imported task,
-grading and submission, keeps the person when it resolves them (as for the
-sheets' log) and leaves them empty otherwise. An entry whose grading or
-submission did not come along keeps none. A merge import leaves the history
+project has a history. The people of an entry are only in its id fields
+(`actor_id`, and `reviewed_by_before`, `checked_by_before`,
+`reviewed_by_after`, `checked_by_after` for the people the review before and
+after names), never in its JSON. The import points every entry at the
+imported task, grading and submission, keeps each person when it resolves
+them (as for the sheets' log) and leaves them empty otherwise; an export
+from before these fields existed still has `reviewed_by` and `checked_by`
+inside the review (or as entries of `diff.changes`), and the import moves
+them to the fields the same way. An entry whose grading or submission did
+not come along keeps none. A merge import leaves the history
 out.
 
 `project.questionnaires` holds the project's questionnaires (one per moment:
 `before_task`, `after_submit`, `korrektur`) with every saved version, and
 `questionnaire_responses` all their answers; each answer names its moment
 (`trigger`), its task, submission or Korrektur, and the questionnaire version
-it answered. `post_annotation_responses` repeats the `after_submit` answers in
-the older shape for one release so earlier importers still find them; the
-import reads it only for answers `questionnaire_responses` lacks.
+it answered. Exports from before the questionnaire store carry the
+`after_submit` answers in an older `post_annotation_responses` section and
+the questionnaire as `project.questionnaire_enabled` /
+`questionnaire_config`; the import still maps both onto the `after_submit`
+questionnaire, reading the old section only for answers
+`questionnaire_responses` lacks.
 
 ## Security Considerations
 

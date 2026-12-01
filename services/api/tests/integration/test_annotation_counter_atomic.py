@@ -16,7 +16,7 @@ from sqlalchemy import text
 
 from project_models import Annotation, Project, Task
 from project_schemas import AnnotationCreate
-from routers.projects.annotations import persist_annotation_submission
+from services.annotation_service import persist_annotation_submission
 
 
 @pytest.fixture(autouse=True)

@@ -337,6 +337,8 @@ p-value; `family` and `p_adjusted` are its first family.
 | `GET /api/analysis-runs/{analysis_run_id}` | project members (and of every input project) | the run: normalized spec and hash, frame hash and counts, engine and library versions, lockfile hash, the identity and validation of every code measure (`codes`), per-fit summaries, warnings, timings |
 | `GET /api/analysis-runs/{analysis_run_id}/estimates` | project members (and of every input project) | the estimates in engine order, each with its row `id` (what a compliance finding's `analysis_estimate_id` cites; the v1 route leaves it out) |
 | `GET /api/analysis-runs/{analysis_run_id}/frame` | ORG_ADMIN, CONTRIBUTOR (on every input project) | the Parquet snapshot (short-lived URL) |
+| `POST /api/projects/{project_id}/analysis-frame-hashes` | edit rights | hash the frame of a spec without running it: `{"spec": {...}}` (202) |
+| `GET /api/projects/{project_id}/analysis-frame-hashes/{id}` | project members (and of every input project) | the request: `status`, and once `completed` the `frame_hash`, row count, frame counts, resolved inputs and code identities |
 | `POST /api/projects/{project_id}/analysis-lookups` | edit rights | store the next version of a lookup table (201) |
 | `GET /api/projects/{project_id}/analysis-lookups` | project members | the tables without rows, by name and newest version first (`?name=`) |
 | `GET /api/projects/{project_id}/analysis-lookups/{name}/versions/{version}` | project members | one version with its rows |
@@ -348,6 +350,20 @@ A run is `pending`, `running`, `completed` or `failed`. A spec or data
 problem the engine can name (an unknown column, a text outcome) fails the run
 with that message. Runs and their estimates are deleted with the project,
 and the purge removes their stored frames.
+
+### Frame hash without a run
+
+A run's `frame_hash` tells whether two runs read the same data, but only a
+run that has executed has one. `POST .../analysis-frame-hashes` queues a
+hash-only read of the spec's frame on the `analysis` queue: the worker builds
+the frame through the same path a run takes (observations, lookup tables,
+judge codes, coders, code validations), so the `frame_hash` it records equals
+the one a run of that spec over the same data would store, and it fits and
+stores nothing else. A caller that wants to reuse an earlier run compares the
+hash with that run's `frame_hash` after the answers were parsed again or
+tasks changed; the engine version and the spec hash are returned with it.
+The request is not a run: it has no estimates, is not listed with the runs
+and is deleted with the project.
 
 ### Counts and the run inventory
 
@@ -570,6 +586,7 @@ not-available notice (route shells) or nothing (inline slot):
 | `ComplianceDashboard` | `/compliance` (and a navigation entry) | none |
 | `AssessmentDetail` | `/compliance/assessments/{assessment_id}` | `{ assessmentId }` |
 | `AnalysisRunFindings` | the analysis run page, below the estimates, and the Analyses view of `/evaluations` for the selected run, below the statistics panel | `{ projectId, run, estimates }` |
+| `ProjectAssessmentPanel` (optional) | the project page's sidebar, for project members who are not participants, not on a deleted project | `{ project }` |
 
 ## Reproducibility
 

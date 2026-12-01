@@ -244,7 +244,7 @@ class TestProjectHelpers:
         assert stats == {}
 
     def test_check_project_accessible_superadmin(self, test_db, test_users):
-        from routers.projects.helpers import check_project_accessible
+        from services.project_access import check_project_accessible
 
         data = _setup_helper_project(test_db, test_users)
         pid = data["project"].id
@@ -253,7 +253,7 @@ class TestProjectHelpers:
         assert result is True
 
     def test_check_project_accessible_non_member(self, test_db, test_users):
-        from routers.projects.helpers import check_project_accessible
+        from services.project_access import check_project_accessible
         from models import User
         from auth_module.user_service import get_password_hash
 
@@ -278,7 +278,7 @@ class TestProjectHelpers:
         assert result is False
 
     def test_get_user_with_memberships(self, test_db, test_users):
-        from routers.projects.helpers import get_user_with_memberships
+        from services.project_access import get_user_with_memberships
 
         _setup_helper_project(test_db, test_users)
 
@@ -287,7 +287,7 @@ class TestProjectHelpers:
         assert len(user.organization_memberships) >= 1
 
     def test_check_user_can_edit_project(self, test_db, test_users):
-        from routers.projects.helpers import check_user_can_edit_project
+        from services.project_access import check_user_can_edit_project
 
         data = _setup_helper_project(test_db, test_users)
         pid = data["project"].id
@@ -296,7 +296,7 @@ class TestProjectHelpers:
         assert check_user_can_edit_project(test_db, test_users[0], pid) == True  # noqa: E712
 
     def test_get_accessible_project_ids_superadmin(self, test_db, test_users):
-        from routers.projects.helpers import get_accessible_project_ids
+        from services.project_access import get_accessible_project_ids
 
         _setup_helper_project(test_db, test_users)
 
@@ -312,7 +312,7 @@ class TestProjectHelpers:
         assert isinstance(scoped_ids, list)
 
     def test_get_accessible_project_ids_private(self, test_db, test_users):
-        from routers.projects.helpers import get_accessible_project_ids
+        from services.project_access import get_accessible_project_ids
 
         _setup_helper_project(test_db, test_users)
 
@@ -321,7 +321,7 @@ class TestProjectHelpers:
         assert isinstance(ids, list)
 
     def test_get_accessible_project_ids_with_org(self, test_db, test_users):
-        from routers.projects.helpers import get_accessible_project_ids
+        from services.project_access import get_accessible_project_ids
 
         _setup_helper_project(test_db, test_users)
         # Non-superadmin
@@ -659,7 +659,7 @@ class TestAuthorization:
     """Test authorization module."""
 
     def test_check_project_accessible_with_org(self, test_db, test_users):
-        from routers.projects.helpers import check_project_accessible
+        from services.project_access import check_project_accessible
 
         data = _setup_helper_project(test_db, test_users)
         pid = data["project"].id
@@ -668,7 +668,7 @@ class TestAuthorization:
         assert result is True
 
     def test_check_project_accessible_wrong_org(self, test_db, test_users):
-        from routers.projects.helpers import check_project_accessible
+        from services.project_access import check_project_accessible
 
         data = _setup_helper_project(test_db, test_users)
         pid = data["project"].id

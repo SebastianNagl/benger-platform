@@ -72,6 +72,13 @@ describe('LoginModal', () => {
       expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument()
     })
 
+    it('offers the password reset link pointing at the reset route', async () => {
+      render(<LoginModal isOpen={true} onClose={mockOnClose} />)
+
+      const link = screen.getByRole('link', { name: 'Forgot your password?' })
+      expect(link).toHaveAttribute('href', '/reset-password')
+    })
+
     it('does not render when closed', async () => {
       render(<LoginModal isOpen={false} onClose={mockOnClose} />)
 
@@ -451,6 +458,7 @@ jest.mock('@/contexts/I18nContext', () => ({
         'loginModal.signIn': 'Sign in',
         'loginModal.signingIn': 'Signing in...',
         'loginModal.loginFailed': 'Login failed',
+        'login.forgotPassword': 'Forgot your password?',
         'common.search': 'Search',
         'common.loading': 'Loading...',
         'common.save': 'Save',

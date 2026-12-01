@@ -27,7 +27,7 @@ from auth_module.models import User as AuthUser
 from main import app
 from models import Organization, OrganizationMembership, User
 from project_models import Annotation, Project, ProjectOrganization, Task
-from routers.projects.helpers import enforce_seb_async, seb_request_allowed_async
+from services.project_access import enforce_seb_async, seb_request_allowed_async
 
 CK = "e" * 64
 BASE = "http://testserver"
@@ -714,25 +714,6 @@ async def test_pinned_browser_exam_key_over_http(async_test_db, async_test_clien
         assert r.json()["detail"]["code"] == "seb_required"
     with _as_user(w["owner"]):
         assert (await async_test_client.get(read)).status_code == 200
-
-
-@pytest.mark.asyncio
-async def test_questionnaire_response_is_gated(async_test_db, async_test_client):
-    db = async_test_db
-    w = await _async_world(db)
-    p, task = w["project"], w["tasks"][0]
-    p.questionnaire_enabled = True
-    submission = _submission(w, task)
-    db.add(submission)
-    await db.flush()
-    path = f"/api/projects/{p.id}/tasks/{task.id}/questionnaire-response"
-    body = {"annotation_id": submission.id, "result": [{"from_name": "q", "value": {"rating": 3}}]}
-    with _as_user(w["student"]):
-        r = await async_test_client.post(path, json=body)
-        assert r.status_code == 403 and r.json()["detail"]["code"] == "seb_required"
-        r = await async_test_client.post(path, json=body, headers=_proof(path))
-        assert r.status_code == 200, r.text
-
 
 
 @pytest.mark.asyncio

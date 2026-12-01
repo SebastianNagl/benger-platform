@@ -1,7 +1,9 @@
 name: Notify Extended
 
 # MANUAL EMERGENCY BYPASS — fires the core-updated dispatch at the
-# downstream extended repo immediately, with no CI gate at all. The normal
+# downstream release repository immediately, with no CI gate at all. The
+# workflow and secret names still say "extended", the downstream before the
+# release repository took over. The normal
 # path is the notify-extended job at the end of ci.yml, which dispatches
 # only after the whole gate passes on main.
 #

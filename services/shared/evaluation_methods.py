@@ -134,7 +134,7 @@ class MethodSelection:
 
 
 def _row_has_score(row: Any) -> bool:
-    return current_scores.row_has_score(current_scores._get(row, "metrics"))
+    return current_scores.row_has_result(row)
 
 
 def _covering(by_config: Mapping[str, Mapping[str, List[Any]]], member: str, ref: str) -> List[Any]:
@@ -159,7 +159,7 @@ def teacher_current_rows(
     and rows without a submission use the default official config),
     ``configs_by_id`` are the project's configs (``current_scores.configs_by_id``,
     which decide a row's cell) and ``has_score`` tells whether a row carries
-    a score (default: the ``metrics`` of the row, ``current_scores.row_has_score``).
+    a score (default: ``current_scores.row_has_result``).
 
     The config that supplies the score is chosen per cell of the method:
     subject, prediction field and reference field. A row of a config that
@@ -215,8 +215,9 @@ def teacher_rows(
 ) -> Dict[str, Optional[str]]:
     """:func:`teacher_current_rows` over ``rows`` with their history.
 
-    ``rows`` may hold current and superseded rows. A superseded row is shown
-    when the current row of its cell is, and stands in for the same official
+    ``rows`` may hold current and superseded rows (drafts waiting for their
+    release are left out). A superseded row is shown when the current row of
+    its cell is, and stands in for the same official
     config, so a view with history shows the rows of the same config as the
     view without it.
     """
@@ -225,9 +226,50 @@ def teacher_rows(
     shown = teacher_current_rows(selection, current.values(), submitter_of, configs_by_id)
     out: Dict[str, Optional[str]] = {}
     for row in rows:
-        current_id = current_scores.row_id(current[current_scores.cell_key(row, configs_by_id)])
+        # A draft waiting for its release is no grading yet; a cell whose
+        # rows all wait has no current row and shows none of them.
+        if current_scores.row_awaits_release(row):
+            continue
+        cell_current = current.get(current_scores.cell_key(row, configs_by_id))
+        if cell_current is None:
+            continue
+        current_id = current_scores.row_id(cell_current)
         if current_id in shown:
             out[current_scores.row_id(row)] = shown[current_id]
+    return out
+
+
+def teacher_drafts(
+    selection: MethodSelection,
+    current: Iterable[Any],
+    drafts: Iterable[Any],
+    shown: Mapping[str, Any],
+    submitter_of: Optional[Mapping[Any, Any]] = None,
+    configs_by_id: Optional[Mapping[str, Mapping[str, Any]]] = None,
+) -> Set[str]:
+    """The ids of the waiting drafts a teacher view shows.
+
+    ``current`` and ``drafts`` are the current rows and the waiting drafts of
+    their cells (``current_scores.pick_cells``), ``shown`` the rows the view
+    shows (:func:`teacher_current_rows` or :func:`teacher_rows`). A draft is
+    shown when the current row of its cell is, or when its config would
+    supply the cell were the draft released (:func:`teacher_current_rows`
+    over the current rows and the drafts): the official config's draft, or
+    another config's draft that would stand in for an official config
+    without a score. A research-only config's draft never is.
+    """
+    current = list(current)
+    drafts = list(drafts)
+    current_of = {current_scores.cell_key(row, configs_by_id): row for row in current}
+    supplying = teacher_current_rows(selection, [*current, *drafts], submitter_of, configs_by_id)
+    out: Set[str] = set()
+    for draft in drafts:
+        draft_id = current_scores.row_id(draft)
+        cell_current = current_of.get(current_scores.cell_key(draft, configs_by_id))
+        if draft_id in supplying or (
+            cell_current is not None and current_scores.row_id(cell_current) in shown
+        ):
+            out.add(draft_id)
     return out
 
 
@@ -288,3 +330,127 @@ def project_configs(project: Any) -> List[Dict[str, Any]]:
     if not isinstance(evaluation_config, Mapping):
         return []
     return _enabled(evaluation_config.get("evaluation_configs") or [])
+
+
+def _field(row: Any, name: str) -> Any:
+    if isinstance(row, Mapping):
+        return row.get(name)
+    return getattr(row, name, None)
+
+
+def _held_for_teacher_ids(db: Any, rows: Mapping[str, Any]) -> Set[str]:
+    """Ids of ``rows`` held as the platform's draft
+    (``grading_basis.held_for_teacher``). A mirror row (one carrying
+    ``review_status``) has lite metrics without the review, so its full
+    metrics are read from ``task_evaluations``."""
+    from grading_basis import held_for_teacher
+
+    full: Dict[str, Any] = {}
+    mirror: List[str] = []
+    for row_id, row in rows.items():
+        if isinstance(row, Mapping):
+            is_mirror = current_scores.REVIEW_STATUS_ATTR in row
+        else:
+            is_mirror = hasattr(row, current_scores.REVIEW_STATUS_ATTR)
+        if is_mirror:
+            mirror.append(row_id)
+        else:
+            full[row_id] = _field(row, "metrics")
+    if mirror:
+        from models import TaskEvaluation
+
+        for i in range(0, len(mirror), 1000):
+            full.update(
+                (str(row_id), metrics)
+                for row_id, metrics in db.query(TaskEvaluation.id, TaskEvaluation.metrics)
+                .filter(TaskEvaluation.id.in_(mirror[i : i + 1000]))
+                .all()
+            )
+    return {row_id for row_id, metrics in full.items() if held_for_teacher(metrics)}
+
+
+def gap_filling_row_ids(
+    db: Any, project: Any, rows: Iterable[Any], run_ids: Iterable[str], method_answer: Any = None
+) -> Set[str]:
+    """Ids of the plain batch rows of one run (``run_ids``) that fill a gap
+    (core 2.101). The run's finalize asks this once and stores the answer as
+    ``grading_origin = "gap_fill"`` (``grading_basis.ORIGIN_GAP_FILL``);
+    every reader uses that marker, none asks again.
+
+    ``rows`` are every row of the run's submitted answers (full rows or
+    mirror rows), each carrying ``completed_by``, the account that submitted
+    the answer. Per answer and method group the oldest row of the run (then
+    the smaller id) fills the gap when it is a plain batch row
+    (``current_scores.gap_fill_only``) with a result that does not wait for
+    a teacher, or waits only as the platform's held draft
+    (``grading_basis.held_for_teacher``, the hold of a review project
+    whatever the project's mode is now: the teacher's release makes the
+    gap-filling draft the grade, core 2.103), its config is an enabled
+    config of the project that the extension's tier selection keeps for that account
+    (``immediate_eval_dispatch._select_immediate_configs``; a metric the
+    grading on submit does not run for that account counts too, so a
+    teacher's later run is how its score reaches the student) and the official
+    config of its method group for that account (``method_answer``, the
+    ``evaluation_method_selection`` hook's answer the API stored at
+    dispatch; research data never counts), and no other row of the
+    answer's method group carries a result (a grading on submit, a
+    re-grade, an earlier gap fill, a legacy or human row of any config of
+    the group)."""
+    from immediate_eval_dispatch import _select_immediate_configs
+
+    rows = list(rows)
+    run_ids = {str(i) for i in run_ids}
+    stored = getattr(project, "evaluation_config", None)
+    stored = stored if isinstance(stored, Mapping) else {}
+    candidates = _enabled(
+        stored.get("evaluation_configs") or stored.get("multi_field_evaluations") or []
+    )
+    selection = build_method_selection(candidates, method_answer)
+    held = _held_for_teacher_ids(
+        db,
+        {
+            current_scores.row_id(row): row
+            for row in rows
+            if current_scores.row_id(row) in run_ids and current_scores.row_awaits_release(row)
+        },
+    )
+    allowed: Dict[str, Set[str]] = {}
+
+    def allowed_for(user_id: Any) -> Set[str]:
+        key = str(user_id)
+        if key not in allowed:
+            chosen = _select_immediate_configs(db, user_id, candidates, project) or []
+            allowed[key] = {
+                str(c["id"])
+                for c in chosen
+                if isinstance(c, Mapping) and c.get("id") and selection.is_official(str(c["id"]), key)
+            }
+        return allowed[key]
+
+    def method_of(row: Any) -> tuple:
+        config_id = current_scores.cell_config_id(
+            _field(row, "evaluation_config_id"), _field(row, "field_name")
+        )
+        return str(_field(row, "annotation_id")), selection.method_key(config_id), config_id
+
+    graded = {
+        method_of(row)[:2]
+        for row in rows
+        if current_scores.row_has_result(row) and not current_scores.row_gap_fill_only(row)
+    }
+    best: Dict[tuple, tuple] = {}
+    for row in rows:
+        row_id = current_scores.row_id(row)
+        if row_id not in run_ids or not _field(row, "annotation_id") or _field(row, "generation_id"):
+            continue
+        if not current_scores.row_gap_fill_only(row) or not current_scores.row_has_result(row):
+            continue
+        if current_scores.row_awaits_release(row) and row_id not in held:
+            continue
+        answer, method, config_id = method_of(row)
+        if (answer, method) in graded or config_id not in allowed_for(_field(row, "completed_by")):
+            continue
+        rank = (current_scores._created_at(row), row_id)
+        if (answer, method) not in best or rank < best[(answer, method)][0]:
+            best[(answer, method)] = (rank, row_id)
+    return {row_id for _rank, row_id in best.values()}

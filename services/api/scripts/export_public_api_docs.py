@@ -55,7 +55,7 @@ def main() -> int:
 
     SPEC_PATH.parent.mkdir(parents=True, exist_ok=True)
     SPEC_PATH.write_text(spec_text(snapshot_spec(app)), encoding="utf-8")
-    SCOPES_PATH.write_text(scopes_markdown(), encoding="utf-8")
+    SCOPES_PATH.write_text(scopes_markdown(app), encoding="utf-8")
     ROUTES_PATH.write_text(routes_markdown(app), encoding="utf-8")
     for path in (SPEC_PATH, SCOPES_PATH, ROUTES_PATH):
         print(f"Wrote {path.relative_to(REPO_ROOT)}")

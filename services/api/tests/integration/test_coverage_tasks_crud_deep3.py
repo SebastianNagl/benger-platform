@@ -167,7 +167,6 @@ async def _make_project(db, admin, org, **kw):
         min_annotations_per_task=kw.get("min_annotations_per_task", 1),
         maximum_annotations=kw.get("maximum_annotations", 0),
         skip_queue=kw.get("skip_queue", "requeue_for_others"),
-        questionnaire_enabled=kw.get("questionnaire_enabled", False),
         generation_config=kw.get("generation_config", None),
         evaluation_config=kw.get("evaluation_config", None),
         created_at=datetime.now(timezone.utc),
@@ -245,7 +244,6 @@ def _sync_project(db, admin, org, **kw):
         min_annotations_per_task=kw.get("min_annotations_per_task", 1),
         maximum_annotations=kw.get("maximum_annotations", 0),
         skip_queue=kw.get("skip_queue", "requeue_for_others"),
-        questionnaire_enabled=kw.get("questionnaire_enabled", False),
     )
     db.add(p)
     db.flush()
@@ -1082,7 +1080,7 @@ class TestAssignments:
 
 class TestHelpers:
     def test_get_accessible_project_ids_superadmin(self, test_db, test_users, test_org):
-        from routers.projects.helpers import get_accessible_project_ids
+        from services.project_access import get_accessible_project_ids
         # Superadmin returns None only with the include_all_private opt-in.
         result = get_accessible_project_ids(
             test_db, test_users[0], include_all_private=True
@@ -1090,28 +1088,28 @@ class TestHelpers:
         assert result is None
 
     def test_get_accessible_project_ids_private(self, test_db, test_users, test_org):
-        from routers.projects.helpers import get_accessible_project_ids
+        from services.project_access import get_accessible_project_ids
         result = get_accessible_project_ids(test_db, test_users[1])
         assert isinstance(result, list)
 
     def test_check_project_accessible_superadmin(self, test_db, test_users, test_org):
-        from routers.projects.helpers import check_project_accessible
+        from services.project_access import check_project_accessible
         p = _sync_project(test_db, test_users[0], test_org)
         test_db.commit()
         assert check_project_accessible(test_db, test_users[0], p.id) == True  # noqa: E712
 
     def test_check_project_accessible_nonexistent(self, test_db, test_users):
-        from routers.projects.helpers import check_project_accessible
+        from services.project_access import check_project_accessible
         assert check_project_accessible(test_db, test_users[1], "nonexistent") == False  # noqa: E712
 
     def test_check_project_accessible_private_mode(self, test_db, test_users, test_org):
-        from routers.projects.helpers import check_project_accessible
+        from services.project_access import check_project_accessible
         p = _sync_project(test_db, test_users[0], None, is_private=True)
         test_db.commit()
         assert check_project_accessible(test_db, test_users[0], p.id) == True  # noqa: E712
 
     def test_check_user_can_edit_project_creator(self, test_db, test_users, test_org):
-        from routers.projects.helpers import check_user_can_edit_project
+        from services.project_access import check_user_can_edit_project
         p = _sync_project(test_db, test_users[0], test_org)
         test_db.commit()
         # User[0] is superadmin so always True
@@ -1139,7 +1137,7 @@ class TestHelpers:
         assert len(orgs) >= 1
 
     def test_check_task_assigned_open_mode(self, test_db, test_users, test_org):
-        from routers.projects.helpers import check_task_assigned_to_user
+        from services.project_access import check_task_assigned_to_user
         p = _sync_project(test_db, test_users[0], test_org, assignment_mode="open")
         t = _sync_task(test_db, p, test_users[0])
         test_db.commit()

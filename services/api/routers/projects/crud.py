@@ -27,7 +27,6 @@ from services.analysis_plans import (
     apply_analysis_plans_write,
     without_analysis_plans,
 )
-from services.label_config.questionnaire import validate_questionnaire_config
 from services.label_config.validator import LabelConfigValidator
 from services.label_config.version_service import LabelConfigVersionService
 from services.member_privacy import (
@@ -72,16 +71,18 @@ from routers.projects.helpers import (
     calculate_generation_stats_batch,
     calculate_project_stats_async,
     calculate_project_stats_batch,
+    count_analysis_runs_by_project_async,
+    require_org_key_own_organization,
+)
+from services.project_access import (
     check_user_can_edit_project_async,
     check_user_can_manage_shares_async,
-    count_analysis_runs_by_project_async,
     get_accessible_project_ids_async,
     get_attempted_project_ids_async,
     get_effective_project_role_async,
     get_participant_project_ids_async,
     get_project_access_tier_async,
     PARTICIPANT_EFFECTIVE_ROLE,
-    require_org_key_own_organization,
     TIER_ATTEMPTED,
     TIER_FULL,
     TIER_PARTICIPANT,
@@ -390,7 +391,7 @@ async def list_projects(
             base_filters.append(Project.origin == origin)
 
         # The archive carve-out for org ANNOTATORs is part of the id set
-        # (helpers._pick_member_org_projects), so archived rows an annotator
+        # (project_access._pick_member_org_projects), so archived rows an annotator
         # may not open never reach the response.
 
         # Pagination
@@ -626,6 +627,7 @@ async def create_project(
         # Grading steps stay visible after submit even when the reference
         # solution is hidden; NULL ("follow the reference") is legacy only.
         annotator_step_detail_after_submit=True,
+        grading_release_mode=project.grading_release_mode,
     )
 
     db.add(db_project)
@@ -733,10 +735,9 @@ def _strip_participant_fields(response: ProjectResponse) -> None:
     ``generation_config`` (prompt structures), ``llm_model_ids`` and
     ``korrektur_config`` (grader part definitions and point budgets).
     Deliberately KEPT because the solver surface needs them: ``label_config``
-    (renders the annotation UI; task-data blinding is separate),
-    ``conditional_instructions`` (annotator-facing instruction variants) and
-    ``questionnaire_config`` (participants may submit the questionnaire —
-    see the ``allow_participant`` questionnaire route).
+    (renders the annotation UI; task-data blinding is separate)
+    and ``conditional_instructions`` (annotator-facing instruction
+    variants).
     """
     response.evaluation_config = None
     response.generation_config = None
@@ -1016,28 +1017,6 @@ async def update_project(
     # Check if min_annotations_per_task is being updated
     "min_annotations_per_task" in update_data
 
-    # The post-annotation questionnaire is label-config XML too: validate it
-    # on save, so a typo is reported to the editor here instead of breaking
-    # the modal an annotator cannot close. Only a changed, non-empty config
-    # is checked; echoing the stored value back with other settings keeps
-    # working, and an empty value clears it.
-    new_questionnaire = update_data.get("questionnaire_config")
-    if (
-        new_questionnaire
-        and new_questionnaire.strip()
-        and new_questionnaire != project.questionnaire_config
-    ):
-        is_valid, errors = validate_questionnaire_config(new_questionnaire)
-        if not is_valid:
-            raise HTTPException(
-                status_code=422,
-                detail={
-                    "code": "invalid_questionnaire_config",
-                    "message": "Invalid questionnaire configuration: " + "; ".join(errors),
-                    "errors": errors,
-                },
-            )
-
     # Handle label_config versioning
     if "label_config" in update_data:
         new_schema = update_data["label_config"]
@@ -1107,18 +1086,6 @@ async def update_project(
             else:
                 setattr(project, field, value)
 
-    # The two post-annotation questionnaire fields are kept for one release:
-    # they write the after_submit questionnaire (validated like a save from
-    # the questionnaire settings).
-    if "questionnaire_enabled" in update_data or "questionnaire_config" in update_data:
-        from services.questionnaire_service import QuestionnaireError, sync_legacy_after_submit
-
-        try:
-            await sync_legacy_after_submit(db, project, current_user.id)
-        except QuestionnaireError as exc:
-            await db.rollback()
-            raise HTTPException(status_code=exc.status, detail=exc.detail) from None
-
     # The grading sheets' task-data mirrors end in the key that grades the
     # exam (or carry none when no method grades on it); a change of either
     # re-renders them in the same transaction.
@@ -1169,12 +1136,12 @@ async def update_project(
 
 async def _can_soft_delete(db: AsyncSession, current_user, project: Project) -> bool:
     """Who may (soft-)delete ``project``. The rule lives in
-    :func:`routers.projects.helpers.get_soft_deletable_project_ids_async`
+    :func:`services.project_access.get_soft_deletable_project_ids_async`
     (superadmin; the creator of a private project or of one without manual
     org rows; an active ORG_ADMIN of an org a non-private project is shared
     with by hand, never through an LMS link), so the delete controls of the
     student exam views can ask the same question in bulk."""
-    from routers.projects.helpers import get_soft_deletable_project_ids_async
+    from services.project_access import get_soft_deletable_project_ids_async
 
     return project.id in await get_soft_deletable_project_ids_async(
         db, current_user, [project]

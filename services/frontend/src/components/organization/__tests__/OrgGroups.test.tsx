@@ -2,7 +2,13 @@
  * @jest-environment jsdom
  */
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import type * as React from 'react'
 import { OrgGroups } from '../OrgGroups'
 
@@ -24,7 +30,8 @@ jest.mock('@headlessui/react', () => {
   Dialog.Title = ({ children, className }: any) => (
     <h2 className={className}>{children}</h2>
   )
-  return { Dialog }
+  // The real Switch (the group's real-name switch is a ToggleSwitch).
+  return { ...jest.requireActual('@headlessui/react'), Dialog }
 })
 
 // Mock heroicons
@@ -144,6 +151,7 @@ const mockUpdateGroupMember = jest.fn()
 const mockRemoveGroupMember = jest.fn()
 const mockGetOrganizationMembers = jest.fn()
 const mockUpdateGroupJurisdiction = jest.fn()
+const mockUpdateGroupRealNames = jest.fn()
 
 jest.mock('@/lib/api/organizations', () => ({
   organizationsAPI: {
@@ -159,6 +167,7 @@ jest.mock('@/lib/api/organizations', () => ({
       mockGetOrganizationMembers(...args),
     updateGroupJurisdiction: (...args: any[]) =>
       mockUpdateGroupJurisdiction(...args),
+    updateGroupRealNames: (...args: any[]) => mockUpdateGroupRealNames(...args),
   },
 }))
 
@@ -928,6 +937,74 @@ describe('OrgGroups', () => {
         canManageGroups: true,
       })
       expect(select).toBeInTheDocument()
+    })
+  })
+
+  describe('real names for admins', () => {
+    async function openGroup(props = {}) {
+      renderOrgGroups(props)
+      await waitFor(() => {
+        expect(screen.getByTestId('group-members-grp-1')).toBeInTheDocument()
+      })
+      fireEvent.click(screen.getByTestId('group-members-grp-1'))
+    }
+
+    it('is off by default and a group admin turns it on', async () => {
+      mockGetGroups.mockResolvedValue([groupFixture({ my_role: 'ORG_ADMIN' })])
+      mockUpdateGroupRealNames.mockResolvedValue({
+        organization_id: 'org-1',
+        group_id: 'grp-1',
+        admins_see_real_names: true,
+      })
+      await openGroup({ isAdmin: false, canManageGroups: true })
+      const box = await screen.findByTestId('group-real-names-switch')
+      const toggle = within(box).getByRole('switch')
+      expect(toggle).toHaveAttribute('aria-checked', 'false')
+      fireEvent.click(toggle)
+      await waitFor(() =>
+        expect(within(box).getByRole('switch')).toHaveAttribute(
+          'aria-checked',
+          'true',
+        ),
+      )
+      expect(mockUpdateGroupRealNames).toHaveBeenCalledWith(
+        'org-1',
+        'grp-1',
+        true,
+      )
+    })
+
+    it('marks members whose real name the switch shows', async () => {
+      mockGetGroups.mockResolvedValue([
+        groupFixture({ my_role: 'ORG_ADMIN', admins_see_real_names: true }),
+      ])
+      mockGetGroupMembers.mockResolvedValue([
+        {
+          id: 'gm-1',
+          group_id: 'grp-1',
+          user_id: 'u-1',
+          role: 'ANNOTATOR',
+          created_at: '2026-01-01T00:00:00Z',
+          user_name: 'Lena Lms',
+          user_email: 'lena@example.com',
+          org_role: 'ANNOTATOR',
+          is_lms_account: true,
+          is_pseudonymized: false,
+          real_name_via_admin_setting: true,
+        },
+      ])
+      await openGroup({ isAdmin: false, canManageGroups: true })
+      expect(
+        await screen.findByTestId('group-member-real-name-u-1'),
+      ).toBeInTheDocument()
+    })
+
+    it('members without management rights get no group view or switch', async () => {
+      mockGetGroups.mockResolvedValue([groupFixture()])
+      renderOrgGroups({ isAdmin: false, canManageGroups: false })
+      await waitFor(() => expect(mockGetGroups).toHaveBeenCalled())
+      expect(screen.queryByTestId('group-members-grp-1')).toBeNull()
+      expect(screen.queryByTestId('group-real-names-switch')).toBeNull()
     })
   })
 })

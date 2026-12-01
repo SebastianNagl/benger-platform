@@ -1,0 +1,50 @@
+{
+  "description": "Platform imports of the extended overlay that reach into a private name or a routers.* module. tests/unit/test_overlay_surface_policy.py fails on any such import missing here and on any entry here the overlay no longer imports, so the list only shrinks.",
+  "entries": [
+    {
+      "section": "api_shared",
+      "module": "routers.evaluations.helpers",
+      "name": "resolve_user_org_for_project"
+    },
+    {
+      "section": "api_shared",
+      "module": "routers.invitations",
+      "name": "add_existing_user"
+    },
+    {
+      "section": "api_shared",
+      "module": "routers.invitations",
+      "name": "invite_or_reuse"
+    },
+    {
+      "section": "api_shared",
+      "module": "routers.invitations",
+      "name": "pending_invitation"
+    },
+    {
+      "section": "api_shared",
+      "module": "routers.organizations",
+      "name": "can_manage_organization"
+    },
+    {
+      "section": "api_shared",
+      "module": "routers.projects.deps",
+      "name": "ProjectAccess"
+    },
+    {
+      "section": "api_shared",
+      "module": "routers.projects.deps",
+      "name": "require_project_access"
+    },
+    {
+      "section": "api_shared",
+      "module": "routers.projects.shares",
+      "name": "STUDENT_SHARE_KINDS"
+    },
+    {
+      "section": "api_shared",
+      "module": "routers.projects.srs",
+      "name": "select_due_counts_by_project"
+    }
+  ]
+}

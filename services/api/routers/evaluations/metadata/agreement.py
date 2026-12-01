@@ -70,7 +70,8 @@ async def get_annotator_agreement(
 
     Uses ``bg_statistics.compute_agreement`` (Fleiss and pairwise Cohen's
     kappa, percent agreement; Pearson's r and mean absolute deviation for
-    number controls). Annotators are shown by pseudonym.
+    number controls). Annotators are shown by pseudonym, except to an admin
+    whose real-name switch covers them.
     """
     from annotator_agreement import project_annotator_agreement
 
@@ -85,7 +86,13 @@ async def get_annotator_agreement(
     if not await check_project_accessible_async(db, current_user, project_id):
         raise HTTPException(status_code=403, detail="Access denied")
 
-    result = await db.run_sync(lambda sync_db: project_annotator_agreement(sync_db, project_id))
+    from services.member_privacy import lms_ids_sync
+
+    result = await db.run_sync(
+        lambda sync_db: project_annotator_agreement(
+            sync_db, project_id, current_user, lms_ids_sync
+        )
+    )
     if result is None:
         return AnnotatorAgreementResponse(available=False)
     return AnnotatorAgreementResponse(available=True, **result)

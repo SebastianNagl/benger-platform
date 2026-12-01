@@ -325,7 +325,7 @@ def _build_snapshot_sync(sync_db, project_id: str, analyses: Any, author: User):
     aggregation only — see report_snapshot). A code validation's detail is
     copied only from a coding project the author building it can open, the
     access of ``GET /api/code-validations/{id}``."""
-    from routers.projects.helpers import check_project_accessible
+    from services.project_access import check_project_accessible
 
     return build_report_snapshot(
         sync_db,
@@ -389,7 +389,7 @@ async def can_edit_report(db: AsyncSession, user: Optional[User], project_id: st
     # (report_paper, core 2.75): off, only superadmins author, as before.
     if not await flag_on(db, user, REPORT_PAPER):
         return False
-    from routers.projects.helpers import check_user_can_edit_project_async
+    from services.project_access import check_user_can_edit_project_async
 
     return await check_user_can_edit_project_async(
         db, user, project_id, allowed_roles=REPORT_AUTHOR_ROLES

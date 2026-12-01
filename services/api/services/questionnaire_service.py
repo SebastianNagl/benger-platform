@@ -5,12 +5,6 @@ and import in ``shared/questionnaires.py``; this module holds what the API
 does with it. Every questionnaire is validated on save by the label-config
 rules (``services.label_config.questionnaire``) and every answer is checked
 against the ``required="true"`` questions of the version it answered.
-
-Compatibility for one release: the project columns ``questionnaire_enabled``
-and ``questionnaire_config`` stay in step with the after_submit questionnaire
-in both directions (``save_questionnaire`` writes them, a project PATCH of
-them goes through ``sync_legacy_after_submit``), so a client that still
-reads or writes the two fields keeps working.
 """
 
 from __future__ import annotations
@@ -81,56 +75,10 @@ def _select(project_id: str, trigger: str):
     )
 
 
-async def _from_legacy_columns(
-    db: AsyncSession, project_id: str
-) -> Optional[ProjectQuestionnaire]:
-    """Compatibility read path for one release: a project whose #1208
-    columns say it has a post-annotation questionnaire, written by a client
-    that bypassed this module, gets its after_submit questionnaire created
-    from them (as migration 165 did for every project then; flushed, the
-    caller's commit keeps it)."""
-    project = (
-        await db.execute(select(Project).where(Project.id == project_id))
-    ).scalar_one_or_none()
-    if project is None:
-        return None
-    config = project.questionnaire_config
-    if config is not None and not config.strip():
-        config = None
-    if not project.questionnaire_enabled and config is None:
-        return None
-    row = ProjectQuestionnaire(
-        id=str(uuid.uuid4()),
-        project_id=project_id,
-        trigger=AFTER_SUBMIT,
-        enabled=bool(project.questionnaire_enabled),
-        config=config,
-        required=DEFAULT_REQUIRED[AFTER_SUBMIT],
-        frequency=default_frequency(AFTER_SUBMIT),
-        version=1 if config else 0,
-    )
-    db.add(row)
-    if config:
-        db.add(
-            ProjectQuestionnaireVersion(
-                id=str(uuid.uuid4()),
-                questionnaire_id=row.id,
-                version=1,
-                config=config,
-                config_hash=config_hash(config),
-            )
-        )
-    await db.flush()
-    return row
-
-
 async def get_questionnaire(
     db: AsyncSession, project_id: str, trigger: str
 ) -> Optional[ProjectQuestionnaire]:
-    row = (await db.execute(_select(project_id, trigger))).scalar_one_or_none()
-    if row is None and trigger == AFTER_SUBMIT:
-        row = await _from_legacy_columns(db, project_id)
-    return row
+    return (await db.execute(_select(project_id, trigger))).scalar_one_or_none()
 
 
 async def list_questionnaires(db: AsyncSession, project_id: str) -> Dict[str, ProjectQuestionnaire]:
@@ -139,12 +87,7 @@ async def list_questionnaires(db: AsyncSession, project_id: str) -> Dict[str, Pr
             select(ProjectQuestionnaire).where(ProjectQuestionnaire.project_id == project_id)
         )
     ).scalars().all()
-    by_trigger = {row.trigger: row for row in rows}
-    if AFTER_SUBMIT not in by_trigger:
-        legacy = await _from_legacy_columns(db, project_id)
-        if legacy is not None:
-            by_trigger[AFTER_SUBMIT] = legacy
-    return by_trigger
+    return {row.trigger: row for row in rows}
 
 
 def serialize_questionnaire(trigger: str, row: Optional[ProjectQuestionnaire]) -> Dict[str, Any]:
@@ -253,58 +196,7 @@ async def save_questionnaire(
         row.required = bool(required)
     row.frequency = new_frequency
     row.updated_by = user_id
-
-    if trigger == AFTER_SUBMIT:
-        # Compatibility for one release: the legacy project fields mirror it.
-        project.questionnaire_enabled = row.enabled
-        project.questionnaire_config = row.config
     return row
-
-
-async def sync_legacy_after_submit(
-    db: AsyncSession, project: Project, user_id: Optional[str]
-) -> None:
-    """Carry a PATCH of ``questionnaire_enabled`` / ``questionnaire_config``
-    into the after_submit questionnaire (no commit). Validates like a save
-    from the settings card; a switched-on flag without a config is kept as
-    it is today (shown to nobody), so old clients see what they wrote."""
-    config = project.questionnaire_config
-    if config is not None and not config.strip():
-        config = None
-    enabled = bool(project.questionnaire_enabled)
-    row = await get_questionnaire(db, project.id, AFTER_SUBMIT)
-    if row is None and not enabled and config is None:
-        return
-    if config is None:
-        if row is None:
-            row = ProjectQuestionnaire(
-                id=str(uuid.uuid4()),
-                project_id=project.id,
-                trigger=AFTER_SUBMIT,
-                enabled=enabled,
-                config=None,
-                required=DEFAULT_REQUIRED[AFTER_SUBMIT],
-                frequency=default_frequency(AFTER_SUBMIT),
-                version=0,
-            )
-            db.add(row)
-        row.enabled = enabled
-        row.config = None
-        row.updated_by = user_id
-        return
-    await save_questionnaire(
-        db,
-        project,
-        AFTER_SUBMIT,
-        enabled=False,
-        config=config,
-        required=None,
-        frequency=None,
-        user_id=user_id,
-    )
-    row = await get_questionnaire(db, project.id, AFTER_SUBMIT)
-    row.enabled = enabled
-    project.questionnaire_enabled = enabled
 
 
 # --------------------------------------------------------------------------- #
@@ -642,6 +534,5 @@ __all__ = [
     "save_questionnaire",
     "serialize_questionnaire",
     "serialize_response",
-    "sync_legacy_after_submit",
     "validate_config",
 ]

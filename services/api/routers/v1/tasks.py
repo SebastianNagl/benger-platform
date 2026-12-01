@@ -34,7 +34,7 @@ from database import get_async_db
 from project_models import Project, Task, TaskAssignment
 from variant_designs import META_KEY as VARIANT_META_KEY
 from routers.projects.deps import ProjectAccess
-from routers.projects.helpers import (
+from services.project_access import (
     TIER_ATTEMPTED,
     check_task_assigned_to_user_async,
     enforce_project_read_window_async,

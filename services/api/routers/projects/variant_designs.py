@@ -32,7 +32,7 @@ from database import get_async_db
 from feature_flags.deps import require_variant_experiments
 from project_models import Task, VariantDesign
 from routers.projects.deps import ProjectAccess, require_project_access
-from routers.projects.helpers import can_read_all_task_content_async
+from services.project_access import can_read_all_task_content_async
 from routers.projects.tasks.blinding import annotator_bound_fields_or_none_async
 from variant_design_guard import (
     VariantDesignError,

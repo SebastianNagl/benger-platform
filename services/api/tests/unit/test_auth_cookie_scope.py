@@ -148,7 +148,9 @@ async def _logout_all():
         "services.refresh_token_service.revoke_user_tokens_async",
         new=AsyncMock(return_value=1),
     ):
-        await logout_all_devices(current_user=Mock(id="u"), response=response, db=Mock())
+        await logout_all_devices(
+            request=_request(), current_user=Mock(id="u"), response=response, db=Mock()
+        )
     return _set_cookies(response)
 
 
@@ -156,12 +158,12 @@ async def _logout_all():
 
 
 def test_cookie_domain_is_gone_and_ignores_the_old_env(monkeypatch):
-    # The deprecated attribute stays readable for overlays but is always
-    # None, even when a deployment still carries COOKIE_DOMAIN.
+    # A deployment that still carries COOKIE_DOMAIN has no effect: the
+    # setting no longer exists, so every auth cookie stays host-only.
     monkeypatch.setenv("COOKIE_DOMAIN", ".what-a-benger.net")
     monkeypatch.setenv("LEGACY_COOKIE_DOMAIN", ".what-a-benger.net")
     s = Settings()
-    assert s.cookie_domain is None
+    assert not hasattr(s, "cookie_domain")
     assert s.legacy_cookie_domain == ".what-a-benger.net"
 
 

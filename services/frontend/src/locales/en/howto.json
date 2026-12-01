@@ -653,7 +653,7 @@
       "summary": "In the wizard (step *Evaluation*) or on the project page under **Evaluation configuration → Evaluation methods**. You tick methods, map a **prediction field** (what is scored) and a **reference field** (model solution) and pick the judge model for LLM judges.",
       "steps": [
         "**Lexical**: Exact Match, BLEU, ROUGE, METEOR, chrF. Fast, compare wording with the reference.",
-        "**Semantic**: Semantic Similarity, BERTScore, MoverScore. Compare meaning via embeddings, batch evaluation only.",
+        "**Semantic**: Semantic Similarity, BERTScore, MoverScore. Compare meaning via embeddings. In immediate evaluation their results arrive a little after the other methods'.",
         "**Classification**: Accuracy, Precision, Recall, F1 for choice tasks.",
         "**LLM-as-Judge**: *Classic* (predefined dimensions), *Custom* (your own prompt and criteria), *Falllösung* (10 legal dimensions with grade points 0 to 18), *LLM Custom Rubric* (a per-task auto-generated grading sheet).",
         "**Human grading**: *Korrektur (Classic)* with comments and highlights, *Korrektur (Falllösung)* and *Korrektur (Custom Rubric)* on the same scheme as the respective judge. They unlock the **Human grading** page in the project.",
@@ -665,7 +665,7 @@
         "A custom rubric is entered on the *Custom LLM Judge* as criteria with description and maximum score. With a maximum score the judge scores all criteria in one pass."
       ],
       "pitfalls": [
-        "A method with the **Batch only** badge does not run in immediate evaluation because it loads a large model.",
+        "A method with the **Batch only** badge does not run in immediate evaluation, only in batch evaluation.",
         "LLM judges need an API key for the judge model. Without a key the evaluation fails.",
         "Prediction and reference fields must exist. After renaming fields in the labeling template, adjust the methods."
       ],
@@ -691,7 +691,7 @@
         "Results that got lost (tab closed, network error) are caught up by an hourly background run."
       ],
       "pitfalls": [
-        "*The configured evaluation methods run in batch evaluation only*: all methods are either human grading or semantic metrics. Add e.g. an LLM judge.",
+        "If all methods are human grading, immediate evaluation has nothing to run. Add e.g. an LLM judge.",
         "Immediate evaluation is part of the extended edition."
       ],
       "keywords": ["immediate evaluation", "instant feedback", "after submit"]

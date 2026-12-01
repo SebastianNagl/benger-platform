@@ -12,7 +12,7 @@ applied by callers AFTER this helper; it's a guardrail, not a tier.
 
 import pytest
 
-from tasks import SYSTEM_DEFAULTS, _clamp_temperature_to_constraint, _resolve_param
+from tasks import SYSTEM_DEFAULTS, clamp_temperature_to_constraint, _resolve_param
 
 
 # ─── Recommended-only resolution ─────────────────────────────────────────
@@ -177,51 +177,51 @@ def test_generation_block_isolated_from_evaluation_block():
     assert (gen_val, eval_val) == (0.9, 0.0)
 
 
-# ─── _clamp_temperature_to_constraint ─────────────────────────────────────
+# ─── clamp_temperature_to_constraint ─────────────────────────────────────
 class TestClampTemperatureToConstraint:
     """Hard-constraint enforcement that runs AFTER tier resolution. Used by
     both generation and judge pipelines so they enforce identical rules."""
 
     def test_no_constraints_returns_value_unchanged(self):
-        assert _clamp_temperature_to_constraint(0.5, None) == (0.5, None)
-        assert _clamp_temperature_to_constraint(0.5, {}) == (0.5, None)
+        assert clamp_temperature_to_constraint(0.5, None) == (0.5, None)
+        assert clamp_temperature_to_constraint(0.5, {}) == (0.5, None)
 
     def test_required_value_coerces_to_target(self):
         # Mirrors GPT-5 / o-series / Opus-4.7: temperature.supported=False
         # + required_value=1.0 → coerce, record clamped_from for audit.
         constraints = {"temperature": {"supported": False, "required_value": 1.0}}
-        value, clamped_from = _clamp_temperature_to_constraint(0.0, constraints)
+        value, clamped_from = clamp_temperature_to_constraint(0.0, constraints)
         assert value == 1.0
         assert clamped_from == 0.0
 
     def test_required_value_no_op_when_already_matches(self):
         constraints = {"temperature": {"supported": False, "required_value": 1.0}}
-        value, clamped_from = _clamp_temperature_to_constraint(1.0, constraints)
+        value, clamped_from = clamp_temperature_to_constraint(1.0, constraints)
         assert value == 1.0
         assert clamped_from is None
 
     def test_supported_false_without_required_value_passes_through(self):
         # Edge case: poorly-defined constraint. Don't crash, just don't clamp.
         constraints = {"temperature": {"supported": False}}
-        value, clamped_from = _clamp_temperature_to_constraint(0.0, constraints)
+        value, clamped_from = clamp_temperature_to_constraint(0.0, constraints)
         assert value == 0.0
         assert clamped_from is None
 
     def test_min_clamp(self):
         # DeepSeek-R1 / Qwen-Thinking: min 0.6 prevents endless repetitions.
         constraints = {"temperature": {"supported": True, "min": 0.6, "max": 2.0}}
-        value, clamped_from = _clamp_temperature_to_constraint(0.0, constraints)
+        value, clamped_from = clamp_temperature_to_constraint(0.0, constraints)
         assert value == 0.6
         assert clamped_from == 0.0
 
     def test_max_clamp(self):
         constraints = {"temperature": {"supported": True, "min": 0.0, "max": 1.0}}
-        value, clamped_from = _clamp_temperature_to_constraint(1.5, constraints)
+        value, clamped_from = clamp_temperature_to_constraint(1.5, constraints)
         assert value == 1.0
         assert clamped_from == 1.5
 
     def test_in_range_no_op(self):
         constraints = {"temperature": {"supported": True, "min": 0.0, "max": 2.0}}
-        value, clamped_from = _clamp_temperature_to_constraint(0.7, constraints)
+        value, clamped_from = clamp_temperature_to_constraint(0.7, constraints)
         assert value == 0.7
         assert clamped_from is None

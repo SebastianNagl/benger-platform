@@ -734,7 +734,7 @@
       "summary": "Im Assistenten (Schritt *Evaluation*) oder auf der Projektseite unter **Evaluierungskonfiguration → Evaluierungsmethoden**. Du wählst Verfahren an, ordnest ein **Vorhersagefeld** (was bewertet wird) und ein **Referenzfeld** (Musterlösung) zu und wählst bei LLM-Judges das Bewertungsmodell.",
       "steps": [
         "**Lexikalisch**: Exact Match, BLEU, ROUGE, METEOR, chrF. Schnell, vergleichen Wortlaut mit der Referenz.",
-        "**Semantisch**: Semantic Similarity, BERTScore, MoverScore. Vergleichen Bedeutung über Embeddings, laufen nur in der Batch-Evaluation.",
+        "**Semantisch**: Semantic Similarity, BERTScore, MoverScore. Vergleichen Bedeutung über Embeddings. In der Sofort-Evaluation kommen ihre Ergebnisse etwas nach denen der anderen Verfahren.",
         "**Klassifikation**: Accuracy, Precision, Recall, F1 für Auswahlaufgaben.",
         "**LLM-as-Judge**: *Classic* (vordefinierte Dimensionen), *Custom* (eigener Prompt und eigene Kriterien), *Falllösung* (10 juristische Dimensionen mit Notenpunkten 0 bis 18), *LLM Custom Rubric* (pro Aufgabe automatisch erzeugter Bewertungsbogen).",
         "**Menschliche Korrektur**: *Korrektur (Classic)* mit Kommentaren und Markierungen, *Korrektur (Falllösung)* und *Korrektur (Custom Rubric)* nach demselben Schema wie der jeweilige Judge. Du schaltest die Seite **Menschliche Korrektur** im Projekt frei.",
@@ -746,7 +746,7 @@
         "Eine eigene Rubrik gibst du beim *Custom LLM Judge* als Kriterien mit Beschreibung und Maximalpunktzahl an. Mit Maximalpunktzahl bewertet der Judge alle Kriterien in einem Durchgang."
       ],
       "pitfalls": [
-        "Ein Verfahren mit dem Badge **Nur Batch** läuft nicht in der Sofort-Evaluation, weil es ein großes Modell lädt.",
+        "Ein Verfahren mit dem Badge **Nur Batch** läuft nicht in der Sofort-Evaluation, nur in der Batch-Evaluation.",
         "LLM-Judges brauchen einen API-Schlüssel für das Bewertungsmodell. Ohne Schlüssel schlägt die Bewertung fehl.",
         "Vorhersage- und Referenzfeld müssen existieren. Nach einem Umbenennen von Feldern in der Annotationsvorlage passt du die Verfahren an."
       ],
@@ -776,7 +776,7 @@
         "Ergebnisse, die verloren gingen (Tab geschlossen, Netzfehler), holt ein stündlicher Hintergrundlauf nach."
       ],
       "pitfalls": [
-        "*Die konfigurierten Evaluationsmethoden laufen nur in der Batch-Evaluation*: Alle Verfahren sind entweder menschliche Korrektur oder semantische Metriken. Füg z.B. einen LLM-Judge hinzu.",
+        "Sind alle Verfahren menschliche Korrektur, hat die Sofort-Evaluation nichts auszuführen. Füg z.B. einen LLM-Judge hinzu.",
         "Die Sofort-Evaluation ist Teil der erweiterten Edition."
       ],
       "keywords": [

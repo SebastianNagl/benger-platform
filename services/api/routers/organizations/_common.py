@@ -131,6 +131,8 @@ class OrganizationResponse(OrganizationBase):
     updated_at: Optional[datetime]
     member_count: Optional[int] = None
     role: Optional[OrganizationRole] = None  # User's role in this organization
+    # The org's real-name switch (shared/real_name_access.py).
+    admins_see_real_names: bool = False
 
     class Config:
         from_attributes = True

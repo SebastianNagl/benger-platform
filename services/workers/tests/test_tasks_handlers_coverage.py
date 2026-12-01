@@ -5,7 +5,7 @@ Targets uncovered handler/helper logic that the existing
 ``test_evaluation_fanout.py`` (signature/source contracts + bulk-upsert), and
 ``test_tasks_utils.py`` (label config / synthetic data / cleanup) do NOT cover:
 
-- Pure transform helpers: ``_get_insensitive``, ``_immediate_eval_metadata``,
+- Pure transform helpers: ``get_insensitive``, ``_immediate_eval_metadata``,
   ``_llm_judge_columns_from_result``, ``_build_multidim_judge_row_metrics``,
   ``_row_is_terminal_error``, ``_normalize_field_key``,
   ``_classify_cell_failure`` (timeout / content_policy / quota / 429 buckets),
@@ -43,7 +43,7 @@ from tasks import (
     _bump_evaluation_counters,
     _classify_cell_failure,
     _finalize_judge_runs_by_rows,
-    _get_insensitive,
+    get_insensitive,
     _immediate_eval_metadata,
     _llm_judge_columns_from_result,
     _normalize_field_key,
@@ -57,20 +57,20 @@ from tasks import (
 
 
 # ===========================================================================
-# _get_insensitive
+# get_insensitive
 # ===========================================================================
 
 
 class TestGetInsensitive:
     def test_exact_match_preferred(self):
-        assert _get_insensitive({"Answer": "x", "answer": "y"}, "Answer") == "x"
+        assert get_insensitive({"Answer": "x", "answer": "y"}, "Answer") == "x"
 
     def test_case_insensitive_fallback(self):
-        assert _get_insensitive({"ANSWER": "v"}, "answer") == "v"
+        assert get_insensitive({"ANSWER": "v"}, "answer") == "v"
 
     def test_missing_returns_default(self):
-        assert _get_insensitive({"foo": 1}, "bar") == ""
-        assert _get_insensitive({"foo": 1}, "bar", default="d") == "d"
+        assert get_insensitive({"foo": 1}, "bar") == ""
+        assert get_insensitive({"foo": 1}, "bar", default="d") == "d"
 
 
 # ===========================================================================
@@ -327,10 +327,31 @@ class TestApplyMetricMaxTokensFloor:
 
         assert model_defaults.RUBRIC_JUDGE_MAX_TOKENS == 32000
         assert model_defaults.METRIC_MAX_TOKENS_FLOOR == {
-            "llm_judge_rubric": model_defaults.RUBRIC_JUDGE_MAX_TOKENS
+            "llm_judge_rubric": model_defaults.RUBRIC_JUDGE_MAX_TOKENS,
+            "llm_judge_falloesung": model_defaults.FALLOESUNG_JUDGE_MAX_TOKENS,
+            "llm_judge_feedback": model_defaults.FEEDBACK_JUDGE_MAX_TOKENS,
         }
         assert tasks_module.METRIC_MAX_TOKENS_FLOOR is model_defaults.METRIC_MAX_TOKENS_FLOOR
         assert tasks_module.RUBRIC_JUDGE_MAX_TOKENS == 32000
+
+    def test_other_judge_floors_are_pinned(self):
+        """Falllösung needs about 4000 tokens on gpt-5-mini with margin notes
+        (measured 4015), the feedback call keeps the budget the feedback
+        judge used to hard-code."""
+        import model_defaults
+
+        assert model_defaults.FALLOESUNG_JUDGE_MAX_TOKENS == 8000
+        assert model_defaults.FEEDBACK_JUDGE_MAX_TOKENS == 16000
+
+    @pytest.mark.parametrize(
+        "metric,expected",
+        [("llm_judge_falloesung", 8000), ("llm_judge_feedback", 16000)],
+    )
+    def test_falloesung_and_feedback_defaults_are_lifted(self, metric, expected):
+        assert tasks_module._apply_metric_max_tokens_floor(metric, 1500, "system") == expected
+        assert tasks_module._apply_metric_max_tokens_floor(metric, 4096, "recommended") == expected
+        # An explicit user value is never touched.
+        assert tasks_module._apply_metric_max_tokens_floor(metric, 1500, "user_project") == 1500
 
     def test_system_default_is_lifted_and_recorded(self):
         provenance = {"max_tokens": {"value": 1500, "source": "system"}}
@@ -352,7 +373,7 @@ class TestApplyMetricMaxTokensFloor:
         assert "floored_for_metric" not in provenance["max_tokens"]
 
     def test_other_metrics_and_values_above_the_floor_untouched(self):
-        assert tasks_module._apply_metric_max_tokens_floor("llm_judge_falloesung", 1500, "system") == 1500
+        assert tasks_module._apply_metric_max_tokens_floor("llm_judge_evaluator", 1500, "system") == 1500
         # Above the floor: a generous default is left exactly as resolved.
         assert tasks_module._apply_metric_max_tokens_floor("llm_judge_rubric", 64000, "system") == 64000
         assert tasks_module._apply_metric_max_tokens_floor(None, 1500, "system") == 1500

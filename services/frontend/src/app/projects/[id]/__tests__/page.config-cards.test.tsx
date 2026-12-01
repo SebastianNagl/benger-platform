@@ -163,10 +163,6 @@ let mockGradeScaleSlotRegistered = false
 // The extended slot is registered but renders nothing (e.g. every method of
 // the exam grades on its own scale).
 let mockGradeScaleSlotRendersNothing = false
-// Evaluation-settings section slot: the stub shows the config list it
-// received and, on click, hands back a list with one parameter changed on the
-// first config, the way an extension row edits a config.
-let mockEvalSettingsSlotRegistered = false
 // Grading section slot: its own section after the methods; the stub shows
 // the props it got and can be told to render nothing.
 let mockGradingSlotRegistered = false
@@ -193,43 +189,6 @@ jest.mock('@/lib/extensions/slots', () => ({
       )
       GradingStub.displayName = 'GradingStub'
       return GradingStub
-    }
-    if (name === 'project-evaluation-settings-section') {
-      if (!mockEvalSettingsSlotRegistered) return null
-      const EvalSettingsStub = ({
-        projectId,
-        evaluationConfigs,
-        onEvaluationConfigsChange,
-      }: any) => (
-        <div
-          data-testid="eval-settings-slot"
-          data-project-id={projectId}
-          data-configs={JSON.stringify(evaluationConfigs)}
-        >
-          <button
-            data-testid="eval-settings-slot-change"
-            onClick={() =>
-              onEvaluationConfigsChange(
-                evaluationConfigs.map((c: any, i: number) =>
-                  i === 0
-                    ? {
-                        ...c,
-                        metric_parameters: {
-                          ...(c.metric_parameters || {}),
-                          some_policy_flag: false,
-                        },
-                      }
-                    : c,
-                ),
-              )
-            }
-          >
-            change
-          </button>
-        </div>
-      )
-      EvalSettingsStub.displayName = 'EvalSettingsStub'
-      return EvalSettingsStub
     }
     if (name !== 'project-evaluation-grade-scale') return null
     if (!mockGradeScaleSlotRegistered) return null
@@ -438,7 +397,6 @@ const flushAutosave = async () => {
 
 beforeEach(() => {
   jest.clearAllMocks()
-  mockEvalSettingsSlotRegistered = false
   mockGradeScaleSlotRegistered = false
   mockGradeScaleSlotRendersNothing = false
   ;(useRouter as jest.Mock).mockReturnValue({ push: mockPush })
@@ -873,89 +831,6 @@ describe('Generation card — defaults and start CTA', () => {
 
 // ── Evaluation card ───────────────────────────────────────────────────────
 describe('Evaluation card', () => {
-  it('mounts the evaluation-settings slot with the configs being edited and saves what it hands back', async () => {
-    mockEvalSettingsSlotRegistered = true
-    ;(apiClient.get as jest.Mock).mockImplementation((url: string) => {
-      if (url.includes('/evaluation-config')) {
-        return Promise.resolve({
-          evaluation_configs: [
-            {
-              id: 'e1',
-              metric: 'some_metric',
-              enabled: true,
-              metric_parameters: { keep: 1 },
-            },
-          ],
-        })
-      }
-      return Promise.resolve({ task: { id: 't' }, remaining: 5 })
-    })
-    setStore()
-    render(<ProjectDetailPage params={params()} />)
-    await screen.findByTestId('config-card-project.evaluation.title')
-
-    // Rendered inside the Evaluation settings sub-section, with the loaded
-    // list and the project id.
-    const evalSettings = screen.getByTestId(
-      'subsection-project.evaluationSettings.title',
-    )
-    await waitFor(() => {
-      expect(
-        JSON.parse(
-          within(evalSettings)
-            .getByTestId('eval-settings-slot')
-            .getAttribute('data-configs')!,
-        ),
-      ).toHaveLength(1)
-    })
-    expect(screen.getByTestId('eval-settings-slot')).toHaveAttribute(
-      'data-project-id',
-      'proj-1',
-    )
-
-    // An unsaved change in the methods builder reaches the slot at once.
-    fireEvent.click(screen.getByTestId('eval-builder-add'))
-    expect(
-      JSON.parse(
-        screen.getByTestId('eval-settings-slot').getAttribute('data-configs')!,
-      ),
-    ).toHaveLength(2)
-
-    // The slot's change goes through the card's dirty + debounced save.
-    jest.useFakeTimers()
-    await act(async () => {
-      fireEvent.click(screen.getByTestId('eval-settings-slot-change'))
-    })
-    expect(
-      screen.getByTestId('card-dirty-project.evaluation.title'),
-    ).toBeInTheDocument()
-    expect(apiClient.put).not.toHaveBeenCalled()
-    await flushAutosave()
-    expect(apiClient.put).toHaveBeenCalledTimes(1)
-    expect(apiClient.put).toHaveBeenCalledWith(
-      '/evaluations/projects/proj-1/evaluation-config',
-      {
-        evaluation_configs: [
-          {
-            id: 'e1',
-            metric: 'some_metric',
-            enabled: true,
-            metric_parameters: { keep: 1, some_policy_flag: false },
-          },
-          { id: 'new-2', metric: 'bleu', enabled: true },
-        ],
-        evaluation_configs_base: [
-          {
-            id: 'e1',
-            metric: 'some_metric',
-            enabled: true,
-            metric_parameters: { keep: 1 },
-          },
-        ],
-      },
-    )
-  })
-
   it('flipping immediate-eval asks first, then saves only that setting', async () => {
     ;(apiClient.get as jest.Mock).mockImplementation((url: string) => {
       if (url.includes('/evaluation-config')) {
@@ -1010,6 +885,41 @@ describe('Evaluation card', () => {
       immediate_evaluation_enabled: true,
     })
     expect(apiClient.put).not.toHaveBeenCalled()
+    expectOneSavedToast()
+  })
+
+  it('shows the effective release mode and saves the chosen one', async () => {
+    const store = setStore({
+      currentProject: {
+        ...baseProject,
+        grading_release_mode: null,
+        effective_grading_release_mode: 'review',
+      },
+    })
+    render(<ProjectDetailPage params={params()} />)
+    await screen.findByTestId('config-card-project.evaluation.title')
+
+    jest.useFakeTimers()
+    const release = screen.getByTestId('evaluation-release-group')
+    const review = within(release).getByRole('radio', {
+      name: /project\.gradingRelease\.review\b/,
+    })
+    const immediate = within(release).getByRole('radio', {
+      name: /project\.gradingRelease\.immediate\b/,
+    })
+    // Nothing stored: the mode the configs imply is the one shown.
+    expect(review).toBeChecked()
+    expect(immediate).not.toBeChecked()
+
+    await act(async () => {
+      fireEvent.click(immediate)
+    })
+    expect(immediate).toBeChecked()
+    await flushAutosave()
+    expect(store.updateProject).toHaveBeenCalledTimes(1)
+    expect(store.updateProject).toHaveBeenCalledWith('proj-1', {
+      grading_release_mode: 'immediate',
+    })
     expectOneSavedToast()
   })
 
@@ -1099,7 +1009,6 @@ describe('Evaluation card', () => {
         '1',
       )
     })
-    expect(screen.queryByTestId('eval-settings-slot')).not.toBeInTheDocument()
     const evalSettings = screen.getByTestId(
       'subsection-project.evaluationSettings.title',
     )

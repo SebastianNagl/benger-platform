@@ -4,8 +4,8 @@ A config whose ``metric_parameters`` say ``auto_release: false`` holds the
 AI grading of a submission for a teacher in a batch run too (core 2.92,
 ``grading_basis.stamp_rows``): its row of a submitted answer is written as
 a draft (``details.review = {"status": "draft", "reason": "held"}``) that
-no batch notice announces. A config without the key writes and announces
-its rows as before, a model generation's row is never held, and a batch
+no batch notice announces. A config without the key releases its rows
+(and announces the ones that became a student's first grade, core 2.101), a model generation's row is never held, and a batch
 run over an answer with a released grading leaves that one visible.
 """
 
@@ -13,7 +13,7 @@ import pytest
 from sqlalchemy.orm.attributes import flag_modified
 
 import tasks
-from current_scores import pick_current
+from current_scores import is_batch_result, pick_cells, pick_current
 from metric_filters import row_awaits_release
 from models import EvaluationRun, TaskEvaluation
 
@@ -78,13 +78,19 @@ def test_a_missing_only_batch_holds_the_first_grading(db_conn, exam, make_evalua
     assert "annotators_notified" not in (run.eval_metadata or {})
 
 
-def test_a_batch_without_the_key_releases_and_announces(db_conn, exam, make_evaluation_run):
+def test_a_batch_without_the_key_releases_and_announces_a_first_grade(
+    db_conn, exam, make_evaluation_run
+):
+    """The answer had no grading: the plain batch row fills that gap, is
+    released (core 2.101: ``reason: "batch"``) and announced."""
     run, rows = _batch(
         db_conn, make_evaluation_run, exam, _answer_config(), evaluate_missing_only=True
     )
 
     [row] = rows
-    assert _review(row) is None
+    assert _review(row) == {"status": "released", "released_by": "judge", "reason": "batch"}
+    # The run's finalize stored that the row filled the gap.
+    assert row.grading_origin == "gap_fill"
     assert not row_awaits_release(row.metrics)
     assert run.eval_metadata.get("annotators_notified") is True
 
@@ -134,3 +140,9 @@ def test_a_batch_over_a_released_grading_keeps_that_one_visible(
     visible = [row for row in rows if not row_awaits_release(row.metrics)]
     [current] = pick_current(visible).values()
     assert current.id == released.id
+    # The teacher views apply the same rule to every row: the released
+    # grading stays current; the held plain batch row is no waiting draft
+    # but a batch result until a teacher releases it (core 2.101).
+    [pick] = pick_cells(rows).values()
+    assert (pick.current.id, pick.draft) == (released.id, None)
+    assert is_batch_result(held, {released.id}, set())

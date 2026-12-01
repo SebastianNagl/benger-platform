@@ -17,7 +17,7 @@ import { LoadingSpinner } from '@/components/shared/LoadingSpinner'
 import { useI18n } from '@/contexts/I18nContext'
 import { isFeedbackOnlyResult } from '@/lib/evaluation/feedbackOnly'
 import { getMetricDetail } from '@/lib/extensions/metricRenderers'
-import { formatDecimal, intlTag } from '@/lib/i18n/locales'
+import { EMPTY_VALUE, formatDecimal, intlTag } from '@/lib/i18n/locales'
 
 import type {
   AnnotationData,
@@ -42,7 +42,7 @@ interface ResultsTabsProps {
 // Format metric value for display
 const formatMetricValue = (value: any, locale: string): string => {
   if (value === null || value === undefined) {
-    return 'N/A'
+    return EMPTY_VALUE
   }
   if (typeof value === 'number') {
     // Whole numbers (grade points, counts) without decimals: in German
@@ -402,12 +402,46 @@ export function ResultsTabs({
                       <span className="text-xs text-zinc-500 dark:text-zinc-400">
                         ({result.answer_type})
                       </span>
-                      {/* An earlier grading of the same method: history. */}
-                      {result.is_current === false && (
-                        <span className="inline-flex items-center rounded-full bg-zinc-100 px-2 py-0.5 text-xs font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
-                          {t('evaluation.multiFieldResults.historyBadge')}
+                      {/* A grading waiting for a teacher's release: shown
+                          next to the current score, never instead of it. */}
+                      {result.is_waiting_draft && (
+                        <span
+                          className="inline-flex items-center rounded-full bg-violet-100 px-2 py-0.5 text-xs font-medium text-violet-800 dark:bg-violet-900/30 dark:text-violet-300"
+                          title={t('evaluation.multiFieldResults.draftHint')}
+                          data-testid="draft-badge"
+                        >
+                          {result.review_status &&
+                          result.review_status !== 'draft'
+                            ? t(
+                                'evaluation.multiFieldResults.draftBadgeStatus',
+                                {
+                                  status: result.review_status,
+                                },
+                              )
+                            : t('evaluation.multiFieldResults.draftBadge')}
                         </span>
                       )}
+                      {/* A plain batch row that is not the student's
+                          grade: it never replaces another grading. */}
+                      {result.is_batch_result && (
+                        <span
+                          className="inline-flex items-center rounded-full bg-sky-100 px-2 py-0.5 text-xs font-medium text-sky-800 dark:bg-sky-900/30 dark:text-sky-300"
+                          title={t(
+                            'evaluation.multiFieldResults.batchResultHint',
+                          )}
+                          data-testid="batch-result-badge"
+                        >
+                          {t('evaluation.multiFieldResults.batchResultBadge')}
+                        </span>
+                      )}
+                      {/* An earlier grading of the same method: history. */}
+                      {result.is_current === false &&
+                        !result.is_waiting_draft &&
+                        !result.is_batch_result && (
+                          <span className="inline-flex items-center rounded-full bg-zinc-100 px-2 py-0.5 text-xs font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
+                            {t('evaluation.multiFieldResults.historyBadge')}
+                          </span>
+                        )}
                       {/* Another config of the method supplies the score:
                           the official one has none for this answer. */}
                       {result.stands_in_for_config_id && (

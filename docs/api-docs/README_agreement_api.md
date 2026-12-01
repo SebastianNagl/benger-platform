@@ -342,7 +342,7 @@ The system supports multiple statistical agreement measures:
 
 All endpoints require authentication:
 - **User-level endpoints**: `require_user`
-- **Management endpoints**: `require_org_contributor` 
+- **Management endpoints**: organization role checks in the routers
 - **Admin endpoints**: `require_superadmin`
 
 ## Error Responses

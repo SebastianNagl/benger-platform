@@ -34,7 +34,7 @@ from models import (
 )
 from org_groups import lti_staff_role
 from project_models import Project, ProjectOrganization, Task
-from routers.projects.helpers import (
+from services.project_access import (
     _lti_staff_reach,
     _pick_lti_staff_projects,
     check_project_accessible,

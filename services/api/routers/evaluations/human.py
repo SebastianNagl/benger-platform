@@ -22,9 +22,7 @@ from models import Generation as DBLLMResponse
 from models import HumanEvaluationSession, LikertScaleEvaluation, PreferenceRanking
 from project_models import Project, Task
 from routers.evaluations.helpers import extract_metric_name
-from routers.projects.helpers import (
-    check_project_accessible_async,
-)
+from services.project_access import check_project_accessible_async
 
 logger = logging.getLogger(__name__)
 
@@ -138,7 +136,7 @@ def start_human_evaluation_session(
     """
     try:
         # Check if user has project edit permission (superadmin, creator, org admin, contributor)
-        from routers.projects.helpers import check_user_can_edit_project
+        from services.project_access import check_user_can_edit_project
 
         if not check_user_can_edit_project(db, current_user, request.project_id):
             raise HTTPException(

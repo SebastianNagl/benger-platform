@@ -19,6 +19,14 @@
  *    `{ assessmentId }`.
  *  - `AnalysisRunFindings` on the analysis run page, props
  *    `{ projectId, run, estimates }` (the findings that cite the run).
+ *
+ * Slot (CORE 2.95), optional: an overlay may leave it unregistered and the
+ * page then renders nothing in its place:
+ *  - `ProjectAssessmentPanel` in the project page's sidebar, props
+ *    `{ project }` (the loaded project). Rendered for project members who
+ *    are not participants, outside the deleted-project view. Compliance
+ *    owns the slot, so it shows next to the extended overlay's project-page
+ *    slots instead of replacing one of them.
  */
 
 import { useI18n } from '@/contexts/I18nContext'
@@ -39,6 +47,7 @@ export const COMPLIANCE_SLOTS = {
   dashboard: 'ComplianceDashboard',
   assessmentDetail: 'AssessmentDetail',
   analysisRunFindings: 'AnalysisRunFindings',
+  projectAssessmentPanel: 'ProjectAssessmentPanel',
 } as const
 
 export type ComplianceSlotName =

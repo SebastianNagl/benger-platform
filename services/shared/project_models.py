@@ -101,6 +101,14 @@ class Project(Base):
     # reference switch.
     annotator_step_detail_after_submit = Column(Boolean, nullable=True)
 
+    # Whether the automatic gradings of a submitted answer are released at
+    # once (``immediate``) or wait for a teacher (``review``), for every
+    # method of the project, first gradings and re-gradings alike
+    # (``grading_basis.project_release_mode``, migration 170). NULL: not
+    # set; the project follows its configs
+    # (``grading_basis.release_mode_from_configs``).
+    grading_release_mode = Column(String(16), nullable=True)
+
     # Whether annotators may paste text copied outside BenGER into the
     # annotation interface. Default True; False makes the labeling UI reject
     # pastes and drops whose text was not copied inside the app (mig 123).
@@ -150,10 +158,6 @@ class Project(Base):
     checkpoint_interval_seconds = Column(
         Integer, default=300, server_default="300", nullable=False
     )
-
-    # Post-annotation questionnaire (Issue #1208)
-    questionnaire_enabled = Column(Boolean, default=False, nullable=False)
-    questionnaire_config = Column(Text, nullable=True)  # Label Studio XML for questionnaire
 
     # Additional database columns
     # Note: Legacy Label Studio columns removed in migration 411540fa6c40:
@@ -213,7 +217,7 @@ class Project(Base):
     # are always exempt, so a teacher can set up before and review after. Both
     # NULL ⇒ no window ⇒ always open (fully back-compatible). The upcoming/open/
     # closed state is DERIVED from these timestamps, never persisted — see
-    # project_window_state() in routers/projects/helpers.py. This generalizes the
+    # project_window_state() in /shared/project_window.py. This generalizes the
     # is_archived annotator read-only carve-out to a time window.
     window_start_at = Column(DateTime(timezone=True), nullable=True, index=True)
     window_end_at = Column(DateTime(timezone=True), nullable=True, index=True)
@@ -221,7 +225,7 @@ class Project(Base):
     # Safe Exam Browser (migration 109). When ``seb_required`` is true, exam
     # content reads and exam writes by non-editors must come from SEB with an
     # accepted Config Key (see /shared/seb.py and enforce_seb in
-    # routers/projects/helpers.py). ``seb_config`` holds the settings the
+    # services/project_access.py). ``seb_config`` holds the settings the
     # extended edition builds the .seb file from plus the accepted keys:
     # ``generated_config_key``, ``extra_config_keys`` and
     # ``browser_exam_keys`` (list of {"key", "label"}; empty = BEK unchecked).
@@ -300,6 +304,10 @@ class Project(Base):
             "OR window_end_at > window_start_at",
             name="ck_projects_window_bounds",
         ),
+        sa.CheckConstraint(
+            "grading_release_mode IS NULL OR grading_release_mode IN ('immediate', 'review')",
+            name="ck_projects_grading_release_mode",
+        ),
         sa.Index(
             "ix_projects_is_public",
             "is_public",
@@ -313,6 +321,14 @@ class Project(Base):
             postgresql_where=sa.text("is_wizard_draft"),
         ),
     )
+
+    @property
+    def effective_grading_release_mode(self) -> str:
+        """The release mode the worker applies: the stored one, else the
+        one the configs imply (``grading_basis.project_release_mode``)."""
+        from grading_basis import project_release_mode
+
+        return project_release_mode(self)
 
     def __repr__(self):
         return f"<Project(id={self.id}, title={self.title})>"
@@ -389,7 +405,7 @@ class Task(Base):
     )
 
     # Data fields. data/meta (like projects.generation_config/evaluation_config,
-    # comment_authors and data_exports.filters) are plain json in the database,
+    # comment_authors) are plain json in the database,
     # not jsonb: jsonb would reorder the keys of imported task data. Cast to
     # JSONB in a query that needs jsonb operators.
     data = Column(JSON, nullable=False)  # The actual data to annotate
@@ -780,83 +796,6 @@ class SkippedTask(Base):
         return f"<SkippedTask(id={self.id}, task_id={self.task_id}, skipped_by={self.skipped_by})>"
 
 
-# Import/Export models
-
-
-class DataImport(Base):
-    """
-    Track data imports into projects
-    """
-
-    __tablename__ = "data_imports"
-
-    id = Column(String, primary_key=True, index=True)
-    project_id = Column(String, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
-    imported_by = Column(String, ForeignKey("users.id"), nullable=False)
-
-    # Import details
-    file_name = Column(String, nullable=True)
-    file_format = Column(String, nullable=False)  # json, csv, tsv, txt
-    total_items = Column(Integer, nullable=False)
-    imported_items = Column(Integer, nullable=False)
-    failed_items = Column(Integer, default=0, nullable=False)
-
-    # Status
-    status = Column(String, nullable=False)  # pending, processing, completed, failed
-    error_message = Column(Text, nullable=True)
-
-    # Timestamps
-    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
-    completed_at = Column(DateTime(timezone=True), nullable=True)
-
-    # Relationships
-    project = relationship("Project")
-    importer = relationship("User")
-
-    def __repr__(self):
-        return f"<DataImport(id={self.id}, project_id={self.project_id}, status={self.status})>"
-
-
-class DataExport(Base):
-    """
-    Track data exports from projects
-    """
-
-    __tablename__ = "data_exports"
-
-    id = Column(String, primary_key=True, index=True)
-    project_id = Column(String, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
-    exported_by = Column(String, ForeignKey("users.id"), nullable=False)
-
-    # Export details
-    export_format = Column(String, nullable=False)  # json, csv, tsv, coco, conll
-    filters = Column(JSON, nullable=True)
-    total_items = Column(Integer, nullable=False)
-
-    # File info
-    file_name = Column(String, nullable=False)
-    file_url = Column(Text, nullable=True)
-    file_size = Column(Integer, nullable=True)
-
-    # Status
-    status = Column(String, nullable=False)  # pending, processing, completed, failed
-    error_message = Column(Text, nullable=True)
-
-    # Timestamps
-    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
-    completed_at = Column(DateTime(timezone=True), nullable=True)
-    expires_at = Column(DateTime(timezone=True), nullable=True)
-
-    # Relationships
-    project = relationship("Project")
-    exporter = relationship("User")
-
-    def __repr__(self):
-        return (
-            f"<DataExport(id={self.id}, project_id={self.project_id}, format={self.export_format})>"
-        )
-
-
 class ProjectOrganization(Base):
     """
     Many-to-many relationship between projects and organizations
@@ -1214,63 +1153,6 @@ class TaskDraftCheckpoint(Base):
             "created_at",
         ),
     )
-
-
-class PostAnnotationResponse(Base):
-    """
-    Post-annotation questionnaire response (Issue #1208). FROZEN.
-
-    Since migration 165 every questionnaire answer lives in
-    ``questionnaire_responses`` (:class:`QuestionnaireResponse`, trigger
-    ``after_submit``); the migration copied each row there with its id. This
-    table is no longer written or read and stays for one release so a
-    rollback still finds the answers it held; a later migration drops it.
-    """
-
-    __tablename__ = "post_annotation_responses"
-
-    id = Column(String, primary_key=True, index=True)
-    annotation_id = Column(
-        String,
-        ForeignKey("annotations.id", ondelete="CASCADE"),
-        nullable=False,
-        # One response per annotation (migration 164).
-        unique=True,
-        index=True,
-    )
-    task_id = Column(
-        String,
-        ForeignKey("tasks.id", ondelete="CASCADE"),
-        nullable=False,
-    )
-    project_id = Column(
-        String,
-        ForeignKey("projects.id", ondelete="CASCADE"),
-        nullable=False,
-        index=True,
-    )
-    user_id = Column(
-        String,
-        ForeignKey("users.id", ondelete="CASCADE"),
-        nullable=False,
-    )
-
-    # Questionnaire result in Label Studio format
-    result = Column(JSONB, nullable=False)
-    # SHA-256 of the questionnaire config the response answered (migration
-    # 164), so responses stay attributable to a version after the config is
-    # edited. NULL for responses stored before it.
-    config_hash = Column(String(64), nullable=True)
-
-    # Timestamps
-    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
-
-    __table_args__ = (
-        sa.Index("ix_par_user_project", "user_id", "project_id"),
-    )
-
-    def __repr__(self):
-        return f"<PostAnnotationResponse(id={self.id}, annotation_id={self.annotation_id})>"
 
 
 # --------------------------------------------------------------------------- #

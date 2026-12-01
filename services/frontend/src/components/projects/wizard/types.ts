@@ -1,4 +1,5 @@
 import { EvaluationConfig } from '@/lib/api/evaluation-types'
+import type { GradingReleaseMode } from '@/types/labelStudio'
 
 export interface WizardFeatures {
   annotation: boolean
@@ -54,6 +55,13 @@ export interface ProjectSettings {
   // Timed access window (ISO 8601 UTC, or null when unset).
   window_start_at: string | null
   window_end_at: string | null
+  // Whether automatic gradings reach participants at once or wait for a
+  // teacher's release. A kind preset may default it (e.g. exams: review).
+  // Optional for drafts saved before it. Follows the evaluation configs
+  // (wizard/releaseMode.ts) until the user or a kind preset chooses one.
+  grading_release_mode?: GradingReleaseMode
+  // Whether the user or a kind preset chose the release mode.
+  grading_release_mode_chosen?: boolean
 }
 
 export interface GenerationParameters {
@@ -203,6 +211,7 @@ export const INITIAL_WIZARD_DATA: WizardData = {
     strict_timer_enabled: false,
     window_start_at: null,
     window_end_at: null,
+    grading_release_mode: 'immediate',
   },
 }
 

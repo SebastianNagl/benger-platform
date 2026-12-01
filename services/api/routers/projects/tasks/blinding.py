@@ -35,7 +35,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.types import JSON
 
 from project_models import Annotation, Project, Task
-from routers.projects.helpers import get_effective_project_role_async
+from services.project_access import get_effective_project_role_async
 from solution_reveal import reference_revealed, step_detail_revealed
 
 #: Effective roles that always receive the full task payload.
@@ -73,7 +73,7 @@ async def annotator_bound_fields_or_none_async(
 def annotator_bound_fields_or_none(db, user, project: Project) -> Optional[Set[str]]:
     """Sync twin of :func:`annotator_bound_fields_or_none_async` (for the
     legacy-sync my-tasks route)."""
-    from routers.projects.helpers import get_effective_project_role
+    from services.project_access import get_effective_project_role
 
     return bound_fields_for_role(get_effective_project_role(db, user, project), project)
 

@@ -39,7 +39,9 @@ from sqlalchemy.orm import Session
 
 import current_scores
 import evaluation_methods
+from grading_basis import ORIGIN_BATCH
 from models import (
+    GRADING_REVIEW_PERSON_FIELDS,
     EvaluationJudgeRun,
     EvaluationRun,
     EvaluationRunMetric,
@@ -106,7 +108,6 @@ from stream_io.serialization import (
     serialize_human_evaluation_result_row,
     serialize_human_evaluation_session_row,
     serialize_likert_scale_evaluation_row,
-    serialize_post_annotation_response_row,
     serialize_preference_ranking_row,
     serialize_project_questionnaires,
     serialize_questionnaire_response_row,
@@ -136,15 +137,31 @@ class CurrentMarkers:
 
     ``current_ids``: the current score of every cell (shared/current_scores.py),
     one per (subject, evaluation config, prediction field, reference field),
-    the newest row with a score. ``method_current``: ``{row id: stands in
-    for}`` of the rows the teacher views show as the current score of their
-    method (``evaluation_methods.teacher_current_rows``), given the
-    extension's method answer.
+    the newest released or never-held row with a result. ``method_current``:
+    ``{row id: stands in for}`` of the rows the teacher views show as the
+    current score of their method (``evaluation_methods.teacher_current_rows``),
+    given the extension's method answer. ``draft_ids``: the waiting draft of
+    every cell that has one (a grading waiting for a teacher's release,
+    newer than the current row). ``review_status``: ``{row id: release
+    state}`` of every row that records one (``released`` or the waiting
+    status; rows never held are absent). ``batch_ids``: the plain batch
+    rows that are neither current nor a waiting draft
+    (``current_scores.is_batch_result``).
     """
 
-    def __init__(self, current_ids: set, method_current: dict):
+    def __init__(
+        self,
+        current_ids: set,
+        method_current: dict,
+        draft_ids: Optional[set] = None,
+        review_status: Optional[dict] = None,
+        batch_ids: Optional[set] = None,
+    ):
         self.current_ids = current_ids
         self.method_current = method_current
+        self.draft_ids = draft_ids or set()
+        self.review_status = review_status or {}
+        self.batch_ids = batch_ids or set()
 
 
 def current_task_evaluation_markers(
@@ -171,12 +188,28 @@ def current_task_evaluation_markers(
             MK.evaluation_config_id,
             MK.metrics_lite.label("metrics"),
             MK.created_at,
+            MK.review_status,
+            MK.has_result,
+            MK.gap_fill_only,
+            MK.grading_origin,
         )
         .filter(MK.evaluation_id.in_(eval_run_ids))
         .yield_per(5000)
     )
     configs_lookup = current_scores.configs_by_id(getattr(project, "evaluation_config", None))
-    current = list(current_scores.pick_current(rows, configs_lookup).values())
+    review_status: dict = {}
+    batch_row_ids: set = set()
+
+    def _noting_review(source):
+        for row in source:
+            if row.review_status is not None:
+                review_status[current_scores.row_id(row)] = row.review_status
+            if row.grading_origin == ORIGIN_BATCH:
+                batch_row_ids.add(current_scores.row_id(row))
+            yield row
+
+    picks = list(current_scores.pick_cells(_noting_review(rows), configs_lookup).values())
+    current = [pick.current for pick in picks if pick.current is not None]
     selection = evaluation_methods.build_method_selection(
         evaluation_methods.project_configs(project), method_answer
     )
@@ -188,23 +221,37 @@ def current_task_evaluation_markers(
             submitter_of.update(
                 db.query(Annotation.id, Annotation.completed_by).filter(Annotation.id.in_(chunk))
             )
+    current_ids = {current_scores.row_id(r) for r in current}
+    draft_ids = {current_scores.row_id(pick.draft) for pick in picks if pick.draft is not None}
     return CurrentMarkers(
-        {current_scores.row_id(r) for r in current},
+        current_ids,
         evaluation_methods.teacher_current_rows(selection, current, submitter_of, configs_lookup),
+        draft_ids,
+        review_status,
+        batch_row_ids - current_ids - draft_ids,
     )
 
 
 def _with_current_marker(row: dict, markers: CurrentMarkers) -> dict:
     """``row`` with ``is_current``: True for the current score of its cell,
-    False for a superseded (history) row; ``is_method_current``: True for the
-    score the teacher views show for its method and subject; and
+    False for a superseded (history) row or a draft; ``is_method_current``:
+    True for the score the teacher views show for its method and subject;
     ``stands_in_for_config_id``: the official config whose missing score this
-    row replaces (else None). Additive: the importer ignores the keys and
-    recomputes currency from the rows themselves."""
+    row replaces (else None); ``review_status``: the row's release state
+    (None for a row never held, ``released``, else the waiting status);
+    ``is_waiting_draft``: True for the draft of its cell that waits for a
+    teacher's release (shown next to the current score, never instead of
+    it); ``is_batch_result``: True for a plain batch row that is not the
+    student's grade (``current_scores.is_batch_result``, core 2.101).
+    Additive: the importer ignores the keys and recomputes currency from the
+    rows themselves (``grading_origin`` travels with the row)."""
     key = str(row["id"]) if row.get("id") is not None else None
     row["is_current"] = key in markers.current_ids
     row["is_method_current"] = key in markers.method_current
     row["stands_in_for_config_id"] = markers.method_current.get(key)
+    row["review_status"] = markers.review_status.get(key)
+    row["is_waiting_draft"] = key in markers.draft_ids
+    row["is_batch_result"] = key in markers.batch_ids
     return row
 
 
@@ -247,6 +294,25 @@ def _review_events_query(db: Session, project_id: str):
         .filter(TaskRubricReviewEvent.project_id == project_id)
         .order_by(TaskRubricReviewEvent.created_at, TaskRubricReviewEvent.id)
     )
+
+
+_GRADING_REVIEW_PERSON_COLUMNS = tuple(
+    getattr(GradingReviewEvent, field)
+    for field in ("actor_id", *GRADING_REVIEW_PERSON_FIELDS)
+)
+
+
+def _grading_review_event_people(review_event) -> set:
+    """The user ids a ``grading_review_events`` row names (its columns; the
+    JSON holds none)."""
+    return {
+        uid
+        for uid in (
+            review_event.actor_id,
+            *(getattr(review_event, f) for f in GRADING_REVIEW_PERSON_FIELDS),
+        )
+        if uid
+    }
 
 
 def _grading_review_events_query(db: Session, project_id: str):
@@ -1164,8 +1230,7 @@ def stream_comprehensive_project_data_json(
         yield '"grading_review_events": ['
         first = True
         for review_event in _drain(grading_review_q):
-            if review_event.actor_id:
-                user_ids.add(review_event.actor_id)
+            user_ids.update(_grading_review_event_people(review_event))
             yield ("" if first else ",") + json.dumps(
                 serialize_grading_review_event(review_event), ensure_ascii=False
             )
@@ -1297,24 +1362,6 @@ def stream_comprehensive_project_data_json(
         stats["total_questionnaire_responses"] += 1
     yield "],"
 
-    # --- post_annotation_responses (medium): the after_submit answers in the
-    # #1208 shape, kept for one release so older importers still find them.
-    # The importer reads them only for answers the section above lacks. ---
-    yield '"post_annotation_responses": ['
-    first = True
-    par_q = db.query(QuestionnaireResponse).filter(
-        QuestionnaireResponse.project_id == project_id,
-        QuestionnaireResponse.trigger == "after_submit",
-        QuestionnaireResponse.annotation_id.isnot(None),
-    ).order_by(QuestionnaireResponse.created_at, QuestionnaireResponse.id)
-    for r in _drain(par_q):
-        yield ("" if first else ",") + json.dumps(
-            serialize_post_annotation_response_row(r), ensure_ascii=False
-        )
-        first = False
-        stats["total_post_annotation_responses"] += 1
-    yield "],"
-
     # --- users (computed at end from refs collected during the stream) ---
     yield '"users": ['
     first = True
@@ -1342,7 +1389,7 @@ def stream_export_ndjson(
     but as newline-delimited typed records consumable by ``run_ndjson_import`` in
     a single forward pass: a leading ``{"_type":"meta",...,"project":{...}}``
     record, then flat entity records in FK-dependency order (users → tasks →
-    annotations → … → post_annotation_responses), then a trailing
+    annotations → … → questionnaire_responses), then a trailing
     ``{"_type":"end","statistics":{...},"export_complete":true}`` record. That
     ``end`` record is the structural completeness marker that replaces the legacy
     byte-tail ``export_complete`` sentinel.
@@ -1458,13 +1505,12 @@ def stream_export_ndjson(
     ):
         if uid:
             user_ids.add(uid)
-    # Likewise who reviewed the gradings.
-    for (uid,) in (
-        db.query(GradingReviewEvent.actor_id)
+    # Likewise who reviewed the gradings, and the people their reviews name.
+    for people in (
+        db.query(*_GRADING_REVIEW_PERSON_COLUMNS)
         .filter(GradingReviewEvent.project_id == project_id)
     ):
-        if uid:
-            user_ids.add(uid)
+        user_ids.update(uid for uid in people if uid)
 
     if user_ids:
         users = db.query(User).filter(User.id.in_(user_ids)).all()
@@ -1649,8 +1695,7 @@ def stream_export_ndjson(
         stats["total_assignments"] += 1
 
     # --- questionnaire_responses (medium; after annotations and evaluation
-    # runs, whose ids they reference), then the after_submit ones again in the
-    # #1208 record type for older importers (skipped by ours: same ids) ---
+    # runs, whose ids they reference) ---
     for r in _drain(
         db.query(QuestionnaireResponse).filter(
             QuestionnaireResponse.project_id == project_id
@@ -1658,15 +1703,6 @@ def stream_export_ndjson(
     ):
         yield _emit("questionnaire_response", serialize_questionnaire_response_row(r))
         stats["total_questionnaire_responses"] += 1
-    for r in _drain(
-        db.query(QuestionnaireResponse).filter(
-            QuestionnaireResponse.project_id == project_id,
-            QuestionnaireResponse.trigger == "after_submit",
-            QuestionnaireResponse.annotation_id.isnot(None),
-        ).order_by(QuestionnaireResponse.created_at, QuestionnaireResponse.id)
-    ):
-        yield _emit("post_annotation_response", serialize_post_annotation_response_row(r))
-        stats["total_post_annotation_responses"] += 1
 
     # --- end (structural completeness marker; replaces the byte-tail sentinel) ---
     yield _emit("end", {"statistics": stats, "export_complete": True})

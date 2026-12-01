@@ -3,14 +3,12 @@ Unit tests to increase coverage for miscellaneous API modules.
 
 Targets:
 - services/user_api_key_service.py (uncovered: exception paths, validate_api_key branches, factory)
-- app/core/authorization.py (uncovered: org membership mode, require_permission decorator, require_superadmin)
+- app/core/authorization.py (uncovered: org membership mode)
 - services/evaluation/config.py (uncovered: metric param functions, normalize methods)
 - services/evaluation/report_service.py (uncovered: _resolve_per_model_metrics, _update_metadata)
 """
 
 import asyncio
-import json
-from datetime import datetime
 from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
 import pytest
@@ -434,151 +432,6 @@ class TestAuthorizationLegacyOrgMembership:
             user, project, Permission.PROJECT_VIEW, db
         )
         assert result is False
-
-
-class TestRequirePermissionDecorator:
-    """Cover lines 294-329: require_permission decorator."""
-
-    @pytest.mark.asyncio
-    async def test_require_permission_admin_non_superadmin_raises(self):
-        from app.core.authorization import AuthorizationService, Permission
-        from fastapi import HTTPException
-
-        svc = AuthorizationService()
-
-        @svc.require_permission(Permission.ADMIN_VIEW)
-        async def admin_endpoint(current_user=None, db=None):
-            return "ok"
-
-        user = Mock(is_superadmin=False)
-        db = Mock()
-
-        with pytest.raises(HTTPException) as exc_info:
-            await admin_endpoint(current_user=user, db=db)
-        assert exc_info.value.status_code == 403
-
-    @pytest.mark.asyncio
-    async def test_require_permission_admin_superadmin_allowed(self):
-        from app.core.authorization import AuthorizationService, Permission
-
-        svc = AuthorizationService()
-
-        @svc.require_permission(Permission.ADMIN_VIEW)
-        async def admin_endpoint(current_user=None, db=None):
-            return "ok"
-
-        user = Mock(is_superadmin=True)
-        db = Mock()
-
-        result = await admin_endpoint(current_user=user, db=db)
-        assert result == "ok"
-
-    @pytest.mark.asyncio
-    async def test_require_permission_with_resource_getter_project(self):
-        from app.core.authorization import AuthorizationService, Permission
-        from fastapi import HTTPException
-        from project_models import Project
-
-        svc = AuthorizationService()
-
-        mock_project = Mock(spec=Project)
-        mock_project.id = "proj-1"
-
-        async def get_project(*args, **kwargs):
-            return mock_project
-
-        @svc.require_permission(Permission.PROJECT_EDIT, resource_getter=get_project)
-        async def edit_endpoint(current_user=None, db=None):
-            return "edited"
-
-        user = Mock(is_superadmin=False)
-        db = Mock()
-
-        with patch.object(svc, "check_project_access", return_value=False):
-            with pytest.raises(HTTPException) as exc_info:
-                await edit_endpoint(current_user=user, db=db)
-            assert exc_info.value.status_code == 403
-
-    @pytest.mark.asyncio
-    async def test_require_permission_admin_edit(self):
-        from app.core.authorization import AuthorizationService, Permission
-        from fastapi import HTTPException
-
-        svc = AuthorizationService()
-
-        @svc.require_permission(Permission.ADMIN_EDIT)
-        async def admin_endpoint(current_user=None, db=None):
-            return "ok"
-
-        user = Mock(is_superadmin=False)
-        db = Mock()
-
-        with pytest.raises(HTTPException) as exc_info:
-            await admin_endpoint(current_user=user, db=db)
-        assert exc_info.value.status_code == 403
-        assert exc_info.value.detail == "Admin access required"
-
-
-class TestConvenienceDecorators:
-    """Cover lines 377, 382, 387, 392, 398-409."""
-
-    def test_require_project_view_uses_correct_permission(self):
-        from app.core.authorization import require_project_view, Permission, auth_service
-
-        with patch.object(auth_service, "require_permission", return_value=lambda f: f) as mock_rp:
-            require_project_view()
-            mock_rp.assert_called_once_with(Permission.PROJECT_VIEW)
-
-    def test_require_project_edit_uses_correct_permission(self):
-        from app.core.authorization import require_project_edit, Permission, auth_service
-
-        with patch.object(auth_service, "require_permission", return_value=lambda f: f) as mock_rp:
-            require_project_edit()
-            mock_rp.assert_called_once_with(Permission.PROJECT_EDIT)
-
-    def test_require_project_delete_uses_correct_permission(self):
-        from app.core.authorization import require_project_delete, Permission, auth_service
-
-        with patch.object(auth_service, "require_permission", return_value=lambda f: f) as mock_rp:
-            require_project_delete()
-            mock_rp.assert_called_once_with(Permission.PROJECT_DELETE)
-
-    def test_require_admin_uses_correct_permission(self):
-        from app.core.authorization import require_admin, Permission, auth_service
-
-        with patch.object(auth_service, "require_permission", return_value=lambda f: f) as mock_rp:
-            require_admin()
-            mock_rp.assert_called_once_with(Permission.ADMIN_VIEW)
-
-    @pytest.mark.asyncio
-    async def test_require_superadmin_non_superadmin_raises(self):
-        from app.core.authorization import require_superadmin
-        from fastapi import HTTPException
-
-        decorator = require_superadmin()
-
-        @decorator
-        async def superadmin_endpoint(current_user=None):
-            return "ok"
-
-        user = Mock(is_superadmin=False)
-        with pytest.raises(HTTPException) as exc_info:
-            await superadmin_endpoint(current_user=user)
-        assert exc_info.value.status_code == 403
-
-    @pytest.mark.asyncio
-    async def test_require_superadmin_superadmin_passes(self):
-        from app.core.authorization import require_superadmin
-
-        decorator = require_superadmin()
-
-        @decorator
-        async def superadmin_endpoint(current_user=None):
-            return "ok"
-
-        user = Mock(is_superadmin=True)
-        result = await superadmin_endpoint(current_user=user)
-        assert result == "ok"
 
 
 # ===========================================================================

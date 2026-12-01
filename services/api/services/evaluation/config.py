@@ -191,8 +191,8 @@ ANSWER_TYPE_TO_METRICS = {
 # Immediate-evaluation eligibility lives in the shared metric_filters module
 # (importable by both the API and the worker). Re-exported here because this
 # module is the documented home for metric/answer-type configuration. Heavy /
-# semantic metrics run in batch eval but are gated out of immediate eval; see
-# `metric_filters.HEAVY_METRICS` for the rationale.
+# semantic metrics run on submit on the evaluation lane, after the other
+# methods; see `metric_filters.HEAVY_METRICS`.
 from metric_filters import (  # noqa: E402
     HEAVY_METRICS,
     is_heavy_metric,
@@ -672,6 +672,43 @@ def get_metric_defaults(metric_name: str) -> Dict[str, Any]:
         "chrf": {"char_order": 6, "word_order": 0, "beta": 2},
     }
     return defaults.get(metric_name, {})
+
+
+def derive_evaluation_configs_from_selected_methods(
+    selected_methods: Dict[str, Any],
+) -> List[Dict[str, Any]]:
+    """Derive evaluation_configs from legacy selected_methods format.
+
+    Bridges projects configured before the N:M field evaluation system
+    was introduced. Each selected automated metric becomes an evaluation config
+    entry with the field's mapping preserved.
+    """
+    configs: List[Dict[str, Any]] = []
+    for field_name, selections in selected_methods.items():
+        if not isinstance(selections, dict):
+            continue
+        automated = selections.get("automated", [])
+        field_mapping = selections.get("field_mapping", {})
+        pred_field = field_mapping.get("prediction_field", field_name)
+        ref_field = field_mapping.get("reference_field", field_name)
+
+        for metric in automated:
+            metric_name = metric if isinstance(metric, str) else metric.get("name", "")
+            metric_params = metric.get("parameters") if isinstance(metric, dict) else None
+            if not metric_name:
+                continue
+            entry: Dict[str, Any] = {
+                "id": f"{field_name}_{metric_name}",
+                "metric": metric_name,
+                "display_name": metric_name.replace("_", " ").title(),
+                "prediction_fields": [pred_field],
+                "reference_fields": [ref_field],
+                "enabled": True,
+            }
+            if metric_params:
+                entry["metric_parameters"] = metric_params
+            configs.append(entry)
+    return configs
 
 
 def normalize_metric_selection(selection: Union[str, Dict[str, Any]]) -> Dict[str, Any]:

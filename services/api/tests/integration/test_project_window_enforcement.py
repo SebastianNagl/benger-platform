@@ -24,7 +24,7 @@ from auth_module.models import User as AuthUser
 from main import app
 from models import Organization, OrganizationMembership, User
 from project_models import Project, ProjectOrganization, Task
-from routers.projects.helpers import (
+from services.project_access import (
     enforce_project_read_window_async,
     enforce_project_write_window_async,
 )

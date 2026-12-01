@@ -83,32 +83,22 @@ def test_every_registered_task_has_a_declared_queue():
     )
 
 
-def test_extended_task_names_are_still_routed():
-    """Companion to the above for the platform-only CI run.
-
-    In platform CI `benger_extended` is not installed, so the extended tasks are
-    never registered and the completeness check above cannot see them. Without
-    this, deleting an extended entry from the table would pass platform CI and
-    only stranded in extended's suite -- or worse, in production.
-    """
-    missing = celery_queues.EXTENDED_TASK_NAMES - set(celery_queues.TASK_QUEUES)
-    assert not missing, f"extended tasks dropped from the routing table: {sorted(missing)}"
-
-
-def test_platform_registers_no_extended_task_name():
-    """A name has one owner. The platform registering an extended name gives
-    Celery two bodies for it, and which one runs depends on the memory layout
-    of the process (extended issue #194, the strict-timer auto-submit)."""
+def test_platform_registers_no_extension_task_name():
+    """A name has one owner. The platform registering a name an extension
+    routes gives Celery two bodies for it, and which one runs depends on the
+    memory layout of the process (extended issue #194, the strict-timer
+    auto-submit). Only meaningful where an extension package is installed;
+    in platform-only CI no extension routes a name."""
     import tasks  # noqa: F401
 
     from worker_celery import app
 
     registered_here = {
         name: app.tasks[name].__module__
-        for name in celery_queues.EXTENDED_TASK_NAMES & set(app.tasks)
+        for name in celery_queues.EXTENSION_REGISTERED_TASK_NAMES & set(app.tasks)
         if not app.tasks[name].__module__.startswith("benger_")
     }
-    assert not registered_here, f"extended task names registered by the platform: {registered_here}"
+    assert not registered_here, f"extension task names registered by the platform: {registered_here}"
 
 
 def test_no_task_routes_to_an_undeclared_queue():
@@ -122,7 +112,7 @@ def test_no_task_routes_to_an_undeclared_queue():
 
 
 def test_table_has_no_stale_entries():
-    """Entries must correspond to a real task, or be a known extended name.
+    """Entries must correspond to a real task, or be routed by an extension.
 
     Catches the reverse drift: a task gets renamed/deleted and its routing entry
     lingers, which makes the table lie about what actually exists.
@@ -131,7 +121,6 @@ def test_table_has_no_stale_entries():
     stale = (
         set(celery_queues.TASK_QUEUES)
         - registered
-        - celery_queues.EXTENDED_TASK_NAMES
         - celery_queues.EXTENSION_REGISTERED_TASK_NAMES
     )
     assert not stale, (
@@ -195,9 +184,7 @@ def test_interactive_queue_holds_the_user_blocking_tasks():
     for name in (
         "tasks.run_single_sample_evaluation",
         "tasks.update_report_annotations_async",
-        "tasks.auto_submit_expired_timer",
-        "tasks.grade_and_schedule_card",
-        "tasks.lti_push_grade",
+        "tasks.dispatch_waiting_gradings",
     ):
         assert celery_queues.queue_for(name) == celery_queues.INTERACTIVE, (
             f"{name} must stay on the interactive queue"
@@ -343,9 +330,9 @@ def test_register_task_queue_rejects_undeclared_queues():
 
 
 def test_account_link_confirmation_is_a_platform_email_task():
-    """The extended LMS flow queues this mail by name, but the task lives in
-    platform tasks.py: it rides the rate-limited emails pool and must not be
-    listed as an extended task (platform CI registers it)."""
+    """An extension's LMS flow queues this mail by name, but the task lives in
+    platform tasks.py: it rides the rate-limited emails pool, routed by the
+    platform table (platform CI registers it)."""
     import tasks  # noqa: F401
 
     from worker_celery import app
@@ -353,4 +340,3 @@ def test_account_link_confirmation_is_a_platform_email_task():
     name = "emails.send_account_link_confirmation"
     assert name in app.tasks
     assert celery_queues.route_task(name) == {"queue": celery_queues.EMAILS}
-    assert name not in celery_queues.EXTENDED_TASK_NAMES

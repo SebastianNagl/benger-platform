@@ -4,7 +4,7 @@ This directory contains the refactored projects API, split into logical modules 
 
 ## Structure
 
-- `helpers.py` - Shared helper functions (5 functions)
+- `helpers.py` - Shared helper functions (statistics and progress); the project access rules live in `services/project_access.py`
 - `crud.py` - Project CRUD operations (6 routes)
 - `tasks.py` - Task management (9 routes)
 - `annotations.py` - Annotation operations (3 routes)
@@ -29,7 +29,6 @@ This directory contains the refactored projects API, split into logical modules 
 Shared utility functions used across multiple routers:
 - `calculate_project_stats()` - Calculate project statistics
 - `calculate_project_stats_batch()` - Batch statistics calculation
-- `get_user_with_memberships()` - Fetch user with organization memberships
 - `get_project_organizations()` - Get organizations for a project
 - `calculate_generation_stats()` - Calculate LLM generation statistics
 

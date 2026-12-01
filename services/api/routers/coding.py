@@ -50,7 +50,7 @@ from feature_flags.deps import require_variant_experiments
 from models import CodeValidation, CodingProject, Generation, ResponseGeneration
 from project_models import Project, Task
 from routers.projects.deps import ProjectAccess, require_project_access
-from routers.projects.helpers import (
+from services.project_access import (
     can_read_all_task_content_async,
     check_project_accessible_async,
 )

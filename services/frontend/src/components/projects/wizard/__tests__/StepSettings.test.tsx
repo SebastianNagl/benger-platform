@@ -260,3 +260,36 @@ describe('StepSettings — time-limit section', () => {
     )
   })
 })
+
+describe('StepSettings — release mode', () => {
+  it('releases gradings immediately unless a mode is set', () => {
+    renderStep()
+    expect(
+      screen.getByRole('radio', {
+        name: /project\.gradingRelease\.immediate\b/,
+      }),
+    ).toBeChecked()
+    expect(
+      screen.getByRole('radio', { name: /project\.gradingRelease\.review\b/ }),
+    ).not.toBeChecked()
+  })
+
+  it('shows the stored mode and reports the chosen one', () => {
+    const { onSettingsChange, settings } = renderStep({
+      grading_release_mode: 'review',
+    })
+    expect(
+      screen.getByRole('radio', { name: /project\.gradingRelease\.review\b/ }),
+    ).toBeChecked()
+    fireEvent.click(
+      screen.getByRole('radio', {
+        name: /project\.gradingRelease\.immediate\b/,
+      }),
+    )
+    expect(onSettingsChange).toHaveBeenCalledWith({
+      ...settings,
+      grading_release_mode: 'immediate',
+      grading_release_mode_chosen: true,
+    })
+  })
+})

@@ -20,7 +20,7 @@ from routers.projects.crud import (
     purge_started,
     serialize_purge_job,
 )
-from routers.projects.helpers import check_user_can_edit_project_async
+from services.project_access import check_user_can_edit_project_async
 
 router = APIRouter()
 
