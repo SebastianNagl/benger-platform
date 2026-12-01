@@ -184,6 +184,8 @@ def test_semantic_metric_runs_on_the_evaluation_lane_and_reaches_the_run(
     assert "bertscore" not in heavy_model
     rows = _rows(db_conn, run_id)
     assert {r.evaluation_config_id for r in rows} == {"cfg-exact"}
+    # Already the student's grading on submit, before the semantic lane ends.
+    assert rows[0].grading_origin == "submit"
     run = _run(db_conn, run_id)
     assert run.status == "running"  # the modal keeps the semantic metric pending
     assert out["status"] == "running"
@@ -203,6 +205,7 @@ def test_semantic_metric_runs_on_the_evaluation_lane_and_reaches_the_run(
     by_config = {r.evaluation_config_id: r for r in rows}
     assert set(by_config) == {"cfg-exact", "cfg-bert"}
     assert by_config["cfg-bert"].metrics["bertscore"]["value"] == pytest.approx(0.76)
+    assert {r.grading_origin for r in rows} == {"submit"}
     run = _run(db_conn, run_id)
     assert run.status == "completed"
     assert run.samples_evaluated == 2

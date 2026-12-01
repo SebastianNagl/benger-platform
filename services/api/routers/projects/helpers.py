@@ -80,6 +80,47 @@ from metric_values import row_score
 logger = logging.getLogger(__name__)
 
 
+#: The evaluation runs a student sees the result of by their run: the
+#: immediate KI grading and the human Korrektur. A row of any other run
+#: counts only through its ``grading_origin`` (:func:`student_visible_rows`).
+STUDENT_VISIBLE_RUN_MODELS = ("immediate", "human")
+
+
+def student_visible_rows(rows: List[Any], configs_by_project: Dict[str, Any]) -> List[Any]:
+    """The rows of a student's answers the student sees: per cell the
+    current grading (``current_scores.pick_current``) among the rows of the
+    immediate grading, the human Korrektur, an explicit re-grade, a plain
+    batch row its run marked as the gap it filled (``grading_origin``
+    ``gap_fill``, decided once when the run finished) and a batch row a
+    teacher released (core 2.101). Any other batch row (over a graded
+    answer, of another tier or of a research config) never counts; a
+    re-grade replaces the grade; a draft waiting for its release is never
+    current. Rows of other runs (a teacher's run before 2.101) stay out, and
+    the human Korrektur is picked apart from the KI grading.
+
+    ``rows`` carry ``id``, ``project_id``, ``run_model_id``,
+    ``grading_origin`` and the cell columns of ``task_evaluations``
+    (``task_id``, ``annotation_id``, ``generation_id``, ``field_name``,
+    ``evaluation_config_id``, ``metrics``, ``created_at``);
+    ``configs_by_project`` maps a project id to its ``evaluation_config``.
+    The input order is kept."""
+    import current_scores
+    from grading_basis import ORIGIN_BATCH, ORIGIN_GAP_FILL, ORIGIN_REGRADE
+
+    groups: Dict[tuple, List[Any]] = {}
+    for row in rows:
+        if row.run_model_id in STUDENT_VISIBLE_RUN_MODELS or (
+            row.grading_origin in (ORIGIN_REGRADE, ORIGIN_GAP_FILL, ORIGIN_BATCH)
+            and not current_scores.row_gap_fill_only(row)
+        ):
+            groups.setdefault((str(row.project_id), row.run_model_id == "human"), []).append(row)
+    visible: set = set()
+    for (project_id, _human), group in groups.items():
+        configs = current_scores.configs_by_id(configs_by_project.get(project_id))
+        visible |= current_scores.current_row_ids(group, configs)
+    return [row for row in rows if str(row.id) in visible]
+
+
 #: The unified attempt score (0..1) of a ``TaskEvaluation.metrics`` blob,
 #: nested or flat. One reader for every student surface; it lives in /shared
 #: (``metric_values.row_score``) so the workers and the extension packages

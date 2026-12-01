@@ -1125,6 +1125,20 @@ export function resolveDefaultFieldSelection(
 /** Prefix of a reference field read from the task's data, not an annotation. */
 export const TASK_DATA_FIELD_PREFIX = 'task.'
 
+/**
+ * A data column name as the worker compares it: lower case, umlauts and
+ * eszett written out (`musterlösung` and `musterloesung` are one column).
+ * Keep in step with `fold_field_key` in `services/shared/metric_filters.py`.
+ */
+export function foldFieldKey(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/ä/g, 'ae')
+    .replace(/ö/g, 'oe')
+    .replace(/ü/g, 'ue')
+    .replace(/ß/g, 'ss')
+}
+
 /** The side (`human` or `model`) a metric's declared prediction defaults
  * grade, from the first declared entry that names one. */
 function declaredPredictionSide(
@@ -1156,7 +1170,9 @@ function declaredPredictionSide(
  * picker showed the raw value, matching none of its options.
  *
  * - An exact option match wins.
- * - A reference `task.<column>` is the data option `<column>`. A bare
+ * - A reference `task.<column>` is the data option `<column>`, also when the
+ *   column is spelled with umlauts or other case (`task.musterloesung` is the
+ *   column `musterlösung`, as the worker reads it). A bare
  *   reference is left alone: the worker reads it from the ground-truth
  *   annotation first and the task data second, so it names no single option.
  * - A bare prediction field is the `human:` or `model:` option of that name
@@ -1177,7 +1193,13 @@ export function matchFieldOption(
   if (role === 'reference') {
     if (!stored.startsWith(TASK_DATA_FIELD_PREFIX)) return undefined
     const column = stored.slice(TASK_DATA_FIELD_PREFIX.length)
-    return options.find((o) => o.kind === 'data' && o.value === column)
+    return (
+      options.find((o) => o.kind === 'data' && o.value === column) ??
+      options.find(
+        (o) =>
+          o.kind === 'data' && foldFieldKey(o.value) === foldFieldKey(column),
+      )
+    )
   }
   if (
     !stored ||
@@ -1208,6 +1230,20 @@ export function shownFieldSelection(
   return stored.map(
     (v) => matchFieldOption(v, options, role, declaredPrediction)?.value ?? v,
   )
+}
+
+/** A stored selection without repeats: of several spellings of one option
+ * (`task.musterloesung` and `musterlösung`) only the first is kept, so the
+ * field is graded once. Values that stand for no option are kept as they are
+ * unless stored twice. */
+export function dedupeFieldSelection(
+  stored: string[],
+  options: FieldOption[],
+  role: 'prediction' | 'reference',
+  declaredPrediction?: string[],
+): string[] {
+  const shown = shownFieldSelection(stored, options, role, declaredPrediction)
+  return stored.filter((_, i) => shown.indexOf(shown[i]) === i)
 }
 
 /**

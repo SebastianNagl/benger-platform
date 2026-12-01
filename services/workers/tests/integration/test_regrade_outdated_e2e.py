@@ -6,7 +6,8 @@ outdated; a re-grade run (``outdated_only``) grades exactly those and leaves
 the subjects that are already current alone. In a project whose gradings
 wait for a teacher (``grading_release_mode = "review"``) it writes the
 answers' new rows as drafts a teacher releases and notifies nobody; in an
-immediate project the new rows replace the visible grading at once. The judge runs in its
+immediate project the new rows are released at once, replace the visible
+grading and are announced. A plain batch run announces nothing. The judge runs in its
 built-in E2E mock (no network); assertions are on the persisted rows.
 """
 
@@ -115,12 +116,19 @@ def test_every_batch_row_records_its_grading_scheme(db_conn, graded_exam):
     expected = scheme_fingerprint(graded_exam["old"])
     for row in rows:
         # The per-criterion judge writes a flat row: the stamp sits in the
-        # <metric>_details sibling, and a plain run writes no draft.
+        # <metric>_details sibling, and a plain run in a project without a
+        # stored mode whose configs do not hold releases it (core 2.101).
         assert metric_details(row.metrics, METRIC)[FINGERPRINT_KEY] == expected
-        assert "review" not in metric_details(row.metrics, METRIC)
+        assert metric_details(row.metrics, METRIC)["review"] == {
+            "status": "released", "released_by": "judge", "reason": "batch"
+        }
+        # Each row filled its answer's gap; the run's finalize stored that.
+        assert row.grading_origin == "gap_fill"
         assert not row_awaits_release(row.metrics)
     db_conn.expire_all()
     first_meta = db_conn.get(EvaluationRun, graded_exam["first_run"].id).eval_metadata
+    # The answers had no grading yet: the batch rows filled the gaps and
+    # became the students' grades, so the run announces them.
     assert first_meta.get("annotators_notified") is True
 
 
@@ -196,9 +204,10 @@ def test_regrade_grades_only_outdated_answers_as_unannounced_drafts(
 def test_regrade_in_an_immediate_project_replaces_the_grade_at_once(
     db_conn, graded_exam, make_evaluation_run, stored_mode,
 ):
-    """No draft: the re-graded row is released, becomes the current grading
-    and is announced like any grading. A project without a stored mode whose
-    configs do not hold follows the immediate rule."""
+    """No draft: the re-graded row is released by the judge at write time
+    (core 2.101), becomes the current grading and is announced. A project
+    without a stored mode whose configs do not hold follows the immediate
+    rule."""
     import current_scores
 
     project = graded_exam["project"]
@@ -218,7 +227,9 @@ def test_regrade_in_an_immediate_project_replaces_the_grade_at_once(
     rows = _rows(db_conn, regrade.id)
     assert len(rows) == 2
     for row in rows:
-        assert "review" not in metric_details(row.metrics, METRIC)
+        assert metric_details(row.metrics, METRIC)["review"] == {
+            "status": "released", "released_by": "judge", "reason": "regrade"
+        }
         assert not row_awaits_release(row.metrics)
     every_row = _rows(db_conn, graded_exam["first_run"].id) + rows
     assert current_scores.current_row_ids(every_row) == {r.id for r in rows}

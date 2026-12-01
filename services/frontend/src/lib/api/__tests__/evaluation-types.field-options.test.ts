@@ -15,6 +15,7 @@
 import {
   buildPredictionFieldOptions,
   buildReferenceFieldOptions,
+  dedupeFieldSelection,
   groupPredictionFieldOptions,
   matchFieldOption,
   resolveDefaultFieldSelection,
@@ -237,6 +238,22 @@ describe('matchFieldOption', () => {
     expect(value('task.musterloesung', 'reference')).toBe('musterloesung')
   })
 
+  it('maps a task-data reference onto a data column spelled with umlauts or other case', () => {
+    const umlaut = buildReferenceFieldOptions({
+      human_annotation_fields: [],
+      reference_fields: ['musterlösung', 'Sachverhalt'],
+    })
+    expect(
+      matchFieldOption('task.musterloesung', umlaut, 'reference')?.value,
+    ).toBe('musterlösung')
+    expect(
+      matchFieldOption('task.sachverhalt', umlaut, 'reference')?.value,
+    ).toBe('Sachverhalt')
+    expect(
+      matchFieldOption('task.musterlösung', umlaut, 'reference')?.value,
+    ).toBe('musterlösung')
+  })
+
   it('leaves a bare reference alone: it names an annotation field or a task column', () => {
     expect(value('loesung', 'reference')).toBeUndefined()
   })
@@ -304,6 +321,24 @@ describe('shownFieldSelection / toggleFieldSelection', () => {
     ).toEqual([])
   })
 
+  it('ticks the umlaut column a stored ASCII reference stands for, without adding a second', () => {
+    const umlaut = buildReferenceFieldOptions({
+      human_annotation_fields: [],
+      reference_fields: ['musterlösung'],
+    })
+    expect(
+      shownFieldSelection(['task.musterloesung'], umlaut, 'reference'),
+    ).toEqual(['musterlösung'])
+    expect(
+      toggleFieldSelection(
+        ['task.musterloesung'],
+        'musterlösung',
+        umlaut,
+        'reference',
+      ),
+    ).toEqual([])
+  })
+
   it('adds an option nothing stored stands for and keeps the rest as stored', () => {
     expect(
       toggleFieldSelection(
@@ -322,5 +357,21 @@ describe('shownFieldSelection / toggleFieldSelection', () => {
         'reference',
       ),
     ).toEqual(['task.musterloesung', 'human:loesung'])
+  })
+})
+
+describe('dedupeFieldSelection', () => {
+  it('keeps the first of several spellings of one reference column', () => {
+    const umlaut = buildReferenceFieldOptions({
+      human_annotation_fields: [],
+      reference_fields: ['musterlösung'],
+    })
+    expect(
+      dedupeFieldSelection(
+        ['task.musterloesung', 'musterlösung', 'notes', 'notes'],
+        umlaut,
+        'reference',
+      ),
+    ).toEqual(['task.musterloesung', 'notes'])
   })
 })

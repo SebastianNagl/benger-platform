@@ -296,6 +296,38 @@ def _reference_field_name(ref: str) -> str:
     return ref[5:] if ref.startswith("task.") else ref
 
 
+_FOLD_TABLE = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "ß": "ss"})
+
+
+def fold_field_key(name: str) -> str:
+    """A data column name as compared across spellings: lower case, umlauts
+    and eszett written out, so ``musterlösung`` and ``musterloesung`` are one
+    column. Keep in step with ``foldFieldKey`` in the frontend's
+    ``evaluation-types.ts``, which ticks the same column in the config wizard."""
+    return name.lower().translate(_FOLD_TABLE)
+
+
+def task_data_value(data: Any, reference: str) -> Any:
+    """The value a reference field (``task.<column>`` or a bare column) reads
+    from a task's data, or ``None``.
+
+    An exact key wins; otherwise the first column that folds to the same name
+    (:func:`fold_field_key`) is read, so a stored ``task.musterloesung`` finds
+    a ``musterlösung`` column. The one lookup the wizard, the batch worker and
+    the cost estimate share.
+    """
+    if not isinstance(data, dict) or not isinstance(reference, str) or not reference:
+        return None
+    key = _reference_field_name(reference)
+    if key in data:
+        return data[key]
+    folded = fold_field_key(key)
+    for column, value in data.items():
+        if isinstance(column, str) and fold_field_key(column) == folded:
+            return value
+    return None
+
+
 def judge_reads_references_itself(config: Any) -> bool:
     """Whether an LLM judge with several reference fields reads them itself.
 

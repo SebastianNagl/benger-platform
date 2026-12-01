@@ -28,6 +28,7 @@ from routers.projects.helpers import (
     get_accessible_project_ids,
     get_accessible_project_ids_async,
     get_participant_project_ids_async,
+    student_visible_rows,
 )
 from aggregate_summaries import (
     count_eval_pairs_by_project_async,
@@ -50,12 +51,6 @@ SCOPE_PERSONAL = "personal"
 # cached for a minute only; the overview keeps its five minutes.
 OVERVIEW_TTL = 300
 PERSONAL_TTL = 60
-
-# The evaluation runs a student sees the result of: the immediate KI grading
-# and the human Korrektur (as in /api/student/score-history). Batch and
-# research runs grade for the teachers and are never shown to the student.
-STUDENT_VISIBLE_RUN_MODELS = ("immediate", "human")
-
 
 async def sees_overview_async(db: AsyncSession, user) -> bool:
     """Whether the user gets the overview of the dashboard (``scope``
@@ -139,8 +134,10 @@ async def _personal_stats_async(db: AsyncSession, user) -> dict:
     - ``submitted_answers``: the user's submitted annotations in projects
       that still exist (an own submission stays readable to its author).
     - ``released_results``: the submitted answers with a result the student
-      sees: a score of the immediate grading or of the human Korrektur,
-      never a teacher's batch run and never a feedback draft the teacher has
+      sees: a score of the current grading of the immediate grading, an
+      explicit re-grade, a batch row that filled a gap or the human Korrektur
+      (:func:`routers.projects.helpers.student_visible_rows`), never a batch
+      row over a graded answer and never a feedback draft the teacher has
       not released (:func:`attempt_score_from_metrics`).
     """
     from routers.tasks import _resolve_data_scope
@@ -203,23 +200,43 @@ async def _personal_stats_async(db: AsyncSession, user) -> dict:
 
     graded = (
         await db.execute(
-            select(Annotation.id, TaskEvaluation.metrics)
+            select(
+                TaskEvaluation.id,
+                Annotation.project_id,
+                EvaluationRun.model_id.label("run_model_id"),
+                TaskEvaluation.grading_origin,
+                TaskEvaluation.task_id,
+                TaskEvaluation.annotation_id,
+                TaskEvaluation.generation_id,
+                TaskEvaluation.field_name,
+                TaskEvaluation.evaluation_config_id,
+                TaskEvaluation.metrics,
+                TaskEvaluation.created_at,
+            )
             .select_from(TaskEvaluation)
             .join(Annotation, Annotation.id == TaskEvaluation.annotation_id)
             .join(Project, Project.id == Annotation.project_id)
             .join(EvaluationRun, EvaluationRun.id == TaskEvaluation.evaluation_id)
-            .where(
-                _submitted_by(uid),
-                project_listable(),
-                EvaluationRun.model_id.in_(STUDENT_VISIBLE_RUN_MODELS),
-            )
+            .where(_submitted_by(uid), project_listable())
         )
     ).all()
+    configs = {}
+    if graded:
+        configs = dict(
+            (
+                await db.execute(
+                    select(Project.id, Project.evaluation_config).where(
+                        Project.id.in_({str(row.project_id) for row in graded})
+                    )
+                )
+            ).all()
+        )
+    visible = student_visible_rows(graded, configs)
     released_results = len(
         {
-            annotation_id
-            for annotation_id, metrics in graded
-            if attempt_score_from_metrics(metrics) is not None
+            row.annotation_id
+            for row in visible
+            if attempt_score_from_metrics(row.metrics) is not None
         }
     )
 

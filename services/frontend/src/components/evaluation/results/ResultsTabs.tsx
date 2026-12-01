@@ -421,9 +421,23 @@ export function ResultsTabs({
                             : t('evaluation.multiFieldResults.draftBadge')}
                         </span>
                       )}
+                      {/* A plain batch row that is not the student's
+                          grade: it never replaces another grading. */}
+                      {result.is_batch_result && (
+                        <span
+                          className="inline-flex items-center rounded-full bg-sky-100 px-2 py-0.5 text-xs font-medium text-sky-800 dark:bg-sky-900/30 dark:text-sky-300"
+                          title={t(
+                            'evaluation.multiFieldResults.batchResultHint',
+                          )}
+                          data-testid="batch-result-badge"
+                        >
+                          {t('evaluation.multiFieldResults.batchResultBadge')}
+                        </span>
+                      )}
                       {/* An earlier grading of the same method: history. */}
                       {result.is_current === false &&
-                        !result.is_waiting_draft && (
+                        !result.is_waiting_draft &&
+                        !result.is_batch_result && (
                           <span className="inline-flex items-center rounded-full bg-zinc-100 px-2 py-0.5 text-xs font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
                             {t('evaluation.multiFieldResults.historyBadge')}
                           </span>

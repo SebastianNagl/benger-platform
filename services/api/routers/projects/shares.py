@@ -53,14 +53,14 @@ from project_models import (
     ProjectShareMember,
     Task,
 )
-from models import TaskEvaluation
-import current_scores
+from models import EvaluationRun, TaskEvaluation
 from routers.projects.deps import ProjectAccess, require_project_access
 from routers.projects.helpers import (
     attempt_score_from_metrics,
     check_user_can_manage_shares_async,
     get_share_access_async,
     get_student_read_access_async,
+    student_visible_rows,
 )
 
 router = APIRouter()
@@ -136,62 +136,68 @@ async def _compute_member_scores(
     """Best/last score per member, computed from ``task_evaluations``.
 
     Scores live canonically in ``task_evaluations`` (never denormalized onto
-    the membership row — that drifts on re-grades). Only a member's current
-    gradings count, by the one rule every grade reader uses
-    (``current_scores.pick_current``): per cell (answer, method, fields) the
-    newest row the member may see, so a re-grade replaces the grading before
-    it and a draft that waits for the teacher's release is no score yet. A
-    row's score is read by :func:`attempt_score_from_metrics` (nested and
-    flat shapes). ``best`` = max across the current gradings of all attempts,
-    ``last`` = the score of the newest attempt (its newest grading). Returns
-    ``{user_id: {"best": float|None, "last": float|None, "attempts": int}}``.
+    the membership row — that drifts on re-grades). Only the gradings a
+    member sees as their grade count, by the rule every student view uses
+    (``routers.projects.helpers.student_visible_rows``: per cell the current
+    grading among the grading on submit, the human Korrektur, a re-grade and
+    a batch row that filled a gap or that a teacher released). A re-grade
+    replaces the grading before it, a draft that waits for the teacher's
+    release is no score yet, and a batch or research run over graded answers
+    adds nothing. A row's score is read by :func:`attempt_score_from_metrics`
+    (nested and flat shapes). ``best`` = max across those gradings of all
+    attempts, ``last`` = the score of the newest attempt (its newest
+    grading). Returns ``{user_id: {"best": float|None, "last": float|None,
+    "attempts": int}}``.
     """
     if not user_ids:
         return {}
 
-    project = (
-        await db.execute(select(Project.evaluation_config).where(Project.id == project_id))
-    ).first()
-    configs = current_scores.configs_by_id(project.evaluation_config if project else None)
     stmt = (
         select(
             Annotation.completed_by.label("user_id"),
-            Annotation.id.label("annotation_id"),
             Annotation.created_at.label("attempted_at"),
+            Task.project_id.label("project_id"),
+            Project.evaluation_config.label("evaluation_config"),
             TaskEvaluation.id.label("id"),
+            TaskEvaluation.task_id,
+            TaskEvaluation.annotation_id,
+            TaskEvaluation.generation_id,
+            TaskEvaluation.field_name,
+            TaskEvaluation.evaluation_config_id,
+            TaskEvaluation.grading_origin,
+            TaskEvaluation.created_at,
             TaskEvaluation.metrics.label("metrics"),
-            TaskEvaluation.evaluation_config_id.label("evaluation_config_id"),
-            TaskEvaluation.field_name.label("field_name"),
-            TaskEvaluation.generation_id.label("generation_id"),
-            TaskEvaluation.created_at.label("created_at"),
+            EvaluationRun.model_id.label("run_model_id"),
         )
         .select_from(TaskEvaluation)
         .join(Annotation, Annotation.id == TaskEvaluation.annotation_id)
         .join(Task, Task.id == TaskEvaluation.task_id)
+        .join(Project, Project.id == Task.project_id)
+        .join(EvaluationRun, EvaluationRun.id == TaskEvaluation.evaluation_id)
         .where(
             Task.project_id == project_id,
             Annotation.completed_by.in_(user_ids),
         )
-    )
-    rows = (await db.execute(stmt)).mappings().all()
-    current = sorted(
-        current_scores.pick_current(rows, configs).values(),
         # Ascending by attempt, then by grading: the last scored one is "last".
-        key=lambda r: (r["attempted_at"], r["created_at"], str(r["id"])),
+        .order_by(
+            Annotation.created_at.asc(), TaskEvaluation.created_at.asc(), TaskEvaluation.id.asc()
+        )
     )
+    rows = (await db.execute(stmt)).all()
+    configs = {str(r.project_id): r.evaluation_config for r in rows}
 
     out: dict[str, dict] = {uid: {"best": None, "last": None, "attempts": 0} for uid in user_ids}
     scored_annotations: set[str] = set()
-    for r in current:
-        score = attempt_score_from_metrics(r["metrics"])
+    for r in student_visible_rows(rows, configs):
+        score = attempt_score_from_metrics(r.metrics)
         if score is None:
             continue
-        agg = out.setdefault(r["user_id"], {"best": None, "last": None, "attempts": 0})
+        agg = out.setdefault(r.user_id, {"best": None, "last": None, "attempts": 0})
         # An attempt = a distinct scored annotation; one annotation may carry
         # several current gradings (AI judge + human Korrektur) but is still
         # one attempt.
-        if r["annotation_id"] not in scored_annotations:
-            scored_annotations.add(r["annotation_id"])
+        if r.annotation_id not in scored_annotations:
+            scored_annotations.add(r.annotation_id)
             agg["attempts"] += 1
         agg["last"] = score
         agg["best"] = score if agg["best"] is None else max(agg["best"], score)

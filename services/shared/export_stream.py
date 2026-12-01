@@ -39,6 +39,7 @@ from sqlalchemy.orm import Session
 
 import current_scores
 import evaluation_methods
+from grading_basis import ORIGIN_BATCH
 from models import (
     GRADING_REVIEW_PERSON_FIELDS,
     EvaluationJudgeRun,
@@ -144,7 +145,9 @@ class CurrentMarkers:
     every cell that has one (a grading waiting for a teacher's release,
     newer than the current row). ``review_status``: ``{row id: release
     state}`` of every row that records one (``released`` or the waiting
-    status; rows never held are absent).
+    status; rows never held are absent). ``batch_ids``: the plain batch
+    rows that are neither current nor a waiting draft
+    (``current_scores.is_batch_result``).
     """
 
     def __init__(
@@ -153,11 +156,13 @@ class CurrentMarkers:
         method_current: dict,
         draft_ids: Optional[set] = None,
         review_status: Optional[dict] = None,
+        batch_ids: Optional[set] = None,
     ):
         self.current_ids = current_ids
         self.method_current = method_current
         self.draft_ids = draft_ids or set()
         self.review_status = review_status or {}
+        self.batch_ids = batch_ids or set()
 
 
 def current_task_evaluation_markers(
@@ -186,17 +191,22 @@ def current_task_evaluation_markers(
             MK.created_at,
             MK.review_status,
             MK.has_result,
+            MK.gap_fill_only,
+            MK.grading_origin,
         )
         .filter(MK.evaluation_id.in_(eval_run_ids))
         .yield_per(5000)
     )
     configs_lookup = current_scores.configs_by_id(getattr(project, "evaluation_config", None))
     review_status: dict = {}
+    batch_row_ids: set = set()
 
     def _noting_review(source):
         for row in source:
             if row.review_status is not None:
                 review_status[current_scores.row_id(row)] = row.review_status
+            if row.grading_origin == ORIGIN_BATCH:
+                batch_row_ids.add(current_scores.row_id(row))
             yield row
 
     picks = list(current_scores.pick_cells(_noting_review(rows), configs_lookup).values())
@@ -212,11 +222,14 @@ def current_task_evaluation_markers(
             submitter_of.update(
                 db.query(Annotation.id, Annotation.completed_by).filter(Annotation.id.in_(chunk))
             )
+    current_ids = {current_scores.row_id(r) for r in current}
+    draft_ids = {current_scores.row_id(pick.draft) for pick in picks if pick.draft is not None}
     return CurrentMarkers(
-        {current_scores.row_id(r) for r in current},
+        current_ids,
         evaluation_methods.teacher_current_rows(selection, current, submitter_of, configs_lookup),
-        {current_scores.row_id(pick.draft) for pick in picks if pick.draft is not None},
+        draft_ids,
         review_status,
+        batch_row_ids - current_ids - draft_ids,
     )
 
 
@@ -229,14 +242,17 @@ def _with_current_marker(row: dict, markers: CurrentMarkers) -> dict:
     (None for a row never held, ``released``, else the waiting status);
     ``is_waiting_draft``: True for the draft of its cell that waits for a
     teacher's release (shown next to the current score, never instead of
-    it). Additive: the importer ignores the keys and recomputes currency
-    from the rows themselves."""
+    it); ``is_batch_result``: True for a plain batch row that is not the
+    student's grade (``current_scores.is_batch_result``, core 2.101).
+    Additive: the importer ignores the keys and recomputes currency from the
+    rows themselves (``grading_origin`` travels with the row)."""
     key = str(row["id"]) if row.get("id") is not None else None
     row["is_current"] = key in markers.current_ids
     row["is_method_current"] = key in markers.method_current
     row["stands_in_for_config_id"] = markers.method_current.get(key)
     row["review_status"] = markers.review_status.get(key)
     row["is_waiting_draft"] = key in markers.draft_ids
+    row["is_batch_result"] = key in markers.batch_ids
     return row
 
 

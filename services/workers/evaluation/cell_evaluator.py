@@ -27,6 +27,7 @@ from metric_filters import (
     graded_reference_fields,
     is_reference_free,
     judge_reads_references_itself,
+    task_data_value,
 )
 from task_rubric_resolution import (
     NO_RUBRIC_ERROR,
@@ -42,8 +43,7 @@ def _first_task_reference(task, reference_fields) -> Any:
     for ref in reference_fields or []:
         if not ref:
             continue
-        key = ref[5:] if ref.startswith("task.") else ref
-        value = data.get(key)
+        value = task_data_value(data, ref)
         if value is not None:
             return value
     return None
@@ -536,16 +536,15 @@ def evaluate_generation_cell_impl(
                     if not ref_field:
                         ground_truth = None
                     elif ref_field.startswith("task."):
-                        data_field = ref_field[5:]
-                        ground_truth = task.data.get(data_field) if task.data else None
+                        ground_truth = task_data_value(task.data, ref_field)
                     elif ground_truth_annotation:
                         ground_truth = _extract_field_value_from_annotation(
                             ground_truth_annotation.result or [], ref_field
                         )
-                        if ground_truth is None and task.data and ref_field in task.data:
-                            ground_truth = task.data.get(ref_field)
+                        if ground_truth is None:
+                            ground_truth = task_data_value(task.data, ref_field)
                     else:
-                        ground_truth = task.data.get(ref_field) if task.data else None
+                        ground_truth = task_data_value(task.data, ref_field)
                     if ground_truth is None and reads_references_itself:
                         ground_truth = _first_task_reference(
                             task, config.get("reference_fields")[1:]
@@ -1289,11 +1288,8 @@ def evaluate_annotation_cell_impl(
                         if gt_key not in gt_cache:
                             if not ref_field:
                                 gt_cache[gt_key] = None
-                            elif ref_field.startswith("task."):
-                                data_field = ref_field[5:]
-                                gt_cache[gt_key] = task.data.get(data_field) if task.data else None
                             else:
-                                gt_cache[gt_key] = task.data.get(ref_field) if task.data else None
+                                gt_cache[gt_key] = task_data_value(task.data, ref_field)
                         ground_truth = gt_cache[gt_key]
                         if ground_truth is None and reads_references_itself:
                             ground_truth = _first_task_reference(

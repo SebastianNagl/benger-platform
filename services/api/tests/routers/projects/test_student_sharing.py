@@ -14,7 +14,7 @@ import pytest
 from sqlalchemy import select
 
 from models import User
-from project_models import Project, ProjectShareMember
+from project_models import Project
 
 
 @contextmanager
@@ -848,9 +848,7 @@ async def _seed_graded_attempt(db, exam, student, *, grader_id):
             task_id=task.id,
             annotation_id=annotation.id,
             field_name="loesung",
-            # The judge and the human Korrektur are two methods (two
-            # configs), so each row is the current grading of its own cell.
-            evaluation_config_id=f"cfg-{metric_key}",
+            evaluation_config_id=metric_key,
             answer_type="long_text",
             ground_truth="...",
             prediction="Anspruch aus § 433 II BGB...",
@@ -937,8 +935,8 @@ async def test_roster_scores_read_nested_canonical_metrics(
 
 async def _seed_attempt_rows(db, exam, student, rows):
     """A task, one annotation of ``student`` and one ``task_evaluations`` row
-    per ``(model_id, config_id, metrics, created_at)`` in ``rows``, each in
-    its own run."""
+    per ``(model_id, config_id, metrics, created_at[, grading_origin])`` in
+    ``rows``, each in its own run."""
     from models import EvaluationJudgeRun, EvaluationRun, TaskEvaluation
     from project_models import Annotation, Task
 
@@ -951,7 +949,7 @@ async def _seed_attempt_rows(db, exam, student, rows):
     )
     db.add(annotation)
     await db.flush()
-    for model_id, config_id, metrics, created_at in rows:
+    for model_id, config_id, metrics, created_at, *origin in rows:
         run = EvaluationRun(
             id=str(uuid.uuid4()), project_id=exam.id, model_id=model_id,
             evaluation_type_ids=[], metrics={}, created_by=exam.created_by,
@@ -966,7 +964,7 @@ async def _seed_attempt_rows(db, exam, student, rows):
             task_id=task.id, annotation_id=annotation.id, field_name="loesung",
             evaluation_config_id=config_id, answer_type="long_text",
             ground_truth="M", prediction="...", metrics=metrics, passed=True,
-            created_at=created_at,
+            created_at=created_at, grading_origin=origin[0] if origin else None,
         ))
     await db.commit()
     return annotation
@@ -1009,6 +1007,11 @@ async def test_cohort_scores_read_only_the_current_grading_of_each_cell(
             "llm_judge_custom": 0.95,
             "llm_judge_custom_details": {"review": {"status": "draft", "reason": "regrade"}},
         }, t0 + timedelta(minutes=2)),
+        # A teacher's later batch run of a semantic metric over the graded
+        # answer: it filled no gap, so it is no grade of the student.
+        ("gpt-5-mini", "cfg-bert", {
+            "bertscore": {"value": 0.99, "method": "bertscore", "details": {}},
+        }, t0 + timedelta(minutes=3), "batch"),
     ])
 
     with _as_user(owner):

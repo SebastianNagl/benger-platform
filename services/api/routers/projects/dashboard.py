@@ -28,6 +28,7 @@ from project_models import Annotation, FlashcardReview, Project, Task
 from routers.projects.helpers import (
     attempt_grade_points_from_metrics,
     attempt_score_from_metrics,
+    student_visible_rows,
 )
 
 router = APIRouter(prefix="/api/student", tags=["student-dashboard"])
@@ -57,10 +58,16 @@ async def score_history(
     writer produces a top-level ``value``), with the project title and
     timestamp. Ascending by time so the chart plots a progress curve.
 
-    Scoped to the runs a student actually sees: the immediate KI grading
-    (``model_id='immediate'``) and human Korrektur (``model_id='human'``).
-    Batch/research runs — which grade BOTH tier variants of every exam —
-    would otherwise double-count into the curve. Each point carries
+    Scoped to the gradings a student actually sees, the current grading of
+    each cell (:func:`routers.projects.helpers.student_visible_rows`): the
+    immediate KI grading (``model_id='immediate'``), an explicit re-grade
+    that replaced it, a batch row that filled a gap, and the human Korrektur
+    (``model_id='human'``). A batch row counts only where its run marked it
+    as the gap it filled (``grading_origin`` ``gap_fill``, decided once with
+    the official config the tier selection keeps for the student), so a batch
+    or research run that grades every tier variant or a research config adds
+    no point for the same attempt; a teacher's run before core 2.101 (no
+    ``grading_origin``) stays out as before. Each point carries
     ``source`` (``'ki'`` | ``'human'``) so the chart can plot the two lanes
     as separate labeled series, and ``grade_points`` (Notenpunkte 0..18,
     lifted from ``details.grade_points`` or the ``<metric>_grade_points``
@@ -74,6 +81,15 @@ async def score_history(
             Project.id.label("project_id"),
             Project.title.label("title"),
             Project.kind.label("kind"),
+            Project.evaluation_config.label("evaluation_config"),
+            TaskEvaluation.id.label("id"),
+            TaskEvaluation.task_id,
+            TaskEvaluation.annotation_id,
+            TaskEvaluation.generation_id,
+            TaskEvaluation.field_name,
+            TaskEvaluation.evaluation_config_id,
+            TaskEvaluation.grading_origin,
+            TaskEvaluation.created_at,
             TaskEvaluation.metrics.label("metrics"),
             Annotation.created_at.label("attempted_at"),
             EvaluationRun.model_id.label("run_model_id"),
@@ -84,17 +100,16 @@ async def score_history(
         .join(Project, Project.id == Task.project_id)
         .where(Project.deleted_at.is_(None))
         .join(EvaluationRun, EvaluationRun.id == TaskEvaluation.evaluation_id)
-        .where(
-            Annotation.completed_by == uid,
-            EvaluationRun.model_id.in_(("immediate", "human")),
-        )
+        .where(Annotation.completed_by == uid)
         .order_by(Annotation.created_at.asc(), TaskEvaluation.created_at.asc())
     )
     if scope == "student":
         stmt = stmt.where(Project.origin == "student", Project.kind == "exam")
     rows = (await db.execute(stmt)).all()
+    configs = {str(r.project_id): r.evaluation_config for r in rows}
+    visible = student_visible_rows(rows, configs)
     out = []
-    for r in rows:
+    for r in visible:
         score = attempt_score_from_metrics(r.metrics)
         if score is None:
             continue
