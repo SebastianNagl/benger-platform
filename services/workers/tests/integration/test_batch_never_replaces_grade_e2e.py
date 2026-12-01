@@ -225,7 +225,9 @@ def _drafts(db, exam, answers):
     mirror; both must agree."""
     configs = current_scores.configs_by_id(exam["project"].evaluation_config)
     full = current_scores.pick_cells(
-        db.query(TaskEvaluation).filter(TaskEvaluation.annotation_id.in_(answers)).all(),
+        db.query(TaskEvaluation)
+        .filter(TaskEvaluation.annotation_id.in_(answers))
+        .all(),
         configs,
     )
     lite = current_scores.pick_cells(
