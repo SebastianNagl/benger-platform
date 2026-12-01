@@ -3572,12 +3572,10 @@ def run_single_sample_evaluation(
             )
             reference_value = None
 
+            from metric_filters import task_data_value
+
             for rf in ref_fields:
-                if rf.startswith("task."):
-                    data_field = rf[5:]
-                    reference_value = task_data.get(data_field) if task_data else None
-                elif task_data and rf in task_data:
-                    reference_value = task_data.get(rf)
+                reference_value = task_data_value(task_data, rf)
                 if reference_value is not None:
                     break
 

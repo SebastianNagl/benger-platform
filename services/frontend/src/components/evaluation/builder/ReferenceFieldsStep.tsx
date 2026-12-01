@@ -68,7 +68,7 @@ export function ReferenceFieldsStep({
           </p>
         )}
       </div>
-      {selectedFields.length > 1 && (
+      {new Set(selectedFields).size > 1 && (
         <div className="rounded-lg bg-emerald-50 p-3 dark:bg-emerald-900/20">
           <div className="flex items-start gap-2">
             <InformationCircleIcon className="mt-0.5 h-4 w-4 text-emerald-500" />

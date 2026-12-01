@@ -38,6 +38,7 @@ import {
   type AvailableEvaluationFields,
   buildPredictionFieldOptions,
   CustomCriteriaDefinition,
+  dedupeFieldSelection,
   type EvaluationConfig,
   type FieldOption,
   type FieldTypeInfo,
@@ -424,10 +425,19 @@ export function EvaluationBuilder({
           newEvaluation.metric,
         ),
       metric_parameters: metricParameters,
-      prediction_fields: newEvaluation.prediction_fields,
+      prediction_fields: dedupeFieldSelection(
+        newEvaluation.prediction_fields,
+        predictionFieldOptions,
+        'prediction',
+        metricDef?.default_prediction_fields,
+      ),
       reference_fields: metricDef?.reference_free
         ? []
-        : newEvaluation.reference_fields,
+        : dedupeFieldSelection(
+            newEvaluation.reference_fields,
+            referenceFieldOptions,
+            'reference',
+          ),
       enabled: true,
       created_at: new Date().toISOString(),
     }
@@ -453,6 +463,8 @@ export function EvaluationBuilder({
     onEvaluationsChange,
     closeWizard,
     addToast,
+    predictionFieldOptions,
+    referenceFieldOptions,
     t,
   ])
 
