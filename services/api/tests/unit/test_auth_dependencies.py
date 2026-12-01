@@ -1,6 +1,6 @@
 """
 Unit tests for auth_module/dependencies.py covering require_user,
-get_current_user, require_superadmin, require_org_admin, require_org_contributor.
+get_current_user, require_superadmin.
 """
 
 from datetime import datetime, timezone
@@ -12,8 +12,6 @@ from fastapi import HTTPException
 from auth_module.dependencies import (
     get_current_user,
     require_superadmin,
-    require_org_admin,
-    require_org_contributor,
     optional_user,
 )
 from auth_module.models import User
@@ -104,26 +102,3 @@ class TestOptionalUser:
         optional_user(request, db)
         mock_get.assert_called_once_with(request, db)
 
-
-class TestRequireOrgAdmin:
-    """Tests for require_org_admin factory function."""
-
-    def test_returns_callable(self):
-        checker = require_org_admin("org-123")
-        assert callable(checker)
-
-    def test_returns_callable_without_org_id(self):
-        checker = require_org_admin()
-        assert callable(checker)
-
-
-class TestRequireOrgContributor:
-    """Tests for require_org_contributor factory function."""
-
-    def test_returns_callable(self):
-        checker = require_org_contributor("org-123")
-        assert callable(checker)
-
-    def test_returns_callable_without_org_id(self):
-        checker = require_org_contributor()
-        assert callable(checker)

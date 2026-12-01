@@ -16,8 +16,6 @@ Public API:
 from .config import ACCESS_TOKEN_EXPIRE_MINUTES, ALGORITHM, REFRESH_TOKEN_EXPIRE_DAYS, SECRET_KEY
 from .dependencies import (
     get_current_user,
-    require_org_admin,
-    require_org_contributor,
     require_superadmin,
     require_user,
 )
@@ -90,8 +88,6 @@ __all__ = [
     # Dependencies
     "require_user",
     "require_superadmin",
-    "require_org_admin",
-    "require_org_contributor",
     "get_current_user",
     # Models
     "User",
