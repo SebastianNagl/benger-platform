@@ -2459,17 +2459,29 @@ API change).
   - The batch grading notice (``tasks._notify_batch_grading_received``):
     a re-grade run and a grading on submit count rows by the released-row
     rule as before; a plain batch run tells only the annotators whose
-    current grading it wrote (``_gap_fill_recipient_rows``, the same
-    current-row rule over the mirror), so a batch run over graded answers
-    tells nobody.
+    gap it filled (``_gap_fill_recipient_rows``). One rule decides that for
+    the notice, the finalize withdrawal and the student views:
+    ``evaluation_methods.gap_filling_row_ids(db, project, rows,
+    method_answer)``. A plain batch row fills a gap only when it is the
+    current row of its cell, its config is one the grading on submit would
+    use for the answer's author (``immediate_eval_dispatch`` eligible
+    configs narrowed by the tier selection) and the official config of its
+    method group for that author (never research data), and no other row of
+    the answer's method group has a result. A batch run over graded answers,
+    another tier's config or a research config tells nobody. The API stores
+    the ``evaluation_method_selection`` answer at dispatch as
+    ``eval_metadata.method_answer`` for the worker.
   - Readers: the cell modal and the export add ``grading_origin`` and
     ``is_batch_result`` per row; the frontend labels such a row
     "Batch-Ergebnis" (``batch-result-badge``) instead of history. The
     student views (``/api/dashboard/stats`` ``released_results``,
     ``/api/student/score-history``) read the student's grade through
-    ``current_scores`` (``routers.projects.helpers.student_visible_rows``):
-    a released re-grade replaces the grade shown, a gap-filling batch row is
-    shown, a batch row over a graded answer and a waiting draft are not.
+    ``current_scores`` (``routers.projects.helpers.student_visible_rows``,
+    which now takes a sync session): a released re-grade replaces the grade
+    shown, a gap-filling batch row (``gap_filling_row_ids``) is shown; a
+    batch row over a graded answer, of another tier or of a research config
+    and a waiting draft are not. Teacher views keep labelling such a
+    non-current or research batch row "Batch-Ergebnis".
   - An extension may leave release to the platform in its bulk lane: it
     cannot tell a plain batch run from a re-grade, the platform stamps
     both. An extension reader of the student's grade that bypasses

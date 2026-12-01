@@ -3125,10 +3125,12 @@ def _notify_batch_grading_received(db, evaluation) -> None:
     releases at write time, ``grading_basis.regrade_release_review``) and a
     grading on submit (``evaluation_type = "immediate"``) follow that row
     rule. A plain batch run ("start evaluation", research runs) tells only
-    the annotators whose grade it gave: a row of the run that is now the
-    current grading of its cell (``current_scores``: a plain batch row never
-    replaces another grade, it only fills a gap) and that its student may
-    see (:func:`_gap_fill_recipient_rows`, core 2.101). Never raises.
+    the annotators whose grade it gave: a row of the run that filled a gap
+    of its answer's method group with the config the grading on submit
+    would use (``evaluation_methods.gap_filling_row_ids``: a plain batch row
+    never replaces another grade, and a research or other tier config fills
+    nothing) and that its student may see (:func:`_gap_fill_recipient_rows`,
+    core 2.101). Never raises.
     """
     try:
         meta = evaluation.eval_metadata or {}
@@ -3216,11 +3218,13 @@ def _released_recipient_rows(db, evaluation) -> List[tuple]:
 
 def _batch_answer_row_ids(db, evaluation) -> tuple:
     """``(run_ids, current_ids)`` of a plain batch run: the ids of its rows
-    of a submitted answer, and those of them that ``current_scores.pick_cells``
-    picks as current among every row of their cell."""
-    import current_scores
+    of a submitted answer, and those of them that became a student's grade
+    by filling a gap (``evaluation_methods.gap_filling_row_ids`` over every
+    row of their answers, with the method selection the API stored at
+    dispatch, ``eval_metadata.method_answer``)."""
+    from evaluation_methods import gap_filling_row_ids
     from models import TaskEvaluationMetricKeys as MK
-    from project_models import Project
+    from project_models import Annotation, Project
 
     run_rows = (
         db.query(MK.task_evaluation_id, MK.annotation_id)
@@ -3236,7 +3240,7 @@ def _batch_answer_row_ids(db, evaluation) -> tuple:
     run_ids = {str(row_id) for row_id, _ in run_rows}
     annotation_ids = sorted({str(annotation_id) for _, annotation_id in run_rows})
     project = db.query(Project).filter(Project.id == evaluation.project_id).first()
-    configs = current_scores.configs_by_id(getattr(project, "evaluation_config", None))
+    method_answer = (evaluation.eval_metadata or {}).get("method_answer")
     current_ids: set = set()
     for i in range(0, len(annotation_ids), 1000):
         cell_rows = (
@@ -3253,20 +3257,22 @@ def _batch_answer_row_ids(db, evaluation) -> tuple:
                 MK.has_result,
                 MK.gap_fill_only,
                 MK.grading_origin,
+                Annotation.completed_by,
             )
+            .join(Annotation, Annotation.id == MK.annotation_id)
             .filter(
                 MK.annotation_id.in_(annotation_ids[i : i + 1000]),
                 MK.generation_id.is_(None),
             )
             .all()
         )
-        current_ids |= current_scores.current_row_ids(cell_rows, configs) & run_ids
+        current_ids |= gap_filling_row_ids(db, project, cell_rows, method_answer) & run_ids
     return run_ids, current_ids
 
 
 def _gap_fill_recipient_rows(db, evaluation) -> List[tuple]:
     """``(completed_by,)`` of every annotation a plain batch run gave its
-    current grading (:func:`_batch_answer_row_ids`). A current row never
+    grade by filling a gap (:func:`_batch_answer_row_ids`). Such a row never
     waits for its release, so a held draft (a review project) tells nobody."""
     from models import TaskEvaluationMetricKeys as MK
     from project_models import Annotation
@@ -3285,8 +3291,8 @@ def _gap_fill_recipient_rows(db, evaluation) -> List[tuple]:
 
 def _withdraw_noncurrent_batch_releases(db, evaluation) -> None:
     """Take the write-time release (``grading_basis.batch_release_review``)
-    back from every answer row of a plain batch run that did not become the
-    current grading of its cell, so only a gap-filling batch row stays
+    back from every answer row of a plain batch run that did not fill a gap
+    (:func:`_batch_answer_row_ids`), so only a gap-filling batch row stays
     released (core 2.101). A re-grade run and a grading on submit are left
     alone, so is a row whose review is anything else (a writer's own review,
     a held draft, a teacher's release). Runs in the caller's transaction."""

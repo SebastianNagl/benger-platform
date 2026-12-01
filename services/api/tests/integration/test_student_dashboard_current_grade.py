@@ -42,7 +42,7 @@ REGRADE_RELEASE = {"status": "released", "released_by": "judge", "reason": "regr
 REGRADE_DRAFT = {"status": "draft", "reason": "regrade"}
 
 
-async def _grade(db, annotation, *, model_id, origin, value, minutes, review=None):
+async def _grade(db, annotation, *, model_id, origin, value, minutes, review=None, config="judge"):
     run = EvaluationRun(
         id=str(uuid.uuid4()),
         project_id=annotation.project_id,
@@ -65,7 +65,7 @@ async def _grade(db, annotation, *, model_id, origin, value, minutes, review=Non
             task_id=annotation.task_id,
             annotation_id=annotation.id,
             field_name="loesung",
-            evaluation_config_id="judge",
+            evaluation_config_id=config,
             answer_type="long_text",
             ground_truth="...",
             prediction="...",
@@ -164,3 +164,43 @@ async def test_a_waiting_regrade_draft_leaves_the_released_grade(
 
     assert await _history(async_test_client, student) == [0.6]
     assert (await _stats(async_test_client, student))["released_results"] == 1
+
+
+TIER_ANSWER = {
+    "groups": {"tier": {"config_ids": ["free", "paid"]}},
+    "official": {"tier": "free"},
+    "research_only": ["research"],
+}
+
+
+async def test_other_tiers_and_research_configs_never_reach_the_student(
+    async_test_client, async_test_db, monkeypatch
+):
+    """Two tier configs of one method group and a research config (the
+    extension's method selection). A plain batch run grading every config
+    shows the student only the official tier's gap fill: no second point
+    for the graded attempt, no research score."""
+    import extensions
+
+    monkeypatch.setattr(
+        extensions, "evaluation_method_selection", lambda *a, **k: TIER_ANSWER
+    )
+    db = async_test_db
+    w, t1, t2 = await _course(db)
+    w["course"].evaluation_config = {
+        "evaluation_configs": [{**CONFIG, "id": cid} for cid in ("free", "paid", "research")]
+    }
+    await db.commit()
+    student = w["student"]
+    graded = await _answer(db, t1, student)
+    ungraded = await _answer(db, t2, student)
+    await _grade(db, graded, model_id="immediate", origin="submit", value=0.6, minutes=0,
+                 config="free")
+    for config, value in (("free", 0.7), ("paid", 0.9), ("research", 0.95)):
+        await _grade(db, graded, model_id="gpt-4o", origin="batch", value=value, minutes=5,
+                     review=BATCH_RELEASE, config=config)
+        await _grade(db, ungraded, model_id="gpt-4o", origin="batch", value=value - 0.5,
+                     minutes=5, review=BATCH_RELEASE, config=config)
+
+    assert await _history(async_test_client, student) == [pytest.approx(0.2), 0.6]
+    assert (await _stats(async_test_client, student))["released_results"] == 2

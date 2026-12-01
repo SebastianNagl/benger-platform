@@ -330,3 +330,71 @@ def project_configs(project: Any) -> List[Dict[str, Any]]:
     if not isinstance(evaluation_config, Mapping):
         return []
     return _enabled(evaluation_config.get("evaluation_configs") or [])
+
+
+def _field(row: Any, name: str) -> Any:
+    if isinstance(row, Mapping):
+        return row.get(name)
+    return getattr(row, name, None)
+
+
+def gap_filling_row_ids(db: Any, project: Any, rows: Iterable[Any], method_answer: Any = None) -> Set[str]:
+    """Ids of the plain batch rows among ``rows`` that are a student's grade
+    because they filled a gap (core 2.101): the one rule the batch notice,
+    the finalize withdrawal of the judge's release and the student views
+    share.
+
+    ``rows`` are every row of some submitted answers of ``project`` (full
+    rows or mirror rows), each carrying ``completed_by``, the account that
+    submitted the answer. A plain batch row (``current_scores.gap_fill_only``)
+    counts when it is the current row of its cell, its config is one the
+    grading on submit would use for that account
+    (``immediate_eval_dispatch``: the enabled immediate-eligible configs,
+    narrowed by the extension's tier selection) and the official config of
+    its method group for that account (``method_answer``, the
+    ``evaluation_method_selection`` hook's answer; research data never
+    counts), and no other row of the answer's method group carries a result
+    (a grading on submit, a re-grade, a legacy or human row of any config of
+    the group). Every other plain batch row is research or teacher data: it
+    is never released, announced or shown to the student."""
+    from immediate_eval_dispatch import _select_immediate_configs, eligible_configs
+
+    rows = list(rows)
+    configs = current_scores.configs_by_id(getattr(project, "evaluation_config", None))
+    selection = build_method_selection(project_configs(project), method_answer)
+    candidates = eligible_configs(project)
+    allowed: Dict[str, Set[str]] = {}
+
+    def allowed_for(user_id: Any) -> Set[str]:
+        key = str(user_id)
+        if key not in allowed:
+            chosen = _select_immediate_configs(db, user_id, candidates, project) or []
+            allowed[key] = {
+                str(c["id"])
+                for c in chosen
+                if isinstance(c, Mapping) and c.get("id") and selection.is_official(str(c["id"]), key)
+            }
+        return allowed[key]
+
+    def method_of(row: Any) -> tuple:
+        config_id = current_scores.cell_config_id(
+            _field(row, "evaluation_config_id"), _field(row, "field_name")
+        )
+        return str(_field(row, "annotation_id")), selection.method_key(config_id), config_id
+
+    graded = {
+        method_of(row)[:2]
+        for row in rows
+        if current_scores.row_has_result(row) and not current_scores.row_gap_fill_only(row)
+    }
+    out: Set[str] = set()
+    for row in current_scores.pick_current(rows, configs).values():
+        if not _field(row, "annotation_id") or _field(row, "generation_id"):
+            continue
+        if not current_scores.row_gap_fill_only(row):
+            continue
+        answer, method, config_id = method_of(row)
+        if (answer, method) in graded or config_id not in allowed_for(_field(row, "completed_by")):
+            continue
+        out.add(current_scores.row_id(row))
+    return out

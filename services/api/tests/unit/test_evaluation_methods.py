@@ -1,5 +1,8 @@
 """Method groups and research data (``services/shared/evaluation_methods.py``)."""
 
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+
 import pytest
 
 from evaluation_methods import (
@@ -318,3 +321,80 @@ def test_teacher_rows_with_history_follow_the_config_that_supplies_the_cell():
     # On current rows only it is teacher_current_rows.
     current = [r for r in rows if r["id"] in {"a1-new", "b1-new", "a2-new", "b2"}]
     assert teacher_rows(sel, current, {}) == teacher_current_rows(sel, current, {})
+
+
+class TestGapFillingRowIds:
+    """``gap_filling_row_ids`` (core 2.101): a plain batch row is a student's
+    grade only where it fills a gap with the config the grading on submit
+    would use for the answer's author. Two tier configs of one method group
+    (``free`` official for ``alice``, ``paid`` for ``bob``) and a research
+    config; the batch path grades all three."""
+
+    T0 = datetime(2026, 12, 1, 9, tzinfo=timezone.utc)
+    CONFIGS = [
+        {"id": cid, "metric": "llm_judge_custom", "prediction_fields": ["human:loesung"],
+         "reference_fields": ["task.musterloesung"]}
+        for cid in ("free", "paid", "research")
+    ]
+    ANSWER = {
+        "groups": {"tier": {"config_ids": ["free", "paid"]}},
+        "official": {"tier": "free"},
+        "official_by_user": {"bob": {"tier": "paid"}},
+        "research_only": ["research"],
+    }
+
+    def _project(self):
+        return SimpleNamespace(evaluation_config={"evaluation_configs": self.CONFIGS})
+
+    def _row(self, rid, config, origin, *, ann="a1", user="alice", minutes=0, score=0.5):
+        metrics = {"llm_judge_custom": {"value": score}} if score is not None else {
+            "llm_judge_custom": {"value": None, "error": "failed"}}
+        return {
+            "id": rid, "task_id": "t1", "annotation_id": ann, "generation_id": None,
+            "field_name": f"{config}|human:loesung|task.musterloesung",
+            "evaluation_config_id": config, "metrics": metrics, "grading_origin": origin,
+            "created_at": self.T0 + timedelta(minutes=minutes), "completed_by": user,
+        }
+
+    def _ids(self, rows, answer=ANSWER):
+        from evaluation_methods import gap_filling_row_ids
+
+        return gap_filling_row_ids(None, self._project(), rows, answer)
+
+    def test_an_ungraded_answer_is_filled_only_by_the_authors_official_tier(self):
+        rows = [
+            self._row("free", "free", "batch", minutes=5),
+            self._row("paid", "paid", "batch", minutes=5),
+            self._row("research", "research", "batch", minutes=5),
+            self._row("bob-free", "free", "batch", ann="a2", user="bob", minutes=5),
+            self._row("bob-paid", "paid", "batch", ann="a2", user="bob", minutes=5),
+        ]
+        assert self._ids(rows) == {"free", "bob-paid"}
+
+    def test_an_answer_graded_on_submit_by_one_tier_has_no_gap(self):
+        rows = [
+            self._row("submit", "free", "submit"),
+            self._row("free", "free", "batch", minutes=5),
+            self._row("paid", "paid", "batch", minutes=5),
+            self._row("research", "research", "batch", minutes=5),
+        ]
+        assert self._ids(rows) == set()
+        # The author's official tier changed to the one that did not grade
+        # on submit: the group still has a result, so still no gap.
+        answer = {**self.ANSWER, "official_by_user": {"alice": {"tier": "paid"}}}
+        assert self._ids(rows, answer) == set()
+
+    def test_a_failed_grading_on_submit_leaves_the_gap(self):
+        rows = [
+            self._row("submit", "free", "submit", score=None),
+            self._row("free", "free", "batch", minutes=5),
+            self._row("paid", "paid", "batch", minutes=5),
+        ]
+        assert self._ids(rows) == {"free"}
+
+    def test_without_a_method_selection_every_config_is_its_own_method(self):
+        rows = [
+            self._row("free", "free", "batch", minutes=5),
+            self._row("research", "research", "batch", minutes=5),
+        ]
+        assert self._ids(rows, None) == {"free", "research"}

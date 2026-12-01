@@ -416,3 +416,48 @@ def test_a_feedback_batch_row_over_a_graded_answer_is_a_batch_result_not_a_draft
         key[1]: (current_scores.row_id(p.current), p.draft) for key, p in mirror.items()
     } == {exam["ann_graded"].id: (exam["submit_row"].id, None), exam["ann_ungraded"].id: (gap.id, None)}
     assert recorded == [[exam["ungraded"].id]]
+
+
+TIER_ANSWER = {
+    "groups": {"tier": {"config_ids": ["free", "paid"]}},
+    "official": {"tier": "free"},
+    "research_only": ["research"],
+}
+
+
+def test_other_tiers_and_research_configs_fill_no_gap(
+    db_conn, exam, make_evaluation_run, recorded
+):
+    """Two tier configs of one method group (``free`` official, ``paid``) and
+    a research config, as the extension's method selection names them. The
+    graded answer was graded on submit by ``free`` (config ``judge`` stands
+    in for it there); a plain batch run grades every config. Only ``free``
+    fills the ungraded answer's gap; ``paid`` and ``research`` rows fill no
+    gap, keep no release and tell nobody."""
+    configs = [{**exam["config"], "id": cid} for cid in ("free", "paid", "research")]
+    exam["project"].evaluation_config = {"evaluation_configs": configs}
+    flag_modified(exam["project"], "evaluation_config")
+    exam["submit_row"].evaluation_config_id = "free"
+    db_conn.commit()
+
+    run = make_evaluation_run(
+        exam["project"].id, exam["teacher"].id, status="pending",
+        eval_metadata={"triggered_by": exam["teacher"].id, "method_answer": TIER_ANSWER},
+    )
+    tasks.run_evaluation(
+        evaluation_id=run.id, project_id=exam["project"].id, evaluation_configs=configs,
+        evaluate_missing_only=False,
+    )
+    db_conn.expire_all()
+    rows = {
+        (r.annotation_id, r.evaluation_config_id): r
+        for r in db_conn.query(TaskEvaluation).filter(TaskEvaluation.evaluation_id == run.id)
+    }
+    assert len(rows) == 6
+
+    def released(row):
+        return "review" in row.metrics[f"{METRIC}_details"]
+
+    kept = {key for key, row in rows.items() if released(row)}
+    assert kept == {(exam["ann_ungraded"].id, "free")}
+    assert recorded == [[exam["ungraded"].id]]

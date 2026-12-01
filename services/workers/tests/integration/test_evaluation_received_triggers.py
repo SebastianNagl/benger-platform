@@ -54,7 +54,7 @@ def _judge_run(db, run):
 
 
 def _grade(db, run, task_id, annotation_id=None, generation_id=None, metrics=None,
-           grading_origin=None):
+           grading_origin=None, evaluation_config_id=None):
     row = TaskEvaluation(
         id=str(uuid.uuid4()),
         evaluation_id=run.id,
@@ -69,6 +69,7 @@ def _grade(db, run, task_id, annotation_id=None, generation_id=None, metrics=Non
         metrics=metrics or {"exact_match": 1.0},
         passed=True,
         grading_origin=grading_origin,
+        evaluation_config_id=evaluation_config_id,
     )
     db.add(row)
     db.commit()
@@ -352,6 +353,9 @@ class TestReleaseModeOfBatchRuns:
             ],
             mode,
         )
+        # The grading on submit would run these configs: only they fill gaps.
+        project.evaluation_config = {"evaluation_configs": configs}
+        db.commit()
         if graded_on_submit:
             submit_run = make["run"](project.id, starter.id, model_id="immediate",
                                      status="completed")
@@ -364,13 +368,15 @@ class TestReleaseModeOfBatchRuns:
             annotation = make["annotation"](project.id, task.id, student.id, result=[])
             if graded_on_submit:
                 _grade(db, submit_run, task.id, annotation_id=annotation.id,
-                       metrics={"llm_judge_custom": {"value": 0.9}}, grading_origin="submit")
+                       metrics={"llm_judge_custom": {"value": 0.9}}, grading_origin="submit",
+                       evaluation_config_id=config_id)
             row = {"evaluation_config_id": config_id, "annotation_id": annotation.id,
                    "metrics": metrics}
             stamp_rows([row], configs, regrade=regrade)
             written.append(_grade(db, run, task.id, annotation_id=annotation.id,
                                   metrics=row["metrics"],
-                                  grading_origin=row["grading_origin"]))
+                                  grading_origin=row["grading_origin"],
+                                  evaluation_config_id=config_id))
 
         tasks._notify_batch_grading_received(db, run)
 
