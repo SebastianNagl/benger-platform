@@ -134,6 +134,7 @@ export const Header = forwardRef<
   React.ElementRef<'div'>,
   React.ComponentPropsWithoutRef<typeof motion.div>
 >(function Header({ className, ...props }, ref) {
+  const { t } = useI18n()
   const isPublic = useIsPublicShell()
   if (isPublic)
     return <PublicHeader {...props} ref={ref} className={className} />
@@ -154,7 +155,7 @@ export const Header = forwardRef<
         {/* BenGer Logo - Desktop only */}
         <Link
           href="/dashboard"
-          aria-label="Dashboard"
+          aria-label={t('navigation.dashboard')}
           className="flex items-center"
         >
           <Logo className="h-6" />
@@ -169,7 +170,11 @@ export const Header = forwardRef<
       </div>
       <div className="flex items-center gap-2 min-[360px]:gap-3 sm:gap-5 lg:hidden">
         <MobileNavigation />
-        <CloseButton as={Link} href="/dashboard" aria-label="Dashboard">
+        <CloseButton
+          as={Link}
+          href="/dashboard"
+          aria-label={t('navigation.dashboard')}
+        >
           <Logo className="h-6" />
         </CloseButton>
       </div>
