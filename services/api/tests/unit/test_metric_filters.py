@@ -215,4 +215,6 @@ def test_grade_bearing_rows_are_judges_korrektur_and_human_runs():
     assert not config_has_grade_bearing_metric(
         {"evaluation_configs": [bert, {**judge, "enabled": False}]}
     )
+    assert config_has_grade_bearing_metric({"multi_field_evaluations": [bert, judge]})
+    assert not config_has_grade_bearing_metric({"multi_field_evaluations": [bert]})
     assert not config_has_grade_bearing_metric(None)

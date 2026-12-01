@@ -282,7 +282,9 @@ def config_has_grade_bearing_metric(evaluation_config: Any) -> bool:
         isinstance(config, dict)
         and config.get("enabled", True)
         and is_grade_bearing_metric(config.get("metric"))
-        for config in evaluation_config.get("evaluation_configs") or []
+        for config in evaluation_config.get("evaluation_configs")
+        or evaluation_config.get("multi_field_evaluations")
+        or []
     )
 
 

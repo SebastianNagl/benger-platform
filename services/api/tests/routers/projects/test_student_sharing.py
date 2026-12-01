@@ -1057,9 +1057,9 @@ async def test_score_history_reads_the_flat_judge_row(async_test_client, async_t
     assert scores == [0.32, 0.71]
 
 
-async def _configure(db, exam, metrics_by_config):
+async def _configure(db, exam, metrics_by_config, key="evaluation_configs"):
     exam.evaluation_config = {
-        "evaluation_configs": [
+        key: [
             {"id": config_id, "metric": metric, "enabled": True}
             for config_id, metric in metrics_by_config.items()
         ]
@@ -1070,20 +1070,24 @@ async def _configure(db, exam, metrics_by_config):
 
 @pytest.mark.integration
 @pytest.mark.asyncio
+@pytest.mark.parametrize("config_key", ["evaluation_configs", "multi_field_evaluations"])
 async def test_member_grade_is_the_judge_not_the_semantic_metric(
-    async_test_client, async_test_db
+    async_test_client, async_test_db, config_key
 ):
     """A student's grade comes from the LLM judge or the Korrektur, never from
     a lexical or semantic metric. With an LLM judge and bertscore on submit,
     the bertscore row written 20 s after the judge (0.91) is neither the
     member's best nor last score, and the score history plots only the
-    judge's 0.55."""
+    judge's 0.55. A project stored under the legacy
+    ``multi_field_evaluations`` key grades the same way."""
     from datetime import timedelta
 
     owner = await _make_user(async_test_db)
     member = await _make_user(async_test_db)
     exam = await _make_exam(async_test_db, owner)
-    await _configure(async_test_db, exam, {"cfg-judge": "llm_judge_custom", "cfg-bert": "bertscore"})
+    await _configure(
+        async_test_db, exam, {"cfg-judge": "llm_judge_custom", "cfg-bert": "bertscore"}, config_key
+    )
     await _join(async_test_client, owner, member, exam)
     t0 = datetime.now(timezone.utc)
     await _seed_attempt_rows(async_test_db, exam, member, [
