@@ -43,7 +43,7 @@ def is_project_consumer(db, user_id, project_id) -> bool:
     """Legitimate consumer of the project: a non-revoked
     ``MarketplaceEntitlement`` (ANY source — purchase | vendor_grant |
     discovered) OR a consented ``ProjectShareMember`` row. Mirrors the
-    participant-tier union in ``routers/projects/helpers.py`` minus the
+    participant-tier union in ``services/project_access.py`` minus the
     org-exam-participant arm (that one is membership-based and handled by
     ``org_resolution``).
     """
