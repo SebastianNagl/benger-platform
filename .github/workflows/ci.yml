@@ -62,6 +62,10 @@ jobs:
       - name: ESLint
         run: cd services/frontend && npx eslint src e2e --quiet
 
+      # The app itself; `next build` runs the same check and fails on errors.
+      - name: Type-check app
+        run: cd services/frontend && npx tsc --noEmit
+
       # The app tsconfig excludes e2e, so the specs were never type-checked.
       - name: Type-check e2e specs
         run: cd services/frontend && npx tsc -p e2e/tsconfig.json

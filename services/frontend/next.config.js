@@ -102,11 +102,9 @@ const nextConfig = {
     unoptimized: isDevelopment || isTesting,
   },
 
-  // TypeScript and ESLint handling based on environment
+  // A type error fails the build (CI runs the same check as `tsc --noEmit`).
   typescript: {
-    // Temporarily ignore TypeScript errors to fix CI/CD
-    // TODO: Re-enable once Next.js type generation bug is fixed
-    ignoreBuildErrors: true,
+    ignoreBuildErrors: false,
   },
 
   // Environment-specific optimizations
