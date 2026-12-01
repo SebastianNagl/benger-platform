@@ -212,7 +212,6 @@ async def _personal_stats_async(db: AsyncSession, user) -> dict:
                 TaskEvaluation.evaluation_config_id,
                 TaskEvaluation.metrics,
                 TaskEvaluation.created_at,
-                Annotation.completed_by,
             )
             .select_from(TaskEvaluation)
             .join(Annotation, Annotation.id == TaskEvaluation.annotation_id)
@@ -221,7 +220,18 @@ async def _personal_stats_async(db: AsyncSession, user) -> dict:
             .where(_submitted_by(uid), project_listable())
         )
     ).all()
-    visible = await db.run_sync(lambda sync_db: student_visible_rows(sync_db, graded))
+    configs = {}
+    if graded:
+        configs = dict(
+            (
+                await db.execute(
+                    select(Project.id, Project.evaluation_config).where(
+                        Project.id.in_({str(row.project_id) for row in graded})
+                    )
+                )
+            ).all()
+        )
+    visible = student_visible_rows(graded, configs)
     released_results = len(
         {
             row.annotation_id

@@ -122,7 +122,8 @@ def test_every_batch_row_records_its_grading_scheme(db_conn, graded_exam):
         assert metric_details(row.metrics, METRIC)["review"] == {
             "status": "released", "released_by": "judge", "reason": "batch"
         }
-        assert row.grading_origin == "batch"
+        # Each row filled its answer's gap; the run's finalize stored that.
+        assert row.grading_origin == "gap_fill"
         assert not row_awaits_release(row.metrics)
     db_conn.expire_all()
     first_meta = db_conn.get(EvaluationRun, graded_exam["first_run"].id).eval_metadata

@@ -204,7 +204,7 @@ class TestStamp:
     def test_a_plain_batch_row_follows_the_release_mode(self):
         """Immediate: released by the judge (reason ``batch``) at write time;
         the run takes it back when the row does not become the student's
-        grade (current_scores decides that, tasks._withdraw_noncurrent_batch_releases).
+        grade (current_scores decides that, tasks._settle_batch_rows).
         Review: a held draft. A failed result and a model generation's row
         get no review, and a review the writer stored stands."""
         released = {"status": "released", "released_by": "judge", "reason": "batch"}

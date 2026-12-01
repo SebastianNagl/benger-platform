@@ -62,11 +62,11 @@ async def score_history(
     each cell (:func:`routers.projects.helpers.student_visible_rows`): the
     immediate KI grading (``model_id='immediate'``), an explicit re-grade
     that replaced it, a batch row that filled a gap, and the human Korrektur
-    (``model_id='human'``). A batch row counts only where it filled a gap
-    with the config the grading on submit would use for the student
-    (``evaluation_methods.gap_filling_row_ids``), so a batch or research run
-    that grades every tier variant or a research config adds no point for
-    the same attempt; a teacher's run before core 2.101 (no
+    (``model_id='human'``). A batch row counts only where its run marked it
+    as the gap it filled (``grading_origin`` ``gap_fill``, decided once with
+    the config the grading on submit would use for the student), so a batch
+    or research run that grades every tier variant or a research config adds
+    no point for the same attempt; a teacher's run before core 2.101 (no
     ``grading_origin``) stays out as before. Each point carries
     ``source`` (``'ki'`` | ``'human'``) so the chart can plot the two lanes
     as separate labeled series, and ``grade_points`` (Notenpunkte 0..18,
@@ -81,6 +81,7 @@ async def score_history(
             Project.id.label("project_id"),
             Project.title.label("title"),
             Project.kind.label("kind"),
+            Project.evaluation_config.label("evaluation_config"),
             TaskEvaluation.id.label("id"),
             TaskEvaluation.task_id,
             TaskEvaluation.annotation_id,
@@ -91,7 +92,6 @@ async def score_history(
             TaskEvaluation.created_at,
             TaskEvaluation.metrics.label("metrics"),
             Annotation.created_at.label("attempted_at"),
-            Annotation.completed_by,
             EvaluationRun.model_id.label("run_model_id"),
         )
         .select_from(TaskEvaluation)
@@ -106,7 +106,8 @@ async def score_history(
     if scope == "student":
         stmt = stmt.where(Project.origin == "student", Project.kind == "exam")
     rows = (await db.execute(stmt)).all()
-    visible = await db.run_sync(lambda sync_db: student_visible_rows(sync_db, rows))
+    configs = {str(r.project_id): r.evaluation_config for r in rows}
+    visible = student_visible_rows(rows, configs)
     out = []
     for r in visible:
         score = attempt_score_from_metrics(r.metrics)

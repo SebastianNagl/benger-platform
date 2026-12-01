@@ -84,58 +84,38 @@ logger = logging.getLogger(__name__)
 STUDENT_VISIBLE_RUN_MODELS = ("immediate", "human")
 
 
-def student_visible_rows(sync_db: Session, rows: List[Any]) -> List[Any]:
+def student_visible_rows(rows: List[Any], configs_by_project: Dict[str, Any]) -> List[Any]:
     """The rows of a student's answers the student sees: per cell the
     current grading (``current_scores.pick_current``) among the rows of the
-    immediate grading, the human Korrektur, an explicit re-grade and a plain
-    batch run (``grading_origin``, core 2.101). A plain batch row counts only
-    where it filled a gap (``evaluation_methods.gap_filling_row_ids``, the
-    rule the batch notice uses): a batch or research run over graded answers,
-    a research config and another tier's config change nothing; a re-grade
-    replaces the grade; a draft waiting for its release is never current.
-    Rows of other runs (a teacher's run before 2.101) stay out, and the
-    human Korrektur is picked apart from the KI grading.
+    immediate grading, the human Korrektur, an explicit re-grade, a plain
+    batch row its run marked as the gap it filled (``grading_origin``
+    ``gap_fill``, decided once when the run finished) and a batch row a
+    teacher released (core 2.101). Any other batch row (over a graded
+    answer, of another tier or of a research config) never counts; a
+    re-grade replaces the grade; a draft waiting for its release is never
+    current. Rows of other runs (a teacher's run before 2.101) stay out, and
+    the human Korrektur is picked apart from the KI grading.
 
     ``rows`` carry ``id``, ``project_id``, ``run_model_id``,
-    ``grading_origin``, ``completed_by`` (the answer's author) and the cell
-    columns of ``task_evaluations`` (``task_id``, ``annotation_id``,
-    ``generation_id``, ``field_name``, ``evaluation_config_id``, ``metrics``,
-    ``created_at``). Runs on a sync session (``AsyncSession.run_sync``). The
-    input order is kept."""
+    ``grading_origin`` and the cell columns of ``task_evaluations``
+    (``task_id``, ``annotation_id``, ``generation_id``, ``field_name``,
+    ``evaluation_config_id``, ``metrics``, ``created_at``);
+    ``configs_by_project`` maps a project id to its ``evaluation_config``.
+    The input order is kept."""
     import current_scores
-    from evaluation_methods import gap_filling_row_ids
-    from grading_basis import ORIGIN_BATCH, ORIGIN_REGRADE
-    from routers.evaluations.results.method_selection import method_answer_sync
+    from grading_basis import ORIGIN_BATCH, ORIGIN_GAP_FILL, ORIGIN_REGRADE
 
-    by_project: Dict[str, List[Any]] = {}
+    groups: Dict[tuple, List[Any]] = {}
     for row in rows:
-        by_project.setdefault(str(row.project_id), []).append(row)
-    projects = {
-        str(p.id): p
-        for p in sync_db.query(Project).filter(Project.id.in_(list(by_project))).all()
-    } if by_project else {}
+        if row.run_model_id in STUDENT_VISIBLE_RUN_MODELS or (
+            row.grading_origin in (ORIGIN_REGRADE, ORIGIN_GAP_FILL, ORIGIN_BATCH)
+            and not current_scores.row_gap_fill_only(row)
+        ):
+            groups.setdefault((str(row.project_id), row.run_model_id == "human"), []).append(row)
     visible: set = set()
-    for project_id, project_rows in by_project.items():
-        project = projects.get(project_id)
-        if project is None:
-            continue
-        configs = current_scores.configs_by_id(project.evaluation_config)
-        authors = {str(row.completed_by) for row in project_rows if row.completed_by}
-        gap_fills = gap_filling_row_ids(
-            sync_db, project, project_rows, method_answer_sync(sync_db, project, authors)
-        )
-        lanes: Dict[bool, List[Any]] = {}
-        for row in project_rows:
-            if row.run_model_id in STUDENT_VISIBLE_RUN_MODELS or row.grading_origin in (
-                ORIGIN_REGRADE,
-                ORIGIN_BATCH,
-            ):
-                lanes.setdefault(row.run_model_id == "human", []).append(row)
-        for candidates in lanes.values():
-            for row in current_scores.pick_current(candidates, configs).values():
-                row_id = current_scores.row_id(row)
-                if row.grading_origin != ORIGIN_BATCH or row_id in gap_fills:
-                    visible.add(row_id)
+    for (project_id, _human), group in groups.items():
+        configs = current_scores.configs_by_id(configs_by_project.get(project_id))
+        visible |= current_scores.current_row_ids(group, configs)
     return [row for row in rows if str(row.id) in visible]
 
 

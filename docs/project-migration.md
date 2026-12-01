@@ -426,19 +426,20 @@ draft. `review_status` carries the row's release state (empty for a row never
 held, `released`, else the waiting status), and `is_waiting_draft` is true for
 the draft of its cell that waits for a teacher's release, shown next to the
 current score and never instead of it. `grading_origin` says how a
-submission's grading came about (`submit`, `regrade` or `batch`; empty for
+submission's grading came about (`submit`, `regrade`, `batch` or `gap_fill`, a
+`batch` row whose run decided it filled a gap and is the student's grade; empty for
 model generations, human gradings and rows written before core 2.101) and
 travels with the row: a `batch` row of a plain batch run no teacher released
 never replaces another grading of its cell, it only fills a cell without
 one (the oldest such row with a result fills it and stays, until a re-grade
 or a teacher's release), and `is_batch_result` is true for such a row that is
 not the current score; such a row is never the waiting draft, also when it
-waits for a teacher in a review project. A `batch` row is a student's grade
-only when it filled a gap with the config the grading on submit would use for
+waits for a teacher in a review project. A `batch` row becomes a `gap_fill` row,
+the student's grade, only when it filled a gap with the config the grading on submit would use for
 the answer's author (the official config of its method group, never research
 data or another tier) and no other row of that method group graded the answer.
-In an immediate project only such a gap-filling `batch` row keeps the judge's
-release (`review_status` `released`); the run takes it back from every other
+The run decides that once when it finishes. In an immediate project only such a
+`gap_fill` row keeps the judge's release (`review_status` `released`); the run takes it back from every other
 `batch` row of the run when it finishes, is cancelled or fails. The project's `grading_release_mode`
 (`immediate` or `review`) travels in `project`; an export without it imports
 as a project that follows its evaluation configs. `is_method_current` is true

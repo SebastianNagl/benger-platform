@@ -4,8 +4,9 @@ GET /api/dashboard/stats (``released_results``) and GET
 /api/student/score-history read the student's grade through the shared
 current-grade rule (``current_scores``): in an immediate project a forced
 plain batch run over a graded answer changes nothing the student sees, a
-batch row that filled a gap (an answer without a grading on submit, whose
-student the batch notice tells) is shown, and an explicit re-grade replaces
+batch row its run marked as the gap it filled (``grading_origin``
+``gap_fill``: an answer without a grading on submit, whose student the batch
+notice tells) is shown, and an explicit re-grade replaces
 the grade shown. A re-grade draft waiting for a teacher in a review project
 leaves the released grade in place. The expectations follow the release
 rules of the change: only the released or never-held current grading of a
@@ -124,7 +125,12 @@ async def test_a_gap_filling_batch_grade_is_shown(async_test_client, async_test_
     await _answer(db, t2, student)
     assert await _history(async_test_client, student) == []
 
-    await _grade(db, ungraded, model_id="gpt-4o", origin="batch", value=0.8, minutes=5,
+    # An unmarked batch row is never the student's grade, even with a release.
+    await _grade(db, ungraded, model_id="gpt-4o", origin="batch", value=0.3, minutes=1,
+                 review=BATCH_RELEASE)
+    assert await _history(async_test_client, student) == []
+
+    await _grade(db, ungraded, model_id="gpt-4o", origin="gap_fill", value=0.8, minutes=5,
                  review=BATCH_RELEASE)
 
     assert await _history(async_test_client, student) == [0.8]
@@ -173,18 +179,19 @@ TIER_ANSWER = {
 }
 
 
-async def test_other_tiers_and_research_configs_never_reach_the_student(
+async def test_a_stored_gap_fill_survives_a_tier_change(
     async_test_client, async_test_db, monkeypatch
 ):
     """Two tier configs of one method group and a research config (the
-    extension's method selection). A plain batch run grading every config
-    shows the student only the official tier's gap fill: no second point
-    for the graded attempt, no research score."""
+    extension's method selection). A plain batch run graded every config
+    while the student was on the free tier; its finalize marked the free row
+    of the ungraded answer ``gap_fill``. The student then moves to the paid
+    tier: the free row stays the grade shown, the paid and research rows stay
+    hidden, and the graded attempt gets no second point."""
     import extensions
 
-    monkeypatch.setattr(
-        extensions, "evaluation_method_selection", lambda *a, **k: TIER_ANSWER
-    )
+    paid = {**TIER_ANSWER, "official": {"tier": "paid"}}
+    monkeypatch.setattr(extensions, "evaluation_method_selection", lambda *a, **k: paid)
     db = async_test_db
     w, t1, t2 = await _course(db)
     w["course"].evaluation_config = {
@@ -198,9 +205,11 @@ async def test_other_tiers_and_research_configs_never_reach_the_student(
                  config="free")
     for config, value in (("free", 0.7), ("paid", 0.9), ("research", 0.95)):
         await _grade(db, graded, model_id="gpt-4o", origin="batch", value=value, minutes=5,
-                     review=BATCH_RELEASE, config=config)
-        await _grade(db, ungraded, model_id="gpt-4o", origin="batch", value=value - 0.5,
-                     minutes=5, review=BATCH_RELEASE, config=config)
+                     config=config)
+        await _grade(db, ungraded, model_id="gpt-4o",
+                     origin="gap_fill" if config == "free" else "batch", value=value - 0.5,
+                     minutes=5, review=BATCH_RELEASE if config == "free" else None,
+                     config=config)
 
     assert await _history(async_test_client, student) == [pytest.approx(0.2), 0.6]
     assert (await _stats(async_test_client, student))["released_results"] == 2

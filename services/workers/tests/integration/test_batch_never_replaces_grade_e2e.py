@@ -185,8 +185,9 @@ def test_a_plain_batch_run_only_fills_gaps(db_conn, exam, make_evaluation_run, r
 
     graded_row, gap_row = rows[exam["ann_graded"].id], rows[exam["ann_ungraded"].id]
     for row in (graded_row, gap_row):
-        assert row.grading_origin == "batch"
         assert current_scores.row_has_result(row)
+    # The run decided once which row filled a gap and stored it.
+    assert (graded_row.grading_origin, gap_row.grading_origin) == ("batch", "gap_fill")
     # Only the gap-filling row keeps the judge's release; the run takes it
     # back from the row over the graded answer when it finishes.
     assert gap_row.metrics[f"{METRIC}_details"]["review"] == {
@@ -268,6 +269,7 @@ def test_a_cancelled_run_takes_the_release_back(db_conn, exam, make_evaluation_r
     run, rows = _batch(db_conn, make_evaluation_run, exam, exam["config"])
     graded_row, gap_row = rows[exam["ann_graded"].id], rows[exam["ann_ungraded"].id]
     _restore_batch_release(db_conn, graded_row)
+    gap_row.grading_origin = "batch"
     run.status = "cancelled"
     db_conn.commit()
 
@@ -278,6 +280,7 @@ def test_a_cancelled_run_takes_the_release_back(db_conn, exam, make_evaluation_r
     assert db_conn.get(TaskEvaluation, gap_row.id).metrics[f"{METRIC}_details"]["review"][
         "reason"
     ] == "batch"
+    assert db_conn.get(TaskEvaluation, gap_row.id).grading_origin == "gap_fill"
     assert db_conn.get(EvaluationRun, run.id).status == "cancelled"
 
 
@@ -378,7 +381,7 @@ def test_a_feedback_batch_row_over_a_graded_answer_is_a_batch_result_not_a_draft
     run, rows = _batch(db_conn, make_evaluation_run, exam, exam["config"])
 
     over, gap = rows[exam["ann_graded"].id], rows[exam["ann_ungraded"].id]
-    assert over.grading_origin == gap.grading_origin == "batch"
+    assert (over.grading_origin, gap.grading_origin) == ("batch", "gap_fill")
     assert over.metrics[FEEDBACK]["value"] is None and over.metrics[FEEDBACK]["details"]["feedback_only"]
     # Its write-time release is taken back; the gap fill keeps it.
     assert "review" not in over.metrics[FEEDBACK]["details"]
@@ -461,3 +464,24 @@ def test_other_tiers_and_research_configs_fill_no_gap(
     kept = {key for key, row in rows.items() if released(row)}
     assert kept == {(exam["ann_ungraded"].id, "free")}
     assert recorded == [[exam["ungraded"].id]]
+    marked = {key for key, row in rows.items() if row.grading_origin == "gap_fill"}
+    assert marked == kept
+
+    # The student's tier changes to paid: a later batch run decides nothing
+    # anew, the stored gap fill stays the grade and nobody is told.
+    recorded.clear()
+    paid = {**TIER_ANSWER, "official": {"tier": "paid"}}
+    later = make_evaluation_run(
+        exam["project"].id, exam["teacher"].id, status="pending",
+        eval_metadata={"triggered_by": exam["teacher"].id, "method_answer": paid},
+    )
+    tasks.run_evaluation(
+        evaluation_id=later.id, project_id=exam["project"].id, evaluation_configs=configs,
+        evaluate_missing_only=False,
+    )
+    db_conn.expire_all()
+    later_rows = db_conn.query(TaskEvaluation).filter(TaskEvaluation.evaluation_id == later.id).all()
+    assert {r.grading_origin for r in later_rows} == {"batch"}
+    assert not any(released(r) for r in later_rows)
+    assert db_conn.get(TaskEvaluation, rows[(exam["ann_ungraded"].id, "free")].id).grading_origin == "gap_fill"
+    assert recorded == []

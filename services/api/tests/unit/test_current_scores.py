@@ -418,6 +418,15 @@ class TestPlainBatchRowsOnlyFillGaps:
         batch["id"] = "b"
         assert cs.current_row_ids([submit, regrade, batch], CONFIGS) == {"r"}
 
+    def test_a_gap_fill_row_ranks_like_any_grading(self):
+        fill = _origin(_row("g", field_name=self.BATCH_FIELD, minutes=0, score=0.3), "gap_fill")
+        batch = _origin(_row("b", field_name=self.BATCH_FIELD, minutes=60, score=0.6), "batch")
+        regrade = _origin(_row("r", field_name=self.BATCH_FIELD, minutes=90, score=0.9), "regrade")
+        assert not cs.row_gap_fill_only(fill)
+        assert cs.current_row_ids([fill, batch], CONFIGS) == {"g"}
+        assert cs.current_row_ids([fill, batch, regrade], CONFIGS) == {"r"}
+        assert not cs.is_batch_result(fill, {"r"})
+
     def test_a_batch_row_fills_a_cell_without_another_grade(self):
         batch = _origin(_row("b", field_name=self.BATCH_FIELD, minutes=60, score=0.3), "batch")
         assert cs.current_row_ids([batch], CONFIGS) == {"b"}

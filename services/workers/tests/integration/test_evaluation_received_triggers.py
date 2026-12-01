@@ -378,6 +378,9 @@ class TestReleaseModeOfBatchRuns:
                                   grading_origin=row["grading_origin"],
                                   evaluation_config_id=config_id))
 
+        # The run's finalize settles its batch rows before the notice.
+        tasks._settle_batch_rows(db, run)
+        db.commit()
         tasks._notify_batch_grading_received(db, run)
 
         reviews = [
@@ -401,11 +404,10 @@ class TestReleaseModeOfBatchRuns:
     def test_a_plain_batch_run_over_graded_answers_notifies_nobody(
         self, db_conn, recorded, make
     ):
-        """Its rows are released but never replace the grading on submit, so
-        they are no student's grade and tell nobody."""
+        """Its rows never replace the grading on submit, so they are no
+        student's grade: the run takes their release back and tells nobody."""
         reviews, _ = self._run(db_conn, make, "immediate", regrade=False, graded_on_submit=True)
-        released = {"status": "released", "released_by": "judge", "reason": "batch"}
-        assert reviews == [released, released]
+        assert reviews == [None, None]
         assert recorded == []
 
     def test_a_plain_batch_run_that_fills_gaps_notifies_those_students(

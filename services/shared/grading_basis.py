@@ -77,10 +77,11 @@ goes out. A plain batch run's answer row is released too (``reason:
 row of its cell (``current_scores.gap_fill_only``), so it becomes the
 student's grade only where none exists (the first such row stays it until a
 re-grade), and only then is it announced. When
-the run finalizes, every answer row of it that did not become the current
-grading of its cell loses that release again (:func:`withdraw_batch_release`,
-``tasks._withdraw_noncurrent_batch_releases``), so a batch row is released
-only where it is the student's grade. A model generation's
+the run finalizes it decides once which of its answer rows filled a gap and
+stores ``grading_origin = "gap_fill"`` (:data:`ORIGIN_GAP_FILL`) on them;
+every other answer row of the run loses that release again
+(:func:`withdraw_batch_release`, ``tasks._settle_batch_rows``), so a batch
+row is released only where it is the student's grade. A model generation's
 row is never held, there is nobody to release it to. A row whose writer
 already stored a review (an overlay judge that holds or releases by itself)
 keeps it, except in a re-grade, whose review always follows the project. The rule is the same for every method: the
@@ -114,12 +115,16 @@ HELD_REASON = "held"
 BATCH_REASON = "batch"
 #: ``task_evaluations.grading_origin`` (core 2.101) of a submitted answer's
 #: row: the grading on submit, an explicit re-grade run, a plain batch run
-#: ("Evaluation starten", research runs). A model generation's row, a human
-#: grading and a row written before 2.101 have none.
+#: ("Evaluation starten", research runs), and a plain batch row that filled
+#: a gap: the run's finalize decides that once and stores ``gap_fill``
+#: (``tasks._settle_batch_rows``), so the row is the student's grade from
+#: then on. A model generation's row, a human grading and a row written
+#: before 2.101 have none.
 ORIGIN_SUBMIT = "submit"
 ORIGIN_REGRADE = "regrade"
 ORIGIN_BATCH = "batch"
-ORIGINS = (ORIGIN_SUBMIT, ORIGIN_REGRADE, ORIGIN_BATCH)
+ORIGIN_GAP_FILL = "gap_fill"
+ORIGINS = (ORIGIN_SUBMIT, ORIGIN_REGRADE, ORIGIN_BATCH, ORIGIN_GAP_FILL)
 #: The ``metric_parameters`` key that says whether a config releases its
 #: grading on submit to the student by itself (absent: it does).
 AUTO_RELEASE_KEY = "auto_release"
@@ -875,6 +880,7 @@ __all__ = [
     "JUDGE_SCHEME_KEYS",
     "ORIGINS",
     "ORIGIN_BATCH",
+    "ORIGIN_GAP_FILL",
     "ORIGIN_REGRADE",
     "ORIGIN_SUBMIT",
     "REASONS",

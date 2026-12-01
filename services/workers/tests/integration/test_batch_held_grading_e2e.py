@@ -89,7 +89,8 @@ def test_a_batch_without_the_key_releases_and_announces_a_first_grade(
 
     [row] = rows
     assert _review(row) == {"status": "released", "released_by": "judge", "reason": "batch"}
-    assert row.grading_origin == "batch"
+    # The run's finalize stored that the row filled the gap.
+    assert row.grading_origin == "gap_fill"
     assert not row_awaits_release(row.metrics)
     assert run.eval_metadata.get("annotators_notified") is True
 

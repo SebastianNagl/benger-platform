@@ -356,10 +356,12 @@ class TestGapFillingRowIds:
             "created_at": self.T0 + timedelta(minutes=minutes), "completed_by": user,
         }
 
-    def _ids(self, rows, answer=ANSWER):
+    def _ids(self, rows, answer=ANSWER, run_ids=None):
         from evaluation_methods import gap_filling_row_ids
 
-        return gap_filling_row_ids(None, self._project(), rows, answer)
+        if run_ids is None:
+            run_ids = [r["id"] for r in rows if r["grading_origin"] == "batch"]
+        return gap_filling_row_ids(None, self._project(), rows, run_ids, answer)
 
     def test_an_ungraded_answer_is_filled_only_by_the_authors_official_tier(self):
         rows = [
@@ -398,3 +400,30 @@ class TestGapFillingRowIds:
             self._row("research", "research", "batch", minutes=5),
         ]
         assert self._ids(rows, None) == {"free", "research"}
+
+    def test_an_earlier_gap_fill_keeps_the_gap_closed(self):
+        rows = [
+            self._row("fill", "free", "gap_fill"),
+            self._row("free", "free", "batch", minutes=5),
+        ]
+        assert self._ids(rows) == set()
+
+    def test_the_oldest_row_of_the_run_fills_the_gap(self):
+        rows = [
+            self._row("b", "free", "batch", minutes=5),
+            self._row("a", "free", "batch", minutes=5),
+            self._row("late", "free", "batch", minutes=9),
+        ]
+        assert self._ids(rows) == {"a"}
+
+    def test_only_rows_of_the_run_fill_a_gap(self):
+        rows = [
+            self._row("older-run", "paid", "batch"),
+            self._row("this-run", "free", "batch", minutes=5),
+        ]
+        assert self._ids(rows, run_ids=["this-run"]) == {"this-run"}
+
+    def test_a_held_batch_row_fills_no_gap(self):
+        row = self._row("held", "free", "batch", minutes=5)
+        row["metrics"]["llm_judge_custom"]["details"] = {"review": {"status": "draft", "reason": "held"}}
+        assert self._ids([row]) == set()

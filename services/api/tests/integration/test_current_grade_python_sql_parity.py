@@ -165,6 +165,21 @@ CELLS = {
          (30, _released_by(0.9, "judge", "batch"), "batch")],
         (0, None),
     ),
+    "batch after a stored gap fill": (
+        [
+            (0, FAILED, "submit"),
+            (30, _released_by(0.3, "judge", "batch"), "gap_fill"),
+            (60, _released_by(0.6, "judge", "batch"), "batch"),
+        ],
+        (1, None),
+    ),
+    "re-grade after a stored gap fill": (
+        [
+            (0, _released_by(0.3, "judge", "batch"), "gap_fill"),
+            (60, _released_by(0.6, "judge", "regrade"), "regrade"),
+        ],
+        (1, None),
+    ),
     "failed first gap fill then a successful one": (
         [(0, FAILED, "batch"), (60, _released_by(0.6, "judge", "batch"), "batch")], (1, None),
     ),
@@ -412,7 +427,7 @@ TEACHER_SHAPES = SHAPES + [
 ]
 
 
-@pytest.mark.parametrize("origin", [None, "submit", "regrade", "batch"])
+@pytest.mark.parametrize("origin", [None, "submit", "regrade", "batch", "gap_fill"])
 @pytest.mark.parametrize("metrics", TEACHER_SHAPES)
 def test_the_gap_fill_twin_agrees_with_python(test_db, metrics, origin):
     stored, gap_fill_only = test_db.execute(

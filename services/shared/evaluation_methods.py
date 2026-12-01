@@ -338,29 +338,32 @@ def _field(row: Any, name: str) -> Any:
     return getattr(row, name, None)
 
 
-def gap_filling_row_ids(db: Any, project: Any, rows: Iterable[Any], method_answer: Any = None) -> Set[str]:
-    """Ids of the plain batch rows among ``rows`` that are a student's grade
-    because they filled a gap (core 2.101): the one rule the batch notice,
-    the finalize withdrawal of the judge's release and the student views
-    share.
+def gap_filling_row_ids(
+    db: Any, project: Any, rows: Iterable[Any], run_ids: Iterable[str], method_answer: Any = None
+) -> Set[str]:
+    """Ids of the plain batch rows of one run (``run_ids``) that fill a gap
+    (core 2.101). The run's finalize asks this once and stores the answer as
+    ``grading_origin = "gap_fill"`` (``grading_basis.ORIGIN_GAP_FILL``);
+    every reader uses that marker, none asks again.
 
-    ``rows`` are every row of some submitted answers of ``project`` (full
-    rows or mirror rows), each carrying ``completed_by``, the account that
-    submitted the answer. A plain batch row (``current_scores.gap_fill_only``)
-    counts when it is the current row of its cell, its config is one the
-    grading on submit would use for that account
-    (``immediate_eval_dispatch``: the enabled immediate-eligible configs,
-    narrowed by the extension's tier selection) and the official config of
-    its method group for that account (``method_answer``, the
-    ``evaluation_method_selection`` hook's answer; research data never
-    counts), and no other row of the answer's method group carries a result
-    (a grading on submit, a re-grade, a legacy or human row of any config of
-    the group). Every other plain batch row is research or teacher data: it
-    is never released, announced or shown to the student."""
+    ``rows`` are every row of the run's submitted answers (full rows or
+    mirror rows), each carrying ``completed_by``, the account that submitted
+    the answer. Per answer and method group the oldest row of the run (then
+    the smaller id) fills the gap when it is a plain batch row
+    (``current_scores.gap_fill_only``) with a result that does not wait for
+    a teacher, its config is one the grading on submit would use for that
+    account (``immediate_eval_dispatch``: the enabled immediate-eligible
+    configs, narrowed by the extension's tier selection) and the official
+    config of its method group for that account (``method_answer``, the
+    ``evaluation_method_selection`` hook's answer the API stored at
+    dispatch; research data never counts), and no other row of the
+    answer's method group carries a result (a grading on submit, a
+    re-grade, an earlier gap fill, a legacy or human row of any config of
+    the group)."""
     from immediate_eval_dispatch import _select_immediate_configs, eligible_configs
 
     rows = list(rows)
-    configs = current_scores.configs_by_id(getattr(project, "evaluation_config", None))
+    run_ids = {str(i) for i in run_ids}
     selection = build_method_selection(project_configs(project), method_answer)
     candidates = eligible_configs(project)
     allowed: Dict[str, Set[str]] = {}
@@ -387,14 +390,19 @@ def gap_filling_row_ids(db: Any, project: Any, rows: Iterable[Any], method_answe
         for row in rows
         if current_scores.row_has_result(row) and not current_scores.row_gap_fill_only(row)
     }
-    out: Set[str] = set()
-    for row in current_scores.pick_current(rows, configs).values():
-        if not _field(row, "annotation_id") or _field(row, "generation_id"):
+    best: Dict[tuple, tuple] = {}
+    for row in rows:
+        row_id = current_scores.row_id(row)
+        if row_id not in run_ids or not _field(row, "annotation_id") or _field(row, "generation_id"):
             continue
-        if not current_scores.row_gap_fill_only(row):
+        if not current_scores.row_gap_fill_only(row) or not current_scores.row_has_result(row):
+            continue
+        if current_scores.row_awaits_release(row):
             continue
         answer, method, config_id = method_of(row)
         if (answer, method) in graded or config_id not in allowed_for(_field(row, "completed_by")):
             continue
-        out.add(current_scores.row_id(row))
-    return out
+        rank = (current_scores._created_at(row), row_id)
+        if (answer, method) not in best or rank < best[(answer, method)][0]:
+            best[(answer, method)] = (rank, row_id)
+    return {row_id for _rank, row_id in best.values()}
