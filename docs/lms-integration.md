@@ -737,7 +737,11 @@ stays necessary. Students on Linux or Chromebooks need a loaner device.
   organization whose connections only superadmins run, its contributors see
   the names that its admins see. Everyone else, other students included,
   sees the pseudonym. A person who switches off the pseudonym in their
-  profile is shown by name. An account the LMS created stays pseudonymous
+  profile is shown by name. While the "Real names for admins" setting of
+  the organization or of a group is on, its admins also see the real names
+  of its members, for a group's admins including the accounts of the
+  organization's own connections; an account of another organization's
+  connection stays pseudonymous for them. An account the LMS created stays pseudonymous
   after an unlink and after its connection is deleted.
 - **Linking an existing account.** An LMS identity is linked to an existing
   account only after proof. The person either signs in with that account's

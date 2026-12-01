@@ -340,14 +340,23 @@ async def get_roster(
     ).all()
     user_ids = [m.ProjectShareMember.user_id for m in members]
     scores = await _compute_member_scores(db, project_id, user_ids)
+    # Admins whose real-name switch covers a member see the real name.
+    from services.member_privacy import real_name_access
+    from user_display import display_name
+
+    switch = await real_name_access(db, access.user, user_ids, project_id=project_id)
     out = []
     for row in members:
         member, user = row.ProjectShareMember, row.User
         s = scores.get(member.user_id, {})
+        label = _display_name(user)
+        real = display_name(user, True)
+        by_switch = switch.reveals(member.user_id) and bool(real) and real != label
         out.append(
             {
                 "user_id": member.user_id,
-                "display_name": _display_name(user),
+                "display_name": real if by_switch else label,
+                "real_name_via_admin_setting": by_switch,
                 # Computed from task_evaluations like best/last — the
                 # ProjectShareMember.attempts column has no writer and is
                 # permanently 0 (kept only for API/schema stability).

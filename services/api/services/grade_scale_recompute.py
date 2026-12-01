@@ -285,14 +285,16 @@ def _scale_source(project: Project, scan: _Scan) -> str:
     return "default"
 
 
-def _display_name(db: Session, user_id: Optional[str]) -> Optional[str]:
+def _display_name(db: Session, user_id: Optional[str], viewer=None, project_id=None) -> Optional[str]:
     """Who a ``changed_by`` id belongs to, for the card's audit line.
 
     Same rule as every other user-facing name on this surface
     (``routers/evaluations/metadata/models_methods.py``): the pseudonym when
     the user asked for it, else the real name, else the username. Falls back
     to the raw id when the row is gone (a deleted account still has to be
-    attributable) and to ``None`` when nobody was recorded.
+    attributable) and to ``None`` when nobody was recorded. An admin whose
+    real-name switch covers the person (``real_name_access``) sees the
+    real name.
     """
     if not user_id:
         return None
@@ -305,10 +307,15 @@ def _display_name(db: Session, user_id: Optional[str]) -> Optional[str]:
         return str(user_id)
     username, name, pseudonym, use_pseudonym = row
     display = pseudonym if (use_pseudonym and pseudonym) else (name or username)
+    if viewer is not None and display != (name or username):
+        from services.member_privacy import real_name_access_sync
+
+        if real_name_access_sync(db, viewer, [user_id], project_id=project_id).reveals(user_id):
+            display = name or username
     return display or str(user_id)
 
 
-def _last_change(db: Session, project: Project) -> Optional[Dict[str, Any]]:
+def _last_change(db: Session, project: Project, viewer=None) -> Optional[Dict[str, Any]]:
     """The newest ``grade_scale_history`` entry, resolved for the card.
 
     ``{changed_at, changed_by, changed_by_name, from_preset, to_preset,
@@ -330,14 +337,14 @@ def _last_change(db: Session, project: Project) -> Optional[Dict[str, Any]]:
     return {
         "changed_at": entry.get("changed_at"),
         "changed_by": changed_by,
-        "changed_by_name": _display_name(db, changed_by),
+        "changed_by_name": _display_name(db, changed_by, viewer, project.id),
         "from_preset": _preset(entry.get("from")),
         "to_preset": _preset(entry.get("to")),
         "recomputed": recomputed if isinstance(recomputed, int) else None,
     }
 
 
-def grade_scale_drift(db: Session, project: Project) -> Dict[str, Any]:
+def grade_scale_drift(db: Session, project: Project, viewer=None) -> Dict[str, Any]:
     """How many stored gradings are off the project's current Notenschlüssel.
 
     ``{"stale": int, "graded": int, "scale_source": "project"|"rubric"|
@@ -351,7 +358,7 @@ def grade_scale_drift(db: Session, project: Project) -> Dict[str, Any]:
         "stale": len(scan.plans),
         "graded": scan.graded,
         "scale_source": _scale_source(project, scan),
-        "last_change": _last_change(db, project),
+        "last_change": _last_change(db, project, viewer),
     }
 
 

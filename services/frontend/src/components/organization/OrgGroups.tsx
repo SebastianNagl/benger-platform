@@ -5,6 +5,10 @@ import {
   MemberEmail,
   memberOptionLabel,
 } from '@/components/organization/MemberIdentity'
+import {
+  GroupRealNamesSetting,
+  RealNameMarker,
+} from '@/components/organization/RealNamesSetting'
 import { Button } from '@/components/shared/Button'
 import { Input } from '@/components/shared/Input'
 import {
@@ -546,6 +550,24 @@ export function OrgGroups({
                   )}
 
                   {canManageMembersOf(selectedGroup) && (
+                    <GroupRealNamesSetting
+                      organizationId={organizationId}
+                      groupId={selectedGroup.id}
+                      enabled={Boolean(selectedGroup.admins_see_real_names)}
+                      onSaved={(enabled) => {
+                        const updated = {
+                          ...selectedGroup,
+                          admins_see_real_names: enabled,
+                        }
+                        setSelectedGroup(updated)
+                        setGroups((prev) =>
+                          prev.map((g) => (g.id === updated.id ? updated : g)),
+                        )
+                      }}
+                    />
+                  )}
+
+                  {canManageMembersOf(selectedGroup) && (
                     <form
                       onSubmit={handleAddMember}
                       className="rounded-lg border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-700 dark:bg-zinc-800/50"
@@ -650,6 +672,10 @@ export function OrgGroups({
                                   is_lms_account={member.is_lms_account}
                                   is_pseudonymized={member.is_pseudonymized}
                                   data-testid={`group-member-lms-badge-${member.user_id}`}
+                                />
+                                <RealNameMarker
+                                  shown={member.real_name_via_admin_setting}
+                                  data-testid={`group-member-real-name-${member.user_id}`}
                                 />
                                 <span
                                   data-testid={`group-member-role-badge-${member.user_id}`}

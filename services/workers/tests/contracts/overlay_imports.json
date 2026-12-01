@@ -1,5 +1,5 @@
 {
-  "generated_from": "8b53ff2650135c4a0348a8f6237a93a9a552f8fc",
+  "generated_from": "4dd58f77c87039f2fb8c02031af04474027ddeaf",
   "api_shared": [
     {
       "module": "account_activation",
@@ -387,8 +387,7 @@
       "module": "current_scores",
       "name": "pick_current",
       "importers": [
-        "benger_extended/api/routers/korrektur.py",
-        "benger_extended/feedback_review.py"
+        "benger_extended/api/routers/korrektur.py"
       ]
     },
     {

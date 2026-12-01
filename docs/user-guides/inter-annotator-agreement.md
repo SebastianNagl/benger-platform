@@ -51,7 +51,10 @@ says how many there are in total; the summary numbers always cover all
 pairs.
 
 Annotators are shown by pseudonym, or by a neutral label built from the
-account id when they have none, never by real name or login name.
+account id when they have none, never by login name. The one exception is
+an admin of the project's organization or of one of its groups whose
+"Real names for admins" setting is on: that admin sees the annotators the
+setting covers by real name.
 
 ## API
 

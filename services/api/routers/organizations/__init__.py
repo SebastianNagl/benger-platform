@@ -33,6 +33,7 @@ from . import crud  # noqa: E402,F401
 from . import members  # noqa: E402,F401
 from . import manage  # noqa: E402,F401
 from . import groups  # noqa: E402,F401
+from . import real_names  # noqa: E402,F401
 
 # Re-export handlers + schemas defined in the concern modules so that existing
 # ``from routers.organizations import <name>`` imports keep working.

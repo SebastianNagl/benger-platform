@@ -1,6 +1,7 @@
 'use client'
 
 import { EmailVerificationModal } from '@/components/admin/EmailVerificationModal'
+import { RealNameMarker } from '@/components/organization/RealNamesSetting'
 import { FilterToolbar } from '@/components/shared/FilterToolbar'
 import {
   Select,
@@ -551,6 +552,10 @@ export function GlobalUsersTab() {
                         <div className="ml-3">
                           <div className="text-sm font-medium text-zinc-900 dark:text-zinc-100">
                             {user.name}
+                            <RealNameMarker
+                              shown={user.real_name_via_admin_setting}
+                              data-testid={`user-real-name-${user.id}`}
+                            />
                           </div>
                           <div className="text-sm text-zinc-500 dark:text-zinc-400">
                             {user.username}

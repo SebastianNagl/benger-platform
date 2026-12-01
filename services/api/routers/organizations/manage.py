@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from database import get_async_db, get_db
 from lms_name_masking import lms_link_exists
 from services.member_privacy import (
+    real_name_access,
     lms_account_ids,
     masked_name,
     masked_org_member_ids,
@@ -39,6 +40,8 @@ class UserResponse(BaseModel):
     # The viewer sees the pseudonym instead of the real name (owner decision
     # D8): ``name`` and ``username`` carry the pseudonym, ``email`` is None.
     is_pseudonymized: bool = False
+    # The real name is shown only because a real-name switch is on.
+    real_name_via_admin_setting: bool = False
 
     class Config:
         from_attributes = True
@@ -91,6 +94,7 @@ async def list_all_users(
         User.is_service_account.is_(False),  # access-key service accounts
     )
     masked_ids: set = set()
+    switch_ids: set = set()
 
     if not current_user.is_superadmin:
         # Resolve from the membership table, not the auth-model org dicts:
@@ -153,6 +157,16 @@ async def list_all_users(
             masked_ids = await masked_org_member_ids(
                 db, lms_candidates, viewer=current_user, admin_org_ids=admin_org_ids
             )
+        if masked_ids:
+            # Real-name switches of the viewer's orgs and groups.
+            switch_ids = set(
+                (
+                    await real_name_access(
+                        db, current_user, masked_ids, organization_ids=user_org_ids
+                    )
+                ).revealed
+            )
+            masked_ids = set(masked_ids) - switch_ids
 
     # `search` defaults to FastAPI's Query(None) sentinel — truthy when this
     # handler is called directly from tests (FastAPI resolves it to None in
@@ -186,6 +200,7 @@ async def list_all_users(
     for user in users:
         row = dict(user.__dict__)
         row["is_lms_account"] = str(user.id) in lms_ids
+        row["real_name_via_admin_setting"] = str(user.id) in switch_ids
         if str(user.id) in masked_ids:
             label = masked_name(user)
             row.update(

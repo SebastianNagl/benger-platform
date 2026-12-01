@@ -15,6 +15,7 @@ from project_models import Annotation, ProjectOrganization
 from routers.projects.deps import ProjectAccess, require_project_access
 from services.project_access import get_effective_project_role_async
 from services.member_privacy import (
+    real_name_access,
     is_public_visitor,
     lms_account_ids,
     masked_name,
@@ -134,6 +135,7 @@ async def list_project_members(
         return {
             "is_lms_account": mask.is_lms(user_id),
             "is_pseudonymized": mask.is_masked(user_id),
+            "real_name_via_admin_setting": mask.by_switch(user_id),
         }
 
     # One row per user, even when they reach the project through two orgs.
@@ -208,6 +210,11 @@ async def get_project_annotators(
     else:
         no_alias_lms = await lms_account_ids(db, no_alias)
 
+    # Admins whose real-name switch covers an annotator see the real name.
+    switch = await real_name_access(
+        db, current_user, [r.user_id for r in results], project_id=project_id
+    )
+
     annotators = []
     for r in results:
         display_name = (
@@ -217,11 +224,13 @@ async def get_project_annotators(
         )
         if str(r.user_id) in no_alias_lms:
             display_name = masked_name(user_id=r.user_id, pseudonym=None)
+        by_switch = switch.reveals(r.user_id) and bool(r.name) and display_name != r.name
         annotators.append(
             {
                 "id": r.user_id,
-                "name": display_name or "Unknown",
+                "name": (r.name if by_switch else display_name) or "Unknown",
                 "count": r.annotation_count,
+                "real_name_via_admin_setting": by_switch,
             }
         )
 

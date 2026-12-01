@@ -6,7 +6,7 @@ import { EmailVerificationModal } from '@/components/admin/EmailVerificationModa
 import { useAuth } from '@/contexts/AuthContext'
 import { useDeleteConfirm, useErrorAlert } from '@/hooks/useDialogs'
 import { api, User } from '@/lib/api'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { GlobalUsersTab } from '../GlobalUsersTab'
 
@@ -585,8 +585,14 @@ describe('GlobalUsersTab', () => {
 
     it('shows updating state while changing superadmin status', async () => {
       const user = userEvent.setup()
+      // Held open until the assertion ran: a timer-based resolve finished
+      // before it on a loaded machine and the state was gone.
+      let finish: (value: unknown) => void = () => {}
       ;(api.updateUserSuperadminStatus as jest.Mock).mockImplementation(
-        () => new Promise((resolve) => setTimeout(() => resolve({}), 100)),
+        () =>
+          new Promise((resolve) => {
+            finish = resolve
+          }),
       )
 
       render(<GlobalUsersTab />)
@@ -600,6 +606,7 @@ describe('GlobalUsersTab', () => {
       await user.selectOptions(select, 'superadmin')
 
       expect(screen.getByText('Updating...')).toBeInTheDocument()
+      await act(async () => finish({}))
     })
 
     it('handles superadmin status update error', async () => {

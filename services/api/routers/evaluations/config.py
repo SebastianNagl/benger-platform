@@ -1066,7 +1066,7 @@ def get_grade_scale_drift(
     "default"}``. Read-only — the rewrite is the POST below.
     """
     project = _project_for_grade_scale_write(project_id, current_user, db)
-    return grade_scale_drift(db, project)
+    return grade_scale_drift(db, project, viewer=current_user)
 
 
 @router.post("/projects/{project_id}/grade-scale/recompute")
