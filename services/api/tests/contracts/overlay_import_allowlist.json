@@ -3,26 +3,6 @@
   "entries": [
     {
       "section": "api_shared",
-      "module": "aggregate_summaries",
-      "name": "_confidence_interval_from_stats"
-    },
-    {
-      "section": "api_shared",
-      "module": "immediate_eval_dispatch",
-      "name": "_existing_immediate_run"
-    },
-    {
-      "section": "api_shared",
-      "module": "immediate_eval_dispatch",
-      "name": "_graded_run_id"
-    },
-    {
-      "section": "api_shared",
-      "module": "routers.evaluations.config",
-      "name": "_derive_evaluation_configs_from_selected_methods"
-    },
-    {
-      "section": "api_shared",
       "module": "routers.evaluations.helpers",
       "name": "resolve_user_org_for_project"
     },
@@ -48,11 +28,6 @@
     },
     {
       "section": "api_shared",
-      "module": "routers.projects.annotations",
-      "name": "persist_annotation_submission"
-    },
-    {
-      "section": "api_shared",
       "module": "routers.projects.deps",
       "name": "ProjectAccess"
     },
@@ -63,156 +38,6 @@
     },
     {
       "section": "api_shared",
-      "module": "routers.projects.helpers",
-      "name": "EXAM_NOT_READY_CODE"
-    },
-    {
-      "section": "api_shared",
-      "module": "routers.projects.helpers",
-      "name": "TIER_ATTEMPTED"
-    },
-    {
-      "section": "api_shared",
-      "module": "routers.projects.helpers",
-      "name": "_build_select_org_exam_participant"
-    },
-    {
-      "section": "api_shared",
-      "module": "routers.projects.helpers",
-      "name": "_lti_protected_org_ids_async"
-    },
-    {
-      "section": "api_shared",
-      "module": "routers.projects.helpers",
-      "name": "can_read_all_task_content"
-    },
-    {
-      "section": "api_shared",
-      "module": "routers.projects.helpers",
-      "name": "check_project_accessible"
-    },
-    {
-      "section": "api_shared",
-      "module": "routers.projects.helpers",
-      "name": "check_project_accessible_async"
-    },
-    {
-      "section": "api_shared",
-      "module": "routers.projects.helpers",
-      "name": "check_project_write_access"
-    },
-    {
-      "section": "api_shared",
-      "module": "routers.projects.helpers",
-      "name": "check_task_assigned_to_user"
-    },
-    {
-      "section": "api_shared",
-      "module": "routers.projects.helpers",
-      "name": "check_task_assigned_to_user_async"
-    },
-    {
-      "section": "api_shared",
-      "module": "routers.projects.helpers",
-      "name": "check_user_can_edit_project"
-    },
-    {
-      "section": "api_shared",
-      "module": "routers.projects.helpers",
-      "name": "check_user_can_edit_project_async"
-    },
-    {
-      "section": "api_shared",
-      "module": "routers.projects.helpers",
-      "name": "check_user_can_edit_task_data_async"
-    },
-    {
-      "section": "api_shared",
-      "module": "routers.projects.helpers",
-      "name": "check_user_can_manage_shares_async"
-    },
-    {
-      "section": "api_shared",
-      "module": "routers.projects.helpers",
-      "name": "enforce_project_read_window"
-    },
-    {
-      "section": "api_shared",
-      "module": "routers.projects.helpers",
-      "name": "enforce_project_read_window_async"
-    },
-    {
-      "section": "api_shared",
-      "module": "routers.projects.helpers",
-      "name": "enforce_project_write_window"
-    },
-    {
-      "section": "api_shared",
-      "module": "routers.projects.helpers",
-      "name": "enforce_project_write_window_async"
-    },
-    {
-      "section": "api_shared",
-      "module": "routers.projects.helpers",
-      "name": "enforce_seb"
-    },
-    {
-      "section": "api_shared",
-      "module": "routers.projects.helpers",
-      "name": "enforce_seb_async"
-    },
-    {
-      "section": "api_shared",
-      "module": "routers.projects.helpers",
-      "name": "get_effective_project_role"
-    },
-    {
-      "section": "api_shared",
-      "module": "routers.projects.helpers",
-      "name": "get_lti_staff_project_ids_async"
-    },
-    {
-      "section": "api_shared",
-      "module": "routers.projects.helpers",
-      "name": "get_project_access_tier"
-    },
-    {
-      "section": "api_shared",
-      "module": "routers.projects.helpers",
-      "name": "get_project_access_tier_async"
-    },
-    {
-      "section": "api_shared",
-      "module": "routers.projects.helpers",
-      "name": "get_soft_deletable_project_ids_async"
-    },
-    {
-      "section": "api_shared",
-      "module": "routers.projects.helpers",
-      "name": "get_student_read_access"
-    },
-    {
-      "section": "api_shared",
-      "module": "routers.projects.helpers",
-      "name": "project_writes_allowed"
-    },
-    {
-      "section": "api_shared",
-      "module": "routers.projects.helpers",
-      "name": "require_write_tier"
-    },
-    {
-      "section": "api_shared",
-      "module": "routers.projects.helpers",
-      "name": "seb_request_allowed_async"
-    },
-    {
-      "section": "api_shared",
-      "module": "routers.projects.helpers",
-      "name": "tier_allows_writes"
-    },
-    {
-      "section": "api_shared",
       "module": "routers.projects.shares",
       "name": "STUDENT_SHARE_KINDS"
     },
@@ -220,16 +45,6 @@
       "section": "api_shared",
       "module": "routers.projects.srs",
       "name": "select_due_counts_by_project"
-    },
-    {
-      "section": "workers",
-      "module": "tasks",
-      "name": "_clamp_temperature_to_constraint"
-    },
-    {
-      "section": "workers",
-      "module": "tasks",
-      "name": "_get_insensitive"
     }
   ]
 }

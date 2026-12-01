@@ -1,5 +1,5 @@
 {
-  "generated_from": "5722e15da993c8cefb4d330ea1094b51b938f040",
+  "generated_from": "ade39c8e9dd43c136f15e1f7d01e6de86343bedb",
   "api_shared": [
     {
       "module": "account_activation",
@@ -49,13 +49,6 @@
       "name": "mask_email",
       "importers": [
         "benger_extended/lti/identity.py"
-      ]
-    },
-    {
-      "module": "aggregate_summaries",
-      "name": "_confidence_interval_from_stats",
-      "importers": [
-        "benger_extended/api/routers/leaderboards_human.py"
       ]
     },
     {
@@ -201,14 +194,6 @@
       ]
     },
     {
-      "module": "app.core.config",
-      "name": "get_settings",
-      "importers": [
-        "benger_extended/lti/consent.py",
-        "benger_extended/lti/pending.py"
-      ]
-    },
-    {
       "module": "app_version",
       "name": "app_version",
       "importers": [
@@ -254,13 +239,6 @@
     },
     {
       "module": "auth_module.auth_cookies",
-      "name": "SESSION_TOKEN_COOKIES",
-      "importers": [
-        "benger_extended/lti/consent.py"
-      ]
-    },
-    {
-      "module": "auth_module.auth_cookies",
       "name": "clear_session_cookies",
       "importers": [
         "benger_extended/api/routers/lti.py"
@@ -275,28 +253,7 @@
     },
     {
       "module": "auth_module.auth_cookies",
-      "name": "expire_legacy_cookies",
-      "importers": [
-        "benger_extended/lti/consent.py"
-      ]
-    },
-    {
-      "module": "auth_module.auth_cookies",
       "name": "set_session_cookies",
-      "importers": [
-        "benger_extended/lti/consent.py"
-      ]
-    },
-    {
-      "module": "auth_module.config",
-      "name": "ACCESS_TOKEN_EXPIRE_MINUTES",
-      "importers": [
-        "benger_extended/lti/consent.py"
-      ]
-    },
-    {
-      "module": "auth_module.config",
-      "name": "REFRESH_TOKEN_EXPIRE_DAYS",
       "importers": [
         "benger_extended/lti/consent.py"
       ]
@@ -873,20 +830,6 @@
     },
     {
       "module": "immediate_eval_dispatch",
-      "name": "_existing_immediate_run",
-      "importers": [
-        "benger_extended/api/routers/immediate_evaluation.py"
-      ]
-    },
-    {
-      "module": "immediate_eval_dispatch",
-      "name": "_graded_run_id",
-      "importers": [
-        "benger_extended/api/routers/immediate_evaluation.py"
-      ]
-    },
-    {
-      "module": "immediate_eval_dispatch",
       "name": "eligible_configs",
       "importers": [
         "benger_extended/lti/billing.py"
@@ -1018,13 +961,6 @@
       "name": "is_submission_notice_type",
       "importers": [
         "benger_extended/workers/__init__.py"
-      ]
-    },
-    {
-      "module": "metric_filters",
-      "name": "is_immediate_eligible",
-      "importers": [
-        "benger_extended/api/routers/immediate_evaluation.py"
       ]
     },
     {
@@ -2385,13 +2321,6 @@
       ]
     },
     {
-      "module": "routers.evaluations.config",
-      "name": "_derive_evaluation_configs_from_selected_methods",
-      "importers": [
-        "benger_extended/korrektur_lanes.py"
-      ]
-    },
-    {
       "module": "routers.evaluations.helpers",
       "name": "resolve_user_org_for_project",
       "importers": [
@@ -2428,14 +2357,6 @@
       ]
     },
     {
-      "module": "routers.projects.annotations",
-      "name": "persist_annotation_submission",
-      "importers": [
-        "benger_extended/api/routers/handwriting_ocr.py",
-        "benger_extended/api/routers/submission_uploads.py"
-      ]
-    },
-    {
       "module": "routers.projects.deps",
       "name": "ProjectAccess",
       "importers": [
@@ -2449,259 +2370,6 @@
       "importers": [
         "benger_extended/api/routers/live_activity.py",
         "benger_extended/api/routers/student_sharing.py"
-      ]
-    },
-    {
-      "module": "routers.projects.helpers",
-      "name": "EXAM_NOT_READY_CODE",
-      "importers": [
-        "benger_extended/api/routers/student_exams.py"
-      ]
-    },
-    {
-      "module": "routers.projects.helpers",
-      "name": "TIER_ATTEMPTED",
-      "importers": [
-        "benger_extended/api/routers/seb.py"
-      ]
-    },
-    {
-      "module": "routers.projects.helpers",
-      "name": "_build_select_org_exam_participant",
-      "importers": [
-        "benger_extended/student_discovery.py"
-      ]
-    },
-    {
-      "module": "routers.projects.helpers",
-      "name": "_lti_protected_org_ids_async",
-      "importers": [
-        "benger_extended/api/routers/live_activity.py"
-      ]
-    },
-    {
-      "module": "routers.projects.helpers",
-      "name": "can_read_all_task_content",
-      "importers": [
-        "benger_extended/api/routers/immediate_evaluation.py"
-      ]
-    },
-    {
-      "module": "routers.projects.helpers",
-      "name": "check_project_accessible",
-      "importers": [
-        "benger_extended/api/routers/billing.py",
-        "benger_extended/api/routers/feedback_review.py",
-        "benger_extended/api/routers/immediate_evaluation.py",
-        "benger_extended/api/routers/leaderboards_human.py",
-        "benger_extended/api/routers/lti.py",
-        "benger_extended/api/routers/reviews.py",
-        "benger_extended/api/routers/submission_uploads.py",
-        "benger_extended/korrektur_access.py"
-      ]
-    },
-    {
-      "module": "routers.projects.helpers",
-      "name": "check_project_accessible_async",
-      "importers": [
-        "benger_extended/api/routers/student_decks.py",
-        "benger_extended/student_discovery.py"
-      ]
-    },
-    {
-      "module": "routers.projects.helpers",
-      "name": "check_project_write_access",
-      "importers": [
-        "benger_extended/api/routers/marketplace.py"
-      ]
-    },
-    {
-      "module": "routers.projects.helpers",
-      "name": "check_task_assigned_to_user",
-      "importers": [
-        "benger_extended/api/routers/handwriting_ocr.py",
-        "benger_extended/api/routers/submission_uploads.py",
-        "benger_extended/api/routers/timer.py",
-        "benger_extended/uploads/scope.py"
-      ]
-    },
-    {
-      "module": "routers.projects.helpers",
-      "name": "check_task_assigned_to_user_async",
-      "importers": [
-        "benger_extended/api/routers/live_activity.py",
-        "benger_extended/exam_tools/access.py"
-      ]
-    },
-    {
-      "module": "routers.projects.helpers",
-      "name": "check_user_can_edit_project",
-      "importers": [
-        "benger_extended/api/routers/korrektur.py",
-        "benger_extended/api/routers/lti.py"
-      ]
-    },
-    {
-      "module": "routers.projects.helpers",
-      "name": "check_user_can_edit_project_async",
-      "importers": [
-        "benger_extended/api/routers/exam_tools.py",
-        "benger_extended/api/routers/seb.py",
-        "benger_extended/api/routers/student_decks.py",
-        "benger_extended/api/routers/student_exams.py"
-      ]
-    },
-    {
-      "module": "routers.projects.helpers",
-      "name": "check_user_can_edit_task_data_async",
-      "importers": [
-        "benger_extended/api/routers/bewertungsbogen.py",
-        "benger_extended/api/routers/student_decks.py"
-      ]
-    },
-    {
-      "module": "routers.projects.helpers",
-      "name": "check_user_can_manage_shares_async",
-      "importers": [
-        "benger_extended/api/routers/student_decks.py",
-        "benger_extended/api/routers/student_exams.py"
-      ]
-    },
-    {
-      "module": "routers.projects.helpers",
-      "name": "enforce_project_read_window",
-      "importers": [
-        "benger_extended/api/routers/korrektur.py"
-      ]
-    },
-    {
-      "module": "routers.projects.helpers",
-      "name": "enforce_project_read_window_async",
-      "importers": [
-        "benger_extended/api/routers/student_exams.py"
-      ]
-    },
-    {
-      "module": "routers.projects.helpers",
-      "name": "enforce_project_write_window",
-      "importers": [
-        "benger_extended/api/routers/handwriting_ocr.py",
-        "benger_extended/api/routers/submission_uploads.py"
-      ]
-    },
-    {
-      "module": "routers.projects.helpers",
-      "name": "enforce_project_write_window_async",
-      "importers": [
-        "benger_extended/exam_tools/access.py"
-      ]
-    },
-    {
-      "module": "routers.projects.helpers",
-      "name": "enforce_seb",
-      "importers": [
-        "benger_extended/api/routers/handwriting_ocr.py",
-        "benger_extended/api/routers/korrektur.py",
-        "benger_extended/api/routers/submission_uploads.py",
-        "benger_extended/api/routers/timer.py"
-      ]
-    },
-    {
-      "module": "routers.projects.helpers",
-      "name": "enforce_seb_async",
-      "importers": [
-        "benger_extended/api/routers/live_activity.py",
-        "benger_extended/api/routers/student_exams.py",
-        "benger_extended/exam_tools/access.py"
-      ]
-    },
-    {
-      "module": "routers.projects.helpers",
-      "name": "get_effective_project_role",
-      "importers": [
-        "benger_extended/korrektur_access.py"
-      ]
-    },
-    {
-      "module": "routers.projects.helpers",
-      "name": "get_lti_staff_project_ids_async",
-      "importers": [
-        "benger_extended/api/routers/student_exams.py"
-      ]
-    },
-    {
-      "module": "routers.projects.helpers",
-      "name": "get_project_access_tier",
-      "importers": [
-        "benger_extended/api/routers/handwriting_ocr.py",
-        "benger_extended/api/routers/lti.py",
-        "benger_extended/api/routers/submission_uploads.py",
-        "benger_extended/api/routers/timer.py",
-        "benger_extended/grading_files.py",
-        "benger_extended/korrektur_access.py",
-        "benger_extended/uploads/scope.py"
-      ]
-    },
-    {
-      "module": "routers.projects.helpers",
-      "name": "get_project_access_tier_async",
-      "importers": [
-        "benger_extended/api/routers/exam_tools.py",
-        "benger_extended/api/routers/flashcards.py",
-        "benger_extended/api/routers/live_activity.py",
-        "benger_extended/api/routers/seb.py",
-        "benger_extended/api/routers/student_decks.py",
-        "benger_extended/api/routers/student_exams.py",
-        "benger_extended/exam_tools/access.py"
-      ]
-    },
-    {
-      "module": "routers.projects.helpers",
-      "name": "get_soft_deletable_project_ids_async",
-      "importers": [
-        "benger_extended/api/routers/student_exams.py"
-      ]
-    },
-    {
-      "module": "routers.projects.helpers",
-      "name": "get_student_read_access",
-      "importers": [
-        "benger_extended/api/routers/billing.py",
-        "benger_extended/api/routers/immediate_evaluation.py"
-      ]
-    },
-    {
-      "module": "routers.projects.helpers",
-      "name": "project_writes_allowed",
-      "importers": [
-        "benger_extended/api/routers/student_exams.py"
-      ]
-    },
-    {
-      "module": "routers.projects.helpers",
-      "name": "require_write_tier",
-      "importers": [
-        "benger_extended/api/routers/handwriting_ocr.py",
-        "benger_extended/api/routers/live_activity.py",
-        "benger_extended/api/routers/submission_uploads.py",
-        "benger_extended/exam_tools/access.py"
-      ]
-    },
-    {
-      "module": "routers.projects.helpers",
-      "name": "seb_request_allowed_async",
-      "importers": [
-        "benger_extended/api/routers/student_exams.py"
-      ]
-    },
-    {
-      "module": "routers.projects.helpers",
-      "name": "tier_allows_writes",
-      "importers": [
-        "benger_extended/api/routers/flashcards.py",
-        "benger_extended/api/routers/student_exams.py",
-        "benger_extended/api/routers/timer.py",
-        "benger_extended/uploads/scope.py"
       ]
     },
     {
@@ -2993,7 +2661,7 @@
       "module": "services.evaluation.config",
       "name": "derive_evaluation_configs_from_selected_methods",
       "importers": [
-        "benger_extended/api/routers/immediate_evaluation.py"
+        "benger_extended/korrektur_lanes.py"
       ]
     },
     {
@@ -3639,22 +3307,6 @@
       "name": "HAS_GENERATION_PARSER",
       "importers": [
         "benger_extended/workers/bewertungsbogen_tasks.py"
-      ]
-    },
-    {
-      "module": "tasks",
-      "name": "_clamp_temperature_to_constraint",
-      "importers": [
-        "benger_extended/workers/bewertungsbogen_tasks.py",
-        "benger_extended/workers/ocr_tasks.py",
-        "benger_extended/workers/synthetic_tasks.py"
-      ]
-    },
-    {
-      "module": "tasks",
-      "name": "_get_insensitive",
-      "importers": [
-        "benger_extended/workers/falloesung_tasks.py"
       ]
     },
     {
