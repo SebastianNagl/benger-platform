@@ -17,10 +17,7 @@ Created a new `SignificanceHeatmap` component for visualizing pairwise statistic
    - Click handler for detailed comparisons
    - Comprehensive legend
 
-2. **`/Users/sebastiannagl/Code/BenGer/services/frontend/src/components/evaluation/charts/index.ts`**
-   - Export file for easy imports
-
-3. **`/Users/sebastiannagl/Code/BenGer/services/frontend/src/components/evaluation/charts/README.md`**
+2. **`/Users/sebastiannagl/Code/BenGer/services/frontend/src/components/evaluation/charts/README.md`**
    - Comprehensive documentation
    - Usage examples
    - Props reference
@@ -28,7 +25,7 @@ Created a new `SignificanceHeatmap` component for visualizing pairwise statistic
 
 ### Test Files
 
-4. **`/Users/sebastiannagl/Code/BenGer/services/frontend/e2e/user-journeys/significance-heatmap.spec.ts`**
+3. **`/Users/sebastiannagl/Code/BenGer/services/frontend/e2e/user-journeys/significance-heatmap.spec.ts`**
    - E2E tests for component verification
    - Tests component structure and page loading
    - Passes successfully (2/2 tests)
