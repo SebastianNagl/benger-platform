@@ -548,14 +548,3 @@ class TestPlainBatchRowsOnlyFillGaps:
             r.pop("grading_origin")
         assert full == cs.current_row_ids(lite_rows, CONFIGS) == {"s", "g", "t"}
 
-    def test_the_sql_order_ranks_a_gap_fill_row_after_the_result_test(self):
-        from sqlalchemy import column
-
-        order = cs.sql_current_rank_order(
-            column("m"), column("c"), column("i"),
-            review_col=column("r"), has_result_col=column("h"), gap_fill_col=column("g"),
-        )
-        rendered = [str(o) for o in order]
-        assert rendered.index("h DESC") < next(
-            i for i, o in enumerate(rendered) if "coalesce(g" in o
-        ) < rendered.index("c DESC")

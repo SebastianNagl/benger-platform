@@ -180,6 +180,18 @@ CELLS = {
         ],
         (1, None),
     ),
+    "plain batch between an older grade and a newer failure": (
+        [
+            (0, _judge(0.8), "submit"),
+            (30, _released_by(0.3, "judge", "batch"), "batch"),
+            (60, FAILED, "submit"),
+        ],
+        (0, None),
+    ),
+    "plain batch with a result before a newer failure": (
+        [(30, _released_by(0.3, "judge", "batch"), "batch"), (60, FAILED, "submit")],
+        (0, None),
+    ),
     "failed first gap fill then a successful one": (
         [(0, FAILED, "batch"), (60, _released_by(0.6, "judge", "batch"), "batch")], (1, None),
     ),
