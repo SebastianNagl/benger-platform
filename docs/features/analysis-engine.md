@@ -499,8 +499,10 @@ evaluation configs, so runs stay reachable after their designs are deleted.
   In the Metrics view the same block name holds the agreement between LLM
   judges that graded the same items (`judge_agreement_by_model_metric`:
   Fleiss' kappa, the share where all judges agree, the mean absolute
-  deviation and every judge pair), shown when two or more judges graded a
-  metric.
+  deviation and every judge pair), shown per evaluation config when two or
+  more judges graded it. Judgments graded on sheets of different generators
+  are never pooled: such a config is compared per sheet (its key then ends
+  in `|sheet:<key>`), and every group names the sheet it rests on.
 
 - **Examples**, for a run that reads variant designs: the units of the
   design, paged, and one unit opened in the unit viewer with the answers of

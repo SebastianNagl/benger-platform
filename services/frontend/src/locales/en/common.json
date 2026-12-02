@@ -4884,7 +4884,15 @@
         "jointTitle": "Joint tests (Wald)",
         "test": "Test",
         "fitTitle": "Fit"
-      }
+      },
+      "crossSheetCell": "Pairs of methods graded on different grading sheets are left out of this value; the table of method pairs shows them.",
+      "crossSheetEmptyCell": "Too few values from pairs of methods on one common grading sheet for a value; pairs on different grading sheets are left out, the table of method pairs shows them.",
+      "crossSheetNote": "Cells marked with * leave out pairs of methods graded on different grading sheets; the table of method pairs below shows them, labelled. An empty cell with * has too few values on one common sheet.",
+      "correlationPairsTitle": "Correlation per pair of methods",
+      "correlationPairsDescription": "Each pair is matched on task and submitter, with the grading sheet of both sides. A pair across different sheets compares two different sets of criteria.",
+      "pairMethods": "Methods",
+      "pairSheets": "Grading sheets",
+      "pairMatched": "Matched"
     },
     "resultsTable": {
       "noResults": "No evaluation results available",
@@ -5212,7 +5220,8 @@
       "missingCategoryOne": "1 item without an automatic code counts as the category (missing).",
       "missingExcludedOne": "1 item without an automatic code is left out.",
       "betweenCodersOne": "Between the {coders} human coders on the 1 item coded by two or more: Fleiss' kappa {kappa}, all coders agree on {agreement}.",
-      "version": "version {version}"
+      "version": "version {version}",
+      "sheetOf": "Grading sheet: {sheet}"
     }
   },
   "legal": {
@@ -6465,7 +6474,11 @@
         "usedByEntry": "{run} ({measure})",
         "completed": "Completed",
         "recordedOnly": "Only the numbers the run recorded are shown: the stored validation is no longer available, or the report's author could not open its coding project."
-      }
+      },
+      "sheetComparisonsTitle": "Grading sheets of human grading and methods",
+      "sheetComparisonsIntro": "A human grade and an AI method can be graded on different grading sheets. Compared across two sheets, their results say less than on one common sheet.",
+      "sheetComparisonRow": "{human} ({humanSheets}) against {method} ({methodSheets})",
+      "sheetOfConfig": "Grading sheet: {sheet}"
     },
     "title": "Reports",
     "noReports": "No Published Reports",
@@ -10784,5 +10797,16 @@
       "grader_reflection": "Grading self-assessment (4 items)",
       "grader_workload": "Grading workload (3 items)"
     }
+  },
+  "gradingSheet": {
+    "of": "Grading sheet: {sheet}",
+    "private": "Grading sheet of a private model",
+    "sourceLlm": "AI-drafted grading sheet",
+    "sourceLlmEdited": "Edited grading sheet",
+    "sourceHuman": "Hand-written grading sheet",
+    "unknown": "unknown sheet",
+    "sourceUnknown": "Grading sheet",
+    "sameSheet": "Same grading sheet",
+    "crossSheet": "Different grading sheets"
   }
 }

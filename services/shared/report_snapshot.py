@@ -73,7 +73,8 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from annotator_agreement import project_annotator_agreement
-from human_graded_metrics import scored_run_sql
+from human_graded_metrics import is_human_graded_metric, scored_run_sql
+from sheet_labels import is_cross_sheet, merge_counts, sheet_refs
 from user_display import masked_name
 
 logger = logging.getLogger(__name__)
@@ -214,7 +215,9 @@ vals AS (
                      THEN (r.m->>(j.key || '_passed'))::float
                      WHEN jsonb_typeof(r.m->(j.key || '_passed')) = 'boolean'
                      THEN (r.m->>(j.key || '_passed'))::boolean::int::float END
-           ) AS passed
+           ) AS passed,
+           -- the grading sheet the result was scored on (nested or flat details)
+           COALESCE(j.value->'details'->>'rubric_id', r.m->(j.key || '_details')->>'rubric_id') AS rubric_id
     FROM rows r, jsonb_each(r.m) AS j
     WHERE j.key NOT IN ('raw_score', 'error', 'method')
       AND j.key NOT LIKE '%\\_response'
@@ -249,6 +252,18 @@ SELECT kind, subject_id, config_id, metric,
 FROM subjects
 WHERE subject_id IS NOT NULL
 GROUP BY kind, subject_id, config_id, metric
+"""
+
+# Results per grading sheet: the sheet kind is its generator model, else the
+# source of a sheet a person wrote (see ``sheet_labels``).
+_SHEETS_SQL = _VALUES_CTE + """
+SELECT s.kind, s.subject_id, s.config_id, s.metric,
+       COALESCE(tr.generator_model_id, 'source:' || COALESCE(tr.source, 'unknown')) AS sheet,
+       COUNT(*) AS n
+FROM subjects s
+JOIN task_rubrics tr ON tr.id = s.rubric_id
+WHERE s.subject_id IS NOT NULL
+GROUP BY 1, 2, 3, 4, 5
 """
 
 _HIST_SQL = _VALUES_CTE + """
@@ -1967,6 +1982,49 @@ def build_report_snapshot(
             "n": n,
         })
 
+    # ---- grading sheets ---------------------------------------------------
+    # Which sheet (generator) every method's results rest on, so a mean next
+    # to a mean, or a human grade next to a method, says what it was graded
+    # on. A generator the report may not show (the hidden-model rule) gets no
+    # name or id, only a stand-in key that keeps it apart from the others.
+    sheet_rows = db.execute(text(_SHEETS_SQL), params).mappings().all()
+    sheet_generators = sorted({r["sheet"] for r in sheet_rows if not r["sheet"].startswith("source:")})
+    hidden_generators = _hidden_judges(sheet_generators)
+    generator_names: Dict[str, str] = {}
+    if sheet_generators:
+        generator_names = {r["id"]: r["name"] for r in db.execute(text(_JUDGE_NAMES_SQL), {"ids": sheet_generators}).mappings().all()}
+    series_sheets: Dict[Tuple[str, str], Dict[str, int]] = {}
+    config_sheets: Dict[Tuple[str, str], Dict[str, int]] = {}
+    for r in sheet_rows:
+        subject = _subject(r["kind"], r["subject_id"])
+        if subject is None:
+            continue
+        merge_counts(series_sheets.setdefault((subject["id"], r["config_id"]), {}), r["sheet"], int(r["n"]))
+        merge_counts(config_sheets.setdefault((r["config_id"], r["metric"]), {}), r["sheet"], int(r["n"]))
+    for key, entry in series_map.items():
+        if key in series_sheets:
+            entry["sheets"] = sheet_refs(series_sheets[key], generator_names, hidden=hidden_generators)
+    for entry in configs:
+        on_sheets = config_sheets.get((entry["id"], entry["metric"]))
+        if on_sheets:
+            entry["sheets"] = sheet_refs(on_sheets, generator_names, hidden=hidden_generators)
+    # Human grading next to each sheet-graded method: same sheet or not.
+    sheet_comparisons: List[Dict[str, Any]] = []
+    for human in sorted((k for k in config_sheets if is_human_graded_metric(k[1])), key=lambda k: k):
+        for method in sorted((k for k in config_sheets if not is_human_graded_metric(k[1])), key=lambda k: k):
+            cross = is_cross_sheet(config_sheets[human], config_sheets[method])
+            if cross is None:
+                continue
+            sheet_comparisons.append({
+                "human_config_id": human[0],
+                "human_metric": human[1],
+                "method_config_id": method[0],
+                "method_metric": method[1],
+                "human_sheets": sheet_refs(config_sheets[human], generator_names, hidden=hidden_generators),
+                "method_sheets": sheet_refs(config_sheets[method], generator_names, hidden=hidden_generators),
+                "cross_sheet": cross,
+            })
+
     primary_metric = next((m for m in _PRIMARY_PREFERENCE if m in metrics_seen), min(metrics_seen) if metrics_seen else None)
     primary_config_id = None
     if primary_metric:
@@ -2016,6 +2074,7 @@ def build_report_snapshot(
         },
         "methods": methods,
         "configs": configs,
+        "sheet_comparisons": sheet_comparisons,
         "primary_metric": primary_metric,
         "primary_config_id": primary_config_id,
         "grade_metric": grade_metric,

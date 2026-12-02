@@ -15,6 +15,7 @@ import type {
   CategoryAgreement,
   KappaAgreement,
 } from '@/lib/api/coding'
+import type { SheetRef } from '@/lib/evaluation/gradingSheets'
 
 /** Metric scale families the viewer knows how to format. */
 export type ReportMetricScale = '0-1' | '0-100' | '0-18' | 'raw'
@@ -45,6 +46,9 @@ export interface ReportConfigRef {
   name: string | null
   /** Number of scored samples under this config. */
   n: number
+  /** The grading sheet(s) the config's results were graded on; absent for a
+   *  method without a sheet and in snapshots taken before sheets were named. */
+  sheets?: SheetRef[]
 }
 
 export interface ReportSubject {
@@ -76,6 +80,21 @@ export interface ReportSeriesRow {
   /** Per-metric aggregate stats for this subject under that config
    *  (the config's metric plus its derived companions, e.g. *_grade_points). */
   metrics: Record<string, ReportMetricStats>
+  /** The grading sheet(s) this subject's results under that config rest on. */
+  sheets?: SheetRef[]
+}
+
+/** A human grading method set against a method graded on a sheet, and
+ *  whether the two rest on different grading sheets. */
+export interface ReportSheetComparison {
+  human_config_id: string
+  human_metric: string
+  method_config_id: string
+  method_metric: string
+  human_sheets: SheetRef[]
+  method_sheets: SheetRef[]
+  /** True when the two sides were graded on sheets of different generators. */
+  cross_sheet: boolean
 }
 
 export interface ReportDistribution {
@@ -426,6 +445,9 @@ export interface ReportSnapshot {
   }
   methods: ReportMethod[]
   configs: ReportConfigRef[]
+  /** Human grading vs method pairs that both rest on a grading sheet;
+   *  absent in snapshots taken before sheets were named. */
+  sheet_comparisons?: ReportSheetComparison[]
   /** The metric the tables rank by and the headline histogram uses. */
   primary_metric: string | null
   /** The config the headline ranking/histogram uses (most samples of the primary metric by default). */

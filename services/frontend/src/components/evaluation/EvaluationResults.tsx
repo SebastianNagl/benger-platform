@@ -9,6 +9,7 @@
 
 'use client'
 
+import { EvaluationRunRubricHost } from '@/components/evaluation/EvaluationRunRubricHost'
 import { InflightRunsBanner } from '@/components/evaluation/InflightRunsBanner'
 import { ResultDetailsModal } from '@/components/evaluation/results/ResultsModal'
 import type {
@@ -2013,38 +2014,42 @@ export function EvaluationResults({
         }}
       />
 
-      {/* Generation & Evaluation Result Modal */}
-      <ResultDetailsModal
-        isOpen={resultModalOpen}
-        onClose={() => {
-          setResultModalOpen(false)
-          setResultModalTaskId(null)
-          setResultModalModelId(null)
-          setAnnotationData(null)
-          setGenerationData(null)
-          setEvaluationData(null)
-        }}
-        taskId={resultModalTaskId}
-        modelId={resultModalModelId}
-        annotationData={annotationData}
-        generationData={generationData}
-        evaluationData={evaluationData}
-        annotationLoading={annotationLoading}
-        generationLoading={generationLoading}
-        evaluationLoading={evaluationLoading}
-        onReEvaluate={
-          // No run controls (onRunEvaluation unset) means the caller may not
-          // start evaluation runs on this project: no per-cell re-run either.
-          canStartGeneration(user) && onRunEvaluation
-            ? handleCellReEvaluate
-            : undefined
-        }
-        evaluationConfigs={evaluationConfigs}
-        selectedMetricName={
-          availableMetricRuns.find((r) => r.id === selectedMetricRunId)
-            ?.metric ?? null
-        }
-      />
+      {/* Generation & Evaluation Result Modal. The host gives a registered
+          result detail (a graded sheet and the sheet it was graded on) the
+          project it needs; without one the modal renders as before. */}
+      <EvaluationRunRubricHost projectId={String(projectId)}>
+        <ResultDetailsModal
+          isOpen={resultModalOpen}
+          onClose={() => {
+            setResultModalOpen(false)
+            setResultModalTaskId(null)
+            setResultModalModelId(null)
+            setAnnotationData(null)
+            setGenerationData(null)
+            setEvaluationData(null)
+          }}
+          taskId={resultModalTaskId}
+          modelId={resultModalModelId}
+          annotationData={annotationData}
+          generationData={generationData}
+          evaluationData={evaluationData}
+          annotationLoading={annotationLoading}
+          generationLoading={generationLoading}
+          evaluationLoading={evaluationLoading}
+          onReEvaluate={
+            // No run controls (onRunEvaluation unset) means the caller may not
+            // start evaluation runs on this project: no per-cell re-run either.
+            canStartGeneration(user) && onRunEvaluation
+              ? handleCellReEvaluate
+              : undefined
+          }
+          evaluationConfigs={evaluationConfigs}
+          selectedMetricName={
+            availableMetricRuns.find((r) => r.id === selectedMetricRunId)
+              ?.metric ?? null
+          }
+        />
+      </EvaluationRunRubricHost>
     </div>
   )
 }
