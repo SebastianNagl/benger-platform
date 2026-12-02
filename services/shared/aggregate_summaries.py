@@ -60,7 +60,7 @@ PERIODS: Tuple[str, ...] = ("overall", "monthly", "weekly")
 # serve from `llm_leaderboard_scores` in <100ms instead of hitting the
 # live aggregation path on every page load. Remove this scope (and the
 # `_TUM_SCOPE_ORG_IDS` allowlist below) when the LLM leaderboard's trust
-# scope expands beyond TUM — keep both knobs in lockstep.
+# scope expands beyond TUM.
 SCOPES: Tuple[str, ...] = ("all", "public", "tum")
 
 # The trust-scope org allowlist is ONE setting for both sides: the API's
