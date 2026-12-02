@@ -40,7 +40,7 @@ jest.mock('@/lib/api/projects', () => ({
 import { accessKeysAPI } from '@/lib/api/accessKeys'
 import { organizationsAPI } from '@/lib/api/organizations'
 import { projectsAPI } from '@/lib/api/projects'
-import { ProfileAccessKeysSection } from '../ProfileAccessKeysSection'
+import { ProfileAccessKeysModal } from '../ProfileAccessKeysModal'
 
 const api = accessKeysAPI as jest.Mocked<typeof accessKeysAPI>
 
@@ -61,10 +61,10 @@ beforeEach(() => {
   api.listMyKeys.mockResolvedValue([])
 })
 
-describe('ProfileAccessKeysSection', () => {
+describe('ProfileAccessKeysModal', () => {
   it('lists personal keys without org columns', async () => {
     api.listMyKeys.mockResolvedValue([personalKey()])
-    render(<ProfileAccessKeysSection />)
+    render(<ProfileAccessKeysModal isOpen onClose={jest.fn()} />)
 
     expect(screen.getByText('profile.accessKeys')).toBeInTheDocument()
     expect(
@@ -93,7 +93,7 @@ describe('ProfileAccessKeysSection', () => {
         user: { id: 'user-1', name: 'Erika Muster' },
       },
     })
-    render(<ProfileAccessKeysSection />)
+    render(<ProfileAccessKeysModal isOpen onClose={jest.fn()} />)
     await waitFor(() => expect(api.listMyKeys).toHaveBeenCalled())
 
     fireEvent.click(screen.getByTestId('access-key-new'))
@@ -145,7 +145,7 @@ describe('ProfileAccessKeysSection', () => {
       secret: 'bgr_live_new_SECRET',
     })
     api.revokeMyKey.mockResolvedValue(personalKey({ status: 'revoked' }))
-    render(<ProfileAccessKeysSection />)
+    render(<ProfileAccessKeysModal isOpen onClose={jest.fn()} />)
 
     fireEvent.click(await screen.findByTestId('access-key-renew-pk'))
     fireEvent.click(screen.getByTestId('access-key-renew-confirm'))
@@ -178,7 +178,7 @@ describe('ProfileAccessKeysSection', () => {
       total_errors: 0,
       items: [],
     })
-    render(<ProfileAccessKeysSection />)
+    render(<ProfileAccessKeysModal isOpen onClose={jest.fn()} />)
 
     fireEvent.click(await screen.findByTestId('access-key-usage-pk'))
     expect(
