@@ -1017,7 +1017,9 @@ export function MetricResultsView({
       filteredResults.length > 0
         ? filteredResults.map((r) => ({
             model_id: r.model_id,
-            model_name: r.model_id,
+            model_name:
+              evaluatedModels.find((m: any) => m.model_id === r.model_id)
+                ?.model_name || r.model_id,
             metrics: r.metrics || {},
             scores: [] as number[],
           }))
@@ -1064,6 +1066,7 @@ export function MetricResultsView({
   }, [
     filteredResults,
     evaluationChartData,
+    evaluatedModels,
     statisticsData,
     selectedConfigIds,
     selectedMetricNames,
