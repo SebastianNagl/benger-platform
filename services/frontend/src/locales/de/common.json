@@ -4886,8 +4886,8 @@
         "fitTitle": "Modellanpassung"
       },
       "crossSheetCell": "Paare von Methoden, die an verschiedenen Bewertungsbögen bewertet wurden, sind in diesem Wert nicht enthalten; die Tabelle der Methodenpaare zeigt sie.",
-      "crossSheetOnlyCell": "Nur Paare von Methoden, die an verschiedenen Bewertungsbögen bewertet wurden: kein gemeinsamer Wert; die Tabelle der Methodenpaare zeigt sie.",
-      "crossSheetNote": "Mit * markierte Zellen lassen Paare von Methoden aus, die an verschiedenen Bewertungsbögen bewertet wurden; eine leere Zelle mit * hat nur solche Paare. Die Tabelle der Methodenpaare unten zeigt sie mit Kennzeichnung.",
+      "crossSheetEmptyCell": "Zu wenige Werte von Methodenpaaren auf einem gemeinsamen Bewertungsbogen für einen Wert; Paare auf verschiedenen Bewertungsbögen sind ausgelassen, die Tabelle der Methodenpaare zeigt sie.",
+      "crossSheetNote": "Mit * markierte Zellen lassen Paare von Methoden aus, die an verschiedenen Bewertungsbögen bewertet wurden; die Tabelle der Methodenpaare unten zeigt sie mit Kennzeichnung. Eine leere Zelle mit * hat zu wenige Werte auf einem gemeinsamen Bogen.",
       "correlationPairsTitle": "Korrelation je Methodenpaar",
       "correlationPairsDescription": "Jedes Paar wird nach Aufgabe und Einreichung zugeordnet und nennt den Bewertungsbogen beider Seiten. Ein Paar über verschiedene Bögen vergleicht zwei verschiedene Kriteriensätze.",
       "pairMethods": "Methoden",

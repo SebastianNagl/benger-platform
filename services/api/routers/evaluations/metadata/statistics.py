@@ -629,7 +629,7 @@ async def compute_project_statistics(
                             if not cross:
                                 pooled[0].extend(v1)
                                 pooled[1].extend(v2)
-                            if cross is not None and shared_keys:
+                            if cross is not None and len(shared_keys) >= 3:
                                 cell = correlation_cross_sheet.setdefault(m1, {})
                                 cell[m2] = cell.get(m2, False) or cross
                     if len(shared_keys) < 3:

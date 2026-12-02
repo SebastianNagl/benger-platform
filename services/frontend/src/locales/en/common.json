@@ -4886,8 +4886,8 @@
         "fitTitle": "Fit"
       },
       "crossSheetCell": "Pairs of methods graded on different grading sheets are left out of this value; the table of method pairs shows them.",
-      "crossSheetOnlyCell": "Only pairs of methods graded on different grading sheets: no common value; the table of method pairs shows them.",
-      "crossSheetNote": "Cells marked with * leave out pairs of methods graded on different grading sheets; an empty cell with * has only such pairs. The table of method pairs below shows them, labelled.",
+      "crossSheetEmptyCell": "Too few values from pairs of methods on one common grading sheet for a value; pairs on different grading sheets are left out, the table of method pairs shows them.",
+      "crossSheetNote": "Cells marked with * leave out pairs of methods graded on different grading sheets; the table of method pairs below shows them, labelled. An empty cell with * has too few values on one common sheet.",
       "correlationPairsTitle": "Correlation per pair of methods",
       "correlationPairsDescription": "Each pair is matched on task and submitter, with the grading sheet of both sides. A pair across different sheets compares two different sets of criteria.",
       "pairMethods": "Methods",

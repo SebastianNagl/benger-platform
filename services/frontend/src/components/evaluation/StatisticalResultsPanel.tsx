@@ -760,7 +760,7 @@ export function StatisticalResultsPanel({
                                   }`
                                 : crossSheet
                                   ? t(
-                                      'evaluation.statisticalResults.crossSheetOnlyCell',
+                                      'evaluation.statisticalResults.crossSheetEmptyCell',
                                     )
                                   : EMPTY_VALUE
                             }

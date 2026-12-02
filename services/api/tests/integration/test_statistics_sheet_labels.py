@@ -321,6 +321,31 @@ class TestCorrelationAcrossSheets:
         assert body["correlation_pairs"][0]["r"] is not None
 
     @pytest.mark.asyncio
+    async def test_cross_sheet_pair_too_small_for_the_table_does_not_flag_the_cell(
+        self, async_test_client, async_test_db
+    ):
+        """A cross-sheet pair with 2 shared tasks is not in the per-pair
+        table, so the matrix must not point the reader there for it."""
+        admin = await _seed_user(async_test_db)
+        p = await _two_method_project(async_test_db, admin, n_tasks=2)
+
+        with _as_user(admin):
+            resp = await async_test_client.post(
+                f"{BASE}/projects/{p.id}/statistics",
+                json={
+                    "metrics": ["korrektur_custom", "llm_judge_rubric"],
+                    "aggregation": "overall",
+                    "methods": ["correlation"],
+                    "evaluation_config_ids": ["cfg-human", "cfg-qwen"],
+                },
+            )
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert not body.get("correlation_pairs")
+        flags = body.get("correlation_cross_sheet") or {}
+        assert flags.get("korrektur_custom", {}).get("llm_judge_rubric") is not True
+
+    @pytest.mark.asyncio
     async def test_single_sheet_comparison_is_not_flagged(
         self, async_test_client, async_test_db
     ):

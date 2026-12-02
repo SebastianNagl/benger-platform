@@ -80,7 +80,7 @@ describe('correlation across grading sheets', () => {
     ).toBeInTheDocument()
   })
 
-  it('marks a cell left empty because its only method pairs are cross-sheet', () => {
+  it('marks an empty cell whose cross-sheet pairs were left out', () => {
     render(
       <StatisticalResultsPanel
         data={{
@@ -98,7 +98,7 @@ describe('correlation across grading sheets', () => {
     expect(flagged[0]).toHaveTextContent('-*')
     expect(flagged[0]).toHaveAttribute(
       'title',
-      expect.stringContaining('Only pairs of methods graded on different'),
+      expect.stringContaining('pairs on different grading sheets are left out'),
     )
     expect(screen.getByTestId('correlation-cross-sheet-note')).toHaveTextContent(
       'table of method pairs',

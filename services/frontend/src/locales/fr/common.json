@@ -4886,8 +4886,8 @@
         "fitTitle": "Ajustement"
       },
       "crossSheetCell": "Les paires de méthodes évaluées sur des grilles d'évaluation différentes ne sont pas comprises dans cette valeur ; le tableau des paires de méthodes les affiche.",
-      "crossSheetOnlyCell": "Uniquement des paires de méthodes évaluées sur des grilles d'évaluation différentes : pas de valeur commune ; le tableau des paires de méthodes les affiche.",
-      "crossSheetNote": "Les cellules marquées d'un * laissent de côté les paires de méthodes évaluées sur des grilles différentes ; une cellule vide avec * n'a que de telles paires. Le tableau des paires de méthodes ci-dessous les affiche, avec leur indication.",
+      "crossSheetEmptyCell": "Trop peu de valeurs de paires de méthodes sur une grille d'évaluation commune pour une valeur ; les paires sur des grilles différentes sont laissées de côté, le tableau des paires de méthodes les affiche.",
+      "crossSheetNote": "Les cellules marquées d'un * laissent de côté les paires de méthodes évaluées sur des grilles différentes ; le tableau des paires de méthodes ci-dessous les affiche, avec leur indication. Une cellule vide avec * a trop peu de valeurs sur une grille commune.",
       "correlationPairsTitle": "Corrélation par paire de méthodes",
       "correlationPairsDescription": "Chaque paire est appariée par tâche et par soumission, avec la grille d'évaluation des deux côtés. Une paire sur des grilles différentes compare deux jeux de critères différents.",
       "pairMethods": "Méthodes",
