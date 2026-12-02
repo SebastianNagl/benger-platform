@@ -145,15 +145,6 @@ describe('APIKeysModal', () => {
       expect(screen.getByText('API Keys Management')).toBeInTheDocument()
     })
 
-    it('renders modal description', () => {
-      render(<APIKeysModal {...defaultProps} />)
-      expect(
-        screen.getByText(
-          'Keys for the AI model providers you use inside BenGER, such as OpenAI or Anthropic. They are encrypted and stored securely.',
-        ),
-      ).toBeInTheDocument()
-    })
-
     it('renders UserApiKeys component', () => {
       render(<APIKeysModal {...defaultProps} />)
       expect(screen.getByTestId('user-api-keys-component')).toBeInTheDocument()
@@ -202,16 +193,10 @@ describe('APIKeysModal', () => {
       expect(userApiKeysComponent.closest('div')).toBeInTheDocument()
     })
 
-    it('has proper header structure with title and description', () => {
+    it('has a proper header structure with the title', () => {
       render(<APIKeysModal {...defaultProps} />)
 
-      const title = screen.getByText('API Keys Management')
-      const description = screen.getByText(
-        'Keys for the AI model providers you use inside BenGER, such as OpenAI or Anthropic. They are encrypted and stored securely.',
-      )
-
-      expect(title.tagName).toBe('H2')
-      expect(description.tagName).toBe('P')
+      expect(screen.getByText('API Keys Management').tagName).toBe('H2')
     })
   })
 

@@ -62,9 +62,6 @@ export function APIKeysModal({ isOpen, onClose }: APIKeysModalProps) {
 
   const providerKeys = (
     <>
-      <p className="mb-4 text-sm text-zinc-500 dark:text-zinc-400">
-        {t('profile.apiKeysDescription')}
-      </p>
       {keyProvidingOrgs.length > 0 && (
         <p
           className="mb-4 rounded-md bg-zinc-50 px-3 py-2 text-sm text-zinc-600 dark:bg-zinc-700/50 dark:text-zinc-300"

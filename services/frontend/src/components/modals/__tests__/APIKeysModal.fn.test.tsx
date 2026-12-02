@@ -123,11 +123,6 @@ describe('APIKeysModal', () => {
     expect(screen.getByText('profile.apiKeysManagement')).toBeInTheDocument()
   })
 
-  it('shows description text', () => {
-    render(<APIKeysModal {...defaultProps} />)
-    expect(screen.getByText('profile.apiKeysDescription')).toBeInTheDocument()
-  })
-
   it('renders done button', () => {
     render(<APIKeysModal {...defaultProps} />)
     const doneBtn = screen.getByText('common.done')
