@@ -7,8 +7,16 @@
  * @jest-environment jsdom
  */
 
+import { registerSlot } from '@/lib/extensions/slots'
 import '@testing-library/jest-dom'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import { EvaluationResults } from '../EvaluationResults'
 
 const mockAddToast = jest.fn()
@@ -998,5 +1006,28 @@ describe('EvaluationResults - modal and handler coverage', () => {
       })
       expect(mockApiClientGet).not.toHaveBeenCalled()
     }
+  })
+
+  // Registration is module-global: keep this test last in the file.
+  it('wraps the result detail modal in the registered rubric host with the project id', async () => {
+    registerSlot('EvaluationRunRubricHost', ({ projectId, children }: any) => (
+      <div data-testid="rubric-host" data-project-id={projectId}>
+        {children}
+      </div>
+    ))
+    await renderDataView()
+
+    const scoreCells = screen.getAllByTitle(
+      'evaluation.multiFieldResults.clickToViewResponse',
+    )
+    await act(async () => {
+      fireEvent.click(scoreCells[0])
+    })
+
+    const host = await screen.findByTestId('rubric-host')
+    expect(host).toHaveAttribute('data-project-id', 'p1')
+    await waitFor(() =>
+      expect(within(host).getByTestId('dialog')).toBeInTheDocument(),
+    )
   })
 })
