@@ -11,7 +11,6 @@ Rows carry ``details.rubric_id``; the sheet's generator
 comes from ``llm_models``.
 """
 
-import json
 import uuid
 from contextlib import contextmanager
 from datetime import datetime, timezone

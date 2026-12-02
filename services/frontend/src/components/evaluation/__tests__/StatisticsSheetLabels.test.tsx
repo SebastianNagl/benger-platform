@@ -100,9 +100,9 @@ describe('correlation across grading sheets', () => {
       'title',
       expect.stringContaining('pairs on different grading sheets are left out'),
     )
-    expect(screen.getByTestId('correlation-cross-sheet-note')).toHaveTextContent(
-      'table of method pairs',
-    )
+    expect(
+      screen.getByTestId('correlation-cross-sheet-note'),
+    ).toHaveTextContent('table of method pairs')
   })
 
   it('names both sheets per method pair and flags the cross-sheet pair', () => {
