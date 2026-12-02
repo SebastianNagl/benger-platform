@@ -22,6 +22,7 @@ from evaluation.inline_judges import (
     inline_judge_row,
     resolve_inline_judge,
 )
+from evaluation_planning import UNGRADEABLE_ERROR_TYPE
 from grading_basis import stamp_rows as stamp_grading_basis_rows
 from metric_filters import (
     graded_reference_fields,
@@ -134,7 +135,9 @@ def _rows_for_unproduced_cell(
     ``subject`` carries the cell's ``annotation_id`` or ``generation_id``.
     One row per judge run of the skipped config (a judge config's rows belong
     to its judge runs, the others to the default run), keyed like every other
-    error row of the cell so a retry replaces it.
+    error row of the cell so a retry replaces it. They carry the
+    ``ungradeable`` error type: a later missing-only run grades the pair
+    again, and a judge run with nothing but such rows ends failed.
     """
     rows, seen = [], set()
     for skip in skips:
@@ -170,11 +173,12 @@ def _rows_for_unproduced_cell(
                         "value": None,
                         "method": metric,
                         "error": skip["message"],
-                        "details": {},
+                        "details": {"call_metadata": {"error_type": UNGRADEABLE_ERROR_TYPE}},
                     },
                 },
                 "passed": False,
                 "error_message": skip["message"],
+                "error_type": UNGRADEABLE_ERROR_TYPE,
             })
     return rows
 

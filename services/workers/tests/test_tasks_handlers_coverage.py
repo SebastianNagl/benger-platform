@@ -419,7 +419,8 @@ class TestFinalizeJudgeRunsByRows:
     def test_rows_complete_and_zero_rows_fail(self):
         graded = self._child("jr-1")
         empty = self._child("jr-2")
-        db = self._make_db([graded, empty], counts=[1, 0])
+        # Per child: its rows, then its rows that are not ungradeable error rows.
+        db = self._make_db([graded, empty], counts=[1, 1, 0, 0])
         completed, failed, children = _finalize_judge_runs_by_rows(db, "eval-1")
         assert (completed, failed) == (True, True)
         assert children == [graded, empty]
@@ -440,7 +441,7 @@ class TestFinalizeJudgeRunsByRows:
             "failure_details": ["annotation a1: HTTP 400: context length", "RuntimeError: boom"],
             "failures_by_reason": {"other": 2},
         }
-        db = self._make_db([empty], counts=[0], meta=meta)
+        db = self._make_db([empty], counts=[0, 0], meta=meta)
         _finalize_judge_runs_by_rows(db, "eval-1")
         assert empty.error_message == (
             "no rows produced: annotation a1: HTTP 400: context length; RuntimeError: boom"
@@ -449,13 +450,13 @@ class TestFinalizeJudgeRunsByRows:
     def test_zero_rows_fall_back_to_the_failure_buckets(self):
         empty = self._child("jr-1")
         meta = {"failures_by_reason": {"timeout": 2, "rate_limit": 1}}
-        db = self._make_db([empty], counts=[0], meta=meta)
+        db = self._make_db([empty], counts=[0, 0], meta=meta)
         _finalize_judge_runs_by_rows(db, "eval-1")
         assert empty.error_message == "no rows produced; cells failed: rate_limit x1, timeout x2"
 
     def test_existing_error_message_preserved_on_failed_child(self):
         stuck = self._child("jr-1", error_message="No AI service")
-        db = self._make_db([stuck], counts=[0])
+        db = self._make_db([stuck], counts=[0, 0])
         _finalize_judge_runs_by_rows(db, "eval-1")
         assert stuck.status == "failed"
         assert stuck.error_message == "No AI service"

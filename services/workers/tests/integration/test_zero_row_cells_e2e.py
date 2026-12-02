@@ -20,7 +20,9 @@ Pinned here, on the real Celery pipeline against the real test Postgres:
 * a cell that writes nothing records why (log, run metadata); a run whose
   judge run has no rows names that reason on the judge run, the run and the
   failure notification;
-* a task without the reference field gets an error row that says so.
+* a task without the reference field gets an error row that says so and its
+  run ends failed with that reason; once the field exists, the next
+  missing-only run grades the answer.
 """
 
 import logging
@@ -258,26 +260,56 @@ def test_a_cell_that_grades_nothing_says_why_on_the_judge_run_the_run_and_the_no
     assert reason in note["data"]["error"]
 
 
-def test_a_task_without_the_reference_field_gets_an_error_row_that_says_so(
-    db_conn, make_evaluation_run, make_user, make_project, make_task, make_annotation, custom_judge
+def test_a_task_without_the_reference_field_fails_with_the_reason_and_is_graded_once_it_has_one(
+    db_conn, make_evaluation_run, make_user, make_project, make_task, make_annotation, custom_judge,
+    monkeypatch,
 ):
     user = make_user()
     project = make_project(created_by=user.id)
     task = make_task(project.id, {"sachverhalt": "S"}, created_by=user.id)
-    make_annotation(
+    annotation = make_annotation(
         project.id, task.id, completed_by=user.id,
         result=[{"from_name": "loesung", "type": "textarea", "value": {"text": ["Antwort"]}}],
     )
+    notes = []
+    monkeypatch.setattr(
+        tasks.NotificationService, "create_notification", lambda *a, **k: notes.append(k) or []
+    )
+    reason = "reference field 'task.musterloesung' not found"
     with mock_chat_server() as server:
         model = custom_judge(server, user)
-        run = _run(db_conn, make_evaluation_run, project, user, _config(model.id))
+        first = _run(db_conn, make_evaluation_run, project, user, _config(model.id))
 
-    assert server.bodies == []
-    [row] = _rows(db_conn, run.id)
-    assert row.passed is False
-    assert "reference field 'task.musterloesung' not found" in row.error_message
-    [judge_run] = _judge_runs(db_conn, run.id)
-    assert row.judge_run_id == judge_run.id
+        # No judge call, but a row that names the missing field, and the run
+        # ends failed with that reason instead of "completed".
+        assert server.bodies == []
+        [row] = _rows(db_conn, first.id)
+        assert row.passed is False
+        assert reason in row.error_message
+        [judge_run] = _judge_runs(db_conn, first.id)
+        assert row.judge_run_id == judge_run.id
+        assert judge_run.status == "failed"
+        assert reason in judge_run.error_message
+        assert first.status == "failed"
+        assert reason in first.error_message
+        [note] = [n for n in notes if n["notification_type"] == tasks.NotificationType.EVALUATION_FAILED]
+        assert reason in note["message"]
+
+        # The teacher adds the Musterloesung; the next (missing-only) run must
+        # not treat the earlier error row as graded.
+        task.data = {**task.data, "musterloesung": "Die Klage ist zulässig."}
+        db_conn.commit()
+        server.reply('{"score": 0.8, "reasoning": "Richtig."}')
+        second = _run(db_conn, make_evaluation_run, project, user, _config(model.id))
+
+    assert len(server.bodies) == 1
+    [graded] = _rows(db_conn, second.id)
+    assert graded.annotation_id == annotation.id
+    assert graded.field_name == FIELD_KEY
+    assert graded.error_message is None
+    assert graded.metrics["llm_judge_correctness"] == pytest.approx(0.8)
+    assert second.status == "completed"
+    assert [j.status for j in _judge_runs(db_conn, second.id)] == ["completed"]
 
 
 def test_a_cell_that_raises_leaves_its_message_for_the_run(

@@ -356,6 +356,7 @@ if _shared_dir not in sys.path:
 # cost estimate uses too; re-exported here for the cell evaluators
 # (``tasks._normalize_field_key``) and the tests that import them from tasks.
 from evaluation_planning import (  # noqa: E402,F401
+    UNGRADEABLE_ERROR_TYPE,
     _normalize_field_key,
     _pred_field_matches,
     _reconstruct_expected_keys,
@@ -5332,7 +5333,10 @@ def _finalize_judge_runs_by_rows(db, evaluation_id: str):
     strand it as failed and flip the whole parent to 'failed' despite a
     complete, valid grade. Row count is authoritative: rows>0 means it
     graded; rows==0 means it produced nothing (covers the legitimate
-    up-front "no AI service" failure, which never writes any rows).
+    up-front "no AI service" failure, which never writes any rows). Rows
+    that only record why a pair could not be graded (``ungradeable``) do
+    not count as grading: a judge run with nothing else ends failed with
+    the first such row's reason.
 
     Shared by the batch chord callback and the immediate single-sample
     path — the latter previously never revisited its 'running' judge_run
@@ -5358,12 +5362,26 @@ def _finalize_judge_runs_by_rows(db, evaluation_id: str):
         child_rows = db.query(TaskEvaluation).filter(
             TaskEvaluation.judge_run_id == child.id
         ).count()
+        graded_rows = db.query(TaskEvaluation).filter(
+            TaskEvaluation.judge_run_id == child.id,
+            TaskEvaluation.error_type.is_distinct_from(UNGRADEABLE_ERROR_TYPE),
+        ).count()
         child.samples_evaluated = child_rows
         child.completed_at = _dt.now()
-        if child_rows > 0:
+        if graded_rows > 0:
             child.status = "completed"
             child.error_message = None
             any_child_completed = True
+        elif child_rows > 0:
+            child.status = "failed"
+            child.error_message = (
+                db.query(TaskEvaluation.error_message)
+                .filter(TaskEvaluation.judge_run_id == child.id)
+                .order_by(TaskEvaluation.created_at, TaskEvaluation.id)
+                .limit(1)
+                .scalar()
+            )
+            any_child_failed = True
         else:
             child.status = "failed"
             child.error_message = child.error_message or _no_rows_reason(run_meta)

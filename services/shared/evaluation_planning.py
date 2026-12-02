@@ -84,8 +84,12 @@ def _row_is_terminal_error(metrics: dict | None) -> bool:
 # exhausted credit balance (429), timeouts, a missing or revoked key (401/403,
 # or no key configured at all).
 # The same buckets as ``ai_services.base_service.classify_error_type``, which
-# this module can't import without loading every provider SDK.
-_RETRYABLE_ERROR_TYPES = frozenset({"rate_limit", "timeout", "auth"})
+# this module can't import without loading every provider SDK, plus the rows
+# a cell writes when it could not grade a pair at all (no reference field, no
+# judge run, a config error): they explain a failure, so once the cause is
+# fixed a later run must grade the pair.
+UNGRADEABLE_ERROR_TYPE = "ungradeable"
+_RETRYABLE_ERROR_TYPES = frozenset({"rate_limit", "timeout", "auth", UNGRADEABLE_ERROR_TYPE})
 _RETRYABLE_ERROR_MARKERS = (
     "error code: 429", "rate limit", "rate_limit", "insufficient_quota", "quota",
     "timed out", "timeout", "error code: 401", "error code: 403", "unauthorized",

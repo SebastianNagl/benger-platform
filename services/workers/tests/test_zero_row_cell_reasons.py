@@ -70,6 +70,9 @@ class TestSkips:
         assert row["metrics"]["llm_judge_x"]["error"] == "no reference"
         assert row["passed"] is False
         assert row["prediction"] == "answer"
+        # It explains a failure; a later missing-only run must grade the pair.
+        assert _error_is_retryable(row["metrics"]["llm_judge_x"]) is True
+        assert _row_is_terminal_error(row["metrics"]) is False
 
     def test_a_judge_config_gets_one_row_per_judge_run(self):
         skips = []
