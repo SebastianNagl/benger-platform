@@ -345,6 +345,47 @@ describe('localizedEvalConfigName', () => {
     ).toBe(`Correction (grille /20) (${QWEN})`)
   })
 
+  it('translates a name with a custom judge under its name without a lookup', () => {
+    const QWEN = 'custom-1c724a04-5a18-4d5c-8ec2-f4cc24ac6faf'
+    expect(
+      localizedEvalConfigName(
+        {
+          display_name: 'Korrektur (Raster /20) (API-Service - Qwen3.8-27B ×2 + gpt-5-mini)',
+          metric: 'human_grade',
+          metric_parameters: {
+            judges: [
+              { judge_model_id: QWEN, runs: 2 },
+              { judge_model_id: 'gpt-5-mini' },
+            ],
+          },
+        },
+        fr,
+        definitions,
+      ),
+    ).toBe('Correction (grille /20) (API-Service - Qwen3.8-27B ×2 + gpt-5-mini)')
+    expect(
+      localizedEvalConfigName(
+        {
+          display_name: 'Korrektur (Raster /20) (API-Service - Qwen3.8-27B)',
+          metric: 'human_grade',
+        },
+        fr,
+        definitions,
+      ),
+    ).toBe('Korrektur (Raster /20) (API-Service - Qwen3.8-27B)')
+    expect(
+      localizedEvalConfigName(
+        {
+          display_name: 'Korrektur (Raster /20) (Qwen ×3)',
+          metric: 'human_grade',
+          metric_parameters: { judges: [{ judge_model_id: QWEN, runs: 2 }] },
+        },
+        fr,
+        definitions,
+      ),
+    ).toBe('Korrektur (Raster /20) (Qwen ×3)')
+  })
+
   it("keeps the config's own judge-model suffix and translates the name", () => {
     expect(
       localizedEvalConfigName(

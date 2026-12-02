@@ -23,6 +23,8 @@ judge model, matching the frontend helper ``computeDefaultEvalName`` in
   * base label = the config's existing ``display_name`` or its ``metric``;
   * result = ``f"{base} ({descriptor})"``;
   * idempotent: if ``base`` already ends with ``f"({descriptor})"`` it's left as-is;
+  * a ``base`` ending in the id-only descriptor (written before custom judges
+    were named) has that suffix replaced by the named descriptor;
   * non-judge configs (korrektur_*, automated metrics, judge-less) are untouched.
 
 Only configs whose computed name actually differs from the stored one are
@@ -123,6 +125,9 @@ def compute_default_eval_name(
     if metric.startswith("llm_judge_") and model:
         if base.endswith(f"({model})"):
             return base
+        id_suffix = f" ({_resolve_judge_model(config.get('metric_parameters'))})"
+        if base.endswith(id_suffix):
+            return f"{base[: -len(id_suffix)]} ({model})"
         return f"{base} ({model})"
     return base
 

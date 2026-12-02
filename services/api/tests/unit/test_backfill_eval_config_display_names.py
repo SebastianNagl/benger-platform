@@ -206,3 +206,11 @@ def test_plan_project_names_custom_judge_and_is_idempotent():
     ]
     done = {**cfg, "display_name": named}
     assert plan_project({"evaluation_configs": [done]}, {QWEN_ID: QWEN_NAME}) == []
+
+
+def test_id_suffix_of_custom_judge_is_replaced_by_its_name():
+    stored = f"Bewertungsbogen (LLM Judge) ({QWEN_ID})"
+    cfg = {**_cfg(judges=[{"runs": 1, "judge_model_id": QWEN_ID}]), "display_name": stored}
+    assert plan_project({"evaluation_configs": [cfg]}, {QWEN_ID: QWEN_NAME}) == [
+        (0, stored, f"Bewertungsbogen (LLM Judge) ({QWEN_NAME})")
+    ]

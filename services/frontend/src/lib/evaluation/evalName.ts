@@ -176,9 +176,10 @@ export interface EvalConfigNameLike {
  * the config renders in the reader's language: the metric's own name or one
  * of its `presetNameKeys`, in any UI language, either alone or followed by
  * exactly the judge-model suffix `computeDefaultEvalName` appends for the
- * config's own parameters (` (gpt-5-mini ×3)`; for a custom judge its
- * name when `modelName` knows it, or its id as names written before custom
- * judges were named carry it), which is kept. Any other
+ * config's own parameters (` (gpt-5-mini ×3)`), which is kept. A custom
+ * judge in that suffix may appear under any one-line name, so its name
+ * (looked up through `modelName` or not), an older name or its
+ * `custom-<uuid>` id all match. Any other
  * name, also a known name with another ` (…)` suffix, was typed by someone
  * and stays exactly as stored. Display only: the stored name stays what
  * configs are matched by.
@@ -202,14 +203,35 @@ export function localizedEvalConfigName(
     const model = resolveJudgeModel(config.metric_parameters, lookup)
     if (model) suffixes.add(` (${model})`)
   }
-  for (const [text, key] of knownNames(def)) {
+  const customSuffix = customJudgeSuffixPattern(config.metric_parameters)
+  const names = knownNames(def).sort(([a], [b]) => b.length - a.length)
+  for (const [text, key] of names) {
     if (text === stored) return render(key) ?? name
-    for (const suffix of suffixes) {
-      if (stored === `${text}${suffix}`) {
-        const head = render(key)
-        return head ? `${head}${suffix}` : name
-      }
+    if (!stored.startsWith(text)) continue
+    const suffix = stored.slice(text.length)
+    if (suffixes.has(suffix) || customSuffix?.test(suffix)) {
+      const head = render(key)
+      return head ? `${head}${suffix}` : name
     }
   }
   return name
+}
+
+const CUSTOM_MODEL_PLACEHOLDER = '\u0000'
+
+/** The judge-model suffix of a config with a custom judge, its name unknown:
+ * every custom model stands for any one-line name. `undefined` when no
+ * judge is custom. */
+function customJudgeSuffixPattern(
+  metricParams: MetricParamsLike,
+): RegExp | undefined {
+  const model = resolveJudgeModel(metricParams, (id) =>
+    id.startsWith('custom-') ? CUSTOM_MODEL_PLACEHOLDER : undefined,
+  )
+  if (!model?.includes(CUSTOM_MODEL_PLACEHOLDER)) return undefined
+  const pattern = ` (${model})`
+    .split(CUSTOM_MODEL_PLACEHOLDER)
+    .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+    .join('[^\\n]+')
+  return new RegExp(`^${pattern}$`)
 }
