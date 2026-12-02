@@ -1015,31 +1015,19 @@ class TestTumScope:
             (aggregate_summaries.LLM_LEADERBOARD_ALLOWLIST_DEFAULT,),
         )
 
-    def test_lifted_gate_tum_scope_covers_every_completed_run(
-        self, test_db, seeded, monkeypatch
-    ):
-        # Empty allowlist = gate lifted: the API then queries every project,
-        # so the `tum` snapshot must cover every run too. It used to stay
-        # empty (an org join against no ids), forcing the API into a live
-        # scan of the whole database.
+    def test_lifted_gate_skips_tum_scope(self, test_db, seeded, monkeypatch):
+        # Empty allowlist = gate lifted: the API serves 'all' or 'public' per
+        # caller, so recompute must not aggregate a 'tum' copy of 'all'.
         import aggregate_summaries
 
         monkeypatch.setattr(aggregate_summaries, "_TUM_SCOPE_ORG_IDS", ())
         recompute_llm_leaderboard_scores(test_db)
-        tum = {
-            (r.model_id, r.period, r.metric)
-            for r in test_db.query(LLMLeaderboardScore).filter(
-                LLMLeaderboardScore.project_scope_key == "tum"
-            )
+        scopes = {
+            r.project_scope_key
+            for r in test_db.query(LLMLeaderboardScore)
         }
-        every = {
-            (r.model_id, r.period, r.metric)
-            for r in test_db.query(LLMLeaderboardScore).filter(
-                LLMLeaderboardScore.project_scope_key == "all"
-            )
-        }
-        assert every, "seed must produce rows under the 'all' scope"
-        assert tum == every
+        assert "all" in scopes, "seed must produce rows under the 'all' scope"
+        assert "tum" not in scopes
 
     def test_allowlist_env_parsing(self):
         from aggregate_summaries import parse_org_id_list

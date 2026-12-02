@@ -67,10 +67,10 @@ SCOPES: Tuple[str, ...] = ("all", "public", "tum")
 # leaderboard gate (routers/leaderboards.py) and the worker's `tum` snapshot
 # read it from here, so the snapshot always covers exactly the projects the
 # API asks for. Overridable via LLM_LEADERBOARD_ALLOWLISTED_ORG_IDS
-# (comma-separated org ids; set EMPTY to lift the gate - the `tum` scope then
-# covers every completed run, like `all`). A database whose TUM org has a
-# different id than production (a dev or test stack) must set it, otherwise
-# the gate matches no project.
+# (comma-separated org ids; set EMPTY to lift the gate - the `tum` scope is
+# then not computed and the API serves `all` or `public` per caller). A
+# database whose TUM org has a different id than production (a dev or test
+# stack) must set it, otherwise the gate matches no project.
 LLM_LEADERBOARD_ALLOWLIST_DEFAULT = "a22cbcfa-a5ab-4c7e-b93f-dd5585906a8b"  # TUM
 
 
@@ -548,6 +548,8 @@ def recompute_llm_leaderboard_scores(db: Session) -> int:
     now = datetime.now(timezone.utc)
     upserts = 0
     for scope in SCOPES:
+        if scope == "tum" and not _TUM_SCOPE_ORG_IDS:
+            continue
         for period in PERIODS:
             run_ids = _eval_run_ids_for_scope(db, scope, _period_cutoff(period))
             if not run_ids:
@@ -568,13 +570,11 @@ def _eval_run_ids_for_scope(
         stmt = stmt.join(Project, EvaluationRun.project_id == Project.id).where(
             Project.is_public.is_(True), Project.deleted_at.is_(None)
         )
-    elif scope == "tum" and _TUM_SCOPE_ORG_IDS:
+    elif scope == "tum":
         # Restrict to runs whose project is assigned to a TUM-scope org via
         # the project_organizations junction table. Distinct() guards against
         # the rare case of a project assigned to multiple allowlisted orgs
-        # producing duplicate run_ids. With the allowlist empty (gate lifted)
-        # no restriction applies, matching the API, which then queries every
-        # project.
+        # producing duplicate run_ids.
         stmt = (
             stmt.join(
                 ProjectOrganization,

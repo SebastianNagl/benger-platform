@@ -657,25 +657,37 @@ async def get_llm_leaderboard(
     # are excluded.
     caller_supplied_project_ids = bool(project_ids)
     project_ids = await _intersect_with_allowlisted_org_projects_async(db, project_ids)
-    # An active gate that no project satisfies leaves an EMPTY project list,
-    # and the live aggregation reads an empty list as "no project filter" -
-    # every project, which on a large database cannot finish inside the
-    # statement timeout. An empty trust scope has nothing to rank.
-    trust_scope_is_empty = (
-        bool(_LLM_LEADERBOARD_ALLOWLISTED_ORG_IDS)
-        and not caller_supplied_project_ids
-        and not project_ids
-    )
-
-    if not caller_supplied_project_ids:
+    if not caller_supplied_project_ids and _LLM_LEADERBOARD_ALLOWLISTED_ORG_IDS:
         # Default request: caller wants "the leaderboard" with no project
         # filter. We expanded project_ids to the full trust allowlist
-        # above; the aggregator pre-computes that as scope='tum' twice a
-        # day so we can serve from llm_leaderboard_scores in <100ms
-        # instead of paying the multi-second live-aggregation tax.
+        # above; the aggregator pre-computes that as scope='tum' so we can
+        # serve from llm_leaderboard_scores in <100ms instead of paying the
+        # multi-second live-aggregation tax.
         scope_key: Optional[str] = "tum"
     else:
+        # With the gate lifted the default request uses the caller's own
+        # scope: 'all' for signed-in users, 'public' for anonymous visitors.
         scope_key = _project_scope_key_for_request(project_ids, current_user)
+        if scope_key == "public":
+            project_ids = [
+                row[0]
+                for row in (
+                    await db.execute(
+                        select(Project.id).where(
+                            Project.is_public.is_(True),
+                            Project.deleted_at.is_(None),
+                        )
+                    )
+                ).all()
+            ]
+    # A default scope that matches no project (an active gate no project
+    # satisfies, or no public project for an anonymous caller) leaves an
+    # EMPTY project list, which the live aggregation reads as "no project
+    # filter" - every project, which on a large database cannot finish
+    # inside the statement timeout. An empty scope has nothing to rank.
+    default_scope_is_empty = (
+        scope_key in ("tum", "public") and not project_ids
+    )
 
     # Precomputed scores cover the common case (no per-request evaluation_type
     # filter, average aggregation, no search). Anything outside falls through
@@ -690,6 +702,7 @@ async def get_llm_leaderboard(
         and not search
     )
 
+    served_from_snapshot_scope = use_precomputed
     computed_at: Optional[datetime] = None
     entries: List[Dict[str, Any]]
     if use_precomputed:
@@ -711,7 +724,7 @@ async def get_llm_leaderboard(
             use_precomputed = False
             computed_at = None
     if not use_precomputed:
-        if trust_scope_is_empty:
+        if default_scope_is_empty:
             rows = []
         else:
             try:
@@ -727,14 +740,20 @@ async def get_llm_leaderboard(
                     "timeout (period=%s, aggregation=%s, projects=%s)",
                     period, aggregation, len(project_ids) if project_ids else "all",
                 )
-                raise HTTPException(
-                    status_code=503,
-                    detail=(
+                if served_from_snapshot_scope:
+                    detail = (
                         "The leaderboard for this filter is too large to "
                         "compute live and has no precomputed snapshot yet; "
                         "retry after the next hourly refresh."
-                    ),
-                ) from exc
+                    )
+                else:
+                    detail = (
+                        "The leaderboard for this filter is too large to "
+                        "compute live; narrow the filter (fewer projects, "
+                        "a shorter period, or average aggregation without "
+                        "evaluation type or search filters)."
+                    )
+                raise HTTPException(status_code=503, detail=detail) from exc
         by_model: Dict[str, Dict[str, Any]] = {}
         for r in rows:
             entry = by_model.setdefault(
