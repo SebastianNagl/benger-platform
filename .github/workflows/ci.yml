@@ -5,8 +5,10 @@ name: CI
 # listed in its smoke manifest, see `make test-smoke`). It runs on every PR
 # into dev (day-to-day work) and main (releases), and on pushes to main, where
 # a green gate dispatches the core-updated event to the private release
-# repository, which builds the images and runs the release. The one bypass is
-# the manual notify-extended.yml, for emergencies.
+# repository, which builds the images and runs the release (a push whose tree
+# the release PR's run already tested skips the gate and dispatches at once,
+# see release-tree). The one bypass is the manual notify-extended.yml, for
+# emergencies.
 #
 # The full suites, the coverage floors and the Playwright E2E run every night
 # (nightly-tests.yml, nightly-coverage.yml), and run locally before a PR. A
@@ -36,8 +38,48 @@ permissions:
   contents: read
 
 jobs:
+  # The release PR tested this tree (push to main). A push to main is almost
+  # always the merge of the release PR (dev into main) whose gate just passed
+  # on the same files, so running the gate again tests nothing new. This job
+  # finds the merged PR, its last CI run, checks that every gate job passed
+  # and compares the git tree that run recorded (the Python Lint job's "CI
+  # inputs" notice) with the tree of the main commit: trees, never commit
+  # SHAs, because GitHub's merge commit is another commit than the tested
+  # merge ref. When the trees are equal the gate jobs skip and the downstream
+  # dispatch below runs at once. Anything else (main had commits of its own,
+  # a red or missing run, no record, an API error) runs the full gate as
+  # before (scripts/ci_reuse.py main-push). The gate has no input outside this
+  # repository, so the tree is all there is to compare. The required checks of
+  # a PR are unchanged.
+  release-tree:
+    name: Release PR Tested This Tree
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+      pull-requests: read
+    outputs:
+      reuse: ${{ steps.check.outputs.reuse }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts
+
+      - name: Compare with the release PR's tested tree
+        id: check
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 scripts/ci_reuse.py main-push "$GITHUB_SHA" "$(git rev-parse 'HEAD^{tree}')"
+
+  # The gate jobs below skip a push to main whose tree the release PR already
+  # tested; !cancelled() runs them when release-tree is skipped or failed.
   frontend-lint:
     name: Frontend Lint
+    needs: [release-tree]
+    if: ${{ !cancelled() && needs.release-tree.outputs.reuse != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -76,6 +118,8 @@ jobs:
     # Jest's --shard splits by suite, deterministically. Coverage and its
     # thresholds run at night (make test-frontend in nightly-tests.yml).
     name: Frontend Tests (${{ matrix.shard }})
+    needs: [release-tree]
+    if: ${{ !cancelled() && needs.release-tree.outputs.reuse != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: ${{ inputs.full && 15 || 10 }}
     strategy:
@@ -107,10 +151,20 @@ jobs:
 
   python-checks:
     name: Python Lint
+    needs: [release-tree]
+    if: ${{ !cancelled() && needs.release-tree.outputs.reuse != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
+
+      # The push to main compares its tree with this one (release-tree). On
+      # a pull_request run the checkout is the tested merge commit. Recorded
+      # first, so it exists even when a later step of the job fails (the
+      # push then finds the job red and runs the gate).
+      - name: Record the tested tree (PR into main)
+        if: github.event_name == 'pull_request' && github.base_ref == 'main'
+        run: python3 scripts/ci_reuse.py record tree="$(git rev-parse 'HEAD^{tree}')"
 
       - name: Set up Python
         uses: actions/setup-python@v7
@@ -149,7 +203,7 @@ jobs:
       # (check_smoke.py); stdlib only, so it runs here.
       - name: Lint + test Python client and repo scripts
         run: |
-          pipx run ruff==0.16.9 check clients/python/ scripts/check_smoke.py scripts/tests/
+          pipx run ruff==0.16.9 check clients/python/ scripts/check_smoke.py scripts/ci_reuse.py scripts/tests/
           pip install httpx pytest
           python -m pytest -q clients/python/tests scripts/tests
 
@@ -184,6 +238,8 @@ jobs:
   # stack is built for the Playwright E2E run in nightly-tests.yml.
   python-tests:
     name: ${{ matrix.shard }} tests
+    needs: [release-tree]
+    if: ${{ !cancelled() && needs.release-tree.outputs.reuse != 'true' }}
     runs-on: ubuntu-latest
     # The limit only catches a hung run.
     timeout-minutes: ${{ inputs.full && 15 || 10 }}
@@ -334,8 +390,14 @@ jobs:
   # passes CI.
   notify-extended:
     name: Trigger downstream rebuild
-    needs: [frontend-lint, frontend-tests, python-checks, python-tests]
-    if: github.event_name == 'push'
+    needs: [release-tree, frontend-lint, frontend-tests, python-checks, python-tests]
+    # After the gate passed here, or at once when the release PR's run passed
+    # on this tree (release-tree).
+    if: >-
+      !cancelled() && github.event_name == 'push'
+      && (needs.release-tree.outputs.reuse == 'true'
+          || (needs.frontend-lint.result == 'success' && needs.frontend-tests.result == 'success'
+              && needs.python-checks.result == 'success' && needs.python-tests.result == 'success'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
