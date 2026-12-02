@@ -433,6 +433,34 @@ describe('CustomModelFormModal', () => {
       })
     })
 
+    it('create: the thinking switch is declared off', async () => {
+      const user = userEvent.setup()
+      render(
+        <CustomModelFormModal
+          isOpen
+          onClose={mockOnClose}
+          onSaved={mockOnSaved}
+        />,
+      )
+      await fillRequired(user)
+      await user.selectOptions(
+        screen.getByTestId('custom-model-reasoning-select'),
+        'enable_thinking',
+      )
+      await user.click(screen.getByTestId('custom-model-form-submit'))
+      await waitFor(() => expect(customModelsAPI.create).toHaveBeenCalled())
+      const payload = (customModelsAPI.create as jest.Mock).mock.calls[0][0]
+      expect(payload.default_config).toEqual({
+        reasoning_config: {
+          parameter: 'enable_thinking',
+          type: 'select',
+          values: ['off', 'on'],
+          default: 'off',
+          label: 'Thinking',
+        },
+      })
+    })
+
     it('edit: changing the knob merges with other default_config keys', async () => {
       const user = userEvent.setup()
       const modelWithConfig: CustomModel = {

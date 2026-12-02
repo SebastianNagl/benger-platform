@@ -385,6 +385,11 @@ class UserAwareAIService:
             )
             if not isinstance(reasoning_param, str):
                 reasoning_param = None
+            # The declared default: what the thinking switch sends when the
+            # call carries no value of its own (judges, sheet generation).
+            reasoning_default = (
+                reasoning_cfg.get("default") if isinstance(reasoning_cfg, dict) else None
+            )
 
             service = OpenAICompatibleService(
                 base_url=model.base_url,
@@ -394,6 +399,7 @@ class UserAwareAIService:
                 output_cost_per_million=model.output_cost_per_million,
                 supports_seed=supports_seed,
                 reasoning_param=reasoning_param,
+                reasoning_default=reasoning_default,
                 timeout_s=custom_model_request_timeout(model),
             )
             service._key_resolution_route = key_route

@@ -237,3 +237,42 @@ def _reset_extension_context(task_id=None, **_):
     except ValueError:
         # Reset from another context (eager/thread pools): just clear it.
         extension_activation.set_context(None)
+
+
+# Provider-call deadline per task: the provider clients cap one call and skip
+# a retry by what is left before the task's soft time limit
+# (ai_services.call_deadline), so a slow provider fails the job in time for
+# it to record why, instead of the hard limit killing it mid-call.
+_call_deadline_tokens = {}
+
+
+def _task_soft_limit(task):
+    """The soft time limit the task runs under: the one sent with this call
+    (``request.timelimit`` is ``(hard, soft)``), else the task's own, else
+    the app default."""
+    timelimit = getattr(getattr(task, "request", None), "timelimit", None)
+    if isinstance(timelimit, (tuple, list)) and len(timelimit) == 2 and timelimit[1]:
+        return timelimit[1]
+    return getattr(task, "soft_time_limit", None) or app.conf.task_soft_time_limit
+
+
+@task_prerun.connect(weak=False)
+def _set_call_deadline(task_id=None, task=None, **_):
+    try:
+        from ai_services.call_deadline import seconds_before_soft_limit, set_deadline
+
+        _call_deadline_tokens[task_id] = set_deadline(
+            seconds_before_soft_limit(_task_soft_limit(task))
+        )
+    except Exception:  # pragma: no cover - never block a task
+        pass
+
+
+@task_postrun.connect(weak=False)
+def _reset_call_deadline(task_id=None, **_):
+    token = _call_deadline_tokens.pop(task_id, None)
+    if token is None:
+        return
+    from ai_services.call_deadline import reset_deadline
+
+    reset_deadline(token)

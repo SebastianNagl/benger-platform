@@ -99,6 +99,7 @@ export const REASONING_PARAM_OPTIONS = [
   'thinking_budget',
   'thinking_token_budget',
   'prompt_mode',
+  'enable_thinking',
 ] as const
 
 const emptyForm: FormState = {
@@ -178,6 +179,16 @@ const REASONING_CONFIG_TEMPLATES: Record<string, Record<string, unknown>> = {
     values: ['reasoning'],
     default: 'reasoning',
     label: 'Thinking/Reasoning Mode',
+  },
+  // The vLLM / Qwen thinking switch (sent as chat_template_kwargs). Off at
+  // first: the knob is declared to switch thinking off for the calls that
+  // carry no value of their own, such as judges.
+  enable_thinking: {
+    parameter: 'enable_thinking',
+    type: 'select',
+    values: ['off', 'on'],
+    default: 'off',
+    label: 'Thinking',
   },
   thinking_budget: {
     parameter: 'thinking_budget',

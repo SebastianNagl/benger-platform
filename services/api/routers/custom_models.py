@@ -165,9 +165,10 @@ class CustomModelCreate(BaseModel):
         le=MAX_REQUEST_TIMEOUT_SECONDS,
         strict=True,
         description=(
-            "Seconds one request to this endpoint may take before it is "
-            "cancelled and retried. The answer is not streamed, so a "
-            "reasoning model needs enough time for its whole output. "
+            "Seconds this endpoint may stay silent (before its streamed "
+            "answer starts, and between two of its chunks) before the "
+            "request is cancelled; a timed-out request is retried once. A "
+            "model that keeps streaming is not cut off. "
             f"{MIN_REQUEST_TIMEOUT_SECONDS}-{MAX_REQUEST_TIMEOUT_SECONDS}; "
             f"null = the default ({DEFAULT_REQUEST_TIMEOUT_SECONDS})."
         ),
@@ -210,9 +211,10 @@ class CustomModelUpdate(BaseModel):
         le=MAX_REQUEST_TIMEOUT_SECONDS,
         strict=True,
         description=(
-            "Seconds one request to this endpoint may take before it is "
-            "cancelled and retried. The answer is not streamed, so a "
-            "reasoning model needs enough time for its whole output. "
+            "Seconds this endpoint may stay silent (before its streamed "
+            "answer starts, and between two of its chunks) before the "
+            "request is cancelled; a timed-out request is retried once. A "
+            "model that keeps streaming is not cut off. "
             f"{MIN_REQUEST_TIMEOUT_SECONDS}-{MAX_REQUEST_TIMEOUT_SECONDS}; "
             f"null = the default ({DEFAULT_REQUEST_TIMEOUT_SECONDS})."
         ),

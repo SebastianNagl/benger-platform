@@ -211,10 +211,11 @@ HTTP_PATH_CASES = [
     ("rate limit 429", lambda: RetryableUpstreamError('HTTP 429: {"error":"too many requests"}', status=429), True, "rate_limit"),
     ("exhausted quota 429", lambda: RetryableUpstreamError('HTTP 429: {"error":{"code":"insufficient_quota"}}', status=429), False, "rate_limit"),
     ("server error 503", lambda: RetryableUpstreamError("HTTP 503: upstream unavailable", status=503), True, "api_error"),
-    ("timeout", lambda: asyncio.TimeoutError(), True, "timeout"),
     ("connection reset", lambda: aiohttp.ServerDisconnectedError(), True, "api_error"),
     ("unresolvable host", _aiohttp_dns_failure, False, "api_error"),
 ]
+# A timeout is retryable, but these paths retry it once only and then mark
+# the response not retryable (test_http_path_timeout_is_retried_once).
 
 # Custom endpoints alone pass the url_guard pre-flight.
 CUSTOM_CASES = HTTP_PATH_CASES + [
@@ -306,7 +307,7 @@ def _raising_aiohttp(exc, calls=None):
 
     fake = types.SimpleNamespace(
         ClientSession=_Session,
-        ClientTimeout=lambda total=None: total,
+        ClientTimeout=lambda total=None, **limits: total,
         ClientConnectionError=aiohttp.ClientConnectionError,
     )
     return fake
@@ -498,6 +499,28 @@ def test_http_path_transient_errors_keep_backoff(run, factory, monkeypatch, reco
     assert result["metadata"]["retryable"] is True
     assert len(calls) == 6
     assert len(recorded_backoff) == 5
+
+
+@pytest.mark.parametrize(
+    "run",
+    [pytest.param(_run_deepinfra, id="deepinfra"), pytest.param(_run_custom, id="custom")],
+)
+def test_http_path_timeout_is_retried_once(run, monkeypatch, recorded_backoff):
+    # A timed-out call usually times out again and each try costs the whole
+    # timeout: one retry, then the response says the retry is spent, so a
+    # caller's own retry loop (sheet generation, judges) stops too.
+    exc = asyncio.TimeoutError()
+    assert classify_retryable(exc) is True
+    calls: list = []
+
+    result = run(asyncio.TimeoutError(), monkeypatch, calls)
+
+    assert result["success"] is False
+    assert result["metadata"]["error_type"] == "timeout"
+    assert result["metadata"]["retryable"] is False
+    assert result["metadata"]["retry_stop_reason"] == "timeout_retried"
+    assert len(calls) == 2
+    assert len(recorded_backoff) == 1
 
 
 class TestClassifierRules:
