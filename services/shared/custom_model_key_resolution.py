@@ -10,8 +10,9 @@ Route                        Conditions
 ``source="user"``            the invoking user stored a personal credential
                              (always wins)
 ``source="org"``             no personal credential AND a live
-                             ``ModelOrganization`` share AND the user is an
-                             ACTIVE member of that org AND the org provides
+                             ``ModelOrganization`` share AND the user may
+                             spend that org's keys (``org_key_access``: an
+                             ACTIVE member, or a superadmin) AND the org provides
                              keys in the scope (``require_private_keys``
                              falsy for the org or, with a group override, for
                              the project's group / one of the user's groups)
@@ -22,7 +23,8 @@ Route                        Conditions
 
 Org scoping: pass ``organization_id`` to resolve against ONE org context (the
 available-models lane, where the caller supplies the org header), or
-``search_user_orgs=True`` to consider every org the user actively belongs to
+``search_user_orgs=True`` to consider every org whose keys the user may spend,
+i.e. the orgs they actively belong to, or every org for a superadmin
 (context-free lanes: the /test probe, response annotations). With neither, the
 resolution is personal-only — matching generation without org context. When
 several orgs could supply a shared key, the lowest org id wins so the answer
@@ -45,6 +47,7 @@ from custom_model_credential_service import (
     get_credential_model_ids_async,
 )
 from custom_model_org_credential_service import get_org_credential_async
+from org_key_access import spendable_org_ids_async
 
 logger = logging.getLogger(__name__)
 
@@ -85,7 +88,6 @@ async def resolve_custom_model_credentials_async(
         Organization,
         OrganizationGroup,
         OrganizationGroupMembership,
-        OrganizationMembership,
     )
 
     model_ids = [m.id for m in models]
@@ -94,25 +96,22 @@ async def resolve_custom_model_credentials_async(
 
     personal_ids = await get_credential_model_ids_async(db, user_id)
 
-    # Candidate org routes: live share x the user's ACTIVE memberships.
+    # Candidate org routes: live share x the orgs whose keys the user may
+    # spend (org_key_access: active membership, or superadmin).
     org_route_candidates: List = []
     if organization_id or search_user_orgs:
-        stmt = (
-            select(ModelOrganization.model_id, ModelOrganization.organization_id)
-            .join(
-                OrganizationMembership,
-                OrganizationMembership.organization_id
-                == ModelOrganization.organization_id,
-            )
-            .where(
-                ModelOrganization.model_id.in_(model_ids),
-                OrganizationMembership.user_id == user_id,
-                OrganizationMembership.is_active.is_(True),
-            )
-        )
+        stmt = select(
+            ModelOrganization.model_id, ModelOrganization.organization_id
+        ).where(ModelOrganization.model_id.in_(model_ids))
         if organization_id:
             stmt = stmt.where(ModelOrganization.organization_id == organization_id)
-        org_route_candidates = (await db.execute(stmt)).all()
+        shares = (await db.execute(stmt)).all()
+        spendable = await spendable_org_ids_async(
+            db, user_id, {oid for _, oid in shares}
+        )
+        org_route_candidates = [
+            (mid, oid) for mid, oid in shares if str(oid) in spendable
+        ]
 
     paying_org_ids: set = set()
     org_cred_pairs: set = set()

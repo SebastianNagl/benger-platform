@@ -52,39 +52,13 @@ class OrgApiKeyService:
         return self.encryption_service.decrypt_api_key(record.encrypted_key)
 
     def _user_may_spend_org_key(self, db: Session, user_id: str, org_id: str) -> bool:
-        """Active org membership or superadmin — fail-closed.
+        """Active org membership or superadmin (``org_key_access``): an org
+        that pays (``require_private_keys`` False) pays for its members and
+        superadmins, not for anyone who reaches a dispatch with its id
+        (unvalidated headers, historical first-org fallbacks)."""
+        from org_key_access import user_may_spend_org_keys
 
-        Mirrors the BYOM lane's ``_user_is_active_org_member`` gate: an org
-        that pays (``require_private_keys`` False) pays for its members, not
-        for anyone who reaches a dispatch with its id (unvalidated headers,
-        historical first-org fallbacks).
-        """
-        try:
-            from models import OrganizationMembership, User
-
-            member = (
-                db.query(OrganizationMembership)
-                .filter(
-                    OrganizationMembership.user_id == str(user_id),
-                    OrganizationMembership.organization_id == str(org_id),
-                    OrganizationMembership.is_active == True,  # noqa: E712
-                )
-                .first()
-            )
-            if member is not None:
-                return True
-            row = (
-                db.query(User.is_superadmin).filter(User.id == str(user_id)).first()
-            )
-            return bool(row and row[0])
-        except Exception:
-            logger.warning(
-                "org-key membership check failed for user %s / org %s; refusing org key",
-                user_id,
-                org_id,
-                exc_info=True,
-            )
-            return False
+        return user_may_spend_org_keys(db, user_id, org_id)
 
     def resolve_api_key(
         self,
