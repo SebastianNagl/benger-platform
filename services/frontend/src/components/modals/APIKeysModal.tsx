@@ -122,7 +122,7 @@ export function APIKeysModal({ isOpen, onClose }: APIKeysModalProps) {
                 <TabsContent value="providers" className="mt-0">
                   {providerKeys}
                 </TabsContent>
-                <TabsContent value="access" className="mt-0">
+                <TabsContent value="access" className="mt-0" forceMount>
                   {isOpen && <ProfileAccessKeysSection />}
                 </TabsContent>
               </Tabs>

@@ -22,7 +22,9 @@ const pick = (root: Tree) => ({
   ...leaves(root.accessKeys as Tree, 'accessKeys'),
   'admin.organizations.accessKeys': ((root.admin as Tree).organizations as Tree)
     .accessKeys as string,
-  'profile.accessKeys': (root.profile as Tree).accessKeys as string,
+  'profile.apiKeysTabProviders': (root.profile as Tree)
+    .apiKeysTabProviders as string,
+  'profile.apiKeysTabAccess': (root.profile as Tree).apiKeysTabAccess as string,
   ...leaves(
     ((root.search as Tree).pages as Tree).adminAccessKeys as Tree,
     'search.pages.adminAccessKeys',
