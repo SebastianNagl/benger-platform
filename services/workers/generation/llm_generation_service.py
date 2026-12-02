@@ -23,6 +23,7 @@ import re
 import tasks
 from typing import Any, Dict, Optional
 from ai_services.request_capture import build_request_record, request_sha256
+from generation.endpoint_slots import is_custom_model_id
 from generation_fidelity import (
     AnswerFormat,
     answer_format,
@@ -63,6 +64,41 @@ SEED_DECLARED_UNSUPPORTED = "declared_unsupported"
 SEED_UNSUPPORTED_BY_MODEL = "unsupported_by_model"
 
 
+# Reasoning knobs of a run's model_config that are passed to the provider.
+_ALWAYS_FORWARDED_KNOBS = (
+    "reasoning_effort",  # OpenAI o-series
+    "thinking_budget",  # Anthropic / Qwen
+    "prompt_mode",  # Mistral
+    "thinking_token_budget",  # Cohere
+)
+
+
+def _reasoning_kwargs(
+    model_config: dict[str, Any] | None,
+    seed: int | None,
+    experiments: bool,
+    model_id: str,
+) -> dict[str, Any]:
+    """The ``seed`` and reasoning keyword arguments of a provider call.
+
+    ``enable_thinking`` ("on" / "off", Qwen / Gemma / Nemotron chat
+    templates) reaches a catalog model only with ``variant_experiments``; a
+    custom model's row declares the knob itself, so its run value is always
+    sent.
+    """
+    kwargs: dict[str, Any] = {"seed": seed}
+    if not model_config:
+        return kwargs
+    for knob in _ALWAYS_FORWARDED_KNOBS:
+        if knob in model_config:
+            kwargs[knob] = model_config[knob]
+    if "enable_thinking" in model_config and (
+        experiments or is_custom_model_id(model_id)
+    ):
+        kwargs["enable_thinking"] = model_config["enable_thinking"]
+    return kwargs
+
+
 def _seed_not_sent(
     requested_seed: Optional[int], metadata: Dict[str, Any], model_id: str
 ) -> Optional[Dict[str, Any]]:
@@ -76,8 +112,6 @@ def _seed_not_sent(
     """
     if requested_seed is None or metadata.get("seed") is not None:
         return None
-    from generation.endpoint_slots import is_custom_model_id
-
     return {
         "requested": requested_seed,
         "reason": (
@@ -1114,32 +1148,9 @@ def generate_llm_responses_impl(
                         # ai_service.generate{,_structured}() call sites
                         # below receive it via **reasoning_kwargs without
                         # needing per-site changes.
-                        reasoning_kwargs = {"seed": seed}
-                        if model_config:
-                            # OpenAI o-series: reasoning_effort
-                            if "reasoning_effort" in model_config:
-                                reasoning_kwargs["reasoning_effort"] = model_config[
-                                    "reasoning_effort"
-                                ]
-                            # Anthropic/Qwen: thinking_budget
-                            if "thinking_budget" in model_config:
-                                reasoning_kwargs["thinking_budget"] = model_config[
-                                    "thinking_budget"
-                                ]
-                            # Mistral: prompt_mode
-                            if "prompt_mode" in model_config:
-                                reasoning_kwargs["prompt_mode"] = model_config["prompt_mode"]
-                            # Cohere: thinking_token_budget
-                            if "thinking_token_budget" in model_config:
-                                reasoning_kwargs["thinking_token_budget"] = model_config[
-                                    "thinking_token_budget"
-                                ]
-                            # Qwen / Gemma / Nemotron chat templates on
-                            # DeepInfra: enable_thinking ("on" / "off")
-                            if experiments and "enable_thinking" in model_config:
-                                reasoning_kwargs["enable_thinking"] = model_config[
-                                    "enable_thinking"
-                                ]
+                        reasoning_kwargs = _reasoning_kwargs(
+                            model_config, seed, experiments, model_id
+                        )
                         # Apply model-specific parameter constraints (final
                         # guardrail after the precedence chain). Clamping
                         # also patches `_provenance.temperature.value` so

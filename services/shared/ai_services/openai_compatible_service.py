@@ -646,6 +646,7 @@ class OpenAICompatibleService(BaseAIService):
         from bounded_http import (
             COMPLETION_MAX_BODY_BYTES,
             ERROR_BODY_MAX_BYTES,
+            STREAM_MAX_BODY_BYTES,
             read_capped_json,
             read_capped_text,
         )
@@ -700,7 +701,7 @@ class OpenAICompatibleService(BaseAIService):
                 if "text/event-stream" in content_type.lower():
                     state.streamed = True
                     return await _read_event_stream(
-                        response, COMPLETION_MAX_BODY_BYTES, state
+                        response, STREAM_MAX_BODY_BYTES, state
                     )
                 # An endpoint that ignores ``stream`` answers with one JSON
                 # body. An oversized one raises ResponseTooLargeError: a

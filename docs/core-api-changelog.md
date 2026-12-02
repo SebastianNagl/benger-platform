@@ -2727,8 +2727,7 @@ API change).
   - `ai_services.call_deadline` (`remaining_seconds`, `call_deadline`,
     `set_deadline` / `reset_deadline`, `seconds_before_soft_limit`): the
     worker gives every task a deadline 30 s before its soft time limit
-    (`worker_celery`, `task_prerun`). The extended Bewertungsbogen job
-    wrapper reads it to stop starting provider calls.
+    (`worker_celery`, `task_prerun`).
   - The OpenAI-compatible custom-model client streams its answers, so the
     row's `request_timeout_seconds` bounds silence, not the whole answer.
     A timeout is retried once at most, Celery's `SoftTimeLimitExceeded`

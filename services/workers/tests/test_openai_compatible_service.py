@@ -551,6 +551,53 @@ class TestBodySizeCap:
         assert "too large" in result["error"].lower()
         assert resp.content.bytes_read == 0
 
+    @staticmethod
+    def _event_stream(n_tokens, token="x", chunk_size=64 * 1024):
+        """A vLLM-style SSE answer: one chunk event per token, then a
+        finish event and [DONE], split into fixed-size network chunks."""
+        event = (
+            'data: {"id": "chatcmpl-0123456789abcdef", "object": '
+            '"chat.completion.chunk", "created": 1764633600, "model": '
+            '"qwen3-reasoning", "choices": [{"index": 0, "delta": '
+            '{"content": "%s"}, "logprobs": null, "finish_reason": null}]}\n\n'
+        ) % token
+        body = (
+            event * n_tokens
+            + 'data: {"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]}\n\n'
+            + "data: [DONE]\n\n"
+        ).encode()
+        resp = _FakeResponse(
+            200, chunks=[body[i:i + chunk_size] for i in range(0, len(body), chunk_size)]
+        )
+        resp.content_type = "text/event-stream"
+        return resp, len(body)
+
+    def test_streamed_answer_larger_than_one_json_body_is_read_in_full(self, fake_http):
+        # About 12 MiB on the wire: a long reasoning answer at vLLM's
+        # ~250 bytes per token event, beyond the 8 MiB one-body cap.
+        resp, size = self._event_stream(50_000)
+        assert size > 8 * 1024 * 1024
+        fake_http.response = resp
+        result = _service().generate("q", "s", model_name=PK)
+        assert result["success"] is True, result.get("error")
+        assert result["content"] == "x" * 50_000
+        assert resp.content.bytes_read == size
+
+    def test_streamed_answer_over_the_stream_cap_fails_fast(
+        self, fake_http, recorded_sleeps
+    ):
+        token = "y" * (256 * 1024)
+        resp, size = self._event_stream(300, token=token, chunk_size=1024 * 1024)
+        assert size > 64 * 1024 * 1024
+        fake_http.responses = [resp]
+        result = _service().generate("q", "s", model_name=PK)
+        assert result["success"] is False
+        assert "too large" in result["error"].lower()
+        assert result["metadata"]["retry_count"] == 1
+        assert recorded_sleeps == []
+        assert fake_http.calls == 1
+        assert resp.content.bytes_read <= 64 * 1024 * 1024 + 1024 * 1024
+
     def test_huge_5xx_error_body_is_truncated_and_still_retried(
         self, fake_http, recorded_sleeps
     ):
