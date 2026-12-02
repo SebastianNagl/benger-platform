@@ -345,7 +345,9 @@ async def test_org_key_access_rule(async_test_db):
         assert (await spendable_org_ids_async(db, user_id, [org_id])) == (
             {org_id} if allowed else set()
         )
-    assert await db.run_sync(lambda s: user_may_spend_org_keys(s, None, org_id)) is False
+    assert (
+        await db.run_sync(lambda s: user_may_spend_org_keys(s, None, org_id)) is False
+    )
     assert await spendable_org_ids_async(db, w["superadmin"].id, []) == set()
 
 
