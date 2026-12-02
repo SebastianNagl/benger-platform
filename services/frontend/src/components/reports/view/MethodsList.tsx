@@ -1,5 +1,10 @@
+import { sheetNames } from '@/lib/evaluation/gradingSheets'
 import { formatCount, scaleLabel } from '@/lib/reports/format'
-import type { ReportConfigRef, ReportMethod } from '@/types/report'
+import type {
+  ReportConfigRef,
+  ReportMethod,
+  ReportSheetComparison,
+} from '@/types/report'
 import type { TranslateFn } from './chartTheme'
 import { SubHeading } from './ReportSection'
 
@@ -7,6 +12,8 @@ interface MethodsListProps {
   /** Methods actually used by the visible configs (non-derived). */
   methods: ReportMethod[]
   configs: ReportConfigRef[]
+  /** Human grading vs method pairs that rest on a grading sheet. */
+  sheetComparisons?: ReportSheetComparison[]
   labelFor: (metricId: string) => string
   locale: string
   t: TranslateFn
@@ -16,6 +23,7 @@ interface MethodsListProps {
 export function MethodsList({
   methods,
   configs,
+  sheetComparisons = [],
   labelFor,
   locale,
   t,
@@ -58,12 +66,81 @@ export function MethodsList({
               {t('reports.view.samples', {
                 n: formatCount(c.n, locale),
               })}
+              {c.sheets && c.sheets.length > 0 && (
+                <>
+                  {' · '}
+                  <span data-testid="config-sheet">
+                    {t('reports.view.sheetOfConfig', {
+                      sheet: sheetNames(c.sheets, t),
+                    })}
+                  </span>
+                </>
+              )}
             </li>
           ))}
         </ul>
       )}
+      {sheetComparisons.length > 0 && (
+        <div className="mt-4" data-testid="sheet-comparisons">
+          <SubHeading>{t('reports.view.sheetComparisonsTitle')}</SubHeading>
+          <p className="mb-2 text-sm text-zinc-600 dark:text-zinc-400">
+            {t('reports.view.sheetComparisonsIntro')}
+          </p>
+          <ul className="space-y-1 text-sm">
+            {sheetComparisons.map((cmp) => (
+              <li
+                key={`${cmp.human_config_id}|${cmp.method_config_id}`}
+                className="flex flex-wrap items-center gap-2"
+                data-testid="sheet-comparison"
+                data-cross-sheet={cmp.cross_sheet ? 'true' : 'false'}
+              >
+                <span className="text-zinc-800 dark:text-zinc-200">
+                  {t('reports.view.sheetComparisonRow', {
+                    human: configName(
+                      configs,
+                      cmp.human_config_id,
+                      cmp.human_metric,
+                      labelFor,
+                    ),
+                    humanSheets: sheetNames(cmp.human_sheets, t),
+                    method: configName(
+                      configs,
+                      cmp.method_config_id,
+                      cmp.method_metric,
+                      labelFor,
+                    ),
+                    methodSheets: sheetNames(cmp.method_sheets, t),
+                  })}
+                </span>
+                <span
+                  className={
+                    cmp.cross_sheet
+                      ? 'rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-800 dark:bg-amber-900/30 dark:text-amber-300'
+                      : 'rounded-full bg-zinc-100 px-2 py-0.5 text-xs text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300'
+                  }
+                >
+                  {cmp.cross_sheet
+                    ? t('gradingSheet.crossSheet')
+                    : t('gradingSheet.sameSheet')}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </div>
   )
+}
+
+/** A config's name for a sentence: its display name, else its judge, else its metric. */
+function configName(
+  configs: ReportConfigRef[],
+  configId: string,
+  metric: string,
+  labelFor: (metricId: string) => string,
+): string {
+  const config = configs.find((c) => c.id === configId)
+  return config?.name || config?.judge_label || labelFor(metric)
 }
 
 function categoryLabel(category: string, t: TranslateFn): string {

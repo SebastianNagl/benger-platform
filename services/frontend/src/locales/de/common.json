@@ -4884,7 +4884,14 @@
         "jointTitle": "Gemeinsame Tests (Wald)",
         "test": "Test",
         "fitTitle": "Modellanpassung"
-      }
+      },
+      "crossSheetCell": "Die Methoden hinter diesem Wert wurden an verschiedenen Bewertungsbögen bewertet.",
+      "crossSheetNote": "Mit * markierte Zellen vergleichen Ergebnisse, die an verschiedenen Bewertungsbögen bewertet wurden. Sie werden angezeigt, sagen aber weniger aus als ein Vergleich auf einem gemeinsamen Bogen.",
+      "correlationPairsTitle": "Korrelation je Methodenpaar",
+      "correlationPairsDescription": "Jedes Paar wird nach Aufgabe und Einreichung zugeordnet und nennt den Bewertungsbogen beider Seiten. Ein Paar über verschiedene Bögen vergleicht zwei verschiedene Kriteriensätze.",
+      "pairMethods": "Methoden",
+      "pairSheets": "Bewertungsbögen",
+      "pairMatched": "Zugeordnet"
     },
     "resultsTable": {
       "noResults": "Keine Evaluierungsergebnisse verfügbar",
@@ -5212,7 +5219,8 @@
       "missingCategoryOne": "1 Eintrag ohne automatischen Code zählt als Kategorie (missing).",
       "missingExcludedOne": "1 Eintrag ohne automatischen Code bleibt außen vor.",
       "betweenCodersOne": "Zwischen den {coders} menschlichen Kodierenden auf dem 1 mehrfach kodierten Eintrag: Fleiss' Kappa {kappa}, alle Kodierenden stimmen bei {agreement} überein.",
-      "version": "Version {version}"
+      "version": "Version {version}",
+      "sheetOf": "Bewertungsbogen: {sheet}"
     }
   },
   "legal": {
@@ -6465,7 +6473,11 @@
         "usedByEntry": "{run} ({measure})",
         "completed": "Abgeschlossen",
         "recordedOnly": "Zu sehen sind nur die vom Lauf festgehaltenen Werte: Die gespeicherte Validierung ist nicht mehr verfügbar, oder die Autorin oder der Autor des Berichts konnte ihr Kodierprojekt nicht öffnen."
-      }
+      },
+      "sheetComparisonsTitle": "Bewertungsbögen von menschlicher Bewertung und Methoden",
+      "sheetComparisonsIntro": "Eine menschliche Note und eine KI-Methode können an verschiedenen Bewertungsbögen bewertet sein. Über zwei Bögen hinweg verglichen sagen ihre Ergebnisse weniger aus als auf einem gemeinsamen Bogen.",
+      "sheetComparisonRow": "{human} ({humanSheets}) gegen {method} ({methodSheets})",
+      "sheetOfConfig": "Bewertungsbogen: {sheet}"
     },
     "title": "Berichte",
     "noReports": "Keine veröffentlichten Berichte",
@@ -10784,5 +10796,15 @@
       "grader_reflection": "Einschätzung der Korrektur (4 Items)",
       "grader_workload": "Belastung bei der Korrektur (3 Items)"
     }
+  },
+  "gradingSheet": {
+    "of": "Bewertungsbogen: {sheet}",
+    "private": "Bewertungsbogen eines privaten Modells",
+    "sourceLlm": "KI-Entwurf eines Bewertungsbogens",
+    "sourceLlmEdited": "Bearbeiteter Bewertungsbogen",
+    "sourceHuman": "Selbst geschriebener Bewertungsbogen",
+    "sourceUnknown": "Bewertungsbogen",
+    "sameSheet": "Gleicher Bewertungsbogen",
+    "crossSheet": "Verschiedene Bewertungsbögen"
   }
 }

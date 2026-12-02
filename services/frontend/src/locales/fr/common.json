@@ -4884,7 +4884,14 @@
         "jointTitle": "Tests conjoints (Wald)",
         "test": "Test",
         "fitTitle": "Ajustement"
-      }
+      },
+      "crossSheetCell": "Les méthodes derrière cette valeur ont été évaluées sur des grilles d'évaluation différentes.",
+      "crossSheetNote": "Les cellules marquées d'un * comparent des résultats évalués sur des grilles différentes. Elles sont affichées, mais en disent moins qu'une comparaison sur une grille commune.",
+      "correlationPairsTitle": "Corrélation par paire de méthodes",
+      "correlationPairsDescription": "Chaque paire est appariée par tâche et par soumission, avec la grille d'évaluation des deux côtés. Une paire sur des grilles différentes compare deux jeux de critères différents.",
+      "pairMethods": "Méthodes",
+      "pairSheets": "Grilles d'évaluation",
+      "pairMatched": "Appariés"
     },
     "resultsTable": {
       "noResults": "Aucun résultat d'évaluation disponible",
@@ -5212,7 +5219,8 @@
       "missingCategoryOne": "1 élément sans code automatique compte comme la catégorie (missing).",
       "missingExcludedOne": "1 élément sans code automatique est écarté.",
       "betweenCodersOne": "Entre les {coders} codeurs humains sur le seul élément codé plusieurs fois : kappa de Fleiss {kappa}, tous les codeurs s'accordent sur {agreement}.",
-      "version": "version {version}"
+      "version": "version {version}",
+      "sheetOf": "Grille d'évaluation : {sheet}"
     }
   },
   "legal": {
@@ -6465,7 +6473,11 @@
         "usedByEntry": "{run} ({measure})",
         "completed": "Terminée",
         "recordedOnly": "Seules les valeurs enregistrées par l'exécution sont affichées : la validation enregistrée n'est plus disponible, ou l'auteur du rapport ne pouvait pas ouvrir son projet de codage."
-      }
+      },
+      "sheetComparisonsTitle": "Grilles d'évaluation de la notation humaine et des méthodes",
+      "sheetComparisonsIntro": "Une note humaine et une méthode d'IA peuvent être évaluées sur des grilles différentes. Comparés sur deux grilles, leurs résultats en disent moins que sur une grille commune.",
+      "sheetComparisonRow": "{human} ({humanSheets}) contre {method} ({methodSheets})",
+      "sheetOfConfig": "Grille d'évaluation : {sheet}"
     },
     "title": "Rapports",
     "noReports": "Aucun rapport publié",
@@ -10784,5 +10796,15 @@
       "grader_reflection": "Auto-évaluation de la correction (4 items)",
       "grader_workload": "Charge de la correction (3 items)"
     }
+  },
+  "gradingSheet": {
+    "of": "Grille d'évaluation : {sheet}",
+    "private": "Grille d'évaluation d'un modèle privé",
+    "sourceLlm": "Grille d'évaluation rédigée par l'IA",
+    "sourceLlmEdited": "Grille d'évaluation modifiée",
+    "sourceHuman": "Grille d'évaluation rédigée à la main",
+    "sourceUnknown": "Grille d'évaluation",
+    "sameSheet": "Même grille d'évaluation",
+    "crossSheet": "Grilles d'évaluation différentes"
   }
 }

@@ -37,6 +37,7 @@ import {
   type CodeValidationDetail,
   type CodeValidationSummary,
 } from '@/lib/api/coding'
+import { sheetNames, type SheetRef } from '@/lib/evaluation/gradingSheets'
 import { formatDecimal } from '@/lib/i18n/locales'
 import { formatCount } from '@/lib/reports/format'
 import Link from 'next/link'
@@ -55,6 +56,8 @@ export interface JudgeAgreementEntry {
   pearson_r_pairwise?: Record<string, number>
   percent_agreement?: number | null
   mean_absolute_deviation?: number | null
+  /** The grading sheet the compared judgments were graded on. */
+  sheets?: SheetRef[] | null
 }
 
 function useFormat() {
@@ -492,7 +495,9 @@ function splitKey(key: string): {
   config: string | null
   metric: string
 } {
-  const parts = key.split('|')
+  // A config graded on sheets of two generators is split per generator: the
+  // key then ends in `|sheet:<key>`, which the entry's `sheets` name.
+  const parts = key.replace(/\|sheet:.*$/, '').split('|')
   if (parts.length >= 3) {
     return {
       model: parts[0],
@@ -576,6 +581,16 @@ export function JudgeAgreementBlock({
                       {metric}
                       {config && config !== 'unknown' ? ` · ${config}` : ''}
                     </div>
+                    {entry.sheets && entry.sheets.length > 0 && (
+                      <div
+                        className="text-xs text-zinc-500 dark:text-zinc-400"
+                        data-testid="judge-agreement-sheet"
+                      >
+                        {t('evaluation.agreementValidity.sheetOf', {
+                          sheet: sheetNames(entry.sheets, t),
+                        })}
+                      </div>
+                    )}
                   </div>
                   <Figure label={labels.judges} value={count(entry.n_judges)} />
                   <Figure label={labels.items} value={count(entry.n_items)} />

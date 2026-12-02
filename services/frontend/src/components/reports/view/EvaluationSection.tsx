@@ -108,6 +108,13 @@ export function EvaluationSection({
     )
   }
 
+  // Only comparisons between configs the report shows.
+  const visibleConfigIds = new Set(visibleConfigs.map((c) => c.id))
+  const sheetComparisons = (snapshot.sheet_comparisons ?? []).filter(
+    (c) =>
+      visibleConfigIds.has(c.human_config_id) &&
+      visibleConfigIds.has(c.method_config_id),
+  )
   const usedMetricIds = new Set(visibleConfigs.map((c) => c.metric))
   const usedMethods = snapshot.methods.filter(
     (m) => usedMetricIds.has(m.id) && !m.derived,
@@ -153,6 +160,7 @@ export function EvaluationSection({
       <MethodsList
         methods={usedMethods}
         configs={visibleConfigs}
+        sheetComparisons={sheetComparisons}
         labelFor={labelFor}
         locale={locale}
         t={t}
