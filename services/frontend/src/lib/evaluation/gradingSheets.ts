@@ -35,7 +35,11 @@ const SOURCE_KEYS: Record<string, string> = {
 
 /** The name of one sheet: its generator, else where it came from. */
 export function sheetName(ref: SheetRef, t: Translate): string {
-  if (ref.key.startsWith('private:')) return t('gradingSheet.private')
+  if (ref.key.startsWith('private:')) {
+    // The name is hidden, but two private generators must stay apart: a short
+    // tag of the stand-in key tells them apart without naming either.
+    return `${t('gradingSheet.private')} (${ref.key.slice('private:'.length, 'private:'.length + 4)})`
+  }
   if (ref.label) return ref.label
   if (ref.source) {
     return t(SOURCE_KEYS[ref.source] ?? 'gradingSheet.sourceUnknown')

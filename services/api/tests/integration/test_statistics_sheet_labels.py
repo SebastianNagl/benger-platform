@@ -268,6 +268,31 @@ class TestCorrelationAcrossSheets:
         assert flags["llm_judge_rubric"]["korrektur_custom"] is True
 
     @pytest.mark.asyncio
+    async def test_matrix_cell_pairs_methods_by_task_not_by_position(
+        self, async_test_client, async_test_db
+    ):
+        """The human grade has 5 rows, the two judge methods 10: the matrix
+        cell lines the values up by task and subject (5 + 5 matched pairs),
+        where pairing by position gave nothing for lists of unequal length."""
+        admin = await _seed_user(async_test_db)
+        p = await _two_method_project(async_test_db, admin)
+
+        with _as_user(admin):
+            resp = await async_test_client.post(
+                f"{BASE}/projects/{p.id}/statistics",
+                json={
+                    "metrics": ["korrektur_custom", "llm_judge_rubric"],
+                    "aggregation": "overall",
+                    "methods": ["correlation"],
+                },
+            )
+        assert resp.status_code == 200, resp.text
+        cell = resp.json()["correlations"]["korrektur_custom"]["llm_judge_rubric"]
+        assert cell is not None
+        # Luna tracks the human exactly (r = 1), Qwen loosely: pooled, in between.
+        assert -1.0 < cell < 1.0
+
+    @pytest.mark.asyncio
     async def test_single_sheet_comparison_is_not_flagged(
         self, async_test_client, async_test_db
     ):

@@ -45,7 +45,7 @@ describe('sheetName', () => {
     ).toBe('gradingSheet.sourceUnknown')
   })
 
-  it('never shows the id of a private generator', () => {
+  it('never shows the id of a private generator, only a short tag', () => {
     expect(
       sheetName(
         ref({
@@ -55,7 +55,7 @@ describe('sheetName', () => {
         }),
         t,
       ),
-    ).toBe('gradingSheet.private')
+    ).toBe('gradingSheet.private (ab12)')
   })
 })
 

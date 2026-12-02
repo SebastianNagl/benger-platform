@@ -44,20 +44,6 @@ async def compute_project_statistics(
         def compute_cliffs_delta(values_a: List[float], values_b: List[float]) -> dict:
             return _cliffs_delta(values_a, values_b)
 
-        def compute_correlation(
-            metric_values: Dict[str, List[float]]
-        ) -> Dict[str, Dict[str, Optional[float]]]:
-            metrics = list(metric_values.keys())
-            result: Dict[str, Dict[str, Optional[float]]] = {}
-            for m1 in metrics:
-                result[m1] = {}
-                for m2 in metrics:
-                    if m1 == m2:
-                        result[m1][m2] = 1.0
-                    else:
-                        result[m1][m2] = _pearson(metric_values[m1], metric_values[m2])
-            return result
-
         # Verify project exists
         project_result = await db.execute(select(Project).where(Project.id == project_id))
         project = project_result.scalar_one_or_none()
@@ -590,18 +576,6 @@ async def compute_project_statistics(
 
                         pairwise_comparisons.append(comparison)
 
-        # Correlation matrix
-        correlations: Optional[Dict[str, Dict[str, Optional[float]]]] = None
-        if "correlation" in request.methods and len(request.metrics) > 1:
-            # Only compute if we have values for multiple metrics
-            metrics_with_values = {m: v for m, v in overall_metric_values.items() if len(v) >= 3}
-            if len(metrics_with_values) > 1:
-                correlations = compute_correlation(metrics_with_values)
-            elif len(request.metrics) > 1:
-                warnings.append(
-                    "Insufficient data for correlation matrix (need >=3 samples per metric)"
-                )
-
         # Correlation per pair of methods (evaluation config + metric), paired
         # on the same (task, subject) so two methods that graded in a
         # different order are still lined up, each side named by the sheet it
@@ -611,6 +585,12 @@ async def compute_project_statistics(
         # behind it is cross-sheet.
         correlation_pairs: List[CorrelationPair] = []
         correlation_cross_sheet: Dict[str, Dict[str, bool]] = {}
+        # Matched values of every method pair, pooled per pair of metrics: the
+        # matrix cell (metric a, metric b). Lining the values up by task and
+        # subject (not by their position in a list per metric) keeps two
+        # methods that graded in a different order, or a different number of
+        # times, from being paired at random.
+        pooled_by_metrics: Dict[tuple, tuple] = {}
 
         async def _generator_names(sheet_keys) -> Dict[str, str]:
             ids = sorted({k for k in sheet_keys if not k.startswith("source:")})
@@ -628,10 +608,18 @@ async def compute_project_statistics(
                 for method_b in methods_sorted[i + 1 :]:
                     values_a, values_b = method_values[method_a], method_values[method_b]
                     shared_keys = sorted(set(values_a) & set(values_b))
-                    if len(shared_keys) < 3:
-                        continue
                     a = [sum(values_a[k]) / len(values_a[k]) for k in shared_keys]
                     b = [sum(values_b[k]) / len(values_b[k]) for k in shared_keys]
+                    if method_a[1] != method_b[1]:
+                        for (m1, m2), (v1, v2) in (
+                            ((method_a[1], method_b[1]), (a, b)),
+                            ((method_b[1], method_a[1]), (b, a)),
+                        ):
+                            pooled = pooled_by_metrics.setdefault((m1, m2), ([], []))
+                            pooled[0].extend(v1)
+                            pooled[1].extend(v2)
+                    if len(shared_keys) < 3:
+                        continue
                     sheets_a = method_sheets.get(method_a, {})
                     sheets_b = method_sheets.get(method_b, {})
                     cross = is_cross_sheet(sheets_a, sheets_b)
@@ -652,6 +640,30 @@ async def compute_project_statistics(
                         for m1, m2 in ((method_a[1], method_b[1]), (method_b[1], method_a[1])):
                             cell = correlation_cross_sheet.setdefault(m1, {})
                             cell[m2] = cell.get(m2, False) or cross
+
+        # Correlation matrix
+        correlations: Optional[Dict[str, Dict[str, Optional[float]]]] = None
+        if "correlation" in request.methods and len(request.metrics) > 1:
+            # Only compute if we have values for multiple metrics
+            metrics_with_values = {m: v for m, v in overall_metric_values.items() if len(v) >= 3}
+            if len(metrics_with_values) > 1:
+                correlations = {}
+                for m1 in metrics_with_values:
+                    correlations[m1] = {}
+                    for m2 in metrics_with_values:
+                        if m1 == m2:
+                            correlations[m1][m2] = 1.0
+                        elif (m1, m2) in pooled_by_metrics:
+                            correlations[m1][m2] = _pearson(*pooled_by_metrics[(m1, m2)])
+                        else:
+                            # No sample rows to line up (run-level fallback).
+                            correlations[m1][m2] = _pearson(
+                                metrics_with_values[m1], metrics_with_values[m2]
+                            )
+            elif len(request.metrics) > 1:
+                warnings.append(
+                    "Insufficient data for correlation matrix (need >=3 samples per metric)"
+                )
 
         # ── Multi-run aggregates (migration 042) ──
         # Pull one row per (target_model, task, metric, judge_model, run_index)
