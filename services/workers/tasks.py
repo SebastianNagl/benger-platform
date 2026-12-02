@@ -4484,8 +4484,8 @@ def _reconstruct_judge_evaluators_for_cell(
 
     Returns (judge_runs_by_config, llm_judge_evaluators) where:
       - judge_runs_by_config[cid] = list of {judge_model_id, run_index,
-        judge_run_id, evaluator} dicts (evaluator may be None if init
-        failed for that judge)
+        judge_run_id, evaluator, init_error} dicts (evaluator may be None if
+        init failed for that judge; init_error then says why)
       - llm_judge_evaluators[cid] = the FIRST initialized evaluator for
         the config (for the legacy guard branches that still consult it
         in scalar form)
@@ -4523,6 +4523,7 @@ def _reconstruct_judge_evaluators_for_cell(
                     configs=configs_for_cell,
                 )
 
+            init_error = None
             try:
                 evaluator = create_llm_judge_for_user(
                     db=db,
@@ -4538,12 +4539,16 @@ def _reconstruct_judge_evaluators_for_cell(
                     f"for config {config_id}: {init_err}"
                 )
                 evaluator = None
+                # The error row of the cell says why, not just that the judge
+                # is "not initialized".
+                init_error = str(init_err)[:300] or type(init_err).__name__
 
             judge_runs_by_config[config_id].append({
                 "judge_model_id": judge_model_id,
                 "run_index": run_index,
                 "judge_run_id": judge_run_id,
                 "evaluator": evaluator,
+                "init_error": init_error,
             })
             if evaluator is not None and config_id not in llm_judge_evaluators:
                 llm_judge_evaluators[config_id] = evaluator
@@ -4869,7 +4874,9 @@ def _record_cell_attempt(evaluation_id: str, cell_key: str) -> int:
         return 1
 
 
-def _record_cell_failure_reason(db, evaluation_id: str, reason: str) -> None:
+def _record_cell_failure_reason(
+    db, evaluation_id: str, reason: str, detail: Optional[str] = None
+) -> None:
     """Increment `eval_metadata.failures_by_reason[reason]` so the UI
     can surface *why* cells silently failed (rate-limit, judge timeout,
     poison cell, etc.) instead of just `samples_failed=N` with no
@@ -4883,6 +4890,9 @@ def _record_cell_failure_reason(db, evaluation_id: str, reason: str) -> None:
     unchanged), so the FIRST failure of any kind was never recorded. The
     inner `jsonb_set` seeds the parent object (`failures_by_reason` ←
     COALESCE(existing, '{}')) so the outer one can then set the leaf.
+
+    ``detail`` is the concrete message behind the bucket (the exception
+    text); it is kept with `_record_cell_failure_detail`.
 
     Skips entirely when the parent is already terminal, mirroring the
     `_bump_evaluation_counters` guard."""
@@ -4917,6 +4927,59 @@ def _record_cell_failure_reason(db, evaluation_id: str, reason: str) -> None:
             """
         ),
         {"evaluation_id": evaluation_id, "reason": reason},
+    )
+    if detail:
+        _record_cell_failure_detail(db, evaluation_id, detail)
+
+
+# How many distinct cell messages a run keeps, and how long each may be.
+_CELL_FAILURE_DETAIL_CAP = 5
+_CELL_FAILURE_DETAIL_MAX_LEN = 300
+
+
+def _record_cell_failure_detail(db, evaluation_id: str, detail: str) -> None:
+    """Keep the message of a cell that failed or graded nothing in
+    `eval_metadata.failure_details` (a bounded list of distinct strings).
+
+    `failures_by_reason` only counts buckets; the finalizer needs the words
+    to tell the user why a judge run ended with no rows. Bounded like that
+    column so a run with thousands of failing cells cannot grow the JSON.
+    Skips a terminal parent like `_record_cell_failure_reason`."""
+    from sqlalchemy import text as _text
+
+    text = _strip_control_chars(" ".join(str(detail).split()))[:_CELL_FAILURE_DETAIL_MAX_LEN]
+    if not text:
+        return
+    db.execute(
+        _text(
+            """
+            UPDATE evaluation_runs
+               SET eval_metadata = jsonb_set(
+                 COALESCE(eval_metadata::jsonb, '{}'::jsonb),
+                 ARRAY['failure_details'],
+                 CASE
+                   WHEN jsonb_array_length(
+                          COALESCE(eval_metadata::jsonb->'failure_details', '[]'::jsonb)
+                        ) < :cap
+                    AND NOT (
+                          COALESCE(eval_metadata::jsonb->'failure_details', '[]'::jsonb)
+                          @> to_jsonb(CAST(:detail AS text))
+                        )
+                   THEN COALESCE(eval_metadata::jsonb->'failure_details', '[]'::jsonb)
+                        || to_jsonb(CAST(:detail AS text))
+                   ELSE COALESCE(eval_metadata::jsonb->'failure_details', '[]'::jsonb)
+                 END,
+                 true
+               )::json
+             WHERE id = :evaluation_id
+               AND status NOT IN ('completed', 'failed', 'cancelled')
+            """
+        ),
+        {
+            "evaluation_id": evaluation_id,
+            "detail": text,
+            "cap": _CELL_FAILURE_DETAIL_CAP,
+        },
     )
 
 
@@ -5220,6 +5283,43 @@ def _settle_judge_runs_as_noop(db, evaluation_id: str):
     db.commit()
 
 
+def _no_rows_reason(meta: Optional[Dict[str, Any]]) -> str:
+    """Why a judge run ended with no rows, in the words the cells recorded.
+
+    The concrete messages of the cells that failed or graded nothing
+    (`failure_details`) come first; then the bucket counts of
+    `failures_by_reason`. A run whose cells recorded nothing keeps the old
+    sentence, now saying so."""
+    meta = meta or {}
+    details = [
+        d.strip()
+        for d in (meta.get("failure_details") or [])
+        if isinstance(d, str) and d.strip()
+    ]
+    if details:
+        return "no rows produced: " + "; ".join(details[:3])
+    buckets = meta.get("failures_by_reason") or {}
+    if isinstance(buckets, dict) and buckets:
+        return "no rows produced; cells failed: " + ", ".join(
+            f"{reason} x{count}" for reason, count in sorted(buckets.items())
+        )
+    return "no rows produced: no cell wrote a result or recorded a reason"
+
+
+def _all_failed_message(child_runs) -> str:
+    """The run-level message when every judge run failed: the first concrete
+    reason of its judge runs, so the notification and the run page say more
+    than "all judge_runs failed"."""
+    reasons: List[str] = []
+    for child in child_runs:
+        reason = (child.error_message or "").strip()
+        if reason and reason not in reasons:
+            reasons.append(reason)
+    if not reasons:
+        return "all judge_runs failed"
+    return ("all judge_runs failed: " + "; ".join(reasons[:2]))[:1000]
+
+
 def _finalize_judge_runs_by_rows(db, evaluation_id: str):
     """Settle every EvaluationJudgeRun of a run from the rows it produced.
 
@@ -5242,11 +5342,16 @@ def _finalize_judge_runs_by_rows(db, evaluation_id: str):
     """
     from datetime import datetime as _dt
 
-    from models import EvaluationJudgeRun, TaskEvaluation
+    from models import EvaluationJudgeRun, EvaluationRun, TaskEvaluation
 
     child_runs = db.query(EvaluationJudgeRun).filter(
         EvaluationJudgeRun.evaluation_id == evaluation_id
     ).all()
+    run_meta = (
+        db.query(EvaluationRun.eval_metadata)
+        .filter(EvaluationRun.id == evaluation_id)
+        .scalar()
+    )
     any_child_failed = False
     any_child_completed = False
     for child in child_runs:
@@ -5261,7 +5366,7 @@ def _finalize_judge_runs_by_rows(db, evaluation_id: str):
             any_child_completed = True
         else:
             child.status = "failed"
-            child.error_message = child.error_message or "no rows produced"
+            child.error_message = child.error_message or _no_rows_reason(run_meta)
             any_child_failed = True
     db.commit()
     return any_child_completed, any_child_failed, child_runs
@@ -5387,7 +5492,7 @@ def finalize_evaluation_run(
             evaluation.error_message = (
                 "no judge_run produced any rows"
                 if not child_runs
-                else "all judge_runs failed"
+                else _all_failed_message(child_runs)
             )
         evaluation.completed_at = _dt.now()
         evaluation.metrics = final_metrics
@@ -5409,6 +5514,11 @@ def finalize_evaluation_run(
                     ),
                     "samples_evaluated": (
                         child_status_by_id[e["judge_run_id"]].samples_evaluated
+                        if e["judge_run_id"] in child_status_by_id
+                        else None
+                    ),
+                    "error_message": (
+                        child_status_by_id[e["judge_run_id"]].error_message
                         if e["judge_run_id"] in child_status_by_id
                         else None
                     ),

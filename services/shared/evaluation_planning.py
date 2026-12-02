@@ -81,7 +81,8 @@ def _row_is_terminal_error(metrics: dict | None) -> bool:
 
 
 # Provider-side failures that a later run can get past: rate limits and an
-# exhausted credit balance (429), timeouts, a missing or revoked key (401/403).
+# exhausted credit balance (429), timeouts, a missing or revoked key (401/403,
+# or no key configured at all).
 # The same buckets as ``ai_services.base_service.classify_error_type``, which
 # this module can't import without loading every provider SDK.
 _RETRYABLE_ERROR_TYPES = frozenset({"rate_limit", "timeout", "auth"})
@@ -89,6 +90,10 @@ _RETRYABLE_ERROR_MARKERS = (
     "error code: 429", "rate limit", "rate_limit", "insufficient_quota", "quota",
     "timed out", "timeout", "error code: 401", "error code: 403", "unauthorized",
     "invalid api key", "incorrect api key",
+    # The judge had no key at all (``judge_evaluator``: "No AI service
+    # available for LLM judge (<provider>)"): fixed by adding a key or choosing
+    # another judge, so a later run must grade the cell instead of skipping it.
+    "no ai service available",
 )
 
 
@@ -370,8 +375,17 @@ def _graded_keys(db, subject_col, subject_ids, configs_by_id, *, is_annotation) 
             done = done_by_subject.setdefault(r[1], set())
             done.add(_normalize_field_key(r.field_name, is_annotation=is_annotation))
             # Bare-field_name rows (immediate eval) via their discrete
-            # evaluation_config_id.
-            done |= _reconstruct_expected_keys(r, configs_by_id)
+            # evaluation_config_id. Normalized like every other key of the
+            # set: a config that names its answer field without the
+            # ``human:`` prefix (``["loesung"]``) rebuilds ``cfg|loesung|ref``,
+            # which never equals the planner's expected ``cfg|human:loesung|ref``
+            # and never reaches the cell's own normalized skip check as the
+            # same string. The plan then dispatched a cell whose every field
+            # key the cell skipped as done: a run that graded nothing.
+            done |= {
+                _normalize_field_key(key, is_annotation=is_annotation)
+                for key in _reconstruct_expected_keys(r, configs_by_id)
+            }
     return done_by_subject
 
 

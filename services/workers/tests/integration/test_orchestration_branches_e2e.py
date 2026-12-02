@@ -432,9 +432,9 @@ def test_whole_cell_failure_drives_run_to_failed(
 
     fresh = _refresh(db_conn, run)
     assert fresh.status == "failed"
-    assert fresh.error_message in (
-        "all judge_runs failed",
-        "no judge_run produced any rows",
+    # The run says why: the cell's own exception, not just "all judge_runs failed".
+    assert fresh.error_message == (
+        "all judge_runs failed: no rows produced: RuntimeError: cell setup kaboom"
     )
     # The default judge_run was reconciled to failed from its 0-row count.
     jr = (
@@ -1125,24 +1125,25 @@ def test_generation_cell_already_evaluated_field_key_is_skipped(
     )
 
 
-def test_generation_cell_missing_reference_field_is_skipped(
+def test_generation_cell_missing_reference_field_writes_an_error_row(
     db_conn, make_user, make_llm_model, make_project, make_task,
     make_generation, make_evaluation_run,
 ):
-    """A reference field absent from ``task.data`` → the cell skips that pair
-    (ground_truth is None → continue) and writes no row. Covers the
-    reference-not-found skip branch."""
+    """A reference field absent from ``task.data`` leaves the cell with nothing
+    to grade. It must not end ``ok`` with no row and no reason: it writes one
+    error row naming the missing field (and logs a warning)."""
     user = make_user()
     model = make_llm_model(provider="OpenAI")
     project = make_project(created_by=user.id)
     # task.data has NO 'expected' key → the ref_field 'task.expected' resolves
-    # to None and the pair is skipped.
+    # to None and the pair cannot be graded.
     task = make_task(project.id, {"other": "x"}, created_by=user.id)
     _, gen = make_generation(
         project.id, task.id, model.id, user.id, response_content="ja"
     )
     run = make_evaluation_run(project.id, user.id, status="running")
     db_conn.commit()
+    jr_id = _make_default_judge_run(db_conn, run)
 
     cfg = {
         "id": "cfg1", "metric": "exact_match",
@@ -1151,16 +1152,19 @@ def test_generation_cell_missing_reference_field_is_skipped(
         "metric_parameters": {}, "enabled": True,
     }
     res = tasks.evaluate_generation_cell.apply(kwargs=_gen_cell_kwargs(
-        run, project, task, gen, user, configs_for_cell=[cfg],
+        run, project, task, gen, user, configs_for_cell=[cfg], default_judge_run_id=jr_id,
     )).get()
     assert res["status"] == "ok"
-    assert res["samples_added"] == 0
-    assert (
+    assert res["samples_added"] == 1
+    [row] = (
         db_conn.query(TaskEvaluation)
         .filter(TaskEvaluation.evaluation_id == run.id)
-        .count()
-        == 0
+        .all()
     )
+    assert row.passed is False
+    assert row.generation_id == gen.id
+    assert row.judge_run_id == jr_id
+    assert "reference field 'task.expected' not found" in row.error_message
 
 
 # ---------------------------------------------------------------------------
@@ -2350,14 +2354,14 @@ def test_generation_cell_skips_korrektur_and_human_pred_fields(
 # ---------------------------------------------------------------------------
 
 
-def test_generation_cell_value_error_skips_pair(
+def test_generation_cell_value_error_writes_an_error_row(
     db_conn, make_user, make_llm_model, make_project, make_task,
     make_generation, make_evaluation_run, exact_match_config, monkeypatch,
 ):
-    """A ``ValueError`` from the metric computation is treated as a soft skip
-    (logged + ``continue``), NOT an error row — distinct from the generic
-    ``Exception`` arm. Covers the gen-cell per-field ValueError arm
-    (5288-5290): zero rows produced."""
+    """A ``ValueError`` from the metric computation skips the pair (logged);
+    when it was the cell's only pair, the cell writes one error row with the
+    message instead of ending ``ok`` with nothing (distinct from the generic
+    ``Exception`` arm, which always wrote a row)."""
     user = make_user()
     model = make_llm_model(provider="OpenAI")
     project = make_project(created_by=user.id)
@@ -2381,20 +2385,21 @@ def test_generation_cell_value_error_skips_pair(
         configs_for_cell=[exact_match_config()], default_judge_run_id=jr_id,
     )).get()
     assert res["status"] == "ok"
-    assert res["samples_added"] == 0
-    assert (
+    assert res["samples_added"] == 1
+    [row] = (
         db_conn.query(TaskEvaluation)
         .filter(TaskEvaluation.evaluation_id == run.id)
-        .count()
-        == 0
+        .all()
     )
+    assert row.passed is False
+    assert "could not be graded: soft skip" in row.error_message
 
 
-def test_annotation_cell_value_error_skips_pair(
+def test_annotation_cell_value_error_writes_an_error_row(
     db_conn, make_user, make_project, make_task, make_annotation,
     make_evaluation_run, monkeypatch,
 ):
-    """Annotation-side ValueError soft-skip arm (5808-5810): zero rows."""
+    """Annotation-side ValueError: the only pair of the cell becomes an error row."""
     user = make_user()
     project = make_project(created_by=user.id)
     task = make_task(project.id, {"expected": "ja"}, created_by=user.id)
@@ -2418,13 +2423,15 @@ def test_annotation_cell_value_error_skips_pair(
         configs_for_cell=[_human_exact_match_config()],
     )).get()
     assert res["status"] == "ok"
-    assert res["samples_added"] == 0
-    assert (
+    assert res["samples_added"] == 1
+    [row] = (
         db_conn.query(TaskEvaluation)
         .filter(TaskEvaluation.evaluation_id == run.id)
-        .count()
-        == 0
+        .all()
     )
+    assert row.passed is False
+    assert row.annotation_id == ann.id
+    assert "could not be graded: soft skip" in row.error_message
 
 
 # ---------------------------------------------------------------------------

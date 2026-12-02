@@ -84,6 +84,125 @@ def _config_judge_run_id(judge_runs_by_config, config_id, default_judge_run_id):
     return default_judge_run_id
 
 
+# A cell that grades nothing must say why. Every place a cell passes over a
+# (config, prediction field, reference field) pair records a skip with one of
+# these kinds. A cell that ends without a single row turns the skips that mean
+# "asked to grade, could not" into error rows, one per judge run, so the run
+# shows the reason; the others are only logged and attached to the run, so a
+# run that ends with no rows names them instead of "no rows produced".
+SKIP_MISSING_REFERENCE = "missing_reference"
+SKIP_NO_JUDGE_RUN = "no_judge_run"
+SKIP_VALUE_ERROR = "value_error"
+SKIP_NO_PREDICTION = "no_prediction"
+SKIP_ALREADY_GRADED = "already_graded"
+SKIP_NOT_APPLICABLE = "not_applicable"
+_SKIPS_WITH_ROW = frozenset({SKIP_MISSING_REFERENCE, SKIP_NO_JUDGE_RUN, SKIP_VALUE_ERROR})
+_SKIP_TEXT_MAX = 300
+
+
+def _note_skip(skips, kind, config_id, metric, field_key, message, ground_truth=None, prediction=None):
+    skips.append({
+        "kind": kind,
+        "config_id": config_id,
+        "metric": metric,
+        "field_key": field_key,
+        "message": str(message)[:_SKIP_TEXT_MAX],
+        "ground_truth": ground_truth,
+        "prediction": prediction,
+    })
+
+
+def _describe_skips(skips) -> str:
+    """One line naming why a cell passed over everything it was given."""
+    messages = []
+    for skip in skips:
+        if skip["message"] not in messages:
+            messages.append(skip["message"])
+    if not messages:
+        return "the cell had nothing to grade (no config grades this subject)"
+    text = "; ".join(messages[:3])
+    if len(messages) > 3:
+        text += f"; and {len(messages) - 3} more"
+    return text[:_SKIP_TEXT_MAX * 2]
+
+
+def _rows_for_unproduced_cell(
+    *, new_id, evaluation_id, task_id, subject, skips, judge_runs_by_config, default_judge_run_id
+):
+    """Error rows for a cell that was asked to grade and produced none.
+
+    ``subject`` carries the cell's ``annotation_id`` or ``generation_id``.
+    One row per judge run of the skipped config (a judge config's rows belong
+    to its judge runs, the others to the default run), keyed like every other
+    error row of the cell so a retry replaces it.
+    """
+    rows, seen = [], set()
+    for skip in skips:
+        if skip["kind"] not in _SKIPS_WITH_ROW:
+            continue
+        metric = skip["metric"] or ""
+        run_ids = []
+        if metric.startswith("llm_judge_"):
+            run_ids = [
+                entry["judge_run_id"]
+                for entry in judge_runs_by_config.get(skip["config_id"]) or []
+                if entry.get("judge_run_id")
+            ]
+        for judge_run_id in run_ids or [default_judge_run_id]:
+            key = (judge_run_id, skip["field_key"])
+            if key in seen:
+                continue
+            seen.add(key)
+            ground_truth, prediction = skip["ground_truth"], skip["prediction"]
+            rows.append({
+                "id": new_id(),
+                "evaluation_id": evaluation_id,
+                "judge_run_id": judge_run_id,
+                "task_id": task_id,
+                **subject,
+                "field_name": skip["field_key"],
+                "evaluation_config_id": skip["config_id"],
+                "answer_type": "text",
+                "ground_truth": str(ground_truth)[:1000] if ground_truth else "",
+                "prediction": str(prediction)[:1000] if prediction else "",
+                "metrics": {
+                    metric: {
+                        "value": None,
+                        "method": metric,
+                        "error": skip["message"],
+                        "details": {},
+                    },
+                },
+                "passed": False,
+                "error_message": skip["message"],
+            })
+    return rows
+
+
+def _warn_cell_without_rows(logger, task_name, evaluation_id, subject, configs_for_cell, skips, wrote_rows):
+    """Never end a cell with zero rows without a line in the log."""
+    config_ids = [c.get("id", "unknown") for c in configs_for_cell]
+    outcome = (
+        f"wrote {wrote_rows} error row(s)" if wrote_rows else "wrote no row"
+    )
+    logger.warning(
+        f"{task_name}: {outcome} for {subject} (eval {evaluation_id}, configs {config_ids}): "
+        f"{_describe_skips(skips)}"
+    )
+
+
+def _first_judge_init_error(judge_runs_by_config, config_id) -> str:
+    """Why the judge of a config could not be built (empty when unknown)."""
+    for entry in judge_runs_by_config.get(config_id) or []:
+        if entry.get("init_error"):
+            return str(entry["init_error"])
+    return ""
+
+
+def _judge_init_message(base: str, init_error: str) -> str:
+    return f"{base}: {init_error}" if init_error else base
+
+
 def _rubric_score_unit_kwargs(metric_parameters) -> Dict[str, Any]:
     """``{"score_unit": …}`` for ``LLMJudgeEvaluator.bind_task_rubric`` when
     the Bewertungsbogen judge config sets
@@ -392,6 +511,7 @@ def evaluate_generation_cell_impl(
     _reconstruct_judge_evaluators_for_cell = tasks._reconstruct_judge_evaluators_for_cell
     _record_cell_attempt = tasks._record_cell_attempt
     _record_cell_failure_reason = tasks._record_cell_failure_reason
+    _record_cell_failure_detail = tasks._record_cell_failure_detail
 
     import uuid as _gen_uuid
 
@@ -492,6 +612,7 @@ def evaluate_generation_cell_impl(
 
         # Local accumulators (returned to caller via counter bump at end).
         sample_results: List[Dict[str, Any]] = []
+        skips: List[Dict[str, Any]] = []
         local_samples_evaluated = 0
         local_samples_passed = 0
         local_samples_failed = 0
@@ -514,10 +635,19 @@ def evaluate_generation_cell_impl(
             reads_references_itself = judge_reads_references_itself(config)
 
             if metric.startswith("korrektur_"):
+                _note_skip(
+                    skips, SKIP_NOT_APPLICABLE, config_id, metric, "",
+                    f"config {config_id} ({metric}) does not grade model generations",
+                )
                 continue
 
             for pred_field in prediction_fields:
                 if pred_field.startswith("human:") or pred_field == "__all_human__":
+                    _note_skip(
+                        skips, SKIP_NOT_APPLICABLE, config_id, metric, "",
+                        f"config {config_id}: prediction field '{pred_field}' grades submitted "
+                        "answers, not model generations",
+                    )
                     continue
 
                 for ref_field in reference_fields:
@@ -530,6 +660,10 @@ def evaluate_generation_cell_impl(
                     # field_keys (ON CONFLICT only stops the INSERT, not
                     # the upstream LLM call).
                     if _normalize_field_key(field_key, is_annotation=False) in _already_done_normalized:
+                        _note_skip(
+                            skips, SKIP_ALREADY_GRADED, config_id, metric, field_key,
+                            f"{field_key} was already graded by an earlier run",
+                        )
                         continue
 
                     # Ground truth extraction.
@@ -554,6 +688,11 @@ def evaluate_generation_cell_impl(
                             f"Evaluation skip: reference field '{ref_field}' not found "
                             f"for task {task.id} (config {config_id})"
                         )
+                        _note_skip(
+                            skips, SKIP_MISSING_REFERENCE, config_id, metric, field_key,
+                            f"reference field '{ref_field}' not found on the task "
+                            f"(config {config_id}): nothing to grade against",
+                        )
                         continue
 
                     # Prediction extraction.
@@ -572,6 +711,10 @@ def evaluate_generation_cell_impl(
                         logger.warning(
                             f"Evaluation skip: prediction field '{pred_field}' not found "
                             f"for task {task.id}, model {gen.model_id} (config {config_id})"
+                        )
+                        _note_skip(
+                            skips, SKIP_NO_PREDICTION, config_id, metric, field_key,
+                            f"config {config_id}: the generation has no value for field '{pred_field}'",
                         )
                         continue
 
@@ -594,17 +737,19 @@ def evaluate_generation_cell_impl(
                                     metric: {
                                         "value": None,
                                         "method": metric,
-                                        "error": (
+                                        "error": _judge_init_message(
                                             "LLM judge evaluator not initialized for config "
                                             f"{config_id} — likely missing API key for the "
-                                            "triggering user/org. Run skipped this metric."
+                                            "triggering user/org. Run skipped this metric.",
+                                            _first_judge_init_error(judge_runs_by_config, config_id),
                                         ),
                                         "details": {},
                                     },
                                 },
                                 "passed": False,
-                                "error_message": (
-                                    f"LLM judge evaluator not initialized for config {config_id}"
+                                "error_message": _judge_init_message(
+                                    f"LLM judge evaluator not initialized for config {config_id}",
+                                    _first_judge_init_error(judge_runs_by_config, config_id),
                                 ),
                             })
                             local_samples_evaluated += 1
@@ -694,6 +839,13 @@ def evaluate_generation_cell_impl(
                                     local_samples_failed += 1
                                     continue
 
+                            if not judge_runs_by_config.get(config_id):
+                                _note_skip(
+                                    skips, SKIP_NO_JUDGE_RUN, config_id, metric, field_key,
+                                    f"no judge run is registered for config {config_id}: "
+                                    "the run's dispatch carried none for it",
+                                    ground_truth=ground_truth, prediction=prediction,
+                                )
                             for jr_entry in judge_runs_by_config.get(config_id, []):
                                 jr_evaluator = jr_entry["evaluator"]
                                 jr_id = jr_entry["judge_run_id"]
@@ -701,6 +853,10 @@ def evaluate_generation_cell_impl(
                                 jr_run_index = jr_entry["run_index"]
 
                                 if jr_evaluator is None:
+                                    not_initialized = _judge_init_message(
+                                        f"judge {jr_judge_model} run {jr_run_index} not initialized",
+                                        jr_entry.get("init_error") or "",
+                                    )
                                     per_judge_results.append({
                                         "id": str(_gen_uuid.uuid4()),
                                         "evaluation_id": evaluation_id,
@@ -716,12 +872,12 @@ def evaluate_generation_cell_impl(
                                             metric: {
                                                 "value": None,
                                                 "method": metric,
-                                                "error": f"judge {jr_judge_model} run {jr_run_index} not initialized",
+                                                "error": not_initialized,
                                                 "details": {},
                                             },
                                         },
                                         "passed": False,
-                                        "error_message": f"judge {jr_judge_model} run {jr_run_index} not initialized",
+                                        "error_message": not_initialized,
                                     })
                                     continue
 
@@ -1017,6 +1173,11 @@ def evaluate_generation_cell_impl(
 
                     except ValueError as e:
                         logger.warning(f"Skipping sample: {e}")
+                        _note_skip(
+                            skips, SKIP_VALUE_ERROR, config_id, metric, field_key,
+                            f"{field_key} could not be graded: {e}",
+                            ground_truth=ground_truth, prediction=prediction,
+                        )
                         continue
                     except Exception as e:
                         logger.error(f"Error evaluating sample: {e}")
@@ -1046,6 +1207,22 @@ def evaluate_generation_cell_impl(
         # — defense against the `acks_late=True` double-bump path.
         # Every row records the grading scheme it was graded on
         # (grading_basis); a model generation's row never becomes a draft.
+        if not sample_results:
+            sample_results.extend(_rows_for_unproduced_cell(
+                new_id=lambda: str(_gen_uuid.uuid4()),
+                evaluation_id=evaluation_id,
+                task_id=task.id,
+                subject={"generation_id": gen.id},
+                skips=skips,
+                judge_runs_by_config=judge_runs_by_config,
+                default_judge_run_id=default_judge_run_id,
+            ))
+            _warn_cell_without_rows(
+                logger, "evaluate_generation_cell", evaluation_id, f"generation {gen.id}",
+                configs_for_cell, skips, wrote_rows=len(sample_results),
+            )
+            if not sample_results:
+                _record_cell_failure_detail(db, evaluation_id, _describe_skips(skips))
         stamp_grading_basis_rows(sample_results, configs_for_cell, regrade=regrade)
         n_inserted, n_passed, n_failed, n_written = _bulk_upsert_task_evaluations(
             db, sample_results
@@ -1092,7 +1269,9 @@ def evaluate_generation_cell_impl(
         # increment of `samples_failed` and record the failure reason so
         # the UI can surface *why* the cell silently produced no row.
         try:
-            _record_cell_failure_reason(db, evaluation_id, _classify_cell_failure(e))
+            _record_cell_failure_reason(
+                db, evaluation_id, _classify_cell_failure(e), detail=f"{type(e).__name__}: {e}"
+            )
             _bump_evaluation_counters(
                 db,
                 evaluation_id=evaluation_id,
@@ -1157,6 +1336,7 @@ def evaluate_annotation_cell_impl(
     _reconstruct_judge_evaluators_for_cell = tasks._reconstruct_judge_evaluators_for_cell
     _record_cell_attempt = tasks._record_cell_attempt
     _record_cell_failure_reason = tasks._record_cell_failure_reason
+    _record_cell_failure_detail = tasks._record_cell_failure_detail
 
     import uuid as _ann_uuid
 
@@ -1228,6 +1408,7 @@ def evaluate_annotation_cell_impl(
         }
 
         sample_results: List[Dict[str, Any]] = []
+        skips: List[Dict[str, Any]] = []
         local_samples_evaluated = 0
         local_samples_passed = 0
         local_samples_failed = 0
@@ -1245,6 +1426,10 @@ def evaluate_annotation_cell_impl(
             reads_references_itself = judge_reads_references_itself(config)
 
             if metric.startswith("korrektur_"):
+                _note_skip(
+                    skips, SKIP_NOT_APPLICABLE, config_id, metric, "",
+                    f"config {config_id} ({metric}) does not grade submitted answers",
+                )
                 continue
 
             human_fields_raw, _llm_fields = classify_pred_fields(metric, prediction_fields)
@@ -1258,6 +1443,11 @@ def evaluate_annotation_cell_impl(
                     human_pred_fields.append((f"human:{pf}", pf))
 
             if not human_pred_fields:
+                _note_skip(
+                    skips, SKIP_NOT_APPLICABLE, config_id, metric, "",
+                    f"config {config_id}: none of its prediction fields {prediction_fields} "
+                    "names a submitted-answer field",
+                )
                 continue
 
             for pred_field_prefixed, base_field in human_pred_fields:
@@ -1273,6 +1463,11 @@ def evaluate_annotation_cell_impl(
                         annotation.result or [], base_field
                     )
                     field_predictions = [(pred_field_prefixed, value)] if value else []
+                if not field_predictions:
+                    _note_skip(
+                        skips, SKIP_NO_PREDICTION, config_id, metric, "",
+                        f"config {config_id}: the answer has no value for field '{base_field}'",
+                    )
 
                 for actual_pred_field, prediction in field_predictions:
                     for ref_field in reference_fields:
@@ -1282,6 +1477,10 @@ def evaluate_annotation_cell_impl(
                         # ex-`tasks.py:3485-3488`. Same wasted-LLM-call
                         # rationale as the gen-side sub-task.
                         if _normalize_field_key(field_key, is_annotation=True) in _already_done_normalized:
+                            _note_skip(
+                                skips, SKIP_ALREADY_GRADED, config_id, metric, field_key,
+                                f"{field_key} was already graded by an earlier run",
+                            )
                             continue
 
                         gt_key = (task.id, ref_field)
@@ -1296,6 +1495,12 @@ def evaluate_annotation_cell_impl(
                                 task, config.get("reference_fields")[1:]
                             )
                         if ground_truth is None and not reference_free:
+                            _note_skip(
+                                skips, SKIP_MISSING_REFERENCE, config_id, metric, field_key,
+                                f"reference field '{ref_field}' not found on the task "
+                                f"(config {config_id}): nothing to grade against",
+                                prediction=prediction,
+                            )
                             continue
 
                         try:
@@ -1316,16 +1521,17 @@ def evaluate_annotation_cell_impl(
                                         metric: {
                                             "value": None,
                                             "method": metric,
-                                            "error": (
-                                                "LLM judge evaluator not initialized for config "
-                                                f"{config_id}"
+                                            "error": _judge_init_message(
+                                                f"LLM judge evaluator not initialized for config {config_id}",
+                                                _first_judge_init_error(judge_runs_by_config, config_id),
                                             ),
                                             "details": {},
                                         },
                                     },
                                     "passed": False,
-                                    "error_message": (
-                                        f"LLM judge evaluator not initialized for config {config_id}"
+                                    "error_message": _judge_init_message(
+                                        f"LLM judge evaluator not initialized for config {config_id}",
+                                        _first_judge_init_error(judge_runs_by_config, config_id),
                                     ),
                                 })
                                 local_samples_evaluated += 1
@@ -1396,6 +1602,13 @@ def evaluate_annotation_cell_impl(
                                         continue
 
                                 per_judge_results: List[Dict[str, Any]] = []
+                                if not judge_runs_by_config.get(config_id):
+                                    _note_skip(
+                                        skips, SKIP_NO_JUDGE_RUN, config_id, metric, field_key,
+                                        f"no judge run is registered for config {config_id}: "
+                                        "the run's dispatch carried none for it",
+                                        ground_truth=ground_truth, prediction=prediction,
+                                    )
                                 for jr_entry in judge_runs_by_config.get(config_id, []):
                                     jr_evaluator = jr_entry["evaluator"]
                                     jr_id = jr_entry["judge_run_id"]
@@ -1403,6 +1616,10 @@ def evaluate_annotation_cell_impl(
                                     jr_run_index = jr_entry["run_index"]
 
                                     if jr_evaluator is None:
+                                        not_initialized = _judge_init_message(
+                                            f"judge {jr_judge_model} run {jr_run_index} not initialized",
+                                            jr_entry.get("init_error") or "",
+                                        )
                                         per_judge_results.append({
                                             "id": str(_ann_uuid.uuid4()),
                                             "evaluation_id": evaluation_id,
@@ -1419,12 +1636,12 @@ def evaluate_annotation_cell_impl(
                                                 metric: {
                                                     "value": None,
                                                     "method": metric,
-                                                    "error": f"judge {jr_judge_model} run {jr_run_index} not initialized",
+                                                    "error": not_initialized,
                                                     "details": {},
                                                 },
                                             },
                                             "passed": False,
-                                            "error_message": f"judge {jr_judge_model} run {jr_run_index} not initialized",
+                                            "error_message": not_initialized,
                                         })
                                         continue
 
@@ -1708,6 +1925,11 @@ def evaluate_annotation_cell_impl(
 
                         except ValueError as e:
                             logger.warning(f"Skipping annotation sample: {e}")
+                            _note_skip(
+                                skips, SKIP_VALUE_ERROR, config_id, metric, field_key,
+                                f"{field_key} could not be graded: {e}",
+                                ground_truth=ground_truth, prediction=prediction,
+                            )
                             continue
                         except Exception as e:
                             logger.warning(
@@ -1731,6 +1953,23 @@ def evaluate_annotation_cell_impl(
                             })
                             local_samples_evaluated += 1
                             local_samples_failed += 1
+
+        if not sample_results:
+            sample_results.extend(_rows_for_unproduced_cell(
+                new_id=lambda: str(_ann_uuid.uuid4()),
+                evaluation_id=evaluation_id,
+                task_id=task.id,
+                subject={"generation_id": None, "annotation_id": annotation.id},
+                skips=skips,
+                judge_runs_by_config=judge_runs_by_config,
+                default_judge_run_id=default_judge_run_id,
+            ))
+            _warn_cell_without_rows(
+                logger, "evaluate_annotation_cell", evaluation_id, f"annotation {annotation.id}",
+                configs_for_cell, skips, wrote_rows=len(sample_results),
+            )
+            if not sample_results:
+                _record_cell_failure_detail(db, evaluation_id, _describe_skips(skips))
 
         # Bump by RETURNING-derived counts — see gen sub-task for rationale.
         # The grading scheme on every row, and a re-grade writes its rows as
@@ -1775,7 +2014,9 @@ def evaluate_annotation_cell_impl(
         )
         db.rollback()
         try:
-            _record_cell_failure_reason(db, evaluation_id, _classify_cell_failure(e))
+            _record_cell_failure_reason(
+                db, evaluation_id, _classify_cell_failure(e), detail=f"{type(e).__name__}: {e}"
+            )
             _bump_evaluation_counters(
                 db,
                 evaluation_id=evaluation_id,

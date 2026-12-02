@@ -389,7 +389,7 @@ class TestFinalizeJudgeRunsByRows:
     """Row-derived judge_run settlement — shared by the batch chord callback
     and (since the immediate-finalization fix) the single-sample tail."""
 
-    def _make_db(self, children, counts):
+    def _make_db(self, children, counts, meta=None):
         from models import EvaluationJudgeRun
 
         counts_iter = iter(counts)
@@ -401,6 +401,7 @@ class TestFinalizeJudgeRunsByRows:
                 q.filter.return_value.all.return_value = children
             else:
                 q.filter.return_value.count.side_effect = lambda: next(counts_iter)
+                q.filter.return_value.scalar.return_value = meta
             return q
 
         db.query.side_effect = _query
@@ -428,8 +429,29 @@ class TestFinalizeJudgeRunsByRows:
         assert graded.completed_at is not None
         assert empty.status == "failed"
         assert empty.samples_evaluated == 0
-        assert empty.error_message == "no rows produced"
+        assert empty.error_message == (
+            "no rows produced: no cell wrote a result or recorded a reason"
+        )
         assert db.commit.called
+
+    def test_zero_rows_name_the_recorded_cell_messages(self):
+        empty = self._child("jr-1")
+        meta = {
+            "failure_details": ["annotation a1: HTTP 400: context length", "RuntimeError: boom"],
+            "failures_by_reason": {"other": 2},
+        }
+        db = self._make_db([empty], counts=[0], meta=meta)
+        _finalize_judge_runs_by_rows(db, "eval-1")
+        assert empty.error_message == (
+            "no rows produced: annotation a1: HTTP 400: context length; RuntimeError: boom"
+        )
+
+    def test_zero_rows_fall_back_to_the_failure_buckets(self):
+        empty = self._child("jr-1")
+        meta = {"failures_by_reason": {"timeout": 2, "rate_limit": 1}}
+        db = self._make_db([empty], counts=[0], meta=meta)
+        _finalize_judge_runs_by_rows(db, "eval-1")
+        assert empty.error_message == "no rows produced; cells failed: rate_limit x1, timeout x2"
 
     def test_existing_error_message_preserved_on_failed_child(self):
         stuck = self._child("jr-1", error_message="No AI service")
