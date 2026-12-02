@@ -23,7 +23,7 @@ async def compute_project_statistics(
     try:
         import numpy as np
 
-        from models import TaskEvaluation, Generation
+        from models import TaskEvaluation, Generation, LLMModel
         from routers.leaderboards import (
             STATS_AVAILABLE,
             calculate_confidence_interval,
@@ -118,6 +118,22 @@ async def compute_project_statistics(
         # both prod api pods on 2026-07-23 when two evaluation pages loaded
         # concurrently.
         from routers.evaluations.metrics_lite import metrics_lite_expr
+        from sheet_labels import (
+            is_cross_sheet,
+            may_carry_sheet,
+            merge_counts,
+            sheet_key_expression,
+            sheet_refs,
+        )
+
+        # The grading sheet of a sheet-graded result (its generator, from
+        # ``details.rubric_id``) is read in SQL: the lite projection drops the
+        # details. One labelled column per requested sheet-graded metric.
+        sheet_metrics = [m for m in request.metrics if may_carry_sheet(m)]
+        sheet_column_of = {m: f"sheet_{i}" for i, m in enumerate(sheet_metrics)}
+        sheet_columns = [
+            sheet_key_expression(m).label(sheet_column_of[m]) for m in sheet_metrics
+        ]
 
         generation_sample_results_q = (
             select(
@@ -126,6 +142,7 @@ async def compute_project_statistics(
                 TaskEvaluation.evaluation_config_id,
                 metrics_lite_expr(),
                 Generation.model_id,
+                *sheet_columns,
             )
             .join(
                 Generation,
@@ -157,6 +174,7 @@ async def compute_project_statistics(
                 TaskEvaluation.evaluation_config_id,
                 metrics_lite_expr(),
                 TaskEvaluation.annotation_id,
+                *sheet_columns,
             )
             .where(
                 TaskEvaluation.evaluation_id.in_(evaluation_ids),
@@ -231,6 +249,7 @@ async def compute_project_statistics(
                         evaluation_config_id=r.evaluation_config_id,
                         metrics=r.metrics,
                         model_id=f"annotator:{display}",
+                        **{col: getattr(r, col) for col in sheet_column_of.values()},
                     ))
 
         # Filter by compare_models if specified
@@ -293,6 +312,12 @@ async def compute_project_statistics(
         # FieldStatistics shape without re-parsing the encoded key.
         field_to_cfg_id: Dict[str, Optional[str]] = {}
         raw_scores: List[RawScore] = []
+        # Per method (evaluation config + metric): the value of every
+        # (task, subject) it graded, and how many results rest on which
+        # sheet. Feeds the correlation per pair of methods.
+        want_pairs = "correlation" in request.methods
+        method_values: Dict[tuple, Dict[tuple, List[float]]] = {}
+        method_sheets: Dict[tuple, Dict[str, int]] = {}
 
         for result in sample_results:
             if not result.metrics:
@@ -315,6 +340,18 @@ async def compute_project_statistics(
                     coerced = _coerce_metric_value(result.metrics[metric])
                     if coerced is not None:
                         float_value = coerced
+
+                        if want_pairs:
+                            method = (cfg_id or "unknown", metric)
+                            method_values.setdefault(method, {}).setdefault(
+                                (str(result.task_id), model_id), []
+                            ).append(float_value)
+                            sheet_col = sheet_column_of.get(metric)
+                            if sheet_col is not None:
+                                merge_counts(
+                                    method_sheets.setdefault(method, {}),
+                                    getattr(result, sheet_col, None),
+                                )
 
                         # Collect for all aggregation types
                         overall_metric_values[metric].append(float_value)
@@ -382,8 +419,6 @@ async def compute_project_statistics(
 
         if request.aggregation == "model":
             # Compute per-model statistics
-            from models import LLMModel
-
             llm_names: dict[str, str] = {}
             if model_metric_values:
                 name_rows = await db.execute(
@@ -567,6 +602,57 @@ async def compute_project_statistics(
                     "Insufficient data for correlation matrix (need >=3 samples per metric)"
                 )
 
+        # Correlation per pair of methods (evaluation config + metric), paired
+        # on the same (task, subject) so two methods that graded in a
+        # different order are still lined up, each side named by the sheet it
+        # was graded on. A pair whose sides rest on sheets of different
+        # generators is flagged, not hidden. The matrix above is per metric
+        # and pools every config of it, so its cell is flagged when any pair
+        # behind it is cross-sheet.
+        correlation_pairs: List[CorrelationPair] = []
+        correlation_cross_sheet: Dict[str, Dict[str, bool]] = {}
+
+        async def _generator_names(sheet_keys) -> Dict[str, str]:
+            ids = sorted({k for k in sheet_keys if not k.startswith("source:")})
+            if not ids:
+                return {}
+            rows = await db.execute(select(LLMModel.id, LLMModel.name).where(LLMModel.id.in_(ids)))
+            return {mid: name for mid, name in rows.all() if name}
+
+        if want_pairs and len(method_values) > 1:
+            generator_names = await _generator_names(
+                {k for counts in method_sheets.values() for k in counts}
+            )
+            methods_sorted = sorted(method_values)
+            for i, method_a in enumerate(methods_sorted):
+                for method_b in methods_sorted[i + 1 :]:
+                    values_a, values_b = method_values[method_a], method_values[method_b]
+                    shared_keys = sorted(set(values_a) & set(values_b))
+                    if len(shared_keys) < 3:
+                        continue
+                    a = [sum(values_a[k]) / len(values_a[k]) for k in shared_keys]
+                    b = [sum(values_b[k]) / len(values_b[k]) for k in shared_keys]
+                    sheets_a = method_sheets.get(method_a, {})
+                    sheets_b = method_sheets.get(method_b, {})
+                    cross = is_cross_sheet(sheets_a, sheets_b)
+                    correlation_pairs.append(
+                        CorrelationPair(
+                            config_a=method_a[0],
+                            metric_a=method_a[1],
+                            config_b=method_b[0],
+                            metric_b=method_b[1],
+                            r=_pearson(a, b),
+                            n=len(shared_keys),
+                            sheets_a=[SheetRef(**ref) for ref in sheet_refs(sheets_a, generator_names)],
+                            sheets_b=[SheetRef(**ref) for ref in sheet_refs(sheets_b, generator_names)],
+                            cross_sheet=cross,
+                        )
+                    )
+                    if cross is not None and method_a[1] != method_b[1]:
+                        for m1, m2 in ((method_a[1], method_b[1]), (method_b[1], method_a[1])):
+                            cell = correlation_cross_sheet.setdefault(m1, {})
+                            cell[m2] = cell.get(m2, False) or cross
+
         # ── Multi-run aggregates (migration 042) ──
         # Pull one row per (target_model, task, metric, judge_model, run_index)
         # via TaskEvaluation → EvaluationJudgeRun → Generation join. Then call
@@ -581,6 +667,7 @@ async def compute_project_statistics(
 
         try:
             from models import EvaluationJudgeRun
+            from routers.evaluations.results import _coerce_metric_value
             from bg_statistics import (
                 compute_agreement,
                 confidence_interval,
@@ -597,12 +684,13 @@ async def compute_project_statistics(
             multirun_q = (
                 select(
                     TaskEvaluation.task_id,
-                    TaskEvaluation.metrics,
+                    metrics_lite_expr(),
                     TaskEvaluation.evaluation_config_id,
                     _sa_func.coalesce(Generation.model_id, "human").label("model_id"),
                     EvaluationJudgeRun.id.label("judge_run_id"),
                     EvaluationJudgeRun.judge_model_id,
                     EvaluationJudgeRun.run_index,
+                    *sheet_columns,
                 )
                 .outerjoin(Generation, TaskEvaluation.generation_id == Generation.id)
                 .join(
@@ -627,6 +715,8 @@ async def compute_project_statistics(
             from collections import defaultdict
 
             per_run_per_task: Dict[tuple, Dict[str, float]] = defaultdict(dict)
+            # (run key, task) -> sheet key the judgment was graded on.
+            sheet_of_cell: Dict[tuple, Optional[str]] = {}
             judge_models_per_metric: Dict[tuple, set] = defaultdict(set)
             # Map (model_id, config_id, metric, judge_model_id, run_index)
             # → judge_run_id for the per_run_means_by_model_metric block
@@ -642,8 +732,13 @@ async def compute_project_statistics(
                 # render as `model|None|metric`.
                 cfg_id = row.evaluation_config_id or "unknown"
                 for metric_name in request.metrics:
-                    val = metrics_dict.get(metric_name)
-                    if not isinstance(val, (int, float)):
+                    # Both stored shapes: the bare number and the
+                    # ``{"value": ..., "details": ...}`` blob of the sheet
+                    # judges (an error placeholder has no value and is
+                    # skipped). Only bare numbers used to count, so the
+                    # sheet judges never showed an agreement.
+                    val = _coerce_metric_value(metrics_dict.get(metric_name))
+                    if val is None:
                         continue
                     key = (
                         row.model_id,
@@ -653,6 +748,9 @@ async def compute_project_statistics(
                         row.run_index,
                     )
                     per_run_per_task[key][row.task_id] = float(val)
+                    sheet_col = sheet_column_of.get(metric_name)
+                    if sheet_col is not None:
+                        sheet_of_cell[(key, row.task_id)] = getattr(row, sheet_col, None)
                     # Only add to the inter-judge-agreement set when the
                     # judge_model_id is a real string. Deterministic-metric
                     # catch-all judge_runs (and historical rows the
@@ -739,15 +837,19 @@ async def compute_project_statistics(
                 # Inter-judge agreement: only when ≥2 distinct judge_model_ids
                 # produced rows for this metric. Build (rater, item, score)
                 # triples where rater = judge_model_id, item = task_id, score
-                # is the per-task mean across that judge's runs.
+                # is the per-task mean across that judge's runs. Judgments
+                # graded on sheets of different generators are never pooled:
+                # a config whose rows rest on two generators (the active
+                # sheet changed between runs) is compared per generator, and
+                # every group names its sheet.
                 judges_for_mm = judge_models_per_metric.get(
                     (model_id, cfg_id, metric_name), set()
                 )
                 if len(judges_for_mm) >= 2:
-                    triples: List[tuple] = []
-                    # Aggregate across run_index per judge: mean of that
-                    # judge's score for the task.
-                    by_judge_task: Dict[tuple, List[float]] = defaultdict(list)
+                    # sheet key (None: no sheet recorded) -> (judge, task) -> scores
+                    by_sheet: Dict[Optional[str], Dict[tuple, List[float]]] = defaultdict(
+                        lambda: defaultdict(list)
+                    )
                     for k in run_keys:
                         _mid, _cid, _met, jm, _ri = k
                         # Defense in depth — judges_for_mm is already
@@ -756,15 +858,32 @@ async def compute_project_statistics(
                         if not jm:
                             continue
                         for tid, v in per_run_per_task[k].items():
-                            by_judge_task[(jm, tid)].append(v)
-                    for (jm, tid), vals in by_judge_task.items():
-                        triples.append((jm, tid, sum(vals) / len(vals)))
-                    if triples:
+                            by_sheet[sheet_of_cell.get((k, tid))][(jm, tid)].append(v)
+                    # Judgments with no recorded sheet stay with the sheet
+                    # of the others when there is exactly one; otherwise
+                    # they form their own group.
+                    known = [sk for sk in by_sheet if sk is not None]
+                    if len(known) == 1 and None in by_sheet:
+                        for cell, vals in by_sheet.pop(None).items():
+                            by_sheet[known[0]][cell].extend(vals)
+                    generator_names = await _generator_names({sk for sk in by_sheet if sk})
+                    split = len(by_sheet) > 1
+                    for sheet_key_, by_judge_task in by_sheet.items():
+                        triples = [
+                            (jm, tid, sum(vals) / len(vals))
+                            for (jm, tid), vals in by_judge_task.items()
+                        ]
+                        if len({jm for jm, _tid, _v in triples}) < 2:
+                            continue
                         report = compute_agreement(triples, score_type="numeric")
                         # Re-key pairwise dicts to "modelA__modelB" strings for
                         # JSON-friendliness (the dataclass uses tuples).
                         pairwise = {f"{a}__{b}": v for (a, b), v in report.pearson_r_pairwise.items()}
-                        judge_agreement_by_model_metric[resp_key] = JudgeAgreement(
+                        group_key = resp_key
+                        if split:
+                            group_key = f"{resp_key}|sheet:{sheet_key_ or 'unknown'}"
+                        sheet_counts = {sheet_key_: sum(len(v) for v in by_judge_task.values())} if sheet_key_ else {}
+                        judge_agreement_by_model_metric[group_key] = JudgeAgreement(
                             n_judges=report.n_raters,
                             n_items=report.n_items,
                             fleiss_kappa=report.fleiss_kappa,
@@ -774,6 +893,8 @@ async def compute_project_statistics(
                             pearson_r_pairwise=pairwise,
                             percent_agreement=report.percent_agreement,
                             mean_absolute_deviation=report.mean_absolute_deviation,
+                            sheets=[SheetRef(**ref) for ref in sheet_refs(sheet_counts, generator_names)]
+                            or None,
                         )
             # NOTE: per-task consistency for categorical / boolean metrics
             # (passed/failed, choice) lives under `judge_agreement_by_model_metric`
@@ -792,6 +913,8 @@ async def compute_project_statistics(
             raw_scores=raw_scores_response,
             pairwise_comparisons=pairwise_comparisons if pairwise_comparisons else None,
             correlations=correlations,
+            correlation_pairs=correlation_pairs or None,
+            correlation_cross_sheet=correlation_cross_sheet or None,
             runs_by_model_metric=runs_by_model_metric or None,
             task_consistency_by_model_metric=task_consistency_by_model_metric or None,
             judge_agreement_by_model_metric=judge_agreement_by_model_metric or None,

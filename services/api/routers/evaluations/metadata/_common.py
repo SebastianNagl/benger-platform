@@ -154,6 +154,43 @@ class TaskConsistency(BaseModel):
     percent_agreement: Optional[float] = None
 
 
+class SheetRef(BaseModel):
+    """The grading sheet (Bewertungsbogen) a group of results rests on.
+
+    ``key`` is the sheet's generator model id, or ``source:<source>`` for a
+    sheet a person wrote or uploaded (``generator_model_id`` is then null).
+    ``label`` is the generator's catalog name, null when it has none (the
+    viewer then shows the key). ``n`` counts the results on that sheet.
+    """
+
+    key: str
+    generator_model_id: Optional[str] = None
+    source: Optional[str] = None
+    label: Optional[str] = None
+    n: int = 0
+
+
+class CorrelationPair(BaseModel):
+    """Correlation of two methods (evaluation config + metric), paired on the
+    same task and subject, with the sheet each side was graded on.
+
+    ``cross_sheet`` is true when the two sides rest on sheets of different
+    generators; the number is still given, a comparison across two sheets
+    just says less than one on a common sheet. It is null when a side records
+    no sheet (a deterministic metric, rows from before sheets were stamped).
+    """
+
+    config_a: str
+    metric_a: str
+    config_b: str
+    metric_b: str
+    r: Optional[float] = None
+    n: int
+    sheets_a: List[SheetRef] = []
+    sheets_b: List[SheetRef] = []
+    cross_sheet: Optional[bool] = None
+
+
 class JudgeAgreement(BaseModel):
     """Inter-judge agreement for a (target_model, metric) pair.
 
@@ -169,6 +206,10 @@ class JudgeAgreement(BaseModel):
     pearson_r_pairwise: Dict[str, float] = {}
     percent_agreement: Optional[float] = None
     mean_absolute_deviation: Optional[float] = None
+    # The sheet the compared judgments were graded on. A config whose rows
+    # rest on sheets of two generators is compared per generator, so a group
+    # never pools two sheets (its key then ends in ``|sheet:<key>``).
+    sheets: Optional[List[SheetRef]] = None
 
 
 class PerRunMean(BaseModel):
@@ -198,6 +239,13 @@ class StatisticsResponse(BaseModel):
     # Comparisons and correlations
     pairwise_comparisons: Optional[List[PairwiseComparison]] = None
     correlations: Optional[Dict[str, Dict[str, Optional[float]]]] = None
+    # Correlation per pair of methods (config + metric), paired on task and
+    # subject, each side named by its sheet (see ``CorrelationPair``).
+    correlation_pairs: Optional[List[CorrelationPair]] = None
+    # ``correlation_cross_sheet[a][b]``: some method pair behind the matrix
+    # cell (a, b) compares results graded on sheets of different generators
+    # (true), or all do share one (false). Absent when no sheet is recorded.
+    correlation_cross_sheet: Optional[Dict[str, Dict[str, bool]]] = None
     # Multi-run aggregates (migration 042). Keys are
     # ``"model_id|config_id|metric"`` (issue #111 — was ``"model_id|metric"``
     # before, but multiple ``evaluation_configs`` of the same metric type
@@ -270,6 +318,8 @@ __all__ = [
     "RawScore",
     "RunsAggregate",
     "TaskConsistency",
+    "SheetRef",
+    "CorrelationPair",
     "JudgeAgreement",
     "PerRunMean",
     "StatisticsResponse",
