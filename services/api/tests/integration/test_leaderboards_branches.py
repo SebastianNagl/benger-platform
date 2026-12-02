@@ -602,6 +602,109 @@ class TestLLMLeaderboardSingleProject:
 
 
 # ===========================================================================
+# GET /llm-models  (trust gate matches no project / live scan cannot finish)
+# ===========================================================================
+
+
+@pytest.mark.integration
+class TestLLMLeaderboardUnfinishableLiveScan:
+    """A database whose org ids differ from the allowlist (every dev or test
+    stack) resolves the trust gate to an empty project list. The live
+    aggregation reads an empty list as "no project filter", so the empty
+    snapshot used to fall through to a scan of EVERY project, which runs past
+    the 15 s statement timeout on a large database and surfaced as a 500.
+    """
+
+    async def test_empty_trust_scope_default_request_skips_live_scan(
+        self, async_test_client, async_test_db
+    ):
+        admin = await _make_user(async_test_db, is_superadmin=True)
+        await async_test_db.commit()
+
+        async def _must_not_run(*args, **kwargs):
+            raise AssertionError("live aggregation ran for an empty trust scope")
+
+        with patch(ALLOWLIST_ATTR, (_uid(),)), patch(
+            "aggregate_summaries.live_aggregate_leaderboard_async", _must_not_run
+        ):
+            with _as_user(admin):
+                resp = await async_test_client.get(f"{BASE}/llm-models")
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert body["leaderboard"] == []
+        assert body["total_models"] == 0
+
+    async def test_empty_trust_scope_sum_aggregation_skips_live_scan(
+        self, async_test_client, async_test_db
+    ):
+        """Sum aggregation is never precomputed, so it goes straight to the
+        live path: with an empty trust scope that must still not scan."""
+        admin = await _make_user(async_test_db, is_superadmin=True)
+        await async_test_db.commit()
+
+        async def _must_not_run(*args, **kwargs):
+            raise AssertionError("live aggregation ran for an empty trust scope")
+
+        with patch(ALLOWLIST_ATTR, (_uid(),)), patch(
+            "aggregate_summaries.live_aggregate_leaderboard_async", _must_not_run
+        ):
+            with _as_user(admin):
+                resp = await async_test_client.get(
+                    f"{BASE}/llm-models?aggregation=sum"
+                )
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["leaderboard"] == []
+
+    async def test_live_scan_statement_timeout_is_503_not_500(
+        self, async_test_client, async_test_db
+    ):
+        """A live aggregation the database cancels (statement timeout) is a
+        retryable 503 with an explanation, not an opaque 500."""
+        import psycopg2.errors
+        from sqlalchemy.exc import OperationalError
+
+        admin = await _make_user(async_test_db, is_superadmin=True)
+        await async_test_db.commit()
+
+        async def _times_out(*args, **kwargs):
+            raise OperationalError(
+                "SELECT 1", {}, psycopg2.errors.QueryCanceled("statement timeout")
+            )
+
+        with patch(ALLOWLIST_ATTR, ()), patch(
+            "aggregate_summaries.live_aggregate_leaderboard_async", _times_out
+        ):
+            with _as_user(admin):
+                resp = await async_test_client.get(
+                    f"{BASE}/llm-models?aggregation=sum"
+                )
+        assert resp.status_code == 503, resp.text
+        assert "too large" in resp.json()["detail"]
+
+    async def test_other_database_errors_still_propagate(
+        self, async_test_client, async_test_db
+    ):
+        """Only a cancelled statement is translated; any other database error
+        is a real fault and must not be disguised as a retryable 503."""
+        from sqlalchemy.exc import OperationalError
+
+        admin = await _make_user(async_test_db, is_superadmin=True)
+        await async_test_db.commit()
+
+        async def _broken(*args, **kwargs):
+            raise OperationalError("SELECT 1", {}, RuntimeError("connection lost"))
+
+        with patch(ALLOWLIST_ATTR, ()), patch(
+            "aggregate_summaries.live_aggregate_leaderboard_async", _broken
+        ):
+            with _as_user(admin):
+                with pytest.raises(OperationalError):
+                    await async_test_client.get(
+                        f"{BASE}/llm-models?aggregation=sum"
+                    )
+
+
+# ===========================================================================
 # GET /llm-models  (anonymous → 'public' scope)
 # ===========================================================================
 

@@ -31,6 +31,7 @@ Moved 2026-05-20.
 from __future__ import annotations
 
 import logging
+import os
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
@@ -61,8 +62,27 @@ PERIODS: Tuple[str, ...] = ("overall", "monthly", "weekly")
 # `_TUM_SCOPE_ORG_IDS` allowlist below) when the LLM leaderboard's trust
 # scope expands beyond TUM — keep both knobs in lockstep.
 SCOPES: Tuple[str, ...] = ("all", "public", "tum")
-_TUM_SCOPE_ORG_IDS: Tuple[str, ...] = (
-    "a22cbcfa-a5ab-4c7e-b93f-dd5585906a8b",  # TUM
+
+# The trust-scope org allowlist is ONE setting for both sides: the API's
+# leaderboard gate (routers/leaderboards.py) and the worker's `tum` snapshot
+# read it from here, so the snapshot always covers exactly the projects the
+# API asks for. Overridable via LLM_LEADERBOARD_ALLOWLISTED_ORG_IDS
+# (comma-separated org ids; set EMPTY to lift the gate - the `tum` scope then
+# covers every completed run, like `all`). A database whose TUM org has a
+# different id than production (a dev or test stack) must set it, otherwise
+# the gate matches no project.
+LLM_LEADERBOARD_ALLOWLIST_DEFAULT = "a22cbcfa-a5ab-4c7e-b93f-dd5585906a8b"  # TUM
+
+
+def parse_org_id_list(raw: str) -> Tuple[str, ...]:
+    """Split a comma-separated org id list, dropping blanks."""
+    return tuple(part.strip() for part in raw.split(",") if part.strip())
+
+
+_TUM_SCOPE_ORG_IDS: Tuple[str, ...] = parse_org_id_list(
+    os.environ.get(
+        "LLM_LEADERBOARD_ALLOWLISTED_ORG_IDS", LLM_LEADERBOARD_ALLOWLIST_DEFAULT
+    )
 )
 
 # Single source of truth for the noise filter lives in /shared so this
@@ -548,11 +568,13 @@ def _eval_run_ids_for_scope(
         stmt = stmt.join(Project, EvaluationRun.project_id == Project.id).where(
             Project.is_public.is_(True), Project.deleted_at.is_(None)
         )
-    elif scope == "tum":
+    elif scope == "tum" and _TUM_SCOPE_ORG_IDS:
         # Restrict to runs whose project is assigned to a TUM-scope org via
         # the project_organizations junction table. Distinct() guards against
         # the rare case of a project assigned to multiple allowlisted orgs
-        # producing duplicate run_ids.
+        # producing duplicate run_ids. With the allowlist empty (gate lifted)
+        # no restriction applies, matching the API, which then queries every
+        # project.
         stmt = (
             stmt.join(
                 ProjectOrganization,

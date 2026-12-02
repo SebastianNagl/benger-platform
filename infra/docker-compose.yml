@@ -188,6 +188,14 @@ services:
       # DeepInfra (map from DEEPINFRAAI_API_KEY in root .env to DEEPINFRA_API_KEY expected by code)
       DEEPINFRA_API_KEY: ${DEEPINFRAAI_API_KEY:-}
 
+      # LLM leaderboard trust gate. Unset it defaults to the production TUM org
+      # id, which no dev database contains (org ids are per database), so the
+      # gate would match no project and the leaderboard stays empty. Dev lifts
+      # it: the api and every worker read the same value, so the `tum`
+      # snapshot and the API's project scope stay in step. Set it to an org id
+      # to exercise the gate.
+      LLM_LEADERBOARD_ALLOWLISTED_ORG_IDS: ${LLM_LEADERBOARD_ALLOWLISTED_ORG_IDS-}
+
       # E2E Test Mode - enables mock LLM responses for testing
       E2E_TEST_MODE: ${E2E_TEST_MODE:-false}
 
@@ -306,6 +314,14 @@ services:
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       GOOGLE_API_KEY: ${GOOGLE_API_KEY:-}
       DEEPINFRA_API_KEY: ${DEEPINFRAAI_API_KEY:-}
+
+      # LLM leaderboard trust gate. Unset it defaults to the production TUM org
+      # id, which no dev database contains (org ids are per database), so the
+      # gate would match no project and the leaderboard stays empty. Dev lifts
+      # it: the api and every worker read the same value, so the `tum`
+      # snapshot and the API's project scope stay in step. Set it to an org id
+      # to exercise the gate.
+      LLM_LEADERBOARD_ALLOWLISTED_ORG_IDS: ${LLM_LEADERBOARD_ALLOWLISTED_ORG_IDS-}
 
       # E2E Test Mode - enables mock LLM responses for testing
       E2E_TEST_MODE: ${E2E_TEST_MODE:-false}
