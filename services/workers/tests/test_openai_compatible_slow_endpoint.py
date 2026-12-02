@@ -214,7 +214,7 @@ def _service(server, **overrides):
     kwargs = dict(
         base_url=server.base_url,
         api_key="ck-test",
-        endpoint_model_name="jlu/qwen3.8-27b",
+        endpoint_model_name="qwen3-reasoning",
         supports_seed=False,
         timeout_s=TIMEOUT_S,
     )
