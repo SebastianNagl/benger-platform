@@ -5,7 +5,6 @@ import { useToast } from '@/components/shared/Toast'
 import { AuthGuard } from '@/components/auth/AuthGuard'
 import { APIKeysModal } from '@/components/modals/APIKeysModal'
 import { ChangePasswordModal } from '@/components/modals/ChangePasswordModal'
-import { ProfileAccessKeysModal } from '@/components/profile/ProfileAccessKeysModal'
 import { ProfileAccountSection } from '@/components/profile/ProfileAccountSection'
 import { ProfileDemographicSection } from '@/components/profile/ProfileDemographicSection'
 import { ProfileHistorySection } from '@/components/profile/ProfileHistorySection'
@@ -24,7 +23,6 @@ import { Button } from '@/components/shared/Button'
 import { ResponsiveContainer } from '@/components/shared/ResponsiveContainer'
 import { useAuth } from '@/contexts/AuthContext'
 import { useI18n } from '@/contexts/I18nContext'
-import { usePublicApiEnabled } from '@/hooks/usePublicApiEnabled'
 import { rateLimitMessage } from '@/lib/api/errors'
 import type { ProfileHistoryEntry } from '@/lib/api/types'
 import { useSlot } from '@/lib/extensions/slots'
@@ -41,7 +39,6 @@ export default function ProfilePage() {
   const ProfileSettingsExtended = useSlot('profile-settings-extended')
   // Extended (core 2.50): the student's own exam tool provider accounts.
   const ProfileToolsExtended = useSlot('profile-tools-extended')
-  const publicApiEnabled = usePublicApiEnabled()
   const [profile, setProfile] = useState<UserProfile | null>(null)
   const [loading, setLoading] = useState(true)
   const [profileLoading, setProfileLoading] = useState(false)
@@ -78,7 +75,6 @@ export default function ProfilePage() {
   // Modal state
   const [passwordModalOpen, setPasswordModalOpen] = useState(false)
   const [apiKeysModalOpen, setApiKeysModalOpen] = useState(false)
-  const [accessKeysModalOpen, setAccessKeysModalOpen] = useState(false)
 
   const [profileHistory, setProfileHistory] = useState<ProfileHistoryEntry[]>(
     [],
@@ -405,16 +401,6 @@ export default function ProfilePage() {
             <Button variant="outline" onClick={() => setApiKeysModalOpen(true)}>
               {t('profile.apiKeys')}
             </Button>
-            {/* Personal access keys for scripts (not the provider keys of
-                the button before it); only while the public API is on. */}
-            {publicApiEnabled === true && (
-              <Button
-                variant="outline"
-                onClick={() => setAccessKeysModalOpen(true)}
-              >
-                {t('profile.accessKeys')}
-              </Button>
-            )}
           </div>
         </div>
 
@@ -526,12 +512,6 @@ export default function ProfilePage() {
           isOpen={apiKeysModalOpen}
           onClose={() => setApiKeysModalOpen(false)}
         />
-        {publicApiEnabled === true && (
-          <ProfileAccessKeysModal
-            isOpen={accessKeysModalOpen}
-            onClose={() => setAccessKeysModalOpen(false)}
-          />
-        )}
       </ResponsiveContainer>
     </AuthGuard>
   )

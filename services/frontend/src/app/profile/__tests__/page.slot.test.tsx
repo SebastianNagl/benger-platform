@@ -59,12 +59,6 @@ jest.mock('@/components/shared/ResponsiveContainer', () => ({
 jest.mock('@/components/modals/ChangePasswordModal', () => ({
   ChangePasswordModal: () => null,
 }))
-// Personal access keys have their own tests
-// (components/profile/__tests__/ProfileAccessKeysModal.test.tsx).
-jest.mock('@/components/profile/ProfileAccessKeysModal', () => ({
-  ProfileAccessKeysModal: ({ isOpen }: any) =>
-    isOpen ? <div data-testid="profile-access-keys" /> : null,
-}))
 const mockPublicApi: { current: boolean | null } = { current: false }
 jest.mock('@/hooks/usePublicApiEnabled', () => ({
   usePublicApiEnabled: () => mockPublicApi.current,
@@ -180,31 +174,11 @@ describe('profile page personal access keys (public_api flag)', () => {
     })
   })
 
-  it('offers access keys as a header button next to the provider keys, closed at first', async () => {
-    mockPublicApi.current = true
-    render(<ProfilePage />)
-    const accessKeys = await screen.findByRole('button', {
-      name: 'profile.accessKeys',
-    })
-    const providerKeys = screen.getByRole('button', { name: 'profile.apiKeys' })
-    expect(accessKeys.parentElement).toBe(providerKeys.parentElement)
-    expect(screen.queryByTestId('profile-access-keys')).not.toBeInTheDocument()
-  })
-
-  it('opens the access-key manager in a modal from that button', async () => {
-    mockPublicApi.current = true
-    render(<ProfilePage />)
-    fireEvent.click(
-      await screen.findByRole('button', { name: 'profile.accessKeys' }),
-    )
-    expect(await screen.findByTestId('profile-access-keys')).toBeInTheDocument()
-  })
-
   it.each([
+    ['on', true],
     ['off', false],
-    ['still loading', null],
   ])(
-    'hides the access-key button while the public API is %s',
+    'has one API-keys header button and no separate access button while the public API is %s',
     async (_label, value) => {
       mockPublicApi.current = value
       render(<ProfilePage />)
@@ -212,11 +186,11 @@ describe('profile page personal access keys (public_api flag)', () => {
         expect(screen.getByTestId('section-personal')).toBeInTheDocument(),
       )
       expect(
+        screen.getAllByRole('button', { name: 'profile.apiKeys' }),
+      ).toHaveLength(1)
+      expect(
         screen.queryByRole('button', { name: 'profile.accessKeys' }),
       ).not.toBeInTheDocument()
-      expect(
-        screen.getByRole('button', { name: 'profile.apiKeys' }),
-      ).toBeInTheDocument()
     },
   )
 })
