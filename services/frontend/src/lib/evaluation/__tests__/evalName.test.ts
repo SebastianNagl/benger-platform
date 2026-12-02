@@ -1,6 +1,10 @@
 import type { AvailableMetric } from '@/lib/api/evaluation-types'
 import { registerTranslations, translateKey } from '@/lib/i18n/catalog'
-import { computeDefaultEvalName, localizedEvalConfigName } from '../evalName'
+import {
+  computeDefaultEvalName,
+  customModelNames,
+  localizedEvalConfigName,
+} from '../evalName'
 
 const FALL = { display_name: 'Falllösung LLM Judge' } as any
 
@@ -171,6 +175,61 @@ describe('computeDefaultEvalName', () => {
   })
 })
 
+describe('custom judge models in method names', () => {
+  const QWEN = 'custom-1c724a04-5a18-4d5c-8ec2-f4cc24ac6faf'
+  const models = [
+    { id: QWEN, name: 'API-Service - Qwen3.8-27B', is_official: false },
+    // A catalog model keeps its id even though it has a name.
+    { id: 'gpt-5-mini', name: 'GPT-5 mini', is_official: true },
+  ]
+  const RUBRIC = { display_name: 'Bewertungsbogen (LLM Judge)' } as any
+
+  it('names a custom judge by its own name, not its custom-<uuid> id', () => {
+    expect(
+      computeDefaultEvalName(
+        RUBRIC,
+        { judges: [{ runs: 1, judge_model_id: QWEN }], judge_model: QWEN },
+        'llm_judge_rubric',
+        customModelNames(models),
+      ),
+    ).toBe('Bewertungsbogen (LLM Judge) (API-Service - Qwen3.8-27B)')
+  })
+
+  it('keeps run counts and catalog ids next to a named custom judge', () => {
+    expect(
+      computeDefaultEvalName(
+        FALL,
+        {
+          judges: [
+            { runs: 2, judge_model_id: QWEN },
+            { runs: 1, judge_model_id: 'gpt-5-mini' },
+          ],
+        },
+        'llm_judge_falloesung',
+        customModelNames(models),
+      ),
+    ).toBe('Falllösung LLM Judge (API-Service - Qwen3.8-27B ×2 + gpt-5-mini)')
+  })
+
+  it('falls back to the id while the model list is not loaded', () => {
+    expect(
+      computeDefaultEvalName(
+        RUBRIC,
+        { judge_model: QWEN },
+        'llm_judge_rubric',
+        customModelNames([]),
+      ),
+    ).toBe(`Bewertungsbogen (LLM Judge) (${QWEN})`)
+  })
+
+  it('ignores a custom model without a usable name', () => {
+    const lookup = customModelNames([
+      { id: QWEN, name: '  ', is_official: false },
+    ])
+    expect(lookup(QWEN)).toBeUndefined()
+  })
+})
+
 describe('localizedEvalConfigName', () => {
   // A metric as an overlay registers it: its own name key plus the key of
   // the name its preset stores.
@@ -252,6 +311,38 @@ describe('localizedEvalConfigName', () => {
         definitions,
       ),
     ).toBe('Note humaine')
+  })
+
+  it('translates a name with a custom judge under its name or its old id', () => {
+    const QWEN = 'custom-1c724a04-5a18-4d5c-8ec2-f4cc24ac6faf'
+    const lookup = customModelNames([
+      { id: QWEN, name: 'API-Service - Qwen3.8-27B', is_official: false },
+    ])
+    const params = { judge_model: QWEN }
+    expect(
+      localizedEvalConfigName(
+        {
+          display_name: 'Korrektur (Raster /20) (API-Service - Qwen3.8-27B)',
+          metric: 'human_grade',
+          metric_parameters: params,
+        },
+        fr,
+        definitions,
+        lookup,
+      ),
+    ).toBe('Correction (grille /20) (API-Service - Qwen3.8-27B)')
+    expect(
+      localizedEvalConfigName(
+        {
+          display_name: `Korrektur (Raster /20) (${QWEN})`,
+          metric: 'human_grade',
+          metric_parameters: params,
+        },
+        fr,
+        definitions,
+        lookup,
+      ),
+    ).toBe(`Correction (grille /20) (${QWEN})`)
   })
 
   it("keeps the config's own judge-model suffix and translates the name", () => {

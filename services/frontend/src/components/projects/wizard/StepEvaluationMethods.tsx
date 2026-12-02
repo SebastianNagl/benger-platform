@@ -35,6 +35,7 @@ import {
 } from '@/lib/api/evaluation-types'
 import {
   computeDefaultEvalName,
+  customModelNames,
   localizedEvalConfigName,
 } from '@/lib/evaluation/evalName'
 import { useSlot } from '@/lib/extensions/slots'
@@ -42,7 +43,7 @@ import { useFeatureFlagMap } from '@/lib/featureFlags'
 import { OutputField } from '@/lib/labelConfig/fieldExtractor'
 import { DEFAULT_MODEL_ID } from '@/lib/modelDefaults'
 import { ChevronDownIcon, ChevronUpIcon } from '@heroicons/react/24/outline'
-import { createElement, Fragment, useState } from 'react'
+import { createElement, Fragment, useMemo, useState } from 'react'
 
 interface StepEvaluationMethodsProps {
   evaluationConfigs: EvaluationConfig[]
@@ -74,6 +75,8 @@ export function StepEvaluationMethods({
 }: StepEvaluationMethodsProps) {
   const { t } = useI18n()
   const { models } = useModels()
+  // A custom judge appears in method names under its own name.
+  const modelName = useMemo(() => customModelNames(models), [models])
   // Extended: the exam's Notenschlüssel as a section of this step. The slice
   // it writes is handed to a post-create hook once the project exists;
   // community builds register nothing and the step is unchanged.
@@ -174,7 +177,12 @@ export function StepEvaluationMethods({
         {
           id: generateEvaluationId(metricKey),
           metric: metricKey,
-          display_name: computeDefaultEvalName(def, defaultParams, metricKey),
+          display_name: computeDefaultEvalName(
+            def,
+            defaultParams,
+            metricKey,
+            modelName,
+          ),
           prediction_fields: resolveDefaultFieldSelection(
             def.default_prediction_fields,
             predictionOptions,
@@ -287,7 +295,7 @@ export function StepEvaluationMethods({
           {evaluationConfigs.map((config) => (
             <Badge key={config.id} variant="default" className="text-xs">
               {config.display_name
-                ? localizedEvalConfigName(config, t)
+                ? localizedEvalConfigName(config, t, undefined, modelName)
                 : config.metric}
             </Badge>
           ))}
@@ -385,7 +393,12 @@ export function StepEvaluationMethods({
                           {metricConfigs.length > 1 && (
                             <p className="flex items-center gap-2 text-xs font-semibold text-zinc-700 dark:text-zinc-300">
                               {config.display_name
-                                ? localizedEvalConfigName(config, t)
+                                ? localizedEvalConfigName(
+                                    config,
+                                    t,
+                                    undefined,
+                                    modelName,
+                                  )
                                 : `${def.display_name} ${configIndex + 1}`}
                               {config.variant && (
                                 <span className="rounded-full bg-zinc-100 px-2.5 py-0.5 text-xs font-medium text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400">
@@ -406,6 +419,7 @@ export function StepEvaluationMethods({
                                   def,
                                   config.metric_parameters,
                                   metricKey,
+                                  modelName,
                                 ) ||
                                 t(
                                   'projects.creation.wizard.step7.namePlaceholder',
