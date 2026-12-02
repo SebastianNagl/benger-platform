@@ -264,7 +264,7 @@ make test-e2e GREP="annotation"
 
 **File:** `.github/workflows/ci.yml`
 
-CI follows benger-extended issue #193: the full suites run locally before a PR is opened, a smoke suite runs on the PR, and the nightly runs everything. `ci.yml` runs the same jobs on every PR into `dev` (day-to-day work) or `main` (releases) and on every push to `main`, where a green run dispatches the `core-updated` event to the private release repository, which builds the images and runs the release.
+CI follows benger-extended issue #193: the full suites run locally before a PR is opened, a smoke suite runs on the PR, and the nightly runs everything. `ci.yml` runs the same jobs on every PR into `dev` (day-to-day work) or `main` (releases) and on every push to `main`, where a green run dispatches the `core-updated` event to the private release repository, which builds the images and runs the release. A push to `main` whose git tree the merged release PR's last run already tested (all five gate jobs green) skips the gate and dispatches at once (`release-tree` in `ci.yml`, `scripts/ci_reuse.py`); anything else runs the gate as before.
 
 - Lint: Prettier, ESLint and the e2e type check for the frontend; ruff, the uv lockfiles, the Celery queue and workers-base contracts, and the Python client and repo script tests for Python
 - API smoke: the tests in `services/api/tests/smoke_manifest.txt`, covering app boot, every migration applied to an empty Postgres up to the one head, login and `/me`, org contexts and org admin scope, project create and list, import job creation, generation and evaluation dispatch, dashboard stats, the extension version handshake and the overlay import surface
