@@ -16,7 +16,9 @@ from scripts.backfill_eval_config_display_names import (
 FALL = "Falllösung LLM Judge"
 
 
-def _cfg(judges=None, judge_model=None, metric="llm_judge_falloesung", display_name=FALL):
+def _cfg(
+    judges=None, judge_model=None, metric="llm_judge_falloesung", display_name=FALL
+):
     params = {}
     if judges is not None:
         params["judges"] = judges
@@ -169,3 +171,53 @@ def test_plan_project_handles_non_config_shapes():
     assert plan_project({}) == []
     assert plan_project({"evaluation_configs": "not-a-list"}) == []
     assert plan_project("garbage") == []
+
+
+QWEN_ID = "custom-1c724a04-5a18-4d5c-8ec2-f4cc24ac6faf"
+QWEN_NAME = "API-Service - Qwen3.8-27B"
+
+
+def test_custom_judge_named_by_its_name():
+    cfg = _cfg(judges=[{"runs": 1, "judge_model_id": QWEN_ID}])
+    assert (
+        compute_default_eval_name(cfg, {QWEN_ID: QWEN_NAME}) == f"{FALL} ({QWEN_NAME})"
+    )
+
+
+def test_custom_judge_runs_and_catalog_model_keep_their_id():
+    cfg = _cfg(
+        judges=[
+            {"runs": 2, "judge_model_id": QWEN_ID},
+            {"runs": 1, "judge_model_id": "gpt-5-mini"},
+        ]
+    )
+    assert (
+        compute_default_eval_name(cfg, {QWEN_ID: QWEN_NAME})
+        == f"{FALL} ({QWEN_NAME} ×2 + gpt-5-mini)"
+    )
+
+
+def test_custom_judge_without_known_name_keeps_id():
+    cfg = _cfg(judge_model=QWEN_ID)
+    assert compute_default_eval_name(cfg, {}) == f"{FALL} ({QWEN_ID})"
+
+
+def test_plan_project_names_custom_judge_and_is_idempotent():
+    named = f"{FALL} ({QWEN_NAME})"
+    cfg = _cfg(judges=[{"runs": 1, "judge_model_id": QWEN_ID}])
+    assert plan_project({"evaluation_configs": [cfg]}, {QWEN_ID: QWEN_NAME}) == [
+        (0, FALL, named)
+    ]
+    done = {**cfg, "display_name": named}
+    assert plan_project({"evaluation_configs": [done]}, {QWEN_ID: QWEN_NAME}) == []
+
+
+def test_id_suffix_of_custom_judge_is_replaced_by_its_name():
+    stored = f"Bewertungsbogen (LLM Judge) ({QWEN_ID})"
+    cfg = {
+        **_cfg(judges=[{"runs": 1, "judge_model_id": QWEN_ID}]),
+        "display_name": stored,
+    }
+    assert plan_project({"evaluation_configs": [cfg]}, {QWEN_ID: QWEN_NAME}) == [
+        (0, stored, f"Bewertungsbogen (LLM Judge) ({QWEN_NAME})")
+    ]

@@ -35,6 +35,12 @@ jest.mock('@/hooks/useOperationToasts', () => ({
     renderToasts: () => null,
   }),
 }))
+// The run dialog's judge-name lookup; a stable result keeps the hook's
+// fetch effect from re-running against the per-render `t` mock above.
+jest.mock('@/hooks/useModels', () => {
+  const result = { models: [] }
+  return { useModels: () => result }
+})
 jest.mock('@/lib/api/client', () => ({
   apiClient: {
     get: jest.fn(),

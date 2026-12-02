@@ -7,6 +7,10 @@
  * label with the resolved judge model so same-metric configs stay
  * distinguishable, while leaving non-judge configs untouched.
  *
+ * A custom (BYOM) judge is named by the name its owner gave it, not by its
+ * `custom-<uuid>` id: callers that list models pass `customModelNames(models)`
+ * as `modelName`. Catalog models keep their id.
+ *
  * The rule is intentionally simple and MUST stay in lockstep with the Python
  * reimplementation in
  * `services/api/scripts/backfill_eval_config_display_names.py` — both the
@@ -25,6 +29,31 @@ type MetricDefLike = Pick<AvailableMetric, 'display_name'> | undefined | null
 type MetricParamsLike =
   MetricParameters | Record<string, any> | undefined | null
 
+/** The display name of a model id, or `undefined` to keep the id. */
+export type ModelNameLookup = (modelId: string) => string | undefined
+
+/** A model as far as naming is concerned (`useModels` entries fit). */
+interface NamedModelLike {
+  id: string
+  name?: string | null
+  is_official?: boolean
+}
+
+/**
+ * The lookup that names custom (BYOM, `is_official: false`) models by their
+ * own name. Catalog models are left out, so their id stays in the name.
+ */
+export function customModelNames(
+  models: ReadonlyArray<NamedModelLike> | undefined | null,
+): ModelNameLookup {
+  const names = new Map<string, string>()
+  for (const m of models ?? []) {
+    const name = m.name?.trim()
+    if (m.is_official === false && name) names.set(m.id, name)
+  }
+  return (modelId) => names.get(modelId)
+}
+
 /**
  * Resolve the judge-model descriptor for a config, or `undefined` when none.
  *
@@ -36,13 +65,17 @@ type MetricParamsLike =
  *  2. Aggregate runs per DISTINCT model by SUMMING across entries, preserving
  *     first-appearance order (NOT alphabetical).
  *  3. Per model token = `model` when summed runs <= 1, else `` `${model} ×${runs}` ``
- *     (U+00D7 multiplication sign).
+ *     (U+00D7 multiplication sign), where `model` is the custom model's
+ *     name when `modelName` knows it, else the id.
  *  4. Join tokens with `' + '`.
  *
  * Run counts matter: two configs can share a model and differ only by run count
  * (e.g. gpt-5-mini ×1 vs ×3), which model-only naming would collide.
  */
-function resolveJudgeModel(metricParams: MetricParamsLike): string | undefined {
+function resolveJudgeModel(
+  metricParams: MetricParamsLike,
+  modelName?: ModelNameLookup,
+): string | undefined {
   const pairs: Array<[string, number]> = []
   const judges = metricParams?.judges
   if (Array.isArray(judges) && judges.length > 0) {
@@ -72,7 +105,8 @@ function resolveJudgeModel(metricParams: MetricParamsLike): string | undefined {
   return order
     .map((model) => {
       const runs = runsByModel.get(model) || 0
-      return runs <= 1 ? model : `${model} ×${runs}`
+      const label = modelName?.(model) || model
+      return runs <= 1 ? label : `${label} ×${runs}`
     })
     .join(' + ')
 }
@@ -81,7 +115,8 @@ function resolveJudgeModel(metricParams: MetricParamsLike): string | undefined {
  * Compute the default display name for an evaluation config.
  *
  * - Base label = `metricDef.display_name || metric`.
- * - For `llm_judge_*` metrics with a resolved judge model → `` `${base} (${model})` ``.
+ * - For `llm_judge_*` metrics with a resolved judge model → `` `${base} (${model})` ``
+ *   (a custom judge under its own name when `modelName` knows it).
  * - Everything else (korrektur_*, automated metrics, judge-less configs) →
  *   `base` unchanged.
  * - Idempotent: if `base` already ends with `` `(${model})` ``, it is returned
@@ -91,9 +126,10 @@ export function computeDefaultEvalName(
   metricDef: MetricDefLike,
   metricParams: MetricParamsLike,
   metric: string,
+  modelName?: ModelNameLookup,
 ): string {
   const base = metricDef?.display_name || metric
-  const model = resolveJudgeModel(metricParams)
+  const model = resolveJudgeModel(metricParams, modelName)
 
   if (metric.startsWith('llm_judge_') && model) {
     if (base.endsWith(`(${model})`)) return base
@@ -140,7 +176,10 @@ export interface EvalConfigNameLike {
  * the config renders in the reader's language: the metric's own name or one
  * of its `presetNameKeys`, in any UI language, either alone or followed by
  * exactly the judge-model suffix `computeDefaultEvalName` appends for the
- * config's own parameters (` (gpt-5-mini ×3)`), which is kept. Any other
+ * config's own parameters (` (gpt-5-mini ×3)`), which is kept. A custom
+ * judge in that suffix may appear under any one-line name, so its name
+ * (looked up through `modelName` or not), an older name or its
+ * `custom-<uuid>` id all match. Any other
  * name, also a known name with another ` (…)` suffix, was typed by someone
  * and stays exactly as stored. Display only: the stored name stays what
  * configs are matched by.
@@ -149,6 +188,7 @@ export function localizedEvalConfigName(
   config: EvalConfigNameLike,
   t: Translate,
   definitions: Record<string, AvailableMetric> = getMetricDefinitions(),
+  modelName?: ModelNameLookup,
 ): string {
   const name = config.display_name ?? ''
   const def = config.metric ? definitions[config.metric] : undefined
@@ -158,14 +198,40 @@ export function localizedEvalConfigName(
     const text = t(key)
     return text === key ? null : text
   }
-  const model = resolveJudgeModel(config.metric_parameters)
-  const suffix = model ? ` (${model})` : null
-  for (const [text, key] of knownNames(def)) {
+  const suffixes = new Set<string>()
+  for (const lookup of [modelName, undefined]) {
+    const model = resolveJudgeModel(config.metric_parameters, lookup)
+    if (model) suffixes.add(` (${model})`)
+  }
+  const customSuffix = customJudgeSuffixPattern(config.metric_parameters)
+  const names = knownNames(def).sort(([a], [b]) => b.length - a.length)
+  for (const [text, key] of names) {
     if (text === stored) return render(key) ?? name
-    if (suffix && stored === `${text}${suffix}`) {
+    if (!stored.startsWith(text)) continue
+    const suffix = stored.slice(text.length)
+    if (suffixes.has(suffix) || customSuffix?.test(suffix)) {
       const head = render(key)
       return head ? `${head}${suffix}` : name
     }
   }
   return name
+}
+
+const CUSTOM_MODEL_PLACEHOLDER = '\u0000'
+
+/** The judge-model suffix of a config with a custom judge, its name unknown:
+ * every custom model stands for any one-line name. `undefined` when no
+ * judge is custom. */
+function customJudgeSuffixPattern(
+  metricParams: MetricParamsLike,
+): RegExp | undefined {
+  const model = resolveJudgeModel(metricParams, (id) =>
+    id.startsWith('custom-') ? CUSTOM_MODEL_PLACEHOLDER : undefined,
+  )
+  if (!model?.includes(CUSTOM_MODEL_PLACEHOLDER)) return undefined
+  const pattern = ` (${model})`
+    .split(CUSTOM_MODEL_PLACEHOLDER)
+    .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+    .join('[^\\n]+')
+  return new RegExp(`^${pattern}$`)
 }
