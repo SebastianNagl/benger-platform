@@ -4534,6 +4534,19 @@ def _reconstruct_judge_evaluators_for_cell(
                     org_billing_authorized=billing_authorized,
                     **construct_kwargs,
                 )
+                # The factory returns a service-less evaluator instead of
+                # raising when the user has no key or access (the orchestrator
+                # applies the same rule); its calls would only fail with a
+                # generic message, so the cell's error row says why instead.
+                if not (
+                    evaluator.ai_service
+                    or os.environ.get("E2E_TEST_MODE") == "true"
+                ):
+                    raise RuntimeError(
+                        f"no AI service available for judge {judge_model_id}: "
+                        "the triggering user or organization has no access to it "
+                        "or no API key stored for it"
+                    )
             except Exception as init_err:
                 logger.warning(
                     f"Sub-task: failed to init judge {judge_model_id} run {run_index} "

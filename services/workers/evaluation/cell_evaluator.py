@@ -729,7 +729,9 @@ def evaluate_generation_cell_impl(
                             sample_results.append({
                                 "id": str(_gen_uuid.uuid4()),
                                 "evaluation_id": evaluation_id,
-                                "judge_run_id": default_judge_run_id,
+                                "judge_run_id": _config_judge_run_id(
+                                    judge_runs_by_config, config_id, default_judge_run_id
+                                ),
                                 "task_id": task.id,
                                 "generation_id": gen.id,
                                 "field_name": field_key,
@@ -747,10 +749,11 @@ def evaluate_generation_cell_impl(
                                             "triggering user/org. Run skipped this metric.",
                                             _first_judge_init_error(judge_runs_by_config, config_id),
                                         ),
-                                        "details": {},
+                                        "details": {"call_metadata": {"error_type": UNGRADEABLE_ERROR_TYPE}},
                                     },
                                 },
                                 "passed": False,
+                                "error_type": UNGRADEABLE_ERROR_TYPE,
                                 "error_message": _judge_init_message(
                                     f"LLM judge evaluator not initialized for config {config_id}",
                                     _first_judge_init_error(judge_runs_by_config, config_id),
@@ -877,10 +880,11 @@ def evaluate_generation_cell_impl(
                                                 "value": None,
                                                 "method": metric,
                                                 "error": not_initialized,
-                                                "details": {},
+                                                "details": {"call_metadata": {"error_type": UNGRADEABLE_ERROR_TYPE}},
                                             },
                                         },
                                         "passed": False,
+                                        "error_type": UNGRADEABLE_ERROR_TYPE,
                                         "error_message": not_initialized,
                                     })
                                     continue
@@ -1512,7 +1516,9 @@ def evaluate_annotation_cell_impl(
                                 sample_results.append({
                                     "id": str(_ann_uuid.uuid4()),
                                     "evaluation_id": evaluation_id,
-                                    "judge_run_id": default_judge_run_id,
+                                    "judge_run_id": _config_judge_run_id(
+                                        judge_runs_by_config, config_id, default_judge_run_id
+                                    ),
                                     "task_id": task.id,
                                     "generation_id": None,
                                     "annotation_id": annotation.id,
@@ -1529,10 +1535,11 @@ def evaluate_annotation_cell_impl(
                                                 f"LLM judge evaluator not initialized for config {config_id}",
                                                 _first_judge_init_error(judge_runs_by_config, config_id),
                                             ),
-                                            "details": {},
+                                            "details": {"call_metadata": {"error_type": UNGRADEABLE_ERROR_TYPE}},
                                         },
                                     },
                                     "passed": False,
+                                    "error_type": UNGRADEABLE_ERROR_TYPE,
                                     "error_message": _judge_init_message(
                                         f"LLM judge evaluator not initialized for config {config_id}",
                                         _first_judge_init_error(judge_runs_by_config, config_id),
@@ -1641,10 +1648,11 @@ def evaluate_annotation_cell_impl(
                                                     "value": None,
                                                     "method": metric,
                                                     "error": not_initialized,
-                                                    "details": {},
+                                                    "details": {"call_metadata": {"error_type": UNGRADEABLE_ERROR_TYPE}},
                                                 },
                                             },
                                             "passed": False,
+                                            "error_type": UNGRADEABLE_ERROR_TYPE,
                                             "error_message": not_initialized,
                                         })
                                         continue

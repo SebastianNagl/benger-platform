@@ -1760,13 +1760,12 @@ def test_llm_judge_uninitialized_evaluator_writes_terminal_error_rows(
 ):
     """When an ``llm_judge_*`` config has no working AI service (no API key
     AND not E2E mode), run_evaluation marks that judge_run ``failed``
-    up-front. The cell reconstructs a (key-less) evaluator whose judge call
-    returns no score, so it writes a FAILED TaskEvaluation row (passed=False,
-    error_message set, metric value None) rather than silently producing
-    nothing. A sibling deterministic ``exact_match`` config provides the
-    default judge_run + keeps the overall run ``completed``. Covers the
-    gen-cell judge None-score arm (5164-5239) and run_evaluation's
-    judge-init-failed handler (2964-2974)."""
+    up-front. The cell finds the same (no key-less evaluator) and writes a
+    FAILED TaskEvaluation row under that judge run (passed=False, metric
+    value None) whose error says why, rather than silently producing nothing
+    or a generic "evaluation failed". A sibling deterministic ``exact_match``
+    config provides the default judge_run + keeps the overall run
+    ``completed``."""
     # No E2E_TEST_MODE → run_evaluation drops the key-less evaluator.
     monkeypatch.delenv("E2E_TEST_MODE", raising=False)
     monkeypatch.setattr(
@@ -1803,16 +1802,12 @@ def test_llm_judge_uninitialized_evaluator_writes_terminal_error_rows(
     assert len(judge_rows) == 1
     err_row = judge_rows[0]
     assert err_row.passed is False
-    # The judge produced no score → a failure is recorded on the row.
-    assert err_row.error_message
-    assert err_row.metrics.get("llm_judge_correctness") is None
+    # The row names the cause: the judge has no AI service (no key).
+    assert "no AI service available for judge gpt-4o" in err_row.error_message
+    assert err_row.metrics["llm_judge_correctness"]["value"] is None
 
-    # The gpt-4o judge_run exists; run_evaluation marked it failed up-front
-    # (no AI service), but finalize reconciles each judge_run's terminal
-    # status from its produced-row COUNT — and the cell DID write one
-    # (failed) row under it, so it ends 'completed' (it produced output,
-    # the output just records a failure). This is the row-count-authoritative
-    # reconciliation the finalizer documents.
+    # The gpt-4o judge_run holds that row. It only records why the pair could
+    # not be graded, so the judge run ends 'failed' with the row's reason.
     gpt4o_jr = (
         db_conn.query(EvaluationJudgeRun)
         .filter(
@@ -1821,11 +1816,13 @@ def test_llm_judge_uninitialized_evaluator_writes_terminal_error_rows(
         )
         .one()
     )
+    assert err_row.judge_run_id == gpt4o_jr.id
     assert gpt4o_jr.samples_evaluated == 1
-    assert gpt4o_jr.status == "completed"
+    assert gpt4o_jr.status == "failed"
+    assert gpt4o_jr.error_message == err_row.error_message
 
     fresh = _refresh(db_conn, run)
-    # Both judge_runs produced rows → run completes; the det row passed and
+    # The det judge run graded → run completes; the det row passed and
     # the judge row recorded its failure.
     assert fresh.status == "completed"
     assert fresh.samples_evaluated == 2
@@ -1871,7 +1868,7 @@ def test_llm_judge_uninitialized_evaluator_annotation_side(
     err_row = judge_rows[0]
     assert err_row.annotation_id == ann.id
     assert err_row.passed is False
-    assert err_row.error_message
+    assert "no AI service available for judge gpt-4o" in err_row.error_message
 
     fresh = _refresh(db_conn, run)
     assert fresh.status == "completed"

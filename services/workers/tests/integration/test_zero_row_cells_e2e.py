@@ -62,7 +62,7 @@ def custom_judge(db_conn, cleanup, monkeypatch):
     """A custom (BYOM) judge model of ``owner`` answering from ``server``."""
     monkeypatch.setenv("CUSTOM_MODEL_ALLOW_PRIVATE_URLS", "true")
 
-    def _make(server, owner):
+    def _make(server, owner, requires_api_key=False):
         model = LLMModel(
             id=f"custom-{uuid.uuid4()}",
             name="Stub judge",
@@ -74,7 +74,7 @@ def custom_judge(db_conn, cleanup, monkeypatch):
             created_by=owner.id,
             base_url=server.base_url,
             endpoint_model_name="stub/judge",
-            requires_api_key=False,
+            requires_api_key=requires_api_key,
         )
         db_conn.add(model)
         db_conn.commit()
@@ -310,6 +310,44 @@ def test_a_task_without_the_reference_field_fails_with_the_reason_and_is_graded_
     assert graded.metrics["llm_judge_correctness"] == pytest.approx(0.8)
     assert second.status == "completed"
     assert [j.status for j in _judge_runs(db_conn, second.id)] == ["completed"]
+
+
+def test_a_custom_judge_without_a_stored_key_fails_with_that_reason_and_is_graded_once_usable(
+    db_conn, make_evaluation_run, answered_task, custom_judge
+):
+    """The judge needs a per-model key the user never stored: no judge call,
+    and the row, the judge run and the run say so instead of a generic
+    "LLM judge evaluation failed" on a 'completed' run."""
+    user, project, _task, annotation = answered_task
+    reason = "no API key stored for it"
+    with mock_chat_server() as server:
+        model = custom_judge(server, user, requires_api_key=True)
+        first = _run(db_conn, make_evaluation_run, project, user, _config(model.id))
+
+        assert server.bodies == []
+        [row] = _rows(db_conn, first.id)
+        assert row.passed is False
+        assert reason in row.error_message
+        assert model.id in row.error_message
+        [judge_run] = _judge_runs(db_conn, first.id)
+        assert row.judge_run_id == judge_run.id
+        assert judge_run.status == "failed"
+        assert reason in judge_run.error_message
+        assert first.status == "failed"
+        assert reason in first.error_message
+
+        # Once the judge is usable, the next missing-only run grades the
+        # answer instead of treating the error row as graded.
+        model.requires_api_key = False
+        db_conn.commit()
+        server.reply('{"score": 0.8, "reasoning": "Richtig."}')
+        second = _run(db_conn, make_evaluation_run, project, user, _config(model.id))
+
+    assert len(server.bodies) == 1
+    [graded] = _rows(db_conn, second.id)
+    assert graded.annotation_id == annotation.id
+    assert graded.error_message is None
+    assert second.status == "completed"
 
 
 def test_a_cell_that_raises_leaves_its_message_for_the_run(
