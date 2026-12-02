@@ -21,6 +21,7 @@ jest.mock('@/lib/api/accessKeys', () => ({
 }))
 
 import {
+  PUBLIC_API_TTL_MS,
   resetPublicApiAvailabilityCache,
   usePublicApiEnabled,
 } from '../usePublicApiEnabled'
@@ -117,5 +118,80 @@ describe('usePublicApiEnabled', () => {
     const second = renderHook(() => usePublicApiEnabled())
     expect(second.result.current).toBeNull()
     await waitFor(() => expect(second.result.current).toBe(false))
+  })
+
+  describe('staying in step with the flag', () => {
+    let now = 1_000_000
+    beforeEach(() => {
+      now = 1_000_000
+      jest.spyOn(Date, 'now').mockImplementation(() => now)
+    })
+    afterEach(() => jest.restoreAllMocks())
+
+    it('does not keep a failed call as a final "off"', async () => {
+      mockAvailability.mockRejectedValueOnce(new Error('boom'))
+      const { result } = renderHook(() => usePublicApiEnabled())
+      await waitFor(() => expect(result.current).toBe(false))
+
+      mockAvailability.mockResolvedValueOnce({ enabled: true })
+      act(() => {
+        window.dispatchEvent(new Event('focus'))
+      })
+      await waitFor(() => expect(result.current).toBe(true))
+    })
+
+    it('asks again on focus once the answer is older than the TTL', async () => {
+      mockAvailability.mockResolvedValueOnce({ enabled: false })
+      const { result } = renderHook(() => usePublicApiEnabled())
+      await waitFor(() => expect(result.current).toBe(false))
+
+      // The flag is switched on while the page stays open.
+      mockAvailability.mockResolvedValueOnce({ enabled: true })
+      now += PUBLIC_API_TTL_MS + 1
+      act(() => {
+        window.dispatchEvent(new Event('focus'))
+      })
+      // The old answer stands until the new one arrives: no flicker.
+      expect(result.current).toBe(false)
+      await waitFor(() => expect(result.current).toBe(true))
+    })
+
+    it('does not ask again on focus while the answer is fresh', async () => {
+      mockAvailability.mockResolvedValue({ enabled: true })
+      const { result } = renderHook(() => usePublicApiEnabled())
+      await waitFor(() => expect(result.current).toBe(true))
+      now += PUBLIC_API_TTL_MS - 1
+      act(() => {
+        window.dispatchEvent(new Event('focus'))
+      })
+      expect(mockAvailability).toHaveBeenCalledTimes(1)
+    })
+
+    it('re-asks a stale answer when a page mounts, keeping the old value meanwhile', async () => {
+      mockAvailability.mockResolvedValueOnce({ enabled: false })
+      const first = renderHook(() => usePublicApiEnabled())
+      await waitFor(() => expect(first.result.current).toBe(false))
+      first.unmount()
+
+      mockAvailability.mockResolvedValueOnce({ enabled: true })
+      now += PUBLIC_API_TTL_MS + 1
+      const second = renderHook(() => usePublicApiEnabled())
+      expect(second.result.current).toBe(false)
+      await waitFor(() => expect(second.result.current).toBe(true))
+    })
+
+    it('keeps the last good answer when a refresh fails', async () => {
+      mockAvailability.mockResolvedValueOnce({ enabled: true })
+      const { result } = renderHook(() => usePublicApiEnabled())
+      await waitFor(() => expect(result.current).toBe(true))
+
+      mockAvailability.mockRejectedValueOnce(new Error('boom'))
+      now += PUBLIC_API_TTL_MS + 1
+      act(() => {
+        window.dispatchEvent(new Event('focus'))
+      })
+      await waitFor(() => expect(mockAvailability).toHaveBeenCalledTimes(2))
+      expect(result.current).toBe(true)
+    })
   })
 })

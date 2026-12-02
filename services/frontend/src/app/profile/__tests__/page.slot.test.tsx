@@ -8,7 +8,7 @@
  * the profile-form save path (own save buttons, dedicated endpoints).
  */
 
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 let mockSlots: Record<string, unknown> = {}
 
@@ -45,7 +45,11 @@ jest.mock('@/components/shared/Breadcrumb', () => ({
   Breadcrumb: () => <div data-testid="breadcrumb" />,
 }))
 jest.mock('@/components/shared/Button', () => ({
-  Button: ({ children }: any) => <button type="button">{children}</button>,
+  Button: ({ children, onClick }: any) => (
+    <button type="button" onClick={onClick}>
+      {children}
+    </button>
+  ),
 }))
 jest.mock('@/components/shared/ResponsiveContainer', () => ({
   ResponsiveContainer: ({ children }: { children: React.ReactNode }) => (
@@ -56,9 +60,10 @@ jest.mock('@/components/modals/ChangePasswordModal', () => ({
   ChangePasswordModal: () => null,
 }))
 // Personal access keys have their own tests
-// (components/profile/__tests__/ProfileAccessKeysSection.test.tsx).
-jest.mock('@/components/profile/ProfileAccessKeysSection', () => ({
-  ProfileAccessKeysSection: () => <div data-testid="profile-access-keys" />,
+// (components/profile/__tests__/ProfileAccessKeysModal.test.tsx).
+jest.mock('@/components/profile/ProfileAccessKeysModal', () => ({
+  ProfileAccessKeysModal: ({ isOpen }: any) =>
+    isOpen ? <div data-testid="profile-access-keys" /> : null,
 }))
 const mockPublicApi: { current: boolean | null } = { current: false }
 jest.mock('@/hooks/usePublicApiEnabled', () => ({
@@ -175,9 +180,23 @@ describe('profile page personal access keys (public_api flag)', () => {
     })
   })
 
-  it('shows the access-key section when the public API is on', async () => {
+  it('offers access keys as a header button next to the provider keys, closed at first', async () => {
     mockPublicApi.current = true
     render(<ProfilePage />)
+    const accessKeys = await screen.findByRole('button', {
+      name: 'profile.accessKeys',
+    })
+    const providerKeys = screen.getByRole('button', { name: 'profile.apiKeys' })
+    expect(accessKeys.parentElement).toBe(providerKeys.parentElement)
+    expect(screen.queryByTestId('profile-access-keys')).not.toBeInTheDocument()
+  })
+
+  it('opens the access-key manager in a modal from that button', async () => {
+    mockPublicApi.current = true
+    render(<ProfilePage />)
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'profile.accessKeys' }),
+    )
     expect(await screen.findByTestId('profile-access-keys')).toBeInTheDocument()
   })
 
@@ -185,7 +204,7 @@ describe('profile page personal access keys (public_api flag)', () => {
     ['off', false],
     ['still loading', null],
   ])(
-    'hides the access-key section while the public API is %s',
+    'hides the access-key button while the public API is %s',
     async (_label, value) => {
       mockPublicApi.current = value
       render(<ProfilePage />)
@@ -193,8 +212,11 @@ describe('profile page personal access keys (public_api flag)', () => {
         expect(screen.getByTestId('section-personal')).toBeInTheDocument(),
       )
       expect(
-        screen.queryByTestId('profile-access-keys'),
+        screen.queryByRole('button', { name: 'profile.accessKeys' }),
       ).not.toBeInTheDocument()
+      expect(
+        screen.getByRole('button', { name: 'profile.apiKeys' }),
+      ).toBeInTheDocument()
     },
   )
 })

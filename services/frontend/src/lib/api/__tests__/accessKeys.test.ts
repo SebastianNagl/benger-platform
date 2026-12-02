@@ -10,7 +10,12 @@ import {
   getPublicApiAvailability,
 } from '../accessKeys'
 
-const mockCalls: Array<{ method: string; url: string; body?: unknown }> = []
+const mockCalls: Array<{
+  method: string
+  url: string
+  body?: unknown
+  options?: unknown
+}> = []
 const mockClearCache = jest.fn()
 let mockNextResult: unknown = undefined
 
@@ -19,8 +24,12 @@ jest.mock('../base', () => ({
     clearCache() {
       mockClearCache()
     }
-    async get(url: string) {
-      mockCalls.push({ method: 'GET', url })
+    async get(url: string, options?: unknown) {
+      mockCalls.push(
+        options === undefined
+          ? { method: 'GET', url }
+          : { method: 'GET', url, options },
+      )
       return mockNextResult
     }
     async post(url: string, body?: unknown) {
@@ -47,9 +56,12 @@ describe('AccessKeysClient', () => {
   it('reads the public API availability, anything but true is off', async () => {
     mockNextResult = { enabled: true }
     expect(await client.availability()).toEqual({ enabled: true })
+    // Always asks the server: a flag flipped while the page is open must
+    // not be hidden behind the 30 s GET cache or the browser's HTTP cache.
     expect(mockCalls[0]).toEqual({
       method: 'GET',
       url: '/access-keys/availability',
+      options: { cache: 'no-store' },
     })
     for (const body of [{ enabled: false }, {}, null, { enabled: 'yes' }]) {
       mockNextResult = body
