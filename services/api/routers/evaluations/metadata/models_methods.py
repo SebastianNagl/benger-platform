@@ -281,6 +281,18 @@ async def get_evaluated_models(
         switch = await real_name_access(
             db, current_user, annotator_real_names, project_id=project_id
         )
+        # Human-readable names for catalog and custom models in one query;
+        # ids without a row (or annotators) keep the id as their label.
+        from models import LLMModel
+
+        plain_ids = [m for m in all_model_ids if m not in annotator_models]
+        model_names: dict[str, str] = {}
+        if plain_ids:
+            name_rows = await db.execute(
+                select(LLMModel.id, LLMModel.name).where(LLMModel.id.in_(plain_ids))
+            )
+            model_names = {mid: name for mid, name in name_rows.all() if name}
+
         results = []
         for model_id in all_model_ids:
             data = eval_data[model_id]
@@ -298,7 +310,7 @@ async def get_evaluated_models(
             provider = detect_provider_from_model_id(model_id)
 
             is_annotator = model_id in annotator_models
-            display_name = annotator_models.get(model_id, model_id)
+            display_name = annotator_models.get(model_id) or model_names.get(model_id, model_id)
             # For annotators, iterate the user_id list (one row per user).
             # For non-annotators, the loop runs exactly once with user_id=None.
             user_ids: list[Optional[str]] = (

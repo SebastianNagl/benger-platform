@@ -382,6 +382,16 @@ async def compute_project_statistics(
 
         if request.aggregation == "model":
             # Compute per-model statistics
+            from models import LLMModel
+
+            llm_names: dict[str, str] = {}
+            if model_metric_values:
+                name_rows = await db.execute(
+                    select(LLMModel.id, LLMModel.name).where(
+                        LLMModel.id.in_(list(model_metric_values))
+                    )
+                )
+                llm_names = {mid: name for mid, name in name_rows.all() if name}
             by_model = {}
             for model_id, metric_data in model_metric_values.items():
                 model_metrics: Dict[str, MetricStatistics] = {}
@@ -395,7 +405,8 @@ async def compute_project_statistics(
                 if model_metrics:
                     by_model[model_id] = ModelStatistics(
                         model_id=model_id,
-                        model_name=annotator_real_labels.get(model_id, model_id),
+                        model_name=annotator_real_labels.get(model_id)
+                        or llm_names.get(model_id, model_id),
                         metrics=model_metrics,
                         sample_count=sample_count,
                     )
