@@ -347,3 +347,68 @@ async def test_org_key_access_rule(async_test_db):
         )
     assert await db.run_sync(lambda s: user_may_spend_org_keys(s, None, org_id)) is False
     assert await spendable_org_ids_async(db, w["superadmin"].id, []) == set()
+
+
+@pytest.mark.asyncio
+async def test_org_context_wins_over_the_lowest_id_fallback(async_test_db):
+    """A model shared with two org-pays orgs, each with its own key. Given an
+    org context, the superadmin uses that org's key even when it is not the
+    lowest id; without context the lowest org id is picked."""
+    db = async_test_db
+    superadmin = _user(superadmin=True)
+    owner = _user()
+    orgs = [
+        Organization(
+            id=str(uuid.uuid4()),
+            name=f"Uni {i}",
+            display_name=f"Uni {i}",
+            slug=f"uni-two-{uuid.uuid4().hex[:8]}",
+            settings={"require_private_keys": False},
+            is_active=True,
+        )
+        for i in range(2)
+    ]
+    model = LLMModel(
+        id=f"custom-{uuid.uuid4()}",
+        name="Shared vLLM",
+        provider="Custom",
+        model_type="chat",
+        capabilities=["text_generation"],
+        is_active=True,
+        is_official=False,
+        created_by=owner.id,
+        is_private=True,
+        is_public=False,
+        base_url="http://10.10.3.8:8000/v1",
+        endpoint_model_name="qwen",
+        requires_api_key=True,
+    )
+    db.add_all([superadmin, owner, *orgs])
+    await db.flush()
+    db.add(model)
+    await db.flush()
+    db.add_all(
+        ModelOrganization(
+            id=str(uuid.uuid4()), model_id=model.id, organization_id=org.id
+        )
+        for org in orgs
+    )
+    await db.commit()
+    keys = {org.id: f"sk-org-{org.id}" for org in orgs}
+    for org_id, key in keys.items():
+        assert await set_org_credential_async(db, org_id, model.id, key) is True
+    lower_id, higher_id = sorted(keys)
+
+    scoped = await resolve_custom_model_credential_async(
+        db, superadmin.id, model, organization_id=higher_id, include_key=True
+    )
+    assert scoped.source == "org"
+    assert scoped.organization_id == higher_id
+    assert scoped.api_key == keys[higher_id]
+
+    fallback = await resolve_custom_model_credential_async(
+        db, superadmin.id, model, search_user_orgs=True, include_key=True
+    )
+    assert fallback.source == "org"
+    assert fallback.organization_id == lower_id
+    assert fallback.api_key == keys[lower_id]

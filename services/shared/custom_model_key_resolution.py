@@ -27,9 +27,10 @@ available-models lane, where the caller supplies the org header), or
 i.e. the orgs they actively belong to, or every org for a superadmin
 (context-free lanes: the /test probe, response annotations). With neither, the
 resolution is personal-only — matching generation without org context. When
-several orgs could supply a shared key, the lowest org id wins so the answer
-is deterministic; it means "at least one usable route exists", not billing
-attribution.
+several orgs could supply a shared key (only possible without
+``organization_id``, which narrows to that one org), the lowest org id wins
+so the answer is deterministic; it means "at least one usable route exists",
+not billing attribution.
 
 Callers must have already established VIEW access to the models (the routers
 gate via ``require_custom_model_access`` / ``get_accessible_model_ids_async``).
@@ -200,6 +201,12 @@ async def resolve_custom_model_credentials_async(
                 can_invoke=True, source="user", organization_id=None
             )
         elif usable_orgs_by_model.get(model.id):
+            # With an org context (organization_id) the shares were already
+            # narrowed to that one org, so its key is the one used. Only
+            # without context (search_user_orgs=True) can several orgs remain:
+            # then the lowest org id wins, the same deterministic pick for a
+            # member across their orgs as for a superadmin across every org
+            # sharing the model.
             org_id = sorted(usable_orgs_by_model[model.id])[0]
             resolutions[model.id] = CustomModelCredentialResolution(
                 can_invoke=True, source="org", organization_id=org_id
