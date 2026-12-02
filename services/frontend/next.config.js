@@ -85,6 +85,20 @@ const FRAMEABLE_PATHS = [
   '/api/lti/deep-link',
 ]
 
+// Extra hostnames the dev server may be opened from. Next.js 16 answers dev
+// resources (/__nextjs_font, the /_next/hmr websocket) with 403 for any origin
+// not in allowedDevOrigins, so a dev stack reached by IP or another hostname
+// logs console errors. NEXT_ALLOWED_DEV_ORIGINS is a comma-separated list of
+// hostnames (no scheme or port); unset or blank leaves the default.
+function parseAllowedDevOrigins(env) {
+  return (env.NEXT_ALLOWED_DEV_ORIGINS || '')
+    .split(',')
+    .map((host) => host.trim())
+    .filter((host) => host !== '')
+}
+
+const allowedDevOrigins = parseAllowedDevOrigins(process.env)
+
 const nextConfig = {
   // Core Next.js settings
   pageExtensions: ['js', 'jsx', 'ts', 'tsx'],
@@ -110,6 +124,7 @@ const nextConfig = {
   // Environment-specific optimizations
   ...(isDevelopment && {
     // Development optimizations
+    ...(allowedDevOrigins.length > 0 && { allowedDevOrigins }),
     devIndicators: {
       position: 'bottom-right',
     },
