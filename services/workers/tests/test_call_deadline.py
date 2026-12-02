@@ -68,15 +68,22 @@ def test_prerun_prefers_the_limit_sent_with_the_call():
         _reset_call_deadline(task_id="d-2")
 
 
-def test_a_task_without_a_limit_gets_no_deadline(monkeypatch):
+def test_a_task_without_a_limit_gets_no_deadline():
     from worker_celery import _reset_call_deadline, _set_call_deadline, app
 
-    monkeypatch.setattr(app.conf, "task_soft_time_limit", None)
-    _set_call_deadline(task_id="d-3", task=_task())
+    # Celery's Settings routes attribute writes into its mapping, so
+    # monkeypatch.setattr cannot undo them (pytest 9.2 restores the
+    # instance __dict__ and calls delattr); save and restore by hand.
+    saved = app.conf.task_soft_time_limit
+    app.conf.task_soft_time_limit = None
     try:
-        assert call_deadline.remaining_seconds() is None
+        _set_call_deadline(task_id="d-3", task=_task())
+        try:
+            assert call_deadline.remaining_seconds() is None
+        finally:
+            _reset_call_deadline(task_id="d-3")
     finally:
-        _reset_call_deadline(task_id="d-3")
+        app.conf.task_soft_time_limit = saved
 
 
 def test_the_retry_decorator_survives_a_reset_from_another_context():
