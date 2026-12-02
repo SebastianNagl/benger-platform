@@ -5,14 +5,14 @@
  * A sheet is identified by its generator: the model id that wrote it, or
  * `source:<source>` for a sheet a person wrote or uploaded. A generator the
  * reader may not see (a private model in a published report) arrives as
- * `private:<hash>` without a label. Two results rest on different sheets when
+ * `private:<n>` without a label. Two results rest on different sheets when
  * their sheet keys differ; the server computes that flag, the viewer only
  * names the sheets.
  */
 
 /** One sheet kind a group of results rests on. */
 export interface SheetRef {
-  /** Generator model id, `source:<source>` or `private:<hash>`. */
+  /** Generator model id, `source:<source>` or `private:<n>`. */
   key: string
   generator_model_id?: string | null
   source?: string | null
@@ -36,9 +36,9 @@ const SOURCE_KEYS: Record<string, string> = {
 /** The name of one sheet: its generator, else where it came from. */
 export function sheetName(ref: SheetRef, t: Translate): string {
   if (ref.key.startsWith('private:')) {
-    // The name is hidden, but two private generators must stay apart: a short
-    // tag of the stand-in key tells them apart without naming either.
-    return `${t('gradingSheet.private')} (${ref.key.slice('private:'.length, 'private:'.length + 4)})`
+    // The name is hidden, but two private generators must stay apart: the
+    // number of the stand-in key tells them apart without naming either.
+    return `${t('gradingSheet.private')} (${ref.key.slice('private:'.length)})`
   }
   if (ref.label) return ref.label
   if (ref.source) {

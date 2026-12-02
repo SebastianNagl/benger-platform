@@ -45,17 +45,17 @@ describe('sheetName', () => {
     ).toBe('gradingSheet.sourceUnknown')
   })
 
-  it('never shows the id of a private generator, only a short tag', () => {
+  it('never shows the id of a private generator, only its number', () => {
     expect(
       sheetName(
         ref({
-          key: 'private:ab12cd34',
+          key: 'private:2',
           generator_model_id: null,
           label: null,
         }),
         t,
       ),
-    ).toBe('gradingSheet.private (ab12)')
+    ).toBe('gradingSheet.private (2)')
   })
 })
 

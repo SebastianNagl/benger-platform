@@ -580,27 +580,34 @@ async def compute_project_statistics(
         # on the same (task, subject) so two methods that graded in a
         # different order are still lined up, each side named by the sheet it
         # was graded on. A pair whose sides rest on sheets of different
-        # generators is flagged, not hidden. The matrix above is per metric
-        # and pools every config of it, so its cell is flagged when any pair
-        # behind it is cross-sheet.
+        # generators is flagged, not hidden. The matrix above is per metric:
+        # its cell pools only the method pairs that rest on one sheet, and is
+        # flagged when a cross-sheet pair behind it was left out (shown in
+        # the per-pair table instead).
         correlation_pairs: List[CorrelationPair] = []
         correlation_cross_sheet: Dict[str, Dict[str, bool]] = {}
-        # Matched values of every method pair, pooled per pair of metrics: the
-        # matrix cell (metric a, metric b). Lining the values up by task and
-        # subject (not by their position in a list per metric) keeps two
-        # methods that graded in a different order, or a different number of
-        # times, from being paired at random.
+        # Matched values of every same-sheet method pair, pooled per pair of
+        # metrics: the matrix cell (metric a, metric b). Lining the values up
+        # by task and subject (not by their position in a list per metric)
+        # keeps two methods that graded in a different order, or a different
+        # number of times, from being paired at random.
         pooled_by_metrics: Dict[tuple, tuple] = {}
 
-        async def _generator_names(sheet_keys) -> Dict[str, str]:
-            ids = sorted({k for k in sheet_keys if not k.startswith("source:")})
+        generator_names: Dict[str, str] = {}
+        looked_up_generators: set = set()
+
+        async def _resolve_generator_names(sheet_keys) -> None:
+            ids = sorted(
+                {k for k in sheet_keys if k and not k.startswith("source:")} - looked_up_generators
+            )
             if not ids:
-                return {}
+                return
+            looked_up_generators.update(ids)
             rows = await db.execute(select(LLMModel.id, LLMModel.name).where(LLMModel.id.in_(ids)))
-            return {mid: name for mid, name in rows.all() if name}
+            generator_names.update({mid: name for mid, name in rows.all() if name})
 
         if want_pairs and len(method_values) > 1:
-            generator_names = await _generator_names(
+            await _resolve_generator_names(
                 {k for counts in method_sheets.values() for k in counts}
             )
             methods_sorted = sorted(method_values)
@@ -610,19 +617,23 @@ async def compute_project_statistics(
                     shared_keys = sorted(set(values_a) & set(values_b))
                     a = [sum(values_a[k]) / len(values_a[k]) for k in shared_keys]
                     b = [sum(values_b[k]) / len(values_b[k]) for k in shared_keys]
+                    sheets_a = method_sheets.get(method_a, {})
+                    sheets_b = method_sheets.get(method_b, {})
+                    cross = is_cross_sheet(sheets_a, sheets_b)
                     if method_a[1] != method_b[1]:
                         for (m1, m2), (v1, v2) in (
                             ((method_a[1], method_b[1]), (a, b)),
                             ((method_b[1], method_a[1]), (b, a)),
                         ):
                             pooled = pooled_by_metrics.setdefault((m1, m2), ([], []))
-                            pooled[0].extend(v1)
-                            pooled[1].extend(v2)
+                            if not cross:
+                                pooled[0].extend(v1)
+                                pooled[1].extend(v2)
+                            if cross is not None and shared_keys:
+                                cell = correlation_cross_sheet.setdefault(m1, {})
+                                cell[m2] = cell.get(m2, False) or cross
                     if len(shared_keys) < 3:
                         continue
-                    sheets_a = method_sheets.get(method_a, {})
-                    sheets_b = method_sheets.get(method_b, {})
-                    cross = is_cross_sheet(sheets_a, sheets_b)
                     correlation_pairs.append(
                         CorrelationPair(
                             config_a=method_a[0],
@@ -636,10 +647,6 @@ async def compute_project_statistics(
                             cross_sheet=cross,
                         )
                     )
-                    if cross is not None and method_a[1] != method_b[1]:
-                        for m1, m2 in ((method_a[1], method_b[1]), (method_b[1], method_a[1])):
-                            cell = correlation_cross_sheet.setdefault(m1, {})
-                            cell[m2] = cell.get(m2, False) or cross
 
         # Correlation matrix
         correlations: Optional[Dict[str, Dict[str, Optional[float]]]] = None
@@ -783,6 +790,7 @@ async def compute_project_statistics(
                 model_id, cfg_id, metric_name, _jm, _ri = key
                 keys_by_mcm[(model_id, cfg_id, metric_name)].append(key)
 
+            await _resolve_generator_names(sheet_of_cell.values())
             for (model_id, cfg_id, metric_name), run_keys in keys_by_mcm.items():
                 resp_key = f"{model_id}|{cfg_id}|{metric_name}"
 
@@ -878,7 +886,6 @@ async def compute_project_statistics(
                     if len(known) == 1 and None in by_sheet:
                         for cell, vals in by_sheet.pop(None).items():
                             by_sheet[known[0]][cell].extend(vals)
-                    generator_names = await _generator_names({sk for sk in by_sheet if sk})
                     split = len(by_sheet) > 1
                     for sheet_key_, by_judge_task in by_sheet.items():
                         triples = [

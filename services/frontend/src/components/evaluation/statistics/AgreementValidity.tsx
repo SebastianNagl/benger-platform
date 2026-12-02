@@ -494,18 +494,27 @@ function splitKey(key: string): {
   model: string
   config: string | null
   metric: string
+  unknownSheet: boolean
 } {
   // A config graded on sheets of two generators is split per generator: the
-  // key then ends in `|sheet:<key>`, which the entry's `sheets` name.
+  // key then ends in `|sheet:<key>`, which the entry's `sheets` name, or in
+  // `|sheet:unknown` for the judgments with no recorded sheet.
+  const unknownSheet = key.endsWith('|sheet:unknown')
   const parts = key.replace(/\|sheet:.*$/, '').split('|')
   if (parts.length >= 3) {
     return {
       model: parts[0],
       config: parts[1],
       metric: parts.slice(2).join('|'),
+      unknownSheet,
     }
   }
-  return { model: parts[0], config: null, metric: parts[1] ?? '' }
+  return {
+    model: parts[0],
+    config: null,
+    metric: parts[1] ?? '',
+    unknownSheet,
+  }
 }
 
 function pairs(entry: JudgeAgreementEntry): Array<[string, number]> {
@@ -564,7 +573,7 @@ export function JudgeAgreementBlock({
           </div>
           <ul className="divide-y divide-zinc-100 dark:divide-zinc-800">
             {entries.map(([key, entry]) => {
-              const { model, config, metric } = splitKey(key)
+              const { model, config, metric, unknownSheet } = splitKey(key)
               const numeric =
                 Object.keys(entry.pearson_r_pairwise ?? {}).length > 0
               return (
@@ -581,7 +590,7 @@ export function JudgeAgreementBlock({
                       {metric}
                       {config && config !== 'unknown' ? ` · ${config}` : ''}
                     </div>
-                    {entry.sheets && entry.sheets.length > 0 && (
+                    {entry.sheets && entry.sheets.length > 0 ? (
                       <div
                         className="text-xs text-zinc-500 dark:text-zinc-400"
                         data-testid="judge-agreement-sheet"
@@ -590,6 +599,15 @@ export function JudgeAgreementBlock({
                           sheet: sheetNames(entry.sheets, t),
                         })}
                       </div>
+                    ) : (
+                      unknownSheet && (
+                        <div
+                          className="text-xs text-zinc-500 dark:text-zinc-400"
+                          data-testid="judge-agreement-sheet"
+                        >
+                          {t('gradingSheet.unknown')}
+                        </div>
+                      )
                     )}
                   </div>
                   <Figure label={labels.judges} value={count(entry.n_judges)} />

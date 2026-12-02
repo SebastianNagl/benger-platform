@@ -4885,8 +4885,9 @@
         "test": "Test",
         "fitTitle": "Modellanpassung"
       },
-      "crossSheetCell": "Die Methoden hinter diesem Wert wurden an verschiedenen Bewertungsbögen bewertet.",
-      "crossSheetNote": "Mit * markierte Zellen vergleichen Ergebnisse, die an verschiedenen Bewertungsbögen bewertet wurden. Sie werden angezeigt, sagen aber weniger aus als ein Vergleich auf einem gemeinsamen Bogen.",
+      "crossSheetCell": "Paare von Methoden, die an verschiedenen Bewertungsbögen bewertet wurden, sind in diesem Wert nicht enthalten; die Tabelle der Methodenpaare zeigt sie.",
+      "crossSheetOnlyCell": "Nur Paare von Methoden, die an verschiedenen Bewertungsbögen bewertet wurden: kein gemeinsamer Wert; die Tabelle der Methodenpaare zeigt sie.",
+      "crossSheetNote": "Mit * markierte Zellen lassen Paare von Methoden aus, die an verschiedenen Bewertungsbögen bewertet wurden; eine leere Zelle mit * hat nur solche Paare. Die Tabelle der Methodenpaare unten zeigt sie mit Kennzeichnung.",
       "correlationPairsTitle": "Korrelation je Methodenpaar",
       "correlationPairsDescription": "Jedes Paar wird nach Aufgabe und Einreichung zugeordnet und nennt den Bewertungsbogen beider Seiten. Ein Paar über verschiedene Bögen vergleicht zwei verschiedene Kriteriensätze.",
       "pairMethods": "Methoden",
@@ -10803,6 +10804,7 @@
     "sourceLlm": "KI-Entwurf eines Bewertungsbogens",
     "sourceLlmEdited": "Bearbeiteter Bewertungsbogen",
     "sourceHuman": "Selbst geschriebener Bewertungsbogen",
+    "unknown": "unbekannter Bogen",
     "sourceUnknown": "Bewertungsbogen",
     "sameSheet": "Gleicher Bewertungsbogen",
     "crossSheet": "Verschiedene Bewertungsbögen"

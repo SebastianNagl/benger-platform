@@ -4885,8 +4885,9 @@
         "test": "Test",
         "fitTitle": "Ajustement"
       },
-      "crossSheetCell": "Les méthodes derrière cette valeur ont été évaluées sur des grilles d'évaluation différentes.",
-      "crossSheetNote": "Les cellules marquées d'un * comparent des résultats évalués sur des grilles différentes. Elles sont affichées, mais en disent moins qu'une comparaison sur une grille commune.",
+      "crossSheetCell": "Les paires de méthodes évaluées sur des grilles d'évaluation différentes ne sont pas comprises dans cette valeur ; le tableau des paires de méthodes les affiche.",
+      "crossSheetOnlyCell": "Uniquement des paires de méthodes évaluées sur des grilles d'évaluation différentes : pas de valeur commune ; le tableau des paires de méthodes les affiche.",
+      "crossSheetNote": "Les cellules marquées d'un * laissent de côté les paires de méthodes évaluées sur des grilles différentes ; une cellule vide avec * n'a que de telles paires. Le tableau des paires de méthodes ci-dessous les affiche, avec leur indication.",
       "correlationPairsTitle": "Corrélation par paire de méthodes",
       "correlationPairsDescription": "Chaque paire est appariée par tâche et par soumission, avec la grille d'évaluation des deux côtés. Une paire sur des grilles différentes compare deux jeux de critères différents.",
       "pairMethods": "Méthodes",
@@ -10803,6 +10804,7 @@
     "sourceLlm": "Grille d'évaluation rédigée par l'IA",
     "sourceLlmEdited": "Grille d'évaluation modifiée",
     "sourceHuman": "Grille d'évaluation rédigée à la main",
+    "unknown": "grille inconnue",
     "sourceUnknown": "Grille d'évaluation",
     "sameSheet": "Même grille d'évaluation",
     "crossSheet": "Grilles d'évaluation différentes"

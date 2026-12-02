@@ -80,6 +80,31 @@ describe('correlation across grading sheets', () => {
     ).toBeInTheDocument()
   })
 
+  it('marks a cell left empty because its only method pairs are cross-sheet', () => {
+    render(
+      <StatisticalResultsPanel
+        data={{
+          ...data,
+          correlations: {
+            korrektur_custom: { korrektur_custom: 1, llm_judge_rubric: null },
+            llm_judge_rubric: { korrektur_custom: null, llm_judge_rubric: 1 },
+          },
+          correlation_pairs: [data.correlation_pairs[1]],
+        }}
+      />,
+    )
+    const flagged = document.querySelectorAll('[data-cross-sheet="true"]')
+    expect(flagged).toHaveLength(2)
+    expect(flagged[0]).toHaveTextContent('-*')
+    expect(flagged[0]).toHaveAttribute(
+      'title',
+      expect.stringContaining('Only pairs of methods graded on different'),
+    )
+    expect(screen.getByTestId('correlation-cross-sheet-note')).toHaveTextContent(
+      'table of method pairs',
+    )
+  })
+
   it('names both sheets per method pair and flags the cross-sheet pair', () => {
     render(<StatisticalResultsPanel data={data} />)
     const rows = within(screen.getByTestId('correlation-pairs')).getAllByTestId(
@@ -152,5 +177,35 @@ describe('judge agreement per generator', () => {
     expect(
       within(rows[1]).getByTestId('judge-agreement-sheet'),
     ).toHaveTextContent('Grading sheet: Qwen 4')
+  })
+
+  it('labels the group of judgments with no recorded sheet', () => {
+    setMockFeatureFlags({ variant_experiments: true })
+    render(
+      <StatisticalResultsPanel
+        data={{
+          aggregation: 'model',
+          metrics: {},
+          judge_agreement_by_model_metric: {
+            'model-a|cfg-1|llm_judge_rubric|sheet:custom-luna': {
+              n_judges: 2,
+              n_items: 2,
+              pearson_r_pairwise: { 'judge-x__judge-y': 0.9 },
+              sheets: [luna],
+            },
+            'model-a|cfg-1|llm_judge_rubric|sheet:unknown': {
+              n_judges: 2,
+              n_items: 2,
+              pearson_r_pairwise: { 'judge-x__judge-y': 0.4 },
+              sheets: null,
+            },
+          },
+        }}
+      />,
+    )
+    const rows = screen.getAllByTestId('judge-agreement-row')
+    expect(
+      within(rows[1]).getByTestId('judge-agreement-sheet'),
+    ).toHaveTextContent('unknown sheet')
   })
 })

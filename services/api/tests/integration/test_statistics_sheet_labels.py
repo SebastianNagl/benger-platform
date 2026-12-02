@@ -288,9 +288,37 @@ class TestCorrelationAcrossSheets:
             )
         assert resp.status_code == 200, resp.text
         cell = resp.json()["correlations"]["korrektur_custom"]["llm_judge_rubric"]
-        assert cell is not None
-        # Luna tracks the human exactly (r = 1), Qwen loosely: pooled, in between.
-        assert -1.0 < cell < 1.0
+        # Only the same-sheet pair (human vs Luna, 5 matched tasks) is pooled;
+        # Luna tracks the human exactly. Pooling the cross-sheet Qwen pair as
+        # well would pull r below 1.
+        assert cell == pytest.approx(1.0)
+
+    @pytest.mark.asyncio
+    async def test_matrix_cell_with_only_cross_sheet_pairs_is_empty_and_flagged(
+        self, async_test_client, async_test_db
+    ):
+        """Scoped to the human and Qwen methods, every pair behind the cell
+        is cross-sheet: the cell has no pooled value, is flagged, and the
+        per-pair table still carries the labelled value."""
+        admin = await _seed_user(async_test_db)
+        p = await _two_method_project(async_test_db, admin)
+
+        with _as_user(admin):
+            resp = await async_test_client.post(
+                f"{BASE}/projects/{p.id}/statistics",
+                json={
+                    "metrics": ["korrektur_custom", "llm_judge_rubric"],
+                    "aggregation": "overall",
+                    "methods": ["correlation"],
+                    "evaluation_config_ids": ["cfg-human", "cfg-qwen"],
+                },
+            )
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert body["correlations"]["korrektur_custom"]["llm_judge_rubric"] is None
+        assert body["correlation_cross_sheet"]["korrektur_custom"]["llm_judge_rubric"] is True
+        assert [p_["cross_sheet"] for p_ in body["correlation_pairs"]] == [True]
+        assert body["correlation_pairs"][0]["r"] is not None
 
     @pytest.mark.asyncio
     async def test_single_sheet_comparison_is_not_flagged(

@@ -6,6 +6,7 @@ human ``korrektur_custom`` grade and the first judge method rest on the sheet
 of one generator, the second judge method on the sheet of another.
 """
 
+import hashlib
 import uuid
 from datetime import datetime, timezone
 
@@ -173,6 +174,10 @@ class TestSnapshotSheetLabels:
         text = repr(snap)
         assert "GPT-6 Luna" not in text and "Qwen 4" not in text
         assert LUNA not in text and QWEN not in text
+        # A hash of the model id would let a reader test candidate ids.
+        for model_id in (LUNA, QWEN):
+            digest = hashlib.sha256(model_id.encode("utf-8")).hexdigest()
+            assert digest[:8] not in text
         comparisons = {c["method_config_id"]: c for c in snap["sheet_comparisons"]}
         assert comparisons["cfg-qwen"]["cross_sheet"] is True
         assert comparisons["cfg-luna"]["cross_sheet"] is False

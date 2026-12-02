@@ -4885,8 +4885,9 @@
         "test": "Test",
         "fitTitle": "Fit"
       },
-      "crossSheetCell": "The methods behind this value were graded on different grading sheets.",
-      "crossSheetNote": "Cells marked with * compare results graded on different grading sheets. They are shown, but say less than a comparison on one common sheet.",
+      "crossSheetCell": "Pairs of methods graded on different grading sheets are left out of this value; the table of method pairs shows them.",
+      "crossSheetOnlyCell": "Only pairs of methods graded on different grading sheets: no common value; the table of method pairs shows them.",
+      "crossSheetNote": "Cells marked with * leave out pairs of methods graded on different grading sheets; an empty cell with * has only such pairs. The table of method pairs below shows them, labelled.",
       "correlationPairsTitle": "Correlation per pair of methods",
       "correlationPairsDescription": "Each pair is matched on task and submitter, with the grading sheet of both sides. A pair across different sheets compares two different sets of criteria.",
       "pairMethods": "Methods",
@@ -10803,6 +10804,7 @@
     "sourceLlm": "AI-drafted grading sheet",
     "sourceLlmEdited": "Edited grading sheet",
     "sourceHuman": "Hand-written grading sheet",
+    "unknown": "unknown sheet",
     "sourceUnknown": "Grading sheet",
     "sameSheet": "Same grading sheet",
     "crossSheet": "Different grading sheets"

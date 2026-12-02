@@ -27,7 +27,6 @@ rest is plain Python.
 
 from __future__ import annotations
 
-import hashlib
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Set
 
 RUBRIC_ID_KEY = "rubric_id"
@@ -47,12 +46,6 @@ def sheet_key(generator_model_id: Optional[str], source: Optional[str]) -> str:
     if generator_model_id:
         return str(generator_model_id)
     return f"source:{source or 'unknown'}"
-
-
-def private_sheet_key(key: str) -> str:
-    """A stand-in key for a generator the reader may not see: distinct
-    generators stay distinct, the model id does not leave the server."""
-    return "private:" + hashlib.sha256(key.encode("utf-8")).hexdigest()[:8]
 
 
 def sheet_ref(
@@ -126,13 +119,15 @@ def sheet_refs(
     """``counts`` (sheet key -> results) as sorted sheet refs.
 
     ``names`` maps a generator model id to its catalog name. A key in
-    ``hidden`` (a generator the reader may not see) is replaced by a
-    stand-in key and carries no name or id."""
-    hidden_keys = set(hidden)
+    ``hidden`` (the generators the reader may not see) is replaced by a
+    numbered stand-in key, ``private:<n>`` by its place in ``hidden``, and
+    carries no name or id: distinct generators stay distinct within one
+    response, and nothing derived from the model id leaves the server."""
+    stand_in = {key: f"private:{i}" for i, key in enumerate(sorted(set(hidden)), start=1)}
     refs: List[Dict[str, Any]] = []
     for key, n in counts.items():
-        if key in hidden_keys:
-            refs.append(sheet_ref(private_sheet_key(key), n))
+        if key in stand_in:
+            refs.append(sheet_ref(stand_in[key], n))
             continue
         if key.startswith("source:"):
             refs.append(sheet_ref(key, n, source=key[len("source:"):]))

@@ -276,7 +276,8 @@ export function StatisticalResultsPanel({
 
   const metricNames = Object.keys(data.metrics)
   // Pairs of methods with a grading sheet on a side: the matrix pools the
-  // methods of one metric, these name the sheet of each.
+  // same-sheet methods of one metric, these name the sheet of each and keep
+  // the cross-sheet pairs the matrix leaves out.
   const sheetPairs = (data.correlation_pairs ?? []).filter(
     (pair) => pair.sheets_a.length > 0 || pair.sheets_b.length > 0,
   )
@@ -757,7 +758,11 @@ export function StatisticalResultsPanel({
                                       ? `. ${t('evaluation.statisticalResults.crossSheetCell')}`
                                       : ''
                                   }`
-                                : EMPTY_VALUE
+                                : crossSheet
+                                  ? t(
+                                      'evaluation.statisticalResults.crossSheetOnlyCell',
+                                    )
+                                  : EMPTY_VALUE
                             }
                             data-cross-sheet={crossSheet ? 'true' : undefined}
                           >
