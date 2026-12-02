@@ -192,7 +192,7 @@ class _FakeSession:
 def fake_http(monkeypatch):
     fake_aiohttp = MagicMock()
     fake_aiohttp.ClientSession = _FakeSession
-    fake_aiohttp.ClientTimeout = lambda total=None: total
+    fake_aiohttp.ClientTimeout = lambda total=None, **limits: {"total": total, **limits}
     monkeypatch.setattr(ocs_mod, "aiohttp", fake_aiohttp)
 
     # Call-time SSRF resolve+validate: no-op by default returning one pinned IP;
@@ -303,13 +303,45 @@ class TestRequestShape:
         result = _service(supports_seed=False).generate("q", "s", model_name=PK, seed=42)
         assert result["metadata"]["seed"] is None
 
-    def test_request_timeout_is_the_configured_total(self, fake_http):
-        # Kolibri-1 K2: one attempt may take timeout_s seconds in total.
+    def test_request_timeout_bounds_silence_not_the_whole_answer(self, fake_http):
+        # The row's timeout bounds every wait for data (the response head and
+        # each streamed chunk); the whole streamed answer gets
+        # MAX_STREAM_SECONDS, so a slow model that keeps streaming finishes.
         _service().generate("q", "s", model_name=PK)
-        # The fake ClientTimeout returns its total.
-        assert fake_http.last_call["timeout"] == 300
+        # The fake ClientTimeout returns its arguments.
+        assert fake_http.last_call["timeout"] == {
+            "total": ocs_mod.MAX_STREAM_SECONDS,
+            "sock_connect": 300,
+            "sock_read": 300,
+        }
         _service(timeout_s=1200).generate("q", "s", model_name=PK)
-        assert fake_http.last_call["timeout"] == 1200
+        assert fake_http.last_call["timeout"]["sock_read"] == 1200
+        assert fake_http.last_call["timeout"]["total"] == ocs_mod.MAX_STREAM_SECONDS
+
+    def test_the_job_deadline_caps_the_whole_answer(self, fake_http):
+        from ai_services.call_deadline import call_deadline
+
+        with call_deadline(120):
+            _service().generate("q", "s", model_name=PK)
+        timeout = fake_http.last_call["timeout"]
+        assert 115 < timeout["total"] <= 120
+        assert timeout["sock_read"] == timeout["total"]
+
+    def test_no_call_starts_when_the_job_has_no_time_left(self, fake_http, recorded_sleeps):
+        from ai_services.call_deadline import call_deadline
+
+        with call_deadline(2):
+            result = _service().generate("q", "s", model_name=PK)
+        assert result["success"] is False
+        assert "no time left" in result["error"]
+        assert result["metadata"]["error_type"] == "timeout"
+        assert fake_http.calls == 0
+
+    def test_the_answer_is_requested_as_a_stream_with_usage(self, fake_http):
+        _service().generate("q", "s", model_name=PK)
+        payload = fake_http.last_call["json"]
+        assert payload["stream"] is True
+        assert payload["stream_options"] == {"include_usage": True}
 
     def test_redirects_disabled(self, fake_http):
         _service().generate("q", "s", model_name=PK)
@@ -351,6 +383,41 @@ class TestReasoningParamPassthrough:
             "q", "s", model_name=PK, thinking_budget=4096
         )
         assert fake_http.last_call["json"]["thinking_budget"] == 4096
+
+    @pytest.mark.parametrize("default,sent", [("off", False), ("on", True), (False, False)])
+    def test_thinking_switch_sends_the_declared_default(self, fake_http, default, sent):
+        # A judge or sheet generation passes no reasoning value: the row's
+        # declared default decides, sent the vLLM / Qwen way.
+        result = _service(
+            reasoning_param="enable_thinking", reasoning_default=default
+        ).generate("q", "s", model_name=PK)
+        payload = fake_http.last_call["json"]
+        assert payload["chat_template_kwargs"] == {"enable_thinking": sent}
+        assert "enable_thinking" not in payload
+        assert result["metadata"]["enable_thinking"] == ("on" if sent else "off")
+
+    def test_thinking_switch_takes_the_runs_value_over_the_default(self, fake_http):
+        _service(reasoning_param="enable_thinking", reasoning_default="off").generate(
+            "q", "s", model_name=PK, enable_thinking="on"
+        )
+        assert fake_http.last_call["json"]["chat_template_kwargs"] == {"enable_thinking": True}
+
+    def test_thinking_switch_without_a_value_sends_nothing(self, fake_http):
+        result = _service(reasoning_param="enable_thinking").generate("q", "s", model_name=PK)
+        assert "chat_template_kwargs" not in fake_http.last_call["json"]
+        assert "enable_thinking" not in result["metadata"]
+
+    def test_other_knobs_ignore_the_declared_default(self, fake_http):
+        # No default change for rows that declared a knob before: only the
+        # thinking switch falls back to its default.
+        _service(reasoning_param="reasoning_effort", reasoning_default="medium").generate(
+            "q", "s", model_name=PK
+        )
+        assert "reasoning_effort" not in fake_http.last_call["json"]
+
+    def test_undeclared_row_never_sends_the_thinking_switch(self, fake_http):
+        _service().generate("q", "s", model_name=PK, enable_thinking="off")
+        assert "chat_template_kwargs" not in fake_http.last_call["json"]
 
     def test_unknown_declared_param_is_ignored(self, fake_http):
         # An owner-supplied declaration outside the allowlist must not open
@@ -557,6 +624,77 @@ class TestRetryBehavior:
         assert result["success"] is True
         assert result["metadata"]["retry_count"] == 1
         assert len(recorded_sleeps) == 1
+
+    def test_a_timeout_is_retried_once_only(self, fake_http, recorded_sleeps):
+        fake_http.responses = [asyncio.TimeoutError()]
+        result = _service().generate("q", "s", model_name=PK)
+        assert result["success"] is False
+        assert fake_http.calls == 2
+        assert len(recorded_sleeps) == 1
+        assert result["error"].startswith("Custom model call timed out: the endpoint sent nothing")
+        assert result["metadata"]["error_type"] == "timeout"
+        # The retry a caller's own loop would make is spent: callers such
+        # as the sheet generator stop instead of waiting it out again.
+        assert result["metadata"]["retryable"] is False
+        assert result["metadata"]["retry_stop_reason"] == "timeout_retried"
+        assert [a["retried"] for a in result["metadata"]["retry_attempts"]] == [True, False]
+
+    def test_a_timeout_after_a_5xx_still_gets_its_one_retry(self, fake_http, recorded_sleeps):
+        fake_http.responses = [
+            _FakeResponse(503, text_data="busy"),
+            asyncio.TimeoutError(),
+            asyncio.TimeoutError(),
+            _FakeResponse(200, _openai_response()),
+        ]
+        result = _service().generate("q", "s", model_name=PK)
+        assert result["success"] is False
+        assert fake_http.calls == 3
+
+    def test_no_retry_when_the_job_deadline_cannot_hold_another_attempt(
+        self, fake_http, recorded_sleeps, monkeypatch
+    ):
+        from ai_services import deepinfra_service as di_mod
+
+        # 10 s left, but the failed attempt took 60 s: another one would not
+        # fit, so the job learns about the failure now.
+        clock = iter([1000.0, 1060.0])
+        monkeypatch.setattr(di_mod.time, "time", lambda: next(clock))
+        monkeypatch.setattr(di_mod, "remaining_seconds", lambda: 10.0)
+        fake_http.responses = [_FakeResponse(503, text_data="busy")]
+        result = _service().generate("q", "s", model_name=PK)
+        assert result["success"] is False
+        assert fake_http.calls == 1
+        assert recorded_sleeps == []
+        assert result["metadata"]["retry_attempts"][0]["retried"] is False
+        assert result["metadata"]["retryable"] is False
+        assert result["metadata"]["retry_stop_reason"] == "job_deadline"
+
+    def test_an_exhausted_5xx_stays_retryable(self, fake_http, recorded_sleeps):
+        fake_http.responses = [_FakeResponse(503, text_data="busy")]
+        result = _service().generate("q", "s", model_name=PK)
+        assert result["metadata"]["retryable"] is True
+        assert "retry_stop_reason" not in result["metadata"]
+
+    def test_the_worker_time_limit_reaches_the_job(self, fake_http, recorded_sleeps):
+        # Celery's soft time limit is no provider failure: turned into an
+        # error dict, the job went on with its next attempt and died at the
+        # hard limit without a record.
+        from celery.exceptions import SoftTimeLimitExceeded
+
+        fake_http.responses = [SoftTimeLimitExceeded()]
+        with pytest.raises(SoftTimeLimitExceeded):
+            _service().generate("q", "s", model_name=PK)
+        assert fake_http.calls == 1
+        assert recorded_sleeps == []
+
+    def test_the_worker_time_limit_reaches_the_job_from_the_structured_path(
+        self, fake_http, recorded_sleeps
+    ):
+        from celery.exceptions import SoftTimeLimitExceeded
+
+        fake_http.responses = [SoftTimeLimitExceeded()]
+        with pytest.raises(SoftTimeLimitExceeded):
+            _service().generate_structured("q", "s", {"type": "object"}, model_name=PK)
 
     def test_exhausted_retries_return_error_dict_with_full_history(
         self, fake_http, recorded_sleeps

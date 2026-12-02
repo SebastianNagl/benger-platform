@@ -146,6 +146,24 @@ class RetryableUpstreamError(Exception):
         self.status = status
 
 
+#: Celery's time-limit exceptions, matched by name so this module does not
+#: import Celery (the API imports it too).
+_JOB_TIME_LIMIT_NAMES = frozenset({"SoftTimeLimitExceeded", "TimeLimitExceeded"})
+
+
+def is_job_time_limit(exc: BaseException) -> bool:
+    """True when ``exc`` is the worker's time limit, not a provider failure.
+
+    Celery raises ``SoftTimeLimitExceeded`` (an ``Exception`` subclass)
+    inside whatever code runs when the job's soft limit passes, often a
+    provider call. It must reach the job, which then records its outcome
+    before the hard limit kills the process. Converted into an error
+    response instead, the job carried on with its next attempt and died at
+    the hard limit without a record.
+    """
+    return any(cls.__name__ in _JOB_TIME_LIMIT_NAMES for cls in type(exc).__mro__)
+
+
 def _is_dns_resolution_error(exc: BaseException) -> bool:
     """True when ``exc`` is a failed host lookup: aiohttp's
     ClientConnectorDNSError, or any error whose ``os_error`` or cause chain
@@ -494,6 +512,11 @@ class BaseAIService(ABC):
         Returns:
             Error response dictionary
         """
+        if is_job_time_limit(error):
+            # The job's time limit is no provider failure: every provider's
+            # error path ends here, so this is where it is let through to
+            # the job instead of being turned into an error response.
+            raise error
         service_name = service_name or self.__class__.__name__.replace("Service", "")
         # Classify on the ORIGINAL exception (name/message signals intact),
         # then scrub the persisted text via the provider hook.
@@ -517,6 +540,14 @@ class BaseAIService(ABC):
         # classify_retryable). Callers that repeat a failed generation read
         # this flag instead of guessing from error_type or the message.
         response["metadata"]["retryable"] = classify_retryable(error)
+        # A retry decorator that stopped early on a retryable error (the call
+        # timed out again, or the job has no time left for another try)
+        # already spent the retry a caller would make: calling again would
+        # only repeat the wait. See async_retry_with_exponential_backoff.
+        stop_reason = getattr(error, "_retry_stop_reason", None)
+        if stop_reason and response["metadata"]["retryable"]:
+            response["metadata"]["retryable"] = False
+            response["metadata"]["retry_stop_reason"] = stop_reason
         response["metadata"]["finish_reason"] = None
         response["metadata"]["truncated"] = False
         response["metadata"]["refusal"] = False

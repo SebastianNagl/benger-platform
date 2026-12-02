@@ -20,8 +20,10 @@ from .base_service import (
     continuation_turns,
     derive_refusal,
     derive_truncated,
+    is_job_time_limit,
     is_transient_upstream_error,
 )
+from .call_deadline import remaining_seconds
 from system_profile import openai_compatible_reasoning_payload, reasoning_params_sent
 
 from .provider_capabilities import (
@@ -54,6 +56,20 @@ _sleep = asyncio.sleep
 # and a collapsed throughput. Keep this comfortably above the slowest
 # legitimate generation; override per-deployment when a model needs longer.
 DEEPINFRA_REQUEST_TIMEOUT_S = int(os.getenv("DEEPINFRA_REQUEST_TIMEOUT_S", "900"))
+
+
+#: Retries a timed-out attempt gets, whatever ``max_retries`` allows. A call
+#: that timed out once usually times out again (the model is too slow for the
+#: limit, or the endpoint hangs), and every further try costs the whole
+#: timeout: five retries of a 300 s timeout burned a generation job's entire
+#: 30-minute time limit before it could report anything.
+MAX_TIMEOUT_RETRIES = 1
+
+
+def _is_timeout(exc: BaseException) -> bool:
+    """A read, connect or total timeout (aiohttp's timeout errors and the
+    clients' own subclasses derive from ``asyncio.TimeoutError``)."""
+    return isinstance(exc, (asyncio.TimeoutError, TimeoutError))
 
 
 # The transient-error rule this module's retry decorator backs off on (and the
@@ -91,6 +107,14 @@ def async_retry_with_exponential_backoff(
     :func:`classify_retryable` marks non-retryable, such as an exhausted
     quota sent as HTTP 429, fails fast on the first attempt.
 
+    A timeout is retried at most :data:`MAX_TIMEOUT_RETRIES` times. No error
+    is retried when the job's deadline (:mod:`call_deadline`) cannot hold
+    the backoff plus another attempt as long as the failed one. A call that
+    ends for either reason is stamped ``_retry_stop_reason``, and its error
+    response says it is not retryable. The worker's
+    own time limit (``SoftTimeLimitExceeded``) is never retried or recorded:
+    it is raised on to the job at once.
+
     Records attempts in the shared retry-history contextvar (Phase 6.2) and
     stamps the final exception with ``_retry_history`` so callers can rebuild
     provenance after this scope resets the contextvar (see
@@ -103,11 +127,14 @@ def async_retry_with_exponential_backoff(
             token = _retry_history_ctx.set(history)
             try:
                 retries = 0
+                timeout_retries = 0
                 while True:
                     attempt_start = time.time()
                     try:
                         return await func(*args, **kwargs)
                     except Exception as e:
+                        if is_job_time_limit(e):
+                            raise
                         error_str = str(e).lower()
                         is_rate_limit = (
                             "429" in error_str
@@ -118,9 +145,23 @@ def async_retry_with_exponential_backoff(
                         # deems retryable: an exhausted quota is a 429 that
                         # no wait fixes.
                         retryable = _is_retryable_error(e) and classify_retryable(e)
+                        latency_s = time.time() - attempt_start
+                        delay = min(base_delay * (exponential_base ** retries), max_delay)
+                        if jitter:
+                            delay = delay * (0.5 + random.random())
+                        timed_out = _is_timeout(e)
+                        remaining = remaining_seconds()
+                        will_retry = (
+                            retryable
+                            and retries < max_retries
+                            and not (timed_out and timeout_retries >= MAX_TIMEOUT_RETRIES)
+                            # Another attempt like this one has to fit in
+                            # what is left of the job.
+                            and (remaining is None or remaining > delay + latency_s)
+                        )
                         # Scrub BEFORE truncating so a cut-off endpoint host
                         # can't survive the provider's sanitizer.
-                        error_text = str(e)
+                        error_text = str(e) or type(e).__name__
                         if args and hasattr(args[0], "_sanitize_error_text"):
                             error_text = args[0]._sanitize_error_text(error_text)
                         history.append({
@@ -128,17 +169,28 @@ def async_retry_with_exponential_backoff(
                             "error": error_text[:200],
                             "is_rate_limit": is_rate_limit,
                             "retryable": retryable,
-                            "latency_ms": int((time.time() - attempt_start) * 1000),
-                            "retried": retryable and retries < max_retries,
+                            "latency_ms": int(latency_s * 1000),
+                            "retried": will_retry,
                         })
 
-                        if not retryable or retries >= max_retries:
+                        if not will_retry:
                             e._retry_history = list(history)
+                            if retryable and retries < max_retries:
+                                # Retryable, but this call spent its chance:
+                                # it timed out again, or the job has no time
+                                # for another try. The error response then
+                                # tells callers with their own retry loop
+                                # (generation chains, judges) not to call
+                                # again (base_service._create_error_response).
+                                e._retry_stop_reason = (
+                                    "timeout_retried"
+                                    if timed_out and timeout_retries >= MAX_TIMEOUT_RETRIES
+                                    else "job_deadline"
+                                )
                             raise
 
-                        delay = min(base_delay * (exponential_base ** retries), max_delay)
-                        if jitter:
-                            delay = delay * (0.5 + random.random())
+                        if timed_out:
+                            timeout_retries += 1
 
                         logger.warning(
                             f"⏳ Transient upstream error, retry {retries + 1}/{max_retries} in {delay:.1f}s"
@@ -146,7 +198,15 @@ def async_retry_with_exponential_backoff(
                         await _sleep(delay)
                         retries += 1
             finally:
-                _retry_history_ctx.reset(token)
+                try:
+                    _retry_history_ctx.reset(token)
+                except ValueError:
+                    # Reset from another Context (the event loop was torn
+                    # down under the call, e.g. by the worker's time limit).
+                    # Raising here masked the real error: prod logged
+                    # "<Token ...> was created in a different Context" as the
+                    # call's failure. Clearing is equivalent.
+                    _retry_history_ctx.set(None)
         return wrapper
     return decorator
 

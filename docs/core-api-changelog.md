@@ -2722,3 +2722,18 @@ API change).
     ceiling only delayed metrics are pending and another method finished: it
     returns `status: "completed"` with `still_computing_metrics` and the
     message `evaluation.api.stillComputing`.
+2.108 (2026-12-02): a provider-call deadline per worker task, and custom
+  models that stream.
+  - `ai_services.call_deadline` (`remaining_seconds`, `call_deadline`,
+    `set_deadline` / `reset_deadline`, `seconds_before_soft_limit`): the
+    worker gives every task a deadline 30 s before its soft time limit
+    (`worker_celery`, `task_prerun`). The extended Bewertungsbogen job
+    wrapper reads it to stop starting provider calls.
+  - The OpenAI-compatible custom-model client streams its answers, so the
+    row's `request_timeout_seconds` bounds silence, not the whole answer.
+    A timeout is retried once at most, Celery's `SoftTimeLimitExceeded`
+    reaches the job, and an error response says `retryable: false`
+    (`metadata.retry_stop_reason`) when a timed-out call was already
+    retried or the job has no time left for another try.
+  - A custom model row may declare `enable_thinking` in its
+    `reasoning_config`; it is sent as `chat_template_kwargs`.

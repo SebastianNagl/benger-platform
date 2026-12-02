@@ -377,7 +377,11 @@ class TestSemanticProvenanceHelpers:
         cos.item.return_value = 0.42
         with patch(f"{SE_MOD}.IS_ARM64", False), patch(
             f"{SE_MOD}._get_sentence_transformer", return_value=model
-        ), patch(f"{SE_MOD}.st_util.cos_sim", return_value=cos):
+        ), patch(
+            # The module itself, not st_util.cos_sim: st_util is None when
+            # sentence_transformers is not loaded yet (order-dependent).
+            f"{SE_MOD}.st_util", MagicMock(cos_sim=MagicMock(return_value=cos))
+        ):
             result = ev._semantic_similarity_with_details("ref", "cand", {})
         assert abs(result["value"] - 0.42) < 1e-9
         assert result["details"]["backend"] == "pytorch"

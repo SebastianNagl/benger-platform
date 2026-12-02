@@ -1,5 +1,5 @@
 {
-  "generated_from": "ade39c8e9dd43c136f15e1f7d01e6de86343bedb",
+  "generated_from": "19444a045570170eef82567bb8ddc9addd1a688f",
   "api_shared": [
     {
       "module": "account_activation",
@@ -91,6 +91,13 @@
       "name": "service_supports_attachments",
       "importers": [
         "benger_extended/workers/ocr_tasks.py"
+      ]
+    },
+    {
+      "module": "ai_services.call_deadline",
+      "name": "remaining_seconds",
+      "importers": [
+        "benger_extended/workers/call_tally.py"
       ]
     },
     {
@@ -1117,6 +1124,7 @@
       "module": "models",
       "name": "LLMModel",
       "importers": [
+        "benger_extended/api/routers/korrektur_grades.py",
         "benger_extended/api/routers/synthetic.py",
         "benger_extended/rubric_jobs.py",
         "benger_extended/workers/bewertungsbogen_tasks.py",
@@ -2085,9 +2093,11 @@
         "benger_extended/api/routers/feedback_review.py",
         "benger_extended/api/routers/immediate_evaluation.py",
         "benger_extended/api/routers/korrektur.py",
+        "benger_extended/api/routers/korrektur_grades.py",
         "benger_extended/api/routers/rubric_review.py",
         "benger_extended/api/routers/student_exams.py",
         "benger_extended/exam_readiness.py",
+        "benger_extended/korrektur_basis.py",
         "benger_extended/lti/exam_gate.py",
         "benger_extended/maintenance/sheet_confirmation_backfill.py",
         "benger_extended/rubric_jobs.py",
