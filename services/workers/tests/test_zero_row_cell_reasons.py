@@ -5,7 +5,6 @@ The end-to-end behaviour is pinned in ``integration/test_zero_row_cells_e2e.py``
 
 import types
 
-import pytest
 
 from evaluation.cell_evaluator import (
     SKIP_ALREADY_GRADED,
