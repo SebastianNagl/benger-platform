@@ -22,6 +22,7 @@ import { Card } from '@/components/shared/Card'
 import { LoadingSpinner } from '@/components/shared/LoadingSpinner'
 import { useI18n } from '@/contexts/I18nContext'
 import type { AnalysisEstimate, AnalysisRun } from '@/lib/api/analysis'
+import { sheetNames, type SheetRef } from '@/lib/evaluation/gradingSheets'
 import { useFeatureFlag } from '@/lib/featureFlags'
 import { VARIANT_EXPERIMENTS } from '@/lib/featureFlags/platformFlags'
 import { EMPTY_VALUE, formatDecimal } from '@/lib/i18n/locales'
@@ -88,6 +89,19 @@ interface RawScore {
   value: number
 }
 
+interface CorrelationPairEntry {
+  config_a: string
+  metric_a: string
+  config_b: string
+  metric_b: string
+  r: number | null
+  n: number
+  sheets_a: SheetRef[]
+  sheets_b: SheetRef[]
+  /** Null when a side records no grading sheet. */
+  cross_sheet: boolean | null
+}
+
 interface StatisticsData {
   aggregation: string
   metrics: Record<string, MetricStatistics>
@@ -99,6 +113,10 @@ interface StatisticsData {
   raw_scores?: RawScore[]
   pairwise_comparisons?: PairwiseComparison[]
   correlations?: Record<string, Record<string, number | null>>
+  /** `[a][b]`: a method pair behind the matrix cell compares different grading sheets */
+  correlation_cross_sheet?: Record<string, Record<string, boolean>>
+  /** One correlation per pair of methods, with the grading sheet of each side */
+  correlation_pairs?: CorrelationPairEntry[] | null
   /** Bonferroni correction information */
   bonferroni_correction?: {
     applied: boolean
@@ -257,6 +275,15 @@ export function StatisticalResultsPanel({
   }
 
   const metricNames = Object.keys(data.metrics)
+  // Pairs of methods with a grading sheet on a side: the matrix pools the
+  // same-sheet methods of one metric, these name the sheet of each and keep
+  // the cross-sheet pairs the matrix leaves out.
+  const sheetPairs = (data.correlation_pairs ?? []).filter(
+    (pair) => pair.sheets_a.length > 0 || pair.sheets_b.length > 0,
+  )
+  const hasCrossSheetCell = Object.values(
+    data.correlation_cross_sheet ?? {},
+  ).some((row) => Object.values(row).some(Boolean))
   const hasModelBreakdown =
     data.by_model && Object.keys(data.by_model).length > 0
   const hasFieldBreakdown =
@@ -717,19 +744,32 @@ export function StatisticalResultsPanel({
                       {metricNames.map((metricB) => {
                         const value =
                           data.correlations?.[metricA]?.[metricB] ?? null
+                        const crossSheet =
+                          data.correlation_cross_sheet?.[metricA]?.[metricB] ===
+                          true
                         return (
                           <td
                             key={metricB}
                             className={`px-2 py-2 text-center font-mono text-xs ${getCorrelationColor(value)}`}
                             title={
                               value !== null
-                                ? `r = ${formatDecimal(value, locale, 3)}`
-                                : EMPTY_VALUE
+                                ? `r = ${formatDecimal(value, locale, 3)}${
+                                    crossSheet
+                                      ? `. ${t('evaluation.statisticalResults.crossSheetCell')}`
+                                      : ''
+                                  }`
+                                : crossSheet
+                                  ? t(
+                                      'evaluation.statisticalResults.crossSheetEmptyCell',
+                                    )
+                                  : EMPTY_VALUE
                             }
+                            data-cross-sheet={crossSheet ? 'true' : undefined}
                           >
                             {value !== null
                               ? formatDecimal(value, locale, 2)
                               : '-'}
+                            {crossSheet ? '*' : ''}
                           </td>
                         )
                       })}
@@ -752,8 +792,80 @@ export function StatisticalResultsPanel({
                 <span>{t('evaluation.statisticalResults.weakNone')}</span>
               </div>
             </div>
+            {hasCrossSheetCell && (
+              <p
+                className="mt-2 text-xs text-amber-700 dark:text-amber-300"
+                data-testid="correlation-cross-sheet-note"
+              >
+                {t('evaluation.statisticalResults.crossSheetNote')}
+              </p>
+            )}
           </Card>
         )}
+
+      {/* Correlation per pair of methods, each side with its grading sheet */}
+      {showStat('correlation') && sheetPairs.length > 0 && (
+        <Card className="p-6" data-testid="correlation-pairs">
+          <h3 className="mb-1 text-lg font-semibold dark:text-white">
+            {t('evaluation.statisticalResults.correlationPairsTitle')}
+          </h3>
+          <p className="mb-4 text-sm text-zinc-600 dark:text-zinc-400">
+            {t('evaluation.statisticalResults.correlationPairsDescription')}
+          </p>
+          <div className="overflow-x-auto">
+            <table className="min-w-full text-sm">
+              <thead>
+                <tr className="text-left text-xs font-medium tracking-wider text-zinc-500 uppercase dark:text-zinc-400">
+                  <th className="px-2 py-2">
+                    {t('evaluation.statisticalResults.pairMethods')}
+                  </th>
+                  <th className="px-2 py-2">
+                    {t('evaluation.statisticalResults.pairSheets')}
+                  </th>
+                  <th className="px-2 py-2 text-right">r</th>
+                  <th className="px-2 py-2 text-right">
+                    {t('evaluation.statisticalResults.pairMatched')}
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {sheetPairs.map((pair) => (
+                  <tr
+                    key={`${pair.config_a}|${pair.metric_a}|${pair.config_b}|${pair.metric_b}`}
+                    className="border-t border-zinc-100 dark:border-zinc-800"
+                    data-testid="correlation-pair-row"
+                  >
+                    <td className="px-2 py-2 font-mono text-xs [overflow-wrap:anywhere]">
+                      {pair.metric_a} ({pair.config_a}) / {pair.metric_b} (
+                      {pair.config_b})
+                    </td>
+                    <td className="px-2 py-2 text-xs">
+                      <div>{sheetNames(pair.sheets_a, t)}</div>
+                      <div>{sheetNames(pair.sheets_b, t)}</div>
+                      {pair.cross_sheet !== null && (
+                        <Badge
+                          variant={pair.cross_sheet ? 'warning' : 'default'}
+                          className="mt-1"
+                        >
+                          {pair.cross_sheet
+                            ? t('gradingSheet.crossSheet')
+                            : t('gradingSheet.sameSheet')}
+                        </Badge>
+                      )}
+                    </td>
+                    <td className="px-2 py-2 text-right font-mono">
+                      {pair.r === null ? '-' : formatDecimal(pair.r, locale, 2)}
+                    </td>
+                    <td className="px-2 py-2 text-right tabular-nums">
+                      {pair.n}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      )}
 
       {variantExperiments && (
         <JudgeAgreementBlock agreement={data.judge_agreement_by_model_metric} />

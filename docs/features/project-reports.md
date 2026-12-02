@@ -70,7 +70,8 @@ Publishing and "Refresh data" compute the snapshot and store it in
 first view of a draft. Nothing else writes it: saving the editor's content
 keeps the stored snapshot and ignores one a client sends. Every number is
 aggregated in Postgres. Besides the metric evaluation (`statistics`,
-`methods`, `configs`, `series`, `distributions`, `participants`, `models`)
+`methods`, `configs`, `series`, `sheet_comparisons`, `distributions`,
+`participants`, `models`)
 and the inter-annotator agreement (`annotator_agreement`, see
 [inter-annotator agreement](../user-guides/inter-annotator-agreement.md)) it
 holds five sections. Each is present for every project and empty when the
@@ -120,7 +121,20 @@ record would otherwise tell how it did). A hidden judge model is not named
 either: its config's `judge_model` and the judge runs in the reproducibility
 appendix show no id, and a judge run whose parameters name a hidden model
 (its `judge_model` or a `judges[].judge_model_id`) keeps only their SHA-256,
-for every reader.
+for every reader. A hidden model that generated a grading sheet is shown as a
+numbered stand-in (`private:<n>`) without name or id.
+
+### Grading sheets
+
+A sheet-graded result (an `llm_judge_rubric` judge, a human `korrektur_custom`
+grade) rests on the grading sheet its `details.rubric_id` names, and two
+results rest on the same sheet when their sheets share a generator (or, for a
+sheet a person wrote, a source). Each entry of `configs` and `series` carries
+`sheets`, the sheets its results were graded on with their counts, and
+`sheet_comparisons` lists every human grading method against every
+sheet-graded method with `cross_sheet` true when they rest on different
+sheets; the viewer labels those comparisons. `services/shared/sheet_labels.py`
+holds the rules.
 
 ### `snapshot_sha256`
 

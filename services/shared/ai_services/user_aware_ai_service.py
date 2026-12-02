@@ -26,6 +26,7 @@ parent_dir = os.path.dirname(os.path.dirname(__file__))
 if parent_dir not in sys.path:
     sys.path.insert(0, parent_dir)
 
+from org_key_access import user_may_spend_org_keys
 from user_api_key_service import user_api_key_service
 
 logger = logging.getLogger(__name__)
@@ -95,32 +96,6 @@ def _model_shared_with_org(db: Session, model_id: Any, org_id: Any) -> bool:
         logger.error(
             f"ModelOrganization sharing check failed for {model_id}/{org_id}: {e}"
         )
-        return False
-
-
-def _user_is_active_org_member(db: Session, user_id: str, org_id: Any) -> bool:
-    """True iff the invoking user has an ACTIVE membership in the org.
-
-    The org shared-credential fallback must never bill an org the user has
-    left (or was never a member of) — the persisted organization_id on a
-    generation row is not proof of membership at execution time. Same gate
-    the API lane applies in custom_model_key_resolution. Fails closed.
-    """
-    try:
-        from models import OrganizationMembership
-
-        return (
-            db.query(OrganizationMembership)
-            .filter(
-                OrganizationMembership.user_id == str(user_id),
-                OrganizationMembership.organization_id == str(org_id),
-                OrganizationMembership.is_active.is_(True),
-            )
-            .first()
-            is not None
-        )
-    except Exception as e:
-        logger.error(f"Org membership check failed for {user_id}/{org_id}: {e}")
         return False
 
 
@@ -302,7 +277,8 @@ class UserAwareAIService:
             )
         # v1 decision: consumer inheritance does NOT extend to org custom-model
         # credentials below — BYOM org secrets are per-(org, model) with their
-        # own sharing gate (ModelOrganization) and stay member-only.
+        # own sharing gate (ModelOrganization) and stay with the users who may
+        # spend the org's keys (members and superadmins, org_key_access).
 
         try:
             if not model.is_active:
@@ -322,17 +298,17 @@ class UserAwareAIService:
             )
 
             # Org shared-credential fallback. Consulted ONLY when an org
-            # context is present, the invoking user is an ACTIVE member of
-            # that org, the user has no personal key, and the org runs
-            # shared-billing mode (require_private_keys False) — same
-            # precedence as shared_org_api_key_service.resolve_api_key and
-            # the same membership gate as the API lane
-            # (custom_model_key_resolution). The user's own key always wins;
-            # the model owner's key is never used implicitly.
+            # context is present, the invoking user may spend that org's
+            # keys (org_key_access: an ACTIVE member, or a superadmin), the
+            # user has no personal key, and the org runs shared-billing mode
+            # (require_private_keys False) — same precedence as
+            # shared_org_api_key_service.resolve_api_key and the same gate as
+            # the API lane (custom_model_key_resolution). The user's own key
+            # always wins; the model owner's key is never used implicitly.
             if (
                 not api_key
                 and organization_id
-                and _user_is_active_org_member(db, user_id, organization_id)
+                and user_may_spend_org_keys(db, user_id, organization_id)
                 and _model_shared_with_org(db, model.id, organization_id)
             ):
                 try:

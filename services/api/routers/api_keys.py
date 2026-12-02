@@ -433,9 +433,10 @@ async def get_available_models_for_user(
     # even when the user has none — mirroring the dispatch precedence in
     # user_aware_ai_service.get_ai_service_for_model_row. The user's own key
     # always wins (credential_source "user"). The resolution helper also
-    # requires an ACTIVE membership in the caller-supplied context org (the
-    # header is unvalidated) and a LIVE ModelOrganization share — a
-    # non-member can't probe another org's provisioning, and an unshared
+    # requires that the caller may spend the caller-supplied context org's
+    # keys (org_key_access: an ACTIVE member, or a superadmin; the header is
+    # unvalidated) and a LIVE ModelOrganization share — a non-member can't
+    # probe another org's provisioning, and an unshared
     # model's leftover org key doesn't annotate as usable.
     from custom_model_key_resolution import resolve_custom_model_credentials_async
     from routers.model_access import get_accessible_model_ids_async

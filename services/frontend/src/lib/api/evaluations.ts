@@ -3,6 +3,7 @@
  * Handles evaluation, model, and data-related operations
  */
 
+import type { SheetRef } from '@/lib/evaluation/gradingSheets'
 import { translate } from '@/lib/utils/translate'
 
 import { BaseApiClient } from './base'
@@ -1662,6 +1663,21 @@ export class EvaluationsClient extends BaseApiClient {
       significant: boolean
     }>
     correlations?: Record<string, Record<string, number | null>>
+    /** One correlation per pair of methods, with the grading sheet of each side. */
+    correlation_pairs?: Array<{
+      config_a: string
+      metric_a: string
+      config_b: string
+      metric_b: string
+      r: number | null
+      n: number
+      sheets_a: SheetRef[]
+      sheets_b: SheetRef[]
+      /** Null when a side records no sheet. */
+      cross_sheet: boolean | null
+    }>
+    /** `[a][b]` is true when a method pair behind the matrix cell compares different sheets. */
+    correlation_cross_sheet?: Record<string, Record<string, boolean>>
   }> {
     return this.request(
       `/evaluations/projects/${params.projectId}/statistics`,
