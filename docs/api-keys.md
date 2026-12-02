@@ -94,8 +94,9 @@ key. Any other key of a superadmin acts like a key of a plain user.
 
 * **Organisation keys**: *Users & organizations* → organisation →
   **More** → **API access** (org admins, and group admins for their groups).
-* **Personal keys**: the **API access** section at the end of the profile
-  page.
+* **Personal keys**: the **API access** button at the top of the profile
+  page, next to the provider **API Keys** button; it opens the key manager
+  in a dialog.
 * **All keys** (superadmins): `/admin/access-keys`, with filters by
   organisation, owner type and status, revocation and the usage CSV.
 

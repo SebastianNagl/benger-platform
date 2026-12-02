@@ -82,7 +82,10 @@ export function usePublicApiEnabled(): boolean | null {
         if (cancelled) return
         setTick((t) => t + 1)
         if (!answers.has(key) && attempt < PUBLIC_API_RETRY_DELAYS_MS.length) {
-          timer = setTimeout(() => ask(attempt + 1), PUBLIC_API_RETRY_DELAYS_MS[attempt])
+          timer = setTimeout(
+            () => ask(attempt + 1),
+            PUBLIC_API_RETRY_DELAYS_MS[attempt],
+          )
         }
       })
     }
