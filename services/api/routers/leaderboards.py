@@ -5,15 +5,19 @@ Provides LLM model leaderboards based on evaluation metrics.
 Supports filtering by project and time period.
 """
 
+import logging
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
+import psycopg2.errors
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy import func, or_, select
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
+from aggregate_summaries import SCOPES, _TUM_SCOPE_ORG_IDS
 from auth_module.dependencies import get_current_user
 from database import get_async_db
 from models import EvaluationRun, LLMModel, User
@@ -32,18 +36,11 @@ from services.project_access import (
 #
 # Overridable via LLM_LEADERBOARD_ALLOWLISTED_ORG_IDS (comma-separated org
 # ids; set EMPTY to lift the gate). Deployments without the env keep the
-# hardcoded TUM default. The test stack sets it empty — seeded orgs get
-# random ids, so a hardcoded prod id would 400 every leaderboard e2e.
-import os as _os
-
-_LLM_LEADERBOARD_ALLOWLIST_DEFAULT = "a22cbcfa-a5ab-4c7e-b93f-dd5585906a8b"  # TUM
-_LLM_LEADERBOARD_ALLOWLISTED_ORG_IDS = tuple(
-    org_id.strip()
-    for org_id in _os.environ.get(
-        "LLM_LEADERBOARD_ALLOWLISTED_ORG_IDS", _LLM_LEADERBOARD_ALLOWLIST_DEFAULT
-    ).split(",")
-    if org_id.strip()
-)
+# hardcoded TUM default. The setting is shared with the worker's `tum`
+# snapshot (services/shared/aggregate_summaries.py), which reads the same
+# env. The test stack sets it empty - seeded orgs get random ids, so a
+# hardcoded prod id would 400 every leaderboard e2e.
+_LLM_LEADERBOARD_ALLOWLISTED_ORG_IDS = _TUM_SCOPE_ORG_IDS
 
 # Default minimums for "meaningful sample" on the leaderboard. Frontend
 # toggle defaults ON and sends these values; opting out sends 0. Same
@@ -59,6 +56,8 @@ try:
     STATS_AVAILABLE = True
 except ImportError:
     STATS_AVAILABLE = False
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/leaderboards", tags=["leaderboards"])
 
@@ -484,6 +483,23 @@ async def get_leaderboard_statistics(
 # ============================================================================
 
 
+_PG_QUERY_CANCELED = "57014"
+
+
+def _is_statement_timeout(exc: DBAPIError) -> bool:
+    """True when the database cancelled the statement (statement_timeout).
+
+    psycopg2 (the live aggregation's sync session) exposes the SQLSTATE as
+    `pgcode`, asyncpg as `sqlstate`; the psycopg2 class is checked too so a
+    bare `QueryCanceled` without a server-set code still counts.
+    """
+    orig = exc.orig
+    if isinstance(orig, psycopg2.errors.QueryCanceled):
+        return True
+    code = getattr(orig, "pgcode", None) or getattr(orig, "sqlstate", None)
+    return code == _PG_QUERY_CANCELED
+
+
 def _project_scope_key_for_request(
     project_ids: Optional[List[str]], current_user
 ) -> Optional[str]:
@@ -641,16 +657,37 @@ async def get_llm_leaderboard(
     # are excluded.
     caller_supplied_project_ids = bool(project_ids)
     project_ids = await _intersect_with_allowlisted_org_projects_async(db, project_ids)
-
-    if not caller_supplied_project_ids:
+    if not caller_supplied_project_ids and _LLM_LEADERBOARD_ALLOWLISTED_ORG_IDS:
         # Default request: caller wants "the leaderboard" with no project
         # filter. We expanded project_ids to the full trust allowlist
-        # above; the aggregator pre-computes that as scope='tum' twice a
-        # day so we can serve from llm_leaderboard_scores in <100ms
-        # instead of paying the multi-second live-aggregation tax.
+        # above; the aggregator pre-computes that as scope='tum' so we can
+        # serve from llm_leaderboard_scores in <100ms instead of paying the
+        # multi-second live-aggregation tax.
         scope_key: Optional[str] = "tum"
     else:
+        # With the gate lifted the default request uses the caller's own
+        # scope: 'all' for signed-in users, 'public' for anonymous visitors.
         scope_key = _project_scope_key_for_request(project_ids, current_user)
+        if scope_key == "public":
+            project_ids = [
+                row[0]
+                for row in (
+                    await db.execute(
+                        select(Project.id).where(
+                            Project.is_public.is_(True),
+                            Project.deleted_at.is_(None),
+                        )
+                    )
+                ).all()
+            ]
+    # A default scope that matches no project (an active gate no project
+    # satisfies, or no public project for an anonymous caller) leaves an
+    # EMPTY project list, which the live aggregation reads as "no project
+    # filter" - every project, which on a large database cannot finish
+    # inside the statement timeout. An empty scope has nothing to rank.
+    default_scope_is_empty = (
+        scope_key in ("tum", "public") and not project_ids
+    )
 
     # Precomputed scores cover the common case (no per-request evaluation_type
     # filter, average aggregation, no search). Anything outside falls through
@@ -665,6 +702,7 @@ async def get_llm_leaderboard(
         and not search
     )
 
+    served_from_snapshot_scope = use_precomputed and scope_key in SCOPES
     computed_at: Optional[datetime] = None
     entries: List[Dict[str, Any]]
     if use_precomputed:
@@ -686,9 +724,36 @@ async def get_llm_leaderboard(
             use_precomputed = False
             computed_at = None
     if not use_precomputed:
-        rows = await live_aggregate_leaderboard_async(
-            db, project_ids, period, evaluation_types, aggregation=aggregation,
-        )
+        if default_scope_is_empty:
+            rows = []
+        else:
+            try:
+                rows = await live_aggregate_leaderboard_async(
+                    db, project_ids, period, evaluation_types,
+                    aggregation=aggregation,
+                )
+            except DBAPIError as exc:
+                if not _is_statement_timeout(exc):
+                    raise
+                logger.warning(
+                    "LLM leaderboard live aggregation hit the statement "
+                    "timeout (period=%s, aggregation=%s, projects=%s)",
+                    period, aggregation, len(project_ids) if project_ids else "all",
+                )
+                if served_from_snapshot_scope:
+                    detail = (
+                        "The leaderboard for this filter is too large to "
+                        "compute live and has no precomputed snapshot yet; "
+                        "retry after the next hourly refresh."
+                    )
+                else:
+                    detail = (
+                        "The leaderboard for this filter is too large to "
+                        "compute live; narrow the filter (fewer projects, "
+                        "a shorter period, or average aggregation without "
+                        "evaluation type or search filters)."
+                    )
+                raise HTTPException(status_code=503, detail=detail) from exc
         by_model: Dict[str, Dict[str, Any]] = {}
         for r in rows:
             entry = by_model.setdefault(

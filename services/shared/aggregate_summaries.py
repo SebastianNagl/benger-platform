@@ -31,6 +31,7 @@ Moved 2026-05-20.
 from __future__ import annotations
 
 import logging
+import os
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
@@ -59,10 +60,29 @@ PERIODS: Tuple[str, ...] = ("overall", "monthly", "weekly")
 # serve from `llm_leaderboard_scores` in <100ms instead of hitting the
 # live aggregation path on every page load. Remove this scope (and the
 # `_TUM_SCOPE_ORG_IDS` allowlist below) when the LLM leaderboard's trust
-# scope expands beyond TUM — keep both knobs in lockstep.
+# scope expands beyond TUM.
 SCOPES: Tuple[str, ...] = ("all", "public", "tum")
-_TUM_SCOPE_ORG_IDS: Tuple[str, ...] = (
-    "a22cbcfa-a5ab-4c7e-b93f-dd5585906a8b",  # TUM
+
+# The trust-scope org allowlist is ONE setting for both sides: the API's
+# leaderboard gate (routers/leaderboards.py) and the worker's `tum` snapshot
+# read it from here, so the snapshot always covers exactly the projects the
+# API asks for. Overridable via LLM_LEADERBOARD_ALLOWLISTED_ORG_IDS
+# (comma-separated org ids; set EMPTY to lift the gate - the `tum` scope is
+# then not computed and the API serves `all` or `public` per caller). A
+# database whose TUM org has a different id than production (a dev or test
+# stack) must set it, otherwise the gate matches no project.
+LLM_LEADERBOARD_ALLOWLIST_DEFAULT = "a22cbcfa-a5ab-4c7e-b93f-dd5585906a8b"  # TUM
+
+
+def parse_org_id_list(raw: str) -> Tuple[str, ...]:
+    """Split a comma-separated org id list, dropping blanks."""
+    return tuple(part.strip() for part in raw.split(",") if part.strip())
+
+
+_TUM_SCOPE_ORG_IDS: Tuple[str, ...] = parse_org_id_list(
+    os.environ.get(
+        "LLM_LEADERBOARD_ALLOWLISTED_ORG_IDS", LLM_LEADERBOARD_ALLOWLIST_DEFAULT
+    )
 )
 
 # Single source of truth for the noise filter lives in /shared so this
@@ -528,6 +548,8 @@ def recompute_llm_leaderboard_scores(db: Session) -> int:
     now = datetime.now(timezone.utc)
     upserts = 0
     for scope in SCOPES:
+        if scope == "tum" and not _TUM_SCOPE_ORG_IDS:
+            continue
         for period in PERIODS:
             run_ids = _eval_run_ids_for_scope(db, scope, _period_cutoff(period))
             if not run_ids:

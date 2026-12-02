@@ -1003,6 +1003,38 @@ class TestReadLLMLeaderboardThreshold:
 # ---------------------------------------------------------------------------
 
 class TestTumScope:
+    @pytest.fixture(autouse=True)
+    def _prod_allowlist(self, monkeypatch):
+        # The Docker test stack sets LLM_LEADERBOARD_ALLOWLISTED_ORG_IDS empty
+        # (gate lifted); these tests are about the gated scope itself.
+        import aggregate_summaries
+
+        monkeypatch.setattr(
+            aggregate_summaries,
+            "_TUM_SCOPE_ORG_IDS",
+            (aggregate_summaries.LLM_LEADERBOARD_ALLOWLIST_DEFAULT,),
+        )
+
+    def test_lifted_gate_skips_tum_scope(self, test_db, seeded, monkeypatch):
+        # Empty allowlist = gate lifted: the API serves 'all' or 'public' per
+        # caller, so recompute must not aggregate a 'tum' copy of 'all'.
+        import aggregate_summaries
+
+        monkeypatch.setattr(aggregate_summaries, "_TUM_SCOPE_ORG_IDS", ())
+        recompute_llm_leaderboard_scores(test_db)
+        scopes = {
+            r.project_scope_key
+            for r in test_db.query(LLMLeaderboardScore)
+        }
+        assert "all" in scopes, "seed must produce rows under the 'all' scope"
+        assert "tum" not in scopes
+
+    def test_allowlist_env_parsing(self):
+        from aggregate_summaries import parse_org_id_list
+
+        assert parse_org_id_list("") == ()
+        assert parse_org_id_list(" a , b ,, ") == ("a", "b")
+
     def test_recompute_emits_tum_scope_rows_when_project_assigned(
         self, test_db, seeded
     ):
