@@ -55,9 +55,12 @@ org admin grading a chair's exam spends the chair's key. Two invariants:
 pool and the caller's own groups' keys so a group-only-keyed org does not
 show zero providers to its members.
 
-The membership gate (2026-08-31) mirrors the BYOM credential path's
-`_user_is_active_org_member` check: an org that pays, pays for its members.
-An unvalidated header or a historical fallback naming the org is not enough.
+The membership gate (2026-08-31) is one rule for provider keys and BYOM
+org credentials alike (`shared/org_key_access.py`): an org that pays, pays
+for its active members and for superadmins, who use a project
+organization's keys exactly as a member would (the key is only used, never
+shown to them). An unvalidated header or a historical fallback naming the
+org is not enough for anyone else.
 `get_available_providers_for_context` applies the same gate so the UI never
 advertises a provider the resolution would refuse.
 
@@ -131,5 +134,5 @@ project's sole linked org, both validated), and extension routers.
 - **BYOM / custom models** resolve differently
   (`shared/ai_services/user_aware_ai_service.get_ai_service_for_model_row`):
   the invoking user's per-model credential always wins; an org-shared
-  credential is a fallback only in org-pays mode with an active membership
-  and a live model share.
+  credential is a fallback only in org-pays mode for an active member or a
+  superadmin (`org_key_access`) and with a live model share.

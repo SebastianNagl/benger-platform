@@ -221,36 +221,13 @@ class OrgApiKeyService:
         ]
 
     def _user_may_spend_org_key(self, db: Session, user_id: str, org_id: str) -> bool:
-        """Active org membership or superadmin — fail-closed.
+        """Active org membership or superadmin (``org_key_access``): an org
+        that pays (``require_private_keys`` False) pays for its members and
+        superadmins, not for anyone who reaches a dispatch with its id
+        (unvalidated headers, historical first-org fallbacks)."""
+        from org_key_access import user_may_spend_org_keys
 
-        Mirrors the BYOM lane's ``_user_is_active_org_member`` gate: an org
-        that pays (``require_private_keys`` False) pays for its members, not
-        for anyone who reaches a dispatch with its id (unvalidated headers,
-        historical first-org fallbacks).
-        """
-        try:
-            from models import OrganizationMembership, User
-
-            member = (
-                db.query(OrganizationMembership)
-                .filter(
-                    OrganizationMembership.user_id == str(user_id),
-                    OrganizationMembership.organization_id == str(org_id),
-                    OrganizationMembership.is_active == True,  # noqa: E712
-                )
-                .first()
-            )
-            if member is not None:
-                return True
-            row = db.query(User.is_superadmin).filter(User.id == str(user_id)).first()
-            return bool(row and row[0])
-        except Exception:
-            logger.warning(
-                f"org-key membership check failed for user {user_id} / org {org_id}; "
-                "refusing org key",
-                exc_info=True,
-            )
-            return False
+        return user_may_spend_org_keys(db, user_id, org_id)
 
     def resolve_api_key(
         self,
@@ -657,37 +634,9 @@ class OrgApiKeyService:
         self, db: AsyncSession, user_id: str, org_id: str
     ) -> bool:
         """Async twin of :meth:`_user_may_spend_org_key`."""
-        try:
-            from models import OrganizationMembership, User
+        from org_key_access import user_may_spend_org_keys_async
 
-            member = (
-                (
-                    await db.execute(
-                        select(OrganizationMembership.id).where(
-                            OrganizationMembership.user_id == str(user_id),
-                            OrganizationMembership.organization_id == str(org_id),
-                            OrganizationMembership.is_active.is_(True),
-                        )
-                    )
-                )
-                .scalars()
-                .first()
-            )
-            if member is not None:
-                return True
-            row = (
-                (await db.execute(select(User.is_superadmin).where(User.id == str(user_id))))
-                .scalars()
-                .first()
-            )
-            return bool(row)
-        except Exception:
-            logger.warning(
-                f"org-key membership check failed for user {user_id} / org {org_id}; "
-                "refusing org key",
-                exc_info=True,
-            )
-            return False
+        return await user_may_spend_org_keys_async(db, user_id, org_id)
 
     async def get_available_providers_for_context_async(
         self,

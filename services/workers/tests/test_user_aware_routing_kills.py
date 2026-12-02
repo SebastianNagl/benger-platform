@@ -843,7 +843,8 @@ class TestOrgCredentialPrecedence:
         assert patched_org_seams["org_calls"] == [("org-1", row.id)]
 
     # ---- membership gate (issue #274 item 3): the org shared key is only
-    # usable while the invoking user is an ACTIVE member of the context org.
+    # usable while the invoking user is an ACTIVE member of the context org
+    # or a superadmin (org_key_access).
     # The organization_id persisted on a generation row is not proof of
     # membership at execution time — a user who left the org must not keep
     # billing it.
@@ -854,7 +855,7 @@ class TestOrgCredentialPrecedence:
         monkeypatch.setattr(cmcs_mod, "get_credential", lambda db, u, m: None)
         monkeypatch.setattr(uaas_mod, "_model_shared_with_org", lambda db, mid, oid: True)
         monkeypatch.setattr(
-            uaas_mod, "_user_is_active_org_member", lambda db, uid, oid: False
+            uaas_mod, "user_may_spend_org_keys", lambda db, uid, oid: False
         )
         patched_org_seams["require_private"] = False
         patched_org_seams["org_key"] = ORG_CRED  # present, but user left the org
@@ -873,7 +874,7 @@ class TestOrgCredentialPrecedence:
         monkeypatch.setattr(cmcs_mod, "get_credential", lambda db, u, m: None)
         monkeypatch.setattr(uaas_mod, "_model_shared_with_org", lambda db, mid, oid: True)
         monkeypatch.setattr(
-            uaas_mod, "_user_is_active_org_member", lambda db, uid, oid: True
+            uaas_mod, "user_may_spend_org_keys", lambda db, uid, oid: True
         )
         patched_org_seams["require_private"] = False
         patched_org_seams["org_key"] = ORG_CRED
@@ -889,4 +890,4 @@ class TestOrgCredentialPrecedence:
     def test_membership_check_fails_closed(self):
         db = MagicMock()
         db.query.side_effect = RuntimeError("boom")
-        assert uaas_mod._user_is_active_org_member(db, "user-9", "org-1") is False
+        assert uaas_mod.user_may_spend_org_keys(db, "user-9", "org-1") is False
