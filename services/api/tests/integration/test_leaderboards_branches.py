@@ -718,6 +718,38 @@ class TestLLMLeaderboardUnfinishableLiveScan:
         assert resp.status_code == 503, resp.text
         assert "refresh" in resp.json()["detail"]
 
+    async def test_single_project_statement_timeout_does_not_promise_refresh(
+        self, async_test_client, async_test_db
+    ):
+        """The hourly refresh writes only the 'all', 'public' and 'tum'
+        scopes, never a per-project one, so a single-project request that
+        times out live must be told to narrow the filter, not to wait."""
+        import psycopg2.errors
+        from sqlalchemy.exc import OperationalError
+
+        admin = await _make_user(async_test_db, is_superadmin=True)
+        org = await _make_org(async_test_db)
+        await _add_membership(async_test_db, admin, org)
+        p = await _setup_project(async_test_db, admin, org)
+        await async_test_db.commit()
+
+        async def _times_out(*args, **kwargs):
+            raise OperationalError(
+                "SELECT 1", {}, psycopg2.errors.QueryCanceled("statement timeout")
+            )
+
+        with patch(ALLOWLIST_ATTR, ()), patch(
+            "aggregate_summaries.live_aggregate_leaderboard_async", _times_out
+        ):
+            with _as_user(admin):
+                resp = await async_test_client.get(
+                    f"{BASE}/llm-models?project_ids={p.id}"
+                )
+        assert resp.status_code == 503, resp.text
+        detail = resp.json()["detail"]
+        assert "refresh" not in detail
+        assert "narrow" in detail
+
     async def test_other_database_errors_still_propagate(
         self, async_test_client, async_test_db
     ):

@@ -17,7 +17,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
-from aggregate_summaries import _TUM_SCOPE_ORG_IDS
+from aggregate_summaries import SCOPES, _TUM_SCOPE_ORG_IDS
 from auth_module.dependencies import get_current_user
 from database import get_async_db
 from models import EvaluationRun, LLMModel, User
@@ -702,7 +702,7 @@ async def get_llm_leaderboard(
         and not search
     )
 
-    served_from_snapshot_scope = use_precomputed
+    served_from_snapshot_scope = use_precomputed and scope_key in SCOPES
     computed_at: Optional[datetime] = None
     entries: List[Dict[str, Any]]
     if use_precomputed:
