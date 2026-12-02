@@ -4,6 +4,7 @@
 
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
 import { APIKeysModal } from '../APIKeysModal'
 
 // Mock heroicons
@@ -69,6 +70,26 @@ jest.mock('@headlessui/react', () => {
   }
 })
 
+const mockPublicApi: { current: boolean | null } = { current: false }
+jest.mock('@/hooks/usePublicApiEnabled', () => ({
+  usePublicApiEnabled: () => mockPublicApi.current,
+}))
+function MockAccessKeysSection() {
+  const [secret, setSecret] = useState<string | null>(null)
+  return (
+    <div data-testid="profile-access-keys">
+      {secret ? (
+        <code data-testid="shown-secret">{secret}</code>
+      ) : (
+        <button onClick={() => setSecret('bgr_once')}>create key</button>
+      )}
+    </div>
+  )
+}
+jest.mock('@/components/profile/ProfileAccessKeysSection', () => ({
+  ProfileAccessKeysSection: () => <MockAccessKeysSection />,
+}))
+
 describe('APIKeysModal', () => {
   const defaultProps = {
     isOpen: true,
@@ -77,6 +98,63 @@ describe('APIKeysModal', () => {
 
   beforeEach(() => {
     jest.clearAllMocks()
+    mockPublicApi.current = false
+  })
+
+  describe('Tabs', () => {
+    it('shows only the provider keys, without a tab bar, while the public API is off', () => {
+      render(<APIKeysModal {...defaultProps} />)
+      expect(screen.queryByRole('tablist')).not.toBeInTheDocument()
+      expect(screen.getByTestId('user-api-keys-component')).toBeInTheDocument()
+      expect(
+        screen.queryByTestId('profile-access-keys'),
+      ).not.toBeInTheDocument()
+    })
+
+    it('treats an unknown public API state like off', () => {
+      mockPublicApi.current = null
+      render(<APIKeysModal {...defaultProps} />)
+      expect(screen.queryByRole('tablist')).not.toBeInTheDocument()
+    })
+
+    it('offers both tabs while the public API is on, providers first', async () => {
+      mockPublicApi.current = true
+      const user = userEvent.setup()
+      render(<APIKeysModal {...defaultProps} />)
+
+      const providers = screen.getByRole('tab', { name: 'External models' })
+      const access = screen.getByRole('tab', { name: 'My API access keys' })
+      expect(providers).toHaveAttribute('aria-selected', 'true')
+      expect(screen.getByTestId('user-api-keys-component')).toBeInTheDocument()
+      expect(screen.getByTestId('profile-access-keys')).not.toBeVisible()
+
+      await user.click(access)
+      expect(access).toHaveAttribute('aria-selected', 'true')
+      expect(screen.getByTestId('profile-access-keys')).toBeVisible()
+      expect(
+        screen.queryByTestId('user-api-keys-component'),
+      ).not.toBeInTheDocument()
+
+      await user.click(providers)
+      expect(screen.getByTestId('user-api-keys-component')).toBeInTheDocument()
+    })
+
+    it('keeps a show-once secret when the user switches tabs and back', async () => {
+      mockPublicApi.current = true
+      const user = userEvent.setup()
+      render(<APIKeysModal {...defaultProps} />)
+
+      await user.click(screen.getByRole('tab', { name: 'My API access keys' }))
+      await user.click(screen.getByRole('button', { name: 'create key' }))
+      expect(screen.getByTestId('shown-secret')).toHaveTextContent('bgr_once')
+
+      await user.click(screen.getByRole('tab', { name: 'External models' }))
+      expect(screen.getByTestId('shown-secret')).not.toBeVisible()
+      await user.click(screen.getByRole('tab', { name: 'My API access keys' }))
+
+      expect(screen.getByTestId('shown-secret')).toBeVisible()
+      expect(screen.getByTestId('shown-secret')).toHaveTextContent('bgr_once')
+    })
   })
 
   describe('Rendering', () => {
@@ -93,15 +171,6 @@ describe('APIKeysModal', () => {
     it('renders modal title', () => {
       render(<APIKeysModal {...defaultProps} />)
       expect(screen.getByText('API Keys Management')).toBeInTheDocument()
-    })
-
-    it('renders modal description', () => {
-      render(<APIKeysModal {...defaultProps} />)
-      expect(
-        screen.getByText(
-          'Manage your personal API keys for LLM providers. These keys are encrypted and stored securely.',
-        ),
-      ).toBeInTheDocument()
     })
 
     it('renders UserApiKeys component', () => {
@@ -152,16 +221,10 @@ describe('APIKeysModal', () => {
       expect(userApiKeysComponent.closest('div')).toBeInTheDocument()
     })
 
-    it('has proper header structure with title and description', () => {
+    it('has a proper header structure with the title', () => {
       render(<APIKeysModal {...defaultProps} />)
 
-      const title = screen.getByText('API Keys Management')
-      const description = screen.getByText(
-        'Manage your personal API keys for LLM providers. These keys are encrypted and stored securely.',
-      )
-
-      expect(title.tagName).toBe('H2')
-      expect(description.tagName).toBe('P')
+      expect(screen.getByText('API Keys Management').tagName).toBe('H2')
     })
   })
 

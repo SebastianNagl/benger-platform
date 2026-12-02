@@ -79,6 +79,8 @@ services:
       NODE_ENV: development
       NEXT_PUBLIC_NODE_ENV: development
       NEXT_PUBLIC_DISABLE_AUTO_LOGIN: ${DISABLE_AUTO_LOGIN:-false}
+      # Extra hostnames the dev server may be opened from (comma-separated)
+      NEXT_ALLOWED_DEV_ORIGINS: ${NEXT_ALLOWED_DEV_ORIGINS:-}
       # Don't set NEXT_PUBLIC_API_URL - let it use the proxy at /api
       WATCHPACK_POLLING: true  # Better file watching in Docker
       WATCHPACK_POLLING_INTERVAL: 2000  # Poll every 2s to reduce load

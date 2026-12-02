@@ -66,7 +66,6 @@ describe('ProfileAccessKeysSection', () => {
     api.listMyKeys.mockResolvedValue([personalKey()])
     render(<ProfileAccessKeysSection />)
 
-    expect(screen.getByText('profile.accessKeys')).toBeInTheDocument()
     expect(
       screen.getByText('accessKeys.personalDescription'),
     ).toBeInTheDocument()

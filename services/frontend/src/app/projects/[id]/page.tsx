@@ -92,6 +92,7 @@ import { putEvaluationConfigs } from '@/lib/api/evaluationConfig'
 import { getProjectReport } from '@/lib/api/reports'
 import { sharesAPI, type Participation } from '@/lib/api/shares'
 import { describeEvaluationConfigWarnings } from '@/lib/evaluation/configWarnings'
+import { customModelNames } from '@/lib/evaluation/evalName'
 import { refreshEvaluationConfigs } from '@/lib/evaluation/refreshEvaluationConfigs'
 import { useSlot } from '@/lib/extensions/slots'
 import { useFeatureFlag, useFeatureFlagsReady } from '@/lib/featureFlags'
@@ -369,6 +370,11 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
   // The API lists the models in catalog order, grouped by provider and
   // newest first (lib/modelOrder), the order every model picker shows.
   const sortedModels = availableModels ?? null
+  // Custom judge models are named by their own name in the run dialog.
+  const customJudgeNames = useMemo(
+    () => customModelNames(availableModels),
+    [availableModels],
+  )
 
   // Recommended-value consensus across the project's selected models, scoped
   // to a usage mode (generation vs evaluation). Mirrors the pattern in
@@ -3265,10 +3271,12 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
           .map((e: any) => ({
             id: e.id,
             metric: e.metric,
+            display_name: e.display_name,
             prediction_fields: e.prediction_fields,
             reference_fields: e.reference_fields,
             metric_parameters: e.metric_parameters,
           }))}
+        modelName={customJudgeNames}
         onClose={() => setShowEvaluationStartModal(false)}
         onSuccess={() => {
           setShowEvaluationStartModal(false)

@@ -60,10 +60,15 @@ export class AccessKeysClient extends BaseApiClient {
   /**
    * Whether the public API (access keys + /api/v1) is switched on for the
    * current session (feature flag `public_api`). Answers anonymously too.
-   * Anything but an explicit `true` counts as off.
+   * Anything but an explicit `true` counts as off. Never served from the
+   * client's 30 s GET cache or the browser's HTTP cache: the caller decides
+   * how long an answer stands, and a flag switched on while a page is open
+   * must show up at the next check.
    */
   async availability(): Promise<{ enabled: boolean }> {
-    const body = await this.get('/access-keys/availability')
+    const body = await this.get('/access-keys/availability', {
+      cache: 'no-store',
+    })
     return { enabled: body?.enabled === true }
   }
 

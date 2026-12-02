@@ -137,3 +137,53 @@ describe('next.config.js extension overlays', () => {
     }
   })
 })
+
+describe('next.config.js allowedDevOrigins', () => {
+  function load(env: Record<string, string | undefined>) {
+    const keys = ['NODE_ENV', 'NEXT_ALLOWED_DEV_ORIGINS']
+    const previous = keys.map((key) => process.env[key])
+    keys.forEach((key) => {
+      if (env[key] === undefined) delete process.env[key]
+      else (process.env as Record<string, string>)[key] = env[key] as string
+    })
+    const log = jest.spyOn(console, 'log').mockImplementation(() => undefined)
+    try {
+      let config: { allowedDevOrigins?: string[] } | undefined
+      jest.isolateModules(() => {
+        config = require('../../next.config.js')
+      })
+      return config as { allowedDevOrigins?: string[] }
+    } finally {
+      keys.forEach((key, i) => {
+        if (previous[i] === undefined) delete process.env[key]
+        else
+          (process.env as Record<string, string>)[key] = previous[i] as string
+      })
+      log.mockRestore()
+    }
+  }
+
+  it('parses a comma-separated list in development', () => {
+    expect(
+      load({
+        NODE_ENV: 'development',
+        NEXT_ALLOWED_DEV_ORIGINS: ' a.test, 192.0.2.10 ,,',
+      }).allowedDevOrigins,
+    ).toEqual(['a.test', '192.0.2.10'])
+  })
+
+  it('is unset when the variable is unset or blank', () => {
+    expect(load({ NODE_ENV: 'development' }).allowedDevOrigins).toBeUndefined()
+    expect(
+      load({ NODE_ENV: 'development', NEXT_ALLOWED_DEV_ORIGINS: ' ' })
+        .allowedDevOrigins,
+    ).toBeUndefined()
+  })
+
+  it('never applies outside development', () => {
+    expect(
+      load({ NODE_ENV: 'production', NEXT_ALLOWED_DEV_ORIGINS: 'a.test' })
+        .allowedDevOrigins,
+    ).toBeUndefined()
+  })
+})

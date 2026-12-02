@@ -55,6 +55,7 @@ import { MaxTokensInput } from '@/lib/evaluation/MaxTokensInput'
 import { TemperatureInput } from '@/lib/evaluation/TemperatureInput'
 import {
   computeDefaultEvalName,
+  customModelNames,
   localizedEvalConfigName,
 } from '@/lib/evaluation/evalName'
 import { useJudgeModelHelpers } from '@/lib/evaluation/judgeModelHelpers'
@@ -153,6 +154,8 @@ export function EvaluationBuilder({
     getJudgeModelDefaults,
     getModelConstraints,
   } = useJudgeModelHelpers()
+  // A custom judge appears in method names under its own name.
+  const modelName = useMemo(() => customModelNames(judgeModels), [judgeModels])
 
   // max_tokens for a freshly picked judge model: the model's default budget,
   // raised to the metric's declared floor (`min_max_tokens`, e.g. a
@@ -423,6 +426,7 @@ export function EvaluationBuilder({
           metricDef,
           metricParameters,
           newEvaluation.metric,
+          modelName,
         ),
       metric_parameters: metricParameters,
       prediction_fields: newEvaluation.prediction_fields,
@@ -460,6 +464,7 @@ export function EvaluationBuilder({
     addToast,
     referenceFieldOptions,
     t,
+    modelName,
   ])
 
   const handleRemoveEvaluation = useCallback(
@@ -501,6 +506,13 @@ export function EvaluationBuilder({
           metricDef,
           evaluation.metric_parameters || {},
           evaluation.metric,
+          modelName,
+        ),
+        // Written before custom judges were named: the `custom-<uuid>` id.
+        computeDefaultEvalName(
+          metricDef,
+          evaluation.metric_parameters || {},
+          evaluation.metric,
         ),
         metricDef?.display_name || '',
         evaluation.metric,
@@ -528,7 +540,7 @@ export function EvaluationBuilder({
               : 'review',
       )
     },
-    [evaluations, onEvaluationsChange, openWizard],
+    [evaluations, onEvaluationsChange, openWizard, modelName],
   )
 
   const handleToggleEnabled = useCallback(
@@ -1903,6 +1915,7 @@ export function EvaluationBuilder({
           reviewMetricDef,
           newEvaluation.metric_parameters,
           newEvaluation.metric,
+          modelName,
         )
         return (
           <div className="space-y-4">
@@ -2009,7 +2022,7 @@ export function EvaluationBuilder({
             const metricDef = getMetricDefinitions()[evaluation.metric]
             const name =
               (evaluation.display_name &&
-                localizedEvalConfigName(evaluation, t)) ||
+                localizedEvalConfigName(evaluation, t, undefined, modelName)) ||
               metricDef?.display_name ||
               evaluation.metric
             const metricName = metricDef?.display_name || evaluation.metric

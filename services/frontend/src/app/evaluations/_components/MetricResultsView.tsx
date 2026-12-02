@@ -45,10 +45,12 @@ import { LoadingSpinner } from '@/components/shared/LoadingSpinner'
 import { useToast } from '@/components/shared/Toast'
 import { useAuth } from '@/contexts/AuthContext'
 import { useI18n } from '@/contexts/I18nContext'
+import { useModels } from '@/hooks/useModels'
 import { useOperationToasts } from '@/hooks/useOperationToasts'
 import { apiClient } from '@/lib/api/client'
 import { METRIC_ORDER } from '@/lib/api/evaluation-types'
 import {
+  customModelNames,
   localizedEvalConfigName,
   type EvalConfigNameLike,
 } from '@/lib/evaluation/evalName'
@@ -197,6 +199,12 @@ export function MetricResultsView({
   const { startEvaluation, updateEvaluation, renderToasts } =
     useOperationToasts()
   const { t } = useI18n()
+  // Custom judge models are named by their own name in the run dialog.
+  const { models: availableModels } = useModels()
+  const customJudgeNames = useMemo(
+    () => customModelNames(availableModels),
+    [availableModels],
+  )
   /** A config's name in the reader's language, else its metric key. */
   const configName = (cfg: EvalConfigNameLike & { metric: string }): string =>
     cfg.display_name ? localizedEvalConfigName(cfg, t) : cfg.metric
@@ -1017,7 +1025,9 @@ export function MetricResultsView({
       filteredResults.length > 0
         ? filteredResults.map((r) => ({
             model_id: r.model_id,
-            model_name: r.model_id,
+            model_name:
+              evaluatedModels.find((m: any) => m.model_id === r.model_id)
+                ?.model_name || r.model_id,
             metrics: r.metrics || {},
             scores: [] as number[],
           }))
@@ -1064,6 +1074,7 @@ export function MetricResultsView({
   }, [
     filteredResults,
     evaluationChartData,
+    evaluatedModels,
     statisticsData,
     selectedConfigIds,
     selectedMetricNames,
@@ -1691,6 +1702,7 @@ export function MetricResultsView({
             reference_fields: e.reference_fields,
             metric_parameters: e.metric_parameters,
           }))}
+        modelName={customJudgeNames}
         onClose={() => setShowEvaluationModal(false)}
         onRunWithMode={handleRunEvaluation}
         onSuccess={() => setShowEvaluationModal(false)}

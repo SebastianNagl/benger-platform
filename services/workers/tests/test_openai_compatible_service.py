@@ -803,6 +803,47 @@ class TestStructuredOutput:
         assert result["metadata"]["schema_validated"] is False
 
 
+class TestStructuredFailure:
+    """The judge calls ``generate_structured``: a provider's HTTP error body
+    must come back as the call's error, as ``generate`` returns it for a
+    generation, with the endpoint scrubbed. The judge copies that text to the
+    row's ``error_message`` (an HTTP 400 context-length error of a Giessen
+    judge used to leave no trace)."""
+
+    SCHEMA = TestStructuredOutput.SCHEMA
+
+    def test_provider_error_body_reaches_the_caller_scrubbed(self, fake_http, recorded_sleeps):
+        body = (
+            '{"error": {"message": "This model\'s maximum context length is 32768 tokens. '
+            f'However, you requested 57412 tokens (via {BASE_URL})", '
+            '"code": "context_length_exceeded"}}'
+        )
+        fake_http.response = _FakeResponse(400, text_data=body)
+        result = _service().generate_structured("q", "sys", self.SCHEMA, model_name=PK, max_tokens=32000)
+        assert result["success"] is False
+        assert result["error"].startswith("HTTP 400: ")
+        assert "maximum context length is 32768 tokens" in result["error"]
+        assert "context_length_exceeded" in result["error"]
+        assert BASE_URL not in result["error"]
+        assert "<custom-endpoint>" in result["error"]
+        assert result["metadata"]["error_type"] == "context_length"
+        # A 4xx is final: one attempt, no backoff.
+        assert result["metadata"]["retry_count"] == 1
+        assert recorded_sleeps == []
+
+    def test_error_raised_while_validating_is_scrubbed_too(self, fake_http, monkeypatch):
+        fake_http.response = _FakeResponse(200, _openai_response(content="{}"))
+
+        def _boom(self, *args, **kwargs):
+            raise RuntimeError(f"validator could not reach {BASE_URL}")
+
+        monkeypatch.setattr(ocs_mod.ResponseValidator, "validate_response", _boom)
+        result = _service().generate_structured("q", "sys", self.SCHEMA, model_name=PK)
+        assert result["success"] is False
+        assert BASE_URL not in result["error"]
+        assert "<custom-endpoint>" in result["error"]
+
+
 class TestE2EMode:
     def test_mock_path_skips_http(self, fake_http, monkeypatch):
         monkeypatch.setenv("E2E_TEST_MODE", "true")

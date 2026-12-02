@@ -8,7 +8,7 @@
  * the profile-form save path (own save buttons, dedicated endpoints).
  */
 
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 let mockSlots: Record<string, unknown> = {}
 
@@ -45,7 +45,11 @@ jest.mock('@/components/shared/Breadcrumb', () => ({
   Breadcrumb: () => <div data-testid="breadcrumb" />,
 }))
 jest.mock('@/components/shared/Button', () => ({
-  Button: ({ children }: any) => <button type="button">{children}</button>,
+  Button: ({ children, onClick }: any) => (
+    <button type="button" onClick={onClick}>
+      {children}
+    </button>
+  ),
 }))
 jest.mock('@/components/shared/ResponsiveContainer', () => ({
   ResponsiveContainer: ({ children }: { children: React.ReactNode }) => (
@@ -54,11 +58,6 @@ jest.mock('@/components/shared/ResponsiveContainer', () => ({
 }))
 jest.mock('@/components/modals/ChangePasswordModal', () => ({
   ChangePasswordModal: () => null,
-}))
-// Personal access keys have their own tests
-// (components/profile/__tests__/ProfileAccessKeysSection.test.tsx).
-jest.mock('@/components/profile/ProfileAccessKeysSection', () => ({
-  ProfileAccessKeysSection: () => <div data-testid="profile-access-keys" />,
 }))
 const mockPublicApi: { current: boolean | null } = { current: false }
 jest.mock('@/hooks/usePublicApiEnabled', () => ({
@@ -175,17 +174,11 @@ describe('profile page personal access keys (public_api flag)', () => {
     })
   })
 
-  it('shows the access-key section when the public API is on', async () => {
-    mockPublicApi.current = true
-    render(<ProfilePage />)
-    expect(await screen.findByTestId('profile-access-keys')).toBeInTheDocument()
-  })
-
   it.each([
+    ['on', true],
     ['off', false],
-    ['still loading', null],
   ])(
-    'hides the access-key section while the public API is %s',
+    'has one API-keys header button and no separate access button while the public API is %s',
     async (_label, value) => {
       mockPublicApi.current = value
       render(<ProfilePage />)
@@ -193,7 +186,10 @@ describe('profile page personal access keys (public_api flag)', () => {
         expect(screen.getByTestId('section-personal')).toBeInTheDocument(),
       )
       expect(
-        screen.queryByTestId('profile-access-keys'),
+        screen.getAllByRole('button', { name: 'profile.apiKeys' }),
+      ).toHaveLength(1)
+      expect(
+        screen.queryByRole('button', { name: 'profile.accessKeys' }),
       ).not.toBeInTheDocument()
     },
   )

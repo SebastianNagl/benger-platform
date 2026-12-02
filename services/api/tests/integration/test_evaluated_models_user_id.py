@@ -28,6 +28,7 @@ from auth_module.dependencies import require_user
 from auth_module.models import User as AuthUser
 from main import app
 from models import (
+    LLMModel,
     EvaluationJudgeRun,
     EvaluationRun,
     TaskEvaluation,
@@ -280,3 +281,59 @@ class TestEvaluatedModelsUserIdContract:
             f"silently-overwritten one (got {user_ids}, expected "
             f"{{{ua_id!r}, {ub_id!r}}})"
         )
+
+
+@pytest.mark.integration
+class TestEvaluatedModelsDisplayName:
+    """Non-annotator rows are labelled with the llm_models name, not the id."""
+
+    @pytest.mark.asyncio
+    async def test_custom_and_catalog_models_show_their_name(
+        self, async_test_client, async_test_db
+    ):
+        db = async_test_db
+        admin = await _seed_user(db)
+        project, task, eval_run, judge_run = await _seed_project_with_eval(
+            db, admin
+        )
+        custom_id = f"custom-{_uid()}"
+        db.add(
+            LLMModel(
+                id=custom_id,
+                name="Qwen3-4B-Instruct-2507",
+                provider="Custom",
+                model_type="chat",
+                capabilities=["text_generation"],
+                base_url="http://llm.invalid/v1",
+                endpoint_model_name="qwen3-4b",
+            )
+        )
+        db.add(
+            LLMModel(
+                id="gpt-4o",
+                name="GPT-4o",
+                provider="OpenAI",
+                model_type="chat",
+                capabilities=["text_generation"],
+                is_official=True,
+            )
+        )
+        db.add(
+            EvaluationRun(
+                id=_uid(), project_id=project.id, model_id=custom_id,
+                evaluation_type_ids=["accuracy"], metrics={"accuracy": 0.5},
+                status="completed", samples_evaluated=1,
+                has_sample_results=True, created_by=admin.id,
+            )
+        )
+        pid = project.id
+        await db.commit()
+
+        with _as_user(admin):
+            resp = await async_test_client.get(
+                f"{BASE}/projects/{pid}/evaluated-models"
+            )
+        assert resp.status_code == 200, resp.text
+        by_id = {m["model_id"]: m for m in resp.json()}
+        assert by_id[custom_id]["model_name"] == "Qwen3-4B-Instruct-2507"
+        assert by_id["gpt-4o"]["model_name"] == "GPT-4o"

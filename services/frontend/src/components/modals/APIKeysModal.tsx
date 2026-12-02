@@ -4,9 +4,17 @@ import { Dialog } from '@headlessui/react'
 import { XMarkIcon } from '@heroicons/react/24/outline'
 import { useEffect, useState } from 'react'
 
+import { ProfileAccessKeysSection } from '@/components/profile/ProfileAccessKeysSection'
+import {
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from '@/components/shared/Tabs'
 import UserApiKeys from '@/components/shared/UserApiKeys'
 import { useAuth } from '@/contexts/AuthContext'
 import { useI18n } from '@/contexts/I18nContext'
+import { usePublicApiEnabled } from '@/hooks/usePublicApiEnabled'
 import { organizationsAPI } from '@/lib/api/organizations'
 
 interface APIKeysModalProps {
@@ -17,6 +25,9 @@ interface APIKeysModalProps {
 export function APIKeysModal({ isOpen, onClose }: APIKeysModalProps) {
   const { t } = useI18n()
   const { organizations } = useAuth()
+  // The access-key tab exists only while the public API is on; with it off
+  // (or still unknown) the dialog is just the provider keys.
+  const showAccessKeys = usePublicApiEnabled() === true
   // The organizations that provide their own keys for their projects. The
   // personal keys stay editable regardless: they apply to private projects
   // and to organizations that require private keys.
@@ -49,6 +60,22 @@ export function APIKeysModal({ isOpen, onClose }: APIKeysModalProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, organizationIds])
 
+  const providerKeys = (
+    <>
+      {keyProvidingOrgs.length > 0 && (
+        <p
+          className="mb-4 rounded-md bg-zinc-50 px-3 py-2 text-sm text-zinc-600 dark:bg-zinc-700/50 dark:text-zinc-300"
+          data-testid="api-keys-org-provided-note"
+        >
+          {t('profile.orgProvidesKeys', {
+            names: keyProvidingOrgs.join(', '),
+          })}
+        </p>
+      )}
+      <UserApiKeys />
+    </>
+  )
+
   return (
     <Dialog open={isOpen} onClose={onClose} className="relative z-50">
       {/* Backdrop */}
@@ -59,17 +86,12 @@ export function APIKeysModal({ isOpen, onClose }: APIKeysModalProps) {
 
       {/* Full-screen container to center the panel */}
       <div className="fixed inset-0 flex items-center justify-center p-4">
-        <Dialog.Panel className="mx-auto w-full max-w-2xl rounded-2xl bg-white shadow-xl dark:bg-zinc-800">
+        <Dialog.Panel className="mx-auto w-full max-w-3xl rounded-2xl bg-white shadow-xl dark:bg-zinc-800">
           {/* Header */}
           <div className="flex items-center justify-between border-b border-zinc-200 px-6 py-4 dark:border-zinc-700">
-            <div>
-              <Dialog.Title className="text-lg font-semibold text-zinc-900 dark:text-white">
-                {t('profile.apiKeysManagement')}
-              </Dialog.Title>
-              <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
-                {t('profile.apiKeysDescription')}
-              </p>
-            </div>
+            <Dialog.Title className="text-lg font-semibold text-zinc-900 dark:text-white">
+              {t('profile.apiKeysManagement')}
+            </Dialog.Title>
             <button
               onClick={onClose}
               className="rounded-md p-2 text-zinc-400 transition-colors hover:text-zinc-500 dark:text-zinc-500 dark:hover:text-zinc-400"
@@ -81,17 +103,32 @@ export function APIKeysModal({ isOpen, onClose }: APIKeysModalProps) {
 
           {/* Content */}
           <div className="max-h-[70vh] overflow-y-auto px-6 py-4">
-            {keyProvidingOrgs.length > 0 && (
-              <p
-                className="mb-4 rounded-md bg-zinc-50 px-3 py-2 text-sm text-zinc-600 dark:bg-zinc-700/50 dark:text-zinc-300"
-                data-testid="api-keys-org-provided-note"
-              >
-                {t('profile.orgProvidesKeys', {
-                  names: keyProvidingOrgs.join(', '),
-                })}
-              </p>
+            {showAccessKeys ? (
+              <Tabs defaultValue="providers">
+                <TabsList
+                  className="mb-4 max-w-full"
+                  aria-label={t('profile.apiKeysManagement')}
+                >
+                  <TabsTrigger
+                    value="providers"
+                    data-testid="api-keys-tab-providers"
+                  >
+                    {t('profile.apiKeysTabProviders')}
+                  </TabsTrigger>
+                  <TabsTrigger value="access" data-testid="api-keys-tab-access">
+                    {t('profile.apiKeysTabAccess')}
+                  </TabsTrigger>
+                </TabsList>
+                <TabsContent value="providers" className="mt-0">
+                  {providerKeys}
+                </TabsContent>
+                <TabsContent value="access" className="mt-0" forceMount>
+                  {isOpen && <ProfileAccessKeysSection />}
+                </TabsContent>
+              </Tabs>
+            ) : (
+              providerKeys
             )}
-            <UserApiKeys />
           </div>
 
           {/* Footer */}

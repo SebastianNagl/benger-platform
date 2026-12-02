@@ -16,9 +16,11 @@ seeded actor — the sync auth dependency can't see the async test transaction.
 Anonymous tests simply omit the override (``get_current_user`` returns None).
 
 How the leaderboard resolves data (see ``services/shared/aggregate_summaries``):
-  * The default request (no ``project_ids``) expands to the TUM trust
-    allowlist and serves from the precomputed ``llm_leaderboard_scores`` table
-    under ``project_scope_key='tum'``.
+  * With an active trust gate, the default request (no ``project_ids``)
+    expands to the TUM trust allowlist and serves from the precomputed
+    ``llm_leaderboard_scores`` table under ``project_scope_key='tum'``. With
+    the gate lifted (the test stack's setting) it reads ``'all'`` for
+    signed-in callers and ``'public'`` for anonymous ones.
   * An authenticated single-project request maps to ``scope_key=<project_id>``;
     an anonymous request with no filter maps to ``'public'``.
   * Unusual combos (sum aggregation, evaluation_types filter, search,
@@ -368,6 +370,13 @@ class TestStatistics:
 
 @pytest.mark.integration
 class TestLLMLeaderboardDefault:
+    @pytest.fixture(autouse=True)
+    def _active_gate(self):
+        # The test stack lifts the gate (empty allowlist); the 'tum' scope is
+        # only read while a gate is active.
+        with patch(ALLOWLIST_ATTR, (_uid(),)):
+            yield
+
     async def test_default_reads_precomputed_tum_scope(
         self, async_test_client, async_test_db
     ):
@@ -602,6 +611,169 @@ class TestLLMLeaderboardSingleProject:
 
 
 # ===========================================================================
+# GET /llm-models  (trust gate matches no project / live scan cannot finish)
+# ===========================================================================
+
+
+@pytest.mark.integration
+class TestLLMLeaderboardUnfinishableLiveScan:
+    """A database whose org ids differ from the allowlist (every dev or test
+    stack) resolves the trust gate to an empty project list. The live
+    aggregation reads an empty list as "no project filter", so the empty
+    snapshot used to fall through to a scan of EVERY project, which runs past
+    the 15 s statement timeout on a large database and surfaced as a 500.
+    """
+
+    async def test_empty_trust_scope_default_request_skips_live_scan(
+        self, async_test_client, async_test_db
+    ):
+        admin = await _make_user(async_test_db, is_superadmin=True)
+        await async_test_db.commit()
+
+        async def _must_not_run(*args, **kwargs):
+            raise AssertionError("live aggregation ran for an empty trust scope")
+
+        with patch(ALLOWLIST_ATTR, (_uid(),)), patch(
+            "aggregate_summaries.live_aggregate_leaderboard_async", _must_not_run
+        ):
+            with _as_user(admin):
+                resp = await async_test_client.get(f"{BASE}/llm-models")
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert body["leaderboard"] == []
+        assert body["total_models"] == 0
+
+    async def test_empty_trust_scope_sum_aggregation_skips_live_scan(
+        self, async_test_client, async_test_db
+    ):
+        """Sum aggregation is never precomputed, so it goes straight to the
+        live path: with an empty trust scope that must still not scan."""
+        admin = await _make_user(async_test_db, is_superadmin=True)
+        await async_test_db.commit()
+
+        async def _must_not_run(*args, **kwargs):
+            raise AssertionError("live aggregation ran for an empty trust scope")
+
+        with patch(ALLOWLIST_ATTR, (_uid(),)), patch(
+            "aggregate_summaries.live_aggregate_leaderboard_async", _must_not_run
+        ):
+            with _as_user(admin):
+                resp = await async_test_client.get(
+                    f"{BASE}/llm-models?aggregation=sum"
+                )
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["leaderboard"] == []
+
+    async def test_live_scan_statement_timeout_is_503_not_500(
+        self, async_test_client, async_test_db
+    ):
+        """A live aggregation the database cancels (statement timeout) is a
+        retryable 503 with an explanation, not an opaque 500."""
+        import psycopg2.errors
+        from sqlalchemy.exc import OperationalError
+
+        admin = await _make_user(async_test_db, is_superadmin=True)
+        await async_test_db.commit()
+
+        async def _times_out(*args, **kwargs):
+            raise OperationalError(
+                "SELECT 1", {}, psycopg2.errors.QueryCanceled("statement timeout")
+            )
+
+        with patch(ALLOWLIST_ATTR, ()), patch(
+            "aggregate_summaries.live_aggregate_leaderboard_async", _times_out
+        ):
+            with _as_user(admin):
+                resp = await async_test_client.get(
+                    f"{BASE}/llm-models?aggregation=sum"
+                )
+        assert resp.status_code == 503, resp.text
+        detail = resp.json()["detail"]
+        assert "too large" in detail
+        # Sum aggregation is never precomputed, so a refresh cannot help.
+        assert "refresh" not in detail
+        assert "narrow" in detail
+
+    async def test_snapshot_scope_statement_timeout_points_to_refresh(
+        self, async_test_client, async_test_db
+    ):
+        """A precomputed scope with an empty snapshot that times out live is
+        served by the next refresh, so the 503 says to retry after it."""
+        import psycopg2.errors
+        from sqlalchemy.exc import OperationalError
+
+        admin = await _make_user(async_test_db, is_superadmin=True)
+        await async_test_db.commit()
+
+        async def _times_out(*args, **kwargs):
+            raise OperationalError(
+                "SELECT 1", {}, psycopg2.errors.QueryCanceled("statement timeout")
+            )
+
+        with patch(ALLOWLIST_ATTR, ()), patch(
+            "aggregate_summaries.live_aggregate_leaderboard_async", _times_out
+        ):
+            with _as_user(admin):
+                resp = await async_test_client.get(f"{BASE}/llm-models")
+        assert resp.status_code == 503, resp.text
+        assert "refresh" in resp.json()["detail"]
+
+    async def test_single_project_statement_timeout_does_not_promise_refresh(
+        self, async_test_client, async_test_db
+    ):
+        """The hourly refresh writes only the 'all', 'public' and 'tum'
+        scopes, never a per-project one, so a single-project request that
+        times out live must be told to narrow the filter, not to wait."""
+        import psycopg2.errors
+        from sqlalchemy.exc import OperationalError
+
+        admin = await _make_user(async_test_db, is_superadmin=True)
+        org = await _make_org(async_test_db)
+        await _add_membership(async_test_db, admin, org)
+        p = await _setup_project(async_test_db, admin, org)
+        await async_test_db.commit()
+
+        async def _times_out(*args, **kwargs):
+            raise OperationalError(
+                "SELECT 1", {}, psycopg2.errors.QueryCanceled("statement timeout")
+            )
+
+        with patch(ALLOWLIST_ATTR, ()), patch(
+            "aggregate_summaries.live_aggregate_leaderboard_async", _times_out
+        ):
+            with _as_user(admin):
+                resp = await async_test_client.get(
+                    f"{BASE}/llm-models?project_ids={p.id}"
+                )
+        assert resp.status_code == 503, resp.text
+        detail = resp.json()["detail"]
+        assert "refresh" not in detail
+        assert "narrow" in detail
+
+    async def test_other_database_errors_still_propagate(
+        self, async_test_client, async_test_db
+    ):
+        """Only a cancelled statement is translated; any other database error
+        is a real fault and must not be disguised as a retryable 503."""
+        from sqlalchemy.exc import OperationalError
+
+        admin = await _make_user(async_test_db, is_superadmin=True)
+        await async_test_db.commit()
+
+        async def _broken(*args, **kwargs):
+            raise OperationalError("SELECT 1", {}, RuntimeError("connection lost"))
+
+        with patch(ALLOWLIST_ATTR, ()), patch(
+            "aggregate_summaries.live_aggregate_leaderboard_async", _broken
+        ):
+            with _as_user(admin):
+                with pytest.raises(OperationalError):
+                    await async_test_client.get(
+                        f"{BASE}/llm-models?aggregation=sum"
+                    )
+
+
+# ===========================================================================
 # GET /llm-models  (anonymous → 'public' scope)
 # ===========================================================================
 
@@ -619,10 +791,72 @@ class TestLLMLeaderboardAnonymous:
                           score=0.5, gens=60, samples=60)
         await async_test_db.commit()
 
-        resp = await async_test_client.get(f"{BASE}/llm-models?metric=accuracy")
+        with patch(ALLOWLIST_ATTR, (_uid(),)):
+            resp = await async_test_client.get(f"{BASE}/llm-models?metric=accuracy")
         assert resp.status_code == 200, resp.text
         ids = {r["model_id"] for r in resp.json()["leaderboard"]}
         assert "gpt-anon" in ids
+
+    async def test_lifted_gate_default_scope_follows_caller(
+        self, async_test_client, async_test_db
+    ):
+        """With the gate lifted there is no 'tum' snapshot: an anonymous
+        default request reads the 'public' scope and a signed-in one reads
+        'all', so anonymous callers never see rankings over private
+        projects."""
+        user = await _make_user(async_test_db)
+        await _make_llm_model(async_test_db, "gpt-pub", "GPT Pub")
+        await _make_llm_model(async_test_db, "gpt-every", "GPT Every")
+        await _make_llm_model(async_test_db, "gpt-tum", "GPT Tum")
+        await _make_score(async_test_db, model_id="gpt-pub", scope="public",
+                          metric="accuracy", score=0.5, gens=60, samples=60)
+        await _make_score(async_test_db, model_id="gpt-every", scope="all",
+                          metric="accuracy", score=0.5, gens=60, samples=60)
+        await _make_score(async_test_db, model_id="gpt-tum", scope="tum",
+                          metric="accuracy", score=0.5, gens=60, samples=60)
+        await async_test_db.commit()
+
+        with patch(ALLOWLIST_ATTR, ()):
+            anon = await async_test_client.get(f"{BASE}/llm-models?metric=accuracy")
+            with _as_user(user):
+                signed_in = await async_test_client.get(
+                    f"{BASE}/llm-models?metric=accuracy"
+                )
+        assert anon.status_code == 200, anon.text
+        assert signed_in.status_code == 200, signed_in.text
+        assert {r["model_id"] for r in anon.json()["leaderboard"]} == {"gpt-pub"}
+        assert {r["model_id"] for r in signed_in.json()["leaderboard"]} == {
+            "gpt-every"
+        }
+
+    async def test_lifted_gate_anonymous_live_fallback_only_public_projects(
+        self, async_test_client, async_test_db
+    ):
+        """When the 'public' snapshot is empty, the anonymous live fallback
+        aggregates public projects only, never every project."""
+        admin = await _make_user(async_test_db, is_superadmin=True)
+        org = await _make_org(async_test_db)
+        await _add_membership(async_test_db, admin, org)
+        public = await _setup_project(async_test_db, admin, org)
+        public.is_public = True
+        public.public_role = "ANNOTATOR"
+        private = await _setup_project(async_test_db, admin, org, is_private=True)
+        await async_test_db.commit()
+
+        seen: list = []
+
+        async def _capture(db, project_ids, *args, **kwargs):
+            seen.append(list(project_ids or []))
+            return []
+
+        with patch(ALLOWLIST_ATTR, ()), patch(
+            "aggregate_summaries.live_aggregate_leaderboard_async", _capture
+        ):
+            resp = await async_test_client.get(f"{BASE}/llm-models?metric=accuracy")
+        assert resp.status_code == 200, resp.text
+        assert len(seen) == 1
+        assert public.id in seen[0]
+        assert private.id not in seen[0]
 
     async def test_anonymous_project_ids_private_project_400_not_500(
         self, async_test_client, async_test_db
