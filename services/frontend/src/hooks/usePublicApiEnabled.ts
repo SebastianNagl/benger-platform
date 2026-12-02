@@ -8,12 +8,11 @@
  * call in flight) and callers treat that like `false`, so the feature never
  * flickers in. Answers are kept per user id in module scope and shared by
  * the many consumers (profile, org admin, nav search, how-to, changelog),
- * but only for PUBLIC_API_TTL_MS: an admin can switch the flag while a page
- * stays open, so a stale answer is asked again when a page mounts and when
- * the window regains focus, and the old value stands until the new one
- * arrives. A failed call is not remembered as "off": the hook reads `false`
- * for now (or keeps the last good answer) and asks again at the next
- * trigger. A login or user switch asks again as well.
+ * but only for PUBLIC_API_TTL_MS: a stale answer is asked again when a page
+ * mounts, and the old value stands until the new one arrives. A failed call
+ * is not remembered as "off": while there is no good answer for the user the
+ * hook reads `false` and retries a few times with backoff, then asks again at
+ * the next mount. A login or user switch asks again as well.
  */
 
 import { useEffect, useState } from 'react'
@@ -35,11 +34,9 @@ const answers = new Map<string, Answer>()
 /** Users whose only answer so far was an error (read as off, retried). */
 const failed = new Set<string>()
 const inflight = new Map<string, Promise<void>>()
-const listeners = new Set<() => void>()
 
-function notify() {
-  listeners.forEach((listener) => listener())
-}
+/** Backoff before each retry while a user has no good answer yet. */
+export const PUBLIC_API_RETRY_DELAYS_MS = [1_000, 2_000, 4_000]
 
 function refresh(key: string): Promise<void> {
   const pending = inflight.get(key)
@@ -54,7 +51,6 @@ function refresh(key: string): Promise<void> {
     })
     .then(() => {
       inflight.delete(key)
-      notify()
     })
   inflight.set(key, promise)
   return promise
@@ -78,21 +74,23 @@ export function usePublicApiEnabled(): boolean | null {
   const [, setTick] = useState(0)
 
   useEffect(() => {
-    const onChange = () => setTick((t) => t + 1)
-    listeners.add(onChange)
+    if (key === null || !isStale(key)) return
+    let cancelled = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const ask = (attempt: number) => {
+      void refresh(key).then(() => {
+        if (cancelled) return
+        setTick((t) => t + 1)
+        if (!answers.has(key) && attempt < PUBLIC_API_RETRY_DELAYS_MS.length) {
+          timer = setTimeout(() => ask(attempt + 1), PUBLIC_API_RETRY_DELAYS_MS[attempt])
+        }
+      })
+    }
+    ask(0)
     return () => {
-      listeners.delete(onChange)
+      cancelled = true
+      clearTimeout(timer)
     }
-  }, [])
-
-  useEffect(() => {
-    if (key === null) return
-    const askIfStale = () => {
-      if (isStale(key)) void refresh(key)
-    }
-    askIfStale()
-    window.addEventListener('focus', askIfStale)
-    return () => window.removeEventListener('focus', askIfStale)
   }, [key])
 
   if (key === null) return null
