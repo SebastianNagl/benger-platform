@@ -40,7 +40,7 @@ jest.mock('@/lib/api/projects', () => ({
 import { accessKeysAPI } from '@/lib/api/accessKeys'
 import { organizationsAPI } from '@/lib/api/organizations'
 import { projectsAPI } from '@/lib/api/projects'
-import { ProfileAccessKeysModal } from '../ProfileAccessKeysModal'
+import { ProfileAccessKeysSection } from '../ProfileAccessKeysSection'
 
 const api = accessKeysAPI as jest.Mocked<typeof accessKeysAPI>
 
@@ -61,12 +61,11 @@ beforeEach(() => {
   api.listMyKeys.mockResolvedValue([])
 })
 
-describe('ProfileAccessKeysModal', () => {
+describe('ProfileAccessKeysSection', () => {
   it('lists personal keys without org columns', async () => {
     api.listMyKeys.mockResolvedValue([personalKey()])
-    render(<ProfileAccessKeysModal isOpen onClose={jest.fn()} />)
+    render(<ProfileAccessKeysSection />)
 
-    expect(screen.getByText('profile.accessKeys')).toBeInTheDocument()
     expect(
       screen.getByText('accessKeys.personalDescription'),
     ).toBeInTheDocument()
@@ -93,7 +92,7 @@ describe('ProfileAccessKeysModal', () => {
         user: { id: 'user-1', name: 'Erika Muster' },
       },
     })
-    render(<ProfileAccessKeysModal isOpen onClose={jest.fn()} />)
+    render(<ProfileAccessKeysSection />)
     await waitFor(() => expect(api.listMyKeys).toHaveBeenCalled())
 
     fireEvent.click(screen.getByTestId('access-key-new'))
@@ -145,7 +144,7 @@ describe('ProfileAccessKeysModal', () => {
       secret: 'bgr_live_new_SECRET',
     })
     api.revokeMyKey.mockResolvedValue(personalKey({ status: 'revoked' }))
-    render(<ProfileAccessKeysModal isOpen onClose={jest.fn()} />)
+    render(<ProfileAccessKeysSection />)
 
     fireEvent.click(await screen.findByTestId('access-key-renew-pk'))
     fireEvent.click(screen.getByTestId('access-key-renew-confirm'))
@@ -178,7 +177,7 @@ describe('ProfileAccessKeysModal', () => {
       total_errors: 0,
       items: [],
     })
-    render(<ProfileAccessKeysModal isOpen onClose={jest.fn()} />)
+    render(<ProfileAccessKeysSection />)
 
     fireEvent.click(await screen.findByTestId('access-key-usage-pk'))
     expect(

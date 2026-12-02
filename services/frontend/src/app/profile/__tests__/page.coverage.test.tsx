@@ -75,12 +75,6 @@ jest.mock('@/components/modals/ChangePasswordModal', () => ({
     isOpen ? <div data-testid="change-password-modal" /> : null,
 }))
 
-// Personal access keys have their own tests
-// (components/profile/__tests__/ProfileAccessKeysModal.test.tsx).
-jest.mock('@/components/profile/ProfileAccessKeysModal', () => ({
-  ProfileAccessKeysModal: ({ isOpen }: any) =>
-    isOpen ? <div data-testid="profile-access-keys" /> : null,
-}))
 jest.mock('@/components/modals/APIKeysModal', () => ({
   APIKeysModal: ({ isOpen }: any) =>
     isOpen ? <div data-testid="api-keys-modal" /> : null,

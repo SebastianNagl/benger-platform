@@ -2132,7 +2132,7 @@
     "apiKeysManagement": "API-Schlüssel-Verwaltung",
     "hide": "Ausblenden",
     "show": "Anzeigen",
-    "apiKeysDescription": "Verwalte deine persönlichen API-Schlüssel für LLM-Anbieter. Diese Schlüssel werden verschlüsselt und sicher gespeichert.",
+    "apiKeysDescription": "Schlüssel für die KI-Modellanbieter, die du innerhalb von BenGER nutzt, etwa OpenAI oder Anthropic. Sie werden verschlüsselt und sicher gespeichert.",
     "orgProvidesKeys": "Für Projekte in {names} stellt die Organisation die API-Schlüssel bereit. Deine eigenen Schlüssel gelten für private Projekte.",
     "optionalInfo": "Weitere Informationen",
     "optionalSettings": "Weitere Einstellungen",
@@ -2239,7 +2239,8 @@
     "updateFailed": "Profil konnte nicht aktualisiert werden",
     "loadFailed": "Profil konnte nicht geladen werden",
     "passwordsDoNotMatch": "Passwörter stimmen nicht überein",
-    "accessKeys": "API-Zugänge",
+    "apiKeysTabProviders": "Externe Modelle",
+    "apiKeysTabAccess": "Eigene API-Zugänge",
     "bundeslaender": {
       "BW": "Baden-Württemberg",
       "BY": "Bayern",

@@ -69,6 +69,14 @@ jest.mock('@headlessui/react', () => {
   }
 })
 
+const mockPublicApi: { current: boolean | null } = { current: false }
+jest.mock('@/hooks/usePublicApiEnabled', () => ({
+  usePublicApiEnabled: () => mockPublicApi.current,
+}))
+jest.mock('@/components/profile/ProfileAccessKeysSection', () => ({
+  ProfileAccessKeysSection: () => <div data-testid="profile-access-keys" />,
+}))
+
 describe('APIKeysModal', () => {
   const defaultProps = {
     isOpen: true,
@@ -77,6 +85,48 @@ describe('APIKeysModal', () => {
 
   beforeEach(() => {
     jest.clearAllMocks()
+    mockPublicApi.current = false
+  })
+
+  describe('Tabs', () => {
+    it('shows only the provider keys, without a tab bar, while the public API is off', () => {
+      render(<APIKeysModal {...defaultProps} />)
+      expect(screen.queryByRole('tablist')).not.toBeInTheDocument()
+      expect(screen.getByTestId('user-api-keys-component')).toBeInTheDocument()
+      expect(
+        screen.queryByTestId('profile-access-keys'),
+      ).not.toBeInTheDocument()
+    })
+
+    it('treats an unknown public API state like off', () => {
+      mockPublicApi.current = null
+      render(<APIKeysModal {...defaultProps} />)
+      expect(screen.queryByRole('tablist')).not.toBeInTheDocument()
+    })
+
+    it('offers both tabs while the public API is on, providers first', async () => {
+      mockPublicApi.current = true
+      const user = userEvent.setup()
+      render(<APIKeysModal {...defaultProps} />)
+
+      const providers = screen.getByRole('tab', { name: 'External models' })
+      const access = screen.getByRole('tab', { name: 'My API access keys' })
+      expect(providers).toHaveAttribute('aria-selected', 'true')
+      expect(screen.getByTestId('user-api-keys-component')).toBeInTheDocument()
+      expect(
+        screen.queryByTestId('profile-access-keys'),
+      ).not.toBeInTheDocument()
+
+      await user.click(access)
+      expect(access).toHaveAttribute('aria-selected', 'true')
+      expect(screen.getByTestId('profile-access-keys')).toBeInTheDocument()
+      expect(
+        screen.queryByTestId('user-api-keys-component'),
+      ).not.toBeInTheDocument()
+
+      await user.click(providers)
+      expect(screen.getByTestId('user-api-keys-component')).toBeInTheDocument()
+    })
   })
 
   describe('Rendering', () => {
@@ -99,7 +149,7 @@ describe('APIKeysModal', () => {
       render(<APIKeysModal {...defaultProps} />)
       expect(
         screen.getByText(
-          'Manage your personal API keys for LLM providers. These keys are encrypted and stored securely.',
+          'Keys for the AI model providers you use inside BenGER, such as OpenAI or Anthropic. They are encrypted and stored securely.',
         ),
       ).toBeInTheDocument()
     })
@@ -157,7 +207,7 @@ describe('APIKeysModal', () => {
 
       const title = screen.getByText('API Keys Management')
       const description = screen.getByText(
-        'Manage your personal API keys for LLM providers. These keys are encrypted and stored securely.',
+        'Keys for the AI model providers you use inside BenGER, such as OpenAI or Anthropic. They are encrypted and stored securely.',
       )
 
       expect(title.tagName).toBe('H2')

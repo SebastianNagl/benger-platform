@@ -2132,7 +2132,7 @@
     "apiKeysManagement": "API Keys Management",
     "hide": "Hide",
     "show": "Show",
-    "apiKeysDescription": "Manage your personal API keys for LLM providers. These keys are encrypted and stored securely.",
+    "apiKeysDescription": "Keys for the AI model providers you use inside BenGER, such as OpenAI or Anthropic. They are encrypted and stored securely.",
     "orgProvidesKeys": "For projects in {names} the organization provides the API keys. Your own keys apply to private projects.",
     "optionalInfo": "Additional Information",
     "optionalSettings": "additional settings",
@@ -2239,7 +2239,8 @@
     "updateFailed": "Failed to update profile",
     "loadFailed": "Failed to load profile",
     "passwordsDoNotMatch": "Passwords do not match",
-    "accessKeys": "API access",
+    "apiKeysTabProviders": "External models",
+    "apiKeysTabAccess": "My API access keys",
     "bundeslaender": {
       "BW": "Baden-Württemberg",
       "BY": "Bavaria",

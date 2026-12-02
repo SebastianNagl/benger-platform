@@ -2132,7 +2132,7 @@
     "apiKeysManagement": "Gestion des clés API",
     "hide": "Masquer",
     "show": "Afficher",
-    "apiKeysDescription": "Gérez vos clés API personnelles pour les fournisseurs de LLM. Ces clés sont chiffrées et stockées en toute sécurité.",
+    "apiKeysDescription": "Clés des fournisseurs de modèles d'IA que vous utilisez dans BenGER, par exemple OpenAI ou Anthropic. Elles sont chiffrées et stockées en toute sécurité.",
     "orgProvidesKeys": "Pour les projets de {names}, l'organisation fournit les clés API. Vos propres clés s'appliquent aux projets privés.",
     "optionalInfo": "Informations complémentaires",
     "optionalSettings": "Paramètres complémentaires",
@@ -2239,7 +2239,8 @@
     "updateFailed": "Impossible de mettre à jour le profil",
     "loadFailed": "Impossible de charger le profil",
     "passwordsDoNotMatch": "Les mots de passe ne correspondent pas",
-    "accessKeys": "Accès API",
+    "apiKeysTabProviders": "Modèles externes",
+    "apiKeysTabAccess": "Mes accès API",
     "bundeslaender": {
       "BW": "Bade-Wurtemberg",
       "BY": "Bavière",
