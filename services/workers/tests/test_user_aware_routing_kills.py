@@ -537,6 +537,94 @@ class TestModelRowDispatch:
         service = svc.get_ai_service_for_model_row(MagicMock(), "user-9", row)
         assert service.timeout_s == expected
 
+    def test_the_rows_timeout_reaches_the_request(
+        self, svc, patched_credential, access_granted, monkeypatch
+    ):
+        # Prod 2026-12-02: a row saved with 900 s still saw an attempt end
+        # every 300 s. The resolver both judges and sheet generation use
+        # (extended judge_resolution -> get_ai_service_for_model_row) hands
+        # the row's value to the request itself: each wait for data may take
+        # 900 s. The 300 s cut came from the endpoint's side of a
+        # non-streamed request, which streaming removes.
+        import types
+
+        import url_guard
+        from ai_services import openai_compatible_service as ocs_mod
+
+        sent = {}
+
+        class _Response:
+            status = 200
+            content_length = None
+            content_type = "application/json"
+
+            class content:
+                @staticmethod
+                async def iter_chunked(n):
+                    yield b'{"choices": [{"message": {"content": "ok"}, "finish_reason": "stop"}]}'
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *a):
+                return False
+
+        class _Session:
+            def __init__(self, *a, **k):
+                pass
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *a):
+                return False
+
+            def post(self, url, **kwargs):
+                sent.update(kwargs)
+                return _Response()
+
+        monkeypatch.setattr(
+            ocs_mod,
+            "aiohttp",
+            types.SimpleNamespace(
+                ClientSession=_Session, ClientTimeout=lambda **limits: limits
+            ),
+        )
+        monkeypatch.setattr(url_guard, "resolve_and_validate", lambda u, **k: (u, []))
+        monkeypatch.setattr(url_guard, "pinned_connector", lambda ips: None)
+        monkeypatch.delenv("E2E_TEST_MODE", raising=False)
+
+        row = _custom_row(request_timeout_seconds=900)
+        service = svc.get_ai_service_for_model_row(MagicMock(), "user-9", row)
+        result = service.generate("q", "s", max_tokens=32000)
+
+        assert result["success"] is True
+        assert sent["timeout"]["sock_read"] == 900
+        assert sent["timeout"]["sock_connect"] == 900
+        assert sent["timeout"]["total"] == ocs_mod.MAX_STREAM_SECONDS
+        assert sent["json"]["stream"] is True
+
+    def test_custom_row_thinking_switch_default_from_default_config(
+        self, svc, patched_credential, access_granted
+    ):
+        row = _custom_row(
+            default_config={
+                "reasoning_config": {
+                    "parameter": "enable_thinking",
+                    "type": "select",
+                    "values": ["off", "on"],
+                    "default": "off",
+                }
+            }
+        )
+        service = svc.get_ai_service_for_model_row(MagicMock(), "user-9", row)
+        assert service.reasoning_param == "enable_thinking"
+        assert service.reasoning_default == "off"
+        assert service._reasoning_fields({}) == (
+            {"chat_template_kwargs": {"enable_thinking": False}},
+            {"enable_thinking": "off"},
+        )
+
     def test_custom_row_reasoning_param_from_default_config(
         self, svc, patched_credential, access_granted
     ):

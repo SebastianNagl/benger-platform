@@ -586,7 +586,7 @@
         "**Display name**, **base URL** (e.g. `https://api.example.com/v1`), **model name at the endpoint** (the value of the `model` field).",
         "Switch off **API key required** if the endpoint is reachable without authentication (e.g. a local server). Otherwise enter **Your API key**.",
         "**Concurrent requests**: how many requests a generation run sends to this endpoint at the same time (2 when left empty). If your server handles only a few requests at once, enter that number. Further jobs then wait in BenGER's queue instead of running into their time limit at your server.",
-        "**Request timeout (seconds)**: how long one request may take before BenGER cancels and retries it (300 when left empty, 30 to 1500). The answer arrives in one piece, so a reasoning model needs enough time for its whole output: at 125 tokens per second, 300 s hold about 37,000 tokens.",
+        "**Request timeout (seconds)**: how long the endpoint may stay silent, before the answer starts or between two parts of it, before BenGER cancels the request (300 when left empty, 30 to 1500). BenGER streams the answer, so a slow model that keeps sending is not cut off; a timed-out request is retried once at most.",
         "Optionally reasoning parameters and cost per million tokens (for cost reports). **Test**, then save.",
         "Sharing: in the model list set the visibility to organization or public. Only the endpoint definition is shared. Everyone stores their own key."
       ],
@@ -1238,7 +1238,7 @@
         "With `\"mode\": \"missing\"`, an interrupted script picks up where it stopped on its next run.",
         "Before a run that costs money, `POST /api/llm-models/cost-estimate` with `project_id`, `mode` (`generation` or `evaluation`), `model_ids` and `structure_keys` estimates what it will cost.",
         "If your server answers only a few requests at a time, register the model with `max_concurrent_requests` set to that number (2 when left out). BenGER then sends no more requests at once, and further jobs wait in its queue instead of running into their time limit at your server.",
-        "If your model reasons at length, also set `request_timeout_seconds` (30 to 1500, 300 when left out): it is how long one request may take, and BenGER does not stream the answer, so the whole output has to arrive within it.",
+        "If your model reasons at length, also set `request_timeout_seconds` (30 to 1500, 300 when left out): it is how long the endpoint may stay silent before BenGER cancels the request. BenGER streams the answer, so a long output is fine as long as the model keeps sending.",
         "Every generation sends the seed 42 unless you set another one in `parameters.seed`, so repeated runs stay comparable. If your endpoint rejects the `seed` field, register the model with `\"parameter_constraints\": {\"seed\": {\"supported\": false}}`; the run then records that no seed was sent.",
         "To run your model on a copy of the project and bring its results back, see [Copy a project through the API and merge the results back](/how-to#api-round-trip)."
       ],

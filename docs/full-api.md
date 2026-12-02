@@ -177,12 +177,23 @@ generation run keeps in flight against the endpoint at once; further jobs
 wait in BenGER's queue instead of running into their time limit at a slow
 server.
 
-`request_timeout_seconds` (30-1500, default 300) is how long one request to
-the endpoint may take before it is cancelled and retried (up to 5 retries).
-BenGER does not stream the answer, so the whole completion has to arrive
-within it: a reasoning model that decodes 125 tokens per second fits about
-37,000 tokens into the default. Raise it for long reasoning outputs; the
-upper bound stays below the 1,800 s time limit of a generation job.
+`request_timeout_seconds` (30-1500, default 300) is how long the endpoint may
+stay silent before the request is cancelled: before the answer starts, and
+between two chunks of it. BenGER streams the answer (`stream: true`, with
+`stream_options.include_usage` for the token counts), so a slow model that
+keeps sending is not cut off by this limit; the whole answer may take up to
+1,500 s, or less when the job's own time limit is nearer. A timed-out request
+is retried once at most, and not at all when the job has no time left for
+another try, so the job fails within minutes with the timeout as its reason.
+An endpoint that ignores `stream` and answers in one piece still works, but
+then has to deliver the whole answer within this limit.
+
+A thinking model served by vLLM or SGLang (such as Qwen) can have its thinking
+switched off for every call by declaring
+`"default_config": {"reasoning_config": {"parameter": "enable_thinking", "type": "select", "values": ["off", "on"], "default": "off"}}`:
+each request then carries `chat_template_kwargs: {"enable_thinking": false}`
+unless a run sets the value itself. Whether an endpoint honours the switch
+depends on its chat template.
 
 The run's seed is sent to a custom model unless the model declares
 `"parameter_constraints": {"seed": {"supported": false}}`. Declare that only

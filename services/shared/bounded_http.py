@@ -35,6 +35,13 @@ ERROR_BODY_MAX_BYTES = 64 * 1024
 # JSON, even with reasoning traces; 8 MiB is a comfortable ceiling.
 COMPLETION_MAX_BODY_BYTES = 8 * 1024 * 1024
 
+# Streamed chat completions (server-sent events), counted in wire bytes.
+# Every token arrives as its own ``data: {...}`` chunk event of about
+# 200-300 bytes (more when a server repeats the reasoning text under two
+# field names), so a 64k-token answer with reasoning can reach 15-20 MiB;
+# 64 MiB leaves headroom while still bounding the worker's memory.
+STREAM_MAX_BODY_BYTES = 64 * 1024 * 1024
+
 _CHUNK_SIZE = 64 * 1024
 
 
