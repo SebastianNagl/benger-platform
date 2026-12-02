@@ -13,7 +13,10 @@ import { useI18n } from '@/contexts/I18nContext'
 import { useBillingOrganization } from '@/hooks/useBillingOrganization'
 import { apiClient } from '@/lib/api/client'
 import { apiErrorMessage } from '@/lib/api/errors'
-import { localizedEvalConfigName } from '@/lib/evaluation/evalName'
+import {
+  localizedEvalConfigName,
+  type ModelNameLookup,
+} from '@/lib/evaluation/evalName'
 import { metricDisplayLabel } from '@/lib/evaluation/runDisplay'
 import { Dialog, Transition } from '@headlessui/react'
 import { PlayIcon, XMarkIcon } from '@heroicons/react/24/outline'
@@ -55,21 +58,24 @@ export interface EvaluationRunScope {
 }
 
 /** A config's name in the metric picker: its own name, else the metric's
- *  readable name, with the judge model when several configs share a name. */
+ *  readable name, with the judge model when several configs share a name.
+ *  A custom judge is named through `modelName` (its own name, not its
+ *  `custom-<uuid>` id). */
 function configOptionLabel(
   cfg: EvaluationConfigInput,
   all: ReadonlyArray<EvaluationConfigInput>,
   t: (key: string, vars?: Record<string, unknown>) => string,
+  modelName?: ModelNameLookup,
 ): string {
   const base = (c: EvaluationConfigInput) =>
     c.display_name
-      ? localizedEvalConfigName(c, t)
+      ? localizedEvalConfigName(c, t, undefined, modelName)
       : metricDisplayLabel(c.metric, undefined, t)
   const label = base(cfg)
   const judge = cfg.metric_parameters?.judge_model
   const shared = all.filter((c) => base(c) === label).length > 1
   return shared && typeof judge === 'string' && judge
-    ? `${label} · ${judge}`
+    ? `${label} · ${modelName?.(judge) || judge}`
     : label
 }
 
@@ -77,6 +83,9 @@ interface EvaluationControlModalProps {
   isOpen: boolean
   projectId?: string
   evaluationConfigs?: EvaluationConfigInput[]
+  /** Names custom judge models in the metric labels (see
+   *  `customModelNames`); without it a custom judge shows its id. */
+  modelName?: ModelNameLookup
   /** Number of configs to display when using callback mode */
   configCount?: number
   onClose: () => void
@@ -111,6 +120,7 @@ export function EvaluationControlModal({
   isOpen,
   projectId,
   evaluationConfigs,
+  modelName,
   configCount,
   onClose,
   onSuccess,
@@ -587,7 +597,12 @@ export function EvaluationControlModal({
                               className={R.checkbox}
                             />
                             <span>
-                              {configOptionLabel(cfg, enabledConfigs, t)}
+                              {configOptionLabel(
+                                cfg,
+                                enabledConfigs,
+                                t,
+                                modelName,
+                              )}
                             </span>
                           </label>
                         ))}

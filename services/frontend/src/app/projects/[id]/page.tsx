@@ -80,6 +80,7 @@ import { useToast } from '@/components/shared/Toast'
 import { useAuth } from '@/contexts/AuthContext'
 import { useI18n } from '@/contexts/I18nContext'
 import { useModels } from '@/hooks/useModels'
+import { customModelNames } from '@/lib/evaluation/evalName'
 import { useRouteProject } from '@/hooks/useRouteProject'
 import { analysisAPI } from '@/lib/api/analysis'
 import { apiClient } from '@/lib/api/client'
@@ -369,6 +370,11 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
   // The API lists the models in catalog order, grouped by provider and
   // newest first (lib/modelOrder), the order every model picker shows.
   const sortedModels = availableModels ?? null
+  // Custom judge models are named by their own name in the run dialog.
+  const customJudgeNames = useMemo(
+    () => customModelNames(availableModels),
+    [availableModels],
+  )
 
   // Recommended-value consensus across the project's selected models, scoped
   // to a usage mode (generation vs evaluation). Mirrors the pattern in
@@ -3265,10 +3271,12 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
           .map((e: any) => ({
             id: e.id,
             metric: e.metric,
+            display_name: e.display_name,
             prediction_fields: e.prediction_fields,
             reference_fields: e.reference_fields,
             metric_parameters: e.metric_parameters,
           }))}
+        modelName={customJudgeNames}
         onClose={() => setShowEvaluationStartModal(false)}
         onSuccess={() => {
           setShowEvaluationStartModal(false)
