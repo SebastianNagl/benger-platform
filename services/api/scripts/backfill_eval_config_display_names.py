@@ -84,7 +84,11 @@ def _resolve_judge_model(
             if not isinstance(mid, str) or not mid:
                 continue
             raw_runs = j.get("runs")
-            runs = raw_runs if isinstance(raw_runs, int) and not isinstance(raw_runs, bool) else 1
+            runs = (
+                raw_runs
+                if isinstance(raw_runs, int) and not isinstance(raw_runs, bool)
+                else 1
+            )
             pairs.append((mid, runs))
     else:
         legacy = params.get("judge_model")
@@ -172,7 +176,9 @@ def _bootstrap_path() -> None:
         "/shared",
         "/app",
         os.path.dirname(here),  # services/api when run from the repo
-        os.path.join(os.path.dirname(os.path.dirname(here)), "shared"),  # services/shared
+        os.path.join(
+            os.path.dirname(os.path.dirname(here)), "shared"
+        ),  # services/shared
     ):
         if os.path.isdir(p) and p not in sys.path:
             sys.path.insert(0, p)
@@ -194,10 +200,11 @@ def main() -> int:
     _bootstrap_path()
     import models  # noqa: F401  — register User/... before relationships
     import project_models  # noqa: F401
-    from sqlalchemy.orm import attributes
-    from database import SessionLocal
     from models import LLMModel
     from project_models import Project
+    from sqlalchemy.orm import attributes
+
+    from database import SessionLocal
 
     db = SessionLocal()
     scanned = 0
@@ -214,11 +221,7 @@ def main() -> int:
             .all()
             if name and name.strip()
         }
-        projects = (
-            db.query(Project)
-            .filter(Project.evaluation_config.isnot(None))
-            .all()
-        )
+        projects = db.query(Project).filter(Project.evaluation_config.isnot(None)).all()
         for project in projects:
             configs = _configs_of(project.evaluation_config)
             if configs is None:

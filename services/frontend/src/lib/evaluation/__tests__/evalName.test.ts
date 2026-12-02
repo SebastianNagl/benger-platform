@@ -350,7 +350,8 @@ describe('localizedEvalConfigName', () => {
     expect(
       localizedEvalConfigName(
         {
-          display_name: 'Korrektur (Raster /20) (API-Service - Qwen3.8-27B ×2 + gpt-5-mini)',
+          display_name:
+            'Korrektur (Raster /20) (API-Service - Qwen3.8-27B ×2 + gpt-5-mini)',
           metric: 'human_grade',
           metric_parameters: {
             judges: [
@@ -362,7 +363,9 @@ describe('localizedEvalConfigName', () => {
         fr,
         definitions,
       ),
-    ).toBe('Correction (grille /20) (API-Service - Qwen3.8-27B ×2 + gpt-5-mini)')
+    ).toBe(
+      'Correction (grille /20) (API-Service - Qwen3.8-27B ×2 + gpt-5-mini)',
+    )
     expect(
       localizedEvalConfigName(
         {

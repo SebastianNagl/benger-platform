@@ -16,7 +16,9 @@ from scripts.backfill_eval_config_display_names import (
 FALL = "Falllösung LLM Judge"
 
 
-def _cfg(judges=None, judge_model=None, metric="llm_judge_falloesung", display_name=FALL):
+def _cfg(
+    judges=None, judge_model=None, metric="llm_judge_falloesung", display_name=FALL
+):
     params = {}
     if judges is not None:
         params["judges"] = judges
@@ -177,7 +179,9 @@ QWEN_NAME = "API-Service - Qwen3.8-27B"
 
 def test_custom_judge_named_by_its_name():
     cfg = _cfg(judges=[{"runs": 1, "judge_model_id": QWEN_ID}])
-    assert compute_default_eval_name(cfg, {QWEN_ID: QWEN_NAME}) == f"{FALL} ({QWEN_NAME})"
+    assert (
+        compute_default_eval_name(cfg, {QWEN_ID: QWEN_NAME}) == f"{FALL} ({QWEN_NAME})"
+    )
 
 
 def test_custom_judge_runs_and_catalog_model_keep_their_id():
@@ -210,7 +214,10 @@ def test_plan_project_names_custom_judge_and_is_idempotent():
 
 def test_id_suffix_of_custom_judge_is_replaced_by_its_name():
     stored = f"Bewertungsbogen (LLM Judge) ({QWEN_ID})"
-    cfg = {**_cfg(judges=[{"runs": 1, "judge_model_id": QWEN_ID}]), "display_name": stored}
+    cfg = {
+        **_cfg(judges=[{"runs": 1, "judge_model_id": QWEN_ID}]),
+        "display_name": stored,
+    }
     assert plan_project({"evaluation_configs": [cfg]}, {QWEN_ID: QWEN_NAME}) == [
         (0, stored, f"Bewertungsbogen (LLM Judge) ({QWEN_NAME})")
     ]

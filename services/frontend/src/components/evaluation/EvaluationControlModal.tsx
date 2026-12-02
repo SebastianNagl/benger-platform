@@ -162,7 +162,7 @@ export function EvaluationControlModal({
   // A failing scope load is logged once per opening, not once per retry.
   const scopeErrorLoggedRef = useRef(false)
 
-  const allConfigs = evaluationConfigs ?? []
+  const allConfigs = useMemo(() => evaluationConfigs ?? [], [evaluationConfigs])
   const enabledConfigs = useMemo(
     () => allConfigs.filter((c) => c.enabled !== false),
     [allConfigs],
