@@ -664,7 +664,7 @@
         "**Anzeigename**, **Basis-URL** (z.B. `https://api.example.com/v1`), **Modellname am Endpunkt** (der Wert im Feld `model`).",
         "**API-Schlüssel erforderlich** ausschalten, wenn der Endpunkt ohne Authentifizierung erreichbar ist (z.B. ein lokaler Server). Sonst **Dein API-Schlüssel** eintragen.",
         "**Gleichzeitige Anfragen**: wie viele Anfragen ein Generierungslauf gleichzeitig an diesen Endpunkt schickt (leer gelassen 2). Verarbeitet dein Server nur wenige Anfragen auf einmal, trag genau diese Zahl ein. Weitere Aufgaben warten dann in der Warteschlange von BenGER, statt bei deinem Server in ihr Zeitlimit zu laufen.",
-        "**Zeitlimit pro Anfrage (Sekunden)**: wie lange eine Anfrage dauern darf, bevor BenGER sie abbricht und wiederholt (ohne Angabe 300, erlaubt 30 bis 1500). Die Antwort kommt in einem Stück, ein Reasoning-Modell braucht also genug Zeit für seine ganze Ausgabe: bei 125 Tokens pro Sekunde reichen 300 s für etwa 37.000 Tokens.",
+        "**Zeitlimit pro Anfrage (Sekunden)**: wie lange der Endpunkt schweigen darf, vor Beginn der Antwort oder zwischen zwei Teilen davon, bevor BenGER die Anfrage abbricht (ohne Angabe 300, erlaubt 30 bis 1500). BenGER streamt die Antwort, ein langsames Modell, das weiter sendet, wird also nicht abgeschnitten; eine Anfrage mit Zeitüberschreitung wird höchstens einmal wiederholt.",
         "Optional Reasoning-Parameter und Kosten pro Million Tokens (für Kostenberichte). **Testen**, dann speichern.",
         "Teilen: In der Modellliste die Sichtbarkeit auf Organisation oder öffentlich setzen. Geteilt wird nur die Endpunkt-Definition. Jede Person hinterlegt ihren eigenen Schlüssel."
       ],
@@ -1346,7 +1346,7 @@
         "Mit `\"mode\": \"missing\"` setzt ein abgebrochenes Skript beim nächsten Lauf dort fort, wo es aufgehört hat.",
         "Vor einem Lauf, der Geld kostet, schätzt `POST /api/llm-models/cost-estimate` mit `project_id`, `mode` (`generation` oder `evaluation`), `model_ids` und `structure_keys` die Kosten.",
         "Bearbeitet dein Server nur wenige Anfragen gleichzeitig, registriere das Modell mit `max_concurrent_requests` auf genau diese Zahl (ohne Angabe 2). BenGER schickt dann nicht mehr Anfragen auf einmal, und weitere Aufgaben warten in seiner Warteschlange, statt bei deinem Server in ihr Zeitlimit zu laufen.",
-        "Denkt dein Modell lange nach, setze auch `request_timeout_seconds` (30 bis 1500, ohne Angabe 300): so lange darf eine Anfrage dauern, und BenGER streamt die Antwort nicht, die ganze Ausgabe muss also in dieser Zeit ankommen.",
+        "Denkt dein Modell lange nach, setze auch `request_timeout_seconds` (30 bis 1500, ohne Angabe 300): so lange darf der Endpunkt schweigen, bevor BenGER die Anfrage abbricht. BenGER streamt die Antwort, eine lange Ausgabe ist also kein Problem, solange das Modell weiter sendet.",
         "Jede Generierung sendet den Seed 42, solange du in `parameters.seed` keinen anderen setzt; so bleiben wiederholte Läufe vergleichbar. Lehnt dein Endpunkt das Feld `seed` ab, registriere das Modell mit `\"parameter_constraints\": {\"seed\": {\"supported\": false}}`; der Lauf vermerkt dann, dass kein Seed gesendet wurde.",
         "Wie du dein Modell auf einer Kopie des Projekts laufen lässt und die Ergebnisse zurückholst, zeigt [Projekt über die API kopieren und Ergebnisse zurückführen](/how-to#api-round-trip)."
       ],
