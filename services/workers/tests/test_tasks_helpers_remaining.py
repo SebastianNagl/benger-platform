@@ -360,7 +360,11 @@ class TestRunSingleSampleEvaluationCreatePath:
                 "score": 1.0,
             }
 
-        with patch.object(tasks_module, "SessionLocal", MagicMock(return_value=db)):
+        # The fake session does not model judge-run settlement: report the
+        # one judge run as having graded its row.
+        with patch.object(tasks_module, "SessionLocal", MagicMock(return_value=db)), \
+                patch.object(tasks_module, "_finalize_judge_runs_by_rows",
+                             return_value=(True, False, [])):
             with patch.object(tasks_module, "_run_immediate_config_job", side_effect=fake_job):
                 result = run_single_sample_evaluation.run(
                     evaluation_record_id="eval-new-1",

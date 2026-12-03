@@ -419,7 +419,7 @@ class TestFinalizeJudgeRunsByRows:
     def test_rows_complete_and_zero_rows_fail(self):
         graded = self._child("jr-1")
         empty = self._child("jr-2")
-        # Per child: its rows, then its rows that are not ungradeable error rows.
+        # Per child: its rows, then its rows without an error.
         db = self._make_db([graded, empty], counts=[1, 1, 0, 0])
         completed, failed, children = _finalize_judge_runs_by_rows(db, "eval-1")
         assert (completed, failed) == (True, True)

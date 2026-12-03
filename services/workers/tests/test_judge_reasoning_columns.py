@@ -171,3 +171,53 @@ class TestImmediateJudgeRows:
         assert row.raw_reasoning == JUDGE_REASONING
         assert row.metrics["llm_judge_correctness"] == pytest.approx(1.0)
         assert "_raw_reasoning" not in row.metrics["llm_judge_correctness_details"]
+
+    # Gießen run on prod (evaluation 2fd204c0): the immediate rubric row had
+    # its tokens, latency and finish reason only inside
+    # metrics.details.call_metadata; the columns every reader of the row
+    # uses (and a batch row fills) were empty.
+    _CALL_METADATA = {
+        "seed": 42,
+        "finish_reason": "stop",
+        "truncated": False,
+        "refusal": False,
+        "error_type": None,
+        "response_time_ms": 73254,
+        "input_tokens": 37639,
+        "output_tokens": 10252,
+    }
+
+    def _assert_call_columns(self, row):
+        assert row.input_tokens == 37639
+        assert row.output_tokens == 10252
+        assert row.latency_ms == 73254
+        assert row.finish_reason == "stop"
+        assert row.seed == 42
+        assert row.truncated is False
+        assert row.error_type is None
+        assert row.raw_output == '{"scores": {}}'
+
+    def test_multidim_row_fills_the_call_columns(self):
+        judge = MagicMock()
+        judge.is_multidim_mode.return_value = True
+        judge._evaluate_multidim_single_call.return_value = {
+            "scores": {"clarity": 3},
+            "total_score": 3.0,
+            "total_max": 5.0,
+            "_call_metadata": dict(self._CALL_METADATA),
+            "_raw_output": '{"scores": {}}',
+            "_judge_prompts_used": {"system": "s"},
+        }
+        self._assert_call_columns(self._call(judge, "llm_judge_grundprinzipien"))
+
+    def test_single_criterion_row_fills_the_call_columns(self):
+        judge = MagicMock()
+        judge.is_multidim_mode.return_value = False
+        judge.score_scale = "1-5"
+        judge.criteria = ["correctness"]
+        judge._evaluate_single_criterion.return_value = {
+            "score": 5.0,
+            "_call_metadata": dict(self._CALL_METADATA),
+            "_raw_output": '{"scores": {}}',
+        }
+        self._assert_call_columns(self._call(judge, "llm_judge_correctness"))

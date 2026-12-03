@@ -223,6 +223,10 @@ def _evaluate_llm_judge_single_impl(
             raise RuntimeError(err_msg)
 
         judge_prompts_used = multidim.get("_judge_prompts_used")
+        # Tokens, latency, finish reason and the raw answer go into their
+        # columns, as on a batch row: an immediate rubric row kept them only
+        # inside metrics.details.call_metadata.
+        call_columns = tasks._llm_judge_columns_from_result(multidim)
         judge_reasoning = tasks._pop_judge_reasoning(multidim)
         if task_rubric is not None:
             # rubric_id + Notenpunkte on the result, sheet provenance on the
@@ -258,6 +262,7 @@ def _evaluate_llm_judge_single_impl(
             judge_prompts_used=judge_prompts_used,
             raw_reasoning=judge_reasoning,
             passed=row_passed,
+            **call_columns,
         )
         db.add(eval_record)
         db.commit()
@@ -300,6 +305,7 @@ def _evaluate_llm_judge_single_impl(
         )
         raise RuntimeError(err_msg)
 
+    call_columns = tasks._llm_judge_columns_from_result(raw)
     judge_reasoning = tasks._pop_judge_reasoning(raw)
     raw_score = float(raw["score"])
     # Normalize to 0..1 the same way evaluate() does for the bulk path.
@@ -327,6 +333,7 @@ def _evaluate_llm_judge_single_impl(
         ),
         raw_reasoning=judge_reasoning,
         passed=float(score) >= 0.5,
+        **call_columns,
     )
     db.add(eval_record)
     db.commit()

@@ -7651,7 +7651,8 @@
       "samples": "Échantillons",
       "duration": "Durée"
     },
-    "loadFailed": "Impossible de charger les exécutions"
+    "loadFailed": "Impossible de charger les exécutions",
+    "samplesErrored": "{count} en erreur"
   },
   "generations": {
     "detail": {
