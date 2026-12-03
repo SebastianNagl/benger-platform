@@ -1293,9 +1293,82 @@ class TestEvaluateMultidimSingleCall:
         }
         result, delays = self._call(ev)
         assert result["_call_metadata"]["error_type"] == "parse_error"
-        assert result["_call_metadata"]["judge_retries"] == []
+        assert [r["attempt"] for r in result["_call_metadata"]["judge_retries"]] == [1, 2]
         assert ev.ai_service.generate_structured.call_count == 3
         assert delays == [1, 1]
+
+    def test_parse_error_retries_are_recorded_with_the_discarded_answer(self):
+        """Two long answers that do not parse, then one that does: the row
+        keeps the last answer as raw_output, and judge_retries says what the
+        two discarded ones cost and what they looked like."""
+        ev = self._evaluator()
+        body = '"r": "' + "x" * 9000 + '"'
+        broken_end = '{\n  "scores": {"result_correctness": {"score": 38, "max": 40, ' + body + "}\n"
+        broken_middle = '{"scores": {"result_correctness": {"score": 38 "max": 40, ' + body + "}}}"
+        ok = (
+            '{"scores": {"result_correctness": {"score": 38, "max": 40, "reason": "ok"}},'
+            ' "total_score": 38}'
+        )
+
+        def answer(content, tokens, ms):
+            return {
+                "success": True,
+                "content": content,
+                "reasoning": "thinking " * 10,
+                "usage": {"prompt_tokens": 100, "completion_tokens": tokens},
+                "metadata": {"finish_reason": "stop", "response_time_ms": ms},
+            }
+
+        ev.ai_service.generate_structured.side_effect = [
+            answer(broken_end, 32965, 747268),
+            answer(broken_middle, 36007, 632602),
+            answer(ok, 29967, 606638),
+        ]
+        result, delays = self._call(ev)
+        assert not result.get("error")
+        assert result["_raw_output"] == ok
+        meta = result["_call_metadata"]
+        assert meta["usage_all_attempts"]["attempts"] == 3
+        first, second = meta["judge_retries"]
+        assert first["attempt"] == 1 and second["attempt"] == 2
+        assert first["error_type"] == second["error_type"] == "parse_error"
+        assert (first["output_tokens"], first["latency_ms"]) == (32965, 747268)
+        assert (second["output_tokens"], second["latency_ms"]) == (36007, 632602)
+        assert first["finish_reason"] == "stop"
+        assert first["raw_output_chars"] == len(broken_end)
+        assert first["raw_output_head"] == broken_end[:4096]
+        assert first["raw_output_tail"] == broken_end[-4096:]
+        assert first["raw_reasoning_chars"] == len("thinking " * 10)
+        assert first["decode_error"].startswith("Expecting ',' delimiter")
+        # The excerpt around the decoder's stop shows the missing comma.
+        assert second["decode_error"].startswith("Expecting ',' delimiter")
+        assert '"score": 38 "max"' in second["raw_output_at_error"]["text"]
+        assert delays == [1, 1]
+
+    def test_short_parse_error_answer_is_kept_whole(self):
+        ev = self._evaluator()
+        ok = '{"scores": {"result_correctness": {"score": 38, "max": 40, "reason": "ok"}}}'
+        ev.ai_service.generate_structured.side_effect = [
+            {"success": True, "content": "not json", "usage": {}, "metadata": {}},
+            {"success": True, "content": ok, "usage": {}, "metadata": {}},
+        ]
+        result, _delays = self._call(ev)
+        (retry,) = result["_call_metadata"]["judge_retries"]
+        assert retry["raw_output"] == "not json"
+        assert retry["raw_output_chars"] == 8
+        assert "raw_output_head" not in retry and "raw_reasoning_chars" not in retry
+
+    def test_failed_answer_excerpts_drop_control_characters(self):
+        """call_metadata is persisted unscrubbed and JSONB rejects \\u0000."""
+        from ml_evaluation.llm_judge_evaluator import _failed_answer_record
+
+        short = _failed_answer_record('{"scores":\x00\n', None)
+        assert short["raw_output"] == '{"scores":\n'
+        assert short["raw_output_chars"] == 12
+        long = _failed_answer_record("\x00" + "y" * 9000 + "\x07", "")
+        assert "\x00" not in long["raw_output_head"]
+        assert "\x07" not in long["raw_output_tail"]
+        assert "\x00" not in long["raw_output_at_error"]["text"]
 
     def test_json_schema_passed_to_generate_structured(self):
         """We use generate_structured(json_schema=...) — the provider-aware

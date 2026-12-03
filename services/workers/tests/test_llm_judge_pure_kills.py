@@ -262,8 +262,8 @@ class TestBuildRubricJsonSchema:
 
 # ============================================================================
 # _parse_multidim_response  (llm_judge_evaluator.py:149-199)
-#   stage 1: json.loads ; stage 2: ```json fence ; stage 3: largest "{...}"
-#   containing "scores"; else None.
+#   stage 1: json.loads ; stage 2: ```json fence ; stage 3: last complete
+#   object with a top-level "scores" key; else None.
 # ============================================================================
 
 
@@ -316,10 +316,8 @@ class TestParseMultidimResponse:
         assert out == {"scores": {"x": {"score": 3.0}}, "total_score": 3.0}
 
     def test_stage3_picks_longest_scores_candidate_first(self):
-        """Two balanced objects, only the LONGER one carries ``"scores"``.
-        candidates.sort(key=len, reverse=True) puts it first, so it is the one
-        returned. Pins the ``reverse=True`` longest-first ordering AND the
-        ``"scores"`` membership filter.
+        """Two complete objects, only the second carries a ``"scores"`` key,
+        so it is the one returned. Pins the ``"scores"`` key filter.
         """
         content = (
             '{"note": "short"} '
@@ -333,9 +331,8 @@ class TestParseMultidimResponse:
         }
 
     def test_garbage_unbalanced_braces_returns_none(self):
-        """Unbalanced/garbage input: stage 1 fails, no fence, the lone ``{``
-        never closes so no candidate is captured (depth never returns to 0) ->
-        None. Pins the depth-tracking brace matcher and the final ``return None``.
+        """Unbalanced/garbage input: stage 1 fails, no fence, and nothing
+        decodes from the lone ``{`` -> None. Pins the final ``return None``.
         """
         content = "totally not json {scores: oops with no close brace"
         assert _parse_multidim_response(content) is None

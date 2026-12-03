@@ -211,7 +211,8 @@ def _parse_multidim_response(content: str) -> Optional[Dict[str, Any]]:
 
     1. Direct ``json.loads``.
     2. Markdown fenced ```` ```json {...}``` ```` block.
-    3. Largest brace-matched object containing ``"scores"``.
+    3. A complete JSON object with a ``"scores"`` key anywhere in the text
+       (:func:`_embedded_scores_object`).
 
     Returns the parsed dict on success, ``None`` on parse failure. Does
     not validate against any schema — callers are expected to clamp
@@ -229,31 +230,107 @@ def _parse_multidim_response(content: str) -> Optional[Dict[str, Any]]:
         except json.JSONDecodeError:
             pass
 
-    # Brace-matched candidates, longest first.
-    candidates: List[str] = []
-    depth = 0
-    start = -1
-    for i, ch in enumerate(content or ""):
-        if ch == "{":
-            if depth == 0:
-                start = i
-            depth += 1
-        elif ch == "}":
-            depth -= 1
-            if depth == 0 and start >= 0:
-                candidates.append(content[start : i + 1])
-                start = -1
-    candidates.sort(key=len, reverse=True)
-    for candidate in candidates:
-        if '"scores"' not in candidate:
-            continue
-        try:
-            return json.loads(candidate)
-        except json.JSONDecodeError:
-            continue
+    embedded = _embedded_scores_object(content or "")
+    if embedded is not None:
+        return embedded
 
-    logger.warning(f"Failed to parse multi-dim judge response: {(content or '')[:200]}")
+    text = content or ""
+    logger.warning(
+        f"Failed to parse multi-dim judge response ({len(text)} chars, "
+        f"{_json_decode_error(text)}); ends with: {text[-200:]!r}"
+    )
     return None
+
+
+def _embedded_scores_object(text: str) -> Optional[Dict[str, Any]]:
+    """The last complete JSON object with a top-level ``"scores"`` key in
+    ``text``, or None.
+
+    Every ``{`` is tried as the start of a JSON value with the decoder
+    itself, so braces inside strings, text before or after the answer and
+    an abandoned, unclosed first attempt before a complete one (a long
+    reasoning-model answer that starts over) do not hide the object. When
+    the text holds several complete answers, the last one is the model's
+    final word. Nothing is repaired: an object that does not decode as
+    written is not returned.
+    """
+    decoder = json.JSONDecoder()
+    found: Optional[Dict[str, Any]] = None
+    position = text.find("{")
+    while position >= 0:
+        try:
+            value, end = decoder.raw_decode(text, position)
+        except json.JSONDecodeError:
+            end = -1
+        if end > 0 and isinstance(value, dict) and "scores" in value:
+            found = value
+            position = text.find("{", end)
+        else:
+            position = text.find("{", position + 1)
+    return found
+
+
+def _json_decode_error(text: str) -> str:
+    """Why ``text`` is not one JSON document, as the decoder says it
+    (message, line, column, offset), for logs and retry records."""
+    try:
+        json.loads(text.strip())
+    except json.JSONDecodeError as exc:
+        return f"{exc.msg} at line {exc.lineno} column {exc.colno} (char {exc.pos})"
+    except TypeError as exc:
+        return str(exc)
+    return "decodes as JSON but holds no scores object"
+
+
+#: How much of a judge answer that did not parse a retry record keeps: the
+#: first and last ``_FAILED_ANSWER_EDGE_CHARS`` characters, plus the same
+#: around the point where the decoder stopped.
+_FAILED_ANSWER_EDGE_CHARS = 4096
+
+# Raw control characters (all below 0x20 except tab, newline and CR, plus
+# DEL), dropped from the kept excerpts: call_metadata is persisted as it
+# is, and PostgreSQL JSONB rejects \u0000. Same set as the row builders
+# strip from raw_output (workers/tasks.py).
+_EXCERPT_CTRL_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+
+def _failed_answer_record(content: Any, reasoning: Any) -> Dict[str, Any]:
+    """What a ``parse_error`` retry keeps of the answer it discards.
+
+    Only the last attempt's answer becomes the row's ``raw_output``, so
+    without this an answer that did not parse is lost. The full text of a
+    long answer would bloat the metrics blob, so it keeps the length, the
+    decoder's error, the first and last 4 KB and the 4 KB around the error
+    offset (the whole text when it is at most 8 KB), and the reasoning's
+    length.
+    """
+    text = content if isinstance(content, str) else ""
+    edge = _FAILED_ANSWER_EDGE_CHARS
+    record: Dict[str, Any] = {
+        "raw_output_chars": len(text),
+        "decode_error": _json_decode_error(text),
+    }
+    if len(text) <= 2 * edge:
+        record["raw_output"] = text
+    else:
+        record["raw_output_head"] = text[:edge]
+        record["raw_output_tail"] = text[-edge:]
+        # Offsets refer to the stripped text, as the decoder saw it.
+        stripped_from = len(text) - len(text.lstrip())
+        match = re.search(r"\(char (\d+)\)$", record["decode_error"])
+        if match:
+            at = stripped_from + int(match.group(1))
+            start = max(0, at - edge // 2)
+            record["raw_output_at_error"] = {"offset": start, "text": text[start : start + edge]}
+    for key in ("raw_output", "raw_output_head", "raw_output_tail"):
+        if key in record:
+            record[key] = _EXCERPT_CTRL_CHARS.sub("", record[key])
+    if "raw_output_at_error" in record:
+        excerpt = record["raw_output_at_error"]
+        excerpt["text"] = _EXCERPT_CTRL_CHARS.sub("", excerpt["text"])
+    if isinstance(reasoning, str) and reasoning:
+        record["raw_reasoning_chars"] = len(reasoning)
+    return record
 
 
 # ---------------------------------------------------------------------------
@@ -2360,6 +2437,19 @@ class LLMJudgeEvaluator(BaseEvaluator):
                     "_judge_prompts_used": provenance,
                 }
                 if attempt < self.max_retries - 1:
+                    # The row keeps only the last answer; record this one so
+                    # a judge that often answers with broken JSON shows in
+                    # the data and the broken answer can be inspected.
+                    judge_retries.append(
+                        {
+                            "attempt": attempt + 1,
+                            "error_type": "parse_error",
+                            "output_tokens": base_meta.get("output_tokens"),
+                            "latency_ms": base_meta.get("response_time_ms"),
+                            "finish_reason": base_meta.get("finish_reason"),
+                            **_failed_answer_record(content, response.get("reasoning")),
+                        }
+                    )
                     # A fresh call usually parses; give the provider a moment
                     # instead of hammering it back to back.
                     time.sleep(1)
