@@ -50,6 +50,9 @@ class _FakeOpenAI:
     * ``always_504``: every request gets that 504;
     * ``stall``: streams one chunk, then goes silent;
     * ``endless``: streams chunks forever, never finishing;
+    * ``midstream_error``: streams one chunk, then an ``error`` chunk of
+      type ``server_error`` (for the first ``failures`` requests; later
+      ones stream normally);
     * ``unverified``: refuses ``stream: true`` with HTTP 400 naming the
       ``stream`` parameter, as OpenAI answers an organization that is not
       verified to stream the model, and answers a request that is not
@@ -60,6 +63,7 @@ class _FakeOpenAI:
 
     def __init__(self):
         self.mode = "gateway"
+        self.failures = 0
         self.requests: list = []
         self.closing = threading.Event()
         fake = self
@@ -129,6 +133,13 @@ class _FakeOpenAI:
             for i, text in enumerate(ANSWER):
                 self.closing.wait(CHUNK_GAP_S)
                 self._send(handler, {**base, "choices": [{"index": 0, "delta": {"content": text}}]})
+                if self.mode == "midstream_error" and len(self.requests) <= self.failures:
+                    self._send(handler, {"error": {
+                        "type": "server_error",
+                        "code": None,
+                        "message": "The server had an error while processing your request.",
+                    }})
+                    return
                 if self.mode == "stall" and i == 0:
                     self.closing.wait(30)
                     return
@@ -384,3 +395,29 @@ def test_a_pro_model_the_api_refuses_to_stream_is_asked_again_without_streaming(
     streamed, unstreamed = fake_openai.requests
     assert streamed["stream"] is True
     assert "stream" not in unstreamed
+
+
+def test_a_server_error_inside_the_stream_is_retried_once(fake_openai, recorded_sleeps):
+    fake_openai.mode = "midstream_error"
+    fake_openai.failures = 1
+    result = _service(fake_openai).generate("q", "s", model_name="gpt-5.6-luna")
+
+    assert result["success"] is True, result.get("error")
+    assert result["content"] == "".join(ANSWER)
+    assert result["metadata"]["retry_count"] == 1
+    assert len(fake_openai.requests) == 2
+    assert len(recorded_sleeps) == 1
+
+
+def test_a_server_error_inside_every_stream_stops_after_one_retry(fake_openai, recorded_sleeps):
+    fake_openai.mode = "midstream_error"
+    fake_openai.failures = 99
+    result = _service(fake_openai).generate("q", "s", model_name="gpt-5.6-luna")
+
+    assert result["success"] is False
+    assert "server_error" in result["error"]
+    assert len(fake_openai.requests) == 2
+    assert len(recorded_sleeps) == 1
+    # The retry is spent, so a caller's own retry loop stops too.
+    assert result["metadata"]["retryable"] is False
+    assert result["metadata"]["retry_stop_reason"] == "transient_retried"

@@ -9,7 +9,7 @@ from datetime import datetime
 from functools import wraps
 from typing import Any, Dict, Optional, Tuple
 
-from openai import OpenAI, Timeout
+from openai import APIError, OpenAI, Timeout
 
 from .attachments import openai_chat_content
 from .base_service import (
@@ -24,7 +24,7 @@ from .base_service import (
     is_transient_provider_error,
 )
 from .call_deadline import CallTimeoutError, stream_time_limits, stream_timeout_message
-from .chat_stream import ChatCompletionStream
+from .chat_stream import ChatCompletionStream, stream_error
 from .request_capture import record_request
 from .reasoning import chat_message_reasoning, responses_api_reasoning
 from .provider_capabilities import (
@@ -62,6 +62,30 @@ def _chunk_dict(chunk: Any) -> Any:
     ``reasoning_content``)."""
     dump = getattr(chunk, "model_dump", None)
     return dump() if callable(dump) else chunk
+
+
+def _stream_failure(code: Any, message: Any) -> Exception:
+    """The exception for an error the API reports inside a stream:
+    retryable when its code is one a later attempt can get past."""
+    text = f"OpenAI response failed: {code or 'error'}: {message or 'unknown'}"
+    if code in _RETRYABLE_RESPONSE_ERROR_CODES:
+        return RetryableUpstreamError(text)
+    return Exception(text)
+
+
+def _retryable_stream_error(exc: BaseException) -> Optional[Exception]:
+    """A retryable error for the ``APIError`` the SDK raises, without an
+    HTTP status, for an ``error`` chunk inside a stream: one whose code or
+    type is a server error or rate limit, or whose numeric code is 429 or
+    5xx. None for any other error."""
+    body = getattr(exc, "body", None)
+    if not isinstance(exc, APIError) or _http_status(exc) is not None or not isinstance(body, dict):
+        return None
+    for code in (body.get("code"), body.get("type")):
+        if code in _RETRYABLE_RESPONSE_ERROR_CODES:
+            return _stream_failure(code, body.get("message"))
+    mapped = stream_error(body)
+    return mapped if isinstance(mapped, RetryableUpstreamError) else None
 
 
 def _stream_refused(exc: BaseException) -> bool:
@@ -248,6 +272,9 @@ class OpenAIService(BaseAIService):
             # iterating; a gateway's 504 keeps its status and stays as is.
             if is_timeout_error(exc) and _http_status(exc) is None:
                 raise _timed_out() from exc
+            retryable = _retryable_stream_error(exc)
+            if retryable is not None:
+                raise retryable from exc
             raise
 
     def _create_unstreamed(self, create, params: Dict[str, Any], endpoint: str) -> Any:
@@ -316,21 +343,15 @@ class OpenAIService(BaseAIService):
         params = {**api_params, "stream": True}
         final: Dict[str, Any] = {}
 
-        def _failure(code: Any, message: Any) -> Exception:
-            text = f"OpenAI response failed: {code or 'error'}: {message or 'unknown'}"
-            if code in _RETRYABLE_RESPONSE_ERROR_CODES:
-                return RetryableUpstreamError(text)
-            return Exception(text)
-
         def _on_event(event: Any) -> None:
             kind = getattr(event, "type", None)
             if kind in ("response.completed", "response.incomplete"):
                 final["response"] = event.response
             elif kind == "response.failed":
                 error = getattr(event.response, "error", None)
-                raise _failure(getattr(error, "code", None), getattr(error, "message", None))
+                raise _stream_failure(getattr(error, "code", None), getattr(error, "message", None))
             elif kind == "error":
-                raise _failure(getattr(event, "code", None), getattr(event, "message", None))
+                raise _stream_failure(getattr(event, "code", None), getattr(event, "message", None))
 
         create = self.client.responses.create
         try:

@@ -3,6 +3,8 @@ Base AI Service class with common functionality for all AI service integrations.
 """
 
 import asyncio
+import functools
+import importlib
 import logging
 import random
 import re
@@ -347,16 +349,32 @@ MAX_TIMEOUT_RETRIES = 1
 TIMEOUT_HTTP_STATUSES = frozenset({408, 504})
 
 
+@functools.lru_cache(maxsize=None)
+def _timeout_classes() -> tuple:
+    """The timeout exceptions the clients raise: ``TimeoutError`` and
+    ``asyncio.TimeoutError`` (aiohttp's derive from it), the OpenAI and
+    Anthropic SDKs' ``APITimeoutError``, and httpx's ``TimeoutException``
+    (``ReadTimeout``, ``ConnectTimeout``, ``WriteTimeout``, ``PoolTimeout``),
+    of each library that is installed."""
+    classes = [asyncio.TimeoutError, TimeoutError]
+    for module_name, name in (
+        ("openai", "APITimeoutError"),
+        ("anthropic", "APITimeoutError"),
+        ("httpx", "TimeoutException"),
+        ("httpx2", "TimeoutException"),
+    ):
+        try:
+            classes.append(getattr(importlib.import_module(module_name), name))
+        except (ImportError, AttributeError):
+            pass
+    return tuple(classes)
+
+
 def is_timeout_error(exc: BaseException) -> bool:
     """Whether ``exc`` ended an attempt that waited out a time limit: a read,
-    connect or total timeout of any client (``TimeoutError`` and
-    ``asyncio.TimeoutError``, the SDKs' ``APITimeoutError``, httpx's
-    ``ReadTimeout``) or a gateway's HTTP 504 or 408."""
-    if isinstance(exc, (asyncio.TimeoutError, TimeoutError)):
-        return True
-    if _http_status(exc) in TIMEOUT_HTTP_STATUSES:
-        return True
-    return any("timeout" in cls.__name__.lower() for cls in type(exc).__mro__)
+    connect or total timeout of a client (:func:`_timeout_classes`) or a
+    gateway's HTTP 504 or 408."""
+    return isinstance(exc, _timeout_classes()) or _http_status(exc) in TIMEOUT_HTTP_STATUSES
 
 
 def is_transient_provider_error(exc: BaseException) -> bool:

@@ -216,6 +216,8 @@ HTTP_PATH_CASES = [
     ("bad request 400", lambda: Exception('HTTP 400: {"error":"bad request"}'), False, "api_error"),
     ("rate limit 429", lambda: RetryableUpstreamError('HTTP 429: {"error":"too many requests"}', status=429), True, "rate_limit"),
     ("exhausted quota 429", lambda: RetryableUpstreamError('HTTP 429: {"error":{"code":"insufficient_quota"}}', status=429), False, "rate_limit"),
+    ("server error 500", lambda: RetryableUpstreamError("HTTP 500: internal server error", status=500), True, "api_error"),
+    ("bad gateway 502", lambda: RetryableUpstreamError("HTTP 502: bad gateway", status=502), True, "api_error"),
     ("server error 503", lambda: RetryableUpstreamError("HTTP 503: upstream unavailable", status=503), True, "api_error"),
     ("connection reset", lambda: aiohttp.ServerDisconnectedError(), True, "api_error"),
     ("unresolvable host", _aiohttp_dns_failure, False, "api_error"),
@@ -513,6 +515,16 @@ def test_http_path_transient_errors_keep_backoff(run, factory, monkeypatch, reco
         pytest.param(_run_deepinfra, asyncio.TimeoutError, id="deepinfra"),
         pytest.param(_run_custom, asyncio.TimeoutError, id="custom"),
         pytest.param(
+            _run_deepinfra,
+            lambda: RetryableUpstreamError("HTTP 504: Gateway Timeout", status=504),
+            id="deepinfra-gateway-504",
+        ),
+        pytest.param(
+            _run_custom,
+            lambda: RetryableUpstreamError("HTTP 504: Gateway Timeout", status=504),
+            id="custom-gateway-504",
+        ),
+        pytest.param(
             _run_openai,
             lambda: openai.APITimeoutError(request=_openai_request()),
             id="openai-timeout",
@@ -585,6 +597,27 @@ def test_openai_rate_limit_after_a_server_error_keeps_its_backoff(monkeypatch, r
     assert result["metadata"]["retryable"] is True
     assert len(calls) == 6
     assert len(recorded_backoff) == 5
+
+
+def test_only_client_timeout_classes_and_gateway_statuses_are_timeouts():
+    import httpx
+    import httpx2
+
+    from ai_services.base_service import is_timeout_error
+
+    request = httpx.Request("POST", "https://api.openai.com/v1/chat/completions")
+    assert is_timeout_error(openai.APITimeoutError(request=_openai_request()))
+    assert is_timeout_error(httpx.ReadTimeout("read", request=request))
+    assert is_timeout_error(httpx2.PoolTimeout("pool"))
+    assert is_timeout_error(asyncio.TimeoutError())
+    assert is_timeout_error(RetryableUpstreamError("HTTP 408: Request Timeout", status=408))
+
+    class TimeoutSettingInvalid(ValueError):
+        pass
+
+    # A class name that mentions timeouts does not make an error one.
+    assert not is_timeout_error(TimeoutSettingInvalid("timeout must be positive"))
+    assert not is_timeout_error(RetryableUpstreamError("HTTP 502: bad gateway", status=502))
 
 
 class TestClassifierRules:
