@@ -1,5 +1,5 @@
 {
-  "generated_from": "1ab2bc462f5780da945dd017eb5c9982d7bc7845",
+  "generated_from": "8096ba5407a790a65730c5487b3dbb73ec0d76af",
   "api_shared": [
     {
       "module": "account_activation",
@@ -2571,7 +2571,6 @@
       "module": "rubric_structure",
       "name": "with_sheet_default_grade_scale",
       "importers": [
-        "benger_extended/api/routers/bewertungsbogen.py",
         "benger_extended/api/routers/student_exams.py"
       ]
     },
@@ -3210,6 +3209,14 @@
       "name": "rubric_referenced_by_gradings",
       "importers": [
         "benger_extended/api/routers/rubric_review.py"
+      ]
+    },
+    {
+      "module": "task_rubric_service",
+      "name": "sheet_default_grade_scale",
+      "importers": [
+        "benger_extended/api/routers/bewertungsbogen.py",
+        "benger_extended/api/routers/student_exams.py"
       ]
     },
     {

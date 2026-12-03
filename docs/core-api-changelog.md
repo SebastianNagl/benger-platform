@@ -2776,3 +2776,22 @@ API change).
     the exam's key, which wins over sheet keys as before. The change of
     origin is a change of the key (`grade_scale_changed`), recorded in the
     trail and re-mirrored. `normalize_grade_scale` keeps `origin: "default"`.
+2.110 (2026-12-03): a new project's Falllösung method holds the 40 % key
+  back only once it graded something.
+  - `rubric_structure.with_sheet_default_grade_scale` takes `key_graded`:
+    `False` (no stored grading of a key-grading method) lets a marked
+    project get the key with its first grading-sheet method even when a
+    Falllösung method is configured; `None` (not checked) keeps the guard.
+    `reads_grade_scale` (was private) and `key_grading_metrics` are public.
+  - `task_rubric_service.sheet_default_grade_scale` (async) and
+    `sheet_default_grade_scale_sync` apply the rule for a stored project and
+    ask the database (`project_has_key_gradings(_sync)`: any row of the
+    project's evaluation runs in `task_evaluation_metric_keys` with a
+    key-grading metric) only when the answer decides the write: the write
+    would otherwise add the 40 % key and the stored config has an enabled
+    key-grading method. The eval-config PUT, the project PATCH
+    and a run that stores its inline configs use them; the extended exam
+    router and Bewertungsbogen setup do too.
+  - The 40 % preset is labelled "Prüfungsschlüssel (ab 40 %)" / "Exam scale
+    (pass at 40 %)" / "Barème d'examen (réussite à partir de 40 %)"; the
+    preset id stays `uebungsklausur`.

@@ -208,10 +208,26 @@ class TestWithSheetDefaultGradeScale:
 
     def test_a_project_graded_by_falloesung_keeps_its_key(self):
         """Falllösung reads the key, so a sheet judge added later does not
-        move its grades."""
+        move the grades it already gave (``key_graded``), and a caller that
+        did not check keeps the project on its key too."""
         stored = _marked(FALLOESUNG)
         written = _marked(FALLOESUNG, RUBRIC_JUDGE)
+        assert with_sheet_default_grade_scale(stored, written, key_graded=True) is written
         assert with_sheet_default_grade_scale(stored, written) is written
+
+    def test_a_falloesung_method_without_gradings_does_not_hold_the_key_back(self):
+        """No stored grade can move, so the new exam gets the 40 % key."""
+        out = with_sheet_default_grade_scale(
+            _marked(FALLOESUNG), _marked(FALLOESUNG, RUBRIC_JUDGE), key_graded=False
+        )
+        assert out[GRADE_SCALE_KEY]["preset"] == "uebungsklausur"
+
+    def test_an_unmarked_project_never_gets_the_key_without_gradings_either(self):
+        written = _config(FALLOESUNG, RUBRIC_JUDGE)
+        assert (
+            with_sheet_default_grade_scale(_config(FALLOESUNG), written, key_graded=False)
+            is written
+        )
 
     @pytest.mark.parametrize(
         "metric", ["bleu", "rouge", "exact_match", "llm_judge_classic"]

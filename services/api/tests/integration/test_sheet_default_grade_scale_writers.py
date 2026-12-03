@@ -178,6 +178,47 @@ def _seed_sheet(db, project_id, grade_scale=None):
     return rubric
 
 
+def _seed_key_grading(db, project_id, user_id, metric="llm_judge_falloesung"):
+    """A stored Falllösung grading of the project: a grade that the project's
+    key already gave."""
+    from models import EvaluationJudgeRun, EvaluationRun, TaskEvaluation
+
+    task = Task(id=_uid(), project_id=project_id, data={"text": "two"}, inner_id=99)
+    db.add(task)
+    db.flush()
+    run = EvaluationRun(
+        id=_uid(),
+        project_id=project_id,
+        model_id="gpt-5-mini",
+        evaluation_type_ids=[],
+        metrics={},
+        created_by=user_id,
+    )
+    db.add(run)
+    db.flush()
+    judge_run = EvaluationJudgeRun(
+        id=_uid(), evaluation_id=run.id, judge_model_id="gpt-5-mini", run_index=0,
+        status="completed",
+    )
+    db.add(judge_run)
+    db.flush()
+    db.add(
+        TaskEvaluation(
+            id=_uid(),
+            evaluation_id=run.id,
+            judge_run_id=judge_run.id,
+            task_id=task.id,
+            field_name="answer",
+            answer_type="text",
+            ground_truth={"text": ""},
+            prediction={"text": "Gutachten"},
+            metrics={metric: {"value": 0.45, "details": {"grade_points": 3}}},
+            passed=False,
+        )
+    )
+    db.commit()
+
+
 def _put(client, auth_headers, project_id, body):
     return client.put(
         f"{BASE}/projects/{project_id}/evaluation-config",
@@ -473,6 +514,7 @@ class TestEvalConfigPut:
             test_org,
             {"evaluation_configs": [_method("llm_judge_falloesung")]},
         )
+        _seed_key_grading(test_db, project.id, test_users[0].id)
         resp = _put(
             client,
             auth_headers,
@@ -488,6 +530,58 @@ class TestEvalConfigPut:
         config = _stored(test_db, project.id)
         assert "grade_scale" not in config
         assert _grade(config, 45) == (3, False)
+
+    def test_a_new_falloesung_project_without_gradings_gets_the_key(
+        self, client, test_db, test_users, auth_headers, test_org
+    ):
+        """A new exam built with the Falllösung pair (the synthetic exams)
+        that has graded nothing yet gets the 40 % key with its first
+        Bewertungsbogen: no stored grade can move."""
+        project = _seed_project(
+            test_db,
+            test_users,
+            test_org,
+            {"evaluation_configs": [_method("llm_judge_falloesung")]},
+        )
+        resp = _put(
+            client,
+            auth_headers,
+            project.id,
+            {
+                "evaluation_configs": [
+                    _method("llm_judge_falloesung"),
+                    _method("llm_judge_rubric"),
+                ]
+            },
+        )
+        assert resp.status_code == 200, resp.text
+        assert _stored(test_db, project.id)["grade_scale"] == DEFAULT_FORTY
+
+    def test_a_human_falloesung_grading_also_holds_the_key_back(
+        self, client, test_db, test_users, auth_headers, test_org
+    ):
+        project = _seed_project(
+            test_db,
+            test_users,
+            test_org,
+            {"evaluation_configs": [_method("korrektur_falloesung")]},
+        )
+        _seed_key_grading(
+            test_db, project.id, test_users[0].id, metric="korrektur_falloesung"
+        )
+        resp = _put(
+            client,
+            auth_headers,
+            project.id,
+            {
+                "evaluation_configs": [
+                    _method("korrektur_falloesung"),
+                    _method("llm_judge_rubric"),
+                ]
+            },
+        )
+        assert resp.status_code == 200, resp.text
+        assert "grade_scale" not in _stored(test_db, project.id)
 
     def test_a_project_that_saved_bleu_first_still_gets_the_key(
         self, client, test_db, test_users, auth_headers, test_org
@@ -829,6 +923,35 @@ class TestProjectPatch:
         assert _grade(config, 45) == (3, False)
 
     @pytest.mark.asyncio
+    async def test_a_new_falloesung_project_without_gradings_gets_the_key(
+        self, async_test_client, async_test_db
+    ):
+        """The async writer asks the same question: no stored Falllösung
+        grading, so the first Bewertungsbogen brings the 40 % key."""
+        owner = await _make_user(async_test_db)
+        project = await _make_project(
+            async_test_db, owner, {"evaluation_configs": [_method("llm_judge_falloesung")]}
+        )
+        project_id = project.id
+        await async_test_db.commit()
+
+        with _as_user(owner):
+            resp = await async_test_client.patch(
+                f"/api/projects/{project_id}",
+                json={
+                    "evaluation_config": {
+                        "evaluation_configs": [
+                            _method("llm_judge_falloesung"),
+                            _method("llm_judge_rubric"),
+                        ]
+                    }
+                },
+            )
+        assert resp.status_code == 200, resp.text
+        config = await _stored_async(async_test_db, project_id)
+        assert config["grade_scale"] == DEFAULT_FORTY
+
+    @pytest.mark.asyncio
     async def test_a_sheet_with_its_own_key_keeps_grading_on_it(
         self, async_test_client, async_test_db
     ):
@@ -893,6 +1016,106 @@ class TestWizardDraft:
         config = await _stored_async(async_test_db, project_id)
         assert config["grade_scale"] == DEFAULT_FORTY
         assert _grade(config, 40) == (4, True)
+
+
+# ---------------------------------------------------------------------------
+# the key-grading lookup the writers share
+# ---------------------------------------------------------------------------
+
+
+def _selects_during(test_db, call):
+    from sqlalchemy import event
+
+    statements = []
+
+    def _record(conn, cursor, statement, parameters, context, executemany):
+        statements.append(statement)
+
+    conn = test_db.connection()
+    event.listen(conn, "before_cursor_execute", _record)
+    try:
+        result = call()
+    finally:
+        event.remove(conn, "before_cursor_execute", _record)
+    return result, [s for s in statements if s.lstrip().upper().startswith("SELECT")]
+
+
+@pytest.mark.integration
+class TestKeyGradingLookup:
+    def test_a_project_created_before_is_never_asked(
+        self, test_db, test_users, test_org
+    ):
+        """An old exam graded by Falllösung can never get the key, so saving
+        its config does not scan its gradings, however many it has."""
+        from task_rubric_service import sheet_default_grade_scale_sync
+
+        stored = {"evaluation_configs": [_method("llm_judge_falloesung")]}
+        project = _seed_project(test_db, test_users, test_org, stored, marked=False)
+        _seed_key_grading(test_db, project.id, test_users[0].id)
+        project_id = project.id
+        written = {
+            "evaluation_configs": [
+                _method("llm_judge_falloesung"),
+                _method("llm_judge_rubric"),
+            ]
+        }
+
+        result, selects = _selects_during(
+            test_db,
+            lambda: sheet_default_grade_scale_sync(test_db, project_id, stored, written),
+        )
+
+        assert result is written
+        assert selects == []
+
+    def test_a_key_in_the_body_is_never_asked(self, test_db, test_users, test_org):
+        from task_rubric_service import sheet_default_grade_scale_sync
+
+        stored = with_sheet_default_marker(
+            {"evaluation_configs": [_method("llm_judge_falloesung")]}
+        )
+        project = _seed_project(test_db, test_users, test_org, stored, marked=False)
+        project_id = project.id
+        written = {
+            **stored,
+            "evaluation_configs": [
+                _method("llm_judge_falloesung"),
+                _method("llm_judge_rubric"),
+            ],
+            "grade_scale": grade_scale_from_preset("standard"),
+        }
+
+        result, selects = _selects_during(
+            test_db,
+            lambda: sheet_default_grade_scale_sync(
+                test_db, project_id, stored, written, written
+            ),
+        )
+
+        assert result is written
+        assert selects == []
+
+    def test_the_lookup_finds_a_falloesung_grading_of_the_project_only(
+        self, test_db, test_users, test_org
+    ):
+        from task_rubric_service import project_has_key_gradings_sync
+
+        graded = _seed_project(test_db, test_users, test_org)
+        other = _seed_project(test_db, test_users, test_org)
+        assert project_has_key_gradings_sync(test_db, graded.id) is False
+
+        _seed_key_grading(test_db, graded.id, test_users[0].id)
+
+        assert project_has_key_gradings_sync(test_db, graded.id) is True
+        assert project_has_key_gradings_sync(test_db, other.id) is False
+
+    def test_another_metric_is_no_key_grading(self, test_db, test_users, test_org):
+        from task_rubric_service import project_has_key_gradings_sync
+
+        project = _seed_project(test_db, test_users, test_org)
+        _seed_key_grading(test_db, project.id, test_users[0].id, metric="bleu")
+
+        assert project_has_key_gradings_sync(test_db, project.id) is False
 
 
 # ---------------------------------------------------------------------------
