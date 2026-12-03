@@ -1,5 +1,7 @@
 {% set data = notification.data or {} %}
-{# German like the other notification emails. The title and message come from the sender (the grader assignment of benger-extended), which writes them in German grader wording with the priority and due date already formatted; the raw data (metric, target id, ISO date) stays out of the mail. #}
+{# German like the other notification emails. The title and message come from the sender (the grader assignment of benger-extended); the list adds count, priority and due date formatted, never the raw data (metric, target id, ISO date). #}
+{% set priority_labels = {1: 'Niedrig', 2: 'Mittel', 3: 'Hoch', 4: 'Dringend'} %}
+{% set due = data.due_date | de_datetime if data.due_date else '' %}
 {% set settings_url = brand.frontend_url.rstrip('/') ~ '/settings/notifications' %}
 Subject: {{ notification.title }}
 
@@ -9,9 +11,12 @@ Subject: {{ notification.title }}
   <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #18181b; max-width: 600px; margin: 0 auto; padding: 24px;">
     <h2 style="color: #18181b; margin: 0 0 16px;">{{ notification.title }}</h2>
     <p style="white-space: pre-line; line-height: 1.5; color: #3f3f46;">{{ notification.message }}</p>
-    {% if data.project_title or data.assigned_by %}
+    {% if data.project_title or data.count or data.priority or due or data.assigned_by %}
     <ul style="color: #3f3f46; line-height: 1.6; padding-left: 20px;">
       {% if data.project_title %}<li>Projekt: <strong>{{ data.project_title }}</strong></li>{% endif %}
+      {% if data.count %}<li>Abgaben: {{ data.count }}</li>{% endif %}
+      {% if data.priority %}<li>Priorität: {{ priority_labels.get(data.priority, data.priority) }}</li>{% endif %}
+      {% if due %}<li>Fällig: {{ due }}</li>{% endif %}
       {% if data.assigned_by %}<li>Zugewiesen von: {{ data.assigned_by }}</li>{% endif %}
     </ul>
     {% endif %}

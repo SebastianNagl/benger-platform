@@ -1,8 +1,9 @@
 """The grader's email when Korrektur items are assigned to them.
 
-The sender writes the title and message (German grader wording, priority and
-due date already formatted); the template adds the project and who assigned,
-and never the raw data: metric id, target type and id, ISO due date.
+The sender writes the title and message; the template adds the project, the
+count, the priority as its German label, the due date as "dd.mm.yyyy, HH:MM"
+and who assigned, and never the raw data: metric id, target type and id, ISO
+due date.
 """
 
 import asyncio
@@ -35,7 +36,7 @@ def _send(email_svc, data):
     notification = SimpleNamespace(
         type=TYPE.value,
         title="Korrektur zugewiesen: Klausur 1",
-        message="Dir wurde eine Abgabe zur Korrektur zugewiesen.\nFällig: 04.12.2026, 18:00",
+        message="Dir wurde eine Abgabe zur Korrektur zugewiesen.",
         data=data,
     )
     ok = asyncio.run(
@@ -70,8 +71,10 @@ def test_renders_the_senders_text_without_raw_data(email_svc):
     assert kwargs["subject"] == "Korrektur zugewiesen: Klausur 1"
     html = kwargs["html_body"]
     assert "Dir wurde eine Abgabe zur Korrektur zugewiesen." in html
-    assert "Fällig: 04.12.2026, 18:00" in html
     assert "Projekt: <strong>Klausur 1</strong>" in html
+    assert "Abgaben: 1" in html
+    assert "Priorität: Hoch" in html
+    assert "Fällig: 04.12.2026, 18:00" in html
     assert "Zugewiesen von: Kim Lehrkraft" in html
     for raw in ("korrektur_falloesung", "annotation", "0f5c2b1e", "2026-12-04T18:00:00"):
         assert raw not in html
@@ -81,5 +84,45 @@ def test_renders_the_senders_text_without_raw_data(email_svc):
 
 def test_renders_without_data(email_svc):
     html = _send(email_svc, None)["html_body"]
-    assert "Projekt:" not in html
+    for line in ("Projekt:", "Abgaben:", "Priorität:", "Fällig:", "Zugewiesen von:"):
+        assert line not in html
     assert "Dir wurde eine Abgabe zur Korrektur zugewiesen." in html
+
+
+@pytest.mark.parametrize(
+    "due_date, shown",
+    [
+        ("2026-12-10T18:00", "10.12.2026, 18:00"),
+        ("2026-12-10T18:00:59.123456", "10.12.2026, 18:00"),
+        ("2026-12-10T18:00:00+02:00", "10.12.2026, 18:00"),
+        ("2026-12-10T18:00:00Z", "10.12.2026, 18:00"),
+        ("2026-01-02T07:05:00-05:00", "02.01.2026, 07:05"),
+    ],
+)
+def test_due_date_in_german_wall_time(email_svc, due_date, shown):
+    html = _send(email_svc, {"due_date": due_date})["html_body"]
+    assert f"Fällig: {shown}" in html
+    assert due_date not in html
+
+
+@pytest.mark.parametrize("due_date", ["nächste Woche", "2026-13-40T99:99", "12/10/2026"])
+def test_unparseable_due_date_is_left_out(email_svc, due_date):
+    html = _send(email_svc, {"due_date": due_date, "count": 2})["html_body"]
+    assert "Fällig:" not in html
+    assert due_date not in html
+    assert "Abgaben: 2" in html
+
+
+@pytest.mark.parametrize(
+    "priority, shown",
+    [(1, "Niedrig"), (2, "Mittel"), (3, "Hoch"), (4, "Dringend"), (7, "7")],
+)
+def test_priority_label(email_svc, priority, shown):
+    html = _send(email_svc, {"priority": priority})["html_body"]
+    assert f"Priorität: {shown}<" in html
+
+
+def test_zero_priority_is_left_out(email_svc):
+    html = _send(email_svc, {"priority": 0, "count": 3})["html_body"]
+    assert "Priorität:" not in html
+    assert "Abgaben: 3" in html
