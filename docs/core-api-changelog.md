@@ -2785,9 +2785,11 @@ API change).
     `reads_grade_scale` (was private) and `key_grading_metrics` are public.
   - `task_rubric_service.sheet_default_grade_scale` (async) and
     `sheet_default_grade_scale_sync` apply the rule for a stored project and
-    ask the database (`project_has_key_gradings(_sync)`, any
-    `task_evaluations` row with a key-grading metric) only when a
-    key-grading method is configured. The eval-config PUT, the project PATCH
+    ask the database (`project_has_key_gradings(_sync)`: any row of the
+    project's evaluation runs in `task_evaluation_metric_keys` with a
+    key-grading metric) only when the answer decides the write: the write
+    would otherwise add the 40 % key and the stored config has an enabled
+    key-grading method. The eval-config PUT, the project PATCH
     and a run that stores its inline configs use them; the extended exam
     router and Bewertungsbogen setup do too.
   - The 40 % preset is labelled "Prüfungsschlüssel (ab 40 %)" / "Exam scale

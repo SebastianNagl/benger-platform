@@ -613,19 +613,20 @@ def _select_key_gradings(project_id: str):
     """Whether any stored grading of ``project_id`` comes from a method that
     gives Notenpunkte off the project's key besides the grading-sheet ones
     (``rubric_structure.key_grading_metrics``, Falllösung and its human
-    Korrektur): one EXISTS over the trigger-kept metric keys of the project's
-    ``task_evaluations`` (``models.TaskEvaluationMetricKeys``), never their
-    metrics blobs."""
+    Korrektur): one EXISTS over the trigger-kept metric keys
+    (``models.TaskEvaluationMetricKeys``, never the metrics blobs) of the
+    project's evaluation runs, both reached through their indexes."""
     from sqlalchemy import exists, or_
 
+    from models import EvaluationRun
     from models import TaskEvaluationMetricKeys as MK
     from rubric_structure import key_grading_metrics
 
     metrics = sorted(key_grading_metrics())
     return select(
         exists().where(
-            MK.task_id == Task.id,
-            Task.project_id == project_id,
+            MK.evaluation_id == EvaluationRun.id,
+            EvaluationRun.project_id == project_id,
             or_(*[MK.metric_keys.has_key(metric) for metric in metrics]),
         )
     )
