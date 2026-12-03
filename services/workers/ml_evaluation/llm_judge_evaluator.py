@@ -2121,8 +2121,9 @@ class LLMJudgeEvaluator(BaseEvaluator):
             return mock_result
 
         last_failure: Optional[Dict[str, Any]] = None
-        # One entry per retry of this loop (a provider 429 / timeout, or a
-        # checklist judgment with missing keys); persisted in _call_metadata
+        # One entry per retry of this loop (a provider 429 / timeout, a
+        # refused or cut-off budget, a checklist judgment with missing keys,
+        # or an answer that did not parse); persisted in _call_metadata
         # so a row shows what preceded its result.
         judge_retries: List[Dict[str, Any]] = []
         # Token usage summed over every attempt of this loop, so metering
