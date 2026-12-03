@@ -328,6 +328,23 @@ export interface Task {
   // annotators = Annotation.completed_by; reviewers = Annotation.reviewed_by.
   annotators?: TaskPerson[]
   reviewers?: TaskPerson[]
+
+  // Every grading sheet (Bewertungsbogen) of the task that is not archived,
+  // active first. Only for readers of every task's content; data.bewertungsbogen
+  // mirrors the active one only.
+  rubrics?: TaskRubricSummary[]
+}
+
+export interface TaskRubricSummary {
+  id: string
+  title: string | null
+  status: 'active' | 'candidate'
+  // null while no check is recorded, else 'confirmed' / 'unusable'
+  review_state: string | null
+  source: string
+  generator_model_id: string | null
+  generator_model_name: string | null
+  total_points: number
 }
 
 // Annotation types

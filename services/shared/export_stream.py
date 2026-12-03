@@ -88,6 +88,8 @@ from serializers import (
     serialize_task_rubric_review_event,
 )
 from sqlalchemy import func as sa_func
+from task_rubric_summaries import model_names_sync as rubric_model_names
+from task_rubric_summaries import summaries as task_rubric_summaries
 
 # Shared, behavior-preserving extract of the row->dict serializers, batch
 # helpers, and query builders this module previously duplicated inline (and
@@ -618,6 +620,10 @@ EXPORT_FLAT_CSV_COLUMNS: list[str] = [
     "evaluation_field",
     "evaluation_metrics",
     "evaluation_passed",
+    # Every grading sheet of the task that is not archived, as JSON
+    # (``task_rubric_summaries.summaries``): ``task_data`` carries only the
+    # active one, mirrored into ``bewertungsbogen``.
+    "task_rubrics",
 ]
 
 
@@ -647,10 +653,12 @@ def stream_export_flat_csv(
     yield buf.getvalue()
     buf.seek(0); buf.truncate()
 
-    def _emit_rows(task_obj: dict) -> str:
+    def _emit_rows(task_obj: dict, model_names: dict) -> str:
         anns = task_obj.get("annotations") or []
         gens = task_obj.get("generations") or []
         evals = task_obj.get("evaluations") or []
+        sheets = task_rubric_summaries(task_obj.get("rubrics") or [], model_names)
+        sheets_cell = json.dumps(sheets) if sheets else ""
         max_items = max(len(anns), len(gens), len(evals), 1)
         for i in range(max_items):
             ann = anns[i] if i < len(anns) else None
@@ -675,6 +683,7 @@ def stream_export_flat_csv(
                 ev["field_name"] if ev else "",
                 json.dumps(ev["metrics"]) if ev else "",
                 ev["passed"] if ev else "",
+                sheets_cell,
             ])
         chunk = buf.getvalue()
         buf.seek(0); buf.truncate()
@@ -683,8 +692,13 @@ def stream_export_flat_csv(
     task_q = _tasks_in_order(db, project_id)
     eval_run_ids = list(eval_run_by_id.keys())
     for batch in iter_eval_bounded_batches(db, task_q, eval_run_ids):
-        for obj in build_batch_objs(db, batch, eval_run_by_id, judge_model_lookup):
-            yield _emit_rows(obj)
+        objs = build_batch_objs(db, batch, eval_run_by_id, judge_model_lookup)
+        model_names = rubric_model_names(
+            db,
+            (sheet.get("generator_model_id") for obj in objs for sheet in obj.get("rubrics") or []),
+        )
+        for obj in objs:
+            yield _emit_rows(obj, model_names)
 
 
 # Issue #964: span annotation format conversion for the Label Studio export.

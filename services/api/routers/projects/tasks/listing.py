@@ -12,6 +12,7 @@ from annotation_submission import tasks_closed_to
 from routers.projects.deps import ProjectAccess, require_project_access
 from sqlalchemy import exists
 from services.member_privacy import NameMask, project_name_mask
+from services.project_access import can_read_all_task_content_async
 
 
 def listing_org_role(memberships, attachment_groups, user_groups=None):
@@ -430,6 +431,17 @@ async def list_project_tasks(
         else set()
     )
 
+    # Every grading sheet of the page's tasks that is not archived (active
+    # and candidates, e.g. a method's own sheet), for readers of all task
+    # content: task.data["bewertungsbogen"] mirrors only the active one.
+    rubrics_by_task: Optional[Dict[str, List[dict]]] = None
+    if _bound_fields is None and await can_read_all_task_content_async(
+        db, current_user, project
+    ):
+        from task_rubric_summaries import task_rubric_summaries_async
+
+        rubrics_by_task = await task_rubric_summaries_async(db, [t.id for t in tasks])
+
     # Enrich tasks with assignment information
     result = []
     for task in tasks:
@@ -473,6 +485,10 @@ async def list_project_tasks(
             # Keep tags for backward compatibility temporarily
             "tags": task.meta.get("tags", []) if task.meta else [],
         }
+        if rubrics_by_task is not None:
+            # [{id, title, status, review_state, source, generator_model_id,
+            #   generator_model_name, total_points}], active first.
+            task_dict["rubrics"] = rubrics_by_task.get(task.id, [])
 
         for assignment in assignments_by_task.get(task.id, []):
             if _bound_fields is not None and str(assignment.user_id) != str(current_user.id):

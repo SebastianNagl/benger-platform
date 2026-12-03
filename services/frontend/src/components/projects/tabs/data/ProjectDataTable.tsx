@@ -23,7 +23,7 @@ import { TableCheckbox } from '@/components/projects/TableCheckbox'
 import { UserAvatar } from '@/components/projects/UserAvatar'
 import { useI18n } from '@/contexts/I18nContext'
 import { dateFnsLocale } from '@/lib/i18n/locales'
-import { Task as LabelStudioTask } from '@/types/labelStudio'
+import { Task as LabelStudioTask, TaskRubricSummary } from '@/types/labelStudio'
 import { formatCellValue } from '@/utils/dataColumnHelpers'
 import {
   formatNestedCellValue,
@@ -35,6 +35,7 @@ import {
   PencilSquareIcon,
 } from '@heroicons/react/24/outline'
 import { formatDistanceToNow } from 'date-fns'
+import Link from 'next/link'
 
 // Define table columns
 export interface TableColumn {
@@ -556,6 +557,16 @@ export function ProjectDataTable({
                               )}
                             </td>
                           )
+                        case 'rubrics':
+                          return (
+                            <td
+                              key={column.id}
+                              className="border-r border-zinc-200 px-4 py-2 dark:border-zinc-700"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <TaskRubricsCell task={task} />
+                            </td>
+                          )
                         case 'created':
                           return (
                             <td
@@ -584,6 +595,65 @@ export function ProjectDataTable({
         </table>
       </div>
     </div>
+  )
+}
+
+const REVIEW_STATE_KEYS: Record<string, string> = {
+  confirmed: 'annotationTab.rubrics.checked',
+  unusable: 'annotationTab.rubrics.unusable',
+}
+
+/**
+ * Every grading sheet of a task that is not archived (`task.rubrics`), one
+ * line each: role, generator model and check state, linking to the task
+ * page where the sheets are shown and edited. The `bewertungsbogen` data
+ * column only mirrors the active sheet.
+ */
+function TaskRubricsCell({ task }: { task: LabelStudioTask }) {
+  const { t } = useI18n()
+  const rubrics: TaskRubricSummary[] = task.rubrics || []
+  if (rubrics.length === 0) {
+    return <span className="text-sm text-zinc-500 dark:text-zinc-400">—</span>
+  }
+  return (
+    <ul className="space-y-1" data-testid={`task-rubrics-${task.id}`}>
+      {rubrics.map((rubric) => {
+        const model =
+          rubric.generator_model_name || rubric.generator_model_id || null
+        const state = t(
+          REVIEW_STATE_KEYS[rubric.review_state || ''] ||
+            'annotationTab.rubrics.unchecked',
+        )
+        return (
+          <li key={rubric.id}>
+            <Link
+              href={`/projects/${task.project_id}/tasks/${task.id}`}
+              className="flex items-center gap-1.5 text-xs whitespace-nowrap text-zinc-700 hover:text-emerald-700 dark:text-zinc-300 dark:hover:text-emerald-400"
+              title={[rubric.title, model, state].filter(Boolean).join(' · ')}
+              data-testid={`task-rubric-${rubric.id}`}
+            >
+              <span
+                className={`shrink-0 rounded px-1.5 py-0.5 font-medium ${
+                  rubric.status === 'active'
+                    ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200'
+                    : 'bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300'
+                }`}
+              >
+                {rubric.status === 'active'
+                  ? t('rubricPanel.active')
+                  : t('rubricPanel.candidate')}
+              </span>
+              <span>
+                {model || rubric.title || t('annotationTab.rubrics.untitled')}
+              </span>
+              <span className="shrink-0 text-zinc-500 dark:text-zinc-400">
+                · {state}
+              </span>
+            </Link>
+          </li>
+        )
+      })}
+    </ul>
   )
 }
 
