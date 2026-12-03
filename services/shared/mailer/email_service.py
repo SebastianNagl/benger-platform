@@ -27,6 +27,7 @@ import asyncio
 import html
 import logging
 import os
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -44,6 +45,18 @@ logger = logging.getLogger(__name__)
 # Languages that have a localized template variant (``<base>_<lang>.html``).
 # English is the unsuffixed base file.
 LOCALIZED_TEMPLATE_LANGUAGES = ("de", "fr")
+
+
+def _de_datetime(value: Any) -> str:
+    """An ISO 8601 date-time as German "dd.mm.yyyy, HH:MM" in its own wall time.
+
+    Empty for a missing or unparseable value, so a template never shows the
+    raw string.
+    """
+    try:
+        return datetime.fromisoformat(str(value)).strftime("%d.%m.%Y, %H:%M")
+    except ValueError:
+        return ""
 
 
 def _escape_name(name: Optional[str]) -> str:
@@ -124,6 +137,7 @@ class EmailService:
 
         # Add custom filters if needed
         env.filters["format_date"] = lambda dt: dt.strftime("%B %d, %Y") if dt else ""
+        env.filters["de_datetime"] = _de_datetime
 
         return env
 

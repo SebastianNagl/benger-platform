@@ -64,6 +64,12 @@ interface Props {
   showDistribution?: boolean
   /** Override which member roles are selectable. Defaults to annotation-task roles. */
   eligibleRoles?: Set<string>
+  /** Heading of the member list, translated. Defaults to the annotation
+   *  wording ("Annotatoren auswählen"); Korrektur passes its graders'. */
+  memberListLabel?: string
+  /** Placeholder of the notes field, translated. Defaults to the
+   *  annotation wording. */
+  notesPlaceholder?: string
 }
 
 // Member roles are organization roles (the project-only REVIEWER / ADMIN
@@ -76,6 +82,13 @@ const DEFAULT_ELIGIBLE_ROLES = new Set([
   'contributor',
   'org_admin',
 ])
+
+/** Catalog keys of the organization roles shown next to each member. */
+const ROLE_LABEL_KEYS: Record<string, string> = {
+  ORG_ADMIN: 'profile.roles.orgAdmin',
+  CONTRIBUTOR: 'profile.roles.contributor',
+  ANNOTATOR: 'profile.roles.annotator',
+}
 
 export const KORREKTUR_ELIGIBLE_ROLES = new Set([
   'CONTRIBUTOR',
@@ -103,8 +116,16 @@ export function AssignmentFormBody({
   onChange,
   showDistribution = true,
   eligibleRoles = DEFAULT_ELIGIBLE_ROLES,
+  memberListLabel,
+  notesPlaceholder,
 }: Props) {
   const { t } = useI18n()
+  // A role the catalog does not know (e.g. a caller's own, already
+  // translated label) is shown as given.
+  const roleLabel = (role: string) => {
+    const key = ROLE_LABEL_KEYS[role.toUpperCase()]
+    return key ? t(key) : role
+  }
 
   const uniqueMembers = Array.from(
     new Map(members.map((m) => [m.user_id, m])).values(),
@@ -178,7 +199,9 @@ export function AssignmentFormBody({
 
       <div>
         <div className="mb-2 flex items-center justify-between">
-          <Label>{t('projects.taskAssignment.selectAnnotators')}</Label>
+          <Label>
+            {memberListLabel ?? t('projects.taskAssignment.selectAnnotators')}
+          </Label>
           <Button variant="text" onClick={toggleAll}>
             {value.user_ids.length === annotators.length
               ? t('projects.taskAssignment.deselectAll')
@@ -209,7 +232,7 @@ export function AssignmentFormBody({
                     <div className="text-xs text-zinc-500">{m.email}</div>
                   )}
                 </div>
-                <div className="text-xs text-zinc-500">{m.role}</div>
+                <div className="text-xs text-zinc-500">{roleLabel(m.role)}</div>
               </div>
             ))
           )}
@@ -269,7 +292,9 @@ export function AssignmentFormBody({
           id="notes"
           value={value.notes}
           onChange={(e) => onChange({ ...value, notes: e.target.value })}
-          placeholder={t('projects.taskAssignment.notesPlaceholder')}
+          placeholder={
+            notesPlaceholder ?? t('projects.taskAssignment.notesPlaceholder')
+          }
           rows={3}
         />
       </div>
