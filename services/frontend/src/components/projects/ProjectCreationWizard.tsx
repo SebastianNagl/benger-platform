@@ -1326,8 +1326,15 @@ export function ProjectCreationWizard() {
           Only on the last step, where every choice that decides it is made. */}
       {isLastStep && <WizardKeyWarning data={wizardData} />}
 
-      {/* Navigation */}
-      <div className="flex justify-between">
+      {/* Navigation. On a phone the draft status, discard button and
+          creation target take their own row above Back and the primary
+          action, so the buttons never push past the screen edge; from sm up
+          it is one row with Back on the left, as before. The primary action
+          stays on the right even when it has to wrap. */}
+      <div
+        className="flex flex-wrap items-center gap-3"
+        data-testid="project-create-footer"
+      >
         <Button
           variant="outline"
           onClick={
@@ -1346,59 +1353,66 @@ export function ProjectCreationWizard() {
             : t('projects.creation.wizard.navigation.back')}
         </Button>
 
-        <div className="flex items-center gap-3">
-          {draftProjectId && (
-            <>
+        {(draftProjectId || isLastStep) && (
+          <div
+            className="order-first flex w-full flex-wrap items-center justify-end gap-3 sm:order-none sm:w-auto sm:flex-1"
+            data-testid="project-create-footer-extras"
+          >
+            {draftProjectId && (
+              <>
+                <span
+                  className="text-xs text-zinc-500 dark:text-zinc-400"
+                  data-testid="wizard-draft-status"
+                >
+                  {draftCtl.saving
+                    ? t('projects.creation.wizard.draft.saving')
+                    : t('projects.creation.wizard.draft.saved')}
+                </span>
+                <Button
+                  variant="outline"
+                  onClick={() => void handleDiscardDraft()}
+                  disabled={isFinishing || navigating}
+                  data-testid="wizard-draft-discard-button"
+                >
+                  {t('projects.creation.wizard.draft.discardDraft')}
+                </Button>
+              </>
+            )}
+            {isLastStep && (
+              // Where the project will live, as chosen on the first step.
               <span
                 className="text-xs text-zinc-500 dark:text-zinc-400"
-                data-testid="wizard-draft-status"
+                data-testid="project-create-target"
               >
-                {draftCtl.saving
-                  ? t('projects.creation.wizard.draft.saving')
-                  : t('projects.creation.wizard.draft.saved')}
+                {t('projects.creation.wizard.navigation.creationTarget', {
+                  name: creationTargetName,
+                })}
               </span>
-              <Button
-                variant="outline"
-                onClick={() => void handleDiscardDraft()}
-                disabled={isFinishing || navigating}
-                data-testid="wizard-draft-discard-button"
-              >
-                {t('projects.creation.wizard.draft.discardDraft')}
-              </Button>
-            </>
-          )}
-          {isLastStep && (
-            // Where the project will live, as chosen on the first step.
-            <span
-              className="text-xs text-zinc-500 dark:text-zinc-400"
-              data-testid="project-create-target"
-            >
-              {t('projects.creation.wizard.navigation.creationTarget', {
-                name: creationTargetName,
-              })}
-            </span>
-          )}
-          {isLastStep ? (
-            <Button
-              onClick={handleFinish}
-              disabled={loading || isFinishing || navigating}
-              data-testid="project-create-submit-button"
-            >
-              {loading || isFinishing
-                ? t('projects.creation.wizard.navigation.creating')
-                : t('projects.creation.wizard.navigation.create')}
-            </Button>
-          ) : (
-            <Button
-              onClick={handleNext}
-              disabled={loading || navigating}
-              data-testid="project-create-next-button"
-            >
-              {t('projects.creation.wizard.navigation.next')}
-              <ArrowRightIcon className="ml-2 h-4 w-4" />
-            </Button>
-          )}
-        </div>
+            )}
+          </div>
+        )}
+        {isLastStep ? (
+          <Button
+            onClick={handleFinish}
+            disabled={loading || isFinishing || navigating}
+            className="ml-auto"
+            data-testid="project-create-submit-button"
+          >
+            {loading || isFinishing
+              ? t('projects.creation.wizard.navigation.creating')
+              : t('projects.creation.wizard.navigation.create')}
+          </Button>
+        ) : (
+          <Button
+            onClick={handleNext}
+            disabled={loading || navigating}
+            className="ml-auto"
+            data-testid="project-create-next-button"
+          >
+            {t('projects.creation.wizard.navigation.next')}
+            <ArrowRightIcon className="ml-2 h-4 w-4" />
+          </Button>
+        )}
       </div>
 
       {confirmRequest && (
