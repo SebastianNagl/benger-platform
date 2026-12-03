@@ -3457,39 +3457,21 @@ def _complete_immediate_run(
         _stamp_immediate_grading_basis(task_evals, eligible_configs)
 
         if task_evals:
-            from collections import defaultdict
-            metric_scores = defaultdict(list)
-            skip_suffixes = ("_details", "_response", "_raw", "_passed")
-            for te in task_evals:
-                field_name = te.field_name or "annotation"
-                for metric_name, score in (te.metrics or {}).items():
-                    if metric_name == "raw_score" or any(metric_name.endswith(s) for s in skip_suffixes):
-                        continue
-                    # Unified shape {value, method, details}: pull the
-                    # numeric `value`. Legacy bare floats pass straight
-                    # through. Anything else (None/str/dict-without-value)
-                    # is not aggregatable.
-                    if isinstance(score, dict):
-                        inner = score.get("value")
-                        if isinstance(inner, (int, float)):
-                            metric_scores[(field_name, metric_name)].append(inner)
-                    elif isinstance(score, (int, float)):
-                        metric_scores[(field_name, metric_name)].append(score)
+            # `f"{field_name}|{metric_name}"` is the key shape the
+            # /evaluations comparison table already parses for batch runs,
+            # so it renders immediate runs with no extra parser. Note this
+            # rollup is a lossy SUMMARY, not byte-parity with batch: batch
+            # encodes the config id into field_name, so two configs grading
+            # the same field with the same metric stay distinct there,
+            # whereas here they average into one bucket. The per-config
+            # breakdown is preserved in the TaskEvaluation rows (and surfaced
+            # per-method by the modal); this map is only the headline number
+            # for the comparison table.
+            from run_metrics_aggregate import aggregate_run_metrics
 
-            aggregated = {}
-            for (field_name, metric_name), scores in metric_scores.items():
-                # `f"{field_name}|{metric_name}"` is the key shape the
-                # /evaluations comparison table already parses for batch
-                # runs, so it renders immediate runs with no extra parser.
-                # Note this rollup is a lossy SUMMARY, not byte-parity with
-                # batch: batch encodes the config id into field_name, so two
-                # configs grading the same field with the same metric stay
-                # distinct there, whereas here they average into one bucket.
-                # The per-config breakdown is preserved in the TaskEvaluation
-                # rows (and surfaced per-method by the modal); this map is
-                # only the headline number for the comparison table.
-                key = f"{field_name}|{metric_name}"
-                aggregated[key] = sum(scores) / len(scores)
+            aggregated = aggregate_run_metrics(
+                ((te.field_name, te.metrics) for te in task_evals), immediate=True
+            )
 
             eval_run.metrics = aggregated
             eval_run.samples_evaluated = len(task_evals)
@@ -5522,10 +5504,13 @@ def finalize_evaluation_run(
             _finalize_judge_runs_by_rows(db, evaluation_id)
         )
 
-        # Recompute aggregate metrics from TaskEvaluation rows.
-        # Replaces the orchestrator's per-iteration `aggregate_metrics`
-        # accumulator; one SQL pass instead of in-memory state-sharing
-        # between sub-tasks (which we deliberately avoided).
+        # Recompute aggregate metrics from TaskEvaluation rows. Replaces the
+        # orchestrator's per-iteration `aggregate_metrics` accumulator; one
+        # SQL pass instead of in-memory state-sharing between sub-tasks. The
+        # rule is shared with the Notenschlüssel recompute, which rewrites
+        # rows after the fact and has to refresh this aggregate the same way.
+        from run_metrics_aggregate import aggregate_run_metrics
+
         rows = db.execute(
             _text(
                 """
@@ -5536,29 +5521,7 @@ def finalize_evaluation_run(
             ),
             {"eid": evaluation_id},
         ).all()
-        aggregate_metrics: Dict[str, List[float]] = {}
-        for r in rows:
-            field_name = r[0]
-            metrics_blob = r[1] or {}
-            for metric_name, metric_value in metrics_blob.items():
-                # Same shape handling as the orchestrator's old aggregator:
-                # llm_judge_falloesung uses nested {value, method, details}
-                # whereas other metrics expose the value at the top level.
-                if isinstance(metric_value, dict):
-                    primary = metric_value.get("value")
-                else:
-                    primary = metric_value
-                if primary is None or not isinstance(primary, (int, float)):
-                    # Numeric sub-metrics like `_grade_points` and `_passed`
-                    # are stored as their own top-level keys; pick them up
-                    # if they're numeric.
-                    continue
-                key = f"{field_name}|{metric_name}"
-                aggregate_metrics.setdefault(key, []).append(float(primary))
-        final_metrics: Dict[str, float] = {}
-        for k, vals in aggregate_metrics.items():
-            if vals:
-                final_metrics[k] = sum(vals) / len(vals)
+        final_metrics = aggregate_run_metrics(rows)
 
         # Re-read parent counter (incrementally bumped by sub-tasks).
         db.refresh(evaluation)

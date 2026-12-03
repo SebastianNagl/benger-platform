@@ -1091,8 +1091,10 @@ def get_grade_scale_drift(
 ):
     """How many stored gradings no longer match the exam's Notenschlüssel.
 
-    ``{"stale": int, "graded": int, "scale_source": "project"|"rubric"|
-    "default"}``. Read-only — the rewrite is the POST below.
+    ``{"stale": int, "graded": int, "stale_runs": int, "scale_source":
+    "project"|"rubric"|"default", "last_change": {…}|null}``; ``stale_runs``
+    counts run summaries whose Notenpunkte or pass-rate mean disagrees with
+    their rows. Read-only — the rewrite is the POST below.
     """
     project = _project_for_grade_scale_write(project_id, current_user, db)
     return grade_scale_drift(db, project, viewer=current_user)
@@ -1106,8 +1108,9 @@ def post_grade_scale_recompute(
 ):
     """Rewrite stale Notenpunkte onto the exam's current Notenschlüssel.
 
-    ``{"updated": int, "scanned": int}``. Idempotent — running it twice
-    changes nothing the second time. Only rows that ALREADY carry a grade
+    ``{"updated": int, "scanned": int, "runs_updated": int}``: the rewritten
+    rows, the graded rows, and the run summaries re-aggregated from their
+    rows. Idempotent — running it twice changes nothing the second time. Only rows that ALREADY carry a grade
     are touched; published report snapshots and anything a solver has seen
     are untouched by design. Every rewritten row gets a new
     ``task_evaluations.updated_at``, so connected learning platforms receive
