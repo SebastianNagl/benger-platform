@@ -2,12 +2,18 @@
  * The projects-page hint for unfinished wizard drafts: nothing without drafts
  * or on a failed load, a direct resume link for one draft, the list on
  * /projects/create for several, and the deletion date only near expiry.
+ * Without a registered draft policy (community edition) there is no hint and
+ * no draft route is called, since the list it links to is not shown there.
  *
  * @jest-environment jsdom
  */
 
 import '@testing-library/jest-dom'
 import { render, screen, waitFor } from '@testing-library/react'
+import {
+  _resetWizardDraftRegistry,
+  registerWizardDraftPolicy,
+} from '@/lib/extensions/wizardDraft'
 import { WizardDraftHint } from '../WizardDraftHint'
 
 jest.mock('@/contexts/I18nContext', () => ({
@@ -40,7 +46,20 @@ const draft = (id: string, title: string, expiresInDays = 25) => ({
   expires_at: inDays(expiresInDays),
 })
 
-beforeEach(() => jest.clearAllMocks())
+beforeEach(() => {
+  jest.clearAllMocks()
+  _resetWizardDraftRegistry()
+  registerWizardDraftPolicy({ applies: () => true })
+})
+
+it('renders nothing and loads no drafts without a registered draft policy', async () => {
+  _resetWizardDraftRegistry()
+  api().list.mockResolvedValue([draft('p1', 'Alpha'), draft('p2', 'Beta')])
+  render(<WizardDraftHint />)
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  expect(api().list).not.toHaveBeenCalled()
+  expect(screen.queryByTestId('wizard-draft-hint')).not.toBeInTheDocument()
+})
 
 it('renders nothing when the caller has no draft', async () => {
   api().list.mockResolvedValue([])

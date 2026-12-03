@@ -5,7 +5,9 @@
  * titles, linking to the resume of a single draft (`?draft=<id>`, the same
  * route WizardDraftList's Continue opens) or to the list on /projects/create
  * when there are several. A draft close to its deletion names the date.
- * Renders nothing while loading, on an error, or when there is no draft.
+ * Shown only where a draft policy is registered and active, like that list
+ * (the community edition calls no draft route). Renders nothing while
+ * loading, on an error, or when there is no draft.
  */
 
 'use client'
@@ -15,6 +17,8 @@ import {
   wizardDraftsAPI,
   type WizardDraftSummary,
 } from '@/lib/api/wizardDrafts'
+import { getWizardDraftPolicies } from '@/lib/extensions/wizardDraft'
+import { useActiveExtensions } from '@/lib/featureFlags'
 import { intlTag } from '@/lib/i18n/locales'
 import { DocumentTextIcon } from '@heroicons/react/24/outline'
 import Link from 'next/link'
@@ -32,8 +36,15 @@ export function WizardDraftHint() {
   const [drafts, setDrafts] = useState<WizardDraftSummary[]>([])
   // When the drafts were loaded: what "close to expiry" is measured from.
   const [loadedAt, setLoadedAt] = useState(0)
+  // Re-evaluated when the viewer's active overlays change (they load async).
+  useActiveExtensions()
+  const policyRegistered = getWizardDraftPolicies().length > 0
 
   useEffect(() => {
+    if (!policyRegistered) {
+      setDrafts([])
+      return
+    }
     let active = true
     wizardDraftsAPI
       .list()
@@ -48,7 +59,7 @@ export function WizardDraftHint() {
     return () => {
       active = false
     }
-  }, [])
+  }, [policyRegistered])
 
   if (drafts.length === 0) return null
 
