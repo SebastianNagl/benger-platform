@@ -397,10 +397,7 @@ class TestEvalConfigPutMethods:
             {"evaluation_configs": [_method(own_scale_metric), _method("llm_judge_rubric")]},
         )
         assert resp.status_code == 200, resp.text
-        # The first sheet method that grades on the key brings the 40 % key
-        # (rubric_structure.with_sheet_default_grade_scale), and the mirror
-        # shows it.
-        assert _mirror(_reload_task(test_db, task.id)).endswith(_key_block(_exam_key()))
+        assert _mirror(_reload_task(test_db, task.id)).endswith(_key_block(None))
 
 
 # ---------------------------------------------------------------------------
@@ -613,10 +610,7 @@ class TestProjectPatch:
                 },
             )
         assert resp.status_code == 200, resp.text
-        # As on the PUT: the first sheet method brings the 40 % key.
-        assert _mirror(await _stored_task(async_test_db, task_id)).endswith(
-            _key_block(_exam_key())
-        )
+        assert _mirror(await _stored_task(async_test_db, task_id)).endswith(_key_block(None))
 
     @pytest.mark.asyncio
     async def test_an_unrelated_patch_leaves_mirrors_and_trail_alone(

@@ -2736,17 +2736,29 @@ API change).
     retried or the job has no time left for another try.
   - A custom model row may declare `enable_thinking` in its
     `reasoning_config`; it is sent as `chat_template_kwargs`.
-2.109 (2026-12-03): a project that starts to grade on a grading sheet gets
-  the 40 % Notenschlüssel.
+2.109 (2026-12-03): a project created from now on that starts to grade on a
+  grading sheet gets the 40 % Notenschlüssel; projects created before keep
+  theirs.
   - `rubric_structure.SHEET_DEFAULT_GRADE_PRESET` (`uebungsklausur`),
-    `HUMAN_SHEET_METRIC`, `grades_on_sheet(project_config)` and
-    `with_sheet_default_grade_scale(stored, written, body=None)`: a write of
-    `evaluation_config` that gives a project its first grading-sheet method
-    (a sheet judge or the human Korrektur by Bewertungsbogen, not a method
-    on its own scale) writes that key when neither document stores a key,
-    the request sent none and the key never changed before. A project that
-    already grades on a sheet without a key keeps the platform default
-    (`standard`, 50 %). The eval-config PUT, the project PATCH, a run that
-    stores its inline configs and the project import apply it; the import
-    leaves a copy alone that brings gradings or a sheet with its own key.
-    The extended exam router calls it for its own writes.
+    `SHEET_DEFAULT_MARKER_KEY` (`grade_scale_default`),
+    `with_sheet_default_marker(config)`, `HUMAN_SHEET_METRIC`,
+    `grades_on_sheet(project_config)` and
+    `with_sheet_default_grade_scale(stored, written, body=None)`.
+  - `POST /api/projects` and the project import mark the new project's
+    `evaluation_config` with `grade_scale_default: "uebungsklausur"`. The
+    marker is server-owned: every write keeps the stored one and ignores a
+    body's (`merge_evaluation_config`, the import drops an exported one).
+    An import that brings gradings or a sheet with its own key stays
+    unmarked. A document that holds only the marker counts as no config, so
+    the first `GET .../evaluation-config` still builds one.
+  - Only a marked project gets the key: a write that gives it its first
+    grading-sheet method (a sheet judge or the human Korrektur by
+    Bewertungsbogen, not a method on its own scale) writes it when the stored
+    document has no enabled method that reads the key (Falllösung included),
+    neither document stores a key, the request sent none, the key never
+    changed before and no sheet of the project carries a key of its own.
+    `task_rubric_service.with_project_sheet_default_grade_scale(_sync)` adds
+    the sheet check (`project_has_sheet_with_own_key(_sync)`). The eval-config
+    PUT, the project PATCH, a run that stores its inline configs and the
+    project import apply it. The extended exam router calls it for its own
+    writes and marks the exams it creates with `with_sheet_default_marker`.

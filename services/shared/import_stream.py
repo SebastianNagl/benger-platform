@@ -3814,47 +3814,51 @@ def _create_imported_project(
 
 
 def _default_imported_grade_scale(ctx: "_FullImportContext") -> None:
-    """Give an imported project that grades on a grading sheet the 40 % key,
-    as a project created in the app gets it
-    (``rubric_structure.with_sheet_default_grade_scale``).
+    """Mark an imported project as a project created from 2.109 on
+    (``rubric_structure.with_sheet_default_marker``) and, when it grades on a
+    grading sheet, give it the 40 % key, as a project created in the app
+    gets it (``rubric_structure.with_sheet_default_grade_scale``).
 
-    Left alone: a copy that stores a key or a key history, and a copy that
-    brings gradings (``task_evaluations``) or a sheet with a key of its own.
-    Its grades were computed on the key it had, so a copy of an exam keeps
-    grading the way the original does. The sheets' task-data mirrors show
-    the new key in the same transaction.
+    The marker is server-owned, so an exported one is never taken over. A
+    copy that brings gradings (``task_evaluations``) or a sheet with a key of
+    its own is a copy of an exam that already grades and stays unmarked:
+    its grades were computed on the key it had, so it keeps grading the way
+    the original does. A copy that stores a key or a key history keeps it.
+    The sheets' task-data mirrors show a new key in the same transaction.
     """
     from sqlalchemy.orm.attributes import flag_modified
 
     from grade_scale_history import apply_grade_scale_write
-    from rubric_structure import with_sheet_default_grade_scale
-    from task_rubric_service import remirror_project_rubrics_sync
+    from rubric_structure import (
+        SHEET_DEFAULT_MARKER_KEY,
+        with_sheet_default_grade_scale,
+        with_sheet_default_marker,
+    )
+    from task_rubric_service import (
+        project_has_sheet_with_own_key_sync,
+        remirror_project_rubrics_sync,
+        rubric_mirrors_changed,
+    )
 
-    if ctx.te_seen:
-        return
     db = ctx.db
     db.flush()
     project = db.get(Project, ctx.new_project_id)
-    config = project.evaluation_config if project is not None else None
-    defaulted = with_sheet_default_grade_scale(None, config)
-    if defaulted is config:
+    if project is None:
         return
-    sheet_with_own_key = db.execute(
-        select(
-            exists().where(
-                TaskRubric.project_id == ctx.new_project_id,
-                # An absent key is stored as JSON null, not SQL NULL.
-                func.jsonb_typeof(TaskRubric.grade_scale) == "object",
-            )
-        )
-    ).scalar()
-    if sheet_with_own_key:
+    config = project.evaluation_config
+    if isinstance(config, dict) and SHEET_DEFAULT_MARKER_KEY in config:
+        config = {k: v for k, v in config.items() if k != SHEET_DEFAULT_MARKER_KEY}
+        project.evaluation_config = config
+        flag_modified(project, "evaluation_config")
+    if ctx.te_seen or project_has_sheet_with_own_key_sync(db, project.id):
         return
+    written = with_sheet_default_grade_scale(None, with_sheet_default_marker(config))
     project.evaluation_config = apply_grade_scale_write(
-        config, defaulted, actor_id=ctx.user_id
+        config, written, actor_id=ctx.user_id
     )
     flag_modified(project, "evaluation_config")
-    remirror_project_rubrics_sync(db, project.id, project.evaluation_config)
+    if rubric_mirrors_changed(config, project.evaluation_config):
+        remirror_project_rubrics_sync(db, project.id, project.evaluation_config)
 
 
 def _notify_project_imported(ctx: "_FullImportContext", new_title: str) -> None:

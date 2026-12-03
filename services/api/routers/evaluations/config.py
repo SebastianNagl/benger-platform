@@ -36,7 +36,7 @@ from services.label_config.project_expansion import (
 )
 from services.grade_scale_recompute import grade_scale_drift, recompute_grade_scale
 from project_models import Project
-from rubric_structure import with_sheet_default_grade_scale
+from rubric_structure import SHEET_DEFAULT_MARKER_KEY
 from routers.evaluations.helpers import extract_metric_name
 from services.project_access import check_project_accessible_async
 from label_config_repeater import has_repeater
@@ -46,16 +46,27 @@ from task_rubric_resolution import (
     USE_TASK_RUBRIC_PARAM,
     metric_reads_task_sheet,
 )
-from task_rubric_service import remirror_project_rubrics_sync, rubric_mirrors_changed
+from task_rubric_service import (
+    remirror_project_rubrics_sync,
+    rubric_mirrors_changed,
+    with_project_sheet_default_grade_scale_sync,
+)
 from utils.json_merge import deep_merge_dicts
 
 logger = logging.getLogger(__name__)
 
 
+def _has_config(project: Project) -> bool:
+    """Whether the project stores a config beyond the server-owned marker a
+    new project is created with (``SHEET_DEFAULT_MARKER_KEY``)."""
+    config = project.evaluation_config
+    return isinstance(config, dict) and any(k != SHEET_DEFAULT_MARKER_KEY for k in config)
+
+
 def _stored_config_version(project: Project):
     return (
         project.evaluation_config.get("label_config_version")
-        if project.evaluation_config
+        if _has_config(project)
         else None
     )
 
@@ -63,7 +74,7 @@ def _stored_config_version(project: Project):
 def _needs_version_stamp(project: Project, force_regenerate: bool) -> bool:
     """Old config predates version tracking — stamp it without regenerating."""
     return bool(
-        project.evaluation_config
+        _has_config(project)
         and not force_regenerate
         and _stored_config_version(project) is None
         and project.label_config_version
@@ -83,7 +94,7 @@ def _needs_regeneration(
     expanded to changed."""
     stored_version = _stored_config_version(project)
     return bool(
-        not project.evaluation_config
+        not _has_config(project)
         or force_regenerate
         or (
             project.label_config_version
@@ -676,7 +687,9 @@ def merge_evaluation_config(stored_config: Any, body: Any) -> Dict[str, Any]:
     by field, a valid body and a valid stored key could combine into an
     invalid one (absolute thresholds merged into a stored percent key). Every
     caller sends the full key: the extended Notenschlüssel card and the
-    wizard's post-create hook (``saveProjectGradeScale``).
+    wizard's post-create hook (``saveProjectGradeScale``). The marker
+    ``rubric_structure.SHEET_DEFAULT_MARKER_KEY`` is server-owned: the stored
+    one is kept and a body's is ignored.
 
     Shared by both writers of the document, the eval-config PUT and
     ``PATCH /projects/{id}``. Returns a new dict; neither input is mutated.
@@ -692,6 +705,9 @@ def merge_evaluation_config(stored_config: Any, body: Any) -> Dict[str, Any]:
             merged.pop(key, None)
     if patch.get(GRADE_SCALE_KEY) is not None:
         merged[GRADE_SCALE_KEY] = patch[GRADE_SCALE_KEY]
+    merged.pop(SHEET_DEFAULT_MARKER_KEY, None)
+    if SHEET_DEFAULT_MARKER_KEY in stored:
+        merged[SHEET_DEFAULT_MARKER_KEY] = stored[SHEET_DEFAULT_MARKER_KEY]
     return merged
 
 
@@ -944,9 +960,11 @@ def update_project_evaluation_config(
         merged = merge_evaluation_config(stored_config, config)
         validate_evaluation_config_write(config, merged)
         eval_configs_list = config.get("evaluation_configs") or config.get("multi_field_evaluations") or []
-        # A project that gets its first grading-sheet method without a key
-        # of its own gets the 40 % key (rubric_structure.SHEET_DEFAULT_GRADE_PRESET).
-        merged = with_sheet_default_grade_scale(stored_config, merged, config)
+        # A marked project that gets its first grading-sheet method without
+        # a key of its own gets the 40 % key (rubric_structure.SHEET_DEFAULT_GRADE_PRESET).
+        merged = with_project_sheet_default_grade_scale_sync(
+            db, project.id, stored_config, merged, config
+        )
 
         # Every Notenschlüssel change is recorded — the key
         # retroactively rewrites grades people have already seen, so a grade

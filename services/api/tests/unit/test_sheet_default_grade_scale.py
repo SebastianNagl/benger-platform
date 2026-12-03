@@ -1,10 +1,12 @@
 """The 40 % Notenschlüssel a project gets with its first grading-sheet method.
 
 ``rubric_structure.with_sheet_default_grade_scale`` decides it for every
-writer of ``evaluation_config``: a project that starts to grade on a sheet
-without a key of its own gets the ``uebungsklausur`` key (pass at 40 %),
-while a project that already grades on a sheet with the platform default
-(no key, 50 %) keeps it, and a key someone chose is never replaced.
+writer of ``evaluation_config``: a project created from 2.109 on (marked with
+``SHEET_DEFAULT_MARKER_KEY``) that starts to grade on a sheet without a key
+of its own gets the ``uebungsklausur`` key (pass at 40 %). A project created
+before, or one that already grades on a sheet or with another method on the
+platform default (no key, 50 %), keeps it, and a key someone chose is never
+replaced.
 """
 
 import copy
@@ -15,11 +17,13 @@ from grade_scale_history import GRADE_SCALE_KEY, HISTORY_KEY
 from rubric_structure import (
     GRADE_SCALE_PRESETS,
     SHEET_DEFAULT_GRADE_PRESET,
+    SHEET_DEFAULT_MARKER_KEY,
     grade_scale_from_preset,
     grades_on_sheet,
     register_own_scale_metric,
     unregister_own_scale_metric,
     with_sheet_default_grade_scale,
+    with_sheet_default_marker,
 )
 from task_rubric_resolution import register_sheet_judge_metric, unregister_sheet_judge_metric
 
@@ -31,8 +35,16 @@ BLEU = {"id": "b1", "metric": "bleu", "enabled": True}
 OWN_SCALE_JUDGE = "test_own_scale_sheet_judge"
 
 
+MARK = {SHEET_DEFAULT_MARKER_KEY: "uebungsklausur"}
+
+
 def _config(*configs, **extra):
     return {"evaluation_configs": [dict(c) for c in configs], **extra}
+
+
+def _marked(*configs, **extra):
+    """A stored document of a project created from 2.109 on."""
+    return {**_config(*configs, **extra), **MARK}
 
 
 @pytest.fixture
@@ -90,8 +102,8 @@ class TestGradesOnSheet:
 
 class TestWithSheetDefaultGradeScale:
     def test_the_first_sheet_method_brings_the_40_percent_key(self):
-        stored = _config(BLEU)
-        written = _config(BLEU, RUBRIC_JUDGE)
+        stored = _marked({**BLEU, "enabled": False})
+        written = _marked(BLEU, RUBRIC_JUDGE)
         snapshot = copy.deepcopy((stored, written))
 
         out = with_sheet_default_grade_scale(stored, written)
@@ -102,34 +114,34 @@ class TestWithSheetDefaultGradeScale:
         assert (stored, written) == snapshot
 
     def test_a_new_project_without_a_stored_document(self):
-        out = with_sheet_default_grade_scale(None, _config(HUMAN_SHEET))
+        out = with_sheet_default_grade_scale(None, _marked(HUMAN_SHEET))
         assert out[GRADE_SCALE_KEY]["preset"] == "uebungsklausur"
 
     def test_a_project_that_already_grades_on_a_sheet_keeps_the_platform_default(self):
         """The projects that grade on a sheet without a key keep 50 %."""
-        stored = _config(RUBRIC_JUDGE)
-        written = _config(RUBRIC_JUDGE, HUMAN_SHEET)
+        stored = _marked(RUBRIC_JUDGE)
+        written = _marked(RUBRIC_JUDGE, HUMAN_SHEET)
         assert with_sheet_default_grade_scale(stored, written) is written
         assert GRADE_SCALE_KEY not in written
 
     def test_a_switched_off_sheet_method_counts_as_already_grading_on_a_sheet(self):
-        stored = _config({**RUBRIC_JUDGE, "enabled": False})
+        stored = _marked({**RUBRIC_JUDGE, "enabled": False})
         written = _config(RUBRIC_JUDGE)
         assert with_sheet_default_grade_scale(stored, written) is written
 
     def test_a_write_without_a_sheet_method_changes_nothing(self):
         written = _config(FALLOESUNG)
-        assert with_sheet_default_grade_scale({}, written) is written
+        assert with_sheet_default_grade_scale(MARK, written) is written
 
     @pytest.mark.parametrize("preset", ["standard", "uebungsklausur"])
     def test_a_written_key_is_never_replaced(self, preset):
         key = grade_scale_from_preset(preset)
         written = _config(RUBRIC_JUDGE, grade_scale=key)
-        assert with_sheet_default_grade_scale({}, written) is written
+        assert with_sheet_default_grade_scale(MARK, written) is written
 
     def test_a_stored_key_is_never_replaced(self):
         """Also when the written document lost it (a whole-document rebuild)."""
-        stored = _config(BLEU, grade_scale=grade_scale_from_preset("standard"))
+        stored = _marked(BLEU, grade_scale=grade_scale_from_preset("standard"))
         written = _config(RUBRIC_JUDGE)
         assert with_sheet_default_grade_scale(stored, written) is written
 
@@ -138,25 +150,68 @@ class TestWithSheetDefaultGradeScale:
         """An explicit null in the body clears the key on purpose."""
         written = _config(RUBRIC_JUDGE)
         body = {"evaluation_configs": written["evaluation_configs"], GRADE_SCALE_KEY: sent}
-        assert with_sheet_default_grade_scale({}, written, body) is written
+        assert with_sheet_default_grade_scale(MARK, written, body) is written
 
     def test_a_body_without_a_key_is_no_choice(self):
         written = _config(RUBRIC_JUDGE)
         body = {"evaluation_configs": written["evaluation_configs"]}
-        out = with_sheet_default_grade_scale({}, written, body)
+        out = with_sheet_default_grade_scale(MARK, written, body)
         assert out[GRADE_SCALE_KEY]["preset"] == "uebungsklausur"
 
     def test_a_key_someone_set_and_cleared_stays_cleared(self):
         trail = [{"from": None, "to": {"preset": "standard"}}, {"from": {"preset": "standard"}, "to": None}]
-        stored = _config(BLEU, **{HISTORY_KEY: trail})
+        stored = _marked(BLEU, **{HISTORY_KEY: trail})
         assert with_sheet_default_grade_scale(stored, _config(RUBRIC_JUDGE)) == _config(RUBRIC_JUDGE)
-        written = _config(RUBRIC_JUDGE, **{HISTORY_KEY: trail})
+        written = _marked(RUBRIC_JUDGE, **{HISTORY_KEY: trail})
         assert with_sheet_default_grade_scale(None, written) is written
 
     def test_a_sheet_judge_on_its_own_scale_gets_no_key(self, own_scale_sheet_judge):
         written = _config(own_scale_sheet_judge)
+        assert with_sheet_default_grade_scale(MARK, written) is written
+
+    def test_a_project_created_before_never_gets_the_key(self):
+        """No mark: the 297 projects without a key keep 50 %."""
+        written = _config(RUBRIC_JUDGE)
         assert with_sheet_default_grade_scale({}, written) is written
+        assert with_sheet_default_grade_scale(_config(BLEU), written) is written
+
+    def test_the_mark_counts_on_the_stored_document(self):
+        """A written mark marks only a project being created (no stored
+        document); a request cannot mark a project created before."""
+        written = _marked(RUBRIC_JUDGE)
+        assert with_sheet_default_grade_scale({}, written) is written
+        assert with_sheet_default_grade_scale(None, _config(RUBRIC_JUDGE)) == _config(RUBRIC_JUDGE)
+
+    def test_a_project_graded_by_falloesung_keeps_its_key(self):
+        """Falllösung reads the key, so a sheet judge added later does not
+        move its grades."""
+        stored = _marked(FALLOESUNG)
+        written = _marked(FALLOESUNG, RUBRIC_JUDGE)
+        assert with_sheet_default_grade_scale(stored, written) is written
+
+    def test_any_enabled_method_not_on_its_own_scale_keeps_the_key(self):
+        stored = _marked(BLEU)
+        written = _marked(BLEU, RUBRIC_JUDGE)
+        assert with_sheet_default_grade_scale(stored, written) is written
+
+    def test_a_method_on_its_own_scale_does_not_block_it(self, own_scale_sheet_judge):
+        stored = _marked(own_scale_sheet_judge)
+        out = with_sheet_default_grade_scale(stored, _marked(own_scale_sheet_judge, RUBRIC_JUDGE))
+        assert out[GRADE_SCALE_KEY]["preset"] == "uebungsklausur"
+
+    def test_a_switched_off_method_reads_no_key(self):
+        stored = _marked({**FALLOESUNG, "enabled": False})
+        out = with_sheet_default_grade_scale(stored, _marked(RUBRIC_JUDGE))
+        assert out[GRADE_SCALE_KEY]["preset"] == "uebungsklausur"
 
     def test_not_a_document(self):
-        assert with_sheet_default_grade_scale({}, None) is None
-        assert with_sheet_default_grade_scale({}, "x") == "x"
+        assert with_sheet_default_grade_scale(MARK, None) is None
+        assert with_sheet_default_grade_scale(MARK, "x") == "x"
+
+
+def test_the_marker_is_stamped_on_a_copy():
+    config = _config(BLEU)
+    out = with_sheet_default_marker(config)
+    assert out == {**config, SHEET_DEFAULT_MARKER_KEY: "uebungsklausur"}
+    assert SHEET_DEFAULT_MARKER_KEY not in config
+    assert with_sheet_default_marker(None) == MARK
