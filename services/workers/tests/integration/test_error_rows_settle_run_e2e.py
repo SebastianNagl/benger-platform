@@ -136,9 +136,15 @@ def test_graded_rows_below_the_pass_threshold_are_not_counted_as_errors(
 
 def _complete_immediate(db_conn, run, monkeypatch, *, graded=True):
     notified = []
-    monkeypatch.setattr(
-        tasks, "_notify_evaluation_failed", lambda db, ev, *a, **k: notified.append(ev.id)
-    )
+
+    class _Notifications:
+        @staticmethod
+        def create_notification(*, user_ids, **kwargs):
+            notified.append(list(user_ids))
+            return []
+
+    monkeypatch.setattr(tasks, "HAS_NOTIFICATION_SERVICE", True)
+    monkeypatch.setattr(tasks, "NotificationService", _Notifications)
     tasks._complete_immediate_run(
         db_conn, run.id, [], graded=graded, skipped_configs=[], annotation_id=None
     )
@@ -157,9 +163,26 @@ def test_grading_on_submit_whose_only_row_is_an_error_row_is_failed(
     assert finished.status == "failed"
     assert TRUNCATED in finished.error_message
     assert finished.eval_metadata["samples_errored"] == 1
-    assert notified == [run.id]
+    # The participant who submitted is never told (developer text, held gradings).
+    assert notified == []
     child = db_conn.query(EvaluationJudgeRun).filter(EvaluationJudgeRun.id == jr.id).one()
     assert child.status == "failed"
+
+
+def test_grading_on_submit_failure_notifies_the_staff_user_who_triggered_it(
+    db_conn, make_user, make_project, make_task, make_evaluation_run, monkeypatch,
+):
+    run, jr, (task_id,) = _scenario(db_conn, make_user, make_project, make_task, make_evaluation_run)
+    teacher = make_user()
+    run.eval_metadata = {**(run.eval_metadata or {}), "triggered_by": teacher.id}
+    db_conn.commit()
+    _row(db_conn, run.id, jr.id, task_id, error=TRUNCATED)
+
+    finished, notified = _complete_immediate(db_conn, run, monkeypatch)
+
+    assert finished.status == "failed"
+    assert TRUNCATED in finished.error_message
+    assert notified == [[teacher.id]]
 
 
 def test_grading_on_submit_with_one_graded_and_one_error_row_is_completed(
