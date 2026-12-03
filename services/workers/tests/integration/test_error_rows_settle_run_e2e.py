@@ -132,3 +132,62 @@ def test_graded_rows_below_the_pass_threshold_are_not_counted_as_errors(
     assert finished.status == "completed"
     assert finished.eval_metadata["samples_failed"] == 2
     assert finished.eval_metadata["samples_errored"] == 0
+
+
+def _complete_immediate(db_conn, run, monkeypatch, *, graded=True):
+    notified = []
+    monkeypatch.setattr(
+        tasks, "_notify_evaluation_failed", lambda db, ev, *a, **k: notified.append(ev.id)
+    )
+    tasks._complete_immediate_run(
+        db_conn, run.id, [], graded=graded, skipped_configs=[], annotation_id=None
+    )
+    db_conn.expire_all()
+    return db_conn.query(EvaluationRun).filter(EvaluationRun.id == run.id).one(), notified
+
+
+def test_grading_on_submit_whose_only_row_is_an_error_row_is_failed(
+    db_conn, make_user, make_project, make_task, make_evaluation_run, monkeypatch,
+):
+    run, jr, (task_id,) = _scenario(db_conn, make_user, make_project, make_task, make_evaluation_run)
+    _row(db_conn, run.id, jr.id, task_id, error=TRUNCATED)
+
+    finished, notified = _complete_immediate(db_conn, run, monkeypatch)
+
+    assert finished.status == "failed"
+    assert TRUNCATED in finished.error_message
+    assert finished.eval_metadata["samples_errored"] == 1
+    assert notified == [run.id]
+    child = db_conn.query(EvaluationJudgeRun).filter(EvaluationJudgeRun.id == jr.id).one()
+    assert child.status == "failed"
+
+
+def test_grading_on_submit_with_one_graded_and_one_error_row_is_completed(
+    db_conn, make_user, make_project, make_task, make_evaluation_run, monkeypatch,
+):
+    run, jr, (a, b) = _scenario(
+        db_conn, make_user, make_project, make_task, make_evaluation_run, tasks_n=2
+    )
+    _row(db_conn, run.id, jr.id, a)
+    _row(db_conn, run.id, jr.id, b, error=TRUNCATED)
+
+    finished, notified = _complete_immediate(db_conn, run, monkeypatch)
+
+    assert finished.status == "completed"
+    assert finished.error_message is None
+    assert finished.samples_evaluated == 2
+    assert finished.eval_metadata["samples_errored"] == 1
+    assert notified == []
+
+
+def test_grading_on_submit_with_nothing_to_grade_stays_completed(
+    db_conn, make_user, make_project, make_task, make_evaluation_run, monkeypatch,
+):
+    run, _jr, _tasks = _scenario(db_conn, make_user, make_project, make_task, make_evaluation_run)
+
+    finished, notified = _complete_immediate(db_conn, run, monkeypatch, graded=False)
+
+    assert finished.status == "completed"
+    assert "nothing_to_grade" in finished.eval_metadata
+    assert "samples_errored" not in finished.eval_metadata
+    assert notified == []
