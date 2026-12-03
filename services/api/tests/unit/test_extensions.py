@@ -278,7 +278,12 @@ class TestExtensionLoader:
         # metric_values.row_score and annotation_submission.tasks_closed_to.
         # 2.108 adds the provider-call deadline of a worker task
         # (ai_services.call_deadline.remaining_seconds).
-        assert CORE_API_VERSION == "2.108"
+        # 2.109 gives a new project's first grading-sheet method the 40 % key
+        # (rubric_structure.with_sheet_default_grade_scale and its marker).
+        # 2.110 lets a new project's Falllösung method hold the 40 % key back
+        # only once it graded something (task_rubric_service.
+        # sheet_default_grade_scale).
+        assert CORE_API_VERSION == "2.110"
 
     def test_tasks_with_feedback_for_user_empty_without_package(self):
         """Community edition: no human-feedback workflow -> empty set."""

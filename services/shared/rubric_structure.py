@@ -552,7 +552,25 @@ def normalize_grade_scale(scale: Dict[str, Any]) -> Dict[str, Any]:
         out["preset"] = scale["preset"]
     if _is_number(scale.get("max_points")):
         out["max_points"] = _coerce_points(scale["max_points"])
+    if grade_scale_is_default(scale):
+        out[GRADE_SCALE_ORIGIN_KEY] = DEFAULT_GRADE_SCALE_ORIGIN
     return out
+
+
+#: ``grade_scale.origin`` of a project key the platform wrote as the default
+#: (``with_sheet_default_grade_scale``) rather than one somebody chose. Such
+#: a key yields to a sheet's own key (``resolve_grade_scale``). Server-owned:
+#: a key sent in a request body is always somebody's choice.
+GRADE_SCALE_ORIGIN_KEY = "origin"
+DEFAULT_GRADE_SCALE_ORIGIN = "default"
+
+
+def grade_scale_is_default(scale: Any) -> bool:
+    """Whether ``scale`` is a project key the platform wrote as the default."""
+    return (
+        isinstance(scale, dict)
+        and scale.get(GRADE_SCALE_ORIGIN_KEY) == DEFAULT_GRADE_SCALE_ORIGIN
+    )
 
 
 def grade_scale_from_preset(
@@ -1172,6 +1190,29 @@ def metric_has_own_scale(metric: Optional[str]) -> bool:
     return bool(metric) and metric in _OWN_SCALE_METRICS
 
 
+#: Methods besides the grading-sheet ones (``grades_on_sheet``) that turn
+#: points into Notenpunkte off the project's Notenschlüssel: the Falllösung
+#: judge and its human Korrektur. An overlay adds its own with
+#: ``register_key_grading_metric``.
+_KEY_GRADING_METRICS: set[str] = {"llm_judge_falloesung", "korrektur_falloesung"}
+
+
+def register_key_grading_metric(metric: str) -> None:
+    """Declare that ``metric`` grades off the project's Notenschlüssel.
+    Registering twice is a no-op (reload-safe in dev)."""
+    _KEY_GRADING_METRICS.add(metric)
+
+
+def unregister_key_grading_metric(metric: str) -> None:
+    _KEY_GRADING_METRICS.discard(metric)
+
+
+def key_grading_metrics() -> frozenset:
+    """The metrics besides the grading-sheet ones that give Notenpunkte off
+    the project's key (``register_key_grading_metric``)."""
+    return frozenset(_KEY_GRADING_METRICS)
+
+
 def grade_scale_applies(project_config: Any) -> bool:
     """Whether the Notenschlüssel (Notenpunkte 0-18) grades this project.
 
@@ -1195,6 +1236,147 @@ def grade_scale_applies(project_config: Any) -> bool:
     if not enabled:
         return True
     return not all(metric_has_own_scale(c.get("metric")) for c in enabled)
+
+
+#: The Notenschlüssel a project created from 2.109 on gets when it starts to
+#: grade on a grading sheet without a key of its own: the key examiners use
+#: for their exams, which passes at 40 %. Projects created before keep the
+#: platform default (``standard``, 50 %) when they store no key.
+SHEET_DEFAULT_GRADE_PRESET = "uebungsklausur"
+
+#: The ``evaluation_config`` key that marks a project created from 2.109 on,
+#: the only projects ``with_sheet_default_grade_scale`` gives the 40 % key.
+#: Server-owned: written at creation (``with_sheet_default_marker``), kept by
+#: every write and never taken from a request body.
+SHEET_DEFAULT_MARKER_KEY = "grade_scale_default"
+
+#: The human grading by Bewertungsbogen, which grades on the task's sheet
+#: like the sheet judges do.
+HUMAN_SHEET_METRIC = "korrektur_custom"
+
+
+def with_sheet_default_marker(config: Any) -> Dict[str, Any]:
+    """``config`` (an ``evaluation_config`` document or ``None``) marked as a
+    project that gets the 40 % key with its first grading-sheet method.
+    Returns a new dict; the input is not mutated."""
+    out = dict(config) if isinstance(config, dict) else {}
+    out[SHEET_DEFAULT_MARKER_KEY] = SHEET_DEFAULT_GRADE_PRESET
+    return out
+
+
+def grades_on_sheet(project_config: Any) -> bool:
+    """Whether this ``evaluation_config`` has a method that grades on the
+    task's grading sheet and reads its grade off the Notenschlüssel: a sheet
+    judge (``task_rubric_resolution.is_rubric_judge``) or the human
+    Korrektur by Bewertungsbogen, switched on or not, unless the method
+    grades on a scale of its own (``metric_has_own_scale``)."""
+    from task_rubric_resolution import is_rubric_judge
+
+    if not isinstance(project_config, dict):
+        return False
+    configs = project_config.get("evaluation_configs")
+    if not isinstance(configs, list):
+        return False
+    return any(
+        isinstance(c, dict)
+        and not metric_has_own_scale(c.get("metric"))
+        and (is_rubric_judge(c) or c.get("metric") == HUMAN_SHEET_METRIC)
+        for c in configs
+    )
+
+
+def reads_grade_scale(project_config: Any) -> bool:
+    """Whether an enabled method of this ``evaluation_config`` other than a
+    grading-sheet one gives Notenpunkte off the Notenschlüssel (Falllösung,
+    or a method registered with ``register_key_grading_metric``). Metrics
+    that give no Notenpunkte (bleu, exact_match, a classic judge) do not."""
+    if not isinstance(project_config, dict):
+        return False
+    configs = project_config.get("evaluation_configs")
+    if not isinstance(configs, list):
+        return False
+    return any(
+        isinstance(c, dict)
+        and c.get("enabled") is not False
+        and c.get("metric") in _KEY_GRADING_METRICS
+        and not metric_has_own_scale(c.get("metric"))
+        for c in configs
+    )
+
+
+def with_sheet_default_grade_scale(
+    stored_config: Any,
+    written_config: Any,
+    body: Any = None,
+    *,
+    key_graded: Optional[bool] = None,
+) -> Any:
+    """The written ``evaluation_config`` with the 40 % key when this write
+    gives a marked project its first grading-sheet method.
+
+    Only a project marked with ``SHEET_DEFAULT_MARKER_KEY`` gets the key
+    (``SHEET_DEFAULT_GRADE_PRESET``): the stored document carries the mark,
+    or, when the project is being created (``stored_config`` is ``None``),
+    the written one. The key is then written only when the stored document
+    had no sheet method (``grades_on_sheet``) and no enabled method that
+    already gave Notenpunkte off the key (``reads_grade_scale``) to stored
+    gradings, the
+    written one has a sheet method, neither stores a key, the request did
+    not send one (``body``, the request's own document, saying anything
+    about ``grade_scale`` is a choice, an explicit null included) and
+    nobody ever set or cleared the key (an entry in ``grade_scale_history``
+    of either document). Any other write is returned unchanged, so a key
+    someone chose is never replaced and no grade a project already gives
+    moves.
+
+    ``key_graded`` says whether such a method already graded something
+    (``task_rubric_service.project_has_key_gradings``): ``False`` lets the
+    key through, since no grade can move; ``None`` (not checked) keeps the
+    project on its key, as when it did grade. Writers that hold a session
+    use ``task_rubric_service.sheet_default_grade_scale(_sync)``, which
+    checks it.
+
+    The key carries the default origin (``grade_scale_is_default``), so a
+    sheet with a key of its own keeps grading on it, whether the sheet came
+    before the method or after (``resolve_grade_scale``).
+
+    Pure: returns a new document when it adds the key, never mutates its
+    inputs. Call it before ``grade_scale_history.apply_grade_scale_write``,
+    which then records the new key in the trail.
+    """
+    from grade_scale_history import GRADE_SCALE_KEY, HISTORY_KEY
+
+    if not isinstance(written_config, dict):
+        return written_config
+    marked = written_config if stored_config is None else stored_config
+    if (
+        not isinstance(marked, dict)
+        or marked.get(SHEET_DEFAULT_MARKER_KEY) != SHEET_DEFAULT_GRADE_PRESET
+    ):
+        return written_config
+    stored = stored_config if isinstance(stored_config, dict) else {}
+    if isinstance(body, dict) and GRADE_SCALE_KEY in body:
+        return written_config
+    if written_config.get(GRADE_SCALE_KEY) is not None:
+        return written_config
+    if (
+        stored.get(GRADE_SCALE_KEY) is not None
+        or stored.get(HISTORY_KEY)
+        or written_config.get(HISTORY_KEY)
+    ):
+        return written_config
+    if (
+        grades_on_sheet(stored)
+        or (reads_grade_scale(stored) and key_graded is not False)
+        or not grades_on_sheet(written_config)
+    ):
+        return written_config
+    out = dict(written_config)
+    out[GRADE_SCALE_KEY] = {
+        **grade_scale_from_preset(SHEET_DEFAULT_GRADE_PRESET),
+        GRADE_SCALE_ORIGIN_KEY: DEFAULT_GRADE_SCALE_ORIGIN,
+    }
+    return out
 
 
 def rubric_mirror_text(rubric: Any, project_config: Any) -> str:
@@ -1338,8 +1520,10 @@ def resolve_grade_scale(project_config: Any, rubric: Any = None) -> Optional[Dic
     """The Notenschlüssel that governs a grading, in contract order.
 
     1. ``project_config["grade_scale"]`` — the EXAM's key (usually
-       ``unit: "percent"``). Assessment policy belongs to the exam, so it
-       wins over anything a single sheet carries.
+       ``unit: "percent"``). Assessment policy belongs to the exam, so a key
+       somebody chose wins over anything a single sheet carries. A key the
+       platform wrote as the default (``grade_scale_is_default``) yields to
+       the sheet's own key.
     2. ``rubric.grade_scale`` — a legacy / imported per-sheet key (absolute
        ``unit: "BE"`` points).
     3. ``None`` — the platform default (the ``standard`` preset scaled to
@@ -1349,20 +1533,18 @@ def resolve_grade_scale(project_config: Any, rubric: Any = None) -> Optional[Dic
     ``None``); ``rubric`` may be a ``TaskRubric`` row, any object with a
     ``grade_scale`` attribute, or a plain dict.
     """
-    if isinstance(project_config, dict):
-        found = _scale_or_none(project_config.get("grade_scale"))
-        if found is not None:
-            return found
+    sheet_scale = None
     if rubric is not None:
-        candidate = (
+        sheet_scale = _scale_or_none(
             rubric.get("grade_scale")
             if isinstance(rubric, dict)
             else getattr(rubric, "grade_scale", None)
         )
-        found = _scale_or_none(candidate)
-        if found is not None:
+    if isinstance(project_config, dict):
+        found = _scale_or_none(project_config.get("grade_scale"))
+        if found is not None and not (grade_scale_is_default(found) and sheet_scale is not None):
             return found
-    return None
+    return sheet_scale
 
 
 def grade_for_rubric(
@@ -1379,12 +1561,12 @@ def grade_for_rubric(
     if not _is_number(total) or float(total) <= 0:
         total = fallback_total
     project_scale = (
-        _scale_or_none((project_config or {}).get("grade_scale"))
+        _scale_or_none(project_config.get("grade_scale"))
         if isinstance(project_config, dict)
         else None
     )
-    scale = project_scale if project_scale is not None else resolve_grade_scale(None, rubric)
+    scale = resolve_grade_scale(project_config, rubric)
     grade, passed = grade_from_points(points, total, scale)
-    if project_scale is not None:
+    if project_scale is not None and scale is project_scale:
         return grade, passed, "project"
     return grade, passed, effective_grade_scale(scale, total)["source"]

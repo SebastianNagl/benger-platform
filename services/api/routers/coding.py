@@ -50,6 +50,7 @@ from feature_flags.deps import require_variant_experiments
 from models import CodeValidation, CodingProject, Generation, ResponseGeneration
 from project_models import Project, Task
 from routers.projects.deps import ProjectAccess, require_project_access
+from rubric_structure import with_sheet_default_marker
 from services.project_access import (
     can_read_all_task_content_async,
     check_project_accessible_async,
@@ -340,6 +341,8 @@ async def create_coding_project(
         is_public=False,
         seb_required=bool(source.seb_required),
         seb_config=seb.portable_seb_config(source.seb_config) if source.seb_required else None,
+        # A new project: its first grading-sheet method brings the 40 % key.
+        evaluation_config=with_sheet_default_marker(None),
     )
     db.add(project)
     await db.flush()

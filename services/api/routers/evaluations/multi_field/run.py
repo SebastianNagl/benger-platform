@@ -120,6 +120,8 @@ def _store_configs_if_unconfigured(db, user, project_id: str, evaluation_configs
         merge_evaluation_config,
         validate_evaluation_config_write,
     )
+    from grade_scale_history import apply_grade_scale_write
+    from task_rubric_service import sheet_default_grade_scale_sync
     from task_rubric_service import remirror_project_rubrics_sync, rubric_mirrors_changed
 
     def _configured(project) -> bool:
@@ -151,6 +153,13 @@ def _store_configs_if_unconfigured(db, user, project_id: str, evaluation_configs
         body = {"evaluation_configs": [c.dict() for c in evaluation_configs]}
         merged = merge_evaluation_config(stored, body)
         validate_evaluation_config_write(body, merged)
+        # A marked project's first grading-sheet method brings the 40 % key,
+        # recorded in the key's trail, as on PUT .../evaluation-config.
+        merged = apply_grade_scale_write(
+            stored,
+            sheet_default_grade_scale_sync(db, project.id, stored, merged, body),
+            actor_id=str(user.id),
+        )
         merged["label_config_version"] = project.label_config_version
         project.evaluation_config = merged
         # As PUT .../evaluation-config does after a save.
