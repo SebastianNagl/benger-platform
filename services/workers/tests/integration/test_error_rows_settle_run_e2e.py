@@ -163,26 +163,10 @@ def test_grading_on_submit_whose_only_row_is_an_error_row_is_failed(
     assert finished.status == "failed"
     assert TRUNCATED in finished.error_message
     assert finished.eval_metadata["samples_errored"] == 1
-    # The participant who submitted is never told (developer text, held gradings).
+    # A failed grading on submit notifies nobody, like its timeout path.
     assert notified == []
     child = db_conn.query(EvaluationJudgeRun).filter(EvaluationJudgeRun.id == jr.id).one()
     assert child.status == "failed"
-
-
-def test_grading_on_submit_failure_notifies_the_staff_user_who_triggered_it(
-    db_conn, make_user, make_project, make_task, make_evaluation_run, monkeypatch,
-):
-    run, jr, (task_id,) = _scenario(db_conn, make_user, make_project, make_task, make_evaluation_run)
-    teacher = make_user()
-    run.eval_metadata = {**(run.eval_metadata or {}), "triggered_by": teacher.id}
-    db_conn.commit()
-    _row(db_conn, run.id, jr.id, task_id, error=TRUNCATED)
-
-    finished, notified = _complete_immediate(db_conn, run, monkeypatch)
-
-    assert finished.status == "failed"
-    assert TRUNCATED in finished.error_message
-    assert notified == [[teacher.id]]
 
 
 def test_grading_on_submit_with_one_graded_and_one_error_row_is_completed(

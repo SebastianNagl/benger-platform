@@ -3075,16 +3075,14 @@ def _notify_immediate_grading_received(
 
 
 def _notify_evaluation_failed(db, evaluation, error_message: Optional[str] = None) -> None:
-    """Tell the user who started an evaluation run that it failed.
+    """Tell the user who started a batch evaluation run that it failed.
 
     Called at every place a batch run turns ``failed``, after the status is
     committed. ``data`` carries the variables of the localized
     ``notifications.content.evaluation_failed`` texts (project_name,
     error_message); the frontend shows the notification as an error toast.
-    A grading on submit whose rows are all error rows comes here only when
-    a staff user other than the participant triggered it
-    (:func:`_complete_immediate_run`); the participant is never told.
-    Never raises.
+    Immediate (per-submission) gradings have their own
+    surface and never come here. Never raises.
     """
     try:
         meta = evaluation.eval_metadata or {}
@@ -3518,13 +3516,6 @@ def _complete_immediate_run(
                 }
 
         db.commit()
-        staff_trigger = (eval_run.eval_metadata or {}).get("triggered_by")
-        if (
-            eval_run.status == "failed"
-            and staff_trigger
-            and staff_trigger != eval_run.created_by
-        ):
-            _notify_evaluation_failed(db, eval_run)
 
 
 def _settle_immediate_grading(
