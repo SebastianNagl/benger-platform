@@ -378,6 +378,48 @@ describe('ProjectCreationWizard — draft mode', () => {
     expect(draftsAPI().create).toHaveBeenCalledTimes(1)
   })
 
+  it('gives the draft controls their own footer row on a phone, with the primary action on the right', async () => {
+    // jsdom has no layout, so this pins the classes that keep the footer
+    // inside a 320px screen: the draft status and discard button wrap onto a
+    // full-width row placed first, Back and Next share the row below, and
+    // from sm up the footer is one row again.
+    registerWizardDraftPolicy(policy)
+    const user = userEvent.setup()
+    render(<ProjectCreationWizard />)
+    const footer = screen.getByTestId('project-create-footer')
+    expect(footer).toHaveClass('flex', 'flex-wrap')
+    // No draft yet on step 1: only Cancel and Next, no extras row.
+    expect(
+      screen.queryByTestId('project-create-footer-extras'),
+    ).not.toBeInTheDocument()
+    expect(screen.getByTestId('project-create-next-button')).toHaveClass(
+      'ml-auto',
+    )
+
+    await startDraft(user)
+    const extras = screen.getByTestId('project-create-footer-extras')
+    expect(extras.parentElement).toBe(footer)
+    expect(extras).toHaveClass(
+      'order-first',
+      'w-full',
+      'flex-wrap',
+      'sm:order-none',
+      'sm:w-auto',
+    )
+    expect(within(extras).getByTestId('wizard-draft-status')).toBeVisible()
+    expect(
+      within(extras).getByTestId('wizard-draft-discard-button'),
+    ).toBeVisible()
+    // Back and the primary action stay outside the wrapping row, in that
+    // order, so Back keeps the left and the primary action the right.
+    const back = screen.getByTestId('project-create-back-button')
+    const next = screen.getByTestId('project-create-next-button')
+    expect(back.parentElement).toBe(footer)
+    expect(next.parentElement).toBe(footer)
+    expect(Array.from(footer.children)).toEqual([back, extras, next])
+    expect(next).toHaveClass('ml-auto')
+  })
+
   it('saves a few seconds after an edit', async () => {
     registerWizardDraftPolicy(policy)
     jest.useFakeTimers()
