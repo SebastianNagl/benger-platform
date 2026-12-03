@@ -1856,7 +1856,7 @@ export function EvaluationResults({
                       // Calculate actual progress from passed + failed samples
                       width:
                         evaluation.samples_evaluated > 0
-                          ? `${Math.min(100, Math.max(5, ((evaluation.progress.samples_passed + evaluation.progress.samples_failed) / evaluation.samples_evaluated) * 100))}%`
+                          ? `${Math.min(100, Math.max(5, ((evaluation.progress.samples_passed + evaluation.progress.samples_failed + (evaluation.progress.samples_errored ?? 0)) / evaluation.samples_evaluated) * 100))}%`
                           : '5%',
                     }}
                   />
@@ -1865,7 +1865,8 @@ export function EvaluationResults({
                   {t('evaluation.multiFieldResults.samplesProcessed', {
                     processed:
                       evaluation.progress.samples_passed +
-                      evaluation.progress.samples_failed,
+                      evaluation.progress.samples_failed +
+                      (evaluation.progress.samples_errored ?? 0),
                     total: evaluation.samples_evaluated,
                   })}
                 </p>
@@ -1988,6 +1989,13 @@ export function EvaluationResults({
                       count: evaluation.progress.samples_failed,
                     })}
                   </span>
+                  {(evaluation.progress.samples_errored ?? 0) > 0 && (
+                    <span className="text-amber-600 dark:text-amber-400">
+                      {t('evaluation.multiFieldResults.erroredCount', {
+                        count: evaluation.progress.samples_errored,
+                      })}
+                    </span>
+                  )}
                   {evaluation.progress.samples_skipped > 0 && (
                     <span className="text-zinc-500 dark:text-zinc-400">
                       {t('evaluation.multiFieldResults.skippedCount', {

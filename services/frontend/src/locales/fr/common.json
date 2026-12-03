@@ -4744,6 +4744,7 @@
       "noConfigsFound": "Aucune configuration d'évaluation trouvée",
       "passedCount": "{count} réussis",
       "failedCount": "{count} échoués",
+      "erroredCount": "{count} en erreur (non évalués)",
       "skippedCount": "{count} ignorés",
       "completedAgo": "Terminé {time}",
       "startedAgo": "Démarré {time}",

@@ -88,6 +88,7 @@ export interface SampleEvaluationResult {
   progress: {
     samples_passed: number
     samples_failed: number
+    samples_errored?: number
     samples_skipped: number
   }
 }

@@ -38,7 +38,7 @@ def _judge_run(db_conn, run_id):
     return jr
 
 
-def _row(db_conn, run_id, jr_id, task_id, *, error=None, passed=False):
+def _row(db_conn, run_id, jr_id, task_id, *, error=None, passed=False, error_type="truncated"):
     metrics = (
         {"llm_judge_rubric": {"value": None, "error": error}}
         if error
@@ -59,8 +59,8 @@ def _row(db_conn, run_id, jr_id, task_id, *, error=None, passed=False):
             metrics=metrics,
             passed=passed,
             error_message=error,
-            error_type="truncated" if error else None,
-            truncated=bool(error),
+            error_type=error_type if error else None,
+            truncated=bool(error) and error_type == "truncated",
         )
     )
     db_conn.commit()
@@ -167,7 +167,7 @@ def test_error_rows_stay_out_of_the_failed_count_and_the_pass_rate(
 
     assert finished.status == "completed"
     meta = finished.eval_metadata
-    assert (meta["samples_passed"], meta["samples_failed"], meta["samples_errored"]) == (1, 1, 1)
+    assert (meta["samples_passed"], meta["samples_failed_graded"], meta["samples_errored"]) == (1, 1, 1)
     # Over the two graded rows, not the three samples.
     assert meta["pass_rate"] == 0.5
     # The completion notice to the run's starter says the same.
@@ -178,6 +178,78 @@ def test_error_rows_stay_out_of_the_failed_count_and_the_pass_rate(
     )
     assert data["pass_rate"] == 0.5
     assert data["samples_errored"] == 1
+
+
+TIMED_OUT = "judge call timed out after 600s"
+
+
+def test_a_retry_that_regrades_error_rows_counts_each_grade_once(
+    db_conn, make_user, make_project, make_task, make_evaluation_run, monkeypatch,
+):
+    # Both judge calls time out: the sub-tasks counted two failed samples.
+    run, jr, (a, b) = _scenario(
+        db_conn, make_user, make_project, make_task, make_evaluation_run, tasks_n=2
+    )
+    for task_id in (a, b):
+        _row(db_conn, run.id, jr.id, task_id, error=TIMED_OUT, error_type="timeout")
+    run.samples_evaluated = 2
+    run.eval_metadata = {
+        **(run.eval_metadata or {}),
+        "samples_passed": 0,
+        "samples_failed": 2,
+    }
+    db_conn.commit()
+    assert _finalize(db_conn, run).status == "failed"
+
+    # Retry puts the failed run back to pending and regrades both cells into the same run and judge run, through the
+    # sub-tasks' own upsert and counter bump: cell a passes, cell b fails.
+    regraded = [
+        {
+            "id": str(uuid.uuid4()),
+            "evaluation_id": run.id,
+            "judge_run_id": jr.id,
+            "task_id": task_id,
+            "field_name": f"cfg|loesung|musterloesung|{task_id}",
+            "evaluation_config_id": "cfg",
+            "answer_type": "text",
+            "ground_truth": "",
+            "prediction": "",
+            "metrics": {"llm_judge_rubric": {"value": score}},
+            "passed": passed,
+        }
+        for task_id, score, passed in ((a, 0.9, True), (b, 0.1, False))
+    ]
+    run.status, run.error_message, run.completed_at = "pending", None, None
+    db_conn.commit()
+    added, passed, failed, _ = tasks._bulk_upsert_task_evaluations(db_conn, regraded)
+    tasks._bump_evaluation_counters(
+        db_conn, evaluation_id=run.id,
+        samples_evaluated=added, samples_passed=passed, samples_failed=failed,
+    )
+    db_conn.commit()
+    messages = []
+
+    class _Notifications:
+        @staticmethod
+        def create_notification(*, message, data, **kwargs):
+            messages.append((message, data))
+            return []
+
+    monkeypatch.setattr(tasks, "HAS_NOTIFICATION_SERVICE", True)
+    monkeypatch.setattr(tasks, "NotificationService", _Notifications)
+
+    finished = _finalize(db_conn, run)
+
+    assert finished.status == "completed"
+    meta = finished.eval_metadata
+    # One cell passed, one failed, none errored: 50 %.
+    assert meta["samples_passed"] == 1
+    assert meta["samples_failed_graded"] == 1
+    assert meta["samples_errored"] == 0
+    assert meta["pass_rate"] == 0.5
+    (message, data), = [(m, d) for m, d in messages if m.startswith("Evaluation completed")]
+    assert message == "Evaluation completed: 2 samples evaluated, pass rate 50.0%"
+    assert data["pass_rate"] == 0.5
 
 
 def _complete_immediate(db_conn, run, monkeypatch, *, graded=True):

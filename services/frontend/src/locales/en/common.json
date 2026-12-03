@@ -4744,6 +4744,7 @@
       "noConfigsFound": "No evaluation configurations found",
       "passedCount": "{count} passed",
       "failedCount": "{count} failed",
+      "erroredCount": "{count} with errors (not graded)",
       "skippedCount": "{count} skipped",
       "completedAgo": "Completed {time}",
       "startedAgo": "Started {time}",

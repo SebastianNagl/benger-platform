@@ -42,13 +42,6 @@ async def _model_name(db: AsyncSession, model_id) -> Optional[str]:
     ).scalar_one_or_none()
 
 
-def _count(value) -> int:
-    """A stored or counted number as an int, 0 for anything else (a mock, None)."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return 0
-    return int(value)
-
-
 async def _sample_outcomes(db: AsyncSession, evaluation) -> Dict[str, Any]:
     """How the run's samples ended: ``passed`` and ``failed`` are graded rows,
     ``errored`` rows with an error (a judge answer cut off at its budget, a
@@ -67,28 +60,24 @@ async def _sample_outcomes(db: AsyncSession, evaluation) -> Dict[str, Any]:
         TaskEvaluation.error_type.isnot(None),
         TaskEvaluation.error_message.isnot(None),
     )
-    meta = evaluation.eval_metadata if isinstance(evaluation.eval_metadata, dict) else {}
-    try:
-        row = (
-            await db.execute(
-                select(
-                    func.count(TaskEvaluation.id),
-                    func.count(TaskEvaluation.id).filter(errored_row),
-                    func.count(TaskEvaluation.id).filter(
-                        and_(~errored_row, TaskEvaluation.passed.is_(True))
-                    ),
-                ).where(TaskEvaluation.evaluation_id == evaluation.id)
-            )
-        ).one()
-        total, errored, passed = (_count(v) for v in row)
-    except Exception:
-        total = errored = passed = 0
+    total, errored, passed = (
+        await db.execute(
+            select(
+                func.count(TaskEvaluation.id),
+                func.count(TaskEvaluation.id).filter(errored_row),
+                func.count(TaskEvaluation.id).filter(
+                    and_(~errored_row, TaskEvaluation.passed.is_(True))
+                ),
+            ).where(TaskEvaluation.evaluation_id == evaluation.id)
+        )
+    ).one()
     if total > 0:
         failed = total - errored - passed
     else:
-        passed = _count(meta.get("samples_passed"))
-        errored = _count(meta.get("samples_errored"))
-        failed = max(0, _count(meta.get("samples_failed")) - errored)
+        meta = evaluation.eval_metadata or {}
+        passed = int(meta.get("samples_passed") or 0)
+        errored = int(meta.get("samples_errored") or 0)
+        failed = max(0, int(meta.get("samples_failed") or 0) - errored)
     graded = passed + failed
     return {
         "passed": passed,
@@ -344,6 +333,7 @@ async def get_project_evaluation_results(
                 evaluation.model_id == "human" and eval_type in HUMAN_GRADED_METRICS
             )
 
+            outcomes = await _sample_outcomes(db, evaluation)
             results.append(
                 {
                     "evaluation_id": evaluation.id,
@@ -378,12 +368,9 @@ async def get_project_evaluation_results(
                     "evaluation_configs": eval_configs,
                     "results_by_config": parsed_results,
                     "progress": {
-                        "samples_passed": evaluation.eval_metadata.get("samples_passed", 0)
-                        if evaluation.eval_metadata
-                        else 0,
-                        "samples_failed": evaluation.eval_metadata.get("samples_failed", 0)
-                        if evaluation.eval_metadata
-                        else 0,
+                        "samples_passed": outcomes["passed"],
+                        "samples_failed": outcomes["failed"],
+                        "samples_errored": outcomes["errored"],
                         "samples_skipped": evaluation.eval_metadata.get("samples_skipped", 0)
                         if evaluation.eval_metadata
                         else 0,

@@ -5568,14 +5568,15 @@ def finalize_evaluation_run(
         samples_failed_total = int(meta.get("samples_failed", 0) or 0)
 
         _settle_run_outcome(db, evaluation, any_child_completed, child_runs)
-        # The sub-tasks counted an error row as failed. An error row holds no
-        # grade: it is counted apart (samples_errored) and stays out of the
-        # failed count and the pass rate, which run over graded rows only.
+        # samples_failed is the sub-tasks' running counter, an error row
+        # included, and later regrades bump it by deltas on that basis, so it
+        # stays as it is. An error row holds no grade: the failed grades
+        # (samples_failed_graded) and the pass rate leave it out.
         samples_errored_total = int(
             (evaluation.eval_metadata or {}).get("samples_errored", 0) or 0
         )
-        samples_failed_total = max(0, samples_failed_total - samples_errored_total)
-        samples_graded_total = samples_passed_total + samples_failed_total
+        samples_failed_graded = max(0, samples_failed_total - samples_errored_total)
+        samples_graded_total = samples_passed_total + samples_failed_graded
         evaluation.completed_at = _dt.now()
         evaluation.metrics = final_metrics
         evaluation.has_sample_results = True
@@ -5612,6 +5613,7 @@ def finalize_evaluation_run(
             **(evaluation.eval_metadata or {}),
             "samples_passed": samples_passed_total,
             "samples_failed": samples_failed_total,
+            "samples_failed_graded": samples_failed_graded,
             "pass_rate": (
                 samples_passed_total / samples_graded_total
                 if samples_graded_total > 0 else 0

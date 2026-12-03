@@ -81,6 +81,7 @@ jest.mock('@/contexts/I18nContext', () => ({
         'evaluation.multiFieldResults.passedCount': `${params?.count ?? 0} passed`,
         'evaluation.multiFieldResults.failedCount': `${params?.count ?? 0} failed`,
         'evaluation.multiFieldResults.skippedCount': `${params?.count ?? 0} skipped`,
+        'evaluation.multiFieldResults.erroredCount': `${params?.count ?? 0} with errors (not graded)`,
         'evaluation.multiFieldResults.unknown': 'Unknown',
         'evaluation.multiFieldResults.justNow': 'just now',
         'evaluation.multiFieldResults.minutesAgo': `${params?.count ?? 0} minutes ago`,
@@ -684,6 +685,46 @@ describe('EvaluationResults', () => {
         expect(screen.getByText('41 passed')).toBeInTheDocument()
       })
       expect(screen.queryByText('0 skipped')).not.toBeInTheDocument()
+    })
+
+    it('counts error rows apart from failed grades in the footer', async () => {
+      // One passed, one failed, one judge call cut off: the error row is not
+      // a failed grade.
+      setupCompletedEvaluation({
+        progress: {
+          samples_passed: 1,
+          samples_failed: 1,
+          samples_errored: 1,
+          samples_skipped: 0,
+        },
+      })
+
+      render(<EvaluationResults projectId="project-123" />)
+
+      await waitFor(() => {
+        expect(screen.getByText('1 failed')).toBeInTheDocument()
+        expect(
+          screen.getByText('1 with errors (not graded)')
+        ).toBeInTheDocument()
+      })
+    })
+
+    it('shows no error count when no row errored', async () => {
+      setupCompletedEvaluation({
+        progress: {
+          samples_passed: 41,
+          samples_failed: 9,
+          samples_errored: 0,
+          samples_skipped: 0,
+        },
+      })
+
+      render(<EvaluationResults projectId="project-123" />)
+
+      await waitFor(() => {
+        expect(screen.getByText('9 failed')).toBeInTheDocument()
+      })
+      expect(screen.queryByText(/not graded/)).not.toBeInTheDocument()
     })
 
     it('renders truncated evaluation ID in footer', async () => {

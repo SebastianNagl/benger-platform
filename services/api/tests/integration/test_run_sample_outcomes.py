@@ -128,6 +128,25 @@ class TestRunSampleOutcomes:
         }
 
     @pytest.mark.asyncio
+    async def test_project_results_progress_counts_error_rows_apart(
+        self, async_test_client, async_test_db
+    ):
+        # The project page's per-run card: the stored counter holds the error
+        # row as failed, the progress served shows it as errored.
+        user, run = await _seed(
+            async_test_db, ["ok", "fail", "error"],
+            meta={"samples_passed": 1, "samples_failed": 2},
+        )
+        body = await _get(
+            async_test_client, user,
+            f"/api/evaluations/run/results/project/{run.project_id}",
+        )
+        (card,) = [e for e in body["evaluations"] if e["evaluation_id"] == run.id]
+        assert card["progress"]["samples_passed"] == 1
+        assert card["progress"]["samples_failed"] == 1
+        assert card["progress"]["samples_errored"] == 1
+
+    @pytest.mark.asyncio
     async def test_sample_rows_carry_their_error_type(self, async_test_client, async_test_db):
         user, run = await _seed(async_test_db, ["ok", "error"])
         body = await _get(async_test_client, user, f"/api/evaluations/{run.id}/samples")
