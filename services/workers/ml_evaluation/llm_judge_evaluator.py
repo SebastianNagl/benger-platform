@@ -387,12 +387,20 @@ def _judge_retry_backoff(attempt: int) -> float:
 # judges (``judge_call``) raise theirs to the same ceiling.
 JUDGE_MAX_ESCALATED_TOKENS = 64000
 # A provider message that refuses the output budget itself (mirror of the
-# extension's ``judge_call.BUDGET_REFUSAL``): the raised budget is then
-# taken back.
+# extension's ``judge_call.BUDGET_REFUSAL``).
 _BUDGET_REFUSAL = re.compile(
     r"max[_ ]?(?:output[_ ]?|completion[_ ]?)?tokens|(?:output|completion)[_ ]tokens?|token limit|context length",
     re.IGNORECASE,
 )
+# The limit such a refusal states ("max_tokens is too large: 64000 > 40960",
+# "supports at most 40960 completion tokens").
+_STATED_BUDGET_LIMIT = re.compile(r"(?:>|at most)\s*(\d+)", re.IGNORECASE)
+
+
+def stated_budget_limit(error: str) -> Optional[int]:
+    """The output limit a budget refusal states, or None."""
+    match = _STATED_BUDGET_LIMIT.search(error)
+    return int(match.group(1)) if match else None
 
 
 def declared_max_output_tokens(model_row: Any) -> Optional[int]:
@@ -2082,11 +2090,13 @@ class LLMJudgeEvaluator(BaseEvaluator):
             usage_all["total_tokens"] += int(total or 0)
 
         # A cut-off answer gets one more attempt with twice the budget
-        # (escalated_judge_max_tokens); a provider that refuses the raised
-        # budget gets the earlier one back.
+        # (escalated_judge_max_tokens). A provider that refuses the raised
+        # budget is asked once more with the limit it states, when that is
+        # above the budget that was cut; otherwise the cut answer's failure
+        # is returned, since the same budget would be cut again.
         max_tokens = self.max_tokens
-        budget_before_escalation: Optional[int] = None
-        escalated = False
+        cut_budget: Optional[int] = None
+        cut_failure: Optional[Dict[str, Any]] = None
 
         def call_meta(base: Dict[str, Any], **extra: Any) -> Dict[str, Any]:
             return {
@@ -2130,22 +2140,34 @@ class LLMJudgeEvaluator(BaseEvaluator):
                 counted = True
 
                 if not response.get("success"):
-                    if (
-                        budget_before_escalation is not None
-                        and _BUDGET_REFUSAL.search(str(response.get("error") or ""))
-                        and attempt < self.max_retries - 1
-                    ):
-                        # The provider refuses the raised budget: the
-                        # earlier one again.
+                    refusal = str(response.get("error") or "")
+                    if cut_failure is not None and _BUDGET_REFUSAL.search(refusal):
+                        stated = stated_budget_limit(refusal)
+                        if stated is not None and self.max_output_tokens:
+                            stated = min(stated, self.max_output_tokens)
+                        retry_with = (
+                            stated
+                            if stated is not None
+                            and cut_budget < stated < max_tokens
+                            and attempt < self.max_retries - 1
+                            else None
+                        )
                         judge_retries.append(
                             {
                                 "attempt": attempt + 1,
                                 "error_type": "budget_refused",
                                 "max_tokens": max_tokens,
-                                "next_max_tokens": budget_before_escalation,
+                                "next_max_tokens": retry_with,
                             }
                         )
-                        max_tokens, budget_before_escalation = budget_before_escalation, None
+                        if retry_with is None:
+                            last_failure = cut_failure
+                            break
+                        logger.warning(
+                            f"Multi-dim judge ({self.judge_model}) budget {max_tokens} "
+                            f"refused; retrying with the stated limit {retry_with}"
+                        )
+                        max_tokens = retry_with
                         continue
                     base_meta = _extract_call_metadata(response)
                     last_failure = {
@@ -2299,8 +2321,20 @@ class LLMJudgeEvaluator(BaseEvaluator):
                     # attempt gets twice the budget (as the Bewertungsbogen
                     # generator does); after that the row fails with an
                     # actionable message.
+                    truncation_failure = {
+                        "error": True,
+                        "error_message": (
+                            "judge response was truncated before the JSON completed "
+                            f"(finish_reason=length at max_tokens {max_tokens}); raise "
+                            "metric_parameters.max_tokens for this metric"
+                        ),
+                        "_call_metadata": call_meta(base_meta, error_type="truncated"),
+                        "_raw_output": content,
+                        "_raw_reasoning": response.get("reasoning"),
+                        "_judge_prompts_used": provenance,
+                    }
                     raised = escalated_judge_max_tokens(max_tokens, self.max_output_tokens)
-                    if not escalated and raised != max_tokens and attempt < self.max_retries - 1:
+                    if cut_failure is None and raised != max_tokens and attempt < self.max_retries - 1:
                         judge_retries.append(
                             {
                                 "attempt": attempt + 1,
@@ -2313,20 +2347,9 @@ class LLMJudgeEvaluator(BaseEvaluator):
                             f"Multi-dim judge ({self.judge_model}) answer cut off at "
                             f"{max_tokens} tokens; retrying with {raised}"
                         )
-                        budget_before_escalation, max_tokens, escalated = max_tokens, raised, True
+                        cut_budget, cut_failure, max_tokens = max_tokens, truncation_failure, raised
                         continue
-                    last_failure = {
-                        "error": True,
-                        "error_message": (
-                            "judge response was truncated before the JSON completed "
-                            f"(finish_reason=length at max_tokens {max_tokens}); raise "
-                            "metric_parameters.max_tokens for this metric"
-                        ),
-                        "_call_metadata": call_meta(base_meta, error_type="truncated"),
-                        "_raw_output": content,
-                        "_raw_reasoning": response.get("reasoning"),
-                        "_judge_prompts_used": provenance,
-                    }
+                    last_failure = truncation_failure
                     break
                 last_failure = {
                     "error": True,

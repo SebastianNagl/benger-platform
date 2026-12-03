@@ -7652,7 +7652,7 @@
       "duration": "Dauer"
     },
     "loadFailed": "Die Läufe konnten nicht geladen werden",
-    "samplesFailed": "{count} fehlgeschlagen"
+    "samplesErrored": "{count} mit Fehler"
   },
   "generations": {
     "detail": {

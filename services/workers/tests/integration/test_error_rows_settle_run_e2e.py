@@ -90,6 +90,7 @@ def test_run_whose_only_row_is_an_error_row_is_failed_with_its_reason(
 
     assert finished.status == "failed"
     assert TRUNCATED in finished.error_message
+    assert finished.eval_metadata["samples_errored"] == 1
     child = db_conn.query(EvaluationJudgeRun).filter(EvaluationJudgeRun.id == jr.id).one()
     assert child.status == "failed"
     assert child.error_message == TRUNCATED
@@ -109,6 +110,25 @@ def test_run_with_one_graded_and_one_error_row_is_completed(
 
     assert finished.status == "completed"
     assert finished.error_message is None
+    assert finished.eval_metadata["samples_errored"] == 1
     child = db_conn.query(EvaluationJudgeRun).filter(EvaluationJudgeRun.id == jr.id).one()
     assert child.status == "completed"
     assert child.samples_evaluated == 2
+
+
+def test_graded_rows_below_the_pass_threshold_are_not_counted_as_errors(
+    db_conn, make_user, make_project, make_task, make_evaluation_run,
+):
+    run, jr, (a, b) = _scenario(
+        db_conn, make_user, make_project, make_task, make_evaluation_run, tasks_n=2
+    )
+    _row(db_conn, run.id, jr.id, a)
+    _row(db_conn, run.id, jr.id, b)
+    run.eval_metadata = {**(run.eval_metadata or {}), "samples_failed": 2}
+    db_conn.commit()
+
+    finished = _finalize(db_conn, run)
+
+    assert finished.status == "completed"
+    assert finished.eval_metadata["samples_failed"] == 2
+    assert finished.eval_metadata["samples_errored"] == 0

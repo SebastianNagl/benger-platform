@@ -5485,13 +5485,15 @@ def finalize_evaluation_run(
         rows = db.execute(
             _text(
                 """
-                SELECT field_name, metrics
+                SELECT field_name, metrics,
+                       (error_type IS NOT NULL OR error_message IS NOT NULL)
                 FROM task_evaluations
                 WHERE evaluation_id = :eid
                 """
             ),
             {"eid": evaluation_id},
         ).all()
+        samples_errored_total = sum(1 for r in rows if r[2])
         aggregate_metrics: Dict[str, List[float]] = {}
         for r in rows:
             field_name = r[0]
@@ -5567,6 +5569,7 @@ def finalize_evaluation_run(
             **(meta or {}),
             "samples_passed": samples_passed_total,
             "samples_failed": samples_failed_total,
+            "samples_errored": samples_errored_total,
             "pass_rate": (
                 samples_passed_total / samples_evaluated_total
                 if samples_evaluated_total > 0 else 0

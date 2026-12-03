@@ -181,7 +181,7 @@ describe('RunsPage', () => {
           ...evalRun,
           status: 'failed',
           error_message: reason,
-          samples_failed: 1,
+          samples_errored: 1,
         },
       ],
       total: 1,
@@ -194,25 +194,26 @@ describe('RunsPage', () => {
     expect(message).toHaveAttribute('title', reason)
   })
 
-  it('shows the failed samples of a completed run next to its samples', async () => {
+  it('shows the error rows of a completed run next to its samples', async () => {
     mockGet.mockResolvedValueOnce({
       items: [
         {
           ...evalRun,
           samples_evaluated: 13,
-          samples_failed: 2,
+          samples_errored: 1,
           error_message: null,
         },
-        { ...evalRun, id: 'eval-2', samples_failed: 0 },
+        { ...evalRun, id: 'eval-2', samples_errored: 0 },
+        { ...evalRun, id: 'eval-3', samples_evaluated: 13 },
       ],
-      total: 2,
+      total: 3,
       page: 1,
       page_size: 25,
     })
     render(<RunsPage />)
-    const [failed] = await screen.findAllByTestId('runs-samples-failed')
-    expect(failed).toHaveTextContent('(2 fehlgeschlagen)')
-    expect(screen.getAllByTestId('runs-samples-failed')).toHaveLength(1)
+    const [errored] = await screen.findAllByTestId('runs-samples-errored')
+    expect(errored).toHaveTextContent('(1 mit Fehler)')
+    expect(screen.getAllByTestId('runs-samples-errored')).toHaveLength(1)
     expect(screen.queryByTestId('runs-error-message')).not.toBeInTheDocument()
   })
 

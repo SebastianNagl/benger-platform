@@ -7652,7 +7652,7 @@
       "duration": "Durée"
     },
     "loadFailed": "Impossible de charger les exécutions",
-    "samplesFailed": "{count} en échec"
+    "samplesErrored": "{count} en erreur"
   },
   "generations": {
     "detail": {

@@ -361,7 +361,7 @@ class TestExtractJudgeModels:
         assert _extract_judge_models({"evaluation_configs": []}) == []
 
 
-class TestEvaluationSummarySamplesFailed:
+class TestEvaluationSummarySamplesErrored:
     """The run list shows how many samples of a run ended in an error row."""
 
     def _row(self, **overrides):
@@ -376,21 +376,31 @@ class TestEvaluationSummarySamplesFailed:
             created_by="u1",
             error_message=None,
             model_id="unknown",
-            samples_evaluated=3,
-            eval_metadata={"samples_failed": 2},
+            samples_evaluated=13,
+            eval_metadata={"samples_failed": 2, "samples_errored": 1},
         )
         values.update(overrides)
         return SimpleNamespace(**values)
 
-    def test_carries_the_recorded_count(self):
+    def test_carries_the_error_row_count_not_the_below_threshold_count(self):
         from routers.runs import _evaluation_to_summary
 
         summary = _evaluation_to_summary(self._row(), {})
-        assert summary.samples_failed == 2
-        assert summary.samples_evaluated == 3
+        assert summary.samples_errored == 1
+        assert summary.samples_evaluated == 13
 
-    @pytest.mark.parametrize("meta", [None, {}, {"samples_failed": "2"}, {"samples_failed": True}])
+    def test_below_threshold_samples_alone_give_no_count(self):
+        from routers.runs import _evaluation_to_summary
+
+        summary = _evaluation_to_summary(
+            self._row(eval_metadata={"samples_failed": 2, "samples_passed": 11}), {}
+        )
+        assert summary.samples_errored is None
+
+    @pytest.mark.parametrize(
+        "meta", [None, {}, {"samples_errored": "2"}, {"samples_errored": True}]
+    )
     def test_unrecorded_or_malformed_count_is_none(self, meta):
-        from routers.runs import _samples_failed
+        from routers.runs import _samples_errored
 
-        assert _samples_failed(meta) is None
+        assert _samples_errored(meta) is None

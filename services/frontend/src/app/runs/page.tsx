@@ -77,7 +77,7 @@ interface RunSummary {
   judge_models?: string[] | null
   samples_evaluated?: number | null
   // Samples whose grading ended in an error row.
-  samples_failed?: number | null
+  samples_errored?: number | null
   metrics?: string[] | null
   // Analysis runs.
   name?: string | null
@@ -545,14 +545,14 @@ export default function RunsPage() {
                       </td>
                       <td className="px-4 py-3 text-right font-mono text-xs">
                         {run.samples_evaluated ?? '—'}
-                        {!!run.samples_failed && (
+                        {!!run.samples_errored && (
                           <span
                             className="ml-1 text-red-600 dark:text-red-400"
-                            data-testid="runs-samples-failed"
+                            data-testid="runs-samples-errored"
                           >
                             (
-                            {t('runs.samplesFailed', {
-                              count: run.samples_failed,
+                            {t('runs.samplesErrored', {
+                              count: run.samples_errored,
                             })}
                             )
                           </span>

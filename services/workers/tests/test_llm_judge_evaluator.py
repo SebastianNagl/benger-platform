@@ -1515,23 +1515,93 @@ class TestRubricSchemaBudgetAndSnapping:
         assert not self._judge(ev).get("error")
         assert self._budgets(ev) == [500, 1000]
 
-    def test_provider_refusing_the_raised_budget_gets_the_earlier_one(self):
-        ev = self._evaluator(GRUNDPRINZIPIEN_CRITERIA)
-        ev.max_tokens = 32000
-        refusal = {
+    @staticmethod
+    def _refusal(error):
+        return {
             "success": False,
-            "error": "max_tokens is too large: 64000 > 40960",
+            "error": error,
             "usage": {},
             "metadata": {"error_type": "invalid_request"},
         }
-        ev.ai_service.generate_structured.side_effect = [dict(self._CUT), refusal, self._whole()]
+
+    def test_refused_raised_budget_is_retried_with_the_stated_limit(self):
+        ev = self._evaluator(GRUNDPRINZIPIEN_CRITERIA)
+        ev.max_retries = 3
+        ev.max_tokens = 32000
+        ev.ai_service.generate_structured.side_effect = [
+            dict(self._CUT),
+            self._refusal("max_tokens is too large: 64000 > 40960"),
+            self._whole(),
+        ]
         result = self._judge(ev)
         assert not result.get("error")
-        assert self._budgets(ev) == [32000, 64000, 32000]
+        assert self._budgets(ev) == [32000, 64000, 40960]
+        assert result["_call_metadata"]["max_tokens"] == 40960
+        assert result["_call_metadata"]["judge_retries"][1] == {
+            "attempt": 2,
+            "error_type": "budget_refused",
+            "max_tokens": 64000,
+            "next_max_tokens": 40960,
+        }
+
+    def test_stated_limit_is_read_from_an_at_most_message(self):
+        ev = self._evaluator(GRUNDPRINZIPIEN_CRITERIA)
+        ev.max_retries = 3
+        ev.max_tokens = 32000
+        ev.max_output_tokens = 50000
+        ev.ai_service.generate_structured.side_effect = [
+            dict(self._CUT),
+            self._refusal("This model supports at most 40960 completion tokens"),
+            self._whole(),
+        ]
+        assert not self._judge(ev).get("error")
+        assert self._budgets(ev) == [32000, 50000, 40960]
+
+    def test_stated_limit_above_the_models_output_limit_is_not_retried(self):
+        # Capped at the recorded limit 50000, which is the budget just refused.
+        ev = self._evaluator(GRUNDPRINZIPIEN_CRITERIA)
+        ev.max_retries = 3
+        ev.max_tokens = 32000
+        ev.max_output_tokens = 50000
+        ev.ai_service.generate_structured.side_effect = [
+            dict(self._CUT),
+            self._refusal("max_tokens is too large: 50000 > 60000"),
+            self._whole(),
+        ]
+        result = self._judge(ev)
+        assert result["error"] is True
+        assert self._budgets(ev) == [32000, 50000]
+
+    @pytest.mark.parametrize(
+        "error",
+        [
+            "max_tokens is too large",
+            "max_tokens is too large: 64000 > 32000",
+            "max_tokens is too large: 64000 > 20000",
+        ],
+    )
+    def test_refusal_without_a_larger_stated_limit_returns_the_cut(self, error):
+        ev = self._evaluator(GRUNDPRINZIPIEN_CRITERIA)
+        ev.max_retries = 3
+        ev.max_tokens = 32000
+        ev.ai_service.generate_structured.side_effect = [
+            dict(self._CUT),
+            self._refusal(error),
+            self._whole(),
+        ]
+        result = self._judge(ev)
+        # Never the identical call that was already cut.
+        assert self._budgets(ev) == [32000, 64000]
+        assert result["error"] is True
+        assert result["_call_metadata"]["error_type"] == "truncated"
+        assert "max_tokens 32000" in result["error_message"]
+        assert result["_raw_output"] == self._CUT["content"]
         assert [r["error_type"] for r in result["_call_metadata"]["judge_retries"]] == [
             "truncated",
             "budget_refused",
         ]
+        assert result["_call_metadata"]["judge_retries"][1]["next_max_tokens"] is None
+        assert result["_call_metadata"]["usage_all_attempts"]["attempts"] == 2
 
     def test_declared_max_output_tokens_reads_the_model_row(self):
         from types import SimpleNamespace as NS
