@@ -116,6 +116,28 @@ def run_evaluated_model_ids(model_id: str | None, eval_metadata) -> list[str]:
     return []
 
 
+def run_judge_model_ids(eval_metadata) -> list[str]:
+    """The judge models of a stored run's configs, deduped in order. Since
+    migration 042 they are ``metric_parameters.judges = [{judge_model_id,
+    runs}, ...]``; legacy single-judge configs carry ``judge_model``."""
+    if not isinstance(eval_metadata, dict):
+        return []
+    seen: list[str] = []
+    for cfg in eval_metadata.get("evaluation_configs") or []:
+        params = (cfg or {}).get("metric_parameters") or {}
+        judges = params.get("judges")
+        if isinstance(judges, list):
+            for j in judges:
+                jid = (j or {}).get("judge_model_id")
+                if jid and jid not in seen:
+                    seen.append(jid)
+        elif params.get("judge_model"):
+            jm = params["judge_model"]
+            if jm not in seen:
+                seen.append(jm)
+    return seen
+
+
 #: ``eval_metadata`` key of the labels a run carried before a relabel of
 #: stored runs (``POST /api/admin/evaluation-runs/relabel``), oldest first.
 #: Each entry has ``relabeled_at``, ``relabeled_by``, ``superseded`` (the

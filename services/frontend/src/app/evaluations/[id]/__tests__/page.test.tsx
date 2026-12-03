@@ -349,6 +349,35 @@ describe('EvaluationDashboard ([id] page)', () => {
       expect(screen.getByText('0,712')).toBeInTheDocument()
     })
 
+    it('names a custom judge in a stored config name by its model name', async () => {
+      const judge = 'custom-0d4c2f1e-8b7a-4c3d-9e2f-1a2b3c4d5e6f'
+      ;(apiClient.evaluations.getResults as jest.Mock).mockResolvedValue({
+        ...baseEvaluation,
+        evaluation_configs: [
+          {
+            id: 'cfg1',
+            metric: 'exact_match',
+            display_name: `Rubric judge (${judge})`,
+          },
+          {
+            id: 'cfg2',
+            metric: 'f1_score',
+            display_name: 'Other (custom-unknown-0001)',
+          },
+        ],
+        model_names: { [judge]: 'Exam judge', 'gpt-4o': 'GPT-4o' },
+      })
+      renderPage()
+      expect(
+        await screen.findByText('Rubric judge (Exam judge)'),
+      ).toBeInTheDocument()
+      expect(screen.queryByText(new RegExp(judge))).not.toBeInTheDocument()
+      // A model this instance does not know keeps the stored text.
+      expect(
+        screen.getByText('Other (custom-unknown-0001)'),
+      ).toBeInTheDocument()
+    })
+
     it('renders "—" for non-numeric metric values (judge-error placeholders)', async () => {
       ;(apiClient.evaluations.getResults as jest.Mock).mockResolvedValue({
         ...baseEvaluation,
