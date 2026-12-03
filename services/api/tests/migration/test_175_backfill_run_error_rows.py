@@ -74,7 +74,14 @@ class _Fixture:
         db.add(self.task)
         db.flush()
 
-    def run(self, run_type="evaluation", status="completed", meta=None, rows=(), judge="custom-judge"):
+    def run(
+        self,
+        run_type="evaluation",
+        status="completed",
+        meta=None,
+        rows=(),
+        judge="custom-judge",
+    ):
         """A run with one judge run and ``rows`` (each 'ok', 'fail' or an error message)."""
         from models import EvaluationJudgeRun, EvaluationRun, TaskEvaluation
 
@@ -155,7 +162,12 @@ def _state(db, run_id):
         ),
         {"id": run_id},
     ).one()
-    return row.status, row.error_message, json.loads(row[2]), (jr.status, jr.error_message)
+    return (
+        row.status,
+        row.error_message,
+        json.loads(row[2]),
+        (jr.status, jr.error_message),
+    )
 
 
 def _upgrade(migration, db):
@@ -211,7 +223,10 @@ class TestMigration175:
         assert meta["evaluation_type"] == "evaluation"
 
         status, error, meta, judge = _state(test_db, submit_error.id)
-        assert (status, error) == ("failed", "all judge_runs failed: provider error 500")
+        assert (status, error) == (
+            "failed",
+            "all judge_runs failed: provider error 500",
+        )
         assert meta["samples_errored"] == 1
         assert judge == ("failed", "provider error 500")
 
@@ -249,13 +264,17 @@ class TestMigration175:
 
         _upgrade(migration, test_db)
 
-        assert {r.id: _state(test_db, r.id) for r in (only_error, partial)} == after_first
+        assert {
+            r.id: _state(test_db, r.id) for r in (only_error, partial)
+        } == after_first
         assert (
             "runs_counted=0, runs_failed=0, judge_runs_failed=0"
             in capsys.readouterr().out
         )
 
-    def test_downgrade_restores_exactly_the_changed_rows(self, test_db, migration, capsys):
+    def test_downgrade_restores_exactly_the_changed_rows(
+        self, test_db, migration, capsys
+    ):
         f = _Fixture(test_db)
         only_error, _ = f.run(rows=[TRUNCATED])
         submit_error, _ = f.run(run_type="immediate", rows=["provider error 500"])

@@ -704,7 +704,7 @@ describe('EvaluationResults', () => {
       await waitFor(() => {
         expect(screen.getByText('1 failed')).toBeInTheDocument()
         expect(
-          screen.getByText('1 with errors (not graded)')
+          screen.getByText('1 with errors (not graded)'),
         ).toBeInTheDocument()
       })
     })

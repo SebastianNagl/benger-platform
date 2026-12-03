@@ -19,7 +19,9 @@ from main import app
 from models import EvaluationJudgeRun, EvaluationRun, TaskEvaluation, User
 from project_models import Project, Task
 
-TRUNCATED = "judge response was truncated before the JSON completed (finish_reason=length)"
+TRUNCATED = (
+    "judge response was truncated before the JSON completed (finish_reason=length)"
+)
 
 
 def _uid():
@@ -29,8 +31,13 @@ def _uid():
 async def _seed(db, rows, meta=None):
     """A run with one row per entry of ``rows``: 'ok', 'fail' or 'error'."""
     user = User(
-        id=_uid(), username=f"so-{_uid()[:8]}", email=f"{_uid()[:8]}@example.com",
-        name="Viewer", is_superadmin=True, is_active=True, email_verified=True,
+        id=_uid(),
+        username=f"so-{_uid()[:8]}",
+        email=f"{_uid()[:8]}@example.com",
+        name="Viewer",
+        is_superadmin=True,
+        is_active=True,
+        email_verified=True,
         created_at=datetime.now(timezone.utc),
     )
     db.add(user)
@@ -42,15 +49,23 @@ async def _seed(db, rows, meta=None):
     db.add(task)
     await db.flush()
     run = EvaluationRun(
-        id=_uid(), project_id=project.id, model_id="unknown",
-        evaluation_type_ids=["llm_judge_rubric"], metrics={}, status="completed",
-        samples_evaluated=len(rows), created_by=user.id,
+        id=_uid(),
+        project_id=project.id,
+        model_id="unknown",
+        evaluation_type_ids=["llm_judge_rubric"],
+        metrics={},
+        status="completed",
+        samples_evaluated=len(rows),
+        created_by=user.id,
         eval_metadata={"evaluation_type": "evaluation", **(meta or {})},
     )
     db.add(run)
     await db.flush()
     judge_run = EvaluationJudgeRun(
-        id=_uid(), evaluation_id=run.id, judge_model_id="custom-judge", run_index=0,
+        id=_uid(),
+        evaluation_id=run.id,
+        judge_model_id="custom-judge",
+        run_index=0,
         status="completed",
     )
     db.add(judge_run)
@@ -58,24 +73,36 @@ async def _seed(db, rows, meta=None):
     start = datetime.now(timezone.utc)
     for index, row in enumerate(rows):
         error = row == "error"
-        db.add(TaskEvaluation(
-            id=_uid(), evaluation_id=run.id, judge_run_id=judge_run.id, task_id=task.id,
-            field_name=f"cfg|loesung|ref{index}", answer_type="long_text",
-            ground_truth={}, prediction={},
-            metrics={} if error else {"llm_judge_rubric": 0.5},
-            passed=row == "ok",
-            error_type="truncated" if error else None,
-            error_message=TRUNCATED if error else None,
-            created_at=start + timedelta(seconds=index),
-        ))
+        db.add(
+            TaskEvaluation(
+                id=_uid(),
+                evaluation_id=run.id,
+                judge_run_id=judge_run.id,
+                task_id=task.id,
+                field_name=f"cfg|loesung|ref{index}",
+                answer_type="long_text",
+                ground_truth={},
+                prediction={},
+                metrics={} if error else {"llm_judge_rubric": 0.5},
+                passed=row == "ok",
+                error_type="truncated" if error else None,
+                error_message=TRUNCATED if error else None,
+                created_at=start + timedelta(seconds=index),
+            )
+        )
     await db.commit()
     return user, run
 
 
 async def _get(client, user, path):
     app.dependency_overrides[require_user] = lambda: AuthUser(
-        id=user.id, username=user.username, email=user.email, name=user.name,
-        is_superadmin=True, is_active=True, email_verified=True,
+        id=user.id,
+        username=user.username,
+        email=user.email,
+        name=user.name,
+        is_superadmin=True,
+        is_active=True,
+        email_verified=True,
         created_at=datetime.now(timezone.utc),
     )
     try:
@@ -95,23 +122,37 @@ class TestRunSampleOutcomes:
         # The stored counters, as the sub-tasks wrote them: the error row is
         # in samples_failed.
         user, run = await _seed(
-            async_test_db, ["ok", "fail", "error"],
+            async_test_db,
+            ["ok", "fail", "error"],
             meta={"samples_passed": 1, "samples_failed": 2, "pass_rate": 1 / 3},
         )
-        body = await _get(async_test_client, user, f"/api/evaluations/run/results/{run.id}")
+        body = await _get(
+            async_test_client, user, f"/api/evaluations/run/results/{run.id}"
+        )
         assert body["sample_outcomes"] == {
-            "passed": 1, "failed": 1, "errored": 1, "pass_rate": 0.5,
+            "passed": 1,
+            "failed": 1,
+            "errored": 1,
+            "pass_rate": 0.5,
         }
 
     @pytest.mark.asyncio
-    async def test_only_error_rows_have_no_pass_rate(self, async_test_client, async_test_db):
+    async def test_only_error_rows_have_no_pass_rate(
+        self, async_test_client, async_test_db
+    ):
         user, run = await _seed(
-            async_test_db, ["error"],
+            async_test_db,
+            ["error"],
             meta={"samples_passed": 0, "samples_failed": 1, "pass_rate": 0},
         )
-        body = await _get(async_test_client, user, f"/api/evaluations/run/results/{run.id}")
+        body = await _get(
+            async_test_client, user, f"/api/evaluations/run/results/{run.id}"
+        )
         assert body["sample_outcomes"] == {
-            "passed": 0, "failed": 0, "errored": 1, "pass_rate": None,
+            "passed": 0,
+            "failed": 0,
+            "errored": 1,
+            "pass_rate": None,
         }
 
     @pytest.mark.asyncio
@@ -119,12 +160,18 @@ class TestRunSampleOutcomes:
         self, async_test_client, async_test_db
     ):
         user, run = await _seed(
-            async_test_db, [],
+            async_test_db,
+            [],
             meta={"samples_passed": 0, "samples_failed": 0, "samples_errored": 0},
         )
-        body = await _get(async_test_client, user, f"/api/evaluations/run/results/{run.id}")
+        body = await _get(
+            async_test_client, user, f"/api/evaluations/run/results/{run.id}"
+        )
         assert body["sample_outcomes"] == {
-            "passed": 0, "failed": 0, "errored": 0, "pass_rate": None,
+            "passed": 0,
+            "failed": 0,
+            "errored": 0,
+            "pass_rate": None,
         }
 
     @pytest.mark.asyncio
@@ -134,11 +181,13 @@ class TestRunSampleOutcomes:
         # The project page's per-run card: the stored counter holds the error
         # row as failed, the progress served shows it as errored.
         user, run = await _seed(
-            async_test_db, ["ok", "fail", "error"],
+            async_test_db,
+            ["ok", "fail", "error"],
             meta={"samples_passed": 1, "samples_failed": 2},
         )
         body = await _get(
-            async_test_client, user,
+            async_test_client,
+            user,
             f"/api/evaluations/run/results/project/{run.project_id}",
         )
         (card,) = [e for e in body["evaluations"] if e["evaluation_id"] == run.id]
@@ -147,7 +196,9 @@ class TestRunSampleOutcomes:
         assert card["progress"]["samples_errored"] == 1
 
     @pytest.mark.asyncio
-    async def test_sample_rows_carry_their_error_type(self, async_test_client, async_test_db):
+    async def test_sample_rows_carry_their_error_type(
+        self, async_test_client, async_test_db
+    ):
         user, run = await _seed(async_test_db, ["ok", "error"])
         body = await _get(async_test_client, user, f"/api/evaluations/{run.id}/samples")
         by_type = {item["error_type"]: item for item in body["items"]}

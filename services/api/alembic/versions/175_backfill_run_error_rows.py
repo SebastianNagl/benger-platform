@@ -83,8 +83,7 @@ def _all_failed_message(reasons) -> str:
 def _candidates(bind):
     """Settled runs of the worker's types with at least one error row."""
     return bind.execute(
-        sa.text(
-            f"""
+        sa.text(f"""
             SELECT r.id, r.status, r.error_message, r.eval_metadata::text AS meta,
                    count(te.id) AS total,
                    count(te.id) FILTER (WHERE {_ERROR_ROW}) AS errored
@@ -95,8 +94,7 @@ def _candidates(bind):
             GROUP BY r.id, r.status, r.error_message, r.eval_metadata::text
             HAVING count(te.id) FILTER (WHERE {_ERROR_ROW}) > 0
             ORDER BY r.id
-            """
-        ).bindparams(
+            """).bindparams(
             sa.bindparam("statuses", expanding=True),
             sa.bindparam("types", expanding=True),
         ),
@@ -107,8 +105,7 @@ def _candidates(bind):
 def _judge_runs(bind, run_id):
     """The run's judge runs with their row counts and first error message."""
     return bind.execute(
-        sa.text(
-            f"""
+        sa.text(f"""
             SELECT jr.id, jr.status, jr.error_message,
                    count(te.id) AS total,
                    count(te.id) FILTER (WHERE NOT {_ERROR_ROW}) AS graded,
@@ -120,8 +117,7 @@ def _judge_runs(bind, run_id):
             WHERE jr.evaluation_id = :run_id
             GROUP BY jr.id, jr.status, jr.error_message, jr.run_index, jr.judge_model_id
             ORDER BY jr.run_index, jr.judge_model_id, jr.id
-            """
-        ),
+            """),
         {"run_id": run_id},
     ).all()
 
@@ -131,13 +127,11 @@ def _first_row_reasons(bind, run_id):
     return [
         row[0]
         for row in bind.execute(
-            sa.text(
-                """
+            sa.text("""
                 SELECT error_message FROM task_evaluations
                 WHERE evaluation_id = :run_id AND error_message IS NOT NULL
                 ORDER BY created_at, id LIMIT 2
-                """
-            ),
+                """),
             {"run_id": run_id},
         ).all()
     ]
