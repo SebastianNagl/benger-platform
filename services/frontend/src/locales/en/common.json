@@ -9635,7 +9635,7 @@
     "invalidOrder": "Thresholds must increase from grade point 1 to 18.",
     "outOfRange": "Every threshold must be above 0 and must not exceed the total points.",
     "invalidPassGrade": "The pass mark must be between 0 and 18 grade points.",
-    "projectDefaultHint": "Without an own grade scale, a project graded on a grading sheet uses the scale that passes from 40 % of the total, any other project the standard: passed from 50 %.",
+    "projectDefaultHint": "Without an own grade scale the standard applies: passed from 50 % of the total.",
     "projectEnable": "Set an own grade scale",
     "projectClear": "Use the standard grade scale",
     "projectSaveError": "The grade scale could not be saved.",

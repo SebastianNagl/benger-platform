@@ -9635,7 +9635,7 @@
     "invalidOrder": "Die Schwellen müssen von Notenpunkt 1 bis 18 aufsteigend sein.",
     "outOfRange": "Jede Schwelle muss über 0 liegen und darf die Gesamtpunktzahl nicht überschreiten.",
     "invalidPassGrade": "Die Bestehensgrenze muss zwischen 0 und 18 Notenpunkten liegen.",
-    "projectDefaultHint": "Ohne eigenen Notenschlüssel gilt bei Bewertung nach Bewertungsbogen der Schlüssel, der ab 40 % der Gesamtpunktzahl bestanden gibt, sonst der Standard: bestanden ab 50 %.",
+    "projectDefaultHint": "Ohne eigenen Notenschlüssel gilt der Standard: bestanden ab 50 % der Gesamtpunktzahl.",
     "projectEnable": "Eigenen Notenschlüssel festlegen",
     "projectClear": "Standard-Notenschlüssel verwenden",
     "projectSaveError": "Notenschlüssel konnte nicht gespeichert werden.",

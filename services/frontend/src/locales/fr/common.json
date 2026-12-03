@@ -9635,7 +9635,7 @@
     "invalidOrder": "Les seuils doivent être croissants du point de note 1 au point de note 18.",
     "outOfRange": "Chaque seuil doit être supérieur à 0 et ne doit pas dépasser le total des points.",
     "invalidPassGrade": "Le seuil de réussite doit être compris entre 0 et 18 points de note.",
-    "projectDefaultHint": "Sans barème personnalisé, un projet noté avec une grille d'évaluation utilise le barème de réussite à partir de 40 % du total des points, tout autre projet le standard : réussite à partir de 50 %.",
+    "projectDefaultHint": "Sans barème personnalisé, le standard s'applique : réussite à partir de 50 % du total des points.",
     "projectEnable": "Définir un barème personnalisé",
     "projectClear": "Utiliser le barème standard",
     "projectSaveError": "Impossible d'enregistrer le barème de notation.",
