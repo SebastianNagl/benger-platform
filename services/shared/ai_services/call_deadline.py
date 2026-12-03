@@ -12,6 +12,11 @@ fit.
 Outside a job (the API, scripts, tests) no deadline is set and
 :func:`remaining_seconds` returns None: the clients then fall back to their
 own fixed limits.
+
+The streaming clients (custom OpenAI-compatible endpoints and the OpenAI
+API) take both of their limits from :func:`stream_time_limits`: one on
+silence (before the first byte and between two chunks) and one on the whole
+answer.
 """
 
 from __future__ import annotations
@@ -19,11 +24,25 @@ from __future__ import annotations
 import contextvars
 import time
 from contextlib import contextmanager
-from typing import Iterator, Optional
+from typing import Iterator, Optional, Tuple, Type
 
 #: Seconds a job keeps after its provider calls, before its soft time limit,
 #: to record its outcome.
 JOB_WRAPUP_SECONDS = 30
+
+#: Longest a whole streamed answer may take. Below the generation job's
+#: 1,800 s Celery soft limit, which also has to cover the job's own work; the
+#: job's deadline lowers it further when it is nearer.
+MAX_STREAM_SECONDS = 1500
+#: Shortest time a call is still started in. With less left before the job's
+#: deadline the call fails at once with a timeout instead of being cut off.
+MIN_CALL_SECONDS = 5
+
+
+class CallTimeoutError(TimeoutError):
+    """A provider call hit one of its time limits. The message says which,
+    in words the job record and the UI can show."""
+
 
 _deadline_ctx: contextvars.ContextVar = contextvars.ContextVar(
     "ai_call_deadline", default=None
@@ -74,3 +93,34 @@ def seconds_before_soft_limit(soft_limit: object) -> Optional[float]:
     if soft_limit <= 0:
         return None
     return max(soft_limit - JOB_WRAPUP_SECONDS, soft_limit / 2)
+
+
+def stream_time_limits(
+    silence_s: float,
+    label: str,
+    error: Type[CallTimeoutError] = CallTimeoutError,
+) -> Tuple[float, float]:
+    """(silence limit, limit of the whole answer) of one streamed attempt,
+    in seconds. The whole answer gets :data:`MAX_STREAM_SECONDS`, or what is
+    left before the running job's deadline when that is less; silence never
+    gets more than the whole answer. With less than
+    :data:`MIN_CALL_SECONDS` left, ``error`` is raised at once."""
+    total = float(MAX_STREAM_SECONDS)
+    remaining = remaining_seconds()
+    if remaining is not None:
+        if remaining < MIN_CALL_SECONDS:
+            raise error(f"{label} call timed out: the job has no time left for another call")
+        total = min(total, remaining)
+    return min(float(silence_s), total), total
+
+
+def stream_timeout_message(
+    label: str, elapsed_s: float, silence_s: float, total_s: float, received: bool
+) -> str:
+    """Which limit a timed-out streamed attempt hit, in words for the job
+    record. ``received``: the response head had arrived."""
+    if elapsed_s >= total_s - 1:
+        return f"{label} call timed out: the answer did not finish within {total_s:.0f} s"
+    if not received:
+        return f"{label} call timed out: the endpoint sent nothing within {silence_s:.0f} s"
+    return f"{label} call timed out: the endpoint sent nothing for {silence_s:.0f} s mid-answer"

@@ -289,10 +289,10 @@ def test_a_stream_that_goes_silent_times_out_on_the_silence(fake_vllm, recorded_
 
 
 def test_the_job_deadline_ends_a_stream_that_never_finishes(fake_vllm, recorded_sleeps, monkeypatch):
-    from ai_services import openai_compatible_service as ocs_mod
+    from ai_services import call_deadline as deadline_mod
     from ai_services.call_deadline import call_deadline
 
-    monkeypatch.setattr(ocs_mod, "MIN_CALL_SECONDS", 0.5)
+    monkeypatch.setattr(deadline_mod, "MIN_CALL_SECONDS", 0.5)
     fake_vllm.mode = "endless"
     started = time.monotonic()
     with call_deadline(2.5):

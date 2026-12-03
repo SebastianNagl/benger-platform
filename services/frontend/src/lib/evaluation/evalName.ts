@@ -54,6 +54,22 @@ export function customModelNames(
   return (modelId) => names.get(modelId)
 }
 
+// A custom model's id as it appears inside a stored name.
+const CUSTOM_MODEL_ID = /(?<![\w-])custom-[0-9A-Za-z][0-9A-Za-z-]*/g
+
+/**
+ * `text` with every custom model id it holds (`custom-<uuid>`, which stored
+ * config names carry for a custom judge) replaced by the model's name when
+ * `modelName` knows it. Unknown ids and catalog ids stay as they are.
+ */
+export function nameCustomModelIds(
+  text: string,
+  modelName?: ModelNameLookup,
+): string {
+  if (!modelName) return text
+  return text.replace(CUSTOM_MODEL_ID, (id) => modelName(id)?.trim() || id)
+}
+
 /**
  * Resolve the judge-model descriptor for a config, or `undefined` when none.
  *

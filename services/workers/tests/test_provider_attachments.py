@@ -20,6 +20,7 @@ from ai_services.attachments import (
 from ai_services.google_service import GoogleService
 from ai_services.mistral_service import MistralService
 from ai_services.openai_service import OpenAIService
+from openai_stream_fakes import chat_completion
 
 JPEG = Attachment("image/jpeg", b"\xff\xd8\xffjpegbytes", "page1.jpg")
 PDF = Attachment("application/pdf", b"%PDF-1.7 bytes", "scan.pdf")
@@ -66,15 +67,7 @@ def test_anthropic_without_attachments_still_sends_a_plain_string():
 def test_openai_chat_sends_data_url_parts():
     svc = OpenAIService(api_key="sk-test")
     svc.client = MagicMock()
-    choice = types.SimpleNamespace(
-        message=types.SimpleNamespace(content="Transkript", refusal=None),
-        finish_reason="stop",
-    )
-    svc.client.chat.completions.create.return_value = types.SimpleNamespace(
-        choices=[choice],
-        usage=types.SimpleNamespace(prompt_tokens=10, completion_tokens=5, total_tokens=15),
-        system_fingerprint=None,
-    )
+    svc.client.chat.completions.create.return_value = chat_completion("Transkript")
     generate_with_attachments(svc, "Bitte transkribieren", [JPEG, PDF], model_name="gpt-4.1")
     messages = svc.client.chat.completions.create.call_args.kwargs["messages"]
     parts = messages[1]["content"]

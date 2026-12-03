@@ -16,7 +16,11 @@ import {
   metricDisplayName,
   type AvailableMetric,
 } from '@/lib/api/evaluation-types'
-import { localizedEvalConfigName } from '@/lib/evaluation/evalName'
+import {
+  localizedEvalConfigName,
+  nameCustomModelIds,
+  type ModelNameLookup,
+} from '@/lib/evaluation/evalName'
 import { formatDecimal } from '@/lib/i18n/locales'
 import { humanizeMetricId } from '@/lib/reports/format'
 
@@ -179,16 +183,22 @@ export function fieldSelectorLabel(
   return headerForField(labelConfig, bare) ?? bare
 }
 
-/** Display name of a config: its own name, else its metric's name. */
+/** Display name of a config: its own name, else its metric's name. A
+ * custom model id in the stored name shows as the model's name when
+ * `modelName` knows it. */
 export function configDisplayLabel(
   configId: string | null,
   configs: ReadonlyArray<RunConfigLabel>,
   fallbackMetric?: string,
   t?: Translate,
+  modelName?: ModelNameLookup,
 ): string | null {
   const config = configId ? configs.find((c) => c.id === configId) : undefined
   if (config?.display_name) {
-    return t ? localizedEvalConfigName(config, t) : config.display_name
+    const name = t
+      ? localizedEvalConfigName(config, t, undefined, modelName)
+      : config.display_name
+    return nameCustomModelIds(name, modelName)
   }
   const metric = config?.metric || fallbackMetric
   return metric ? metricDisplayLabel(metric, undefined, t) : null

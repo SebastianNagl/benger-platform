@@ -719,13 +719,14 @@ class TestRetryBehavior:
     def test_no_retry_when_the_job_deadline_cannot_hold_another_attempt(
         self, fake_http, recorded_sleeps, monkeypatch
     ):
+        from ai_services import call_deadline as deadline_mod
         from ai_services import deepinfra_service as di_mod
 
         # 10 s left, but the failed attempt took 60 s: another one would not
         # fit, so the job learns about the failure now.
         clock = iter([1000.0, 1060.0])
         monkeypatch.setattr(di_mod.time, "time", lambda: next(clock))
-        monkeypatch.setattr(di_mod, "remaining_seconds", lambda: 10.0)
+        monkeypatch.setattr(deadline_mod, "remaining_seconds", lambda: 10.0)
         fake_http.responses = [_FakeResponse(503, text_data="busy")]
         result = _service().generate("q", "s", model_name=PK)
         assert result["success"] is False

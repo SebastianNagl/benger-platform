@@ -157,6 +157,28 @@ describe('sample field keys', () => {
     )
     expect(configDisplayLabel(null, configs)).toBeNull()
   })
+
+  it('names a custom judge in a stored config name, else keeps the id', () => {
+    const judge = 'custom-0d4c2f1e-8b7a-4c3d-9e2f-1a2b3c4d5e6f'
+    const configs = [
+      {
+        id: 'a',
+        display_name: `Bewertungsbogen (LLM Judge) (${judge})`,
+        metric: 'llm_judge_rubric',
+        metric_parameters: { judges: [{ judge_model_id: judge, runs: 1 }] },
+      },
+    ]
+    const names = (id: string) => (id === judge ? 'Prüfungs-Judge' : undefined)
+    expect(configDisplayLabel('a', configs, undefined, t, names)).toBe(
+      'Bewertungsbogen (LLM Judge) (Prüfungs-Judge)',
+    )
+    expect(configDisplayLabel('a', configs, undefined, undefined, names)).toBe(
+      'Bewertungsbogen (LLM Judge) (Prüfungs-Judge)',
+    )
+    expect(
+      configDisplayLabel('a', configs, undefined, t, () => undefined),
+    ).toBe(`Bewertungsbogen (LLM Judge) (${judge})`)
+  })
 })
 
 describe('run status', () => {

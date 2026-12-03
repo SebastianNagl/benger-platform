@@ -302,7 +302,7 @@ class TestGetGenerationRunPermission:
 
 class TestExtractJudgeModels:
     def test_extracts_from_new_judges_shape(self):
-        from routers.runs import _extract_judge_models
+        from evaluation_run_models import run_judge_model_ids
 
         meta = {
             "evaluation_configs": [
@@ -317,10 +317,10 @@ class TestExtractJudgeModels:
                 }
             ]
         }
-        assert _extract_judge_models(meta) == ["gpt-4o", "claude-3-7"]
+        assert run_judge_model_ids(meta) == ["gpt-4o", "claude-3-7"]
 
     def test_falls_back_to_legacy_judge_model(self):
-        from routers.runs import _extract_judge_models
+        from evaluation_run_models import run_judge_model_ids
 
         meta = {
             "evaluation_configs": [
@@ -330,10 +330,10 @@ class TestExtractJudgeModels:
                 }
             ]
         }
-        assert _extract_judge_models(meta) == ["gpt-4o-mini"]
+        assert run_judge_model_ids(meta) == ["gpt-4o-mini"]
 
     def test_dedupes_across_configs(self):
-        from routers.runs import _extract_judge_models
+        from evaluation_run_models import run_judge_model_ids
 
         meta = {
             "evaluation_configs": [
@@ -351,14 +351,14 @@ class TestExtractJudgeModels:
                 },
             ]
         }
-        assert _extract_judge_models(meta) == ["gpt-4o"]
+        assert run_judge_model_ids(meta) == ["gpt-4o"]
 
     def test_empty_metadata_returns_empty(self):
-        from routers.runs import _extract_judge_models
+        from evaluation_run_models import run_judge_model_ids
 
-        assert _extract_judge_models(None) == []
-        assert _extract_judge_models({}) == []
-        assert _extract_judge_models({"evaluation_configs": []}) == []
+        assert run_judge_model_ids(None) == []
+        assert run_judge_model_ids({}) == []
+        assert run_judge_model_ids({"evaluation_configs": []}) == []
 
 
 class TestEvaluationSummarySamplesErrored:

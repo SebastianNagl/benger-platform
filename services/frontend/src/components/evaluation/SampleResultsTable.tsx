@@ -20,6 +20,7 @@ import {
   SelectValue,
 } from '@/components/shared/Select'
 import { useI18n } from '@/contexts/I18nContext'
+import { type ModelNameLookup } from '@/lib/evaluation/evalName'
 import {
   configDisplayLabel,
   fieldSelectorLabel,
@@ -166,6 +167,8 @@ interface SampleResultsTableProps {
   consistencyByTaskId?: Record<string, TaskConsistencyEntry>
   /** The run's evaluation configs, to name a sample by its config. */
   configs?: ReadonlyArray<RunConfigLabel>
+  /** Names of the run's models, for a custom model id in a config name. */
+  modelName?: ModelNameLookup
   /** The project's label config, to name answer fields by their headers. */
   labelConfig?: string | null
 }
@@ -182,12 +185,14 @@ function describeSampleField(
   configs: ReadonlyArray<RunConfigLabel>,
   t: Translate,
   labelConfig?: string | null,
+  modelName?: ModelNameLookup,
 ): { title: string; field: string | null } {
   const { configId, predictionField } = parseSampleFieldKey(sample.field_name)
   if (!configId) return { title: sample.field_name, field: null }
   const firstMetric = visibleMetricKeys(sample.metrics ?? {})[0]
   const field = fieldSelectorLabel(predictionField, t, labelConfig)
-  const title = configDisplayLabel(configId, configs, firstMetric, t) ?? field
+  const title =
+    configDisplayLabel(configId, configs, firstMetric, t, modelName) ?? field
   return { title, field: title === field ? null : field }
 }
 
@@ -263,6 +268,7 @@ export function SampleResultsTable({
   consistencyByTaskId,
   configs = [],
   labelConfig = null,
+  modelName,
 }: SampleResultsTableProps) {
   const { t, locale } = useI18n()
   const [expandedRow, setExpandedRow] = useState<string | null>(null)
@@ -285,36 +291,32 @@ export function SampleResultsTable({
         header: t('evaluation.sampleResultsTable.status'),
         cell: ({ row }) => {
           const status = sampleStatus(row.original)
-          const label =
+          const statusText = t(
             status === 'errored'
-              ? row.original.error_message ||
-                t('evaluation.sampleResultsTable.statusErrored')
-              : t(
-                  status === 'passed'
-                    ? 'evaluation.sampleResultsTable.statusPassed'
-                    : 'evaluation.sampleResultsTable.statusFailed',
-                )
+              ? 'evaluation.sampleResultsTable.statusErrored'
+              : status === 'passed'
+                ? 'evaluation.sampleResultsTable.statusPassed'
+                : 'evaluation.sampleResultsTable.statusFailed',
+          )
+          const reason =
+            status === 'errored' ? row.original.error_message?.trim() : ''
+          // The icons are hidden from screen readers (Heroicons render
+          // aria-hidden), so the wrapper carries the status, and an error
+          // row's reason, as its accessible name.
           return (
             <div
               className="flex items-center justify-center"
-              title={label}
+              role="img"
+              aria-label={reason ? `${statusText} (${reason})` : statusText}
+              title={reason || statusText}
               data-testid={`sample-status-${status}`}
             >
               {status === 'errored' ? (
-                <ExclamationTriangleIcon
-                  className="h-5 w-5 text-amber-500"
-                  aria-label={t('evaluation.sampleResultsTable.statusErrored')}
-                />
+                <ExclamationTriangleIcon className="h-5 w-5 text-amber-500" />
               ) : status === 'passed' ? (
-                <CheckCircleIcon
-                  className="h-5 w-5 text-emerald-500"
-                  aria-label={label}
-                />
+                <CheckCircleIcon className="h-5 w-5 text-emerald-500" />
               ) : (
-                <XCircleIcon
-                  className="h-5 w-5 text-red-500"
-                  aria-label={label}
-                />
+                <XCircleIcon className="h-5 w-5 text-red-500" />
               )}
             </div>
           )
@@ -359,6 +361,7 @@ export function SampleResultsTable({
             configs,
             t,
             labelConfig,
+            modelName,
           )
           return field ? `${title} ${field}` : title
         },
@@ -369,6 +372,7 @@ export function SampleResultsTable({
             configs,
             t,
             labelConfig,
+            modelName,
           )
           return (
             <div className="min-w-0">
@@ -527,6 +531,7 @@ export function SampleResultsTable({
       consistencyByTaskId,
       configs,
       labelConfig,
+      modelName,
     ],
   )
 

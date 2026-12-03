@@ -421,9 +421,9 @@ class UserSpecificOpenAIService(OpenAIService):
         self.api_key = api_key
         if self.api_key:
             try:
-                from openai import OpenAI
+                from .openai_service import openai_client
 
-                self.client = OpenAI(api_key=self.api_key)
+                self.client = openai_client(self.api_key)
                 logger.info("✅ User-specific OpenAI client initialized")
             except Exception as e:
                 logger.error(f"❌ Failed to initialize user-specific OpenAI client: {e}")

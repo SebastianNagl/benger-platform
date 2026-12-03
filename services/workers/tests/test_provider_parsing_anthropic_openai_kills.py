@@ -58,6 +58,7 @@ import pytest  # noqa: E402
 
 from ai_services.anthropic_service import AnthropicService  # noqa: E402
 from ai_services.openai_service import OpenAIService  # noqa: E402
+from openai_stream_fakes import chat_completion  # noqa: E402
 
 
 # ---------------------------------------------------------------------------
@@ -101,21 +102,21 @@ def _openai_response(
     finish_reason="stop",
     refusal=None,
 ):
-    """Build a fake ``OpenAI().chat.completions.create(...)`` return.
+    """Build a fake ``OpenAI().chat.completions.create(..., stream=True)``
+    return: the streamed chunks, as the SDK yields them.
 
-    The code reads: ``response.choices[0].message.content`` (``.strip()``
-    when truthy, else ""), ``getattr(message, "refusal", None)``,
-    ``response.usage.prompt_tokens`` / ``.completion_tokens`` /
-    ``.total_tokens``, and ``response.choices[0].finish_reason``.
+    The service joins the ``delta.content`` (``.strip()``) and
+    ``delta.refusal`` texts, takes the ``finish_reason`` of the choice and
+    the ``usage`` of the final chunk (``stream_options.include_usage``).
     """
-    message = types.SimpleNamespace(content=content, refusal=refusal)
-    choice = types.SimpleNamespace(message=message, finish_reason=finish_reason)
-    usage = types.SimpleNamespace(
+    return chat_completion(
+        content,
+        finish_reason=finish_reason,
+        refusal=refusal,
         prompt_tokens=prompt_tokens,
         completion_tokens=completion_tokens,
         total_tokens=total_tokens,
     )
-    return types.SimpleNamespace(choices=[choice], usage=usage)
 
 
 def _make_anthropic(fake_response):

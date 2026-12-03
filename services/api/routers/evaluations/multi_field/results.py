@@ -11,7 +11,7 @@ from ._common import *  # noqa: F401,F403  (binds _common.__all__ — the shared
 # does NOT export the score-coercion helper. Import it explicitly from the
 # results package (same source `models_methods` uses) so the aggregate-score
 # calc below can coerce both bare-float and {value,…} metric shapes.
-from evaluation_run_models import run_evaluated_model_ids  # noqa: E402
+from evaluation_run_models import run_evaluated_model_ids, run_judge_model_ids  # noqa: E402
 from routers.evaluations.helpers import run_cells_completed, run_cells_total  # noqa: E402
 from routers.evaluations.results._common import _coerce_metric_value  # noqa: E402,F401
 from services.evaluation.human_eval_runs import (  # noqa: E402
@@ -102,6 +102,31 @@ async def _evaluated_models(db: AsyncSession, model_id, eval_metadata) -> List[D
         (await db.execute(select(LLMModel.id, LLMModel.name).where(LLMModel.id.in_(ids)))).all()
     )
     return [{"id": m, "name": names.get(m)} for m in ids]
+
+
+async def _run_model_names(db: AsyncSession, model_id, eval_metadata) -> Dict[str, str]:
+    """Names here of a run's graded and judge models, by id, the lookup the
+    run list makes (``model_names``). A custom judge's id is a random
+    custom-<uuid> that stored config names may still carry."""
+    if not isinstance(eval_metadata, dict):
+        return {}
+    ids = [
+        *run_evaluated_model_ids(model_id if isinstance(model_id, str) else None, eval_metadata),
+        *run_judge_model_ids(eval_metadata),
+    ]
+    for entries in (eval_metadata.get("judges_by_config") or {}).values():
+        for entry in entries if isinstance(entries, list) else []:
+            if isinstance(entry, dict):
+                ids.append(entry.get("judge_model_id"))
+    wanted = {m for m in ids if isinstance(m, str) and m}
+    if not wanted:
+        return {}
+    from models import LLMModel
+
+    rows = (
+        await db.execute(select(LLMModel.id, LLMModel.name).where(LLMModel.id.in_(wanted)))
+    ).all()
+    return {mid: name for mid, name in rows if name}
 
 
 async def _resolve_scope_block(
@@ -545,6 +570,9 @@ async def get_evaluation_run_results(
             # Every model the run graded (the label above is "unknown" for a
             # run over several models); each row names its own model.
             "evaluated_models": await _evaluated_models(db, _model_id, eval_metadata),
+            # Names of the run's graded and judge models by id: stored config
+            # names may carry a custom judge's custom-<uuid> id.
+            "model_names": await _run_model_names(db, _model_id, eval_metadata),
             "status": evaluation.status,
             # Why a run failed. A run that matched nothing now fails with a
             # diagnostic naming the config and the fix; without this key the
