@@ -16,6 +16,7 @@ import aiohttp
 from .base_service import (
     BaseAIService,
     RetryableUpstreamError,
+    _http_status,
     classify_retryable,
     continuation_turns,
     derive_refusal,
@@ -192,8 +193,14 @@ def async_retry_with_exponential_backoff(
                         if timed_out:
                             timeout_retries += 1
 
+                        # Name the cause: the exception class, the HTTP
+                        # status when the error carries one, and the
+                        # scrubbed message, so a retry storm says why.
+                        status = _http_status(e)
                         logger.warning(
-                            f"⏳ Transient upstream error, retry {retries + 1}/{max_retries} in {delay:.1f}s"
+                            f"⏳ Transient upstream error ({type(e).__name__}"
+                            f"{f', HTTP {status}' if status is not None else ''}): "
+                            f"{error_text[:200]}; retry {retries + 1}/{max_retries} in {delay:.1f}s"
                         )
                         await _sleep(delay)
                         retries += 1

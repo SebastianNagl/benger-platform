@@ -22,6 +22,9 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from ml_evaluation.llm_judge_evaluator import (
+    JUDGE_MAX_ESCALATED_TOKENS,
+    declared_max_output_tokens,
+    escalated_judge_max_tokens,
     DEFAULT_CRITERIA,
     PAIRWISE_COMPARISON_PROMPT,
     SINGLE_EVALUATION_PROMPT,
@@ -1434,23 +1437,117 @@ class TestRubricSchemaBudgetAndSnapping:
         assert result["total_score"] == 12.0  # model total 12.44 is off by > 0.5 → summed value
         assert result["total_max"] == 15
 
-    def test_truncated_response_fails_fast_without_retries(self):
-        ev = self._evaluator(GRUNDPRINZIPIEN_CRITERIA)
-        ev.max_retries = 3
-        ev.ai_service.generate_structured.return_value = {
+    _CUT = {
+        "success": True,
+        "content": '{"scores": {"result_correctness": {"score": 38, "max": 40, "rea',
+        "usage": {"completion_tokens": 1500},
+        "metadata": {"finish_reason": "length", "truncated": True},
+    }
+
+    def _whole(self):
+        return {
             "success": True,
-            "content": '{"scores": {"result_correctness": {"score": 38, "max": 40, "rea',
-            "usage": {"completion_tokens": 1500},
-            "metadata": {"finish_reason": "length", "truncated": True},
+            "content": _FOUR_DIM_ZEROES,
+            "usage": {},
+            "metadata": {"finish_reason": "stop", "truncated": False},
         }
-        result = ev._evaluate_multidim_single_call(
+
+    def _judge(self, ev):
+        return ev._evaluate_multidim_single_call(
             context="", ground_truth="", prediction="", task_data={"fall": "x", "answer": "y"},
         )
+
+    def _budgets(self, ev):
+        return [c.kwargs["max_tokens"] for c in ev.ai_service.generate_structured.call_args_list]
+
+    def test_truncated_response_is_retried_once_with_twice_the_budget(self):
+        # The Qwen judge on prod died at exactly its 32,000-token budget;
+        # the sheet generator doubles its budget after such a cut, the
+        # judge does now too.
+        ev = self._evaluator(GRUNDPRINZIPIEN_CRITERIA)
+        ev.max_tokens = 32000
+        ev.ai_service.generate_structured.side_effect = [dict(self._CUT), self._whole()]
+        result = self._judge(ev)
+        assert not result.get("error")
+        assert self._budgets(ev) == [32000, 64000]
+        meta = result["_call_metadata"]
+        assert meta["max_tokens"] == 64000
+        assert meta["max_tokens_configured"] == 32000
+        assert meta["judge_retries"] == [
+            {"attempt": 1, "error_type": "truncated", "max_tokens": 32000, "next_max_tokens": 64000}
+        ]
+        assert meta["usage_all_attempts"]["attempts"] == 2
+
+    def test_second_cut_fails_with_the_budget_it_reached(self):
+        ev = self._evaluator(GRUNDPRINZIPIEN_CRITERIA)
+        ev.max_retries = 3
+        ev.max_tokens = 1500
+        ev.ai_service.generate_structured.return_value = dict(self._CUT)
+        result = self._judge(ev)
         assert result["error"] is True
         assert result["_call_metadata"]["error_type"] == "truncated"
-        assert "max_tokens" in result["error_message"]
-        assert ev.ai_service.generate_structured.call_count == 1
+        assert "max_tokens 3000" in result["error_message"]
+        # One raised attempt, never a third identical cut.
+        assert self._budgets(ev) == [1500, 3000]
         assert result["_judge_prompts_used"]["mode"] == "multidim_single_call"
+
+    def test_raised_budget_stops_at_the_models_output_limit(self):
+        ev = self._evaluator(GRUNDPRINZIPIEN_CRITERIA)
+        ev.max_tokens = 32000
+        ev.max_output_tokens = 40000
+        ev.ai_service.generate_structured.side_effect = [dict(self._CUT), self._whole()]
+        self._judge(ev)
+        assert self._budgets(ev) == [32000, 40000]
+
+    def test_budget_at_the_ceiling_fails_fast(self):
+        ev = self._evaluator(GRUNDPRINZIPIEN_CRITERIA)
+        ev.max_tokens = JUDGE_MAX_ESCALATED_TOKENS
+        ev.ai_service.generate_structured.return_value = dict(self._CUT)
+        result = self._judge(ev)
+        assert result["error"] is True
+        assert result["_call_metadata"]["error_type"] == "truncated"
+        assert ev.ai_service.generate_structured.call_count == 1
+
+    def test_finish_reason_length_without_the_flag_counts_as_cut(self):
+        ev = self._evaluator(GRUNDPRINZIPIEN_CRITERIA)
+        cut = {**self._CUT, "metadata": {"finish_reason": "length"}}
+        ev.ai_service.generate_structured.side_effect = [cut, self._whole()]
+        assert not self._judge(ev).get("error")
+        assert self._budgets(ev) == [500, 1000]
+
+    def test_provider_refusing_the_raised_budget_gets_the_earlier_one(self):
+        ev = self._evaluator(GRUNDPRINZIPIEN_CRITERIA)
+        ev.max_tokens = 32000
+        refusal = {
+            "success": False,
+            "error": "max_tokens is too large: 64000 > 40960",
+            "usage": {},
+            "metadata": {"error_type": "invalid_request"},
+        }
+        ev.ai_service.generate_structured.side_effect = [dict(self._CUT), refusal, self._whole()]
+        result = self._judge(ev)
+        assert not result.get("error")
+        assert self._budgets(ev) == [32000, 64000, 32000]
+        assert [r["error_type"] for r in result["_call_metadata"]["judge_retries"]] == [
+            "truncated",
+            "budget_refused",
+        ]
+
+    def test_declared_max_output_tokens_reads_the_model_row(self):
+        from types import SimpleNamespace as NS
+
+        assert declared_max_output_tokens(NS(parameter_constraints={"max_tokens": {"max": 40960}})) == 40960
+        for constraints in (None, "x", {}, {"max_tokens": 5}, {"max_tokens": {"max": True}}, {"max_tokens": {"max": 0}}):
+            assert declared_max_output_tokens(NS(parameter_constraints=constraints)) is None
+        assert declared_max_output_tokens(None) is None
+
+    def test_escalated_judge_max_tokens(self):
+        assert escalated_judge_max_tokens(500) == 1000
+        assert escalated_judge_max_tokens(40000) == JUDGE_MAX_ESCALATED_TOKENS
+        assert escalated_judge_max_tokens(32000, 40000) == 40000
+        assert escalated_judge_max_tokens(40000, 40000) == 40000
+        assert escalated_judge_max_tokens(None) is None
+        assert escalated_judge_max_tokens(True) is True
 
     def test_truncated_flag_with_parseable_json_still_succeeds(self):
         ev = self._evaluator(GRUNDPRINZIPIEN_CRITERIA)

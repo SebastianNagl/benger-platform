@@ -76,6 +76,8 @@ interface RunSummary {
   evaluated_model_ids?: string[] | null
   judge_models?: string[] | null
   samples_evaluated?: number | null
+  // Samples whose grading ended in an error row.
+  samples_failed?: number | null
   metrics?: string[] | null
   // Analysis runs.
   name?: string | null
@@ -471,6 +473,15 @@ export default function RunsPage() {
                   </td>
                   <td className="px-4 py-3">
                     <RunStatusBadge status={run.status} />
+                    {run.status === 'failed' && run.error_message && (
+                      <p
+                        className="mt-1 max-w-xs truncate text-xs text-red-600 dark:text-red-400"
+                        title={run.error_message}
+                        data-testid="runs-error-message"
+                      >
+                        {run.error_message}
+                      </p>
+                    )}
                   </td>
                   {tab === 'generation' ? (
                     <>
@@ -534,6 +545,18 @@ export default function RunsPage() {
                       </td>
                       <td className="px-4 py-3 text-right font-mono text-xs">
                         {run.samples_evaluated ?? '—'}
+                        {!!run.samples_failed && (
+                          <span
+                            className="ml-1 text-red-600 dark:text-red-400"
+                            data-testid="runs-samples-failed"
+                          >
+                            (
+                            {t('runs.samplesFailed', {
+                              count: run.samples_failed,
+                            })}
+                            )
+                          </span>
+                        )}
                       </td>
                     </>
                   )}

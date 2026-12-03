@@ -5346,10 +5346,12 @@ def _finalize_judge_runs_by_rows(db, evaluation_id: str):
     strand it as failed and flip the whole parent to 'failed' despite a
     complete, valid grade. Row count is authoritative: rows>0 means it
     graded; rows==0 means it produced nothing (covers the legitimate
-    up-front "no AI service" failure, which never writes any rows). Rows
-    that only record why a pair could not be graded (``ungradeable``) do
-    not count as grading: a judge run with nothing else ends failed with
-    the first such row's reason.
+    up-front "no AI service" failure, which never writes any rows). Error
+    rows, which only record why a pair was not graded (an ``ungradeable``
+    pair, a judge answer cut off at its budget, a failed call), do not
+    count as grading: a judge run with nothing else ends failed with the
+    first such row's reason, and a run whose judge runs all ended so is
+    failed, not completed.
 
     Shared by the batch chord callback and the immediate single-sample
     path — the latter previously never revisited its 'running' judge_run
@@ -5375,9 +5377,13 @@ def _finalize_judge_runs_by_rows(db, evaluation_id: str):
         child_rows = db.query(TaskEvaluation).filter(
             TaskEvaluation.judge_run_id == child.id
         ).count()
+        # Error rows (a truncated or failed judge call, an ``ungradeable``
+        # pair) record why a grading is missing; only a row without an
+        # error graded anything.
         graded_rows = db.query(TaskEvaluation).filter(
             TaskEvaluation.judge_run_id == child.id,
-            TaskEvaluation.error_type.is_distinct_from(UNGRADEABLE_ERROR_TYPE),
+            TaskEvaluation.error_type.is_(None),
+            TaskEvaluation.error_message.is_(None),
         ).count()
         child.samples_evaluated = child_rows
         child.completed_at = _dt.now()

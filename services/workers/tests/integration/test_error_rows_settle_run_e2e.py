@@ -1,0 +1,114 @@
+"""A run whose samples all ended in error rows is failed, not completed.
+
+Gießen re-run on prod (evaluation run 49a1118f): the Qwen judge's only
+answer was cut off at its output budget, the cell wrote an error row
+(error_type ``truncated``, no score) and the run still finished as
+``completed`` with ``samples_evaluated`` 1, because the chord callback
+counted every row except an ``ungradeable`` one as a grading.
+
+Drives the real ``finalize_evaluation_run`` against the test Postgres.
+"""
+
+import uuid
+
+import pytest
+
+import tasks
+from models import EvaluationJudgeRun, EvaluationRun, TaskEvaluation
+
+pytestmark = [pytest.mark.integration, pytest.mark.database]
+
+TRUNCATED = (
+    "judge response was truncated before the JSON completed "
+    "(finish_reason=length at max_tokens 32000); raise metric_parameters.max_tokens "
+    "for this metric"
+)
+
+
+def _judge_run(db_conn, run_id):
+    jr = EvaluationJudgeRun(
+        id=str(uuid.uuid4()),
+        evaluation_id=run_id,
+        judge_model_id="judge-model",
+        run_index=0,
+        status="running",
+    )
+    db_conn.add(jr)
+    db_conn.commit()
+    return jr
+
+
+def _row(db_conn, run_id, jr_id, task_id, *, error=None):
+    metrics = (
+        {"llm_judge_rubric": {"value": None, "error": error}}
+        if error
+        else {"llm_judge_rubric": {"value": 0.5}}
+    )
+    db_conn.add(
+        TaskEvaluation(
+            id=str(uuid.uuid4()),
+            evaluation_id=run_id,
+            judge_run_id=jr_id,
+            task_id=task_id,
+            # One cell per task: the cell key has no task id.
+            field_name=f"cfg|loesung|musterloesung|{task_id}",
+            evaluation_config_id="cfg",
+            answer_type="text",
+            ground_truth="",
+            prediction="",
+            metrics=metrics,
+            passed=False,
+            error_message=error,
+            error_type="truncated" if error else None,
+            truncated=bool(error),
+        )
+    )
+    db_conn.commit()
+
+
+def _scenario(db_conn, make_user, make_project, make_task, make_evaluation_run, tasks_n=1):
+    user = make_user()
+    project = make_project(created_by=user.id)
+    task_ids = [make_task(project.id, {"x": i}, created_by=user.id).id for i in range(tasks_n)]
+    run = make_evaluation_run(project.id, user.id, status="running")
+    return run, _judge_run(db_conn, run.id), task_ids
+
+
+def _finalize(db_conn, run):
+    tasks.finalize_evaluation_run.apply(args=[[], run.id]).get()
+    db_conn.expire_all()
+    return db_conn.query(EvaluationRun).filter(EvaluationRun.id == run.id).one()
+
+
+def test_run_whose_only_row_is_an_error_row_is_failed_with_its_reason(
+    db_conn, make_user, make_project, make_task, make_evaluation_run,
+):
+    run, jr, (task_id,) = _scenario(db_conn, make_user, make_project, make_task, make_evaluation_run)
+    _row(db_conn, run.id, jr.id, task_id, error=TRUNCATED)
+
+    finished = _finalize(db_conn, run)
+
+    assert finished.status == "failed"
+    assert TRUNCATED in finished.error_message
+    child = db_conn.query(EvaluationJudgeRun).filter(EvaluationJudgeRun.id == jr.id).one()
+    assert child.status == "failed"
+    assert child.error_message == TRUNCATED
+    assert child.samples_evaluated == 1
+
+
+def test_run_with_one_graded_and_one_error_row_is_completed(
+    db_conn, make_user, make_project, make_task, make_evaluation_run,
+):
+    run, jr, (a, b) = _scenario(
+        db_conn, make_user, make_project, make_task, make_evaluation_run, tasks_n=2
+    )
+    _row(db_conn, run.id, jr.id, a)
+    _row(db_conn, run.id, jr.id, b, error=TRUNCATED)
+
+    finished = _finalize(db_conn, run)
+
+    assert finished.status == "completed"
+    assert finished.error_message is None
+    child = db_conn.query(EvaluationJudgeRun).filter(EvaluationJudgeRun.id == jr.id).one()
+    assert child.status == "completed"
+    assert child.samples_evaluated == 2

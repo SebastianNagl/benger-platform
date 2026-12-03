@@ -172,6 +172,50 @@ describe('RunsPage', () => {
     expect(screen.queryByText('unknown')).not.toBeInTheDocument()
   })
 
+  it('shows why a failed run failed', async () => {
+    const reason =
+      'all judge_runs failed: judge response was truncated before the JSON completed'
+    mockGet.mockResolvedValueOnce({
+      items: [
+        {
+          ...evalRun,
+          status: 'failed',
+          error_message: reason,
+          samples_failed: 1,
+        },
+      ],
+      total: 1,
+      page: 1,
+      page_size: 25,
+    })
+    render(<RunsPage />)
+    const message = await screen.findByTestId('runs-error-message')
+    expect(message).toHaveTextContent(reason)
+    expect(message).toHaveAttribute('title', reason)
+  })
+
+  it('shows the failed samples of a completed run next to its samples', async () => {
+    mockGet.mockResolvedValueOnce({
+      items: [
+        {
+          ...evalRun,
+          samples_evaluated: 13,
+          samples_failed: 2,
+          error_message: null,
+        },
+        { ...evalRun, id: 'eval-2', samples_failed: 0 },
+      ],
+      total: 2,
+      page: 1,
+      page_size: 25,
+    })
+    render(<RunsPage />)
+    const [failed] = await screen.findAllByTestId('runs-samples-failed')
+    expect(failed).toHaveTextContent('(2 fehlgeschlagen)')
+    expect(screen.getAllByTestId('runs-samples-failed')).toHaveLength(1)
+    expect(screen.queryByTestId('runs-error-message')).not.toBeInTheDocument()
+  })
+
   it('shows a dash for a finished run that graded no model', async () => {
     mockGet.mockResolvedValueOnce({
       items: [{ ...evalRun, model_id: 'gpt-5.4', evaluated_model_ids: [] }],

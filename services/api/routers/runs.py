@@ -73,6 +73,9 @@ class RunSummary(BaseModel):
     evaluated_model_ids: Optional[List[str]] = None
     judge_models: Optional[List[str]] = None
     samples_evaluated: Optional[int] = None
+    # Samples whose grading ended in an error row (a cut-off or failed judge
+    # call): a completed run with some shows the count next to its samples.
+    samples_failed: Optional[int] = None
     metrics: Optional[List[str]] = None
 
     # Analysis-specific: the run's name, the rows of the frame it read, the
@@ -160,6 +163,14 @@ def _generation_to_summary(row: ResponseGeneration, project_titles: Dict[str, st
     )
 
 
+def _samples_failed(eval_metadata: Optional[Dict[str, Any]]) -> Optional[int]:
+    """``eval_metadata.samples_failed`` as a count, or None when unrecorded."""
+    value = (eval_metadata or {}).get("samples_failed") if isinstance(eval_metadata, dict) else None
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return int(value)
+
+
 def _evaluation_to_summary(row: EvaluationRun, project_titles: Dict[str, str]) -> RunSummary:
     return RunSummary(
         id=row.id,
@@ -174,6 +185,7 @@ def _evaluation_to_summary(row: EvaluationRun, project_titles: Dict[str, str]) -
         model_id=row.model_id,
         evaluated_model_ids=run_evaluated_model_ids(row.model_id, row.eval_metadata),
         samples_evaluated=row.samples_evaluated,
+        samples_failed=_samples_failed(row.eval_metadata),
         judge_models=_extract_judge_models(row.eval_metadata),
         metrics=_extract_metric_names(row.eval_metadata),
     )

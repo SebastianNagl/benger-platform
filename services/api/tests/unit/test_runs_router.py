@@ -359,3 +359,38 @@ class TestExtractJudgeModels:
         assert _extract_judge_models(None) == []
         assert _extract_judge_models({}) == []
         assert _extract_judge_models({"evaluation_configs": []}) == []
+
+
+class TestEvaluationSummarySamplesFailed:
+    """The run list shows how many samples of a run ended in an error row."""
+
+    def _row(self, **overrides):
+        from types import SimpleNamespace
+
+        values = dict(
+            id="ev-1",
+            project_id="p1",
+            status="completed",
+            created_at=None,
+            completed_at=None,
+            created_by="u1",
+            error_message=None,
+            model_id="unknown",
+            samples_evaluated=3,
+            eval_metadata={"samples_failed": 2},
+        )
+        values.update(overrides)
+        return SimpleNamespace(**values)
+
+    def test_carries_the_recorded_count(self):
+        from routers.runs import _evaluation_to_summary
+
+        summary = _evaluation_to_summary(self._row(), {})
+        assert summary.samples_failed == 2
+        assert summary.samples_evaluated == 3
+
+    @pytest.mark.parametrize("meta", [None, {}, {"samples_failed": "2"}, {"samples_failed": True}])
+    def test_unrecorded_or_malformed_count_is_none(self, meta):
+        from routers.runs import _samples_failed
+
+        assert _samples_failed(meta) is None

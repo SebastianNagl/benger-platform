@@ -326,19 +326,19 @@ def test_finalize_multi_metric_distinct_aggregate_keys(
 
 
 # ---------------------------------------------------------------------------
-# 4 — per-field metric error → error row persisted, run still completes
+# 4 — per-field metric error → error row persisted, the run fails with its reason
 # ---------------------------------------------------------------------------
 
 
-def test_cell_metric_error_persists_error_row_and_completes(
+def test_cell_metric_error_persists_error_row_and_fails_the_run(
     db_conn, make_user, make_llm_model, make_project, make_task,
     make_generation, make_evaluation_run, exact_match_config, monkeypatch,
 ):
     """When a single field-pair's metric computation raises, the cell's
     per-field ``except Exception`` arm must persist an error TaskEvaluation
-    row (passed=False, error_message set) rather than swallowing it — and
-    because a row WAS produced, finalize still resolves the run to
-    ``completed`` (the default judge_run produced rows)."""
+    row (passed=False, error_message set) rather than swallowing it. An
+    error row grades nothing, so a run whose only row is one ends
+    ``failed`` with the row's reason, not ``completed``."""
     user = make_user()
     model = make_llm_model(provider="OpenAI")
     project = make_project(created_by=user.id)
@@ -376,9 +376,9 @@ def test_cell_metric_error_persists_error_row_and_completes(
     assert row.generation_id == gen.id
 
     fresh = _refresh(db_conn, run)
-    # Row produced → judge_run "completed" → run "completed" (the error is
-    # recorded IN the row, not by failing the whole run).
-    assert fresh.status == "completed"
+    # Only an error row: judge_run "failed", run "failed" with the reason.
+    assert fresh.status == "failed"
+    assert "metric kaboom" in fresh.error_message
     assert fresh.samples_evaluated == 1
     meta = fresh.eval_metadata or {}
     assert int(meta.get("samples_failed", 0)) == 1

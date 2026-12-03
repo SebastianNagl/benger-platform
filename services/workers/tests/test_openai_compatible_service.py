@@ -485,6 +485,25 @@ class TestFailureModes:
         assert result["metadata"]["retry_count"] == 6
         assert len(recorded_sleeps) == 5
 
+    def test_retry_warning_names_the_exception_and_http_status(
+        self, fake_http, recorded_sleeps, caplog
+    ):
+        # Prod logged only "Transient upstream error, retry n/5": the cause
+        # of a retry storm was invisible in the worker log.
+        fake_http.response = _FakeResponse(503, text_data="upstream busy")
+        with caplog.at_level("WARNING", logger="ai_services.deepinfra_service"):
+            _service().generate("q", "s", model_name=PK)
+        warnings = [
+            r.getMessage() for r in caplog.records if "Transient upstream error" in r.getMessage()
+        ]
+        assert len(warnings) == 5
+        assert "HTTP 503" in warnings[0]
+        assert "upstream busy" in warnings[0]
+        # The exception class leads the parenthesis.
+        assert warnings[0].startswith("⏳ Transient upstream error (")
+        assert warnings[0].split("(", 1)[1].split(",", 1)[0].isidentifier()
+        assert "retry 1/5" in warnings[0]
+
     def test_url_guard_rejection_blocks_call(self, fake_http, recorded_sleeps, monkeypatch):
         import url_guard
 
