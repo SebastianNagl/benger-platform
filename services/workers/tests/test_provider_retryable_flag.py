@@ -147,10 +147,16 @@ OPENAI_CASES = [
     ("rate limit 429", lambda: _openai_status(openai.RateLimitError, 429, "Rate limit reached for requests", "rate_limit_exceeded"), True, "rate_limit"),
     ("exhausted quota 429", lambda: _openai_status(openai.RateLimitError, 429, "You exceeded your current quota, please check your plan and billing details.", "insufficient_quota"), False, "rate_limit"),
     ("billing hard limit 429", lambda: _openai_status(openai.RateLimitError, 429, "Billing hard limit has been reached", "billing_hard_limit_reached"), False, "rate_limit"),
-    ("server error 500", lambda: _openai_status(openai.InternalServerError, 500, "The server had an error"), True, "api_error"),
-    ("timeout", lambda: openai.APITimeoutError(request=_openai_request()), True, "timeout"),
-    ("connection error", lambda: openai.APIConnectionError(request=_openai_request()), True, "api_error"),
     ("unresolvable host", _openai_dns_failure, False, "api_error"),
+]
+# A timeout, a 5xx or a dropped connection is retryable, but the OpenAI
+# client retries it once only and then marks the response not retryable
+# (test_timeout_is_retried_once, test_openai_transient_error_is_retried_once).
+OPENAI_ONE_RETRY_CASES = [
+    ("server error 500", lambda: _openai_status(openai.InternalServerError, 500, "The server had an error"), "api_error"),
+    ("bad gateway 502", lambda: _openai_status(openai.InternalServerError, 502, "Bad Gateway"), "api_error"),
+    ("conflict 409", lambda: _openai_status(openai.ConflictError, 409, "Conflict"), "api_error"),
+    ("connection error", lambda: openai.APIConnectionError(request=_openai_request()), "api_error"),
 ]
 
 ANTHROPIC_CASES = [
@@ -210,12 +216,14 @@ HTTP_PATH_CASES = [
     ("bad request 400", lambda: Exception('HTTP 400: {"error":"bad request"}'), False, "api_error"),
     ("rate limit 429", lambda: RetryableUpstreamError('HTTP 429: {"error":"too many requests"}', status=429), True, "rate_limit"),
     ("exhausted quota 429", lambda: RetryableUpstreamError('HTTP 429: {"error":{"code":"insufficient_quota"}}', status=429), False, "rate_limit"),
+    ("server error 500", lambda: RetryableUpstreamError("HTTP 500: internal server error", status=500), True, "api_error"),
+    ("bad gateway 502", lambda: RetryableUpstreamError("HTTP 502: bad gateway", status=502), True, "api_error"),
     ("server error 503", lambda: RetryableUpstreamError("HTTP 503: upstream unavailable", status=503), True, "api_error"),
     ("connection reset", lambda: aiohttp.ServerDisconnectedError(), True, "api_error"),
     ("unresolvable host", _aiohttp_dns_failure, False, "api_error"),
 ]
 # A timeout is retryable, but these paths retry it once only and then mark
-# the response not retryable (test_http_path_timeout_is_retried_once).
+# the response not retryable (test_timeout_is_retried_once).
 
 # Custom endpoints alone pass the url_guard pre-flight.
 CUSTOM_CASES = HTTP_PATH_CASES + [
@@ -502,18 +510,42 @@ def test_http_path_transient_errors_keep_backoff(run, factory, monkeypatch, reco
 
 
 @pytest.mark.parametrize(
-    "run",
-    [pytest.param(_run_deepinfra, id="deepinfra"), pytest.param(_run_custom, id="custom")],
+    "run, factory",
+    [
+        pytest.param(_run_deepinfra, asyncio.TimeoutError, id="deepinfra"),
+        pytest.param(_run_custom, asyncio.TimeoutError, id="custom"),
+        pytest.param(
+            _run_deepinfra,
+            lambda: RetryableUpstreamError("HTTP 504: Gateway Timeout", status=504),
+            id="deepinfra-gateway-504",
+        ),
+        pytest.param(
+            _run_custom,
+            lambda: RetryableUpstreamError("HTTP 504: Gateway Timeout", status=504),
+            id="custom-gateway-504",
+        ),
+        pytest.param(
+            _run_openai,
+            lambda: openai.APITimeoutError(request=_openai_request()),
+            id="openai-timeout",
+        ),
+        pytest.param(
+            _run_openai,
+            lambda: _openai_status(openai.InternalServerError, 504, "Gateway Timeout"),
+            id="openai-gateway-504",
+        ),
+    ],
 )
-def test_http_path_timeout_is_retried_once(run, monkeypatch, recorded_backoff):
+def test_timeout_is_retried_once(run, factory, monkeypatch, recorded_backoff):
     # A timed-out call usually times out again and each try costs the whole
     # timeout: one retry, then the response says the retry is spent, so a
-    # caller's own retry loop (sheet generation, judges) stops too.
-    exc = asyncio.TimeoutError()
+    # caller's own retry loop (sheet generation, judges) stops too. A
+    # gateway's 504 is such a timeout.
+    exc = factory()
     assert classify_retryable(exc) is True
     calls: list = []
 
-    result = run(asyncio.TimeoutError(), monkeypatch, calls)
+    result = run(factory(), monkeypatch, calls)
 
     assert result["success"] is False
     assert result["metadata"]["error_type"] == "timeout"
@@ -521,6 +553,71 @@ def test_http_path_timeout_is_retried_once(run, monkeypatch, recorded_backoff):
     assert result["metadata"]["retry_stop_reason"] == "timeout_retried"
     assert len(calls) == 2
     assert len(recorded_backoff) == 1
+
+
+@pytest.mark.parametrize(
+    "factory, error_type",
+    [pytest.param(f, t, id=label) for label, f, t in OPENAI_ONE_RETRY_CASES],
+)
+def test_openai_transient_error_is_retried_once(factory, error_type, monkeypatch, recorded_backoff):
+    # Only a rate limit gets the OpenAI client's full backoff; every other
+    # transient error gets one retry, and the response then tells a caller
+    # with its own retry loop that the retry is spent.
+    assert classify_retryable(factory()) is True
+    calls: list = []
+
+    result = _run_openai(factory(), monkeypatch, calls)
+
+    assert result["success"] is False
+    assert result["metadata"]["error_type"] == error_type
+    assert result["metadata"]["retryable"] is False
+    assert result["metadata"]["retry_stop_reason"] == "transient_retried"
+    assert len(calls) == 2
+    assert len(recorded_backoff) == 1
+
+
+def test_openai_rate_limit_after_a_server_error_keeps_its_backoff(monkeypatch, recorded_backoff):
+    # The one-retry rule covers errors other than a rate limit only: a 429
+    # after a spent 5xx retry still backs off, up to max_retries in all.
+    errors = [_openai_status(openai.InternalServerError, 500, "The server had an error")] + [
+        _plain_429(OPENAI_CASES)() for _ in range(5)
+    ]
+    calls: list = []
+
+    def _call(*args, **kwargs):
+        calls.append(1)
+        raise errors[min(len(calls), len(errors)) - 1]
+
+    svc = openai_mod.OpenAIService(api_key="sk-test")
+    svc.client = MagicMock()
+    svc.client.chat.completions.create.side_effect = _call
+    result = svc.generate("q", "s", model_name="gpt-4o")
+
+    assert result["metadata"]["error_type"] == "rate_limit"
+    assert result["metadata"]["retryable"] is True
+    assert len(calls) == 6
+    assert len(recorded_backoff) == 5
+
+
+def test_only_client_timeout_classes_and_gateway_statuses_are_timeouts():
+    import httpx
+    import httpx2
+
+    from ai_services.base_service import is_timeout_error
+
+    request = httpx.Request("POST", "https://api.openai.com/v1/chat/completions")
+    assert is_timeout_error(openai.APITimeoutError(request=_openai_request()))
+    assert is_timeout_error(httpx.ReadTimeout("read", request=request))
+    assert is_timeout_error(httpx2.PoolTimeout("pool"))
+    assert is_timeout_error(asyncio.TimeoutError())
+    assert is_timeout_error(RetryableUpstreamError("HTTP 408: Request Timeout", status=408))
+
+    class TimeoutSettingInvalid(ValueError):
+        pass
+
+    # A class name that mentions timeouts does not make an error one.
+    assert not is_timeout_error(TimeoutSettingInvalid("timeout must be positive"))
+    assert not is_timeout_error(RetryableUpstreamError("HTTP 502: bad gateway", status=502))
 
 
 class TestClassifierRules:

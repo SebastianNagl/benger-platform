@@ -3,7 +3,10 @@ Base AI Service class with common functionality for all AI service integrations.
 """
 
 import asyncio
+import functools
+import importlib
 import logging
+import random
 import re
 import socket
 from abc import ABC, abstractmethod
@@ -332,6 +335,194 @@ def classify_retryable(exc: BaseException) -> bool:
     ):
         return True
     return classify_error_type(exc) in ("rate_limit", "timeout", "parse_error")
+
+
+#: Retries a timed-out attempt gets, whatever ``max_retries`` allows. A call
+#: that timed out once usually times out again (the model is too slow for the
+#: limit, the endpoint hangs, or a gateway cuts long requests off), and every
+#: further try costs the whole timeout: five retries of a 300 s timeout burned
+#: a generation job's entire 30-minute time limit before it could report
+#: anything.
+MAX_TIMEOUT_RETRIES = 1
+
+#: Gateway and request timeouts: the attempt waited out a limit on the way.
+TIMEOUT_HTTP_STATUSES = frozenset({408, 504})
+
+
+@functools.lru_cache(maxsize=None)
+def _timeout_classes() -> tuple:
+    """The timeout exceptions the clients raise: ``TimeoutError`` and
+    ``asyncio.TimeoutError`` (aiohttp's derive from it), the OpenAI and
+    Anthropic SDKs' ``APITimeoutError``, and httpx's ``TimeoutException``
+    (``ReadTimeout``, ``ConnectTimeout``, ``WriteTimeout``, ``PoolTimeout``),
+    of each library that is installed."""
+    classes = [asyncio.TimeoutError, TimeoutError]
+    for module_name, name in (
+        ("openai", "APITimeoutError"),
+        ("anthropic", "APITimeoutError"),
+        ("httpx", "TimeoutException"),
+        ("httpx2", "TimeoutException"),
+    ):
+        try:
+            classes.append(getattr(importlib.import_module(module_name), name))
+        except (ImportError, AttributeError):
+            pass
+    return tuple(classes)
+
+
+def is_timeout_error(exc: BaseException) -> bool:
+    """Whether ``exc`` ended an attempt that waited out a time limit: a read,
+    connect or total timeout of a client (:func:`_timeout_classes`) or a
+    gateway's HTTP 504 or 408."""
+    return isinstance(exc, _timeout_classes()) or _http_status(exc) in TIMEOUT_HTTP_STATUSES
+
+
+def is_transient_provider_error(exc: BaseException) -> bool:
+    """:func:`is_transient_upstream_error` widened to the SDK clients'
+    errors: an HTTP 408, 409, 429 or 5xx status, a timeout, or a dropped
+    connection (``APIConnectionError``, httpx ``NetworkError``,
+    ``RemoteProtocolError``). The retry rule of the OpenAI client, whose
+    SDK no longer retries on its own."""
+    if is_transient_upstream_error(exc) or is_timeout_error(exc):
+        return True
+    status = _http_status(exc)
+    if status is not None:
+        return status in RETRYABLE_HTTP_STATUSES or status >= 500
+    names = [cls.__name__.lower() for cls in type(exc).__mro__]
+    return any(
+        "connection" in n or n in ("networkerror", "remoteprotocolerror") for n in names
+    )
+
+
+class RetryLoop:
+    """The retry rule of the provider retry decorators, one instance per
+    decorated call.
+
+    A failed attempt is tried again when ``transient`` matches its error and
+    :func:`classify_retryable` agrees (an exhausted quota sent as HTTP 429
+    fails at once), up to ``max_retries`` times with exponential backoff. A
+    timeout (:func:`is_timeout_error`) is retried at most
+    :data:`MAX_TIMEOUT_RETRIES` times; with ``max_other_retries`` set, every
+    error other than a rate limit (HTTP 429) shares that many retries in
+    total. No error is retried when the job's deadline (``call_deadline``)
+    cannot hold the backoff plus another attempt as long as the failed one.
+    An error that ends the loop for one of these reasons is stamped
+    ``_retry_stop_reason`` (its error response then says it is not
+    retryable, see ``_create_error_response``); every error that ends the
+    loop is stamped ``_retry_history``.
+    """
+
+    def __init__(
+        self,
+        transient,
+        max_retries: int,
+        base_delay: float,
+        max_delay: float,
+        exponential_base: float,
+        jitter: bool,
+        max_other_retries: Optional[int] = None,
+    ) -> None:
+        self.transient = transient
+        self.max_retries = max_retries
+        self.base_delay = base_delay
+        self.max_delay = max_delay
+        self.exponential_base = exponential_base
+        self.jitter = jitter
+        #: One entry per failed attempt (the Phase 6.2 audit trail).
+        self.history: list = []
+        self.retries = 0
+        self.timeout_retries = 0
+        self.max_other_retries = max_other_retries
+        self.other_retries = 0
+
+    def next_delay(
+        self, exc: Exception, latency_s: float, service: Any = None
+    ) -> Optional[float]:
+        """Record the failed attempt that raised ``exc`` after
+        ``latency_s`` seconds. Returns the backoff before the next attempt,
+        or None when ``exc`` is to be raised. ``service`` (the decorated
+        method's ``self``) scrubs the error text it records."""
+        from .call_deadline import remaining_seconds
+
+        error_str = str(exc).lower()
+        is_rate_limit = (
+            "429" in error_str
+            or "rate limit" in error_str
+            or "too many requests" in error_str
+        )
+        retryable = self.transient(exc) and classify_retryable(exc)
+        delay = min(
+            self.base_delay * (self.exponential_base ** self.retries), self.max_delay
+        )
+        if self.jitter:
+            delay = delay * (0.5 + random.random())
+        timed_out = is_timeout_error(exc)
+        timeouts_spent = timed_out and self.timeout_retries >= MAX_TIMEOUT_RETRIES
+        status = _http_status(exc)
+        other_error = (
+            status != 429 if status is not None
+            else classify_error_type(exc) != "rate_limit"
+        )
+        others_spent = (
+            other_error
+            and self.max_other_retries is not None
+            and self.other_retries >= self.max_other_retries
+        )
+        remaining = remaining_seconds()
+        will_retry = (
+            retryable
+            and self.retries < self.max_retries
+            and not timeouts_spent
+            and not others_spent
+            # Another attempt like this one has to fit in what is left of
+            # the job.
+            and (remaining is None or remaining > delay + latency_s)
+        )
+        # Scrub BEFORE truncating so a cut-off endpoint host can't survive
+        # the provider's sanitizer.
+        error_text = str(exc) or type(exc).__name__
+        if hasattr(service, "_sanitize_error_text"):
+            error_text = service._sanitize_error_text(error_text)
+        self.history.append({
+            "attempt": self.retries + 1,
+            "error": error_text[:200],
+            "is_rate_limit": is_rate_limit,
+            "retryable": retryable,
+            "latency_ms": int(latency_s * 1000),
+            "retried": will_retry,
+        })
+
+        if not will_retry:
+            exc._retry_history = list(self.history)
+            if retryable and self.retries < self.max_retries:
+                # Retryable, but this call spent its chance: it timed out
+                # again, it already had its one retry for an error other
+                # than a rate limit, or the job has no time for another
+                # try. The error
+                # response then tells callers with their own retry loop
+                # (generation chains, judges, sheet generation) not to call
+                # again.
+                exc._retry_stop_reason = (
+                    "timeout_retried" if timeouts_spent
+                    else "transient_retried" if others_spent
+                    else "job_deadline"
+                )
+            return None
+
+        if timed_out:
+            self.timeout_retries += 1
+        if other_error:
+            self.other_retries += 1
+        # Name the cause: the exception class, the HTTP status when the
+        # error carries one, and the scrubbed message, so a retry storm says
+        # why.
+        logger.warning(
+            f"⏳ Transient upstream error ({type(exc).__name__}"
+            f"{f', HTTP {status}' if status is not None else ''}): "
+            f"{error_text[:200]}; retry {self.retries + 1}/{self.max_retries} in {delay:.1f}s"
+        )
+        self.retries += 1
+        return delay
 
 
 class BaseAIService(ABC):

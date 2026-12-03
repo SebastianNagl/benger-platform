@@ -25,14 +25,15 @@ Differences from the fixed-provider services:
   the row's ``request_timeout_seconds`` (``custom_model_request_timeout``)
   bounds the wait for the first byte and every gap between two chunks, and
   :data:`MAX_STREAM_SECONDS` (or less, when the running job's deadline is
-  nearer, see ``call_deadline``) bounds the whole answer. Usage comes from
+  nearer, see ``call_deadline.stream_time_limits``) bounds the whole answer. Usage comes from
   the final chunk (``stream_options.include_usage``); an endpoint that
   sends none gets the number of streamed text chunks as its completion
   tokens (``metadata.usage_source``). An endpoint that ignores ``stream``
   and answers with one JSON body is read as before, and one that rejects
   ``stream_options`` is asked again without it. A timeout is retried once
-  at most (``deepinfra_service.MAX_TIMEOUT_RETRIES``) and says which limit
-  it hit.
+  at most (``base_service.MAX_TIMEOUT_RETRIES``) and says which limit it
+  hit. The chunks are collected by ``chat_stream.ChatCompletionStream``,
+  which the OpenAI provider's client uses too.
 - Reasoning knobs are opt-in per row: ``default_config.reasoning_config``
   (the same declaration the frontend reads to render the effort/budget
   controls) names the parameter forwarded verbatim when a run supplies a
@@ -63,7 +64,7 @@ import os
 import re
 import time
 from datetime import datetime
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Optional, Tuple
 from urllib.parse import urlsplit
 
 import aiohttp
@@ -76,7 +77,14 @@ from .base_service import (
     derive_refusal,
     derive_truncated,
 )
-from .call_deadline import remaining_seconds
+from .call_deadline import (  # noqa: F401 (MAX_STREAM_SECONDS, MIN_CALL_SECONDS re-exported)
+    MAX_STREAM_SECONDS,
+    MIN_CALL_SECONDS,
+    CallTimeoutError,
+    stream_time_limits,
+    stream_timeout_message,
+)
+from .chat_stream import ChatCompletionStream
 from .deepinfra_service import async_retry_with_exponential_backoff
 from .reasoning import chat_completion_reasoning
 from .request_capture import record_request
@@ -114,16 +122,9 @@ _REASONING_PARAMS = frozenset(
 #: ``request_timeout_seconds``: before the first byte of the answer and
 #: between two streamed chunks. A model that streams is not limited by it.
 DEFAULT_REQUEST_TIMEOUT_SECONDS = 300
-#: Longest a whole streamed answer may take. Below the generation job's
-#: 1,800 s Celery soft limit, which also has to cover the job's own work; the
-#: job's deadline (``call_deadline``) lowers it further when it is nearer.
-MAX_STREAM_SECONDS = 1500
-#: Shortest time a call is still started in. With less left before the job's
-#: deadline the call fails at once with a timeout instead of being cut off.
-MIN_CALL_SECONDS = 5
 
 
-class CustomModelTimeoutError(asyncio.TimeoutError):
+class CustomModelTimeoutError(CallTimeoutError):
     """A custom-model call hit one of its time limits. The message says
     which, in words the job record and the UI can show."""
 
@@ -144,23 +145,6 @@ class _StreamState:
         self.text_chunks = 0
 
 
-def _stream_error(error: Any) -> Exception:
-    """The exception for an ``error`` event inside a stream: retryable when
-    its code is 429 or 5xx, like the same status on the response head."""
-    if not isinstance(error, dict):
-        return Exception(f"Stream error: {str(error)[:500]}")
-    message = str(error.get("message") or error.get("type") or "unknown")[:500]
-    code = error.get("code")
-    if isinstance(code, str) and code.isdigit():
-        code = int(code)
-    if isinstance(code, int) and not isinstance(code, bool):
-        text = f"HTTP {code}: stream error: {message}"
-        if code == 429 or code >= 500:
-            return RetryableUpstreamError(text, status=code)
-        return Exception(text)
-    return Exception(f"Stream error: {message}")
-
-
 async def _read_event_stream(
     response: Any, max_bytes: int, state: _StreamState
 ) -> Dict[str, Any]:
@@ -176,17 +160,12 @@ async def _read_event_stream(
     """
     from bounded_http import ResponseTooLargeError
 
-    content: List[str] = []
-    reasoning: List[str] = []
-    finish_reason = None
-    usage = None
-    model = None
+    stream = ChatCompletionStream("Custom model")
     done = False
     read = 0
     buffer = b""
 
     def _handle(data: bytes) -> bool:
-        nonlocal finish_reason, usage, model
         if data == b"[DONE]":
             return True
         try:
@@ -194,30 +173,8 @@ async def _read_event_stream(
         except ValueError:
             logger.debug("Custom model stream: skipped a line that is not JSON")
             return False
-        if not isinstance(event, dict):
-            return False
-        if event.get("error") is not None:
-            raise _stream_error(event["error"])
-        if event.get("usage"):
-            usage = event["usage"]
-        if event.get("model"):
-            model = event["model"]
-        for choice in event.get("choices") or []:
-            if not isinstance(choice, dict) or choice.get("index", 0) != 0:
-                continue
-            delta = choice.get("delta") or {}
-            text = delta.get("content")
-            # The reasoning field has two names; a server that sends both
-            # sends the same text, so the first non-empty one counts.
-            thought = delta.get("reasoning_content") or delta.get("reasoning")
-            if isinstance(text, str) and text:
-                content.append(text)
-            if isinstance(thought, str) and thought:
-                reasoning.append(thought)
-            if (isinstance(text, str) and text) or (isinstance(thought, str) and thought):
-                state.text_chunks += 1
-            if choice.get("finish_reason"):
-                finish_reason = choice["finish_reason"]
+        stream.add(event)
+        state.text_chunks = stream.text_chunks
         return False
 
     async for chunk in response.content.iter_chunked(64 * 1024):
@@ -238,23 +195,9 @@ async def _read_event_stream(
     if not done and buffer.strip().startswith(b"data:"):
         done = _handle(buffer.strip()[5:].strip())
 
-    if not done and finish_reason is None:
-        raise RetryableUpstreamError(
-            "Custom model stream ended before the answer was complete"
-        )
-    return {
-        "choices": [
-            {
-                "message": {
-                    "content": "".join(content),
-                    "reasoning_content": "".join(reasoning) or None,
-                },
-                "finish_reason": finish_reason,
-            }
-        ],
-        "usage": usage,
-        "model": model,
-    }
+    return stream.result(done)
+
+
 #: Bounds of ``llm_models.request_timeout_seconds``. The upper bound stays
 #: below the generation job's 1,800 s Celery soft limit, which has to cover
 #: the request plus the job's own work around it.
@@ -455,17 +398,8 @@ class OpenAICompatibleService(BaseAIService):
 
     def _time_limits(self) -> Tuple[float, float]:
         """(silence limit, limit of the whole answer) of one attempt, in
-        seconds. The whole answer gets MAX_STREAM_SECONDS, or what is left
-        before the running job's deadline when that is less."""
-        total = float(MAX_STREAM_SECONDS)
-        remaining = remaining_seconds()
-        if remaining is not None:
-            if remaining < MIN_CALL_SECONDS:
-                raise CustomModelTimeoutError(
-                    "Custom model call timed out: the job has no time left for another call"
-                )
-            total = min(total, remaining)
-        return min(float(self.timeout_s), total), total
+        seconds (see ``call_deadline.stream_time_limits``)."""
+        return stream_time_limits(self.timeout_s, "Custom model", CustomModelTimeoutError)
 
     @async_retry_with_exponential_backoff(max_retries=5, base_delay=2.0)
     async def _generate_async_attempts(
@@ -539,7 +473,13 @@ class OpenAICompatibleService(BaseAIService):
             raise
         except asyncio.TimeoutError as exc:
             raise CustomModelTimeoutError(
-                self._timeout_message(time.monotonic() - started, silence_s, total_s, state)
+                stream_timeout_message(
+                    "Custom model",
+                    time.monotonic() - started,
+                    silence_s,
+                    total_s,
+                    state.received,
+                )
             ) from exc
 
         end_time = datetime.now()
@@ -608,26 +548,6 @@ class OpenAICompatibleService(BaseAIService):
             success=True,
             error=None,
             reasoning=reasoning,
-        )
-
-    @staticmethod
-    def _timeout_message(
-        elapsed_s: float, silence_s: float, total_s: float, state: "_StreamState"
-    ) -> str:
-        """Which limit a timed-out attempt hit, in words for the job record."""
-        if elapsed_s >= total_s - 1:
-            return (
-                f"Custom model call timed out: the answer did not finish "
-                f"within {total_s:.0f} s"
-            )
-        if not state.received:
-            return (
-                f"Custom model call timed out: the endpoint sent nothing "
-                f"within {silence_s:.0f} s"
-            )
-        return (
-            f"Custom model call timed out: the endpoint sent nothing "
-            f"for {silence_s:.0f} s mid-answer"
         )
 
     async def _send(

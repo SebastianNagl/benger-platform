@@ -50,6 +50,7 @@ from ai_services.grok_service import GrokService  # noqa: E402
 from ai_services.mistral_service import MistralService  # noqa: E402
 from ai_services.openai_compatible_service import OpenAICompatibleService  # noqa: E402
 from ai_services.openai_service import OpenAIService  # noqa: E402
+from openai_stream_fakes import chat_chunks, response_events  # noqa: E402
 
 FIXTURES = pathlib.Path(__file__).parent / "fixtures" / "provider_reasoning"
 
@@ -234,12 +235,8 @@ class TestOpenAIReasoning:
         return svc
 
     def test_chat_completion_without_reasoning_is_none(self):
-        from openai.types.chat import ChatCompletion
-
         svc = self._svc()
-        svc.client.chat.completions.create.return_value = ChatCompletion.model_validate(
-            _fixture("openai_chat_plain")
-        )
+        svc.client.chat.completions.create.return_value = chat_chunks(_fixture("openai_chat_plain"))
         out = svc.generate(prompt="p", model_name="gpt-4.1")
         assert out["content"] == "Die Berufung ist unzulässig."
         assert out["reasoning"] is None
@@ -247,21 +244,15 @@ class TestOpenAIReasoning:
     def test_chat_completion_reasoning_content_from_sdk_extra(self):
         """An OpenAI-compatible server behind this client: the SDK keeps the
         non-standard reasoning_content in model_extra."""
-        from openai.types.chat import ChatCompletion
-
         svc = self._svc()
-        svc.client.chat.completions.create.return_value = ChatCompletion.model_validate(
-            _fixture("vllm_reasoning_content")
-        )
+        svc.client.chat.completions.create.return_value = chat_chunks(_fixture("vllm_reasoning_content"))
         out = svc.generate(prompt="p", model_name="gpt-4.1")
         assert out["content"] == "Der Anspruch besteht."
         assert out["reasoning"].startswith("Zuerst prüfe ich")
 
     def test_responses_api_reasoning_summary(self):
-        from openai.types.responses import Response
-
         svc = self._svc()
-        svc.client.responses.create.return_value = Response.model_validate(
+        svc.client.responses.create.return_value = response_events(
             _fixture("openai_responses_reasoning_summary")
         )
         out = svc.generate(prompt="p", model_name="gpt-5.5-pro", max_tokens=4000)
