@@ -12,26 +12,28 @@ replaced.
 import copy
 
 import pytest
-
 from grade_scale_history import GRADE_SCALE_KEY, HISTORY_KEY
 from rubric_structure import (
     GRADE_SCALE_PRESETS,
     SHEET_DEFAULT_GRADE_PRESET,
     SHEET_DEFAULT_MARKER_KEY,
+    grade_for_rubric,
     grade_scale_from_preset,
+    grade_scale_is_default,
     grades_on_sheet,
+    normalize_grade_scale,
     register_key_grading_metric,
     register_own_scale_metric,
+    resolve_grade_scale,
     unregister_key_grading_metric,
     unregister_own_scale_metric,
     with_sheet_default_grade_scale,
-    grade_for_rubric,
-    grade_scale_is_default,
-    normalize_grade_scale,
-    resolve_grade_scale,
     with_sheet_default_marker,
 )
-from task_rubric_resolution import register_sheet_judge_metric, unregister_sheet_judge_metric
+from task_rubric_resolution import (
+    register_sheet_judge_metric,
+    unregister_sheet_judge_metric,
+)
 
 RUBRIC_JUDGE = {"id": "r1", "metric": "llm_judge_rubric", "enabled": True}
 HUMAN_SHEET = {"id": "k1", "metric": "korrektur_custom", "enabled": True}
@@ -98,7 +100,10 @@ class TestGradesOnSheet:
     def test_a_registered_judge_counts_only_when_it_reads_the_sheet(self):
         register_sheet_judge_metric(OWN_SCALE_JUDGE)
         try:
-            reads = {"metric": OWN_SCALE_JUDGE, "metric_parameters": {"use_task_rubric": True}}
+            reads = {
+                "metric": OWN_SCALE_JUDGE,
+                "metric_parameters": {"use_task_rubric": True},
+            }
             own = {"metric": OWN_SCALE_JUDGE, "metric_parameters": {}}
             assert grades_on_sheet(_config(reads))
             assert not grades_on_sheet(_config(own))
@@ -158,7 +163,10 @@ class TestWithSheetDefaultGradeScale:
     def test_a_request_that_sends_a_key_made_its_choice(self, sent):
         """An explicit null in the body clears the key on purpose."""
         written = _config(RUBRIC_JUDGE)
-        body = {"evaluation_configs": written["evaluation_configs"], GRADE_SCALE_KEY: sent}
+        body = {
+            "evaluation_configs": written["evaluation_configs"],
+            GRADE_SCALE_KEY: sent,
+        }
         assert with_sheet_default_grade_scale(MARK, written, body) is written
 
     def test_a_body_without_a_key_is_no_choice(self):
@@ -168,9 +176,14 @@ class TestWithSheetDefaultGradeScale:
         assert out[GRADE_SCALE_KEY]["preset"] == "uebungsklausur"
 
     def test_a_key_someone_set_and_cleared_stays_cleared(self):
-        trail = [{"from": None, "to": {"preset": "standard"}}, {"from": {"preset": "standard"}, "to": None}]
+        trail = [
+            {"from": None, "to": {"preset": "standard"}},
+            {"from": {"preset": "standard"}, "to": None},
+        ]
         stored = _marked(BLEU, **{HISTORY_KEY: trail})
-        assert with_sheet_default_grade_scale(stored, _config(RUBRIC_JUDGE)) == _config(RUBRIC_JUDGE)
+        assert with_sheet_default_grade_scale(stored, _config(RUBRIC_JUDGE)) == _config(
+            RUBRIC_JUDGE
+        )
         written = _marked(RUBRIC_JUDGE, **{HISTORY_KEY: trail})
         assert with_sheet_default_grade_scale(None, written) is written
 
@@ -189,7 +202,9 @@ class TestWithSheetDefaultGradeScale:
         document); a request cannot mark a project created before."""
         written = _marked(RUBRIC_JUDGE)
         assert with_sheet_default_grade_scale({}, written) is written
-        assert with_sheet_default_grade_scale(None, _config(RUBRIC_JUDGE)) == _config(RUBRIC_JUDGE)
+        assert with_sheet_default_grade_scale(None, _config(RUBRIC_JUDGE)) == _config(
+            RUBRIC_JUDGE
+        )
 
     def test_a_project_graded_by_falloesung_keeps_its_key(self):
         """Falllösung reads the key, so a sheet judge added later does not
@@ -198,16 +213,25 @@ class TestWithSheetDefaultGradeScale:
         written = _marked(FALLOESUNG, RUBRIC_JUDGE)
         assert with_sheet_default_grade_scale(stored, written) is written
 
-    @pytest.mark.parametrize("metric", ["bleu", "rouge", "exact_match", "llm_judge_classic"])
+    @pytest.mark.parametrize(
+        "metric", ["bleu", "rouge", "exact_match", "llm_judge_classic"]
+    )
     def test_a_metric_without_notenpunkte_does_not_block_it(self, metric):
         """BLEU and the like give no grade off the key, so nothing moves."""
         method = {"id": "m1", "metric": metric, "enabled": True}
-        out = with_sheet_default_grade_scale(_marked(method), _marked(method, RUBRIC_JUDGE))
+        out = with_sheet_default_grade_scale(
+            _marked(method), _marked(method, RUBRIC_JUDGE)
+        )
         assert out[GRADE_SCALE_KEY]["preset"] == "uebungsklausur"
 
     def test_the_falloesung_korrektur_keeps_its_key(self):
-        stored = _marked({"id": "kf", "metric": "korrektur_falloesung", "enabled": True})
-        written = {**stored, "evaluation_configs": stored["evaluation_configs"] + [RUBRIC_JUDGE]}
+        stored = _marked(
+            {"id": "kf", "metric": "korrektur_falloesung", "enabled": True}
+        )
+        written = {
+            **stored,
+            "evaluation_configs": stored["evaluation_configs"] + [RUBRIC_JUDGE],
+        }
         assert with_sheet_default_grade_scale(stored, written) is written
 
     def test_a_registered_key_grading_metric_keeps_its_key(self):
@@ -219,12 +243,16 @@ class TestWithSheetDefaultGradeScale:
             assert with_sheet_default_grade_scale(_marked(method), written) is written
         finally:
             unregister_key_grading_metric(metric)
-        out = with_sheet_default_grade_scale(_marked(method), _marked(method, RUBRIC_JUDGE))
+        out = with_sheet_default_grade_scale(
+            _marked(method), _marked(method, RUBRIC_JUDGE)
+        )
         assert out[GRADE_SCALE_KEY]["preset"] == "uebungsklausur"
 
     def test_a_method_on_its_own_scale_does_not_block_it(self, own_scale_sheet_judge):
         stored = _marked(own_scale_sheet_judge)
-        out = with_sheet_default_grade_scale(stored, _marked(own_scale_sheet_judge, RUBRIC_JUDGE))
+        out = with_sheet_default_grade_scale(
+            stored, _marked(own_scale_sheet_judge, RUBRIC_JUDGE)
+        )
         assert out[GRADE_SCALE_KEY]["preset"] == "uebungsklausur"
 
     def test_a_switched_off_method_reads_no_key(self):
@@ -282,5 +310,7 @@ class TestDefaultKeyPrecedence:
 
     def test_normalizing_keeps_only_the_default_origin(self):
         scale = grade_scale_from_preset("uebungsklausur")
-        assert normalize_grade_scale({**scale, "origin": "default"})["origin"] == "default"
+        assert (
+            normalize_grade_scale({**scale, "origin": "default"})["origin"] == "default"
+        )
         assert "origin" not in normalize_grade_scale({**scale, "origin": "user"})

@@ -29,11 +29,8 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 
 import pytest
-from sqlalchemy import select
-
 from models import User
 from project_models import Project, ProjectOrganization, Task, TaskRubric
-from routers.projects._import_stream import run_full_project_import
 from rubric_structure import (
     SHEET_DEFAULT_MARKER_KEY,
     criteria_from_structure,
@@ -44,6 +41,9 @@ from rubric_structure import (
     render_grade_scale_text,
     with_sheet_default_marker,
 )
+from sqlalchemy import select
+
+from routers.projects._import_stream import run_full_project_import
 
 BASE = "/api/evaluations"
 FORTY = grade_scale_from_preset("uebungsklausur")
@@ -62,9 +62,29 @@ STRUCTURE = normalize_structure(
     {
         "version": 1,
         "nodes": [
-            {"id": "a", "level": 0, "kind": "section", "label": "A.", "title": "Zulässigkeit"},
-            {"id": "b", "level": 1, "kind": "step", "label": "I.", "title": "Rechtsweg", "max_score": 40},
-            {"id": "c", "level": 1, "kind": "step", "label": "II.", "title": "Klageart", "max_score": 60},
+            {
+                "id": "a",
+                "level": 0,
+                "kind": "section",
+                "label": "A.",
+                "title": "Zulässigkeit",
+            },
+            {
+                "id": "b",
+                "level": 1,
+                "kind": "step",
+                "label": "I.",
+                "title": "Rechtsweg",
+                "max_score": 40,
+            },
+            {
+                "id": "c",
+                "level": 1,
+                "kind": "step",
+                "label": "II.",
+                "title": "Klageart",
+                "max_score": 60,
+            },
         ],
     }
 )
@@ -95,14 +115,14 @@ def _grade(config, points, rubric=None):
     return grade, passed
 
 
-
-
 # ---------------------------------------------------------------------------
 # sync lane: the eval-config PUT
 # ---------------------------------------------------------------------------
 
 
-def _seed_project(test_db, test_users, test_org, evaluation_config=None, *, marked=True):
+def _seed_project(
+    test_db, test_users, test_org, evaluation_config=None, *, marked=True
+):
     """A project as ``POST /api/projects`` creates it (``marked``) or as one
     created before 2.109 is stored (unmarked)."""
     project = Project(
@@ -111,7 +131,9 @@ def _seed_project(test_db, test_users, test_org, evaluation_config=None, *, mark
         created_by=test_users[0].id,
         label_config='<View><Text name="text" value="$text"/></View>',
         evaluation_config=(
-            with_sheet_default_marker(evaluation_config) if marked else evaluation_config
+            with_sheet_default_marker(evaluation_config)
+            if marked
+            else evaluation_config
         ),
     )
     test_db.add(project)
@@ -130,7 +152,9 @@ def _seed_project(test_db, test_users, test_org, evaluation_config=None, *, mark
 
 def _stored(test_db, project_id):
     test_db.expire_all()
-    return test_db.query(Project).filter(Project.id == project_id).one().evaluation_config
+    return (
+        test_db.query(Project).filter(Project.id == project_id).one().evaluation_config
+    )
 
 
 def _seed_sheet(db, project_id, grade_scale=None):
@@ -170,7 +194,10 @@ class TestEvalConfigPut:
         project = _seed_project(test_db, test_users, test_org)
 
         resp = _put(
-            client, auth_headers, project.id, {"evaluation_configs": [_method("llm_judge_rubric")]}
+            client,
+            auth_headers,
+            project.id,
+            {"evaluation_configs": [_method("llm_judge_rubric")]},
         )
         assert resp.status_code == 200, resp.text
         assert resp.json()["config"]["grade_scale"] == DEFAULT_FORTY
@@ -203,7 +230,10 @@ class TestEvalConfigPut:
     ):
         project = _seed_project(test_db, test_users, test_org)
         resp = _put(
-            client, auth_headers, project.id, {"evaluation_configs": [_method("llm_judge_falloesung")]}
+            client,
+            auth_headers,
+            project.id,
+            {"evaluation_configs": [_method("llm_judge_falloesung")]},
         )
         assert resp.status_code == 200, resp.text
         config = _stored(test_db, project.id)
@@ -214,7 +244,10 @@ class TestEvalConfigPut:
         self, client, test_db, test_users, auth_headers, test_org
     ):
         project = _seed_project(
-            test_db, test_users, test_org, {"evaluation_configs": [_method("llm_judge_rubric")]}
+            test_db,
+            test_users,
+            test_org,
+            {"evaluation_configs": [_method("llm_judge_rubric")]},
         )
         assert _grade(project.evaluation_config, 45) == (3, False)
 
@@ -222,7 +255,12 @@ class TestEvalConfigPut:
             client,
             auth_headers,
             project.id,
-            {"evaluation_configs": [_method("llm_judge_rubric"), _method("korrektur_custom")]},
+            {
+                "evaluation_configs": [
+                    _method("llm_judge_rubric"),
+                    _method("korrektur_custom"),
+                ]
+            },
         )
         assert resp.status_code == 200, resp.text
         config = _stored(test_db, project.id)
@@ -238,7 +276,10 @@ class TestEvalConfigPut:
             test_db, test_users, test_org, {"grade_scale": STANDARD}
         )
         resp = _put(
-            client, auth_headers, project.id, {"evaluation_configs": [_method("llm_judge_rubric")]}
+            client,
+            auth_headers,
+            project.id,
+            {"evaluation_configs": [_method("llm_judge_rubric")]},
         )
         assert resp.status_code == 200, resp.text
         assert _stored(test_db, project.id)["grade_scale"] == STANDARD
@@ -251,7 +292,10 @@ class TestEvalConfigPut:
             client,
             auth_headers,
             project.id,
-            {"evaluation_configs": [_method("llm_judge_rubric")], "grade_scale": STANDARD},
+            {
+                "evaluation_configs": [_method("llm_judge_rubric")],
+                "grade_scale": STANDARD,
+            },
         )
         assert resp.status_code == 200, resp.text
         assert _stored(test_db, project.id)["grade_scale"] == STANDARD
@@ -274,17 +318,36 @@ class TestEvalConfigPut:
     ):
         """The wizard saves the methods first, then the key the user picked."""
         project = _seed_project(test_db, test_users, test_org)
-        assert _put(
-            client, auth_headers, project.id, {"evaluation_configs": [_method("llm_judge_rubric")]}
-        ).status_code == 200
-        assert _put(client, auth_headers, project.id, {"grade_scale": STANDARD}).status_code == 200
+        assert (
+            _put(
+                client,
+                auth_headers,
+                project.id,
+                {"evaluation_configs": [_method("llm_judge_rubric")]},
+            ).status_code
+            == 200
+        )
+        assert (
+            _put(
+                client, auth_headers, project.id, {"grade_scale": STANDARD}
+            ).status_code
+            == 200
+        )
         # A later save of the methods leaves the chosen key alone.
-        assert _put(
-            client,
-            auth_headers,
-            project.id,
-            {"evaluation_configs": [_method("llm_judge_rubric"), _method("korrektur_custom")]},
-        ).status_code == 200
+        assert (
+            _put(
+                client,
+                auth_headers,
+                project.id,
+                {
+                    "evaluation_configs": [
+                        _method("llm_judge_rubric"),
+                        _method("korrektur_custom"),
+                    ]
+                },
+            ).status_code
+            == 200
+        )
 
         config = _stored(test_db, project.id)
         assert config["grade_scale"] == STANDARD
@@ -297,20 +360,40 @@ class TestEvalConfigPut:
         self, client, test_db, test_users, auth_headers, test_org
     ):
         project = _seed_project(test_db, test_users, test_org)
-        assert _put(
-            client, auth_headers, project.id, {"evaluation_configs": [_method("llm_judge_rubric")]}
-        ).status_code == 200
-        assert _put(client, auth_headers, project.id, {"grade_scale": None}).status_code == 200
+        assert (
+            _put(
+                client,
+                auth_headers,
+                project.id,
+                {"evaluation_configs": [_method("llm_judge_rubric")]},
+            ).status_code
+            == 200
+        )
+        assert (
+            _put(client, auth_headers, project.id, {"grade_scale": None}).status_code
+            == 200
+        )
         # The sheet method goes and comes back.
-        assert _put(
-            client, auth_headers, project.id, {"evaluation_configs": [_method("bleu")]}
-        ).status_code == 200
-        assert _put(
-            client, auth_headers, project.id, {"evaluation_configs": [_method("llm_judge_rubric")]}
-        ).status_code == 200
+        assert (
+            _put(
+                client,
+                auth_headers,
+                project.id,
+                {"evaluation_configs": [_method("bleu")]},
+            ).status_code
+            == 200
+        )
+        assert (
+            _put(
+                client,
+                auth_headers,
+                project.id,
+                {"evaluation_configs": [_method("llm_judge_rubric")]},
+            ).status_code
+            == 200
+        )
 
         assert "grade_scale" not in _stored(test_db, project.id)
-
 
     def test_a_project_created_before_never_gets_the_key(
         self, client, test_db, test_users, auth_headers, test_org
@@ -328,7 +411,12 @@ class TestEvalConfigPut:
             client,
             auth_headers,
             project.id,
-            {"evaluation_configs": [_method("llm_judge_falloesung"), _method("llm_judge_rubric")]},
+            {
+                "evaluation_configs": [
+                    _method("llm_judge_falloesung"),
+                    _method("llm_judge_rubric"),
+                ]
+            },
         )
         assert resp.status_code == 200, resp.text
         config = _stored(test_db, project.id)
@@ -359,25 +447,42 @@ class TestEvalConfigPut:
         self, client, test_db, test_users, auth_headers, test_org
     ):
         project = _seed_project(test_db, test_users, test_org)
-        assert _put(
-            client, auth_headers, project.id, {SHEET_DEFAULT_MARKER_KEY: None}
-        ).status_code == 200
-        assert _put(
-            client, auth_headers, project.id, {"evaluation_configs": [_method("llm_judge_rubric")]}
-        ).status_code == 200
+        assert (
+            _put(
+                client, auth_headers, project.id, {SHEET_DEFAULT_MARKER_KEY: None}
+            ).status_code
+            == 200
+        )
+        assert (
+            _put(
+                client,
+                auth_headers,
+                project.id,
+                {"evaluation_configs": [_method("llm_judge_rubric")]},
+            ).status_code
+            == 200
+        )
         assert _stored(test_db, project.id)["grade_scale"] == DEFAULT_FORTY
 
     def test_a_new_project_graded_by_falloesung_keeps_its_key(
         self, client, test_db, test_users, auth_headers, test_org
     ):
         project = _seed_project(
-            test_db, test_users, test_org, {"evaluation_configs": [_method("llm_judge_falloesung")]}
+            test_db,
+            test_users,
+            test_org,
+            {"evaluation_configs": [_method("llm_judge_falloesung")]},
         )
         resp = _put(
             client,
             auth_headers,
             project.id,
-            {"evaluation_configs": [_method("llm_judge_falloesung"), _method("llm_judge_rubric")]},
+            {
+                "evaluation_configs": [
+                    _method("llm_judge_falloesung"),
+                    _method("llm_judge_rubric"),
+                ]
+            },
         )
         assert resp.status_code == 200, resp.text
         config = _stored(test_db, project.id)
@@ -390,9 +495,15 @@ class TestEvalConfigPut:
         """The wizard saves its methods step by step; BLEU gives no
         Notenpunkte, so a sheet judge added later brings the 40 % key."""
         project = _seed_project(test_db, test_users, test_org)
-        assert _put(
-            client, auth_headers, project.id, {"evaluation_configs": [_method("bleu")]}
-        ).status_code == 200
+        assert (
+            _put(
+                client,
+                auth_headers,
+                project.id,
+                {"evaluation_configs": [_method("bleu")]},
+            ).status_code
+            == 200
+        )
         resp = _put(
             client,
             auth_headers,
@@ -413,7 +524,10 @@ class TestEvalConfigPut:
         sheet = _seed_sheet(test_db, project.id, SHEET_KEY)
         test_db.commit()
         resp = _put(
-            client, auth_headers, project.id, {"evaluation_configs": [_method("llm_judge_rubric")]}
+            client,
+            auth_headers,
+            project.id,
+            {"evaluation_configs": [_method("llm_judge_rubric")]},
         )
         assert resp.status_code == 200, resp.text
         config = _stored(test_db, project.id)
@@ -427,7 +541,10 @@ class TestEvalConfigPut:
         """The wizard's order: the methods are saved before the sheets."""
         project = _seed_project(test_db, test_users, test_org)
         resp = _put(
-            client, auth_headers, project.id, {"evaluation_configs": [_method("llm_judge_rubric")]}
+            client,
+            auth_headers,
+            project.id,
+            {"evaluation_configs": [_method("llm_judge_rubric")]},
         )
         assert resp.status_code == 200, resp.text
         sheet = _seed_sheet(test_db, project.id, SHEET_KEY)
@@ -445,11 +562,20 @@ class TestEvalConfigPut:
         project = _seed_project(test_db, test_users, test_org)
         sheet = _seed_sheet(test_db, project.id, SHEET_KEY)
         test_db.commit()
-        assert _put(
-            client, auth_headers, project.id, {"evaluation_configs": [_method("llm_judge_rubric")]}
-        ).status_code == 200
+        assert (
+            _put(
+                client,
+                auth_headers,
+                project.id,
+                {"evaluation_configs": [_method("llm_judge_rubric")]},
+            ).status_code
+            == 200
+        )
         sent = _stored(test_db, project.id)["grade_scale"]
-        assert _put(client, auth_headers, project.id, {"grade_scale": sent}).status_code == 200
+        assert (
+            _put(client, auth_headers, project.id, {"grade_scale": sent}).status_code
+            == 200
+        )
 
         config = _stored(test_db, project.id)
         assert config["grade_scale"] == FORTY
@@ -477,7 +603,10 @@ class TestEvalConfigPut:
         _seed_sheet(test_db, project.id)
         test_db.commit()
         resp = _put(
-            client, auth_headers, project.id, {"evaluation_configs": [_method("llm_judge_rubric")]}
+            client,
+            auth_headers,
+            project.id,
+            {"evaluation_configs": [_method("llm_judge_rubric")]},
         )
         assert resp.status_code == 200, resp.text
         assert _stored(test_db, project.id)["grade_scale"] == DEFAULT_FORTY
@@ -534,7 +663,9 @@ async def _make_project(db, owner, evaluation_config=None, *, marked=True) -> Pr
         created_by=owner.id,
         is_private=True,
         evaluation_config=(
-            with_sheet_default_marker(evaluation_config) if marked else evaluation_config
+            with_sheet_default_marker(evaluation_config)
+            if marked
+            else evaluation_config
         ),
     )
     db.add(project)
@@ -545,7 +676,9 @@ async def _make_project(db, owner, evaluation_config=None, *, marked=True) -> Pr
 async def _stored_async(db, project_id):
     db.expire_all()
     return (
-        await db.execute(select(Project.evaluation_config).where(Project.id == project_id))
+        await db.execute(
+            select(Project.evaluation_config).where(Project.id == project_id)
+        )
     ).scalar_one()
 
 
@@ -563,7 +696,11 @@ class TestProjectPatch:
         with _as_user(owner):
             resp = await async_test_client.patch(
                 f"/api/projects/{project_id}",
-                json={"evaluation_config": {"evaluation_configs": [_method("llm_judge_rubric")]}},
+                json={
+                    "evaluation_config": {
+                        "evaluation_configs": [_method("llm_judge_rubric")]
+                    }
+                },
             )
         assert resp.status_code == 200, resp.text
         config = await _stored_async(async_test_db, project_id)
@@ -616,8 +753,9 @@ class TestProjectPatch:
                 },
             )
         assert resp.status_code == 200, resp.text
-        assert (await _stored_async(async_test_db, project_id))["grade_scale"] == STANDARD
-
+        assert (await _stored_async(async_test_db, project_id))[
+            "grade_scale"
+        ] == STANDARD
 
     @pytest.mark.asyncio
     async def test_a_project_created_through_the_api_gets_the_key_later(
@@ -638,12 +776,18 @@ class TestProjectPatch:
             assert created.status_code == 200, created.text
             project_id = created.json()["id"]
             # The mark is no config yet: the first load still builds one.
-            loaded = await async_test_client.get(f"{BASE}/projects/{project_id}/evaluation-config")
+            loaded = await async_test_client.get(
+                f"{BASE}/projects/{project_id}/evaluation-config"
+            )
             assert loaded.status_code == 200, loaded.text
             assert loaded.json()["detected_answer_types"]
             resp = await async_test_client.patch(
                 f"/api/projects/{project_id}",
-                json={"evaluation_config": {"evaluation_configs": [_method("llm_judge_rubric")]}},
+                json={
+                    "evaluation_config": {
+                        "evaluation_configs": [_method("llm_judge_rubric")]
+                    }
+                },
             )
         assert resp.status_code == 200, resp.text
         config = await _stored_async(async_test_db, project_id)
@@ -697,13 +841,19 @@ class TestProjectPatch:
         with _as_user(owner):
             resp = await async_test_client.patch(
                 f"/api/projects/{project_id}",
-                json={"evaluation_config": {"evaluation_configs": [_method("llm_judge_rubric")]}},
+                json={
+                    "evaluation_config": {
+                        "evaluation_configs": [_method("llm_judge_rubric")]
+                    }
+                },
             )
         assert resp.status_code == 200, resp.text
         config = await _stored_async(async_test_db, project_id)
         assert config["grade_scale"] == DEFAULT_FORTY
         sheet = (
-            await async_test_db.execute(select(TaskRubric).where(TaskRubric.project_id == project_id))
+            await async_test_db.execute(
+                select(TaskRubric).where(TaskRubric.project_id == project_id)
+            )
         ).scalar_one()
         assert _grade(config, 20, sheet) == (4, True)
 
@@ -733,7 +883,11 @@ class TestWizardDraft:
             project_id = created.json()["project_id"]
             resp = await async_test_client.patch(
                 f"/api/projects/{project_id}",
-                json={"evaluation_config": {"evaluation_configs": [_method("llm_judge_rubric")]}},
+                json={
+                    "evaluation_config": {
+                        "evaluation_configs": [_method("llm_judge_rubric")]
+                    }
+                },
             )
         assert resp.status_code == 200, resp.text
         config = await _stored_async(async_test_db, project_id)
@@ -748,9 +902,11 @@ class TestWizardDraft:
 
 @pytest.mark.integration
 class TestRunWithInlineConfigs:
-    def test_the_stored_configs_bring_the_40_percent_key(self, test_db, test_users, test_org):
-        from routers.evaluations.multi_field.run import _store_configs_if_unconfigured
+    def test_the_stored_configs_bring_the_40_percent_key(
+        self, test_db, test_users, test_org
+    ):
         from routers.evaluations.multi_field._common import EvaluationConfigItem
+        from routers.evaluations.multi_field.run import _store_configs_if_unconfigured
 
         project = _seed_project(test_db, test_users, test_org)
         configs = [EvaluationConfigItem(**_method("llm_judge_rubric"))]
@@ -825,7 +981,10 @@ class TestImport:
         result = run_full_project_import(
             test_db,
             _payload(
-                {"evaluation_configs": [_method("llm_judge_rubric")], "grade_scale": STANDARD}
+                {
+                    "evaluation_configs": [_method("llm_judge_rubric")],
+                    "grade_scale": STANDARD,
+                }
             ),
             test_users[1].id,
         )
@@ -847,7 +1006,9 @@ class TestImport:
         # Unmarked too: an exported mark is never taken over.
         assert _sans_history(config) == source
 
-    def test_a_copy_whose_sheet_has_its_own_key_keeps_grading_on_it(self, test_db, test_users):
+    def test_a_copy_whose_sheet_has_its_own_key_keeps_grading_on_it(
+        self, test_db, test_users
+    ):
         source = {"evaluation_configs": [_method("llm_judge_rubric")]}
         result = run_full_project_import(
             test_db, _payload(source, rubric_grade_scale=SHEET_KEY), test_users[1].id
@@ -861,7 +1022,9 @@ class TestImport:
             render_grade_scale_text(effective_grade_scale(SHEET_KEY, 100.0))
         )
 
-    def test_an_import_without_a_sheet_method_changes_nothing(self, test_db, test_users):
+    def test_an_import_without_a_sheet_method_changes_nothing(
+        self, test_db, test_users
+    ):
         source = {"evaluation_configs": [_method("llm_judge_falloesung")]}
         result = run_full_project_import(test_db, _payload(source), test_users[1].id)
         config, _ = _imported(test_db, result)

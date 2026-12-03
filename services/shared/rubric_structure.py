@@ -567,7 +567,10 @@ DEFAULT_GRADE_SCALE_ORIGIN = "default"
 
 def grade_scale_is_default(scale: Any) -> bool:
     """Whether ``scale`` is a project key the platform wrote as the default."""
-    return isinstance(scale, dict) and scale.get(GRADE_SCALE_ORIGIN_KEY) == DEFAULT_GRADE_SCALE_ORIGIN
+    return (
+        isinstance(scale, dict)
+        and scale.get(GRADE_SCALE_ORIGIN_KEY) == DEFAULT_GRADE_SCALE_ORIGIN
+    )
 
 
 def grade_scale_from_preset(
@@ -1306,13 +1309,14 @@ def with_sheet_default_grade_scale(
     or, when the project is being created (``stored_config`` is ``None``),
     the written one. The key is then written only when the stored document
     had no sheet method (``grades_on_sheet``) and no enabled method that
-    already gives Notenpunkte off the key (``_reads_grade_scale``), the written one has a sheet method, neither stores a key,
-    the request did not send one (``body``, the request's own document,
-    saying anything about ``grade_scale`` is a choice, an explicit null
-    included) and nobody ever set or cleared the key (an entry in
-    ``grade_scale_history`` of either document). Any other write is returned
-    unchanged, so a key someone chose is never replaced and no grade a
-    project already gives moves.
+    already gives Notenpunkte off the key (``_reads_grade_scale``), the
+    written one has a sheet method, neither stores a key, the request did
+    not send one (``body``, the request's own document, saying anything
+    about ``grade_scale`` is a choice, an explicit null included) and
+    nobody ever set or cleared the key (an entry in ``grade_scale_history``
+    of either document). Any other write is returned unchanged, so a key
+    someone chose is never replaced and no grade a project already gives
+    moves.
 
     The key carries the default origin (``grade_scale_is_default``), so a
     sheet with a key of its own keeps grading on it, whether the sheet came
