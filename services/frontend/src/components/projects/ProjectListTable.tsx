@@ -8,6 +8,7 @@ import {
   ProjectImportTargetDialog,
 } from '@/components/projects/ProjectImportTargetDialog'
 import { TableCheckbox } from '@/components/projects/TableCheckbox'
+import { WizardDraftHint } from '@/components/projects/wizard/WizardDraftHint'
 import { Button } from '@/components/shared/Button'
 import { FilterToolbar } from '@/components/shared/FilterToolbar'
 import { Pagination } from '@/components/shared/Pagination'
@@ -923,6 +924,11 @@ export function ProjectListTable({
             router.push(`/projects/${projectId}`)
           }}
         />
+      )}
+
+      {/* The caller's unfinished wizard drafts, which the list never shows */}
+      {!showArchivedOnly && !showDeletedOnly && userCanCreateProjects && (
+        <WizardDraftHint />
       )}
 
       {/* Search and Bulk Actions */}
