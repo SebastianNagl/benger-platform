@@ -5959,7 +5959,14 @@
       "reviewers": "Reviewers",
       "created": "Created",
       "view": "View",
-      "edit": "Edit"
+      "edit": "Edit",
+      "rubrics": "Grading sheets"
+    },
+    "rubrics": {
+      "checked": "checked",
+      "unusable": "unusable",
+      "unchecked": "not checked",
+      "untitled": "Untitled"
     },
     "orderBy": {
       "sortBy": "Sort by",

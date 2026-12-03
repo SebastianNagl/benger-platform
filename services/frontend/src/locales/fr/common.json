@@ -5959,7 +5959,14 @@
       "reviewers": "Relecteurs",
       "created": "Créé",
       "view": "Afficher",
-      "edit": "Modifier"
+      "edit": "Modifier",
+      "rubrics": "Grilles d'évaluation"
+    },
+    "rubrics": {
+      "checked": "vérifiée",
+      "unusable": "inutilisable",
+      "unchecked": "non vérifiée",
+      "untitled": "Sans titre"
     },
     "orderBy": {
       "sortBy": "Trier par",

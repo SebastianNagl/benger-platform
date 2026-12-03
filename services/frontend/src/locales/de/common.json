@@ -5959,7 +5959,14 @@
       "reviewers": "Prüfer",
       "created": "Erstellt",
       "view": "Ansicht",
-      "edit": "Bearbeiten"
+      "edit": "Bearbeiten",
+      "rubrics": "Bewertungsbögen"
+    },
+    "rubrics": {
+      "checked": "geprüft",
+      "unusable": "unbrauchbar",
+      "unchecked": "ungeprüft",
+      "untitled": "Ohne Titel"
     },
     "orderBy": {
       "sortBy": "Sortieren nach",

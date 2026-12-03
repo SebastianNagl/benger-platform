@@ -441,8 +441,19 @@ export function EvaluationBuilder({
       created_at: new Date().toISOString(),
     }
 
+    // An edit overlays only the fields this editor owns on the stored entry,
+    // so keys it does not know survive the save, such as the exam tier tag
+    // `variant` (free/paid) that pairs two judges into one method.
     const saved = editingId
-      ? evaluations.map((e) => (e.id === editingId ? newConfig : e))
+      ? evaluations.map((e) =>
+          e.id === editingId
+            ? {
+                ...e,
+                ...newConfig,
+                created_at: e.created_at ?? newConfig.created_at,
+              }
+            : e,
+        )
       : [...evaluations, newConfig]
     onEvaluationsChange(
       saveTransform.current ? saveTransform.current(saved) : saved,

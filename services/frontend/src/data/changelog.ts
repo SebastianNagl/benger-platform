@@ -15,6 +15,11 @@ import {
  */
 export const PLATFORM_CHANGELOG: ChangelogEntry[] = [
   {
+    id: '2026-12-03-project-data-grading-sheets',
+    date: '2026-12-03',
+    audience: 'benger',
+  },
+  {
     id: '2026-12-03-sheet-default-grade-scale',
     date: '2026-12-03',
     audience: 'benger',
