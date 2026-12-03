@@ -1,5 +1,5 @@
 {
-  "generated_from": "19a9ad8cf9754d3f16e13600a7d788e2cd1c0746",
+  "generated_from": "1ab2bc462f5780da945dd017eb5c9982d7bc7845",
   "api_shared": [
     {
       "module": "account_activation",
@@ -796,7 +796,8 @@
       "module": "grade_scale_history",
       "name": "grade_scale_changed",
       "importers": [
-        "benger_extended/api/routers/bewertungsbogen.py"
+        "benger_extended/api/routers/bewertungsbogen.py",
+        "benger_extended/api/routers/student_exams.py"
       ]
     },
     {
@@ -2419,6 +2420,20 @@
     },
     {
       "module": "rubric_structure",
+      "name": "GRADE_SCALE_ORIGIN_KEY",
+      "importers": [
+        "benger_extended/api/routers/student_exams.py"
+      ]
+    },
+    {
+      "module": "rubric_structure",
+      "name": "SHEET_DEFAULT_MARKER_KEY",
+      "importers": [
+        "benger_extended/api/routers/student_exams.py"
+      ]
+    },
+    {
+      "module": "rubric_structure",
       "name": "criteria_from_structure",
       "importers": [
         "benger_extended/api/routers/bewertungsbogen.py",
@@ -2452,6 +2467,13 @@
       "name": "grade_scale_applies",
       "importers": [
         "benger_extended/api/routers/rubric_review.py"
+      ]
+    },
+    {
+      "module": "rubric_structure",
+      "name": "grade_scale_is_default",
+      "importers": [
+        "benger_extended/api/routers/student_exams.py"
       ]
     },
     {
@@ -2551,6 +2573,14 @@
       "importers": [
         "benger_extended/api/routers/bewertungsbogen.py",
         "benger_extended/api/routers/student_exams.py"
+      ]
+    },
+    {
+      "module": "rubric_structure",
+      "name": "with_sheet_default_marker",
+      "importers": [
+        "benger_extended/api/routers/student_exams.py",
+        "benger_extended/student_creation.py"
       ]
     },
     {
