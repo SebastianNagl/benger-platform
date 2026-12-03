@@ -20,7 +20,9 @@ from rubric_structure import (
     SHEET_DEFAULT_MARKER_KEY,
     grade_scale_from_preset,
     grades_on_sheet,
+    register_key_grading_metric,
     register_own_scale_metric,
+    unregister_key_grading_metric,
     unregister_own_scale_metric,
     with_sheet_default_grade_scale,
     grade_for_rubric,
@@ -196,10 +198,29 @@ class TestWithSheetDefaultGradeScale:
         written = _marked(FALLOESUNG, RUBRIC_JUDGE)
         assert with_sheet_default_grade_scale(stored, written) is written
 
-    def test_any_enabled_method_not_on_its_own_scale_keeps_the_key(self):
-        stored = _marked(BLEU)
-        written = _marked(BLEU, RUBRIC_JUDGE)
+    @pytest.mark.parametrize("metric", ["bleu", "rouge", "exact_match", "llm_judge_classic"])
+    def test_a_metric_without_notenpunkte_does_not_block_it(self, metric):
+        """BLEU and the like give no grade off the key, so nothing moves."""
+        method = {"id": "m1", "metric": metric, "enabled": True}
+        out = with_sheet_default_grade_scale(_marked(method), _marked(method, RUBRIC_JUDGE))
+        assert out[GRADE_SCALE_KEY]["preset"] == "uebungsklausur"
+
+    def test_the_falloesung_korrektur_keeps_its_key(self):
+        stored = _marked({"id": "kf", "metric": "korrektur_falloesung", "enabled": True})
+        written = {**stored, "evaluation_configs": stored["evaluation_configs"] + [RUBRIC_JUDGE]}
         assert with_sheet_default_grade_scale(stored, written) is written
+
+    def test_a_registered_key_grading_metric_keeps_its_key(self):
+        metric = "test_overlay_key_grading_metric"
+        method = {"id": "x1", "metric": metric, "enabled": True}
+        register_key_grading_metric(metric)
+        try:
+            written = _marked(method, RUBRIC_JUDGE)
+            assert with_sheet_default_grade_scale(_marked(method), written) is written
+        finally:
+            unregister_key_grading_metric(metric)
+        out = with_sheet_default_grade_scale(_marked(method), _marked(method, RUBRIC_JUDGE))
+        assert out[GRADE_SCALE_KEY]["preset"] == "uebungsklausur"
 
     def test_a_method_on_its_own_scale_does_not_block_it(self, own_scale_sheet_judge):
         stored = _marked(own_scale_sheet_judge)

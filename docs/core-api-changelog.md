@@ -2744,8 +2744,10 @@ API change).
     `with_sheet_default_marker(config)`, `HUMAN_SHEET_METRIC`,
     `grades_on_sheet(project_config)`,
     `with_sheet_default_grade_scale(stored, written, body=None)`,
-    `GRADE_SCALE_ORIGIN_KEY`, `DEFAULT_GRADE_SCALE_ORIGIN` and
-    `grade_scale_is_default(scale)`.
+    `GRADE_SCALE_ORIGIN_KEY`, `DEFAULT_GRADE_SCALE_ORIGIN`,
+    `grade_scale_is_default(scale)` and
+    `register_key_grading_metric(metric)` /
+    `unregister_key_grading_metric(metric)`.
   - `POST /api/projects`, `POST /api/projects/wizard-drafts`, the coding
     project creation and the project import mark the new project's
     `evaluation_config` with `grade_scale_default: "uebungsklausur"`. The
@@ -2757,7 +2759,10 @@ API change).
   - Only a marked project gets the key: a write that gives it its first
     grading-sheet method (a sheet judge or the human Korrektur by
     Bewertungsbogen, not a method on its own scale) writes it when the stored
-    document has no enabled method that reads the key (Falllösung included),
+    document has no enabled method that already gives Notenpunkte off the
+    key (`llm_judge_falloesung`, `korrektur_falloesung` or a metric an
+    overlay registers with `register_key_grading_metric`; metrics without
+    Notenpunkte such as `bleu` or `exact_match` do not count),
     neither document stores a key, the request sent none and the key never
     changed before. The eval-config PUT, the project PATCH, a run that stores
     its inline configs and the project import apply it. The extended exam

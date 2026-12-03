@@ -384,6 +384,26 @@ class TestEvalConfigPut:
         assert "grade_scale" not in config
         assert _grade(config, 45) == (3, False)
 
+    def test_a_project_that_saved_bleu_first_still_gets_the_key(
+        self, client, test_db, test_users, auth_headers, test_org
+    ):
+        """The wizard saves its methods step by step; BLEU gives no
+        Notenpunkte, so a sheet judge added later brings the 40 % key."""
+        project = _seed_project(test_db, test_users, test_org)
+        assert _put(
+            client, auth_headers, project.id, {"evaluation_configs": [_method("bleu")]}
+        ).status_code == 200
+        resp = _put(
+            client,
+            auth_headers,
+            project.id,
+            {"evaluation_configs": [_method("bleu"), _method("llm_judge_rubric")]},
+        )
+        assert resp.status_code == 200, resp.text
+        config = _stored(test_db, project.id)
+        assert config["grade_scale"] == DEFAULT_FORTY
+        assert _grade(config, 40) == (4, True)
+
     def test_a_sheet_stored_first_keeps_grading_on_its_own_key(
         self, client, test_db, test_users, auth_headers, test_org
     ):

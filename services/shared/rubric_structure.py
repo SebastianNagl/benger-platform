@@ -1187,6 +1187,23 @@ def metric_has_own_scale(metric: Optional[str]) -> bool:
     return bool(metric) and metric in _OWN_SCALE_METRICS
 
 
+#: Methods besides the grading-sheet ones (``grades_on_sheet``) that turn
+#: points into Notenpunkte off the project's Notenschlüssel: the Falllösung
+#: judge and its human Korrektur. An overlay adds its own with
+#: ``register_key_grading_metric``.
+_KEY_GRADING_METRICS: set[str] = {"llm_judge_falloesung", "korrektur_falloesung"}
+
+
+def register_key_grading_metric(metric: str) -> None:
+    """Declare that ``metric`` grades off the project's Notenschlüssel.
+    Registering twice is a no-op (reload-safe in dev)."""
+    _KEY_GRADING_METRICS.add(metric)
+
+
+def unregister_key_grading_metric(metric: str) -> None:
+    _KEY_GRADING_METRICS.discard(metric)
+
+
 def grade_scale_applies(project_config: Any) -> bool:
     """Whether the Notenschlüssel (Notenpunkte 0-18) grades this project.
 
@@ -1260,9 +1277,10 @@ def grades_on_sheet(project_config: Any) -> bool:
 
 
 def _reads_grade_scale(project_config: Any) -> bool:
-    """Whether an enabled method of this ``evaluation_config`` reads its
-    grade off the Notenschlüssel (any method not on a scale of its own,
-    Falllösung included)."""
+    """Whether an enabled method of this ``evaluation_config`` other than a
+    grading-sheet one gives Notenpunkte off the Notenschlüssel (Falllösung,
+    or a method registered with ``register_key_grading_metric``). Metrics
+    that give no Notenpunkte (bleu, exact_match, a classic judge) do not."""
     if not isinstance(project_config, dict):
         return False
     configs = project_config.get("evaluation_configs")
@@ -1271,7 +1289,7 @@ def _reads_grade_scale(project_config: Any) -> bool:
     return any(
         isinstance(c, dict)
         and c.get("enabled") is not False
-        and c.get("metric")
+        and c.get("metric") in _KEY_GRADING_METRICS
         and not metric_has_own_scale(c.get("metric"))
         for c in configs
     )
@@ -1288,7 +1306,7 @@ def with_sheet_default_grade_scale(
     or, when the project is being created (``stored_config`` is ``None``),
     the written one. The key is then written only when the stored document
     had no sheet method (``grades_on_sheet``) and no enabled method that
-    reads the key, the written one has a sheet method, neither stores a key,
+    already gives Notenpunkte off the key (``_reads_grade_scale``), the written one has a sheet method, neither stores a key,
     the request did not send one (``body``, the request's own document,
     saying anything about ``grade_scale`` is a choice, an explicit null
     included) and nobody ever set or cleared the key (an entry in
