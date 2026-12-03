@@ -49,7 +49,11 @@ class _FakeOpenAI:
       gets HTTP 504 with ``Retry-After: 120`` after GATEWAY_IDLE_S;
     * ``always_504``: every request gets that 504;
     * ``stall``: streams one chunk, then goes silent;
-    * ``endless``: streams chunks forever, never finishing.
+    * ``endless``: streams chunks forever, never finishing;
+    * ``unverified``: refuses ``stream: true`` with HTTP 400 naming the
+      ``stream`` parameter, as OpenAI answers an organization that is not
+      verified to stream the model, and answers a request that is not
+      streamed at once (``/v1/responses`` too).
 
     ``/v1/responses`` streams a Responses API answer.
     """
@@ -66,6 +70,8 @@ class _FakeOpenAI:
             def do_POST(self):  # noqa: N802 (http.server API)
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 fake.requests.append(body)
+                if fake.mode == "unverified":
+                    return fake._unverified(self, body)
                 if self.path.endswith("/responses"):
                     return fake._responses(self, body)
                 if fake.mode == "always_504" or not body.get("stream"):
@@ -133,6 +139,40 @@ class _FakeOpenAI:
         except (BrokenPipeError, ConnectionResetError):
             pass
 
+    def _unverified(self, handler, body):
+        if body.get("stream"):
+            status, payload = 400, {
+                "error": {
+                    "message": "Your organization must be verified to stream this model.",
+                    "type": "invalid_request_error",
+                    "param": "stream",
+                    "code": "unsupported_value",
+                }
+            }
+        elif "input" in body:
+            status, payload = 200, _response_body(body["model"])
+        else:
+            status, payload = 200, {
+                "id": "chatcmpl-1",
+                "object": "chat.completion",
+                "created": 0,
+                "model": body["model"],
+                "choices": [
+                    {
+                        "index": 0,
+                        "message": {"role": "assistant", "content": "".join(ANSWER)},
+                        "finish_reason": "stop",
+                    }
+                ],
+                "usage": USAGE,
+            }
+        data = json.dumps(payload).encode()
+        handler.send_response(status)
+        handler.send_header("Content-Type", "application/json")
+        handler.send_header("Content-Length", str(len(data)))
+        handler.end_headers()
+        handler.wfile.write(data)
+
     def _responses(self, handler, body):
         if not body.get("stream"):
             self.closing.wait(GATEWAY_IDLE_S)
@@ -140,35 +180,40 @@ class _FakeOpenAI:
             handler.send_header("Content-Length", "0")
             handler.end_headers()
             return
-        response = {
-            "id": "resp_1",
-            "object": "response",
-            "created_at": 0,
-            "model": body["model"],
-            "status": "completed",
-            "output": [
-                {
-                    "type": "message",
-                    "id": "msg_1",
-                    "role": "assistant",
-                    "status": "completed",
-                    "content": [{"type": "output_text", "text": "".join(ANSWER), "annotations": []}],
-                }
-            ],
-            "usage": {
-                "input_tokens": 2700,
-                "output_tokens": 5,
-                "total_tokens": 2705,
-                "input_tokens_details": {"cached_tokens": 0},
-                "output_tokens_details": {"reasoning_tokens": 0},
-            },
-            "parallel_tool_calls": False,
-            "tool_choice": "auto",
-            "tools": [],
-        }
+        response = _response_body(body["model"])
         self._open_stream(handler)
         self.closing.wait(GATEWAY_IDLE_S * 2)  # longer than a silent request may take
         self._send(handler, {"type": "response.completed", "sequence_number": 1, "response": response})
+
+
+def _response_body(model):
+    """A completed Responses API answer."""
+    return {
+        "id": "resp_1",
+        "object": "response",
+        "created_at": 0,
+        "model": model,
+        "status": "completed",
+        "output": [
+            {
+                "type": "message",
+                "id": "msg_1",
+                "role": "assistant",
+                "status": "completed",
+                "content": [{"type": "output_text", "text": "".join(ANSWER), "annotations": []}],
+            }
+        ],
+        "usage": {
+            "input_tokens": 2700,
+            "output_tokens": 5,
+            "total_tokens": 2705,
+            "input_tokens_details": {"cached_tokens": 0},
+            "output_tokens_details": {"reasoning_tokens": 0},
+        },
+        "parallel_tool_calls": False,
+        "tool_choice": "auto",
+        "tools": [],
+    }
 
 
 @pytest.fixture()
@@ -294,3 +339,48 @@ def test_the_sdk_clients_do_not_retry_on_their_own():
 
     assert openai_mod.OpenAIService(api_key="sk-test").client.max_retries == 0
     assert UserSpecificOpenAIService("sk-test").client.max_retries == 0
+
+
+@pytest.mark.parametrize("structured", [False, True], ids=["generate", "structured"])
+def test_a_model_the_api_refuses_to_stream_is_asked_again_without_streaming(
+    fake_openai, recorded_sleeps, structured, caplog
+):
+    # Before streaming, such a call worked: streaming must not break it.
+    fake_openai.mode = "unverified"
+    service = _service(fake_openai)
+    with caplog.at_level("INFO", logger=openai_mod.logger.name):
+        if structured:
+            schema = {"type": "object", "properties": {"sheet": {"type": "string"}}}
+            result = service.generate_structured("q", "s", schema, model_name="o3")
+        else:
+            result = service.generate("q", "s", model_name="o3")
+
+    assert result["success"] is True, result.get("error")
+    assert result["content"] == "".join(ANSWER)
+    assert result["usage"] == USAGE
+    assert result["metadata"]["finish_reason"] == "stop"
+    assert result["metadata"]["streamed"] is False
+    assert "usage_source" not in result["metadata"]
+    assert result["metadata"]["retry_count"] == 0
+    streamed, unstreamed = fake_openai.requests
+    assert streamed["stream"] is True
+    assert "stream" not in unstreamed and "stream_options" not in unstreamed
+    assert {k: v for k, v in streamed.items() if k not in ("stream", "stream_options")} == unstreamed
+    assert recorded_sleeps == []
+    assert sum("without streaming" in r.getMessage() for r in caplog.records) == 1
+
+
+def test_a_pro_model_the_api_refuses_to_stream_is_asked_again_without_streaming(
+    fake_openai, recorded_sleeps
+):
+    fake_openai.mode = "unverified"
+    result = _service(fake_openai).generate("q", "s", model_name="o3-pro", max_tokens=4000)
+
+    assert result["success"] is True, result.get("error")
+    assert result["content"] == "".join(ANSWER)
+    assert result["usage"]["prompt_tokens"] == 2700
+    assert result["metadata"]["api_endpoint"] == "responses"
+    assert result["metadata"]["streamed"] is False
+    streamed, unstreamed = fake_openai.requests
+    assert streamed["stream"] is True
+    assert "stream" not in unstreamed

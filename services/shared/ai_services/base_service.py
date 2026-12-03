@@ -384,12 +384,14 @@ class RetryLoop:
     :func:`classify_retryable` agrees (an exhausted quota sent as HTTP 429
     fails at once), up to ``max_retries`` times with exponential backoff. A
     timeout (:func:`is_timeout_error`) is retried at most
-    :data:`MAX_TIMEOUT_RETRIES` times, and no error is retried when the
-    job's deadline (``call_deadline``) cannot hold the backoff plus another
-    attempt as long as the failed one. An error that ends the loop for
-    either reason is stamped ``_retry_stop_reason`` (its error response then
-    says it is not retryable, see ``_create_error_response``); every error
-    that ends the loop is stamped ``_retry_history``.
+    :data:`MAX_TIMEOUT_RETRIES` times; with ``max_other_retries`` set, every
+    error other than a rate limit (HTTP 429) shares that many retries in
+    total. No error is retried when the job's deadline (``call_deadline``)
+    cannot hold the backoff plus another attempt as long as the failed one.
+    An error that ends the loop for one of these reasons is stamped
+    ``_retry_stop_reason`` (its error response then says it is not
+    retryable, see ``_create_error_response``); every error that ends the
+    loop is stamped ``_retry_history``.
     """
 
     def __init__(
@@ -400,6 +402,7 @@ class RetryLoop:
         max_delay: float,
         exponential_base: float,
         jitter: bool,
+        max_other_retries: Optional[int] = None,
     ) -> None:
         self.transient = transient
         self.max_retries = max_retries
@@ -411,6 +414,8 @@ class RetryLoop:
         self.history: list = []
         self.retries = 0
         self.timeout_retries = 0
+        self.max_other_retries = max_other_retries
+        self.other_retries = 0
 
     def next_delay(
         self, exc: Exception, latency_s: float, service: Any = None
@@ -435,11 +440,22 @@ class RetryLoop:
             delay = delay * (0.5 + random.random())
         timed_out = is_timeout_error(exc)
         timeouts_spent = timed_out and self.timeout_retries >= MAX_TIMEOUT_RETRIES
+        status = _http_status(exc)
+        other_error = (
+            status != 429 if status is not None
+            else classify_error_type(exc) != "rate_limit"
+        )
+        others_spent = (
+            other_error
+            and self.max_other_retries is not None
+            and self.other_retries >= self.max_other_retries
+        )
         remaining = remaining_seconds()
         will_retry = (
             retryable
             and self.retries < self.max_retries
             and not timeouts_spent
+            and not others_spent
             # Another attempt like this one has to fit in what is left of
             # the job.
             and (remaining is None or remaining > delay + latency_s)
@@ -462,21 +478,26 @@ class RetryLoop:
             exc._retry_history = list(self.history)
             if retryable and self.retries < self.max_retries:
                 # Retryable, but this call spent its chance: it timed out
-                # again, or the job has no time for another try. The error
+                # again, it already had its one retry for an error other
+                # than a rate limit, or the job has no time for another
+                # try. The error
                 # response then tells callers with their own retry loop
                 # (generation chains, judges, sheet generation) not to call
                 # again.
                 exc._retry_stop_reason = (
-                    "timeout_retried" if timeouts_spent else "job_deadline"
+                    "timeout_retried" if timeouts_spent
+                    else "transient_retried" if others_spent
+                    else "job_deadline"
                 )
             return None
 
         if timed_out:
             self.timeout_retries += 1
+        if other_error:
+            self.other_retries += 1
         # Name the cause: the exception class, the HTTP status when the
         # error carries one, and the scrubbed message, so a retry storm says
         # why.
-        status = _http_status(exc)
         logger.warning(
             f"⏳ Transient upstream error ({type(exc).__name__}"
             f"{f', HTTP {status}' if status is not None else ''}): "

@@ -64,6 +64,13 @@ def _chunk_dict(chunk: Any) -> Any:
     return dump() if callable(dump) else chunk
 
 
+def _stream_refused(exc: BaseException) -> bool:
+    """Whether the API refused ``stream: true`` for this call: HTTP 400
+    naming the ``stream`` parameter, as OpenAI answers an organization that
+    is not verified to stream the model."""
+    return _http_status(exc) == 400 and getattr(exc, "param", None) == "stream"
+
+
 def _sleep(seconds: float) -> None:
     """The backoff between two attempts; a seam tests replace."""
     time.sleep(seconds)
@@ -81,9 +88,10 @@ def retry_with_exponential_backoff(
     (:func:`is_transient_provider_error`), with exponential backoff.
 
     The rule is :class:`base_service.RetryLoop`'s, the one the custom-model
-    and DeepInfra clients follow: a timeout, a gateway's 504 among them, is
-    retried once at most, no retry starts that the job's deadline cannot
-    hold, and an exhausted quota fails at once. The SDK client itself does
+    and DeepInfra clients follow: a rate limit (HTTP 429) is retried up to
+    ``max_retries`` times, every other transient error, a gateway's 504
+    among them, once at most in total; no retry starts that the job's
+    deadline cannot hold, and an exhausted quota fails at once. The SDK client itself does
     not retry (:func:`openai_client`), so a call is never retried twice
     over: the SDK used to wait out a gateway's ``Retry-After: 120`` on its
     own, twice per call. The worker's time limit (``SoftTimeLimitExceeded``)
@@ -103,6 +111,7 @@ def retry_with_exponential_backoff(
                 max_delay,
                 exponential_base,
                 jitter,
+                max_other_retries=1,
             )
             token = _retry_history_ctx.set(loop.history)
             try:
@@ -241,6 +250,22 @@ class OpenAIService(BaseAIService):
                 raise _timed_out() from exc
             raise
 
+    def _create_unstreamed(self, create, params: Dict[str, Any], endpoint: str) -> Any:
+        """Send ``params`` with ``create`` without streaming, for a model
+        the API refused to stream (:func:`_stream_refused`). The whole
+        answer may take ``call_deadline.MAX_STREAM_SECONDS`` or what is left
+        of the running job."""
+        logger.info(
+            f"OpenAI refused to stream {params.get('model')}; "
+            "asking again without streaming"
+        )
+        _, total_s = stream_time_limits(SILENCE_TIMEOUT_SECONDS, "OpenAI")
+        record_request("OpenAI", endpoint, params, capture="sdk_kwargs")
+        return create(
+            **params,
+            timeout=Timeout(total_s, connect=min(CONNECT_TIMEOUT_SECONDS, total_s)),
+        )
+
     @staticmethod
     def _chat_usage(usage: Dict[str, Any]) -> Dict[str, int]:
         """The three token counts of a chat completion's usage."""
@@ -253,26 +278,41 @@ class OpenAIService(BaseAIService):
             "total_tokens": total_tokens,
         }
 
-    def _stream_chat_completion(
+    def _chat_completion(
         self, api_params: Dict[str, Any]
-    ) -> Tuple[Dict[str, Any], ChatCompletionStream]:
-        """A streamed Chat Completions call: the answer in the shape of a
-        non-streamed completion (``chat_stream``), and the stream (usage).
-        Usage comes from the final chunk (``stream_options.include_usage``)."""
+    ) -> Tuple[Dict[str, Any], Dict[str, int], Dict[str, Any]]:
+        """A Chat Completions call: the answer in the shape of a
+        non-streamed completion, its usage, and the metadata saying how it
+        was read (``streamed``, ``usage_source``).
+
+        The call is streamed (``chat_stream``), with usage from the final
+        chunk (``stream_options.include_usage``). A model the API refuses to
+        stream is asked again without streaming."""
+        create = self.client.chat.completions.create
         params = {**api_params, "stream": True, "stream_options": {"include_usage": True}}
         stream = ChatCompletionStream("OpenAI")
-        self._read_stream(
-            self.client.chat.completions.create,
-            params,
-            "chat.completions",
-            lambda chunk: stream.add(_chunk_dict(chunk)),
-        )
-        return stream.result(), stream
+        try:
+            self._read_stream(
+                create, params, "chat.completions",
+                lambda chunk: stream.add(_chunk_dict(chunk)),
+            )
+        except Exception as exc:
+            if not _stream_refused(exc):
+                raise
+            response = _chunk_dict(
+                self._create_unstreamed(create, api_params, "chat.completions")
+            )
+            return response, self._chat_usage(response.get("usage") or {}), {"streamed": False}
+        usage, usage_source = stream.usage_or_chunk_count()
+        read = {"streamed": True, **({"usage_source": usage_source} if usage_source else {})}
+        return stream.result(), self._chat_usage(usage), read
 
-    def _stream_response(self, api_params: Dict[str, Any]) -> Any:
-        """A streamed Responses API call: the final ``Response`` object, as
-        the non-streamed call returns it (``response.completed``, or
-        ``response.incomplete`` when the answer was cut short)."""
+    def _response(self, api_params: Dict[str, Any]) -> Tuple[Any, bool]:
+        """A Responses API call: the final ``Response`` object, and whether
+        it was streamed. The call is streamed, and the object is the one
+        the non-streamed call returns (``response.completed``, or
+        ``response.incomplete`` when the answer was cut short); a model the
+        API refuses to stream is asked again without streaming."""
         params = {**api_params, "stream": True}
         final: Dict[str, Any] = {}
 
@@ -292,10 +332,16 @@ class OpenAIService(BaseAIService):
             elif kind == "error":
                 raise _failure(getattr(event, "code", None), getattr(event, "message", None))
 
-        self._read_stream(self.client.responses.create, params, "openai.responses", _on_event)
+        create = self.client.responses.create
+        try:
+            self._read_stream(create, params, "openai.responses", _on_event)
+        except Exception as exc:
+            if not _stream_refused(exc):
+                raise
+            return self._create_unstreamed(create, api_params, "openai.responses"), False
         if "response" not in final:
             raise RetryableUpstreamError("OpenAI stream ended before the answer was complete")
-        return final["response"]
+        return final["response"], True
 
     def generate(
         self,
@@ -477,20 +523,18 @@ class OpenAIService(BaseAIService):
                 )
 
         # Make OpenAI API call with deterministic settings
-        response, stream = self._stream_chat_completion(api_params)
+        response, usage, read = self._chat_completion(api_params)
 
         end_time = datetime.now()
         response_time_ms = int((end_time - start_time).total_seconds() * 1000)
 
         # Extract response data
         message = response["choices"][0]["message"]
-        content = message["content"].strip()
+        content = (message.get("content") or "").strip()
         # OpenAI's own chat models keep their reasoning hidden; an
         # OpenAI-compatible endpoint behind this client may still send
         # reasoning_content, which is stored beside the answer.
         reasoning = chat_message_reasoning(message)
-        usage, usage_source = stream.usage_or_chunk_count()
-        usage = self._chat_usage(usage)
 
         # Log the generation
         logger.info(f"🤖 OpenAI Generation: {model_name}")
@@ -516,8 +560,7 @@ class OpenAIService(BaseAIService):
             model=model_name,
             usage=usage,
             metadata={
-                "streamed": True,
-                **({"usage_source": usage_source} if usage_source else {}),
+                **read,
                 # Legacy field — still echoes the actual value sent to
                 # the API so existing consumers don't break. Researchers
                 # comparing runs should rely on requested_/actual_ pairs.
@@ -621,7 +664,7 @@ class OpenAIService(BaseAIService):
         # so the audit trail mirrors the chat-completions path.
         unsupported_dropped = ["top_p", "frequency_penalty", "presence_penalty", "seed"]
 
-        response = self._stream_response(api_params)
+        response, streamed = self._response(api_params)
 
         end_time = datetime.now()
         response_time_ms = int((end_time - start_time).total_seconds() * 1000)
@@ -701,7 +744,7 @@ class OpenAIService(BaseAIService):
                     model_name.lower().startswith(p) for p in ("o1", "o3", "o4")
                 ),
                 "api_endpoint": "responses",
-                "streamed": True,
+                "streamed": streamed,
                 "retry_attempts": _get_retry_history_snapshot(),
                 "retry_count": len(_get_retry_history_snapshot()),
                 "provider_route": getattr(self, "_key_resolution_route", None),
@@ -924,19 +967,17 @@ Your response must be ONLY the JSON object, no other text before or after.
                     f"accepted: {sorted(accepted_efforts)}"
                 )
 
-        response, stream = self._stream_chat_completion(api_params)
+        response, usage, read = self._chat_completion(api_params)
 
         end_time = datetime.now()
         response_time_ms = int((end_time - start_time).total_seconds() * 1000)
 
         message = response["choices"][0]["message"]
-        content = message["content"].strip()
+        content = (message.get("content") or "").strip()
         # OpenAI's own chat models keep their reasoning hidden; an
         # OpenAI-compatible endpoint behind this client may still send
         # reasoning_content, which is stored beside the answer.
         reasoning = chat_message_reasoning(message)
-        usage, usage_source = stream.usage_or_chunk_count()
-        usage = self._chat_usage(usage)
 
         logger.info(f"🤖 OpenAI Structured Generation: {model_name}")
         logger.info(
@@ -954,8 +995,7 @@ Your response must be ONLY the JSON object, no other text before or after.
             model=model_name,
             usage=usage,
             metadata={
-                "streamed": True,
-                **({"usage_source": usage_source} if usage_source else {}),
+                **read,
                 # Legacy field: the value actually sent, as in generate().
                 # Researchers comparing runs should rely on the
                 # requested_/actual_ pair.

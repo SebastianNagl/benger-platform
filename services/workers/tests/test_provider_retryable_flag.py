@@ -147,13 +147,17 @@ OPENAI_CASES = [
     ("rate limit 429", lambda: _openai_status(openai.RateLimitError, 429, "Rate limit reached for requests", "rate_limit_exceeded"), True, "rate_limit"),
     ("exhausted quota 429", lambda: _openai_status(openai.RateLimitError, 429, "You exceeded your current quota, please check your plan and billing details.", "insufficient_quota"), False, "rate_limit"),
     ("billing hard limit 429", lambda: _openai_status(openai.RateLimitError, 429, "Billing hard limit has been reached", "billing_hard_limit_reached"), False, "rate_limit"),
-    ("server error 500", lambda: _openai_status(openai.InternalServerError, 500, "The server had an error"), True, "api_error"),
-    ("connection error", lambda: openai.APIConnectionError(request=_openai_request()), True, "api_error"),
     ("unresolvable host", _openai_dns_failure, False, "api_error"),
 ]
-# A timeout is retryable, but the OpenAI client retries it once only and then
-# marks the response not retryable, like the HTTP paths
-# (test_timeout_is_retried_once).
+# A timeout, a 5xx or a dropped connection is retryable, but the OpenAI
+# client retries it once only and then marks the response not retryable
+# (test_timeout_is_retried_once, test_openai_transient_error_is_retried_once).
+OPENAI_ONE_RETRY_CASES = [
+    ("server error 500", lambda: _openai_status(openai.InternalServerError, 500, "The server had an error"), "api_error"),
+    ("bad gateway 502", lambda: _openai_status(openai.InternalServerError, 502, "Bad Gateway"), "api_error"),
+    ("conflict 409", lambda: _openai_status(openai.ConflictError, 409, "Conflict"), "api_error"),
+    ("connection error", lambda: openai.APIConnectionError(request=_openai_request()), "api_error"),
+]
 
 ANTHROPIC_CASES = [
     ("invalid key 401", lambda: _anthropic_status(anthropic.AuthenticationError, 401, "invalid x-api-key", "authentication_error"), False, "auth"),
@@ -537,6 +541,50 @@ def test_timeout_is_retried_once(run, factory, monkeypatch, recorded_backoff):
     assert result["metadata"]["retry_stop_reason"] == "timeout_retried"
     assert len(calls) == 2
     assert len(recorded_backoff) == 1
+
+
+@pytest.mark.parametrize(
+    "factory, error_type",
+    [pytest.param(f, t, id=label) for label, f, t in OPENAI_ONE_RETRY_CASES],
+)
+def test_openai_transient_error_is_retried_once(factory, error_type, monkeypatch, recorded_backoff):
+    # Only a rate limit gets the OpenAI client's full backoff; every other
+    # transient error gets one retry, and the response then tells a caller
+    # with its own retry loop that the retry is spent.
+    assert classify_retryable(factory()) is True
+    calls: list = []
+
+    result = _run_openai(factory(), monkeypatch, calls)
+
+    assert result["success"] is False
+    assert result["metadata"]["error_type"] == error_type
+    assert result["metadata"]["retryable"] is False
+    assert result["metadata"]["retry_stop_reason"] == "transient_retried"
+    assert len(calls) == 2
+    assert len(recorded_backoff) == 1
+
+
+def test_openai_rate_limit_after_a_server_error_keeps_its_backoff(monkeypatch, recorded_backoff):
+    # The one-retry rule covers errors other than a rate limit only: a 429
+    # after a spent 5xx retry still backs off, up to max_retries in all.
+    errors = [_openai_status(openai.InternalServerError, 500, "The server had an error")] + [
+        _plain_429(OPENAI_CASES)() for _ in range(5)
+    ]
+    calls: list = []
+
+    def _call(*args, **kwargs):
+        calls.append(1)
+        raise errors[min(len(calls), len(errors)) - 1]
+
+    svc = openai_mod.OpenAIService(api_key="sk-test")
+    svc.client = MagicMock()
+    svc.client.chat.completions.create.side_effect = _call
+    result = svc.generate("q", "s", model_name="gpt-4o")
+
+    assert result["metadata"]["error_type"] == "rate_limit"
+    assert result["metadata"]["retryable"] is True
+    assert len(calls) == 6
+    assert len(recorded_backoff) == 5
 
 
 class TestClassifierRules:
