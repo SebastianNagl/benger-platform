@@ -8,12 +8,12 @@
  * @jest-environment jsdom
  */
 
-import '@testing-library/jest-dom'
-import { render, screen, waitFor } from '@testing-library/react'
 import {
   _resetWizardDraftRegistry,
   registerWizardDraftPolicy,
 } from '@/lib/extensions/wizardDraft'
+import '@testing-library/jest-dom'
+import { render, screen, waitFor } from '@testing-library/react'
 import { WizardDraftHint } from '../WizardDraftHint'
 
 jest.mock('@/contexts/I18nContext', () => ({

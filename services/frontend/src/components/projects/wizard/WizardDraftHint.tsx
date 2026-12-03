@@ -42,6 +42,7 @@ export function WizardDraftHint() {
 
   useEffect(() => {
     if (!policyRegistered) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- drop drafts loaded while a policy was active
       setDrafts([])
       return
     }
