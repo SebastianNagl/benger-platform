@@ -36,7 +36,11 @@ from services.label_config.project_expansion import (
 )
 from services.grade_scale_recompute import grade_scale_drift, recompute_grade_scale
 from project_models import Project
-from rubric_structure import SHEET_DEFAULT_MARKER_KEY
+from rubric_structure import (
+    GRADE_SCALE_ORIGIN_KEY,
+    SHEET_DEFAULT_MARKER_KEY,
+    with_sheet_default_grade_scale,
+)
 from routers.evaluations.helpers import extract_metric_name
 from services.project_access import check_project_accessible_async
 from label_config_repeater import has_repeater
@@ -46,11 +50,7 @@ from task_rubric_resolution import (
     USE_TASK_RUBRIC_PARAM,
     metric_reads_task_sheet,
 )
-from task_rubric_service import (
-    remirror_project_rubrics_sync,
-    rubric_mirrors_changed,
-    with_project_sheet_default_grade_scale_sync,
-)
+from task_rubric_service import remirror_project_rubrics_sync, rubric_mirrors_changed
 from utils.json_merge import deep_merge_dicts
 
 logger = logging.getLogger(__name__)
@@ -689,7 +689,9 @@ def merge_evaluation_config(stored_config: Any, body: Any) -> Dict[str, Any]:
     caller sends the full key: the extended Notenschlüssel card and the
     wizard's post-create hook (``saveProjectGradeScale``). The marker
     ``rubric_structure.SHEET_DEFAULT_MARKER_KEY`` is server-owned: the stored
-    one is kept and a body's is ignored.
+    one is kept and a body's is ignored. A key in the body is somebody's
+    choice, never the platform default, so its ``origin`` is dropped
+    (``rubric_structure.grade_scale_is_default``).
 
     Shared by both writers of the document, the eval-config PUT and
     ``PATCH /projects/{id}``. Returns a new dict; neither input is mutated.
@@ -705,6 +707,10 @@ def merge_evaluation_config(stored_config: Any, body: Any) -> Dict[str, Any]:
             merged.pop(key, None)
     if patch.get(GRADE_SCALE_KEY) is not None:
         merged[GRADE_SCALE_KEY] = patch[GRADE_SCALE_KEY]
+        if isinstance(merged[GRADE_SCALE_KEY], dict):
+            merged[GRADE_SCALE_KEY] = {
+                k: v for k, v in merged[GRADE_SCALE_KEY].items() if k != GRADE_SCALE_ORIGIN_KEY
+            }
     merged.pop(SHEET_DEFAULT_MARKER_KEY, None)
     if SHEET_DEFAULT_MARKER_KEY in stored:
         merged[SHEET_DEFAULT_MARKER_KEY] = stored[SHEET_DEFAULT_MARKER_KEY]
@@ -962,9 +968,7 @@ def update_project_evaluation_config(
         eval_configs_list = config.get("evaluation_configs") or config.get("multi_field_evaluations") or []
         # A marked project that gets its first grading-sheet method without
         # a key of its own gets the 40 % key (rubric_structure.SHEET_DEFAULT_GRADE_PRESET).
-        merged = with_project_sheet_default_grade_scale_sync(
-            db, project.id, stored_config, merged, config
-        )
+        merged = with_sheet_default_grade_scale(stored_config, merged, config)
 
         # Every Notenschlüssel change is recorded — the key
         # retroactively rewrites grades people have already seen, so a grade

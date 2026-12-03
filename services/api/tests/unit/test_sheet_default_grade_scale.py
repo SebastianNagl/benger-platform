@@ -23,6 +23,10 @@ from rubric_structure import (
     register_own_scale_metric,
     unregister_own_scale_metric,
     with_sheet_default_grade_scale,
+    grade_for_rubric,
+    grade_scale_is_default,
+    normalize_grade_scale,
+    resolve_grade_scale,
     with_sheet_default_marker,
 )
 from task_rubric_resolution import register_sheet_judge_metric, unregister_sheet_judge_metric
@@ -108,7 +112,10 @@ class TestWithSheetDefaultGradeScale:
 
         out = with_sheet_default_grade_scale(stored, written)
 
-        assert out[GRADE_SCALE_KEY] == grade_scale_from_preset("uebungsklausur")
+        assert out[GRADE_SCALE_KEY] == {
+            **grade_scale_from_preset("uebungsklausur"),
+            "origin": "default",
+        }
         assert out["evaluation_configs"] == written["evaluation_configs"]
         # Pure: neither input is touched.
         assert (stored, written) == snapshot
@@ -215,3 +222,44 @@ def test_the_marker_is_stamped_on_a_copy():
     assert out == {**config, SHEET_DEFAULT_MARKER_KEY: "uebungsklausur"}
     assert SHEET_DEFAULT_MARKER_KEY not in config
     assert with_sheet_default_marker(None) == MARK
+
+
+# A sheet's own (absolute) key: passes at 20 of 100 points (4th threshold).
+SHEET_KEY = {
+    "unit": "BE",
+    "thresholds": [5 * i for i in range(1, 19)],
+    "rounding": "floor",
+    "pass_grade": 4,
+}
+
+
+class TestDefaultKeyPrecedence:
+    """The default key yields to a sheet's own key; a chosen key does not."""
+
+    def _default_config(self):
+        return with_sheet_default_grade_scale(None, _marked(RUBRIC_JUDGE))
+
+    def test_the_written_key_is_marked_as_the_default(self):
+        assert grade_scale_is_default(self._default_config()[GRADE_SCALE_KEY])
+
+    def test_a_sheet_key_grades_over_the_default(self):
+        config = self._default_config()
+        sheet = {"grade_scale": SHEET_KEY, "total_points": 100}
+        assert resolve_grade_scale(config, sheet) is SHEET_KEY
+        assert grade_for_rubric(sheet, 20, 100.0, config) == (4, True, "rubric")
+
+    def test_without_a_sheet_key_the_default_grades_at_40_percent(self):
+        config = self._default_config()
+        assert grade_for_rubric(None, 40, 100.0, config) == (4, True, "project")
+        assert grade_for_rubric(None, 39, 100.0, config)[:2] == (3, False)
+        assert resolve_grade_scale(config)["preset"] == "uebungsklausur"
+
+    def test_a_chosen_key_grades_over_a_sheet_key(self):
+        config = {GRADE_SCALE_KEY: grade_scale_from_preset("uebungsklausur")}
+        sheet = {"grade_scale": SHEET_KEY, "total_points": 100}
+        assert grade_for_rubric(sheet, 20, 100.0, config) == (2, False, "project")
+
+    def test_normalizing_keeps_only_the_default_origin(self):
+        scale = grade_scale_from_preset("uebungsklausur")
+        assert normalize_grade_scale({**scale, "origin": "default"})["origin"] == "default"
+        assert "origin" not in normalize_grade_scale({**scale, "origin": "user"})

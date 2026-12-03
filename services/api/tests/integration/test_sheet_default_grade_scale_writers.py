@@ -14,8 +14,10 @@ it against Postgres and records the new key in the trail:
   with a key of its own alone.
 
 A project that already grades on a sheet or with Falllösung without a key
-keeps the platform default (50 %), a sheet with a key of its own keeps it,
-and a key someone chose is never replaced.
+keeps the platform default (50 %), and a key someone chose is never
+replaced. The default key carries ``origin: "default"``: a sheet with a key
+of its own keeps grading on it, whether it came before the method or after,
+until somebody saves the project key (``rubric_structure.resolve_grade_scale``).
 """
 
 from __future__ import annotations
@@ -45,6 +47,8 @@ from rubric_structure import (
 
 BASE = "/api/evaluations"
 FORTY = grade_scale_from_preset("uebungsklausur")
+# The 40 % key as the default stores it: it yields to a sheet's own key.
+DEFAULT_FORTY = {**FORTY, "origin": "default"}
 STANDARD = grade_scale_from_preset("standard")
 # A sheet's own (absolute) key, as rubric_import reads it off a Bewertungsbogen.
 SHEET_KEY = {
@@ -84,11 +88,13 @@ def _sans_history(config):
     return {k: v for k, v in (config or {}).items() if k != "grade_scale_history"}
 
 
-def _grade(config, points):
+def _grade(config, points, rubric=None):
     """Notenpunkte for ``points`` of 100 under the project's config, the call
     every grader makes."""
-    grade, passed, _ = grade_for_rubric(None, points, 100.0, config)
+    grade, passed, _ = grade_for_rubric(rubric, points, 100.0, config)
     return grade, passed
+
+
 
 
 # ---------------------------------------------------------------------------
@@ -128,23 +134,24 @@ def _stored(test_db, project_id):
 
 
 def _seed_sheet(db, project_id, grade_scale=None):
-    """A task with an active sheet; ``grade_scale`` is the sheet's own key."""
+    """A task with an active sheet of 100 points; ``grade_scale`` is the
+    sheet's own key. Returns the sheet row."""
     task = Task(id=_uid(), project_id=project_id, data={"text": "one"}, inner_id=1)
     db.add(task)
-    db.add(
-        TaskRubric(
-            id=_uid(),
-            task_id=task.id,
-            project_id=project_id,
-            title="Bogen",
-            criteria=criteria_from_structure(STRUCTURE),
-            total_points=100.0,
-            structure=STRUCTURE,
-            grade_scale=grade_scale,
-            source="human",
-            status="active",
-        )
+    rubric = TaskRubric(
+        id=_uid(),
+        task_id=task.id,
+        project_id=project_id,
+        title="Bogen",
+        criteria=criteria_from_structure(STRUCTURE),
+        total_points=100.0,
+        structure=STRUCTURE,
+        grade_scale=grade_scale,
+        source="human",
+        status="active",
     )
+    db.add(rubric)
+    return rubric
 
 
 def _put(client, auth_headers, project_id, body):
@@ -166,10 +173,10 @@ class TestEvalConfigPut:
             client, auth_headers, project.id, {"evaluation_configs": [_method("llm_judge_rubric")]}
         )
         assert resp.status_code == 200, resp.text
-        assert resp.json()["config"]["grade_scale"] == FORTY
+        assert resp.json()["config"]["grade_scale"] == DEFAULT_FORTY
 
         config = _stored(test_db, project.id)
-        assert config["grade_scale"] == FORTY
+        assert config["grade_scale"] == DEFAULT_FORTY
         history = config["grade_scale_history"]
         assert len(history) == 1
         assert history[0]["from"] is None
@@ -189,7 +196,7 @@ class TestEvalConfigPut:
             {"evaluation_configs": [_method("bleu"), _method("korrektur_custom")]},
         )
         assert resp.status_code == 200, resp.text
-        assert _stored(test_db, project.id)["grade_scale"] == FORTY
+        assert _stored(test_db, project.id)["grade_scale"] == DEFAULT_FORTY
 
     def test_a_project_without_a_sheet_method_keeps_todays_behaviour(
         self, client, test_db, test_users, auth_headers, test_org
@@ -358,7 +365,7 @@ class TestEvalConfigPut:
         assert _put(
             client, auth_headers, project.id, {"evaluation_configs": [_method("llm_judge_rubric")]}
         ).status_code == 200
-        assert _stored(test_db, project.id)["grade_scale"] == FORTY
+        assert _stored(test_db, project.id)["grade_scale"] == DEFAULT_FORTY
 
     def test_a_new_project_graded_by_falloesung_keeps_its_key(
         self, client, test_db, test_users, auth_headers, test_org
@@ -377,19 +384,71 @@ class TestEvalConfigPut:
         assert "grade_scale" not in config
         assert _grade(config, 45) == (3, False)
 
-    def test_a_sheet_with_its_own_key_keeps_it(
+    def test_a_sheet_stored_first_keeps_grading_on_its_own_key(
         self, client, test_db, test_users, auth_headers, test_org
     ):
+        """SHEET_KEY passes at 20 of 100 points (4th threshold), the 40 %
+        default at 40: the sheet's key grades."""
         project = _seed_project(test_db, test_users, test_org)
-        _seed_sheet(test_db, project.id, SHEET_KEY)
+        sheet = _seed_sheet(test_db, project.id, SHEET_KEY)
         test_db.commit()
         resp = _put(
             client, auth_headers, project.id, {"evaluation_configs": [_method("llm_judge_rubric")]}
         )
         assert resp.status_code == 200, resp.text
         config = _stored(test_db, project.id)
-        assert "grade_scale" not in config
-        assert "grade_scale_history" not in config
+        assert config["grade_scale"] == DEFAULT_FORTY
+        assert _grade(config, 20, sheet) == (4, True)
+        assert grade_for_rubric(sheet, 20, 100.0, config)[2] == "rubric"
+
+    def test_a_sheet_stored_after_the_method_keeps_grading_on_its_own_key(
+        self, client, test_db, test_users, auth_headers, test_org
+    ):
+        """The wizard's order: the methods are saved before the sheets."""
+        project = _seed_project(test_db, test_users, test_org)
+        resp = _put(
+            client, auth_headers, project.id, {"evaluation_configs": [_method("llm_judge_rubric")]}
+        )
+        assert resp.status_code == 200, resp.text
+        sheet = _seed_sheet(test_db, project.id, SHEET_KEY)
+        keyless = _seed_sheet(test_db, project.id)
+        test_db.commit()
+        config = _stored(test_db, project.id)
+        assert _grade(config, 20, sheet) == (4, True)
+        # A sheet without a key of its own grades on the 40 % default.
+        assert _grade(config, 39, keyless) == (3, False)
+        assert _grade(config, 40, keyless) == (4, True)
+
+    def test_sending_the_default_key_back_makes_it_the_users_choice(
+        self, client, test_db, test_users, auth_headers, test_org
+    ):
+        project = _seed_project(test_db, test_users, test_org)
+        sheet = _seed_sheet(test_db, project.id, SHEET_KEY)
+        test_db.commit()
+        assert _put(
+            client, auth_headers, project.id, {"evaluation_configs": [_method("llm_judge_rubric")]}
+        ).status_code == 200
+        sent = _stored(test_db, project.id)["grade_scale"]
+        assert _put(client, auth_headers, project.id, {"grade_scale": sent}).status_code == 200
+
+        config = _stored(test_db, project.id)
+        assert config["grade_scale"] == FORTY
+        assert len(config["grade_scale_history"]) == 2
+        # The confirmed key is the exam's: it wins over the sheet's own.
+        assert _grade(config, 20, sheet) == (2, False)
+        assert _grade(config, 40, sheet) == (4, True)
+
+    def test_a_key_somebody_chose_wins_over_a_sheet_key(
+        self, client, test_db, test_users, auth_headers, test_org
+    ):
+        project = _seed_project(test_db, test_users, test_org)
+        sheet = _seed_sheet(test_db, project.id, SHEET_KEY)
+        test_db.commit()
+        resp = _put(client, auth_headers, project.id, {"grade_scale": DEFAULT_FORTY})
+        assert resp.status_code == 200, resp.text
+        config = _stored(test_db, project.id)
+        assert config["grade_scale"] == FORTY
+        assert _grade(config, 20, sheet) == (2, False)
 
     def test_a_sheet_without_a_key_of_its_own_gets_the_default(
         self, client, test_db, test_users, auth_headers, test_org
@@ -401,7 +460,7 @@ class TestEvalConfigPut:
             client, auth_headers, project.id, {"evaluation_configs": [_method("llm_judge_rubric")]}
         )
         assert resp.status_code == 200, resp.text
-        assert _stored(test_db, project.id)["grade_scale"] == FORTY
+        assert _stored(test_db, project.id)["grade_scale"] == DEFAULT_FORTY
 
 
 # ---------------------------------------------------------------------------
@@ -488,7 +547,7 @@ class TestProjectPatch:
             )
         assert resp.status_code == 200, resp.text
         config = await _stored_async(async_test_db, project_id)
-        assert config["grade_scale"] == FORTY
+        assert config["grade_scale"] == DEFAULT_FORTY
         assert config["grade_scale_history"][0]["changed_by"] == owner_id
 
     @pytest.mark.asyncio
@@ -569,7 +628,7 @@ class TestProjectPatch:
         assert resp.status_code == 200, resp.text
         config = await _stored_async(async_test_db, project_id)
         assert config[SHEET_DEFAULT_MARKER_KEY] == "uebungsklausur"
-        assert config["grade_scale"] == FORTY
+        assert config["grade_scale"] == DEFAULT_FORTY
         assert _grade(config, 40) == (4, True)
 
     @pytest.mark.asyncio
@@ -606,7 +665,9 @@ class TestProjectPatch:
         assert _grade(config, 45) == (3, False)
 
     @pytest.mark.asyncio
-    async def test_a_sheet_with_its_own_key_keeps_it(self, async_test_client, async_test_db):
+    async def test_a_sheet_with_its_own_key_keeps_grading_on_it(
+        self, async_test_client, async_test_db
+    ):
         owner = await _make_user(async_test_db)
         project = await _make_project(async_test_db, owner)
         project_id = project.id
@@ -620,8 +681,44 @@ class TestProjectPatch:
             )
         assert resp.status_code == 200, resp.text
         config = await _stored_async(async_test_db, project_id)
-        assert "grade_scale" not in config
-        assert "grade_scale_history" not in config
+        assert config["grade_scale"] == DEFAULT_FORTY
+        sheet = (
+            await async_test_db.execute(select(TaskRubric).where(TaskRubric.project_id == project_id))
+        ).scalar_one()
+        assert _grade(config, 20, sheet) == (4, True)
+
+
+@pytest.mark.integration
+class TestWizardDraft:
+    @pytest.mark.asyncio
+    async def test_a_draft_project_gets_the_key_with_its_first_sheet_method(
+        self, async_test_client, async_test_db
+    ):
+        owner = await _make_user(async_test_db)
+        await async_test_db.commit()
+
+        with _as_user(owner):
+            created = await async_test_client.post(
+                "/api/projects/wizard-drafts",
+                json={
+                    "title": "Klausur Draft",
+                    "kind": "exam",
+                    "label_config": '<View><Text name="text" value="$text"/></View>',
+                    "client_key": _uid(),
+                    "state": {"title": "Klausur Draft"},
+                    "step_id": "projectInfo",
+                },
+            )
+            assert created.status_code == 201, created.text
+            project_id = created.json()["project_id"]
+            resp = await async_test_client.patch(
+                f"/api/projects/{project_id}",
+                json={"evaluation_config": {"evaluation_configs": [_method("llm_judge_rubric")]}},
+            )
+        assert resp.status_code == 200, resp.text
+        config = await _stored_async(async_test_db, project_id)
+        assert config["grade_scale"] == DEFAULT_FORTY
+        assert _grade(config, 40) == (4, True)
 
 
 # ---------------------------------------------------------------------------
@@ -641,7 +738,7 @@ class TestRunWithInlineConfigs:
         _store_configs_if_unconfigured(test_db, test_users[0], project.id, configs)
 
         config = _stored(test_db, project.id)
-        assert config["grade_scale"] == FORTY
+        assert config["grade_scale"] == DEFAULT_FORTY
         assert config["grade_scale_history"][0]["changed_by"] == test_users[0].id
 
 
@@ -697,11 +794,11 @@ class TestImport:
         )
         config, task = _imported(test_db, result)
         assert config[SHEET_DEFAULT_MARKER_KEY] == "uebungsklausur"
-        assert config["grade_scale"] == FORTY
+        assert config["grade_scale"] == DEFAULT_FORTY
         assert config["grade_scale_history"][0]["changed_by"] == test_users[1].id
         # The sheet's task-data copy shows the key it now grades with.
         assert task.data["bewertungsbogen"].endswith(
-            render_grade_scale_text(effective_grade_scale(FORTY, 100.0))
+            render_grade_scale_text(effective_grade_scale(DEFAULT_FORTY, 100.0))
         )
 
     def test_an_imported_key_is_kept(self, test_db, test_users):
@@ -730,19 +827,19 @@ class TestImport:
         # Unmarked too: an exported mark is never taken over.
         assert _sans_history(config) == source
 
-    def test_a_copy_whose_sheet_has_its_own_key_keeps_it(self, test_db, test_users):
+    def test_a_copy_whose_sheet_has_its_own_key_keeps_grading_on_it(self, test_db, test_users):
         source = {"evaluation_configs": [_method("llm_judge_rubric")]}
-        sheet_key = {
-            "unit": "BE",
-            "thresholds": [5 * i for i in range(1, 19)],
-            "rounding": "floor",
-            "pass_grade": 4,
-        }
         result = run_full_project_import(
-            test_db, _payload(source, rubric_grade_scale=sheet_key), test_users[1].id
+            test_db, _payload(source, rubric_grade_scale=SHEET_KEY), test_users[1].id
         )
-        config, _ = _imported(test_db, result)
-        assert _sans_history(config) == source
+        config, task = _imported(test_db, result)
+        assert config["grade_scale"] == DEFAULT_FORTY
+        sheet = test_db.query(TaskRubric).filter(TaskRubric.task_id == task.id).one()
+        assert _grade(config, 20, sheet) == (4, True)
+        # The mirror shows the sheet's key, the one that grades.
+        assert task.data["bewertungsbogen"].endswith(
+            render_grade_scale_text(effective_grade_scale(SHEET_KEY, 100.0))
+        )
 
     def test_an_import_without_a_sheet_method_changes_nothing(self, test_db, test_users):
         source = {"evaluation_configs": [_method("llm_judge_falloesung")]}

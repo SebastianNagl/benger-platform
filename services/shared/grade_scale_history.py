@@ -72,7 +72,9 @@ def _comparable(scale: Any) -> Optional[tuple]:
     keys the contract does not define (a client's stray field) do not make
     two identical scales differ. ``preset`` IS part of the identity — naming
     a key "Übungsklausur" instead of "Eigener Schlüssel" is a change of
-    assessment policy even when the numbers coincide.
+    assessment policy even when the numbers coincide. So is confirming a
+    default key (``origin: "default"``): a key somebody chose wins over a
+    sheet's own key, the default does not.
     """
     if not isinstance(scale, dict):
         return None
@@ -85,6 +87,7 @@ def _comparable(scale: Any) -> Optional[tuple]:
         scale.get("rounding"),
         scale.get("pass_grade"),
         scale.get("preset"),
+        scale.get("origin") == "default",
     )
 
 

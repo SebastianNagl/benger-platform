@@ -38,7 +38,7 @@ import uuid
 from types import SimpleNamespace
 from typing import Any, Dict, List, Optional, Sequence
 
-from sqlalchemy import and_, exists, func, select, text
+from sqlalchemy import and_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
@@ -54,7 +54,6 @@ from rubric_structure import (
     total_points_from_structure,
     validate_grade_scale,
     validate_structure,
-    with_sheet_default_grade_scale,
 )
 
 logger = logging.getLogger(__name__)
@@ -608,48 +607,3 @@ def remirror_project_rubrics_sync(db: Session, project_id: str, project_config: 
             project_id,
         )
     return changed
-
-
-def _sheet_with_own_key_exists(project_id: str):
-    """Whether a sheet of the project carries a Notenschlüssel of its own."""
-    return select(
-        exists().where(
-            TaskRubric.project_id == project_id,
-            # An absent key is stored as JSON null, not SQL NULL.
-            func.jsonb_typeof(TaskRubric.grade_scale) == "object",
-        )
-    )
-
-
-def project_has_sheet_with_own_key_sync(db: Session, project_id: str) -> bool:
-    """Whether a sheet of project ``project_id`` carries a key of its own,
-    which a project key would override (``resolve_grade_scale``)."""
-    return bool(db.execute(_sheet_with_own_key_exists(project_id)).scalar())
-
-
-async def project_has_sheet_with_own_key(db: AsyncSession, project_id: str) -> bool:
-    """Async twin of :func:`project_has_sheet_with_own_key_sync`."""
-    return bool((await db.execute(_sheet_with_own_key_exists(project_id))).scalar())
-
-
-def with_project_sheet_default_grade_scale_sync(
-    db: Session, project_id: str, stored_config: Any, written_config: Any, body: Any = None
-) -> Any:
-    """``rubric_structure.with_sheet_default_grade_scale`` for a write of
-    project ``project_id``, which also leaves the written document unchanged
-    when a sheet of the project carries a key of its own (the project key
-    would override it)."""
-    defaulted = with_sheet_default_grade_scale(stored_config, written_config, body)
-    if defaulted is written_config or project_has_sheet_with_own_key_sync(db, project_id):
-        return written_config
-    return defaulted
-
-
-async def with_project_sheet_default_grade_scale(
-    db: AsyncSession, project_id: str, stored_config: Any, written_config: Any, body: Any = None
-) -> Any:
-    """Async twin of :func:`with_project_sheet_default_grade_scale_sync`."""
-    defaulted = with_sheet_default_grade_scale(stored_config, written_config, body)
-    if defaulted is written_config or await project_has_sheet_with_own_key(db, project_id):
-        return written_config
-    return defaulted

@@ -121,11 +121,8 @@ def _store_configs_if_unconfigured(db, user, project_id: str, evaluation_configs
         validate_evaluation_config_write,
     )
     from grade_scale_history import apply_grade_scale_write
-    from task_rubric_service import (
-        remirror_project_rubrics_sync,
-        rubric_mirrors_changed,
-        with_project_sheet_default_grade_scale_sync,
-    )
+    from rubric_structure import with_sheet_default_grade_scale
+    from task_rubric_service import remirror_project_rubrics_sync, rubric_mirrors_changed
 
     def _configured(project) -> bool:
         stored = project.evaluation_config or {}
@@ -160,9 +157,7 @@ def _store_configs_if_unconfigured(db, user, project_id: str, evaluation_configs
         # recorded in the key's trail, as on PUT .../evaluation-config.
         merged = apply_grade_scale_write(
             stored,
-            with_project_sheet_default_grade_scale_sync(
-                db, project.id, stored, merged, body
-            ),
+            with_sheet_default_grade_scale(stored, merged, body),
             actor_id=str(user.id),
         )
         merged["label_config_version"] = project.label_config_version

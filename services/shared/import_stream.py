@@ -3820,10 +3820,11 @@ def _default_imported_grade_scale(ctx: "_FullImportContext") -> None:
     gets it (``rubric_structure.with_sheet_default_grade_scale``).
 
     The marker is server-owned, so an exported one is never taken over. A
-    copy that brings gradings (``task_evaluations``) or a sheet with a key of
-    its own is a copy of an exam that already grades and stays unmarked:
-    its grades were computed on the key it had, so it keeps grading the way
-    the original does. A copy that stores a key or a key history keeps it.
+    copy that brings gradings (``task_evaluations``) is a copy of an exam
+    that already grades and stays unmarked: its grades were computed on the
+    key it had, so it keeps grading the way the original does. A copy that
+    stores a key or a key history keeps it, and a sheet with a key of its
+    own keeps grading on it (``resolve_grade_scale``).
     The sheets' task-data mirrors show a new key in the same transaction.
     """
     from sqlalchemy.orm.attributes import flag_modified
@@ -3834,11 +3835,7 @@ def _default_imported_grade_scale(ctx: "_FullImportContext") -> None:
         with_sheet_default_grade_scale,
         with_sheet_default_marker,
     )
-    from task_rubric_service import (
-        project_has_sheet_with_own_key_sync,
-        remirror_project_rubrics_sync,
-        rubric_mirrors_changed,
-    )
+    from task_rubric_service import remirror_project_rubrics_sync, rubric_mirrors_changed
 
     db = ctx.db
     db.flush()
@@ -3850,7 +3847,7 @@ def _default_imported_grade_scale(ctx: "_FullImportContext") -> None:
         config = {k: v for k, v in config.items() if k != SHEET_DEFAULT_MARKER_KEY}
         project.evaluation_config = config
         flag_modified(project, "evaluation_config")
-    if ctx.te_seen or project_has_sheet_with_own_key_sync(db, project.id):
+    if ctx.te_seen:
         return
     written = with_sheet_default_grade_scale(None, with_sheet_default_marker(config))
     project.evaluation_config = apply_grade_scale_write(
