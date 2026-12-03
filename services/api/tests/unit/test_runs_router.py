@@ -404,3 +404,146 @@ class TestEvaluationSummarySamplesErrored:
         from routers.runs import _samples_errored
 
         assert _samples_errored(meta) is None
+
+
+# ---------------------------------------------------------------------------
+# list_runs — model names, judges of a grading on submit, submissions
+# ---------------------------------------------------------------------------
+
+
+class TestListRunsModelNames:
+    """The list names custom models as the run page does (``LLMModel.name``),
+    takes a grading on submit's judge from its judge runs (its configs carry
+    only ids) and names submissions as the target of a run over them."""
+
+    @pytest.mark.asyncio
+    async def test_names_judges_and_targets(self, async_test_db):
+        from models import EvaluationJudgeRun, EvaluationRun, LLMModel
+        from routers.runs import list_runs
+
+        creator = await _seed_user(async_test_db)
+        proj = await _seed_project(async_test_db, creator)
+        qwen = f"custom-{_uid()}"
+        async_test_db.add(
+            LLMModel(
+                id=qwen,
+                name="Campus LLM - Qwen3.8-27B",
+                provider="Custom",
+                model_type="chat",
+                capabilities=["text_generation"],
+                is_active=True,
+                is_official=False,
+                created_by=creator.id,
+                base_url="https://llm.example.org/v1",
+                endpoint_model_name="qwen3.8-27b",
+            )
+        )
+        batch = EvaluationRun(
+            id=_uid(),
+            project_id=proj.id,
+            model_id="unknown",
+            evaluation_type_ids=["llm_judge_rubric"],
+            metrics={},
+            status="completed",
+            samples_evaluated=1,
+            eval_metadata={
+                "evaluation_type": "evaluation",
+                "evaluated_model_ids": [],
+                "ann_cells_dispatched": 1,
+                "evaluation_configs": [
+                    {
+                        "metric": "llm_judge_rubric",
+                        "metric_parameters": {
+                            "judges": [{"judge_model_id": qwen, "runs": 1}]
+                        },
+                    }
+                ],
+            },
+            created_by=creator.id,
+            created_at=datetime(2026, 12, 3, 7, 0, tzinfo=timezone.utc),
+        )
+        on_submit = EvaluationRun(
+            id=_uid(),
+            project_id=proj.id,
+            model_id="immediate",
+            evaluation_type_ids=["llm_judge_rubric"],
+            metrics={},
+            status="completed",
+            samples_evaluated=1,
+            eval_metadata={
+                "evaluation_type": "immediate",
+                "configs": [{"id": "rubric", "metric": "llm_judge_rubric"}],
+            },
+            created_by=creator.id,
+            created_at=datetime(2026, 12, 3, 6, 0, tzinfo=timezone.utc),
+        )
+        unlisted = EvaluationRun(
+            id=_uid(),
+            project_id=proj.id,
+            model_id="gpt-unlisted",
+            evaluation_type_ids=["accuracy"],
+            metrics={},
+            status="completed",
+            samples_evaluated=1,
+            eval_metadata={"evaluation_type": "evaluation", "gen_cells_dispatched": 1},
+            created_by=creator.id,
+            created_at=datetime(2026, 12, 3, 5, 0, tzinfo=timezone.utc),
+        )
+        async_test_db.add_all([batch, on_submit, unlisted])
+        await async_test_db.flush()
+        async_test_db.add(
+            EvaluationJudgeRun(
+                id=_uid(),
+                evaluation_id=on_submit.id,
+                judge_model_id=qwen,
+                run_index=0,
+                status="completed",
+            )
+        )
+        await async_test_db.commit()
+
+        resp = await list_runs(
+            request=_make_request(),
+            type="evaluation",
+            project_id=proj.id,
+            status_filter=None,
+            page=1,
+            page_size=25,
+            current_user=_auth_user(is_superadmin=True),
+            db=async_test_db,
+        )
+        by_id = {item.id: item for item in resp.items}
+
+        assert by_id[batch.id].judge_models == [qwen]
+        assert by_id[batch.id].model_names == {qwen: "Campus LLM - Qwen3.8-27B"}
+        assert by_id[batch.id].graded_submissions is True
+
+        # The grading on submit's judge comes from its judge run.
+        assert by_id[on_submit.id].judge_models == [qwen]
+        assert by_id[on_submit.id].model_names == {qwen: "Campus LLM - Qwen3.8-27B"}
+        assert by_id[on_submit.id].graded_submissions is True
+
+        # A model this instance does not list has no name; a run over
+        # generations did not grade submissions.
+        assert by_id[unlisted.id].evaluated_model_ids == ["gpt-unlisted"]
+        assert by_id[unlisted.id].model_names is None
+        assert by_id[unlisted.id].graded_submissions is False
+
+
+class TestGradedSubmissions:
+    @pytest.mark.parametrize(
+        "meta, expected",
+        [
+            ({"evaluation_type": "immediate"}, True),
+            ({"evaluation_type": "korrektur_custom"}, True),
+            ({"evaluation_type": "evaluation", "ann_cells_dispatched": 2}, True),
+            ({"evaluation_type": "evaluation", "ann_cells_dispatched": 0}, False),
+            ({"evaluation_type": "evaluation", "ann_cells_dispatched": True}, False),
+            ({"evaluation_type": "evaluation"}, False),
+            (None, False),
+        ],
+    )
+    def test_graded_submissions(self, meta, expected):
+        from routers.runs import _graded_submissions
+
+        assert _graded_submissions(meta) is expected

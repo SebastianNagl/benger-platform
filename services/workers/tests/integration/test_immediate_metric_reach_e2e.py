@@ -457,8 +457,9 @@ def test_a_message_that_kills_its_worker_stops_after_three_deliveries(
 ):
     """Three deliveries die while computing (e.g. an OOM loading the model).
     The fourth computes nothing: the semantic metric gets an error row, the
-    run is completed and the grading settled once as failed, and the task
-    returns, so the message is acked and the loop ends."""
+    run fails (its only row is an error row, platform #759) and the grading
+    is settled once as failed, and the task returns, so the message is acked
+    and the loop ends."""
     run_id = _grade_on_submit(db_conn, cleanup, grading, [CONFIGS[1]])
     (heavy,) = lanes["heavy"]
     compute = tasks._run_immediate_config_job
@@ -477,7 +478,8 @@ def test_a_message_that_kills_its_worker_stops_after_three_deliveries(
     assert row.evaluation_config_id == "cfg-bert"
     assert row.metrics["bertscore"]["error"] == ied.HEAVY_LANE_GAVE_UP
     run = _run(db_conn, run_id)
-    assert run.status == "completed"
+    assert run.status == "failed"
+    assert run.eval_metadata["samples_errored"] == 1
     assert run.eval_metadata[ied.HEAVY_LANE_KEY]["deliveries"] == 4
     assert lanes["settled"] == [(run_id, False)]
     assert lanes["notified"] == []

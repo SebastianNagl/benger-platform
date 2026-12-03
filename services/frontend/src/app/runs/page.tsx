@@ -79,6 +79,11 @@ interface RunSummary {
   // Samples whose grading ended in an error row.
   samples_errored?: number | null
   metrics?: string[] | null
+  // Evaluation runs: the run graded submitted answers, not a model's output.
+  graded_submissions?: boolean | null
+  // Names of the run's models by id, as the run page shows them (a custom
+  // model's id is a random custom-<uuid>).
+  model_names?: Record<string, string> | null
   // Analysis runs.
   name?: string | null
   frame_rows?: number | null
@@ -87,12 +92,35 @@ interface RunSummary {
   engine_version?: string | null
 }
 
-/** The models an evaluation run graded, or '—' when it graded none. */
-function evaluationModelsLabel(run: RunSummary): string {
-  if (run.evaluated_model_ids) {
-    return run.evaluated_model_ids.join(', ') || '—'
-  }
-  return run.model_id && run.model_id !== 'unknown' ? run.model_id : '—'
+/** A model's name here, else its id. */
+function modelLabel(run: RunSummary, id: string): string {
+  return run.model_names?.[id] || id
+}
+
+/** The models an evaluation run graded (or its submissions), or '—'. */
+function evaluationModelsLabel(
+  run: RunSummary,
+  t: (key: string) => string,
+): string {
+  const ids = run.evaluated_model_ids
+    ? run.evaluated_model_ids
+    : run.model_id && run.model_id !== 'unknown'
+      ? [run.model_id]
+      : []
+  if (ids.length > 0) return ids.map((id) => modelLabel(run, id)).join(', ')
+  return run.graded_submissions ? t('runs.submissions') : '—'
+}
+
+/** The judges of an evaluation run by name, or '—'. */
+function judgesLabel(run: RunSummary): string {
+  return run.judge_models && run.judge_models.length > 0
+    ? run.judge_models.map((id) => modelLabel(run, id)).join(', ')
+    : '—'
+}
+
+/** Ids behind the shown names, for the cell's tooltip. */
+function idsTitle(run: RunSummary, ids: string[] | null | undefined) {
+  return ids && ids.length > 0 ? ids.join(', ') : undefined
 }
 
 interface PaginatedRunsResponse {
@@ -485,8 +513,15 @@ export default function RunsPage() {
                   </td>
                   {tab === 'generation' ? (
                     <>
-                      <td className="px-4 py-3 font-mono text-xs">
-                        {run.model_id || '—'}
+                      <td
+                        className={`px-4 py-3 text-xs ${
+                          run.model_names?.[run.model_id ?? '']
+                            ? ''
+                            : 'font-mono'
+                        }`}
+                        title={run.model_id ?? undefined}
+                      >
+                        {run.model_id ? modelLabel(run, run.model_id) : '—'}
                       </td>
                       <td className="px-4 py-3 font-mono text-xs">
                         {run.structure_key || '—'}
@@ -525,15 +560,21 @@ export default function RunsPage() {
                   ) : (
                     <>
                       <td
-                        className="max-w-xs truncate px-4 py-3 font-mono text-xs"
-                        title={evaluationModelsLabel(run)}
+                        className="max-w-xs truncate px-4 py-3 text-xs"
+                        title={
+                          idsTitle(run, run.evaluated_model_ids) ??
+                          evaluationModelsLabel(run, t)
+                        }
+                        data-testid="runs-target-models"
                       >
-                        {evaluationModelsLabel(run)}
+                        {evaluationModelsLabel(run, t)}
                       </td>
-                      <td className="px-4 py-3 font-mono text-xs">
-                        {run.judge_models && run.judge_models.length > 0
-                          ? run.judge_models.join(', ')
-                          : '—'}
+                      <td
+                        className="max-w-xs truncate px-4 py-3 text-xs"
+                        title={idsTitle(run, run.judge_models)}
+                        data-testid="runs-judges"
+                      >
+                        {judgesLabel(run)}
                       </td>
                       <td
                         className="max-w-xs truncate px-4 py-3 font-mono text-xs"

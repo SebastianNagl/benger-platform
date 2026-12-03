@@ -5568,6 +5568,15 @@ def finalize_evaluation_run(
         samples_failed_total = int(meta.get("samples_failed", 0) or 0)
 
         _settle_run_outcome(db, evaluation, any_child_completed, child_runs)
+        # samples_failed is the sub-tasks' running counter, an error row
+        # included, and later regrades bump it by deltas on that basis, so it
+        # stays as it is. An error row holds no grade: the failed grades
+        # (samples_failed_graded) and the pass rate leave it out.
+        samples_errored_total = int(
+            (evaluation.eval_metadata or {}).get("samples_errored", 0) or 0
+        )
+        samples_failed_graded = max(0, samples_failed_total - samples_errored_total)
+        samples_graded_total = samples_passed_total + samples_failed_graded
         evaluation.completed_at = _dt.now()
         evaluation.metrics = final_metrics
         evaluation.has_sample_results = True
@@ -5604,9 +5613,10 @@ def finalize_evaluation_run(
             **(evaluation.eval_metadata or {}),
             "samples_passed": samples_passed_total,
             "samples_failed": samples_failed_total,
+            "samples_failed_graded": samples_failed_graded,
             "pass_rate": (
-                samples_passed_total / samples_evaluated_total
-                if samples_evaluated_total > 0 else 0
+                samples_passed_total / samples_graded_total
+                if samples_graded_total > 0 else 0
             ),
             "any_judge_failed": any_child_failed,
             **({"judges_by_config": judge_models_summary} if judge_models_summary else {}),
@@ -5661,17 +5671,23 @@ def finalize_evaluation_run(
                     title="Evaluation Completed",
                     message=(
                         f"Evaluation completed: {samples_evaluated_total} samples evaluated, "
-                        f"pass rate {samples_passed_total/samples_evaluated_total:.1%}"
-                        if evaluation.status == "completed" and samples_evaluated_total > 0
+                        f"pass rate {samples_passed_total/samples_graded_total:.1%}"
+                        + (
+                            f", {samples_errored_total} not graded (error)"
+                            if samples_errored_total
+                            else ""
+                        )
+                        if evaluation.status == "completed" and samples_graded_total > 0
                         else f"Evaluation {evaluation.status}"
                     ),
                     data={
                         "project_id": evaluation.project_id,
                         "evaluation_id": evaluation_id,
                         "samples_evaluated": samples_evaluated_total,
+                        "samples_errored": samples_errored_total,
                         "pass_rate": (
-                            samples_passed_total / samples_evaluated_total
-                            if samples_evaluated_total > 0 else 0
+                            samples_passed_total / samples_graded_total
+                            if samples_graded_total > 0 else 0
                         ),
                     },
                 )
@@ -5683,9 +5699,9 @@ def finalize_evaluation_run(
 
         logger.info(
             f"✅ finalize_evaluation_run: eval {evaluation_id} → {evaluation.status} "
-            f"({samples_evaluated_total} samples, "
-            f"{samples_passed_total/samples_evaluated_total:.2%} pass rate)"
-            if samples_evaluated_total > 0
+            f"({samples_evaluated_total} samples, {samples_errored_total} errored, "
+            f"{samples_passed_total/samples_graded_total:.2%} pass rate)"
+            if samples_graded_total > 0
             else f"✅ finalize_evaluation_run: eval {evaluation_id} → {evaluation.status} (0 samples)"
         )
 
