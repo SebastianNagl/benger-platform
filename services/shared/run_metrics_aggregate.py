@@ -108,7 +108,8 @@ def aggregate_runs_metrics_from_db(
     ):
         rows_by_run[run_id].append((field_name, metrics))
     return {
-        run_id: aggregate_run_metrics(rows, immediate=is_immediate_run(metadata_by_run[run_id]))
+        run_id: aggregate_run_metrics(
+            rows, immediate=is_immediate_run(metadata_by_run[run_id])
+        )
         for run_id, rows in rows_by_run.items()
     }
-

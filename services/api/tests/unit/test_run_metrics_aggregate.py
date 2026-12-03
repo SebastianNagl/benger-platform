@@ -15,7 +15,11 @@ from run_metrics_aggregate import aggregate_run_metrics, is_immediate_run
 
 
 def _blob(value):
-    return {"value": value, "method": "llm_judge_rubric", "details": {"grade_points": 9}}
+    return {
+        "value": value,
+        "method": "llm_judge_rubric",
+        "details": {"grade_points": 9},
+    }
 
 
 ROWS = [
@@ -53,7 +57,10 @@ class TestBatchShape:
 
     def test_non_numeric_values_and_non_object_rows_are_skipped(self):
         rows = [
-            ("answer", {"a": {"value": None}, "b": "text", "c": {"no": "value"}, "d": 2}),
+            (
+                "answer",
+                {"a": {"value": None}, "b": "text", "c": {"no": "value"}, "d": 2},
+            ),
             ("answer", None),
             ("answer", ["not", "an", "object"]),
         ]

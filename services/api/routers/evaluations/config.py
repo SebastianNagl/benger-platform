@@ -1110,9 +1110,9 @@ def post_grade_scale_recompute(
 
     ``{"updated": int, "scanned": int, "runs_updated": int}``: the rewritten
     rows, the graded rows, and the run summaries re-aggregated from their
-    rows. Idempotent — running it twice changes nothing the second time. Only rows that ALREADY carry a grade
-    are touched; published report snapshots and anything a solver has seen
-    are untouched by design. Every rewritten row gets a new
+    rows. Idempotent — running it twice changes nothing the second time.
+    Only rows that ALREADY carry a grade are touched; published report
+    snapshots and anything a solver has seen are untouched by design. Every rewritten row gets a new
     ``task_evaluations.updated_at``, so connected learning platforms receive
     the new grades through the extension's reconciliation.
     """
