@@ -7651,7 +7651,8 @@
       "samples": "Samples",
       "duration": "Duration"
     },
-    "loadFailed": "Failed to load runs"
+    "loadFailed": "Failed to load runs",
+    "samplesErrored": "{count} with errors"
   },
   "generations": {
     "detail": {

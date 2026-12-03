@@ -184,8 +184,10 @@ def test_manual_run_after_a_keyless_immediate_grading_reaches_the_judge_and_keep
     assert "maximum context length is 32768 tokens" in row.error_message
     assert row.error_message.startswith("HTTP 400:")
     assert server.base_url not in row.error_message
-    assert run.status == "completed"
-    assert [j.status for j in _judge_runs(db_conn, run.id)] == ["completed"]
+    # Its only row is an error row: the run graded nothing and says why.
+    assert run.status == "failed"
+    assert "maximum context length is 32768 tokens" in run.error_message
+    assert [j.status for j in _judge_runs(db_conn, run.id)] == ["failed"]
 
 
 @pytest.mark.parametrize(

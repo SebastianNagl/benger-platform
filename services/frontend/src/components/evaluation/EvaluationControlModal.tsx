@@ -167,7 +167,6 @@ export function EvaluationControlModal({
     () => allConfigs.filter((c) => c.enabled !== false),
     [allConfigs],
   )
-  const displayConfigCount = configCount ?? enabledConfigs.length
 
   // Derive judge models + max runs across SELECTED llm_judge_* metrics for
   // the inline cost-preview panel. Recomputes when the metric selection
@@ -200,6 +199,9 @@ export function EvaluationControlModal({
       selectedConfigs: selected,
     }
   }, [enabledConfigs, selectedMetrics])
+  // The configs this run executes: the ticked metrics (the summary used to
+  // count every enabled config, so it said 3 with 2 ticked).
+  const displayConfigCount = configCount ?? selectedConfigs.length
 
   // Reset state when modal opens, then fetch the project's evaluated
   // models/annotators so the scope sections can be populated.

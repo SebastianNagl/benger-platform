@@ -141,6 +141,37 @@ describe('EvaluationControlModal', () => {
       ).toBeInTheDocument()
     })
 
+    it('counts the ticked metrics, not every enabled config', async () => {
+      // Prod: "3 Konfigurationen werden ausgeführt" with 2 metrics ticked;
+      // only the 2 ticked ones ran.
+      const user = userEvent.setup()
+      render(
+        <EvaluationControlModal
+          {...defaultProps}
+          evaluationConfigs={[
+            ...defaultProps.evaluationConfigs!,
+            {
+              id: 'config-3',
+              metric: 'bleu',
+              prediction_fields: ['summary'],
+              reference_fields: ['gold_summary'],
+            },
+          ]}
+        />,
+      )
+      expect(
+        screen.getByText('3 configurations will be run'),
+      ).toBeInTheDocument()
+      await user.click(document.getElementById('metric-config-2')!)
+      expect(
+        screen.getByText('2 configurations will be run'),
+      ).toBeInTheDocument()
+      await user.click(document.getElementById('metric-config-1')!)
+      expect(
+        screen.getByText('1 configuration will be run'),
+      ).toBeInTheDocument()
+    })
+
     it('uses configCount prop over evaluationConfigs length', () => {
       render(<EvaluationControlModal {...defaultProps} configCount={5} />)
       expect(

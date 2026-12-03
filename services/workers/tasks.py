@@ -3385,12 +3385,14 @@ def _complete_immediate_run(
     skipped_configs: List[Dict[str, Any]],
     annotation_id: Optional[str],
 ) -> None:
-    """Flip a grading on submit to ``completed`` once all its methods have
-    written their rows: settle its judge runs, stamp the grading basis on its
-    rows and roll their scores up into ``EvaluationRun.metrics``.
+    """End a grading on submit once all its methods have written their rows:
+    settle its judge runs, set the run's status from them
+    (:func:`_settle_run_outcome`: failed when every row is an error row),
+    stamp the grading basis on its rows and roll their scores up into
+    ``EvaluationRun.metrics``.
 
-    ``graded`` False: no config found an answer, the run records
-    ``nothing_to_grade`` with ``skipped_configs``. Called by the lane that
+    ``graded`` False: no config found an answer, the run stays completed and
+    records ``nothing_to_grade`` with ``skipped_configs``. Called by the lane that
     finishes the grading: ``run_single_sample_evaluation``, or
     ``run_single_sample_heavy_metrics`` when the grading has semantic
     metrics.
@@ -3402,14 +3404,18 @@ def _complete_immediate_run(
     # parent flips terminal — the immediate path used to skip this
     # entirely, stranding every immediate grading's judge_runs at
     # 'running' with NULL completed_at/samples_evaluated forever.
-    _finalize_judge_runs_by_rows(db, dispatch_eval_id)
+    any_child_completed, _any_child_failed, child_runs = _finalize_judge_runs_by_rows(
+        db, dispatch_eval_id
+    )
 
-    # Mark the dispatch run as completed and aggregate metrics
     eval_run = db.query(EvaluationRun).filter(EvaluationRun.id == dispatch_eval_id).first()
     if eval_run:
         from datetime import datetime as _dt_now
 
-        eval_run.status = "completed"
+        if graded:
+            _settle_run_outcome(db, eval_run, any_child_completed, child_runs)
+        else:
+            eval_run.status = "completed"
         eval_run.completed_at = _dt_now.now()
 
         if not graded:
@@ -5334,6 +5340,44 @@ def _all_failed_message(child_runs) -> str:
     return ("all judge_runs failed: " + "; ".join(reasons[:2]))[:1000]
 
 
+def _settle_run_outcome(db, evaluation, any_child_completed: bool, child_runs) -> None:
+    """Set a graded run's status from its settled judge runs
+    (:func:`_finalize_judge_runs_by_rows`) and record how many of its rows
+    are error rows (``eval_metadata.samples_errored``, the error badge on
+    /runs).
+
+    The run is completed when a judge run graded a row, else failed with
+    the reason of its judge runs. Shared by the batch chord callback and
+    the grading on submit, so a run whose rows are all error rows never
+    shows as completed on either path.
+    """
+    from models import TaskEvaluation
+    from sqlalchemy import or_
+
+    evaluation.status = "completed" if any_child_completed else "failed"
+    if not any_child_completed:
+        evaluation.error_message = (
+            "no judge_run produced any rows"
+            if not child_runs
+            else _all_failed_message(child_runs)
+        )
+    samples_errored = (
+        db.query(TaskEvaluation)
+        .filter(
+            TaskEvaluation.evaluation_id == evaluation.id,
+            or_(
+                TaskEvaluation.error_type.isnot(None),
+                TaskEvaluation.error_message.isnot(None),
+            ),
+        )
+        .count()
+    )
+    evaluation.eval_metadata = {
+        **(evaluation.eval_metadata or {}),
+        "samples_errored": samples_errored,
+    }
+
+
 def _finalize_judge_runs_by_rows(db, evaluation_id: str):
     """Settle every EvaluationJudgeRun of a run from the rows it produced.
 
@@ -5346,10 +5390,12 @@ def _finalize_judge_runs_by_rows(db, evaluation_id: str):
     strand it as failed and flip the whole parent to 'failed' despite a
     complete, valid grade. Row count is authoritative: rows>0 means it
     graded; rows==0 means it produced nothing (covers the legitimate
-    up-front "no AI service" failure, which never writes any rows). Rows
-    that only record why a pair could not be graded (``ungradeable``) do
-    not count as grading: a judge run with nothing else ends failed with
-    the first such row's reason.
+    up-front "no AI service" failure, which never writes any rows). Error
+    rows, which only record why a pair was not graded (an ``ungradeable``
+    pair, a judge answer cut off at its budget, a failed call), do not
+    count as grading: a judge run with nothing else ends failed with the
+    first such row's reason, and a run whose judge runs all ended so is
+    failed, not completed.
 
     Shared by the batch chord callback and the immediate single-sample
     path — the latter previously never revisited its 'running' judge_run
@@ -5375,9 +5421,13 @@ def _finalize_judge_runs_by_rows(db, evaluation_id: str):
         child_rows = db.query(TaskEvaluation).filter(
             TaskEvaluation.judge_run_id == child.id
         ).count()
+        # Error rows (a truncated or failed judge call, an ``ungradeable``
+        # pair) record why a grading is missing; only a row without an
+        # error graded anything.
         graded_rows = db.query(TaskEvaluation).filter(
             TaskEvaluation.judge_run_id == child.id,
-            TaskEvaluation.error_type.is_distinct_from(UNGRADEABLE_ERROR_TYPE),
+            TaskEvaluation.error_type.is_(None),
+            TaskEvaluation.error_message.is_(None),
         ).count()
         child.samples_evaluated = child_rows
         child.completed_at = _dt.now()
@@ -5517,14 +5567,7 @@ def finalize_evaluation_run(
         samples_passed_total = int(meta.get("samples_passed", 0) or 0)
         samples_failed_total = int(meta.get("samples_failed", 0) or 0)
 
-        # Final parent status — mirror of ex-`tasks.py:3896` policy.
-        evaluation.status = "completed" if any_child_completed else "failed"
-        if not any_child_completed:
-            evaluation.error_message = (
-                "no judge_run produced any rows"
-                if not child_runs
-                else _all_failed_message(child_runs)
-            )
+        _settle_run_outcome(db, evaluation, any_child_completed, child_runs)
         evaluation.completed_at = _dt.now()
         evaluation.metrics = final_metrics
         evaluation.has_sample_results = True
@@ -5558,7 +5601,7 @@ def finalize_evaluation_run(
             ]
 
         evaluation.eval_metadata = {
-            **(meta or {}),
+            **(evaluation.eval_metadata or {}),
             "samples_passed": samples_passed_total,
             "samples_failed": samples_failed_total,
             "pass_rate": (
