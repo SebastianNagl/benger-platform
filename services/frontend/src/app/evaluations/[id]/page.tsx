@@ -57,7 +57,7 @@ import {
   type ConfigMatchRecord,
   type RunConfigLabel,
 } from '@/lib/evaluation/runDisplay'
-import { formatDecimal, intlTag } from '@/lib/i18n/locales'
+import { EMPTY_VALUE, formatDecimal, intlTag } from '@/lib/i18n/locales'
 import { logger } from '@/lib/utils/logger'
 import {
   ArrowLeftIcon,
@@ -90,6 +90,15 @@ interface EvaluationData {
   // a diagnostic naming the config and what to change.
   error_message?: string | null
   samples_evaluated: number
+  // How the samples ended, counted from the rows: an error row (judge cut
+  // off or failed) is neither passed nor failed, and the pass rate is over
+  // the graded rows only (null when nothing was graded).
+  sample_outcomes?: {
+    passed: number
+    failed: number
+    errored: number
+    pass_rate: number | null
+  }
   metrics: Record<string, number>
   // Per config and field pair, the metric values (`{config: {pair: {metric}}}`).
   results_by_config?: Record<string, Record<string, Record<string, unknown>>>
@@ -146,11 +155,13 @@ function StatTile({
   value,
   toneClass,
   testId,
+  hint,
 }: {
   label: string
   value: string | number
   toneClass: string
   testId?: string
+  hint?: string
 }) {
   return (
     <Card className="p-5">
@@ -163,6 +174,11 @@ function StatTile({
       >
         {value}
       </div>
+      {hint && (
+        <div className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+          {hint}
+        </div>
+      )}
     </Card>
   )
 }
@@ -516,7 +532,16 @@ export default function EvaluationDashboard({
     (evaluation.model_id && evaluation.model_id !== 'unknown'
       ? [{ id: evaluation.model_id, name: evaluation.model_name }]
       : [])
-  const samplesFailed = evaluation.eval_metadata?.samples_failed || 0
+  // Older API responses carry only the stored counters, which counted an
+  // error row as failed.
+  const outcomes = evaluation.sample_outcomes ?? {
+    passed: evaluation.eval_metadata?.samples_passed || 0,
+    failed: evaluation.eval_metadata?.samples_failed || 0,
+    errored: 0,
+    pass_rate: evaluation.eval_metadata?.pass_rate ?? null,
+  }
+  const samplesFailed = outcomes.failed
+  const graded = outcomes.passed + outcomes.failed > 0
   const statusVariant =
     evaluation.status === 'completed'
       ? 'default'
@@ -815,7 +840,12 @@ export default function EvaluationDashboard({
 
             {/* Summary tiles. Green only once something was graded: a 0.0%
                 pass rate on a run with no samples is not a success. */}
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div
+              className={clsx(
+                'grid grid-cols-1 gap-4 sm:grid-cols-2',
+                outcomes.errored > 0 ? 'lg:grid-cols-5' : 'lg:grid-cols-4',
+              )}
+            >
               <StatTile
                 label={t('evaluations.detail.totalSamples')}
                 value={evaluation.samples_evaluated ?? 0}
@@ -823,19 +853,29 @@ export default function EvaluationDashboard({
               />
               <StatTile
                 label={t('evaluations.detail.passRate')}
-                value={`${formatDecimal((evaluation.eval_metadata?.pass_rate || 0) * 100, locale, 1)}%`}
+                value={
+                  outcomes.pass_rate === null
+                    ? EMPTY_VALUE
+                    : `${formatDecimal(outcomes.pass_rate * 100, locale, 1)}%`
+                }
                 toneClass={
-                  evaluated
+                  evaluated && graded
                     ? 'text-emerald-600 dark:text-emerald-400'
                     : 'text-zinc-500 dark:text-zinc-400'
                 }
                 testId="evaluation-detail-pass-rate"
+                hint={
+                  outcomes.pass_rate === null && evaluated
+                    ? t('evaluations.detail.passRateNone')
+                    : undefined
+                }
               />
               <StatTile
                 label={t('evaluations.detail.passed')}
-                value={evaluation.eval_metadata?.samples_passed || 0}
+                value={outcomes.passed}
+                testId="evaluation-detail-passed"
                 toneClass={
-                  evaluated
+                  evaluated && graded
                     ? 'text-emerald-600 dark:text-emerald-400'
                     : 'text-zinc-500 dark:text-zinc-400'
                 }
@@ -843,12 +883,22 @@ export default function EvaluationDashboard({
               <StatTile
                 label={t('evaluations.detail.failed')}
                 value={samplesFailed}
+                testId="evaluation-detail-failed"
                 toneClass={
                   samplesFailed > 0
                     ? 'text-red-600 dark:text-red-400'
                     : 'text-zinc-500 dark:text-zinc-400'
                 }
               />
+              {outcomes.errored > 0 && (
+                <StatTile
+                  label={t('evaluations.detail.errored')}
+                  value={outcomes.errored}
+                  testId="evaluation-detail-errored"
+                  toneClass="text-amber-600 dark:text-amber-400"
+                  hint={t('evaluations.detail.erroredHint')}
+                />
+              )}
             </div>
 
             {/* Aggregate Metrics */}

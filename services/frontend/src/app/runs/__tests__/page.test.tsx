@@ -217,6 +217,45 @@ describe('RunsPage', () => {
     expect(screen.queryByTestId('runs-error-message')).not.toBeInTheDocument()
   })
 
+  it('names custom models in Ziel-Modell and Judges as the run page does', async () => {
+    const qwen = 'custom-00000000-0000-4000-8000-0000000000a1'
+    mockGet.mockResolvedValueOnce({
+      items: [
+        {
+          ...evalRun,
+          model_id: 'unknown',
+          evaluated_model_ids: [],
+          graded_submissions: true,
+          judge_models: [qwen],
+          model_names: { [qwen]: 'Campus LLM - Qwen3.8-27B' },
+        },
+        {
+          ...evalRun,
+          id: 'eval-2',
+          model_id: 'unknown',
+          evaluated_model_ids: ['gpt-5.4', 'custom-gone'],
+          judge_models: ['custom-gone'],
+          model_names: { 'gpt-5.4': 'GPT-5.4' },
+        },
+      ],
+      total: 2,
+      page: 1,
+      page_size: 25,
+    })
+    render(<RunsPage />)
+    const [judges, otherJudges] = await screen.findAllByTestId('runs-judges')
+    expect(judges).toHaveTextContent('Campus LLM - Qwen3.8-27B')
+    expect(judges).toHaveAttribute('title', qwen)
+    const [target, otherTarget] = screen.getAllByTestId('runs-target-models')
+    // A run over submitted answers has no target model: it names them.
+    expect(target).toHaveTextContent('Abgaben')
+    // A model this instance does not list keeps its id.
+    expect(otherTarget).toHaveTextContent('GPT-5.4, custom-gone')
+    expect(otherTarget).toHaveAttribute('title', 'gpt-5.4, custom-gone')
+    expect(otherJudges).toHaveTextContent('custom-gone')
+    expect(screen.queryByText(qwen)).not.toBeInTheDocument()
+  })
+
   it('shows a dash for a finished run that graded no model', async () => {
     mockGet.mockResolvedValueOnce({
       items: [{ ...evalRun, model_id: 'gpt-5.4', evaluated_model_ids: [] }],

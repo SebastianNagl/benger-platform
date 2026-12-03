@@ -15,6 +15,11 @@ import {
  */
 export const PLATFORM_CHANGELOG: ChangelogEntry[] = [
   {
+    id: '2026-12-02-grading-sheet-labels',
+    date: '2026-12-02',
+    audience: 'benger',
+  },
+  {
     id: '2026-12-01-real-names-for-admins',
     date: '2026-12-01',
     audience: 'both',

@@ -42,6 +42,51 @@ async def _model_name(db: AsyncSession, model_id) -> Optional[str]:
     ).scalar_one_or_none()
 
 
+async def _sample_outcomes(db: AsyncSession, evaluation) -> Dict[str, Any]:
+    """How the run's samples ended: ``passed`` and ``failed`` are graded rows,
+    ``errored`` rows with an error (a judge answer cut off at its budget, a
+    failed call, an ungradeable pair) that hold no grade. ``pass_rate`` is
+    over the graded rows only (None when nothing was graded), so a crashed
+    judge never reads as a failed student.
+
+    Counted from the rows: the run's stored counters
+    (``eval_metadata.samples_passed/failed``) counted an error row as failed.
+    A run without rows falls back to those counters.
+    """
+    from models import TaskEvaluation
+    from sqlalchemy import and_, func, or_
+
+    errored_row = or_(
+        TaskEvaluation.error_type.isnot(None),
+        TaskEvaluation.error_message.isnot(None),
+    )
+    total, errored, passed = (
+        await db.execute(
+            select(
+                func.count(TaskEvaluation.id),
+                func.count(TaskEvaluation.id).filter(errored_row),
+                func.count(TaskEvaluation.id).filter(
+                    and_(~errored_row, TaskEvaluation.passed.is_(True))
+                ),
+            ).where(TaskEvaluation.evaluation_id == evaluation.id)
+        )
+    ).one()
+    if total > 0:
+        failed = total - errored - passed
+    else:
+        meta = evaluation.eval_metadata or {}
+        passed = int(meta.get("samples_passed") or 0)
+        errored = int(meta.get("samples_errored") or 0)
+        failed = max(0, int(meta.get("samples_failed") or 0) - errored)
+    graded = passed + failed
+    return {
+        "passed": passed,
+        "failed": failed,
+        "errored": errored,
+        "pass_rate": passed / graded if graded else None,
+    }
+
+
 async def _evaluated_models(db: AsyncSession, model_id, eval_metadata) -> List[Dict[str, Any]]:
     """The models a run graded with their names here (``name`` None for a
     model this instance does not list)."""
@@ -288,6 +333,7 @@ async def get_project_evaluation_results(
                 evaluation.model_id == "human" and eval_type in HUMAN_GRADED_METRICS
             )
 
+            outcomes = await _sample_outcomes(db, evaluation)
             results.append(
                 {
                     "evaluation_id": evaluation.id,
@@ -322,12 +368,9 @@ async def get_project_evaluation_results(
                     "evaluation_configs": eval_configs,
                     "results_by_config": parsed_results,
                     "progress": {
-                        "samples_passed": evaluation.eval_metadata.get("samples_passed", 0)
-                        if evaluation.eval_metadata
-                        else 0,
-                        "samples_failed": evaluation.eval_metadata.get("samples_failed", 0)
-                        if evaluation.eval_metadata
-                        else 0,
+                        "samples_passed": outcomes["passed"],
+                        "samples_failed": outcomes["failed"],
+                        "samples_errored": outcomes["errored"],
                         "samples_skipped": evaluation.eval_metadata.get("samples_skipped", 0)
                         if evaluation.eval_metadata
                         else 0,
@@ -515,6 +558,9 @@ async def get_evaluation_run_results(
             "samples_passed": evaluation.eval_metadata.get("samples_passed", 0),
             "samples_failed": evaluation.eval_metadata.get("samples_failed", 0),
             "samples_skipped": evaluation.eval_metadata.get("samples_skipped", 0),
+            # Passed, failed and errored samples counted from the rows, and
+            # the pass rate over the graded ones: the summary tiles read this.
+            "sample_outcomes": await _sample_outcomes(db, evaluation),
             "has_sample_results": bool(_has_samples) if isinstance(_has_samples, (bool, int)) else False,
             # Multi-run / multi-judge bookkeeping (migration 042). The frontend
             # uses `eval_metadata.judges_by_config` to render the Judges & Läufe

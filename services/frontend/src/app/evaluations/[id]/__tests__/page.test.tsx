@@ -943,6 +943,68 @@ describe('EvaluationDashboard ([id] page)', () => {
       ).not.toBeInTheDocument()
     })
 
+    it('counts error rows as Fehler, apart from failed grades and the pass rate', async () => {
+      // Stored counters of a run from before the fix count the error row as
+      // failed; the tiles read the row-derived outcomes instead.
+      ;(apiClient.evaluations.getResults as jest.Mock).mockResolvedValue({
+        ...baseEvaluation,
+        samples_evaluated: 3,
+        eval_metadata: {
+          samples_passed: 1,
+          samples_failed: 2,
+          pass_rate: 1 / 3,
+        },
+        sample_outcomes: { passed: 1, failed: 1, errored: 1, pass_rate: 0.5 },
+      })
+      renderPage()
+      const errored = await screen.findByTestId('evaluation-detail-errored')
+      expect(errored).toHaveTextContent('1')
+      expect(screen.getByText('evaluations.detail.errored')).toBeInTheDocument()
+      expect(
+        screen.getByText('evaluations.detail.erroredHint'),
+      ).toBeInTheDocument()
+      expect(screen.getByTestId('evaluation-detail-failed')).toHaveTextContent(
+        '1',
+      )
+      expect(screen.getByTestId('evaluation-detail-passed')).toHaveTextContent(
+        '1',
+      )
+      expect(
+        screen.getByTestId('evaluation-detail-pass-rate'),
+      ).toHaveTextContent('50')
+    })
+
+    it('shows no pass rate for a run whose only sample errored', async () => {
+      ;(apiClient.evaluations.getResults as jest.Mock).mockResolvedValue({
+        ...baseEvaluation,
+        status: 'failed',
+        samples_evaluated: 1,
+        eval_metadata: { samples_passed: 0, samples_failed: 1, pass_rate: 0 },
+        sample_outcomes: { passed: 0, failed: 0, errored: 1, pass_rate: null },
+      })
+      renderPage()
+      const passRate = await screen.findByTestId('evaluation-detail-pass-rate')
+      expect(passRate).toHaveTextContent('—')
+      expect(passRate).toHaveClass('text-zinc-500')
+      expect(
+        screen.getByText('evaluations.detail.passRateNone'),
+      ).toBeInTheDocument()
+      expect(screen.getByTestId('evaluation-detail-failed')).toHaveTextContent(
+        '0',
+      )
+      expect(screen.getByTestId('evaluation-detail-errored')).toHaveTextContent(
+        '1',
+      )
+    })
+
+    it('shows no Fehler tile when no sample errored', async () => {
+      renderPage()
+      await screen.findByTestId('evaluation-detail-pass-rate')
+      expect(
+        screen.queryByTestId('evaluation-detail-errored'),
+      ).not.toBeInTheDocument()
+    })
+
     it('keeps the model and the green pass rate for a graded run', async () => {
       renderPage()
       expect(
