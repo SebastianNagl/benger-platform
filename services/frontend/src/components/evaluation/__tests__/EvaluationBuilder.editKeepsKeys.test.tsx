@@ -141,9 +141,10 @@ describe('editing a method keeps the keys the editor does not own', () => {
     await user.click(screen.getByTestId('add-evaluation-button'))
     await user.click(screen.getByTestId(`metric-button-${METRIC}`))
     await user.click(screen.getByTestId('wizard-next-button'))
-    await user.click(screen.getAllByRole('checkbox')[0])
+    // The wizard's field options, not the method rows' enable switches.
+    await user.click(screen.getByRole('checkbox', { name: /model_answer/ }))
     await user.click(screen.getByTestId('wizard-next-button'))
-    await user.click(screen.getAllByRole('checkbox')[0])
+    await user.click(screen.getByRole('checkbox', { name: /reference/ }))
     await user.click(screen.getByTestId('wizard-save-early-button'))
 
     const saved = savedList()
@@ -152,7 +153,7 @@ describe('editing a method keeps the keys the editor does not own', () => {
     expect(added.metric).toBe(METRIC)
     expect(added).not.toHaveProperty('variant')
     expect(added).not.toHaveProperty('extension_field')
-    expect(saved[0].variant).toBe('free')
-    expect(saved[1].variant).toBe('paid')
+    expect(saved[0]).toEqual(pairMember('judge-free', 'free'))
+    expect(saved[1]).toEqual(pairMember('judge-paid', 'paid'))
   })
 })
