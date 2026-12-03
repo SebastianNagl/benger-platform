@@ -29,7 +29,7 @@ from feature_flags.deps import (
     require_variant_experiments,
 )
 from feature_flags.registry import VARIANT_EXPERIMENTS
-from evaluation_run_models import run_evaluated_model_ids
+from evaluation_run_models import run_evaluated_model_ids, run_judge_model_ids
 from models import AnalysisRun, EvaluationRun, ResponseGeneration
 from project_models import Project
 from services.project_access import (
@@ -113,29 +113,6 @@ async def _project_titles_map(db: AsyncSession, project_ids: List[str]) -> Dict[
     return {row.id: row.title for row in result.all()}
 
 
-def _extract_judge_models(eval_metadata: Optional[Dict[str, Any]]) -> List[str]:
-    """Pull judge model ids from eval_metadata. Migration 042 stores them as
-    `metric_parameters.judges = [{judge_model_id, runs}, ...]`; legacy single-
-    judge runs surface `judge_model` directly. Returns deduped, ordered list."""
-    if not eval_metadata:
-        return []
-    seen: List[str] = []
-    configs = eval_metadata.get("evaluation_configs") or []
-    for cfg in configs:
-        params = (cfg or {}).get("metric_parameters") or {}
-        judges = params.get("judges")
-        if isinstance(judges, list):
-            for j in judges:
-                jid = (j or {}).get("judge_model_id")
-                if jid and jid not in seen:
-                    seen.append(jid)
-        elif params.get("judge_model"):
-            jm = params["judge_model"]
-            if jm not in seen:
-                seen.append(jm)
-    return seen
-
-
 def _extract_metric_names(eval_metadata: Optional[Dict[str, Any]]) -> List[str]:
     """Surface the configured metric names so the inventory shows what was
     being evaluated without the user having to open each row."""
@@ -209,7 +186,7 @@ def _evaluation_to_summary(row: EvaluationRun, project_titles: Dict[str, str]) -
         evaluated_model_ids=run_evaluated_model_ids(row.model_id, row.eval_metadata),
         samples_evaluated=row.samples_evaluated,
         samples_errored=_samples_errored(row.eval_metadata),
-        judge_models=_extract_judge_models(row.eval_metadata),
+        judge_models=run_judge_model_ids(row.eval_metadata),
         metrics=_extract_metric_names(row.eval_metadata),
         graded_submissions=_graded_submissions(row.eval_metadata),
     )

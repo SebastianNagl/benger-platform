@@ -122,6 +122,47 @@ class TestModelNamesInResultViews:
         assert body["evaluated_models"] == [{"id": MODEL, "name": "View custom"}]
 
     @pytest.mark.asyncio
+    async def test_run_detail_names_its_judge_models(self, async_test_client, async_test_db):
+        """A stored config name may carry a custom judge's custom-<uuid> id;
+        the detail names the judges of the configs and the judge runs."""
+        user, run = await _seed(async_test_db)
+        async_test_db.add(LLMModel(
+            id="custom-judge-0003", name="Judge custom", provider="custom",
+            model_type="chat", capabilities=["text_generation"], is_official=False,
+            is_public=True, base_url="http://gpu.example.org:40002/v1",
+            endpoint_model_name="judge",
+        ))
+        run.eval_metadata = {
+            "evaluation_type": "evaluation",
+            "evaluation_configs": [{
+                "id": "cfg",
+                "metric": "llm_judge_custom",
+                "display_name": "Judge (custom-judge-0003)",
+                "metric_parameters": {
+                    "judges": [{"judge_model_id": "custom-judge-0003", "runs": 1}],
+                },
+            }],
+            "judges_by_config": {
+                "cfg": [{"judge_model_id": "custom-elsewhere-0004", "run_index": 0}],
+            },
+        }
+        await async_test_db.commit()
+        _as(user)
+        try:
+            resp = await async_test_client.get(f"/api/evaluations/run/results/{run.id}")
+        finally:
+            app.dependency_overrides.pop(require_user, None)
+        assert resp.status_code == 200, resp.text
+        # Unknown ids (custom-elsewhere-0004) are left out; the stored config
+        # name itself is unchanged.
+        body = resp.json()
+        assert body["model_names"] == {
+            MODEL: "View custom",
+            "custom-judge-0003": "Judge custom",
+        }
+        assert body["evaluation_configs"][0]["display_name"] == "Judge (custom-judge-0003)"
+
+    @pytest.mark.asyncio
     async def test_run_detail_names_every_model_of_a_multi_model_run(
         self, async_test_client, async_test_db
     ):

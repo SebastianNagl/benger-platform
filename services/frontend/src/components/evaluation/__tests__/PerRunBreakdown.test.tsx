@@ -56,6 +56,31 @@ describe('PerRunBreakdown', () => {
     expect(dataRows.length).toBe(3)
   })
 
+  it('names custom judge and target models, with the id as tooltip', () => {
+    const judge = 'custom-0d4c2f1e-8b7a-4c3d-9e2f-1a2b3c4d5e6f'
+    render(
+      <PerRunBreakdown
+        rows={[
+          {
+            ...sampleRows[0],
+            target_model_id: 'custom-target-0001',
+            target_model_name: 'Target model',
+            judge_model_id: judge,
+            judge_model_name: 'Exam judge',
+          },
+        ]}
+        metric="llm_judge_falloesung"
+      />,
+    )
+    expect(screen.getByTestId('per-run-judge')).toHaveTextContent('Exam judge')
+    expect(screen.getByTestId('per-run-judge')).toHaveAttribute('title', judge)
+    expect(screen.getByText('Target model')).toHaveAttribute(
+      'title',
+      'custom-target-0001',
+    )
+    expect(screen.queryByText(judge)).toBeNull()
+  })
+
   it('shows judge model id and run_index in correct columns', () => {
     render(
       <PerRunBreakdown

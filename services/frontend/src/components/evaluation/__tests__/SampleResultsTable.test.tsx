@@ -199,6 +199,29 @@ describe('SampleResultsTable Component', () => {
       )
     })
 
+    it('announces each status to screen readers, the error with its reason', () => {
+      render(<SampleResultsTable data={rows} />)
+
+      // The Heroicons SVGs are aria-hidden, so the wrapper is what a screen
+      // reader names.
+      expect(
+        screen.getByRole('img', { name: `Error: not graded (${TRUNCATED})` }),
+      ).toBeInTheDocument()
+      expect(
+        screen.getByRole('img', { name: 'Error: not graded' }),
+      ).toBeInTheDocument()
+      expect(screen.getByRole('img', { name: 'Failed' })).toBeInTheDocument()
+      expect(screen.getByRole('img', { name: 'Passed' })).toBeInTheDocument()
+      for (const status of ['passed', 'failed', 'errored']) {
+        for (const cell of screen.getAllByTestId(`sample-status-${status}`)) {
+          expect(cell.querySelector('svg')).toHaveAttribute(
+            'aria-hidden',
+            'true',
+          )
+        }
+      }
+    })
+
     it('filters errors apart from failed grades', async () => {
       const user = userEvent.setup()
       render(<SampleResultsTable data={rows} />)
@@ -820,6 +843,44 @@ describe('SampleResultsTable Component', () => {
       await waitFor(() => {
         expect(screen.getByText(/"values":/)).toBeInTheDocument()
       })
+    })
+  })
+
+  describe('config names', () => {
+    const CUSTOM = 'custom-0d4c2f1e-8b7a-4c3d-9e2f-1a2b3c4d5e6f'
+    const configs = [
+      {
+        id: 'cfg-judge',
+        metric: 'llm_judge_custom',
+        display_name: `Rubric judge (${CUSTOM})`,
+      },
+    ]
+    const sample = {
+      ...mockSampleResults[0],
+      field_name: 'cfg-judge|model:answer|reference',
+    }
+
+    it('names a custom judge in a stored config name by its model name', () => {
+      render(
+        <SampleResultsTable
+          data={[sample]}
+          configs={configs}
+          modelName={(id) => (id === CUSTOM ? 'Exam judge' : undefined)}
+        />,
+      )
+      expect(screen.getByText('Rubric judge (Exam judge)')).toBeInTheDocument()
+      expect(screen.queryByText(new RegExp(CUSTOM))).toBeNull()
+    })
+
+    it('keeps the stored name when the model is unknown', () => {
+      render(
+        <SampleResultsTable
+          data={[sample]}
+          configs={configs}
+          modelName={() => undefined}
+        />,
+      )
+      expect(screen.getByText(`Rubric judge (${CUSTOM})`)).toBeInTheDocument()
     })
   })
 

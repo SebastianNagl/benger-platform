@@ -22,7 +22,11 @@ export interface PerRunRow {
   /** Evaluation config the judge run graded, when known. */
   config_id?: string
   target_model_id: string
+  /** Name of the target model here (a custom model's id is custom-<uuid>). */
+  target_model_name?: string
   judge_model_id: string | null
+  /** Name of the judge model here. */
+  judge_model_name?: string
   run_index: number
   judge_run_id: string
   status: string
@@ -133,12 +137,19 @@ export function PerRunBreakdown({
           {sortedRows.map((row) => (
             <tr key={row.judge_run_id}>
               {showTargetModel && (
-                <td className="px-3 py-2 font-mono text-xs">
-                  {row.target_model_id}
+                <td
+                  className={`px-3 py-2 text-xs ${row.target_model_name ? '' : 'font-mono'}`}
+                  title={row.target_model_id}
+                >
+                  {row.target_model_name || row.target_model_id}
                 </td>
               )}
-              <td className="px-3 py-2 font-mono text-xs">
-                {row.judge_model_id ?? (
+              <td
+                className={`px-3 py-2 text-xs ${row.judge_model_name ? '' : 'font-mono'}`}
+                title={row.judge_model_id ?? undefined}
+                data-testid="per-run-judge"
+              >
+                {row.judge_model_name || row.judge_model_id || (
                   <span className="text-zinc-400">
                     {t('eval.perRun.deterministic')}
                   </span>

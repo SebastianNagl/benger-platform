@@ -4,6 +4,7 @@ import {
   computeDefaultEvalName,
   customModelNames,
   localizedEvalConfigName,
+  nameCustomModelIds,
 } from '../evalName'
 
 const FALL = { display_name: 'Falllösung LLM Judge' } as any
@@ -227,6 +228,35 @@ describe('custom judge models in method names', () => {
       { id: QWEN, name: '  ', is_official: false },
     ])
     expect(lookup(QWEN)).toBeUndefined()
+  })
+})
+
+describe('nameCustomModelIds', () => {
+  const QWEN = 'custom-1c724a04-5a18-4d5c-8ec2-f4cc24ac6faf'
+  const OTHER = 'custom-9f0e8d7c-6b5a-4c3d-8e2f-1a2b3c4d5e6f'
+  const lookup = (id: string) =>
+    id === QWEN ? 'API-Service - Qwen3.8-27B' : undefined
+
+  it('replaces a known custom id inside a stored name, keeping the rest', () => {
+    expect(
+      nameCustomModelIds(`Bewertungsbogen (LLM Judge) (${QWEN} ×2)`, lookup),
+    ).toBe('Bewertungsbogen (LLM Judge) (API-Service - Qwen3.8-27B ×2)')
+    expect(
+      nameCustomModelIds(`Falllösung (${QWEN} + gpt-5-mini)`, lookup),
+    ).toBe('Falllösung (API-Service - Qwen3.8-27B + gpt-5-mini)')
+  })
+
+  it('keeps unknown custom ids and the text without a lookup', () => {
+    expect(nameCustomModelIds(`Judge (${OTHER})`, lookup)).toBe(
+      `Judge (${OTHER})`,
+    )
+    expect(nameCustomModelIds(`Judge (${QWEN})`)).toBe(`Judge (${QWEN})`)
+  })
+
+  it('leaves words that only contain "custom-" alone', () => {
+    expect(nameCustomModelIds('my-custom-rubric', () => 'X')).toBe(
+      'my-custom-rubric',
+    )
   })
 })
 

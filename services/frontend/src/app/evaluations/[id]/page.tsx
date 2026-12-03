@@ -40,7 +40,11 @@ import { useToast } from '@/components/shared/Toast'
 import { useI18n } from '@/contexts/I18nContext'
 import { apiClient } from '@/lib/api/client'
 import { projectsAPI } from '@/lib/api/projects'
-import { localizedEvalConfigName } from '@/lib/evaluation/evalName'
+import {
+  localizedEvalConfigName,
+  nameCustomModelIds,
+  type ModelNameLookup,
+} from '@/lib/evaluation/evalName'
 import {
   bareMetricName,
   BENIGN_MATCH_REASONS,
@@ -85,6 +89,9 @@ interface EvaluationData {
   // Every model the run graded. A run over several models is labelled
   // 'unknown' in model_id; each sample row names its own model.
   evaluated_models?: { id: string; name?: string | null }[]
+  // Names here of the run's graded and judge models by id. Stored config
+  // names may carry a custom judge's custom-<uuid> id.
+  model_names?: Record<string, string> | null
   status: string
   // Set when the run failed. A run that matched nothing to grade fails with
   // a diagnostic naming the config and what to change.
@@ -468,6 +475,8 @@ export default function EvaluationDashboard({
     ...(evaluation.evaluation_configs ?? []),
     ...(project?.evaluation_config?.evaluation_configs ?? []),
   ]
+  const runModelNames = evaluation.model_names ?? {}
+  const modelName: ModelNameLookup = (id) => runModelNames[id]
 
   // Aggregated metrics as the reader sees them: companion keys hidden, one
   // tile per (config, metric), labelled from the metric registry. The config
@@ -501,7 +510,14 @@ export default function EvaluationDashboard({
   // aggregate; the per-judge means of an ensemble stay "—" until the stats
   // endpoint breaks them down per judge run.
   const judgesByConfig = evaluation.eval_metadata?.judges_by_config ?? {}
-  const judgeRows: PerRunRow[] = perRunRows.map((row) => {
+  const judgeRows: PerRunRow[] = perRunRows.map((named) => {
+    const row: PerRunRow = {
+      ...named,
+      target_model_name: modelName(named.target_model_id),
+      judge_model_name: named.judge_model_id
+        ? modelName(named.judge_model_id)
+        : undefined,
+    }
     const cid = row.config_id
     const metric =
       (cid ? configs.find((c) => c.id === cid)?.metric : undefined) ??
@@ -725,20 +741,26 @@ export default function EvaluationDashboard({
                           <li key={configId}>
                             <span className="font-medium">
                               {(rec.display_name &&
-                                localizedEvalConfigName(
-                                  {
-                                    ...rec,
-                                    metric_parameters: configs.find(
-                                      (c) => c.id === configId,
-                                    )?.metric_parameters,
-                                  },
-                                  t,
+                                nameCustomModelIds(
+                                  localizedEvalConfigName(
+                                    {
+                                      ...rec,
+                                      metric_parameters: configs.find(
+                                        (c) => c.id === configId,
+                                      )?.metric_parameters,
+                                    },
+                                    t,
+                                    undefined,
+                                    modelName,
+                                  ),
+                                  modelName,
                                 )) ||
                                 configDisplayLabel(
                                   configId,
                                   configs,
                                   rec.metric,
                                   t,
+                                  modelName,
                                 ) ||
                                 configId}
                             </span>{' '}
@@ -925,7 +947,13 @@ export default function EvaluationDashboard({
                         ? formatMetricNumber(bare, v, locale)
                         : '—'
                     const configName = showConfigNames
-                      ? configDisplayLabel(configId, configs, undefined, t)
+                      ? configDisplayLabel(
+                          configId,
+                          configs,
+                          undefined,
+                          t,
+                          modelName,
+                        )
                       : null
                     return (
                       <div
@@ -962,6 +990,7 @@ export default function EvaluationDashboard({
             <SampleResultsTable
               data={samples}
               configs={configs}
+              modelName={modelName}
               labelConfig={project?.label_config}
               consistencyByTaskId={(() => {
                 // Multi-run consistency lookup (migration 042). Flatten the
