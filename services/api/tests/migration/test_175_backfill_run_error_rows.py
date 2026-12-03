@@ -197,10 +197,14 @@ class TestMigration175:
         assert error == f"all judge_runs failed: {TRUNCATED}"
         assert meta["samples_errored"] == 1
         assert meta["any_judge_failed"] is True
-        assert meta["error_rows_backfill"] == {
-            "revision": "175_backfill_run_error_rows",
-            "previous_status": "completed",
-        }
+        record = meta["backfill_175"]
+        assert record["revision"] == "175_backfill_run_error_rows"
+        assert (record["status"], record["error_message"]) == ("completed", None)
+        assert record["meta"]["samples_errored"] == {"absent": True}
+        assert record["meta"]["judges_by_config"]["cfg"][0]["status"] == "completed"
+        assert list(record["judge_runs"].values()) == [
+            {"status": "completed", "error_message": None}
+        ]
         assert judge == ("failed", TRUNCATED)
         assert meta["judges_by_config"]["cfg"][0]["status"] == "failed"
         assert meta["judges_by_config"]["cfg"][0]["error_message"] == TRUNCATED
@@ -215,7 +219,8 @@ class TestMigration175:
         status, error, meta, judge = _state(test_db, partial.id)
         assert (status, error) == ("completed", None)
         assert meta["samples_errored"] == 1
-        assert "error_rows_backfill" not in meta
+        assert meta["backfill_175"]["status"] == "completed"
+        assert meta["backfill_175"]["judge_runs"] == {}
         assert judge == ("completed", None)
 
         # A run already failed records the count and keeps its own message.
@@ -249,3 +254,30 @@ class TestMigration175:
             "runs_counted=0, runs_failed=0, judge_runs_failed=0"
             in capsys.readouterr().out
         )
+
+    def test_downgrade_restores_exactly_the_changed_rows(self, test_db, migration, capsys):
+        f = _Fixture(test_db)
+        only_error, _ = f.run(rows=[TRUNCATED])
+        submit_error, _ = f.run(run_type="immediate", rows=["provider error 500"])
+        partial, _ = f.run(rows=["ok", "fail", TRUNCATED])
+        already_failed, _ = f.run(status="failed", rows=[TRUNCATED])
+        clean, _ = f.run(rows=["ok", "fail"])
+        test_db.commit()
+        runs = (only_error, submit_error, partial, already_failed, clean)
+        original = {r.id: _state(test_db, r.id) for r in runs}
+
+        _upgrade(migration, test_db)
+        upgraded = {r.id: _state(test_db, r.id) for r in runs}
+        assert upgraded[only_error.id][0] == "failed"
+        capsys.readouterr()
+
+        with patch.object(migration.op, "get_bind", return_value=test_db.connection()):
+            migration.downgrade()
+        test_db.commit()
+
+        assert {r.id: _state(test_db, r.id) for r in runs} == original
+        assert "175 downgrade: restored runs=4, judge_runs=3" in capsys.readouterr().out
+
+        # Upgrade again: the same end state as the first upgrade.
+        _upgrade(migration, test_db)
+        assert {r.id: _state(test_db, r.id) for r in runs} == upgraded
