@@ -607,3 +607,69 @@ def remirror_project_rubrics_sync(db: Session, project_id: str, project_config: 
             project_id,
         )
     return changed
+
+
+def _select_key_gradings(project_id: str):
+    """Whether any stored grading of ``project_id`` comes from a method that
+    gives Notenpunkte off the project's key besides the grading-sheet ones
+    (``rubric_structure.key_grading_metrics``, Falllösung and its human
+    Korrektur): one EXISTS over the project's ``task_evaluations``."""
+    from sqlalchemy import exists, or_
+
+    from models import TaskEvaluation
+    from rubric_structure import key_grading_metrics
+
+    metrics = sorted(key_grading_metrics())
+    return select(
+        exists().where(
+            TaskEvaluation.task_id == Task.id,
+            Task.project_id == project_id,
+            or_(*[TaskEvaluation.metrics.has_key(metric) for metric in metrics]),
+        )
+    )
+
+
+async def project_has_key_gradings(db: AsyncSession, project_id: str) -> bool:
+    """Whether a method that grades off the key already graded ``project_id``."""
+    return bool((await db.execute(_select_key_gradings(project_id))).scalar())
+
+
+def project_has_key_gradings_sync(db: Session, project_id: str) -> bool:
+    """Sync twin of :func:`project_has_key_gradings`."""
+    return bool(db.execute(_select_key_gradings(project_id)).scalar())
+
+
+async def sheet_default_grade_scale(
+    db: AsyncSession, project_id: str, stored_config: Any, written_config: Any, body: Any = None
+) -> Any:
+    """``rubric_structure.with_sheet_default_grade_scale`` for a write to the
+    stored project ``project_id``: a marked project whose Falllösung method
+    has not graded anything yet still gets the 40 % key with its first
+    grading-sheet method, since no stored grade can move. Asks the database
+    only when that decides it."""
+    from rubric_structure import reads_grade_scale, with_sheet_default_grade_scale
+
+    key_graded = (
+        await project_has_key_gradings(db, project_id)
+        if reads_grade_scale(stored_config)
+        else False
+    )
+    return with_sheet_default_grade_scale(
+        stored_config, written_config, body, key_graded=key_graded
+    )
+
+
+def sheet_default_grade_scale_sync(
+    db: Session, project_id: str, stored_config: Any, written_config: Any, body: Any = None
+) -> Any:
+    """Sync twin of :func:`sheet_default_grade_scale`."""
+    from rubric_structure import reads_grade_scale, with_sheet_default_grade_scale
+
+    key_graded = (
+        project_has_key_gradings_sync(db, project_id)
+        if reads_grade_scale(stored_config)
+        else False
+    )
+    return with_sheet_default_grade_scale(
+        stored_config, written_config, body, key_graded=key_graded
+    )

@@ -1207,6 +1207,12 @@ def unregister_key_grading_metric(metric: str) -> None:
     _KEY_GRADING_METRICS.discard(metric)
 
 
+def key_grading_metrics() -> frozenset:
+    """The metrics besides the grading-sheet ones that give Notenpunkte off
+    the project's key (``register_key_grading_metric``)."""
+    return frozenset(_KEY_GRADING_METRICS)
+
+
 def grade_scale_applies(project_config: Any) -> bool:
     """Whether the Notenschlüssel (Notenpunkte 0-18) grades this project.
 
@@ -1279,7 +1285,7 @@ def grades_on_sheet(project_config: Any) -> bool:
     )
 
 
-def _reads_grade_scale(project_config: Any) -> bool:
+def reads_grade_scale(project_config: Any) -> bool:
     """Whether an enabled method of this ``evaluation_config`` other than a
     grading-sheet one gives Notenpunkte off the Notenschlüssel (Falllösung,
     or a method registered with ``register_key_grading_metric``). Metrics
@@ -1299,7 +1305,11 @@ def _reads_grade_scale(project_config: Any) -> bool:
 
 
 def with_sheet_default_grade_scale(
-    stored_config: Any, written_config: Any, body: Any = None
+    stored_config: Any,
+    written_config: Any,
+    body: Any = None,
+    *,
+    key_graded: Optional[bool] = None,
 ) -> Any:
     """The written ``evaluation_config`` with the 40 % key when this write
     gives a marked project its first grading-sheet method.
@@ -1309,7 +1319,8 @@ def with_sheet_default_grade_scale(
     or, when the project is being created (``stored_config`` is ``None``),
     the written one. The key is then written only when the stored document
     had no sheet method (``grades_on_sheet``) and no enabled method that
-    already gives Notenpunkte off the key (``_reads_grade_scale``), the
+    already gave Notenpunkte off the key (``reads_grade_scale``) to stored
+    gradings, the
     written one has a sheet method, neither stores a key, the request did
     not send one (``body``, the request's own document, saying anything
     about ``grade_scale`` is a choice, an explicit null included) and
@@ -1317,6 +1328,13 @@ def with_sheet_default_grade_scale(
     of either document). Any other write is returned unchanged, so a key
     someone chose is never replaced and no grade a project already gives
     moves.
+
+    ``key_graded`` says whether such a method already graded something
+    (``task_rubric_service.project_has_key_gradings``): ``False`` lets the
+    key through, since no grade can move; ``None`` (not checked) keeps the
+    project on its key, as when it did grade. Writers that hold a session
+    use ``task_rubric_service.sheet_default_grade_scale(_sync)``, which
+    checks it.
 
     The key carries the default origin (``grade_scale_is_default``), so a
     sheet with a key of its own keeps grading on it, whether the sheet came
@@ -1349,7 +1367,7 @@ def with_sheet_default_grade_scale(
         return written_config
     if (
         grades_on_sheet(stored)
-        or _reads_grade_scale(stored)
+        or (reads_grade_scale(stored) and key_graded is not False)
         or not grades_on_sheet(written_config)
     ):
         return written_config

@@ -39,7 +39,6 @@ from project_models import Project
 from rubric_structure import (
     GRADE_SCALE_ORIGIN_KEY,
     SHEET_DEFAULT_MARKER_KEY,
-    with_sheet_default_grade_scale,
 )
 from routers.evaluations.helpers import extract_metric_name
 from services.project_access import check_project_accessible_async
@@ -50,7 +49,11 @@ from task_rubric_resolution import (
     USE_TASK_RUBRIC_PARAM,
     metric_reads_task_sheet,
 )
-from task_rubric_service import remirror_project_rubrics_sync, rubric_mirrors_changed
+from task_rubric_service import (
+    remirror_project_rubrics_sync,
+    rubric_mirrors_changed,
+    sheet_default_grade_scale_sync,
+)
 from utils.json_merge import deep_merge_dicts
 
 logger = logging.getLogger(__name__)
@@ -968,7 +971,7 @@ def update_project_evaluation_config(
         eval_configs_list = config.get("evaluation_configs") or config.get("multi_field_evaluations") or []
         # A marked project that gets its first grading-sheet method without
         # a key of its own gets the 40 % key (rubric_structure.SHEET_DEFAULT_GRADE_PRESET).
-        merged = with_sheet_default_grade_scale(stored_config, merged, config)
+        merged = sheet_default_grade_scale_sync(db, project.id, stored_config, merged, config)
 
         # Every Notenschlüssel change is recorded — the key
         # retroactively rewrites grades people have already seen, so a grade

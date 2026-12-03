@@ -63,7 +63,7 @@ from project_purge import (
     supersede_if_stale_async,
 )
 from project_schemas import PaginatedResponse, ProjectCreate, ProjectResponse, ProjectUpdate
-from rubric_structure import with_sheet_default_grade_scale, with_sheet_default_marker
+from rubric_structure import with_sheet_default_marker
 from routers.projects.deps import ProjectAccess, require_project_access
 from routers.projects.helpers import (
     apply_generation_stats,
@@ -90,7 +90,11 @@ from services.project_access import (
     resolve_project_roles_batch_async,
 )
 from services.peer_review import decide_review_role
-from task_rubric_service import remirror_project_rubrics, rubric_mirrors_changed
+from task_rubric_service import (
+    remirror_project_rubrics,
+    rubric_mirrors_changed,
+    sheet_default_grade_scale,
+)
 # Module-level so `from routers.projects.crud import deep_merge_dicts` keeps
 # working for existing importers (tests) after the local copy was removed.
 from utils.json_merge import deep_merge_dicts
@@ -950,8 +954,10 @@ async def update_project(
             # A marked project's first grading-sheet method brings the 40 %
             # key, as on the eval-config PUT
             # (rubric_structure.with_sheet_default_grade_scale).
-            eval_config_after = with_sheet_default_grade_scale(
-                eval_config_before, eval_config_after, eval_config_body
+            # A Falllösung method that has not graded anything yet does
+            # not hold the key back (task_rubric_service).
+            eval_config_after = await sheet_default_grade_scale(
+                db, project.id, eval_config_before, eval_config_after, eval_config_body
             )
             # Same audit as the eval-config PUT: the key's trail is
             # server-owned and every change of the key is appended.
