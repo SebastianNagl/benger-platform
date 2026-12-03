@@ -328,9 +328,10 @@ def _plan_runs(db: Session, run_ids: Set[str]) -> List[_RunPlan]:
     grade-derived mean, with the refreshed summary.
 
     Reads the rows in the caller's session, so rows the caller has just
-    rewritten count. A run without a summary (none written yet, or a human
-    grading run that keeps none) is left alone: the worker owns whether a
-    run has one at all.
+    rewritten count. A run whose summary carries no grade-derived mean (none
+    written yet, or a human grading run that keeps none) is left alone and
+    its rows are never read: the worker owns which means a run has. Two
+    queries whatever the number of runs.
     """
     if not run_ids:
         return []
@@ -343,7 +344,12 @@ def _plan_runs(db: Session, run_ids: Set[str]) -> List[_RunPlan]:
         .scalars()
         .all()
     )
-    runs = [run for run in runs if isinstance(run.metrics, dict) and run.metrics]
+    runs = [
+        run
+        for run in runs
+        if isinstance(run.metrics, dict)
+        and any(key.endswith(_GRADE_DERIVED_SUFFIXES) for key in run.metrics)
+    ]
     fresh_by_run = aggregate_runs_metrics_from_db(
         db, [(run.id, run.eval_metadata) for run in runs]
     )

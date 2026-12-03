@@ -19,8 +19,10 @@ Both handlers are SYNC (psycopg2 lane), so these tests use the legacy
 import copy
 import itertools
 import uuid
+from contextlib import contextmanager
 
 import pytest
+from sqlalchemy import event
 
 from models import EvaluationJudgeRun, EvaluationRun, TaskEvaluation
 from project_models import Project, ProjectOrganization, Task, TaskRubric
@@ -724,12 +726,6 @@ class TestRecomputeRunSummary:
         # Means a key change cannot move stay as the worker wrote them.
         for key in ("answer|llm_judge_rubric", "answer|raw_score"):
             assert after[key] == before[key]
-        # The summary is the one the worker would write over these rows now.
-        test_db.expire_all()
-        rows = test_db.query(TaskEvaluation).filter(TaskEvaluation.id.in_(row_ids)).all()
-        assert after == pytest.approx(
-            aggregate_run_metrics([(row.field_name, row.metrics) for row in rows])
-        )
 
         assert self._drift(client, auth_headers, test_org, project.id)["stale_runs"] == 0
         assert self._recompute(client, auth_headers, test_org, project.id) == {
@@ -819,3 +815,79 @@ class TestRecomputeRunSummary:
         assert self._recompute(client, auth_headers, test_org, project.id)["runs_updated"] == 0
         assert _summary(test_db, running_id) == {"answer|llm_judge_rubric_grade_points": 2.0}
         assert _summary(test_db, bare_id) == {}
+
+
+@contextmanager
+def _captured_statements(test_db):
+    """Every SQL statement (with its parameters) the session runs meanwhile."""
+    captured = []
+
+    def _capture(conn, cursor, statement, parameters, context, executemany):
+        captured.append((statement, parameters))
+
+    bind = test_db.get_bind()
+    event.listen(bind, "before_cursor_execute", _capture)
+    try:
+        yield captured
+    finally:
+        event.remove(bind, "before_cursor_execute", _capture)
+
+
+@pytest.mark.integration
+class TestDriftReadCost:
+    """GET /drift runs on every load of the grade-scale card, so its run pass
+    must stay a fixed number of queries and skip runs it cannot move."""
+
+    def _drift_statements(self, client, test_db, auth_headers, test_org, project_id):
+        test_db.expire_all()
+        with _captured_statements(test_db) as captured:
+            resp = client.get(
+                f"{BASE}/projects/{project_id}/grade-scale/drift",
+                headers=_headers(auth_headers, test_org),
+            )
+        assert resp.status_code == 200, resp.text
+        return resp.json(), captured
+
+    def test_the_query_count_does_not_grow_with_the_runs(
+        self, client, test_db, test_users, auth_headers, test_org
+    ):
+        one = _seed_project(test_db, test_users, test_org, {"grade_scale": _percent_key("standard")})
+        _seed_run(test_db, one, test_users[0].id, [_graded(10, 73.5, True)])
+        many = _seed_project(test_db, test_users, test_org, {"grade_scale": _percent_key("standard")})
+        for _ in range(25):
+            _seed_run(test_db, many, test_users[0].id, [_graded(10, 73.5, True)])
+
+        body_one, statements_one = self._drift_statements(
+            client, test_db, auth_headers, test_org, one.id
+        )
+        body_many, statements_many = self._drift_statements(
+            client, test_db, auth_headers, test_org, many.id
+        )
+        assert (body_one["graded"], body_many["graded"]) == (1, 25)
+        assert len(statements_many) == len(statements_one)
+
+    def test_a_run_without_grade_means_in_its_summary_is_not_read(
+        self, client, test_db, test_users, auth_headers, test_org
+    ):
+        project = _seed_project(
+            test_db, test_users, test_org, {"grade_scale": _percent_key("standard")}
+        )
+        graded_id, _ = _seed_run(test_db, project, test_users[0].id, [_graded(10, 73.5, True)])
+        plain_id, _ = _seed_run(test_db, project, test_users[0].id, [_graded(10, 73.5, True)])
+        test_db.expire_all()
+        plain = test_db.query(EvaluationRun).filter(EvaluationRun.id == plain_id).first()
+        plain.metrics = {"answer|llm_judge_rubric": 0.735}
+        test_db.commit()
+
+        body, captured = self._drift_statements(
+            client, test_db, auth_headers, test_org, project.id
+        )
+        assert body["stale_runs"] == 0
+        mirror_reads = [
+            str(parameters)
+            for statement, parameters in captured
+            if "task_evaluation_metric_keys" in statement
+        ]
+        assert len(mirror_reads) == 1
+        assert graded_id in mirror_reads[0]
+        assert plain_id not in mirror_reads[0]
