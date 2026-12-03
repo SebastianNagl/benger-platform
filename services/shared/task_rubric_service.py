@@ -613,18 +613,20 @@ def _select_key_gradings(project_id: str):
     """Whether any stored grading of ``project_id`` comes from a method that
     gives Notenpunkte off the project's key besides the grading-sheet ones
     (``rubric_structure.key_grading_metrics``, Falllösung and its human
-    Korrektur): one EXISTS over the project's ``task_evaluations``."""
+    Korrektur): one EXISTS over the trigger-kept metric keys of the project's
+    ``task_evaluations`` (``models.TaskEvaluationMetricKeys``), never their
+    metrics blobs."""
     from sqlalchemy import exists, or_
 
-    from models import TaskEvaluation
+    from models import TaskEvaluationMetricKeys as MK
     from rubric_structure import key_grading_metrics
 
     metrics = sorted(key_grading_metrics())
     return select(
         exists().where(
-            TaskEvaluation.task_id == Task.id,
+            MK.task_id == Task.id,
             Task.project_id == project_id,
-            or_(*[TaskEvaluation.metrics.has_key(metric) for metric in metrics]),
+            or_(*[MK.metric_keys.has_key(metric) for metric in metrics]),
         )
     )
 
@@ -646,30 +648,39 @@ async def sheet_default_grade_scale(
     stored project ``project_id``: a marked project whose Falllösung method
     has not graded anything yet still gets the 40 % key with its first
     grading-sheet method, since no stored grade can move. Asks the database
-    only when that decides it."""
-    from rubric_structure import reads_grade_scale, with_sheet_default_grade_scale
+    only when that decides it (``_key_graded_decides``)."""
+    from rubric_structure import with_sheet_default_grade_scale
 
-    key_graded = (
+    candidate = with_sheet_default_grade_scale(
+        stored_config, written_config, body, key_graded=False
+    )
+    if _key_graded_decides(stored_config, written_config, candidate) and (
         await project_has_key_gradings(db, project_id)
-        if reads_grade_scale(stored_config)
-        else False
-    )
-    return with_sheet_default_grade_scale(
-        stored_config, written_config, body, key_graded=key_graded
-    )
+    ):
+        return written_config
+    return candidate
 
 
 def sheet_default_grade_scale_sync(
     db: Session, project_id: str, stored_config: Any, written_config: Any, body: Any = None
 ) -> Any:
     """Sync twin of :func:`sheet_default_grade_scale`."""
-    from rubric_structure import reads_grade_scale, with_sheet_default_grade_scale
+    from rubric_structure import with_sheet_default_grade_scale
 
-    key_graded = (
+    candidate = with_sheet_default_grade_scale(
+        stored_config, written_config, body, key_graded=False
+    )
+    if _key_graded_decides(stored_config, written_config, candidate) and (
         project_has_key_gradings_sync(db, project_id)
-        if reads_grade_scale(stored_config)
-        else False
-    )
-    return with_sheet_default_grade_scale(
-        stored_config, written_config, body, key_graded=key_graded
-    )
+    ):
+        return written_config
+    return candidate
+
+
+def _key_graded_decides(stored_config: Any, written_config: Any, candidate: Any) -> bool:
+    """Whether a stored key grading would keep the key ``candidate`` (the
+    write as if nothing was graded yet) adds: only when it adds one and an
+    enabled stored method reads the key (``rubric_structure.reads_grade_scale``)."""
+    from rubric_structure import reads_grade_scale
+
+    return candidate is not written_config and reads_grade_scale(stored_config)
