@@ -45,6 +45,17 @@ What is written back, per row:
   when they already exist (bulk + immediate judge rows carry them)
 * ``TaskEvaluation.passed`` from the row's headline grade
 
+and, per run whose rows carry a grade, the run summary
+(``EvaluationRun.metrics``): its ``<metric>_grade_points`` /
+``<metric>_passed`` means are re-aggregated from the rows with the rule the
+evaluation worker uses when a run finishes
+(``shared/run_metrics_aggregate``). Without that the run page's
+"Zusammenfassung" kept the old Notenpunkte and pass rate next to rewritten
+per-sample rows. The check compares the summary with the rows, not with what
+this call rewrote, so a summary an earlier recompute left behind heals on
+the next one too. Only those grade-derived keys move; every other mean of the
+summary, and a run still being graded, is left as it is.
+
 What is NEVER touched: ``details.judge_response``, ``raw_output``, ``scores``,
 ``call_metadata`` and everything else that records what a model or a human
 actually produced. That is evidence, not a derived value.
@@ -54,6 +65,7 @@ from __future__ import annotations
 
 import copy
 import logging
+import math
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Set, Tuple
 
@@ -65,6 +77,7 @@ from grade_scale_history import latest_grade_scale_change, mark_recomputed
 from models import EvaluationRun, TaskEvaluation, User
 from project_models import Project, TaskRubric
 from rubric_structure import grade_for_rubric, grade_scale_is_default
+from run_metrics_aggregate import aggregate_runs_metrics_from_db
 
 logger = logging.getLogger(__name__)
 
@@ -91,6 +104,16 @@ _ROW_GRADE_PRECEDENCE: Tuple[str, ...] = (
 )
 
 
+# The run-summary keys a grade rewrite can move: the means of the sibling
+# metrics ``<metric>_grade_points`` / ``<metric>_passed`` (the latter is the
+# run's pass rate for that method).
+_GRADE_DERIVED_SUFFIXES: Tuple[str, ...] = ("_grade_points", "_passed")
+
+# A run whose summary the worker has not written yet (or will write again):
+# its aggregate is the worker's to set when the run finishes.
+_IN_FLIGHT_RUN_STATUSES = ("pending", "running", "paused")
+
+
 def _is_number(value: Any) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
@@ -105,11 +128,22 @@ class _RowPlan:
 
 
 @dataclass
+class _RunPlan:
+    """The refreshed summary of one run whose summary disagrees with its rows."""
+
+    run: EvaluationRun
+    metrics: Dict[str, Any]
+
+
+@dataclass
 class _Scan:
     graded: int = 0
     scanned_rows: int = 0
     plans: List[_RowPlan] = field(default_factory=list)
     sources: Set[str] = field(default_factory=set)
+    # Runs holding at least one graded row: the runs whose summary carries
+    # grade-derived means.
+    run_ids: Set[str] = field(default_factory=set)
 
 
 def _blob_points_and_total(details: Dict[str, Any]) -> Optional[Tuple[float, float]]:
@@ -243,14 +277,19 @@ def _load_rubrics(db: Session, rubric_ids: Set[str]) -> Dict[str, TaskRubric]:
 def _scan(db: Session, project: Project) -> _Scan:
     """Walk the project's graded rows and plan the rewrite of the stale ones."""
     rows = db.execute(
-        select(TaskEvaluation.id, TaskEvaluation.metrics, TaskEvaluation.passed)
+        select(
+            TaskEvaluation.id,
+            TaskEvaluation.metrics,
+            TaskEvaluation.passed,
+            TaskEvaluation.evaluation_id,
+        )
         .join(EvaluationRun, EvaluationRun.id == TaskEvaluation.evaluation_id)
         .where(EvaluationRun.project_id == project.id)
         .where(_HAS_GRADE_POINTS)
     ).all()
 
     rubric_ids: Set[str] = set()
-    for _row_id, metrics, _passed in rows:
+    for _row_id, metrics, _passed, _run_id in rows:
         if not isinstance(metrics, dict):
             continue
         for blob in metrics.values():
@@ -262,7 +301,7 @@ def _scan(db: Session, project: Project) -> _Scan:
 
     project_config = project.evaluation_config
     scan = _Scan(scanned_rows=len(rows))
-    for row_id, metrics, passed in rows:
+    for row_id, metrics, passed, run_id in rows:
         in_scope, new_metrics, new_passed, sources = _plan_row(
             metrics, passed, project_config, rubrics
         )
@@ -270,9 +309,63 @@ def _scan(db: Session, project: Project) -> _Scan:
         if not in_scope:
             continue
         scan.graded += 1
+        scan.run_ids.add(run_id)
         if new_metrics is not None:
             scan.plans.append(_RowPlan(row_id=row_id, metrics=new_metrics, passed=bool(new_passed)))
     return scan
+
+
+def _same_mean(stored: Any, fresh: float) -> bool:
+    """Equal up to float summation order: the rows' order is not fixed, so
+    the same mean can differ in its last bit."""
+    if not _is_number(stored):
+        return False
+    return math.isclose(float(stored), fresh, rel_tol=1e-9, abs_tol=1e-12)
+
+
+def _plan_runs(db: Session, run_ids: Set[str]) -> List[_RunPlan]:
+    """The finished runs whose summary disagrees with their rows on a
+    grade-derived mean, with the refreshed summary.
+
+    Reads the rows in the caller's session, so rows the caller has just
+    rewritten count. A run whose summary carries no grade-derived mean (none
+    written yet, or a human grading run that keeps none) is left alone and
+    its rows are never read: the worker owns which means a run has. Two
+    queries whatever the number of runs.
+    """
+    if not run_ids:
+        return []
+    runs = (
+        db.execute(
+            select(EvaluationRun)
+            .where(EvaluationRun.id.in_(list(run_ids)))
+            .where(EvaluationRun.status.notin_(_IN_FLIGHT_RUN_STATUSES))
+        )
+        .scalars()
+        .all()
+    )
+    runs = [
+        run
+        for run in runs
+        if isinstance(run.metrics, dict)
+        and any(key.endswith(_GRADE_DERIVED_SUFFIXES) for key in run.metrics)
+    ]
+    fresh_by_run = aggregate_runs_metrics_from_db(
+        db, [(run.id, run.eval_metadata) for run in runs]
+    )
+    plans: List[_RunPlan] = []
+    for run in runs:
+        refreshed = dict(run.metrics)
+        changed = False
+        for key, mean in fresh_by_run.get(run.id, {}).items():
+            if not key.endswith(_GRADE_DERIVED_SUFFIXES):
+                continue
+            if not _same_mean(refreshed.get(key), mean):
+                refreshed[key] = mean
+                changed = True
+        if changed:
+            plans.append(_RunPlan(run=run, metrics=refreshed))
+    return plans
 
 
 def _scale_source(project: Project, scan: _Scan) -> str:
@@ -350,16 +443,19 @@ def _last_change(db: Session, project: Project, viewer=None) -> Optional[Dict[st
 def grade_scale_drift(db: Session, project: Project, viewer=None) -> Dict[str, Any]:
     """How many stored gradings are off the project's current Notenschlüssel.
 
-    ``{"stale": int, "graded": int, "scale_source": "project"|"rubric"|
-    "default", "last_change": {…}|null}`` — ``graded`` counts rows that carry
-    a grade at all, ``stale`` the subset whose stored grade (or pass flag)
-    differs from what the current key produces, ``last_change`` the newest
-    entry of the key's audit trail. Read-only.
+    ``{"stale": int, "graded": int, "stale_runs": int, "scale_source":
+    "project"|"rubric"|"default", "last_change": {…}|null}`` — ``graded``
+    counts rows that carry a grade at all, ``stale`` the subset whose stored
+    grade (or pass flag) differs from what the current key produces,
+    ``stale_runs`` the finished runs whose summary disagrees with their rows
+    on a Notenpunkte or pass-rate mean (a recompute fixes both),
+    ``last_change`` the newest entry of the key's audit trail. Read-only.
     """
     scan = _scan(db, project)
     return {
         "stale": len(scan.plans),
         "graded": scan.graded,
+        "stale_runs": len(_plan_runs(db, scan.run_ids)),
         "scale_source": _scale_source(project, scan),
         "last_change": _last_change(db, project, viewer),
     }
@@ -386,12 +482,25 @@ def _stamp_recompute(
         logger.warning("could not stamp the grade-scale recompute", exc_info=True)
 
 
+def _refresh_run_summaries(db: Session, run_ids: Set[str]) -> int:
+    """Write the refreshed summary of every run whose summary disagrees with
+    its rows, in the caller's transaction (not committed here)."""
+    plans = _plan_runs(db, run_ids)
+    for plan in plans:
+        plan.run.metrics = plan.metrics
+        flag_modified(plan.run, "metrics")
+    return len(plans)
+
+
 def recompute_grade_scale(db: Session, project: Project) -> Dict[str, Any]:
     """Rewrite every stale grading onto the project's current Notenschlüssel.
 
-    ``{"updated": int, "scanned": int}`` — ``scanned`` counts the rows that
-    carry a grade, ``updated`` those actually rewritten. Idempotent: a second
-    call over an unchanged key updates nothing. Commits once.
+    ``{"updated": int, "scanned": int, "runs_updated": int}`` — ``scanned``
+    counts the rows that carry a grade, ``updated`` those actually rewritten,
+    ``runs_updated`` the run summaries re-aggregated because they disagreed
+    with their rows (after this call's rewrite, so including summaries an
+    earlier recompute left stale). Idempotent: a second call over an
+    unchanged key updates nothing. Commits once.
 
     The run is stamped onto the newest ``grade_scale_history`` entry
    , so the audit trail says not just who moved the key but how
@@ -399,8 +508,10 @@ def recompute_grade_scale(db: Session, project: Project) -> Dict[str, Any]:
     """
     scan = _scan(db, project)
     if not scan.plans:
-        _stamp_recompute(db, project, 0)
-        return {"updated": 0, "scanned": scan.graded}
+        runs_updated = _refresh_run_summaries(db, scan.run_ids)
+        _stamp_recompute(db, project, 0, commit=False)
+        db.commit()
+        return {"updated": 0, "scanned": scan.graded, "runs_updated": runs_updated}
 
     by_id = {plan.row_id: plan for plan in scan.plans}
     records = (
@@ -417,12 +528,14 @@ def recompute_grade_scale(db: Session, project: Project) -> Dict[str, Any]:
         # explicit flag keeps this correct if a caller ever mutates in place.
         flag_modified(record, "metrics")
         updated += 1
+    runs_updated = _refresh_run_summaries(db, scan.run_ids)
     _stamp_recompute(db, project, updated, commit=False)
     db.commit()
     logger.info(
-        "grade scale recompute: project=%s updated=%s of %s graded rows",
+        "grade scale recompute: project=%s updated=%s of %s graded rows, %s run summaries",
         project.id,
         updated,
         scan.graded,
+        runs_updated,
     )
-    return {"updated": updated, "scanned": scan.graded}
+    return {"updated": updated, "scanned": scan.graded, "runs_updated": runs_updated}
