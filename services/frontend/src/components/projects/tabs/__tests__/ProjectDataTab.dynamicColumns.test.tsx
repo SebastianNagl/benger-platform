@@ -195,3 +195,79 @@ describe('ProjectDataTab — dynamic data columns', () => {
     expect(screen.getByText('Sachverhalt')).toBeInTheDocument()
   })
 })
+
+describe('ProjectDataTab — grading sheets column', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    mockTasks = []
+  })
+
+  const sheet = (overrides: Record<string, any>) => ({
+    id: 'sheet-a',
+    title: 'Bogen',
+    status: 'active',
+    review_state: null,
+    source: 'llm',
+    generator_model_id: 'model-a',
+    generator_model_name: 'Service - Model A',
+    total_points: 100,
+    ...overrides,
+  })
+
+  it('has no column while no task carries a sheet', () => {
+    mockTasks = [{ ...examTask({ sachverhalt: 'S' }), rubrics: [] }]
+    render(<ProjectDataTab projectId="project-1" />)
+
+    expect(
+      screen.queryByText('annotationTab.columns.rubrics'),
+    ).not.toBeInTheDocument()
+  })
+
+  it('lists every sheet with role, model and check state, linking to the task', () => {
+    mockTasks = [
+      {
+        ...examTask({ sachverhalt: 'S', bewertungsbogen: 'BOGEN A' }),
+        project_id: 'project-1',
+        rubrics: [
+          sheet({ review_state: 'confirmed' }),
+          sheet({
+            id: 'sheet-b',
+            status: 'candidate',
+            generator_model_id: 'custom-1234',
+            generator_model_name: null,
+          }),
+        ],
+      },
+    ]
+    render(<ProjectDataTab projectId="project-1" />)
+
+    expect(
+      screen.getByText('annotationTab.columns.rubrics'),
+    ).toBeInTheDocument()
+    const active = screen.getByTestId('task-rubric-sheet-a')
+    expect(active).toHaveAttribute('href', '/projects/project-1/tasks/task-1')
+    expect(active).toHaveTextContent('rubricPanel.active')
+    expect(active).toHaveTextContent('Service - Model A')
+    expect(active).toHaveTextContent('annotationTab.rubrics.checked')
+    // A model without a catalog name falls back to its id.
+    const candidate = screen.getByTestId('task-rubric-sheet-b')
+    expect(candidate).toHaveTextContent('rubricPanel.candidate')
+    expect(candidate).toHaveTextContent('custom-1234')
+    expect(candidate).toHaveTextContent('annotationTab.rubrics.unchecked')
+  })
+
+  it('adds the column when a page with sheets arrives', () => {
+    mockTasks = [examTask({ sachverhalt: 'S' })]
+    const { rerender } = render(<ProjectDataTab projectId="project-1" />)
+    expect(
+      screen.queryByText('annotationTab.columns.rubrics'),
+    ).not.toBeInTheDocument()
+
+    mockTasks = [{ ...examTask({ sachverhalt: 'S' }), rubrics: [sheet({})] }]
+    rerender(<ProjectDataTab projectId="project-1" />)
+
+    expect(
+      screen.getByText('annotationTab.columns.rubrics'),
+    ).toBeInTheDocument()
+  })
+})

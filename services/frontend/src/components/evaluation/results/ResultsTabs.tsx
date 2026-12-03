@@ -392,7 +392,7 @@ export function ResultsTabs({
                             ? t('evaluation.multiFieldResults.error')
                             : result.passed
                               ? t('evaluation.multiFieldResults.passed')
-                              : t('evaluation.multiFieldResults.failed')}
+                              : t('evaluation.multiFieldResults.notPassed')}
                         </span>
                       )}
                       <span className="text-sm font-medium text-zinc-900 dark:text-white">

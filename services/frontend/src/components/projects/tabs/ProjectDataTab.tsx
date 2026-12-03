@@ -152,6 +152,16 @@ const defaultColumns: TableColumn[] = [
   },
 ]
 
+// Added when the page's tasks carry grading sheets (see hasRubrics).
+const RUBRICS_COLUMN: TableColumn = {
+  id: 'rubrics',
+  label: 'annotationTab.columns.rubrics',
+  visible: true,
+  sortable: false,
+  width: 'w-56',
+  type: 'system',
+}
+
 export function ProjectDataTab({ projectId }: ProjectDataTabProps) {
   const { user } = useAuth()
   const perms = usePermissions()
@@ -638,6 +648,13 @@ export function ProjectDataTab({ projectId }: ProjectDataTabProps) {
     )
   }, [tasks, metadataColumns])
 
+  // The grading sheets column appears once a task of the page carries a
+  // sheet (the list only returns them to readers of every task's content).
+  const hasRubrics = useMemo(
+    () => tasks.some((task: any) => (task.rubrics || []).length > 0),
+    [tasks],
+  )
+
   // Track if initial columns have been set
   const [columnsInitialized, setColumnsInitialized] = useState(false)
 
@@ -680,7 +697,8 @@ export function ProjectDataTab({ projectId }: ProjectDataTabProps) {
     const needsUpdate =
       !columnsInitialized ||
       expectedDataIds !== currentDataIds ||
-      expectedMetaIds !== currentMetaIds
+      expectedMetaIds !== currentMetaIds ||
+      hasRubrics !== columns.some((c) => c.id === RUBRICS_COLUMN.id)
 
     if (needsUpdate) {
       let baseColumns = defaultColumns.filter((c) => c.type === 'system')
@@ -727,6 +745,12 @@ export function ProjectDataTab({ projectId }: ProjectDataTabProps) {
         )
         newColumns = [...newColumns, ...remainingSystemCols]
 
+        // Every grading sheet of the task, next to the data (whose
+        // bewertungsbogen column mirrors only the active one)
+        if (hasRubrics) {
+          newColumns = [...newColumns, RUBRICS_COLUMN]
+        }
+
         // Add data columns
         newColumns = [...newColumns, ...dataColumnDefs]
 
@@ -739,7 +763,12 @@ export function ProjectDataTab({ projectId }: ProjectDataTabProps) {
         }
       } else {
         // Fallback: just append in order
-        newColumns = [...baseColumns, ...metadataColumnDefs, ...dataColumnDefs]
+        newColumns = [
+          ...baseColumns,
+          ...metadataColumnDefs,
+          ...(hasRubrics ? [RUBRICS_COLUMN] : []),
+          ...dataColumnDefs,
+        ]
       }
 
       updateColumns(newColumns)
@@ -751,6 +780,7 @@ export function ProjectDataTab({ projectId }: ProjectDataTabProps) {
     useMetadataColumns,
     expectedDataIds,
     expectedMetaIds,
+    hasRubrics,
     columnsInitialized,
   ])
 

@@ -4746,7 +4746,7 @@
       "waitingForResults": "Warte auf Ergebnisse...",
       "noConfigsFound": "Keine Evaluierungskonfigurationen gefunden",
       "passedCount": "{count} bestanden",
-      "failedCount": "{count} fehlgeschlagen",
+      "notPassedCount": "{count} nicht bestanden",
       "erroredCount": "{count} mit Fehler (nicht bewertet)",
       "skippedCount": "{count} übersprungen",
       "completedAgo": "Abgeschlossen {time}",
@@ -4778,7 +4778,7 @@
       "noGenerationData": "Keine Generierungsdaten verfügbar",
       "error": "Fehler",
       "passed": "Bestanden",
-      "failed": "Fehlgeschlagen",
+      "notPassed": "Nicht bestanden",
       "field": "Feld",
       "confidence": "Konfidenz",
       "metrics": "Metriken",
@@ -5959,7 +5959,14 @@
       "reviewers": "Prüfer",
       "created": "Erstellt",
       "view": "Ansicht",
-      "edit": "Bearbeiten"
+      "edit": "Bearbeiten",
+      "rubrics": "Bewertungsbögen"
+    },
+    "rubrics": {
+      "checked": "geprüft",
+      "unusable": "unbrauchbar",
+      "unchecked": "ungeprüft",
+      "untitled": "Ohne Titel"
     },
     "orderBy": {
       "sortBy": "Sortieren nach",
