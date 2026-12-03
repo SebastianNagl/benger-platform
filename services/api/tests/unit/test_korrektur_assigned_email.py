@@ -76,7 +76,12 @@ def test_renders_the_senders_text_without_raw_data(email_svc):
     assert "Priorität: Hoch" in html
     assert "Fällig: 04.12.2026, 18:00" in html
     assert "Zugewiesen von: Kim Lehrkraft" in html
-    for raw in ("korrektur_falloesung", "annotation", "0f5c2b1e", "2026-12-04T18:00:00"):
+    for raw in (
+        "korrektur_falloesung",
+        "annotation",
+        "0f5c2b1e",
+        "2026-12-04T18:00:00",
+    ):
         assert raw not in html
     assert 'lang="de"' in html
     assert "/settings/notifications" in html
@@ -105,7 +110,9 @@ def test_due_date_in_german_wall_time(email_svc, due_date, shown):
     assert due_date not in html
 
 
-@pytest.mark.parametrize("due_date", ["nächste Woche", "2026-13-40T99:99", "12/10/2026"])
+@pytest.mark.parametrize(
+    "due_date", ["nächste Woche", "2026-13-40T99:99", "12/10/2026"]
+)
 def test_unparseable_due_date_is_left_out(email_svc, due_date):
     html = _send(email_svc, {"due_date": due_date, "count": 2})["html_body"]
     assert "Fällig:" not in html
