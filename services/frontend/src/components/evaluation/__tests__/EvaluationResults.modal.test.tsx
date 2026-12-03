@@ -481,7 +481,7 @@ describe('EvaluationResults - modal and handler coverage', () => {
           screen.getByText('evaluation.multiFieldResults.passed'),
         ).toBeInTheDocument()
         expect(
-          screen.getByText('evaluation.multiFieldResults.failed'),
+          screen.getByText('evaluation.multiFieldResults.notPassed'),
         ).toBeInTheDocument()
         expect(
           screen.getByText('evaluation.multiFieldResults.error'),

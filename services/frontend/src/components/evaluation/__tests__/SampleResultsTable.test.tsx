@@ -191,7 +191,7 @@ describe('SampleResultsTable Component', () => {
       expect(screen.getAllByTestId('sample-status-failed')).toHaveLength(1)
       expect(screen.getByTestId('sample-status-failed')).toHaveAttribute(
         'title',
-        'Failed',
+        'Not passed',
       )
       expect(screen.getByTestId('sample-status-passed')).toHaveAttribute(
         'title',
@@ -210,7 +210,9 @@ describe('SampleResultsTable Component', () => {
       expect(
         screen.getByRole('img', { name: 'Error: not graded' }),
       ).toBeInTheDocument()
-      expect(screen.getByRole('img', { name: 'Failed' })).toBeInTheDocument()
+      expect(
+        screen.getByRole('img', { name: 'Not passed' }),
+      ).toBeInTheDocument()
       expect(screen.getByRole('img', { name: 'Passed' })).toBeInTheDocument()
       for (const status of ['passed', 'failed', 'errored']) {
         for (const cell of screen.getAllByTestId(`sample-status-${status}`)) {

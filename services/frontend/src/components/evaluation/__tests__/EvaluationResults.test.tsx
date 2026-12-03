@@ -79,7 +79,7 @@ jest.mock('@/contexts/I18nContext', () => ({
         'evaluation.multiFieldResults.noEvalResults':
           'No evaluation results available',
         'evaluation.multiFieldResults.passedCount': `${params?.count ?? 0} passed`,
-        'evaluation.multiFieldResults.failedCount': `${params?.count ?? 0} failed`,
+        'evaluation.multiFieldResults.notPassedCount': `${params?.count ?? 0} not passed`,
         'evaluation.multiFieldResults.skippedCount': `${params?.count ?? 0} skipped`,
         'evaluation.multiFieldResults.erroredCount': `${params?.count ?? 0} with errors (not graded)`,
         'evaluation.multiFieldResults.unknown': 'Unknown',
@@ -91,7 +91,7 @@ jest.mock('@/contexts/I18nContext', () => ({
         'evaluation.multiFieldResults.startedAgo': `Started ${params?.time ?? ''}`,
         'evaluation.multiFieldResults.field': 'Field',
         'evaluation.multiFieldResults.passed': 'Passed',
-        'evaluation.multiFieldResults.failed': 'Failed',
+        'evaluation.multiFieldResults.notPassed': 'Not passed',
         'evaluation.multiFieldResults.error': 'Error',
         'evaluation.multiFieldResults.groundTruth': 'Ground Truth',
         'evaluation.multiFieldResults.modelPrediction': 'Model Prediction',
@@ -658,7 +658,7 @@ describe('EvaluationResults', () => {
 
       await waitFor(() => {
         expect(screen.getByText('41 passed')).toBeInTheDocument()
-        expect(screen.getByText('9 failed')).toBeInTheDocument()
+        expect(screen.getByText('9 not passed')).toBeInTheDocument()
       })
     })
 
@@ -702,7 +702,7 @@ describe('EvaluationResults', () => {
       render(<EvaluationResults projectId="project-123" />)
 
       await waitFor(() => {
-        expect(screen.getByText('1 failed')).toBeInTheDocument()
+        expect(screen.getByText('1 not passed')).toBeInTheDocument()
         expect(
           screen.getByText('1 with errors (not graded)'),
         ).toBeInTheDocument()
@@ -722,7 +722,7 @@ describe('EvaluationResults', () => {
       render(<EvaluationResults projectId="project-123" />)
 
       await waitFor(() => {
-        expect(screen.getByText('9 failed')).toBeInTheDocument()
+        expect(screen.getByText('9 not passed')).toBeInTheDocument()
       })
       expect(screen.queryByText(/not graded/)).not.toBeInTheDocument()
     })
