@@ -211,8 +211,7 @@ def _parse_multidim_response(content: str) -> Optional[Dict[str, Any]]:
 
     1. Direct ``json.loads``.
     2. Markdown fenced ```` ```json {...}``` ```` block.
-    3. A complete JSON object with a ``"scores"`` key anywhere in the text
-       (:func:`_embedded_scores_object`).
+    3. Largest brace-matched object containing ``"scores"``.
 
     Returns the parsed dict on success, ``None`` on parse failure. Does
     not validate against any schema — callers are expected to clamp
@@ -230,9 +229,28 @@ def _parse_multidim_response(content: str) -> Optional[Dict[str, Any]]:
         except json.JSONDecodeError:
             pass
 
-    embedded = _embedded_scores_object(content or "")
-    if embedded is not None:
-        return embedded
+    # Brace-matched candidates, longest first.
+    candidates: List[str] = []
+    depth = 0
+    start = -1
+    for i, ch in enumerate(content or ""):
+        if ch == "{":
+            if depth == 0:
+                start = i
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0 and start >= 0:
+                candidates.append(content[start : i + 1])
+                start = -1
+    candidates.sort(key=len, reverse=True)
+    for candidate in candidates:
+        if '"scores"' not in candidate:
+            continue
+        try:
+            return json.loads(candidate)
+        except json.JSONDecodeError:
+            continue
 
     text = content or ""
     logger.warning(
@@ -240,34 +258,6 @@ def _parse_multidim_response(content: str) -> Optional[Dict[str, Any]]:
         f"{_json_decode_error(text)}); ends with: {text[-200:]!r}"
     )
     return None
-
-
-def _embedded_scores_object(text: str) -> Optional[Dict[str, Any]]:
-    """The last complete JSON object with a top-level ``"scores"`` key in
-    ``text``, or None.
-
-    Every ``{`` is tried as the start of a JSON value with the decoder
-    itself, so braces inside strings, text before or after the answer and
-    an abandoned, unclosed first attempt before a complete one (a long
-    reasoning-model answer that starts over) do not hide the object. When
-    the text holds several complete answers, the last one is the model's
-    final word. Nothing is repaired: an object that does not decode as
-    written is not returned.
-    """
-    decoder = json.JSONDecoder()
-    found: Optional[Dict[str, Any]] = None
-    position = text.find("{")
-    while position >= 0:
-        try:
-            value, end = decoder.raw_decode(text, position)
-        except json.JSONDecodeError:
-            end = -1
-        if end > 0 and isinstance(value, dict) and "scores" in value:
-            found = value
-            position = text.find("{", end)
-        else:
-            position = text.find("{", position + 1)
-    return found
 
 
 def _json_decode_error(text: str) -> str:
