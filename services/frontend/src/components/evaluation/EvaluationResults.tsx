@@ -1985,7 +1985,7 @@ export function EvaluationResults({
                     })}
                   </span>
                   <span className="text-red-600 dark:text-red-400">
-                    {t('evaluation.multiFieldResults.failedCount', {
+                    {t('evaluation.multiFieldResults.notPassedCount', {
                       count: evaluation.progress.samples_failed,
                     })}
                   </span>
