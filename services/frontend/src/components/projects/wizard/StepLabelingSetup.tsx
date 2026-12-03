@@ -47,12 +47,21 @@ export function StepLabelingSetup({
         <TabsList className="grid w-full grid-cols-2">
           <TabsTrigger
             value="templates"
+            className="min-w-0"
             data-testid="project-create-templates-tab"
           >
-            {t('projects.creation.wizard.step3.tabs.templates')}
+            <span className="min-w-0 truncate">
+              {t('projects.creation.wizard.step3.tabs.templates')}
+            </span>
           </TabsTrigger>
-          <TabsTrigger value="custom" data-testid="project-create-custom-tab">
-            {t('projects.creation.wizard.step3.tabs.custom')}
+          <TabsTrigger
+            value="custom"
+            className="min-w-0"
+            data-testid="project-create-custom-tab"
+          >
+            <span className="min-w-0 truncate">
+              {t('projects.creation.wizard.step3.tabs.custom')}
+            </span>
           </TabsTrigger>
         </TabsList>
 

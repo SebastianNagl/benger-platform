@@ -6,9 +6,15 @@
  * with the full task UUID and the unwrapped action row. The acceptance
  * criterion measured here: the document is never wider than the viewport and
  * dot 1 lies inside it.
+ *
+ * In French at 375 px the wizard footer later pushed Back, the draft controls
+ * and Next past the right edge (layout viewport 388 px). The footer checks
+ * below walk every step at 375 px and 320 px in French, the longest labels,
+ * and require the document to fit and Back/Cancel and the primary action to
+ * lie fully on screen.
  */
 
-import { expect, Page, test } from '@playwright/test'
+import { expect, Locator, Page, test } from '@playwright/test'
 import { APISeedingHelper } from '../helpers/api-seeding'
 import { TestHelpers } from '../helpers/test-helpers'
 import { enableWizardFeatures } from '../helpers/wizard-helpers'
@@ -17,15 +23,27 @@ const PHONE = { width: 390, height: 844 }
 
 test.use({ viewport: PHONE })
 
-async function expectNoSidewaysScroll(page: Page, where: string) {
+async function expectNoSidewaysScroll(
+  page: Page,
+  where: string,
+  width = PHONE.width,
+) {
   const { scrollWidth, innerWidth } = await page.evaluate(() => ({
     scrollWidth: document.documentElement.scrollWidth,
     innerWidth: window.innerWidth,
   }))
-  expect(innerWidth, `viewport width on ${where}`).toBe(PHONE.width)
+  expect(innerWidth, `viewport width on ${where}`).toBe(width)
   expect(scrollWidth, `document width on ${where}`).toBeLessThanOrEqual(
     innerWidth,
   )
+}
+
+async function expectOnScreen(locator: Locator, width: number, what: string) {
+  await expect(locator, what).toBeVisible()
+  const box = await locator.boundingBox()
+  expect(box, what).not.toBeNull()
+  expect(box!.x, `${what} left edge`).toBeGreaterThanOrEqual(0)
+  expect(box!.x + box!.width, `${what} right edge`).toBeLessThanOrEqual(width)
 }
 
 test.describe('Phone width (390 px)', () => {
@@ -98,3 +116,75 @@ test.describe('Phone width (390 px)', () => {
     }
   })
 })
+
+for (const width of [375, 320]) {
+  test.describe(`Wizard footer in French (${width} px)`, () => {
+    test.describe.configure({ timeout: 90000 })
+    test.use({ viewport: { width, height: 844 } })
+
+    test.beforeEach(async ({ page }) => {
+      await page.addInitScript(() => {
+        localStorage.setItem('preferred-locale', 'fr')
+      })
+      await new TestHelpers(page).login('admin', 'admin')
+    })
+
+    test('Back and the primary action stay on screen on every step', async ({
+      page,
+    }) => {
+      await page.goto('/projects/create')
+      await expect(page.locator('html')).toHaveAttribute('lang', 'fr')
+      await page
+        .locator('[data-testid="project-create-name-input"]')
+        .fill(`PhoneFooter_${Date.now()}`)
+      await enableWizardFeatures(page, [
+        'annotation',
+        'dataImport',
+        'llmGeneration',
+        'evaluation',
+      ])
+
+      const indicator = page.locator(
+        '[data-testid="project-create-step-indicator"]',
+      )
+      const next = page.locator('[data-testid="project-create-next-button"]')
+      const total = Number(await indicator.getAttribute('data-total-steps'))
+      expect(total).toBeGreaterThan(4)
+
+      for (let step = 1; step <= total; step++) {
+        await expect(indicator).toHaveAttribute('data-step', String(step))
+        const stepId = await indicator.getAttribute('data-current-step-id')
+        const where = `wizard step ${step} (${stepId})`
+
+        await expectNoSidewaysScroll(page, where, width)
+        await expectOnScreen(
+          page.locator(
+            step === 1
+              ? '[data-testid="project-create-cancel-button"]'
+              : '[data-testid="project-create-back-button"]',
+          ),
+          width,
+          `${step === 1 ? 'Cancel' : 'Back'} on ${where}`,
+        )
+        await expectOnScreen(
+          page.locator(
+            step === total
+              ? '[data-testid="project-create-submit-button"]'
+              : '[data-testid="project-create-next-button"]',
+          ),
+          width,
+          `primary action on ${where}`,
+        )
+        if (step === total) {
+          await expectOnScreen(
+            page.locator('[data-testid="project-create-target"]'),
+            width,
+            `creation target on ${where}`,
+          )
+        }
+
+        if (step < total) await next.click()
+      }
+    })
+  })
+}

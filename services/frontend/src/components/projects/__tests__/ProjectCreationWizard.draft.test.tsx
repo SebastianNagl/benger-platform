@@ -378,6 +378,36 @@ describe('ProjectCreationWizard — draft mode', () => {
     expect(draftsAPI().create).toHaveBeenCalledTimes(1)
   })
 
+  it('puts the draft controls in their own footer group between Back and the primary action', async () => {
+    // The real fit at phone width is measured in
+    // e2e/mobile/phone-width-layout.spec.ts; this checks the structure that
+    // layout relies on.
+    registerWizardDraftPolicy(policy)
+    const user = userEvent.setup()
+    render(<ProjectCreationWizard />)
+    const footer = screen.getByTestId('project-create-footer')
+    // No draft yet on step 1: only Cancel and Next, no extras group.
+    expect(
+      screen.queryByTestId('project-create-footer-extras'),
+    ).not.toBeInTheDocument()
+    expect(Array.from(footer.children)).toEqual([
+      screen.getByTestId('project-create-cancel-button'),
+      screen.getByTestId('project-create-next-button'),
+    ])
+
+    await startDraft(user)
+    const extras = screen.getByTestId('project-create-footer-extras')
+    expect(within(extras).getByTestId('wizard-draft-status')).toBeVisible()
+    expect(
+      within(extras).getByTestId('wizard-draft-discard-button'),
+    ).toBeVisible()
+    const back = screen.getByTestId('project-create-back-button')
+    const next = screen.getByTestId('project-create-next-button')
+    expect(back).toBeVisible()
+    expect(next).toBeVisible()
+    expect(Array.from(footer.children)).toEqual([back, extras, next])
+  })
+
   it('saves a few seconds after an edit', async () => {
     registerWizardDraftPolicy(policy)
     jest.useFakeTimers()
