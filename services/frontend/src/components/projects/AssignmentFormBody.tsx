@@ -224,6 +224,7 @@ export function AssignmentFormBody({
                 <TableCheckbox
                   checked={value.user_ids.includes(m.user_id)}
                   onChange={() => {}}
+                  aria-label={m.name}
                 />
                 <UserAvatar name={m.name} email={m.email ?? ''} size="sm" />
                 <div className="flex-1">
