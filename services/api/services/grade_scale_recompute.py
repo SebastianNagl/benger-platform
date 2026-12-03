@@ -64,7 +64,7 @@ from sqlalchemy.orm.attributes import flag_modified
 from grade_scale_history import latest_grade_scale_change, mark_recomputed
 from models import EvaluationRun, TaskEvaluation, User
 from project_models import Project, TaskRubric
-from rubric_structure import grade_for_rubric
+from rubric_structure import grade_for_rubric, grade_scale_is_default
 
 logger = logging.getLogger(__name__)
 
@@ -278,10 +278,13 @@ def _scan(db: Session, project: Project) -> _Scan:
 def _scale_source(project: Project, scan: _Scan) -> str:
     """Which step of ``resolve_grade_scale`` governs this project's grades."""
     config = project.evaluation_config
-    if isinstance(config, dict) and isinstance(config.get("grade_scale"), dict):
+    scale = config.get("grade_scale") if isinstance(config, dict) else None
+    if isinstance(scale, dict) and not grade_scale_is_default(scale):
         return "project"
     if "rubric" in scan.sources:
         return "rubric"
+    if isinstance(scale, dict):
+        return "project"
     return "default"
 
 

@@ -59,6 +59,7 @@ from project_models import (
     TaskRubric,
 )
 from project_schemas import ProjectResponse
+from rubric_structure import with_sheet_default_marker
 from routers.projects.helpers import require_org_key_own_organization
 from services.project_access import get_project_access_tier_async
 from services.label_config.validator import LabelConfigValidator
@@ -388,6 +389,8 @@ async def create_wizard_draft(
         # Same default as plain project creation: the steps stay visible when
         # the wizard hides the reference solution.
         annotator_step_detail_after_submit=True,
+        # A new project: its first grading-sheet method brings the 40 % key.
+        evaluation_config=with_sheet_default_marker(None),
     )
     db.add(project)
     await db.flush()

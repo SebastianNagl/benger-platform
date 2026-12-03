@@ -63,6 +63,7 @@ from project_purge import (
     supersede_if_stale_async,
 )
 from project_schemas import PaginatedResponse, ProjectCreate, ProjectResponse, ProjectUpdate
+from rubric_structure import with_sheet_default_grade_scale, with_sheet_default_marker
 from routers.projects.deps import ProjectAccess, require_project_access
 from routers.projects.helpers import (
     apply_generation_stats,
@@ -628,6 +629,9 @@ async def create_project(
         # solution is hidden; NULL ("follow the reference") is legacy only.
         annotator_step_detail_after_submit=True,
         grading_release_mode=project.grading_release_mode,
+        # A project created from 2.109 on gets the 40 % key with its first
+        # grading-sheet method (rubric_structure.with_sheet_default_grade_scale).
+        evaluation_config=with_sheet_default_marker(None),
     )
 
     db.add(db_project)
@@ -943,6 +947,12 @@ async def update_project(
             eval_config_before = project.evaluation_config or {}
             eval_config_after = merge_evaluation_config(eval_config_before, eval_config_body)
             validate_evaluation_config_write(eval_config_body, eval_config_after)
+            # A marked project's first grading-sheet method brings the 40 %
+            # key, as on the eval-config PUT
+            # (rubric_structure.with_sheet_default_grade_scale).
+            eval_config_after = with_sheet_default_grade_scale(
+                eval_config_before, eval_config_after, eval_config_body
+            )
             # Same audit as the eval-config PUT: the key's trail is
             # server-owned and every change of the key is appended.
             eval_config_after = apply_grade_scale_write(

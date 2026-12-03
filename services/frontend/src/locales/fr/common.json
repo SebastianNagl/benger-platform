@@ -9639,7 +9639,7 @@
     "projectEnable": "Définir un barème personnalisé",
     "projectClear": "Utiliser le barème standard",
     "projectSaveError": "Impossible d'enregistrer le barème de notation.",
-    "wizardHint": "Facultatif : la table de conversion des points en points de note de ce projet. Sans barème personnalisé, le standard s'applique (réussite à partir de 50 % du total des points). Le barème peut être modifié ultérieurement sur la page du projet.",
+    "wizardHint": "Facultatif : la table de conversion des points en points de note de ce projet. Sans barème personnalisé, un projet noté avec une grille d'évaluation utilise le barème de réussite à partir de 40 % du total des points, tout autre projet le standard (réussite à partir de 50 %). Le barème peut être modifié ultérieurement sur la page du projet.",
     "builderHint": "Facultatif : une table personnalisée de conversion des points en points de note pour l'examen généré. Sans barème personnalisé, le standard s'applique (réussite à partir de 50 %).",
     "driftOne": "1 notation a été calculée avec un autre barème de notation.",
     "driftMany": "{count} notations ont été calculées avec un autre barème de notation.",

@@ -2736,3 +2736,43 @@ API change).
     retried or the job has no time left for another try.
   - A custom model row may declare `enable_thinking` in its
     `reasoning_config`; it is sent as `chat_template_kwargs`.
+2.109 (2026-12-03): a project created from now on that starts to grade on a
+  grading sheet gets the 40 % Notenschlüssel; projects created before keep
+  theirs.
+  - `rubric_structure.SHEET_DEFAULT_GRADE_PRESET` (`uebungsklausur`),
+    `SHEET_DEFAULT_MARKER_KEY` (`grade_scale_default`),
+    `with_sheet_default_marker(config)`, `HUMAN_SHEET_METRIC`,
+    `grades_on_sheet(project_config)`,
+    `with_sheet_default_grade_scale(stored, written, body=None)`,
+    `GRADE_SCALE_ORIGIN_KEY`, `DEFAULT_GRADE_SCALE_ORIGIN`,
+    `grade_scale_is_default(scale)` and
+    `register_key_grading_metric(metric)` /
+    `unregister_key_grading_metric(metric)`.
+  - `POST /api/projects`, `POST /api/projects/wizard-drafts`, the coding
+    project creation and the project import mark the new project's
+    `evaluation_config` with `grade_scale_default: "uebungsklausur"`. The
+    marker is server-owned: every write keeps the stored one and ignores a
+    body's (`merge_evaluation_config`, the import drops an exported one).
+    An import that brings gradings stays unmarked. A document that holds
+    only the marker counts as no config, so the first
+    `GET .../evaluation-config` still builds one.
+  - Only a marked project gets the key: a write that gives it its first
+    grading-sheet method (a sheet judge or the human Korrektur by
+    Bewertungsbogen, not a method on its own scale) writes it when the stored
+    document has no enabled method that already gives Notenpunkte off the
+    key (`llm_judge_falloesung`, `korrektur_falloesung` or a metric an
+    overlay registers with `register_key_grading_metric`; metrics without
+    Notenpunkte such as `bleu` or `exact_match` do not count),
+    neither document stores a key, the request sent none and the key never
+    changed before. The eval-config PUT, the project PATCH, a run that stores
+    its inline configs and the project import apply it. The extended exam
+    router calls it for its own writes and marks the exams it creates with
+    `with_sheet_default_marker`.
+  - The key it writes carries `origin: "default"`. `resolve_grade_scale` and
+    `grade_for_rubric` let such a key yield to a sheet's own key, whether the
+    sheet was stored before the method or after; a sheet without a key of
+    its own grades on it. A key sent in a PUT or PATCH body is somebody's
+    choice: its `origin` is dropped, so sending the default key back makes it
+    the exam's key, which wins over sheet keys as before. The change of
+    origin is a change of the key (`grade_scale_changed`), recorded in the
+    trail and re-mirrored. `normalize_grade_scale` keeps `origin: "default"`.
