@@ -4930,7 +4930,7 @@
       "consistency": "Cohérence",
       "allStatus": "Tous les statuts",
       "passedOnly": "Réussis uniquement",
-      "failedOnly": "Échoués uniquement",
+      "failedOnly": "Non réussis uniquement",
       "groundTruth": "Référence",
       "prediction": "Prédiction",
       "allMetrics": "Toutes les métriques",
@@ -4942,7 +4942,11 @@
       "previous": "Précédent",
       "next": "Suivant",
       "model": "Modèle",
-      "judgeResponse": "{metric} : réponse du juge"
+      "judgeResponse": "{metric} : réponse du juge",
+      "erroredOnly": "Erreurs uniquement",
+      "statusPassed": "Réussi",
+      "statusFailed": "Non réussi",
+      "statusErrored": "Erreur : non évalué"
     },
     "metricSelector": {
       "selectMetrics": "Sélectionner les métriques",
@@ -6562,7 +6566,10 @@
         "sideNotSelected": "N'évalue que le côté que cette exécution a omis (aucun modèle ou aucun annotateur sélectionné).",
         "classifierUnavailable": "Association impossible : le worker ne peut pas déterminer quel côté doit être évalué.",
         "other": "N'a rien trouvé à évaluer."
-      }
+      },
+      "errored": "Erreurs",
+      "erroredHint": "Non évalués, hors du taux de réussite",
+      "passRateNone": "Rien évalué"
     },
     "human": {
       "likert": {
@@ -7652,7 +7659,8 @@
       "duration": "Durée"
     },
     "loadFailed": "Impossible de charger les exécutions",
-    "samplesErrored": "{count} en erreur"
+    "samplesErrored": "{count} en erreur",
+    "submissions": "Copies rendues"
   },
   "generations": {
     "detail": {

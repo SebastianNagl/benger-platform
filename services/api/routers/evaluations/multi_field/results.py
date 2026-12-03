@@ -42,6 +42,62 @@ async def _model_name(db: AsyncSession, model_id) -> Optional[str]:
     ).scalar_one_or_none()
 
 
+def _count(value) -> int:
+    """A stored or counted number as an int, 0 for anything else (a mock, None)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return 0
+    return int(value)
+
+
+async def _sample_outcomes(db: AsyncSession, evaluation) -> Dict[str, Any]:
+    """How the run's samples ended: ``passed`` and ``failed`` are graded rows,
+    ``errored`` rows with an error (a judge answer cut off at its budget, a
+    failed call, an ungradeable pair) that hold no grade. ``pass_rate`` is
+    over the graded rows only (None when nothing was graded), so a crashed
+    judge never reads as a failed student.
+
+    Counted from the rows: the run's stored counters
+    (``eval_metadata.samples_passed/failed``) counted an error row as failed.
+    A run without rows falls back to those counters.
+    """
+    from models import TaskEvaluation
+    from sqlalchemy import and_, func, or_
+
+    errored_row = or_(
+        TaskEvaluation.error_type.isnot(None),
+        TaskEvaluation.error_message.isnot(None),
+    )
+    meta = evaluation.eval_metadata if isinstance(evaluation.eval_metadata, dict) else {}
+    try:
+        row = (
+            await db.execute(
+                select(
+                    func.count(TaskEvaluation.id),
+                    func.count(TaskEvaluation.id).filter(errored_row),
+                    func.count(TaskEvaluation.id).filter(
+                        and_(~errored_row, TaskEvaluation.passed.is_(True))
+                    ),
+                ).where(TaskEvaluation.evaluation_id == evaluation.id)
+            )
+        ).one()
+        total, errored, passed = (_count(v) for v in row)
+    except Exception:
+        total = errored = passed = 0
+    if total > 0:
+        failed = total - errored - passed
+    else:
+        passed = _count(meta.get("samples_passed"))
+        errored = _count(meta.get("samples_errored"))
+        failed = max(0, _count(meta.get("samples_failed")) - errored)
+    graded = passed + failed
+    return {
+        "passed": passed,
+        "failed": failed,
+        "errored": errored,
+        "pass_rate": passed / graded if graded else None,
+    }
+
+
 async def _evaluated_models(db: AsyncSession, model_id, eval_metadata) -> List[Dict[str, Any]]:
     """The models a run graded with their names here (``name`` None for a
     model this instance does not list)."""
@@ -515,6 +571,9 @@ async def get_evaluation_run_results(
             "samples_passed": evaluation.eval_metadata.get("samples_passed", 0),
             "samples_failed": evaluation.eval_metadata.get("samples_failed", 0),
             "samples_skipped": evaluation.eval_metadata.get("samples_skipped", 0),
+            # Passed, failed and errored samples counted from the rows, and
+            # the pass rate over the graded ones: the summary tiles read this.
+            "sample_outcomes": await _sample_outcomes(db, evaluation),
             "has_sample_results": bool(_has_samples) if isinstance(_has_samples, (bool, int)) else False,
             # Multi-run / multi-judge bookkeeping (migration 042). The frontend
             # uses `eval_metadata.judges_by_config` to render the Judges & Läufe

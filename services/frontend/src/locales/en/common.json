@@ -4930,7 +4930,7 @@
       "consistency": "Consistency",
       "allStatus": "All Status",
       "passedOnly": "Passed Only",
-      "failedOnly": "Failed Only",
+      "failedOnly": "Failed only",
       "groundTruth": "Ground Truth",
       "prediction": "Prediction",
       "allMetrics": "All Metrics",
@@ -4942,7 +4942,11 @@
       "previous": "Previous",
       "next": "Next",
       "model": "Model",
-      "judgeResponse": "{metric}: judge's answer"
+      "judgeResponse": "{metric}: judge's answer",
+      "erroredOnly": "Errors only",
+      "statusPassed": "Passed",
+      "statusFailed": "Failed",
+      "statusErrored": "Error: not graded"
     },
     "metricSelector": {
       "selectMetrics": "Select Metrics",
@@ -7479,7 +7483,10 @@
         "sideNotSelected": "Grades only the side this run left out (no model or no annotator selected).",
         "classifierUnavailable": "Could not be classified: the worker cannot tell which side to grade.",
         "other": "Found nothing to grade."
-      }
+      },
+      "errored": "Errors",
+      "erroredHint": "Not graded, not counted in the pass rate",
+      "passRateNone": "Nothing graded"
     },
     "human": {
       "likert": {
@@ -7652,7 +7659,8 @@
       "duration": "Duration"
     },
     "loadFailed": "Failed to load runs",
-    "samplesErrored": "{count} with errors"
+    "samplesErrored": "{count} with errors",
+    "submissions": "Submissions"
   },
   "generations": {
     "detail": {

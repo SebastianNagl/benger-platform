@@ -40,6 +40,7 @@ import {
   CheckCircleIcon,
   ChevronDownIcon,
   ChevronUpIcon,
+  ExclamationTriangleIcon,
   XCircleIcon,
 } from '@heroicons/react/24/outline'
 import {
@@ -126,8 +127,24 @@ interface SampleResult {
   metrics: Record<string, unknown>
   passed: boolean
   confidence_score: number | null
+  /** Set on a row that holds no grade (with or without a message). */
+  error_type?: string | null
   error_message: string | null
   processing_time_ms: number | null
+}
+
+/**
+ * How a sample ended. A row with an error holds no grade (the judge answer
+ * was cut off or the call failed): it is neither passed nor failed, so a
+ * crashed judge never looks like a failed student.
+ */
+export type SampleStatus = 'passed' | 'failed' | 'errored'
+
+export function sampleStatus(
+  sample: Pick<SampleResult, 'passed' | 'error_type' | 'error_message'>,
+): SampleStatus {
+  if (sample.error_type || sample.error_message) return 'errored'
+  return sample.passed ? 'passed' : 'failed'
 }
 
 /**
@@ -262,17 +279,46 @@ export function SampleResultsTable({
   const columns = useMemo<ColumnDef<SampleTableFeatures, SampleResult>[]>(
     () => [
       {
-        accessorKey: 'passed',
+        id: 'status',
+        accessorFn: (sample) => sampleStatus(sample),
+        filterFn: 'equals',
         header: t('evaluation.sampleResultsTable.status'),
-        cell: ({ row }) => (
-          <div className="flex items-center justify-center">
-            {row.original.passed ? (
-              <CheckCircleIcon className="h-5 w-5 text-emerald-500" />
-            ) : (
-              <XCircleIcon className="h-5 w-5 text-red-500" />
-            )}
-          </div>
-        ),
+        cell: ({ row }) => {
+          const status = sampleStatus(row.original)
+          const label =
+            status === 'errored'
+              ? row.original.error_message ||
+                t('evaluation.sampleResultsTable.statusErrored')
+              : t(
+                  status === 'passed'
+                    ? 'evaluation.sampleResultsTable.statusPassed'
+                    : 'evaluation.sampleResultsTable.statusFailed',
+                )
+          return (
+            <div
+              className="flex items-center justify-center"
+              title={label}
+              data-testid={`sample-status-${status}`}
+            >
+              {status === 'errored' ? (
+                <ExclamationTriangleIcon
+                  className="h-5 w-5 text-amber-500"
+                  aria-label={t('evaluation.sampleResultsTable.statusErrored')}
+                />
+              ) : status === 'passed' ? (
+                <CheckCircleIcon
+                  className="h-5 w-5 text-emerald-500"
+                  aria-label={label}
+                />
+              ) : (
+                <XCircleIcon
+                  className="h-5 w-5 text-red-500"
+                  aria-label={label}
+                />
+              )}
+            </div>
+          )
+        },
         size: 80,
       },
       {
@@ -515,10 +561,8 @@ export function SampleResultsTable({
             onValueChange={(value) => {
               setStatusFilter(value)
               table
-                .getColumn('passed')
-                ?.setFilterValue(
-                  value === 'all' ? undefined : value === 'passed',
-                )
+                .getColumn('status')
+                ?.setFilterValue(value === 'all' ? undefined : value)
             }}
           >
             <SelectTrigger>
@@ -535,6 +579,9 @@ export function SampleResultsTable({
               </SelectItem>
               <SelectItem value="failed">
                 {t('evaluation.sampleResultsTable.failedOnly')}
+              </SelectItem>
+              <SelectItem value="errored">
+                {t('evaluation.sampleResultsTable.erroredOnly')}
               </SelectItem>
             </SelectContent>
           </Select>

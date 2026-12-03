@@ -153,6 +153,71 @@ describe('SampleResultsTable Component', () => {
     })
   })
 
+  describe('error rows', () => {
+    // A row whose judge call was cut off or failed holds no grade: it gets
+    // its own status, not the red X of a failed grade.
+    const TRUNCATED =
+      'judge response was truncated before the JSON completed (finish_reason=length)'
+    const rows = [
+      { ...mockSampleResults[0], id: 'ok' },
+      { ...mockSampleResults[1], id: 'fail' },
+      {
+        ...mockSampleResults[1],
+        id: 'err',
+        task_id: 'task-errored-0000',
+        metrics: {},
+        error_type: 'truncated',
+        error_message: TRUNCATED,
+      },
+      {
+        ...mockSampleResults[1],
+        id: 'err-no-message',
+        task_id: 'task-ungradeable',
+        metrics: {},
+        error_type: 'ungradeable',
+        error_message: null,
+      },
+    ]
+
+    it('shows the error icon with the message as tooltip, not the failed X', () => {
+      render(<SampleResultsTable data={rows} />)
+
+      const errored = screen.getAllByTestId('sample-status-errored')
+      expect(errored).toHaveLength(2)
+      expect(errored[0]).toHaveAttribute('title', TRUNCATED)
+      expect(errored[1]).toHaveAttribute('title', 'Error: not graded')
+      expect(errored[0].querySelector('svg.text-amber-500')).toBeInTheDocument()
+      expect(errored[0].querySelector('svg.text-red-500')).toBeNull()
+      expect(screen.getAllByTestId('sample-status-failed')).toHaveLength(1)
+      expect(screen.getByTestId('sample-status-failed')).toHaveAttribute(
+        'title',
+        'Failed',
+      )
+      expect(screen.getByTestId('sample-status-passed')).toHaveAttribute(
+        'title',
+        'Passed',
+      )
+    })
+
+    it('filters errors apart from failed grades', async () => {
+      const user = userEvent.setup()
+      render(<SampleResultsTable data={rows} />)
+
+      await user.selectOptions(screen.getByRole('combobox'), 'errored')
+      await waitFor(() =>
+        expect(screen.queryByTestId('sample-status-failed')).toBeNull(),
+      )
+      expect(screen.getAllByTestId('sample-status-errored')).toHaveLength(2)
+      expect(screen.queryByTestId('sample-status-passed')).toBeNull()
+
+      await user.selectOptions(screen.getByRole('combobox'), 'failed')
+      await waitFor(() =>
+        expect(screen.queryByTestId('sample-status-errored')).toBeNull(),
+      )
+      expect(screen.getAllByTestId('sample-status-failed')).toHaveLength(1)
+    })
+  })
+
   describe('task ID column', () => {
     it('displays truncated task IDs', () => {
       render(<SampleResultsTable data={mockSampleResults} />)

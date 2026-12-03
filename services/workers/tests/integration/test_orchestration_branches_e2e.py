@@ -381,7 +381,9 @@ def test_cell_metric_error_persists_error_row_and_fails_the_run(
     assert "metric kaboom" in fresh.error_message
     assert fresh.samples_evaluated == 1
     meta = fresh.eval_metadata or {}
-    assert int(meta.get("samples_failed", 0)) == 1
+    # The error row is counted as errored, not as a failed grade.
+    assert int(meta.get("samples_errored", 0)) == 1
+    assert int(meta.get("samples_failed", 0)) == 0
 
 
 # ---------------------------------------------------------------------------

@@ -43,6 +43,9 @@ class SampleEvaluationResult(BaseModel):
     passed: bool
     confidence_score: Optional[float] = None
 
+    # A row with either set holds no grade: its judge call was cut off or
+    # failed, or the pair could not be graded (``ungradeable``).
+    error_type: Optional[str] = None
     error_message: Optional[str] = None
     processing_time_ms: Optional[int] = None
     created_at: datetime

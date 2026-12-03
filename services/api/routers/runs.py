@@ -77,6 +77,13 @@ class RunSummary(BaseModel):
     # call): a completed run with some shows the count next to its samples.
     samples_errored: Optional[int] = None
     metrics: Optional[List[str]] = None
+    # Evaluation runs: the run graded submitted answers (no model output),
+    # so its target is the submissions, not a model.
+    graded_submissions: Optional[bool] = None
+    # The names of the run's models (target, judges; a generation run's
+    # model) by id, as the run page names them: a custom model's id is a
+    # random custom-<uuid>. A model this instance does not list is missing.
+    model_names: Optional[Dict[str, str]] = None
 
     # Analysis-specific: the run's name, the rows of the frame it read, the
     # estimates it stored, the hash of its normalized spec and the engine
@@ -171,6 +178,22 @@ def _samples_errored(eval_metadata: Optional[Dict[str, Any]]) -> Optional[int]:
     return int(value)
 
 
+#: Run types whose subjects are submitted answers: the human-graded runs and
+#: the grading on submit.
+_SUBMISSION_RUN_TYPES = frozenset({"immediate", "korrektur_falloesung", "korrektur_custom", "korrektur_feedback"})
+
+
+def _graded_submissions(eval_metadata: Optional[Dict[str, Any]]) -> bool:
+    """Whether the run graded submitted answers: a grading on submit or a
+    human-graded run, or a batch run that dispatched answer cells."""
+    if not isinstance(eval_metadata, dict):
+        return False
+    if eval_metadata.get("evaluation_type") in _SUBMISSION_RUN_TYPES:
+        return True
+    ann_cells = eval_metadata.get("ann_cells_dispatched")
+    return isinstance(ann_cells, int) and not isinstance(ann_cells, bool) and ann_cells > 0
+
+
 def _evaluation_to_summary(row: EvaluationRun, project_titles: Dict[str, str]) -> RunSummary:
     return RunSummary(
         id=row.id,
@@ -188,6 +211,7 @@ def _evaluation_to_summary(row: EvaluationRun, project_titles: Dict[str, str]) -
         samples_errored=_samples_errored(row.eval_metadata),
         judge_models=_extract_judge_models(row.eval_metadata),
         metrics=_extract_metric_names(row.eval_metadata),
+        graded_submissions=_graded_submissions(row.eval_metadata),
     )
 
 
@@ -636,6 +660,62 @@ async def _hidden_analysis_runs_filter(db: AsyncSession, user: User, where: list
     return ~or_(*[AnalysisRun.reads_project(pid) for pid in hidden])
 
 
+async def _fill_judges_from_judge_runs(db: AsyncSession, items: List[RunSummary]) -> None:
+    """Judges of the runs whose configs do not name one, from their judge
+    runs: a grading on submit records only the ids of the configs it ran."""
+    from models import EvaluationJudgeRun
+
+    missing = [item.id for item in items if not item.judge_models]
+    if not missing:
+        return
+    rows = (
+        await db.execute(
+            select(EvaluationJudgeRun.evaluation_id, EvaluationJudgeRun.judge_model_id)
+            .where(
+                EvaluationJudgeRun.evaluation_id.in_(missing),
+                EvaluationJudgeRun.judge_model_id.isnot(None),
+            )
+            .order_by(
+                EvaluationJudgeRun.evaluation_id,
+                EvaluationJudgeRun.run_index,
+                EvaluationJudgeRun.judge_model_id,
+            )
+        )
+    ).all()
+    judges: Dict[str, List[str]] = {}
+    for evaluation_id, judge_model_id in rows:
+        seen = judges.setdefault(evaluation_id, [])
+        if judge_model_id not in seen:
+            seen.append(judge_model_id)
+    for item in items:
+        if not item.judge_models and judges.get(item.id):
+            item.judge_models = judges[item.id]
+
+
+async def _fill_model_names(db: AsyncSession, items: List[RunSummary]) -> None:
+    """``model_names`` of each run: one lookup of ``LLMModel.name`` for the
+    page, the name the run page shows (results ``_model_name``)."""
+    from models import LLMModel
+
+    def run_model_ids(item: RunSummary) -> List[str]:
+        ids = [*(item.evaluated_model_ids or []), *(item.judge_models or [])]
+        if item.type == "generation" and item.model_id:
+            ids.append(item.model_id)
+        return [m for m in ids if isinstance(m, str) and m]
+
+    wanted = {m for item in items for m in run_model_ids(item)}
+    if not wanted:
+        return
+    names = dict(
+        (
+            await db.execute(select(LLMModel.id, LLMModel.name).where(LLMModel.id.in_(wanted)))
+        ).all()
+    )
+    for item in items:
+        found = {m: names[m] for m in run_model_ids(item) if names.get(m)}
+        item.model_names = found or None
+
+
 @router.get("", response_model=PaginatedRunsResponse)
 async def list_runs(
     request: Request,
@@ -707,4 +787,8 @@ async def list_runs(
 
     titles = await _project_titles_map(db, list({r.project_id for r in rows}))
     items = [to_summary(r, titles) for r in rows]
+    if type == "evaluation":
+        await _fill_judges_from_judge_runs(db, items)
+    if type in ("evaluation", "generation"):
+        await _fill_model_names(db, items)
     return PaginatedRunsResponse(items=items, total=total, page=page, page_size=page_size)

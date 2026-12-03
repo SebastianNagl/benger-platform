@@ -4930,7 +4930,7 @@
       "consistency": "Konsistenz",
       "allStatus": "Alle Status",
       "passedOnly": "Nur bestanden",
-      "failedOnly": "Nur fehlgeschlagen",
+      "failedOnly": "Nur nicht bestanden",
       "groundTruth": "Referenz",
       "prediction": "Vorhersage",
       "allMetrics": "Alle Metriken",
@@ -4942,7 +4942,11 @@
       "previous": "Zurück",
       "next": "Weiter",
       "model": "Modell",
-      "judgeResponse": "{metric}: Antwort des Judges"
+      "judgeResponse": "{metric}: Antwort des Judges",
+      "erroredOnly": "Nur Fehler",
+      "statusPassed": "Bestanden",
+      "statusFailed": "Nicht bestanden",
+      "statusErrored": "Fehler: nicht bewertet"
     },
     "metricSelector": {
       "selectMetrics": "Metriken auswählen",
@@ -6562,7 +6566,10 @@
         "sideNotSelected": "Bewertet nur die Seite, die dieser Lauf ausgelassen hat (kein Modell oder keine Annotator:in ausgewählt).",
         "classifierUnavailable": "Konnte nicht zugeordnet werden: Der Worker kann nicht erkennen, welche Seite bewertet werden soll.",
         "other": "Hat nichts zum Bewerten gefunden."
-      }
+      },
+      "errored": "Fehler",
+      "erroredHint": "Nicht bewertet, zählt nicht zur Bestehensquote",
+      "passRateNone": "Nichts bewertet"
     },
     "human": {
       "likert": {
@@ -7652,7 +7659,8 @@
       "duration": "Dauer"
     },
     "loadFailed": "Die Läufe konnten nicht geladen werden",
-    "samplesErrored": "{count} mit Fehler"
+    "samplesErrored": "{count} mit Fehler",
+    "submissions": "Abgaben"
   },
   "generations": {
     "detail": {
