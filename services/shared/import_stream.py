@@ -3813,6 +3813,50 @@ def _create_imported_project(
     ctx.organization_id = owning_organization_id
 
 
+def _default_imported_grade_scale(ctx: "_FullImportContext") -> None:
+    """Give an imported project that grades on a grading sheet the 40 % key,
+    as a project created in the app gets it
+    (``rubric_structure.with_sheet_default_grade_scale``).
+
+    Left alone: a copy that stores a key or a key history, and a copy that
+    brings gradings (``task_evaluations``) or a sheet with a key of its own.
+    Its grades were computed on the key it had, so a copy of an exam keeps
+    grading the way the original does. The sheets' task-data mirrors show
+    the new key in the same transaction.
+    """
+    from sqlalchemy.orm.attributes import flag_modified
+
+    from grade_scale_history import apply_grade_scale_write
+    from rubric_structure import with_sheet_default_grade_scale
+    from task_rubric_service import remirror_project_rubrics_sync
+
+    if ctx.te_seen:
+        return
+    db = ctx.db
+    db.flush()
+    project = db.get(Project, ctx.new_project_id)
+    config = project.evaluation_config if project is not None else None
+    defaulted = with_sheet_default_grade_scale(None, config)
+    if defaulted is config:
+        return
+    sheet_with_own_key = db.execute(
+        select(
+            exists().where(
+                TaskRubric.project_id == ctx.new_project_id,
+                # An absent key is stored as JSON null, not SQL NULL.
+                func.jsonb_typeof(TaskRubric.grade_scale) == "object",
+            )
+        )
+    ).scalar()
+    if sheet_with_own_key:
+        return
+    project.evaluation_config = apply_grade_scale_write(
+        config, defaulted, actor_id=ctx.user_id
+    )
+    flag_modified(project, "evaluation_config")
+    remirror_project_rubrics_sync(db, project.id, project.evaluation_config)
+
+
 def _notify_project_imported(ctx: "_FullImportContext", new_title: str) -> None:
     """Best-effort 'project created' notification for a freshly-imported project.
 
@@ -4247,6 +4291,7 @@ def run_ndjson_import(
             400, "Truncated NDJSON export: missing end record"
         )
     ctx.variant_designs.finalize()
+    _default_imported_grade_scale(ctx)
 
     result = _commit(
         db,
@@ -4457,6 +4502,7 @@ def run_full_project_import(
     for par_data in _stream_rows(db, fileobj, "post_annotation_responses.item"):
         _insert_post_annotation_response(ctx, par_data)
     ctx.variant_designs.finalize()
+    _default_imported_grade_scale(ctx)
 
     # Commit all changes
     result = _commit(

@@ -2736,3 +2736,17 @@ API change).
     retried or the job has no time left for another try.
   - A custom model row may declare `enable_thinking` in its
     `reasoning_config`; it is sent as `chat_template_kwargs`.
+2.109 (2026-12-03): a project that starts to grade on a grading sheet gets
+  the 40 % Notenschlüssel.
+  - `rubric_structure.SHEET_DEFAULT_GRADE_PRESET` (`uebungsklausur`),
+    `HUMAN_SHEET_METRIC`, `grades_on_sheet(project_config)` and
+    `with_sheet_default_grade_scale(stored, written, body=None)`: a write of
+    `evaluation_config` that gives a project its first grading-sheet method
+    (a sheet judge or the human Korrektur by Bewertungsbogen, not a method
+    on its own scale) writes that key when neither document stores a key,
+    the request sent none and the key never changed before. A project that
+    already grades on a sheet without a key keeps the platform default
+    (`standard`, 50 %). The eval-config PUT, the project PATCH, a run that
+    stores its inline configs and the project import apply it; the import
+    leaves a copy alone that brings gradings or a sheet with its own key.
+    The extended exam router calls it for its own writes.

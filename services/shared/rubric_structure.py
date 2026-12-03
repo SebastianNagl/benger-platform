@@ -1197,6 +1197,81 @@ def grade_scale_applies(project_config: Any) -> bool:
     return not all(metric_has_own_scale(c.get("metric")) for c in enabled)
 
 
+#: The Notenschlüssel a project gets when it starts to grade on a grading
+#: sheet without a key of its own: the key examiners use for their exams,
+#: which passes at 40 %. A project that stores no key keeps the platform
+#: default (``standard``, 50 %), so the projects that already grade without
+#: one keep their grades; only the moment a project gains its first sheet
+#: method writes this key (``with_sheet_default_grade_scale``).
+SHEET_DEFAULT_GRADE_PRESET = "uebungsklausur"
+
+#: The human grading by Bewertungsbogen, which grades on the task's sheet
+#: like the sheet judges do.
+HUMAN_SHEET_METRIC = "korrektur_custom"
+
+
+def grades_on_sheet(project_config: Any) -> bool:
+    """Whether this ``evaluation_config`` has a method that grades on the
+    task's grading sheet and reads its grade off the Notenschlüssel: a sheet
+    judge (``task_rubric_resolution.is_rubric_judge``) or the human
+    Korrektur by Bewertungsbogen, switched on or not, unless the method
+    grades on a scale of its own (``metric_has_own_scale``)."""
+    from task_rubric_resolution import is_rubric_judge
+
+    if not isinstance(project_config, dict):
+        return False
+    configs = project_config.get("evaluation_configs")
+    if not isinstance(configs, list):
+        return False
+    return any(
+        isinstance(c, dict)
+        and not metric_has_own_scale(c.get("metric"))
+        and (is_rubric_judge(c) or c.get("metric") == HUMAN_SHEET_METRIC)
+        for c in configs
+    )
+
+
+def with_sheet_default_grade_scale(
+    stored_config: Any, written_config: Any, body: Any = None
+) -> Any:
+    """The written ``evaluation_config`` with the 40 % key when this write
+    gives the project its first grading-sheet method.
+
+    The key (``SHEET_DEFAULT_GRADE_PRESET``) is written only when the stored
+    document had no sheet method (``grades_on_sheet``), the written one has
+    one, neither stores a key, the request did not send one (``body``, the
+    request's own document, saying anything about ``grade_scale`` is a
+    choice, an explicit null included) and nobody ever set or cleared the
+    key (an entry in ``grade_scale_history`` of either document). Any other write is returned
+    unchanged, so a key someone chose is never replaced and a project that
+    already grades on a sheet with the platform default keeps it.
+
+    Pure: returns a new document when it adds the key, never mutates its
+    inputs. Call it before ``grade_scale_history.apply_grade_scale_write``,
+    which then records the new key in the trail.
+    """
+    from grade_scale_history import GRADE_SCALE_KEY, HISTORY_KEY
+
+    if not isinstance(written_config, dict):
+        return written_config
+    stored = stored_config if isinstance(stored_config, dict) else {}
+    if isinstance(body, dict) and GRADE_SCALE_KEY in body:
+        return written_config
+    if written_config.get(GRADE_SCALE_KEY) is not None:
+        return written_config
+    if (
+        stored.get(GRADE_SCALE_KEY) is not None
+        or stored.get(HISTORY_KEY)
+        or written_config.get(HISTORY_KEY)
+    ):
+        return written_config
+    if grades_on_sheet(stored) or not grades_on_sheet(written_config):
+        return written_config
+    out = dict(written_config)
+    out[GRADE_SCALE_KEY] = grade_scale_from_preset(SHEET_DEFAULT_GRADE_PRESET)
+    return out
+
+
 def rubric_mirror_text(rubric: Any, project_config: Any) -> str:
     """The ``task.data["bewertungsbogen"]`` text of a sheet: its rendering,
     ending in the key that grades the exam where one does

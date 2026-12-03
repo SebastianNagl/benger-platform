@@ -36,6 +36,7 @@ from services.label_config.project_expansion import (
 )
 from services.grade_scale_recompute import grade_scale_drift, recompute_grade_scale
 from project_models import Project
+from rubric_structure import with_sheet_default_grade_scale
 from routers.evaluations.helpers import extract_metric_name
 from services.project_access import check_project_accessible_async
 from label_config_repeater import has_repeater
@@ -943,6 +944,9 @@ def update_project_evaluation_config(
         merged = merge_evaluation_config(stored_config, config)
         validate_evaluation_config_write(config, merged)
         eval_configs_list = config.get("evaluation_configs") or config.get("multi_field_evaluations") or []
+        # A project that gets its first grading-sheet method without a key
+        # of its own gets the 40 % key (rubric_structure.SHEET_DEFAULT_GRADE_PRESET).
+        merged = with_sheet_default_grade_scale(stored_config, merged, config)
 
         # Every Notenschlüssel change is recorded — the key
         # retroactively rewrites grades people have already seen, so a grade

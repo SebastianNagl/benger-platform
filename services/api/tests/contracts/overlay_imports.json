@@ -1,5 +1,5 @@
 {
-  "generated_from": "ade39c8e9dd43c136f15e1f7d01e6de86343bedb",
+  "generated_from": "19a9ad8cf9754d3f16e13600a7d788e2cd1c0746",
   "api_shared": [
     {
       "module": "account_activation",
@@ -780,9 +780,23 @@
     },
     {
       "module": "grade_scale_history",
+      "name": "apply_grade_scale_write",
+      "importers": [
+        "benger_extended/api/routers/bewertungsbogen.py"
+      ]
+    },
+    {
+      "module": "grade_scale_history",
       "name": "carry_grade_scale_history",
       "importers": [
         "benger_extended/api/routers/student_exams.py"
+      ]
+    },
+    {
+      "module": "grade_scale_history",
+      "name": "grade_scale_changed",
+      "importers": [
+        "benger_extended/api/routers/bewertungsbogen.py"
       ]
     },
     {
@@ -1117,6 +1131,7 @@
       "module": "models",
       "name": "LLMModel",
       "importers": [
+        "benger_extended/api/routers/korrektur_grades.py",
         "benger_extended/api/routers/synthetic.py",
         "benger_extended/rubric_jobs.py",
         "benger_extended/workers/bewertungsbogen_tasks.py",
@@ -2085,9 +2100,11 @@
         "benger_extended/api/routers/feedback_review.py",
         "benger_extended/api/routers/immediate_evaluation.py",
         "benger_extended/api/routers/korrektur.py",
+        "benger_extended/api/routers/korrektur_grades.py",
         "benger_extended/api/routers/rubric_review.py",
         "benger_extended/api/routers/student_exams.py",
         "benger_extended/exam_readiness.py",
+        "benger_extended/korrektur_basis.py",
         "benger_extended/lti/exam_gate.py",
         "benger_extended/maintenance/sheet_confirmation_backfill.py",
         "benger_extended/rubric_jobs.py",
@@ -2526,6 +2543,14 @@
         "benger_extended/api/routers/bewertungsbogen.py",
         "benger_extended/api/routers/student_exams.py",
         "benger_extended/workers/bewertungsbogen_tasks.py"
+      ]
+    },
+    {
+      "module": "rubric_structure",
+      "name": "with_sheet_default_grade_scale",
+      "importers": [
+        "benger_extended/api/routers/bewertungsbogen.py",
+        "benger_extended/api/routers/student_exams.py"
       ]
     },
     {
