@@ -292,7 +292,9 @@ class TestExtensionLoader:
         # sheet no longer keeps an answer from its grade) and the project
         # page's editor notice slot.
         # 2.114 adds the korrektur_frei human metric (migration 177).
-        assert CORE_API_VERSION == "2.114"
+        # 2.115 adds projects.human_grade_release_mode (migration 178), the
+        # release mode of the grades saved in the Korrektur.
+        assert CORE_API_VERSION == "2.115"
 
     def test_tasks_with_feedback_for_user_empty_without_package(self):
         """Community edition: no human-feedback workflow -> empty set."""

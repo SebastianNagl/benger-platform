@@ -1311,6 +1311,7 @@ class TestRoundtripExtensions:
         project.handwriting_ocr_enabled = False  # non-default: the off switch survives
         project.handwriting_ocr_model = "gemini-3-flash"
         project.peer_review_enabled = True  # non-default: the switch survives
+        project.human_grade_release_mode = "review"  # non-default: held Korrektur grades
         project.exam_tools = {
             "tools": [
                 {"id": "calculator"},
@@ -1341,6 +1342,7 @@ class TestRoundtripExtensions:
         assert proj["handwriting_ocr_enabled"] is False
         assert proj["handwriting_ocr_model"] == "gemini-3-flash"
         assert proj["peer_review_enabled"] is True
+        assert proj["human_grade_release_mode"] == "review"
         # Exam tools travel without the deployment-bound connection id.
         assert proj["exam_tools"] == {
             "tools": [
@@ -1390,6 +1392,7 @@ class TestRoundtripExtensions:
         assert imported.handwriting_ocr_enabled is False
         assert imported.handwriting_ocr_model == "gemini-3-flash"
         assert imported.peer_review_enabled is True
+        assert imported.human_grade_release_mode == "review"
         assert imported.exam_tools == proj["exam_tools"]
         # Unknown model ids are reconciled away like generation_config models.
         assert imported.llm_model_ids == [official_id]
@@ -1444,6 +1447,7 @@ class TestRoundtripExtensions:
         proj.pop("exam_tools", None)
         proj.pop("peer_review_enabled")
         proj.pop("annotator_step_detail_after_submit")
+        proj.pop("human_grade_release_mode")
 
         result = run_full_project_import(
             db_session, io.BytesIO(json.dumps(export).encode("utf-8")), user.id
@@ -1466,6 +1470,28 @@ class TestRoundtripExtensions:
         # An export without the steps switch keeps following the reference
         # switch, as its source project did.
         assert imported.annotator_step_detail_after_submit is None
+        # Without the key the copy releases Korrektur grades at once (NULL),
+        # as every project did before the setting existed.
+        assert imported.human_grade_release_mode is None
+
+    def test_unknown_human_grade_release_mode_imports_as_null(
+        self, db_session, user, project_with_full_data
+    ):
+        """An unknown value of human_grade_release_mode imports as NULL
+        (immediate) instead of failing the CHECK constraint."""
+        from routers.projects._import_stream import run_full_project_import
+
+        export = _export_project_dict(
+            db_session, project_with_full_data["project"].id
+        )
+        export["project"]["human_grade_release_mode"] = "later"
+        result = run_full_project_import(
+            db_session, io.BytesIO(json.dumps(export).encode("utf-8")), user.id
+        )
+        imported = (
+            db_session.query(Project).filter(Project.id == result["project_id"]).one()
+        )
+        assert imported.human_grade_release_mode is None
 
     def test_exported_null_steps_switch_is_kept(
         self, db_session, user, project_with_full_data

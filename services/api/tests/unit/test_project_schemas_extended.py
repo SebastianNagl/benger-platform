@@ -5,6 +5,8 @@ Tests Pydantic schema validation, serialization, and edge cases.
 
 from datetime import datetime
 
+import pytest
+
 
 class TestSkipTaskRequest:
     def test_basic_creation(self):
@@ -125,6 +127,28 @@ class TestProjectUpdate:
             "allow_external_paste": False
         }
         assert "allow_external_paste" not in ProjectUpdate().dict(exclude_unset=True)
+
+    def test_human_grade_release_mode_is_optional_and_resettable(self):
+        """human_grade_release_mode: null (immediate) unless set; create,
+        update and response carry it, a PATCH may switch it back to
+        immediate, and unset is not emitted."""
+        from pydantic import ValidationError
+
+        from project_schemas import ProjectCreate, ProjectResponse, ProjectUpdate
+
+        assert ProjectResponse.model_fields["human_grade_release_mode"].default is None
+        assert ProjectCreate(title="t").human_grade_release_mode is None
+        assert (
+            ProjectCreate(title="t", human_grade_release_mode="review").human_grade_release_mode
+            == "review"
+        )
+        for mode in ("review", "immediate"):
+            assert ProjectUpdate(human_grade_release_mode=mode).dict(exclude_unset=True) == {
+                "human_grade_release_mode": mode
+            }
+        assert "human_grade_release_mode" not in ProjectUpdate().dict(exclude_unset=True)
+        with pytest.raises(ValidationError):
+            ProjectUpdate(human_grade_release_mode="later")
 
     def test_allow_solution_upload_defaults_to_allowed(self):
         from project_schemas import ProjectResponse, ProjectUpdate
