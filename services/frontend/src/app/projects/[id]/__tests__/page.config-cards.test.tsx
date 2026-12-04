@@ -836,7 +836,9 @@ describe('Generation card — defaults and start CTA', () => {
 // A project graded in the Korrektur, with the Extended overlay active: the
 // release choice of the human grades applies.
 function withHumanKorrektur(
-  configs: any[] = [{ id: 'k1', metric: 'korrektur_classic', enabled: true }],
+  configs: any[] = [
+    { id: 'k1', metric: 'korrektur_falloesung', enabled: true },
+  ],
 ) {
   setActiveExtensions(['extended'])
   ;(apiClient.get as jest.Mock).mockImplementation((url: string) => {
@@ -872,7 +874,15 @@ describe('Evaluation card', () => {
       () =>
         withHumanKorrektur([
           { id: 'e1', metric: 'llm_judge_feedback', enabled: true },
-          { id: 'k1', metric: 'korrektur_classic', enabled: false },
+          { id: 'k1', metric: 'korrektur_falloesung', enabled: false },
+        ]),
+    ],
+    [
+      'when the only human methods are Classic comments and peer review',
+      () =>
+        withHumanKorrektur([
+          { id: 'c1', metric: 'korrektur_classic', enabled: true },
+          { id: 'p1', metric: 'korrektur_peer', enabled: true },
         ]),
     ],
   ])('hides the Korrektur release choice %s', async (_case, arrange) => {

@@ -11,30 +11,29 @@
  * can sit on one page. Used by the evaluation settings of the project page
  * and by the creation wizard's settings step. The human choice is shown only
  * where the Extended overlay, which holds and releases those grades, is
- * active and a human Korrektur method is configured
+ * active and a graded human method is configured
  * (useHumanGradeReleaseAvailable).
  */
 
 'use client'
 
 import type { EvaluationConfig } from '@/lib/api/evaluation-types'
+import { isGradedHumanMetric } from '@/lib/evaluation/humanGradedMetrics'
 import { useExtensionActive } from '@/lib/featureFlags'
 import type { GradingReleaseMode } from '@/types/labelStudio'
 
-/** Whether any enabled config is a human Korrektur method (korrektur_*). */
+/** Whether any enabled config is a graded human method
+ * (GRADED_HUMAN_METRICS: not Classic comments, not peer review). */
 export function hasHumanGradingMethod(
   configs: readonly EvaluationConfig[] | null | undefined,
 ): boolean {
   return (configs ?? []).some(
-    (c) =>
-      c?.enabled !== false &&
-      typeof c?.metric === 'string' &&
-      c.metric.startsWith('korrektur_'),
+    (c) => c?.enabled !== false && isGradedHumanMetric(c?.metric),
   )
 }
 
 /** Whether the human release choice can act for these configs: the Extended
- * overlay is active and a human Korrektur method is configured. */
+ * overlay is active and a graded human method is configured. */
 export function useHumanGradeReleaseAvailable(
   configs: readonly EvaluationConfig[] | null | undefined,
 ): boolean {

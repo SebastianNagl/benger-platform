@@ -358,7 +358,7 @@ const korrekturConfig = (
 ): EvaluationConfig =>
   ({
     id: 'k1',
-    metric: 'korrektur_classic',
+    metric: 'korrektur_falloesung',
     enabled: true,
     ...overrides,
   }) as EvaluationConfig
@@ -429,6 +429,21 @@ describe('StepSettings: hiding the Korrektur release choice', () => {
           korrekturConfig({ metric: 'llm_judge_feedback' }),
           korrekturConfig({ id: 'k2', enabled: false }),
         ],
+      },
+    )
+    expectHumanHidden()
+  })
+
+  it.each([
+    ['Classic comments', 'korrektur_classic'],
+    ['peer review', 'korrektur_peer'],
+  ])('hides it when the only human method is %s', (_name, metric) => {
+    setActiveExtensions(['extended'])
+    renderStep(
+      {},
+      {
+        openAssignment: false,
+        evaluationConfigs: [korrekturConfig({ metric })],
       },
     )
     expectHumanHidden()

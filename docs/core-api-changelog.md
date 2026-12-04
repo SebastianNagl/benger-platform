@@ -2887,6 +2887,11 @@ API change).
     (`grading-release-mode*` or `human-grade-release-mode*`). The project
     page's release group and the wizard's settings step show the human
     choice only where `useHumanGradeReleaseAvailable(configs)` holds: the
-    `extended` overlay is active and an enabled config's metric starts with
-    `korrektur_` (`hasHumanGradingMethod`); elsewhere only the automatic
-    choice shows, and the stored field is kept as it is.
+    `extended` overlay is active and an enabled config's metric is a
+    graded human method (`hasHumanGradingMethod`, `GRADED_HUMAN_METRICS` in
+    `lib/evaluation/humanGradedMetrics.ts`: `HUMAN_GRADED_METRICS` minus
+    `FEEDBACK_ONLY_HUMAN_METRICS`, so neither Classic comments
+    `korrektur_classic` nor peer review `korrektur_peer`); elsewhere only the
+    automatic choice shows, and the stored field is kept as it is. The new
+    contract `services/shared/contracts/human_graded_metrics/graded.json`
+    pins the frontend list to the backend one (tests on both sides).

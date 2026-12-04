@@ -983,7 +983,7 @@ describe('ProjectCreationWizard', () => {
     describe('release of the Korrektur grades', () => {
       const KORREKTUR = {
         id: 'korrektur-1',
-        metric: 'korrektur_classic',
+        metric: 'korrektur_falloesung',
         prediction_fields: ['__all_human__'],
         reference_fields: [],
         enabled: true,
