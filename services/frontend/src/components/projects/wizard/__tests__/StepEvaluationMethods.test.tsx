@@ -36,8 +36,25 @@ jest.mock('@/contexts/I18nContext', () => ({
 // (nothing registered) and the extended build.
 let mockGradeScaleSlotRegistered = false
 let mockSettingsSlotRegistered = false
+let mockPresetsSlotRegistered = false
 jest.mock('@/lib/extensions/slots', () => ({
   useSlot: (name: string) => {
+    if (name === 'ProjectWizardEvaluationPresets') {
+      if (!mockPresetsSlotRegistered) return null
+      const PresetsStub = ({ data, onChange }: any) => (
+        <div
+          data-testid="evaluation-presets"
+          data-configs={String((data?.evaluationConfigs ?? []).length)}
+        >
+          <button
+            data-testid="evaluation-presets-write"
+            onClick={() => onChange({ evaluationConfigs: [] })}
+          />
+        </div>
+      )
+      PresetsStub.displayName = 'PresetsStub'
+      return PresetsStub
+    }
     if (name === 'ProjectWizardEvaluationSettings') {
       if (!mockSettingsSlotRegistered) return null
       const SettingsStub = ({
@@ -345,6 +362,41 @@ describe('evaluation settings slot (ProjectWizardEvaluationSettings)', () => {
     mockSettingsSlotRegistered = true
     setup([])
     expect(screen.queryByTestId('evaluation-settings')).not.toBeInTheDocument()
+  })
+})
+
+describe('evaluation presets slot (ProjectWizardEvaluationPresets)', () => {
+  const onWizardChange = jest.fn()
+  beforeEach(() => onWizardChange.mockClear())
+  afterEach(() => {
+    mockPresetsSlotRegistered = false
+  })
+
+  it('renders nothing extra in a community build (slot unregistered)', () => {
+    setup([], { wizardData: { evaluationConfigs: [] }, onWizardChange })
+    expect(screen.queryByTestId('evaluation-presets')).not.toBeInTheDocument()
+  })
+
+  it('mounts at the top of the step, right below its heading, with the wizard state', () => {
+    mockPresetsSlotRegistered = true
+    const { container } = setup(JUDGE_PAIR, {
+      wizardData: { evaluationConfigs: JUDGE_PAIR },
+      onWizardChange,
+    })
+    const presets = screen.getByTestId('evaluation-presets')
+    expect(presets).toHaveAttribute('data-configs', String(JUDGE_PAIR.length))
+    const heading = screen.getByText('projects.creation.wizard.step7.title')
+    expect(heading.parentElement!.nextElementSibling).toBe(presets)
+    expect(container.firstChild!.firstChild).toBe(heading.parentElement)
+
+    fireEvent.click(screen.getByTestId('evaluation-presets-write'))
+    expect(onWizardChange).toHaveBeenCalledWith({ evaluationConfigs: [] })
+  })
+
+  it('stays unmounted when the host does not pass the wizard state', () => {
+    mockPresetsSlotRegistered = true
+    setup([])
+    expect(screen.queryByTestId('evaluation-presets')).not.toBeInTheDocument()
   })
 })
 

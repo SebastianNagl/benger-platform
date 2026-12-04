@@ -86,6 +86,10 @@ export function StepEvaluationMethods({
   // evaluation toggle (the KI margin notes). The slot reads and writes the
   // wizard's evaluationConfigs through the same state + updater pair.
   const EvaluationSettings = useSlot('ProjectWizardEvaluationSettings')
+  // Extended: a choice of grading presets at the top of the step (an exam's
+  // grading approach). Choosing one sets the evaluation configs below
+  // through the same state + updater pair; the user can adjust them after.
+  const EvaluationPresets = useSlot('ProjectWizardEvaluationPresets')
   const [expandedMetric, setExpandedMetric] = useState<string | null>(null)
 
   // A metric of a feature flag the viewer has off is not offered.
@@ -263,6 +267,13 @@ export function StepEvaluationMethods({
           {t('projects.creation.wizard.step7.subtitle')}
         </p>
       </div>
+
+      {EvaluationPresets && wizardData && onWizardChange
+        ? createElement(EvaluationPresets, {
+            data: wizardData,
+            onChange: onWizardChange,
+          })
+        : null}
 
       {/* Immediate evaluation toggle */}
       <div className="flex items-center justify-between">
