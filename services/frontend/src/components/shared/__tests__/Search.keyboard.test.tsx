@@ -16,12 +16,14 @@ import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 // SearchDialog closes itself whenever pathname or searchParams change, so
-// both must be stable references.
+// both must be stable references; a test changes mockPathname to simulate
+// navigation.
+let mockPathname = '/'
 jest.mock('next/navigation', () => {
   const mockStableSearchParams = new URLSearchParams()
   return {
     useRouter: () => ({ push: jest.fn() }),
-    usePathname: () => '/',
+    usePathname: () => mockPathname,
     useSearchParams: () => mockStableSearchParams,
   }
 })
@@ -96,6 +98,7 @@ afterAll(() => {
 })
 
 beforeEach(() => {
+  mockPathname = '/'
   mockProjectsList.mockReset()
   mockProjectsList.mockResolvedValue({ items: [] })
 })
@@ -235,6 +238,49 @@ describe('Search keyboard handling', () => {
       )
     })
     expect(screen.getByRole('dialog')).toBeInTheDocument()
+  })
+
+  it('drops the query when a route change closes the search', async () => {
+    const user = userEvent.setup()
+    const { rerender } = render(<Search />)
+
+    const input = await openWithShortcut(user)
+    await user.type(input, 'proj')
+    expect(await screen.findAllByRole('option')).toHaveLength(3)
+
+    mockPathname = '/elsewhere'
+    rerender(<Search />)
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
+
+    const reopened = await openWithShortcut(user)
+    expect(reopened).toHaveValue('')
+    expect(screen.queryAllByRole('option')).toHaveLength(0)
+  })
+
+  it('ignores keydown events without a key, such as from autofill', async () => {
+    const user = userEvent.setup()
+    renderWithOutsideButton()
+    const errors: unknown[] = []
+    const onError = (event: ErrorEvent) => errors.push(event.error)
+    window.addEventListener('error', onError)
+    try {
+      act(() => {
+        window.dispatchEvent(new Event('keydown'))
+      })
+      expect(errors).toEqual([])
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+      await openWithShortcut(user)
+      act(() => {
+        window.dispatchEvent(new Event('keydown'))
+      })
+      expect(errors).toEqual([])
+      expect(screen.getByRole('dialog')).toBeInTheDocument()
+    } finally {
+      window.removeEventListener('error', onError)
+    }
   })
 
   it('drops a project-search response that arrives after the search closed', async () => {

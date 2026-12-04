@@ -111,6 +111,7 @@ jest.mock('@headlessui/react', () => {
 let capturedConfig: any = null
 const makeInstance = () => ({
   setQuery: jest.fn(),
+  setIsOpen: jest.fn(),
   refresh: jest.fn(),
   getInputProps: jest.fn(() => ({
     value: '',

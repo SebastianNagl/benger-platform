@@ -504,23 +504,27 @@ function SearchDialog({
     autocomplete.setIsOpen(false)
   }
 
+  let closeRef = useRef(close)
+  let toggleRef = useRef(() => {})
   useEffect(() => {
-    setOpen(false)
-  }, [pathname, searchParams, setOpen])
+    closeRef.current = close
+    toggleRef.current = open ? close : () => setOpen(true)
+  })
+
+  useEffect(() => {
+    closeRef.current()
+  }, [pathname, searchParams])
 
   // Cmd+K (macOS) / Ctrl+K toggles the search: it opens when closed and
   // closes when open.
-  let toggleRef = useRef(() => {})
-  useEffect(() => {
-    toggleRef.current = open ? close : () => setOpen(true)
-  })
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       if (
-        event.key.toLowerCase() === 'k' &&
         (event.metaKey || event.ctrlKey) &&
         !event.altKey &&
-        !event.shiftKey
+        !event.shiftKey &&
+        typeof event.key === 'string' &&
+        event.key.toLowerCase() === 'k'
       ) {
         event.preventDefault()
         if (!event.repeat) {
