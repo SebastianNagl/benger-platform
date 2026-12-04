@@ -45,7 +45,8 @@ export const LEADERBOARDS = 'leaderboards'
  * The flags registered with the default state `everyone`. When the flags
  * request fails they read on, as the server answers them for nearly every
  * viewer, and the API still decides what it serves; every other flag reads
- * off.
+ * off. Keep in step with the flags registered STATE_EVERYONE in
+ * services/shared/feature_flags/registry.py.
  */
 export const DEFAULT_ON_FLAGS: Readonly<Record<string, boolean>> =
   Object.freeze({ [LEADERBOARDS]: true })

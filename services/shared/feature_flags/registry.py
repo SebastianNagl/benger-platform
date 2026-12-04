@@ -364,6 +364,8 @@ def platform_flags() -> Tuple[FlagDefinition, ...]:
             "Einträge in der Navigation. Aus: Seiten nicht gefunden, Einträge "
             "fehlen, Routen antworten mit 404. Mit „Alle außer“ für einzelne "
             "Organisationen ausblendbar.",
+            # Default on: also listed in DEFAULT_ON_FLAGS of
+            # services/frontend/src/lib/featureFlags/platformFlags.ts.
             STATE_EVERYONE,
         ),
     )

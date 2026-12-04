@@ -253,6 +253,31 @@ it('keeps a flag registered on for everyone on when the request fails', async ()
   expect(text('leaderboards')).toBe('off')
 })
 
+it('keeps a known off of a default-on flag when a refetch fails', async () => {
+  function LeaderboardsProbe() {
+    return (
+      <span data-testid="leaderboards">
+        {useFeatureFlagStatus('leaderboards')}
+      </span>
+    )
+  }
+  mockAuth = { user: { id: 'u1' }, isLoading: false }
+  mockGet.mockResolvedValueOnce({
+    flags: { leaderboards: false },
+    extensions: {},
+  })
+  render(<LeaderboardsProbe />)
+  await flush()
+  expect(text('leaderboards')).toBe('off')
+
+  mockGet.mockRejectedValueOnce(new Error('503'))
+  await act(async () => {
+    await refreshFeatureFlags()
+  })
+  expect(text('leaderboards')).toBe('off')
+  expect(getFeatureFlag('leaderboards')).toBe(false)
+})
+
 it('refetches for a new user and drops the old answer', async () => {
   mockAuth = { user: { id: 'u1' }, isLoading: false }
   mockGet.mockResolvedValueOnce({

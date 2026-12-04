@@ -15,7 +15,8 @@
  *
  * A flag reads `false` while loading and for names the server does not know.
  * After an error only the flags registered on for everyone
- * (DEFAULT_ON_FLAGS) read `true`. That way a gated feature never flashes up
+ * (DEFAULT_ON_FLAGS) read `true`, unless the viewer's last answer had them
+ * off. That way a gated feature never flashes up
  * and then disappears; the server enforces the same rule.
  *
  * `extensions` says which overlay packages (master flags `extension.<id>`)
@@ -212,11 +213,17 @@ export async function refreshFeatureFlags(): Promise<void> {
       setState({ subject, flags, status: 'ready', seeded: state.seeded })
     } catch {
       if (mine !== generation) return
-      // Flags fall back to their registered defaults; the active extensions
-      // keep their last value.
+      // Flags fall back to their registered defaults unless this viewer's
+      // last answer said otherwise; the active extensions keep their last
+      // value.
+      const known = state.subject === subject ? state.flags : null
+      const flags: Record<string, boolean> = {}
+      for (const name of Object.keys(DEFAULT_ON_FLAGS)) {
+        flags[name] = known?.[name] ?? DEFAULT_ON_FLAGS[name]
+      }
       setState({
         subject,
-        flags: DEFAULT_ON_FLAGS,
+        flags,
         status: 'error',
         seeded: state.seeded,
       })
