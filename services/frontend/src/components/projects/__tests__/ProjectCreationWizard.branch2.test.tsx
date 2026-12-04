@@ -475,7 +475,7 @@ describe('ProjectCreationWizard branch coverage', () => {
       expect(screen.getByText('Drop files here')).toBeInTheDocument()
     })
 
-    const dropZone = screen.getByRole('button', { name: /Drop files here/i })
+    const dropZone = screen.getByRole('group', { name: /Drop files here/i })
     const file = new File(['data'], 'test.json', { type: 'application/json' })
 
     const dropEvent = new Event('drop', { bubbles: true })

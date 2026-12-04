@@ -264,3 +264,36 @@ describe('StepAnnotationInstructions', () => {
     })
   })
 })
+
+describe('StepAnnotationInstructions: accessible names', () => {
+  it('names the three display switches after their labels', () => {
+    const { onShowSkipButtonChange } = renderStep()
+    const s = 'projects.creation.wizard.step4.'
+    for (const key of [
+      'showInstructions',
+      'alwaysShowInstructions',
+      'showSkipButton',
+    ]) {
+      expect(
+        screen.getByRole('checkbox', { name: `${s}${key}` }),
+      ).toHaveAccessibleDescription(`${s}${key}Hint`)
+    }
+    fireEvent.click(
+      screen.getByRole('checkbox', { name: `${s}showSkipButton` }),
+    )
+    expect(onShowSkipButtonChange).toHaveBeenCalledWith(false)
+  })
+
+  it('labels the fields of a conditional variant', () => {
+    renderStep({ conditionalInstructions: oneVariant })
+    expect(screen.getByTestId('wizard-variants-toggle')).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    )
+    for (const key of ['variantId', 'variantWeight', 'variantContent']) {
+      expect(
+        screen.getByLabelText(`projects.creation.wizard.step4.${key}`),
+      ).toBeInTheDocument()
+    }
+  })
+})

@@ -419,7 +419,9 @@
           "batchSize": "Batch-Größe",
           "seed": "Seed",
           "seedHint": "Zufalls-Seed für Reproduzierbarkeit (Standard: 42). Anbieter ohne Seed-Unterstützung (Anthropic, Google) ignorieren diesen Wert.",
-          "defaultParams": "Standard-Generierungsparameter"
+          "defaultParams": "Standard-Generierungsparameter",
+          "showParameters": "Parameter für {model} anzeigen",
+          "hideParameters": "Parameter für {model} ausblenden"
         },
         "step6": {
           "title": "Prompts konfigurieren",
@@ -467,7 +469,9 @@
           "selectJudgeModel": "Judge-Modell auswählen...",
           "noFieldsNote": "Importiere Daten und konfiguriere die Annotation, um Feldzuordnungen für Metriken zu aktivieren.",
           "advancedNote": "Erweiterte Evaluationskonfiguration (Metrikparameter, LLM-Judge-Einstellungen) ist nach der Erstellung auf der Projektseite verfügbar.",
-          "groupSelected": "{count} ausgewählt"
+          "groupSelected": "{count} ausgewählt",
+          "showFieldMapping": "Feldzuordnung für {metric} anzeigen",
+          "hideFieldMapping": "Feldzuordnung für {metric} ausblenden"
         },
         "stepSettings": {
           "title": "Projekteinstellungen",
@@ -629,7 +633,9 @@
           "taskChangeNote": "Aufgaben, die du nicht geändert hast, behalten ihre Bewertungsbögen.",
           "taskChangeConfirm": "Änderungen übernehmen",
           "importedNotice": "{count} Aufgaben aus {name} sind im Entwurf. Wähle nur dann erneut eine Datei, wenn du sie ersetzen willst.",
-          "targetFailed": "Organisation oder Gruppe dieses Entwurfs konnten nicht geändert werden: {error}"
+          "targetFailed": "Organisation oder Gruppe dieses Entwurfs konnten nicht geändert werden: {error}",
+          "notADraft": "Dieses Projekt ist kein Entwurf mehr; es wurde bereits erstellt.",
+          "notYours": "Diesen Entwurf kann nur die Person öffnen, die ihn angelegt hat."
         }
       },
       "structuredExam": {
@@ -1667,7 +1673,8 @@
       "noAnnotationsAvailable": "Keine Annotationen für diese Aufgabe verfügbar",
       "taskIdNotAvailable": "Aufgaben-ID nicht verfügbar",
       "loadAnnotationsFailed": "Annotationen konnten nicht geladen werden",
-      "projectOrTaskIdNotAvailable": "Projekt-ID oder Aufgaben-ID nicht verfügbar"
+      "projectOrTaskIdNotAvailable": "Projekt-ID oder Aufgaben-ID nicht verfügbar",
+      "taskId": "ID: {id}"
     },
     "metadata": {
       "loading": "Aufgabe wird geladen...",

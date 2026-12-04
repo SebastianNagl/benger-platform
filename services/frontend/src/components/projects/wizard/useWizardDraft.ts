@@ -102,6 +102,34 @@ function errorText(error: unknown, fallback: string): string {
   return error instanceof Error && error.message ? error.message : fallback
 }
 
+/**
+ * Why a draft could not be opened, in the user's language. The server's
+ * refusals (a draft deleted or swept, a project that is no draft any more,
+ * someone else's draft) carry English details, so these cases get their own
+ * catalog text instead of "...: Project not found".
+ */
+function errorStatus(error: unknown): unknown {
+  return (error as { response?: { status?: unknown } })?.response?.status
+}
+
+export function draftLoadFailedText(
+  error: unknown,
+  code: string | null,
+  t: (key: string, vars?: Record<string, string>) => string,
+): string {
+  const status = errorStatus(error)
+  if (code === 'draft_expired' || status === 404) {
+    return t('projects.creation.wizard.draft.expired')
+  }
+  if (code === 'not_wizard_draft') {
+    return t('projects.creation.wizard.draft.notADraft')
+  }
+  if (status === 403) return t('projects.creation.wizard.draft.notYours')
+  return t('projects.creation.wizard.draft.loadFailed', {
+    error: errorText(error, t('projects.wizard.unknownError')),
+  })
+}
+
 /** The project kind the draft is created with (generic = NULL). */
 function draftKind(data: WizardData): string | null {
   return data.projectKind === 'generic' ? null : data.projectKind
@@ -439,15 +467,16 @@ export function useWizardDraft(options: {
         return true
       } catch (error) {
         const code = wizardDraftErrorCode(error)
-        if (code === 'draft_expired' || code === 'not_wizard_draft') {
+        // A draft that is gone (discarded, swept or never there) or no draft
+        // any more: drop it from the URL so a reload does not try again.
+        if (
+          code === 'draft_expired' ||
+          code === 'not_wizard_draft' ||
+          errorStatus(error) === 404
+        ) {
           setUrlDraft(null)
         }
-        addToast(
-          t('projects.creation.wizard.draft.loadFailed', {
-            error: errorText(error, t('projects.wizard.unknownError')),
-          }),
-          'error',
-        )
+        addToast(draftLoadFailedText(error, code, t), 'error')
         return false
       } finally {
         setResuming(false)

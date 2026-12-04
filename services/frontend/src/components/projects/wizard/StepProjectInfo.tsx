@@ -379,12 +379,16 @@ export function StepProjectInfo({
                     <Label htmlFor={`wizard-feature-${key}-toggle`}>
                       {t(labelKey)}
                     </Label>
-                    <p className="text-sm text-zinc-500 dark:text-zinc-400">
+                    <p
+                      id={`wizard-feature-${key}-description`}
+                      className="text-sm text-zinc-500 dark:text-zinc-400"
+                    >
                       {t(descriptionKey)}
                     </p>
                   </div>
                   <input
                     id={`wizard-feature-${key}-toggle`}
+                    aria-describedby={`wizard-feature-${key}-description`}
                     type="checkbox"
                     checked={data.features[key]}
                     onChange={() => toggleFeature(key)}

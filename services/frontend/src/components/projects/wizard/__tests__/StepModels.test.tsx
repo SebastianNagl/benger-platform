@@ -358,3 +358,50 @@ describe('StepModels', () => {
     })
   })
 })
+
+describe('StepModels: accessible names', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+    setModels()
+  })
+
+  it('names each model checkbox after the model and describes it', () => {
+    const { onSelectedModelsChange } = renderStep()
+    const box = screen.getByRole('checkbox', { name: 'GPT-4' })
+    expect(box).toHaveAccessibleDescription('OpenAI flagship')
+    expect(
+      screen.getByRole('checkbox', { name: 'Claude 3' }),
+    ).toBeInTheDocument()
+    fireEvent.click(screen.getByText('Claude 3'))
+    expect(onSelectedModelsChange).toHaveBeenCalledWith(['claude-3'])
+  })
+
+  it('labels every parameter field of a model and of the defaults', () => {
+    renderStep({ selectedModelIds: ['gpt-4'] })
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'projects.creation.wizard.step5.showParameters {"model":"GPT-4"}',
+      }),
+    )
+    expect(
+      screen.getAllByLabelText('projects.creation.wizard.step5.temperature'),
+    ).toHaveLength(1)
+    expect(
+      screen.getAllByLabelText('projects.creation.wizard.step5.maxTokens'),
+    ).toHaveLength(1)
+  })
+
+  it('names the parameter toggle of a selected model', () => {
+    renderStep({ selectedModelIds: ['gpt-4'] })
+    const toggle = screen.getByRole('button', {
+      name: 'projects.creation.wizard.step5.showParameters {"model":"GPT-4"}',
+    })
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(toggle)
+    expect(
+      screen.getByRole('button', {
+        name: 'projects.creation.wizard.step5.hideParameters {"model":"GPT-4"}',
+      }),
+    ).toHaveAttribute('aria-expanded', 'true')
+  })
+})

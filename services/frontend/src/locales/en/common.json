@@ -419,7 +419,9 @@
           "batchSize": "Batch Size",
           "seed": "Seed",
           "seedHint": "Random seed for reproducibility (default: 42). Providers that don't accept a seed (Anthropic, Google) ignore this value.",
-          "defaultParams": "Default Generation Parameters"
+          "defaultParams": "Default Generation Parameters",
+          "showParameters": "Show parameters for {model}",
+          "hideParameters": "Hide parameters for {model}"
         },
         "step6": {
           "title": "Configure Prompts",
@@ -467,7 +469,9 @@
           "selectJudgeModel": "Select judge model...",
           "noFieldsNote": "Import data and configure labeling to enable field mapping for metrics.",
           "advancedNote": "Advanced evaluation configuration (metric parameters, LLM Judge settings) is available on the project page after creation.",
-          "groupSelected": "{count} selected"
+          "groupSelected": "{count} selected",
+          "showFieldMapping": "Show field mapping for {metric}",
+          "hideFieldMapping": "Hide field mapping for {metric}"
         },
         "stepSettings": {
           "title": "Project Settings",
@@ -629,7 +633,9 @@
           "taskChangeNote": "Tasks you did not change keep their grading sheets.",
           "taskChangeConfirm": "Apply changes",
           "importedNotice": "{count} tasks from {name} are in the draft. Choose a file again only if you want to replace them.",
-          "targetFailed": "The organization or group of this draft could not be changed: {error}"
+          "targetFailed": "The organization or group of this draft could not be changed: {error}",
+          "notADraft": "This project is no longer a draft; it has already been created.",
+          "notYours": "Only the person who started this draft can open it."
         }
       },
       "structuredExam": {
@@ -1667,7 +1673,8 @@
       "noAnnotationsAvailable": "No annotations available for this task",
       "taskIdNotAvailable": "Task ID not available",
       "loadAnnotationsFailed": "Failed to load annotations",
-      "projectOrTaskIdNotAvailable": "Project ID or Task ID not available"
+      "projectOrTaskIdNotAvailable": "Project ID or Task ID not available",
+      "taskId": "ID: {id}"
     },
     "metadata": {
       "loading": "Loading task...",

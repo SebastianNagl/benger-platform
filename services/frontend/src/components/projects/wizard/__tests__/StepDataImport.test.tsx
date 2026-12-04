@@ -303,7 +303,7 @@ describe('StepDataImport — upload tab', () => {
 
   it('handles a file dropped onto the dropzone', async () => {
     const { onFileChange, onDataColumnsChange } = setup()
-    const dropzone = screen.getByRole('button', { name: 'Drop files here' })
+    const dropzone = screen.getByRole('group', { name: 'Drop files here' })
     const file = new File(['a,b\n1,2'], 'dropped.csv', { type: 'text/csv' })
 
     fireEvent.drop(dropzone, {
@@ -318,7 +318,7 @@ describe('StepDataImport — upload tab', () => {
 
   it('prevents default on dragover without crashing', () => {
     setup()
-    const dropzone = screen.getByRole('button', { name: 'Drop files here' })
+    const dropzone = screen.getByRole('group', { name: 'Drop files here' })
     // Should not throw.
     fireEvent.dragOver(dropzone)
     expect(dropzone).toBeInTheDocument()
