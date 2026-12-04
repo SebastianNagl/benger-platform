@@ -857,8 +857,9 @@ class BaseAIService(ABC):
 #
 # All provider services use a `retry_with_exponential_backoff` decorator
 # (one copy each in openai_service / cohere_service / deepinfra_service; the
-# Anthropic, Google and Mistral ones are retry_provider_call). Each decorator pushes attempt
-# records into the contextvar below; each generate() reads it back when
+# Anthropic, Google and Mistral ones delegate to retry_provider_call). Each
+# decorator pushes attempt records into the contextvar below; each
+# generate() reads it back when
 # building response_metadata so consumers see exactly which rate-limit
 # failures preceded a successful response. Empty when the call succeeded
 # on the first attempt.

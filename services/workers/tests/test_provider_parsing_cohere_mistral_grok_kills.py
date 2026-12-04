@@ -63,7 +63,6 @@ import os
 import types
 from unittest.mock import MagicMock, patch
 
-import pytest
 
 # Encryption / auth env must be set BEFORE importing the service modules:
 # importing the ai_services package transitively pulls /shared modules whose
