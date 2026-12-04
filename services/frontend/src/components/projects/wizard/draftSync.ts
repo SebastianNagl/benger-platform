@@ -46,6 +46,16 @@ export function serializeWizardState(
   return plain
 }
 
+/** Whether saved wizard state holds annotation instructions. */
+function hasInstructions(saved: Record<string, any>): boolean {
+  return (
+    (typeof saved.instructions === 'string' &&
+      saved.instructions.trim() !== '') ||
+    (Array.isArray(saved.conditionalInstructions) &&
+      saved.conditionalInstructions.length > 0)
+  )
+}
+
 export function restoreWizardState(state: Record<string, any> | null): {
   data: WizardData
   draftImport: DraftImportRecord | null
@@ -60,7 +70,13 @@ export function restoreWizardState(state: Record<string, any> | null): {
   const data: WizardData = {
     ...INITIAL_WIZARD_DATA,
     ...saved,
-    features: { ...INITIAL_WIZARD_DATA.features, ...(saved.features ?? {}) },
+    features: {
+      ...INITIAL_WIZARD_DATA.features,
+      // A draft from before the instructions switch keeps its instructions
+      // step when it holds instructions.
+      annotationInstructions: hasInstructions(saved),
+      ...(saved.features ?? {}),
+    },
     settings: { ...INITIAL_WIZARD_DATA.settings, ...(saved.settings ?? {}) },
     generationParameters: {
       ...INITIAL_WIZARD_DATA.generationParameters,

@@ -23,6 +23,7 @@ import {
   registerMetric,
 } from '@/lib/api/evaluation-types'
 import { DEFAULT_MODEL_ID } from '@/lib/modelDefaults'
+import { openWizardMetricGroups } from '@/test-utils/wizardMetricGroups'
 import { StepEvaluationMethods } from '../StepEvaluationMethods'
 
 let mockModels: { id: string; name: string; provider?: string }[] = []
@@ -57,6 +58,7 @@ function toggleAndCapture(metricKey: string): EvaluationConfig {
       selectedModelIds={[]}
     />,
   )
+  openWizardMetricGroups()
   const row = screen.getByTestId(`wizard-metric-${metricKey}`)
   fireEvent.click(within(row).getByRole('checkbox'))
   const configs: EvaluationConfig[] =
@@ -135,6 +137,7 @@ describe('StepEvaluationMethods: order of the judge model picker', () => {
         selectedModelIds={[]}
       />,
     )
+    openWizardMetricGroups()
     const row = screen.getByTestId('wizard-metric-llm_judge_classic')
     fireEvent.click(within(row).getAllByRole('button')[0])
     const judgeSelect = (

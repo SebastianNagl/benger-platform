@@ -24,6 +24,7 @@ import {
   type EvaluationConfig,
   registerMetric,
 } from '@/lib/api/evaluation-types'
+import { openWizardMetricGroups } from '@/test-utils/wizardMetricGroups'
 import { StepEvaluationMethods } from '../StepEvaluationMethods'
 
 jest.mock('@/contexts/I18nContext', () => ({
@@ -59,6 +60,7 @@ function setup(
       {...extra}
     />,
   )
+  openWizardMetricGroups()
   return { onEvaluationConfigsChange, ...utils }
 }
 

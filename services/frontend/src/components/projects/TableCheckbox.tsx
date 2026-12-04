@@ -11,6 +11,8 @@ interface TableCheckboxProps {
   onChange: (checked: boolean) => void
   disabled?: boolean
   className?: string
+  /** Accessible name, for a checkbox without a visible <label>. */
+  'aria-label'?: string
   'data-testid'?: string
 }
 
@@ -20,6 +22,7 @@ export function TableCheckbox({
   onChange,
   disabled = false,
   className = '',
+  'aria-label': ariaLabel,
   'data-testid': dataTestId,
 }: TableCheckboxProps) {
   const checkboxRef = useRef<HTMLInputElement>(null)
@@ -42,6 +45,7 @@ export function TableCheckbox({
         cursor: disabled ? 'not-allowed' : 'pointer',
         accentColor: indeterminate ? '#10b981' : undefined,
       }}
+      aria-label={ariaLabel}
       data-testid={dataTestId}
     />
   )

@@ -615,6 +615,29 @@ describe('TaskDetailPage', () => {
       registerSlot('TaskStructuredEditor', null as any)
     })
 
+    it('mounts the Bewertungsbogen panel slot above the task data', async () => {
+      const { registerSlot } = jest.requireActual('@/lib/extensions/slots')
+      const Stub = jest.fn(({ projectId, taskId }: any) => (
+        <div data-testid="rubric-panel-stub">
+          {projectId}/{taskId}
+        </div>
+      ))
+      registerSlot('TaskRubricPanel', Stub)
+      const params = Promise.resolve({ id: 'project-123', taskId: 'task-456' })
+      render(<TaskDetailPage params={params} />)
+      const panel = await screen.findByTestId('rubric-panel-stub')
+      expect(panel).toHaveTextContent('project-123/task-456')
+      // The panel comes before the task data in document order, so its
+      // create and generate actions are in view without scrolling past the
+      // case and the reference solution.
+      const taskData = screen.getByText('Task Data')
+      expect(
+        panel.compareDocumentPosition(taskData) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy()
+      registerSlot('TaskRubricPanel', null as any)
+    })
+
     it('hides edit button for non-superadmins', async () => {
       const params = Promise.resolve({ id: 'project-123', taskId: 'task-456' })
       render(<TaskDetailPage params={params} />)

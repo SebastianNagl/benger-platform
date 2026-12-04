@@ -49,6 +49,14 @@ test.describe('Label Config Updates - Contributor Workflows', () => {
     const projectName = `Label_Config_Update_${Date.now()}`
     await nameInput.fill(projectName)
 
+    // The description starts collapsed.
+
+    await page
+
+      .locator('[data-testid="project-create-description-section-toggle"]')
+
+      .click()
+
     const descriptionInput = page.locator(
       '[data-testid="project-create-description-textarea"]',
     )
@@ -160,6 +168,10 @@ test.describe('Label Config Updates - Contributor Workflows', () => {
 
     const projectName = `Add_Field_Test_${Date.now()}`
     await nameInput.fill(projectName)
+    // The description starts collapsed.
+    await page
+      .locator('[data-testid="project-create-description-section-toggle"]')
+      .click()
     await page
       .locator('[data-testid="project-create-description-textarea"]')
       .fill('Testing field addition with annotation preservation')

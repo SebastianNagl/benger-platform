@@ -52,6 +52,14 @@ describe('AssignmentFormBody', () => {
     expect(screen.getByText('Studierende')).toBeInTheDocument()
   })
 
+  it("names each member's checkbox after the member", () => {
+    renderBody()
+    for (const name of ['Ada', 'Bert', 'Cleo']) {
+      expect(screen.getByRole('checkbox', { name })).toBeInTheDocument()
+    }
+    expect(screen.getAllByRole('checkbox')).toHaveLength(3)
+  })
+
   it('uses the annotation wording by default', () => {
     renderBody()
     expect(

@@ -46,6 +46,14 @@ test.describe('Full Project Export/Import Roundtrip (Issue #817)', () => {
     await nameInput.waitFor({ state: 'visible', timeout: 20000 })
     await nameInput.fill(testProjectName)
 
+    // The description starts collapsed.
+
+    await page
+
+      .locator('[data-testid="project-create-description-section-toggle"]')
+
+      .click()
+
     const descInput = page.locator(
       '[data-testid="project-create-description-textarea"]',
     )

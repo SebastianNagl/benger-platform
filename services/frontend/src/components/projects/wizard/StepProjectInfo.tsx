@@ -30,6 +30,7 @@ import {
   WizardPublicRole,
   WizardVisibility,
 } from './types'
+import { WizardCollapsible } from './WizardCollapsible'
 
 // Select item for "whole organization" (a null group id).
 const ORG_WIDE = '__org__'
@@ -52,6 +53,8 @@ const FEATURE_CHECKBOXES: {
   key: keyof WizardFeatures
   labelKey: string
   descriptionKey: string
+  /** Shown (indented) only while this feature is on. */
+  requires?: keyof WizardFeatures
 }[] = [
   {
     key: 'dataImport',
@@ -62,6 +65,15 @@ const FEATURE_CHECKBOXES: {
     key: 'annotation',
     labelKey: 'projects.creation.wizard.features.annotation',
     descriptionKey: 'projects.creation.wizard.features.annotationDescription',
+  },
+  // The instructions step is part of annotation and off by default: few
+  // projects fill it in. Shown only while annotation is on.
+  {
+    key: 'annotationInstructions',
+    labelKey: 'projects.creation.wizard.features.annotationInstructions',
+    descriptionKey:
+      'projects.creation.wizard.features.annotationInstructionsDescription',
+    requires: 'annotation',
   },
   {
     key: 'llmGeneration',
@@ -303,12 +315,21 @@ export function StepProjectInfo({
           )}
         </div>
 
-        <div>
-          <Label htmlFor="description">
+        <WizardCollapsible
+          title={
+            <>
+              {t('projects.creation.wizard.step1.description')}{' '}
+              <span className="ml-1 font-normal text-zinc-500 dark:text-zinc-400">
+                {t('projects.creation.wizard.step1.optional')}
+              </span>
+            </>
+          }
+          // A description restored from a draft, also after mount, opens the section.
+          defaultOpen={Boolean(data.description.trim())}
+          data-testid="project-create-description-section"
+        >
+          <Label htmlFor="description" className="sr-only">
             {t('projects.creation.wizard.step1.description')}
-            <span className="ml-2 text-sm text-zinc-500 dark:text-zinc-400">
-              {t('projects.creation.wizard.step1.optional')}
-            </span>
           </Label>
           <Textarea
             id="description"
@@ -320,7 +341,7 @@ export function StepProjectInfo({
             rows={4}
             data-testid="project-create-description-textarea"
           />
-        </div>
+        </WizardCollapsible>
 
         <ProjectTypeSelector
           projectKind={data.projectKind}
@@ -342,26 +363,37 @@ export function StepProjectInfo({
         </Label>
 
         <div className="space-y-4">
-          {FEATURE_CHECKBOXES.map(({ key, labelKey, descriptionKey }) => (
-            <div
-              key={key}
-              className="flex items-center justify-between"
-              data-testid={`wizard-feature-${key}`}
-            >
-              <div>
-                <Label>{t(labelKey)}</Label>
-                <p className="text-sm text-zinc-500 dark:text-zinc-400">
-                  {t(descriptionKey)}
-                </p>
-              </div>
-              <input
-                type="checkbox"
-                checked={data.features[key]}
-                onChange={() => toggleFeature(key)}
-                className="h-4 w-4 rounded border-zinc-300 accent-emerald-600 focus:ring-emerald-500 dark:border-zinc-600 dark:accent-emerald-500"
-              />
-            </div>
-          ))}
+          {FEATURE_CHECKBOXES.map(
+            ({ key, labelKey, descriptionKey, requires }) =>
+              requires && !data.features[requires] ? null : (
+                <div
+                  key={key}
+                  className={cn(
+                    'flex items-center justify-between',
+                    requires &&
+                      'ml-4 border-l-2 border-zinc-200 pl-4 dark:border-zinc-700',
+                  )}
+                  data-testid={`wizard-feature-${key}`}
+                >
+                  <div>
+                    <Label htmlFor={`wizard-feature-${key}-toggle`}>
+                      {t(labelKey)}
+                    </Label>
+                    <p className="text-sm text-zinc-500 dark:text-zinc-400">
+                      {t(descriptionKey)}
+                    </p>
+                  </div>
+                  <input
+                    id={`wizard-feature-${key}-toggle`}
+                    type="checkbox"
+                    checked={data.features[key]}
+                    onChange={() => toggleFeature(key)}
+                    className="h-4 w-4 rounded border-zinc-300 accent-emerald-600 focus:ring-emerald-500 dark:border-zinc-600 dark:accent-emerald-500"
+                    data-testid={`wizard-feature-${key}-toggle`}
+                  />
+                </div>
+              ),
+          )}
 
           {SyntheticEntry && (
             <SyntheticEntry

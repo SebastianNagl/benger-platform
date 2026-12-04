@@ -267,7 +267,9 @@
           "title": "Project Features",
           "editLater": "Can be edited later",
           "annotation": "Annotation",
-          "annotationDescription": "Labeling setup and annotation instructions",
+          "annotationDescription": "Labeling setup",
+          "annotationInstructions": "Annotation instructions",
+          "annotationInstructionsDescription": "Guidance annotators see while they work",
           "dataImport": "Data Import",
           "dataImportDescription": "Upload or paste data into the project",
           "llmGeneration": "LLM Generation",
@@ -464,7 +466,8 @@
           "judgeModel": "Judge Model",
           "selectJudgeModel": "Select judge model...",
           "noFieldsNote": "Import data and configure labeling to enable field mapping for metrics.",
-          "advancedNote": "Advanced evaluation configuration (metric parameters, LLM Judge settings) is available on the project page after creation."
+          "advancedNote": "Advanced evaluation configuration (metric parameters, LLM Judge settings) is available on the project page after creation.",
+          "groupSelected": "{count} selected"
         },
         "stepSettings": {
           "title": "Project Settings",
@@ -7061,9 +7064,9 @@
     "blindBannerLlm": "LLM judge scores",
     "blindBannerNonJudge": "automated metrics",
     "blindBannerPeers": "other correctors' grades",
-    "blindTooltip": "Blind grading: {what} hidden until you submit",
-    "blindTooltipPersistent": "Blind grading (persistent): {what} hidden — also after you submit",
-    "blindTooltipLifted": "Blind grading lifted for this item — you've already submitted, so {what} are now visible",
+    "blindTooltip": "Blind correction: {what} hidden until you submit",
+    "blindTooltipPersistent": "Blind correction (persistent): {what} hidden, also after you submit",
+    "blindTooltipLifted": "Blind correction lifted for this item: you've already submitted, so {what} are now visible",
     "blindTooltipInactive": "All evaluations visible",
     "bewertung": {
       "bewertungsanleitung": {
@@ -7234,9 +7237,9 @@
       "rawPoints": "raw points",
       "passed": "Passed",
       "notPassed": "Not passed",
-      "justificationPlaceholder": "Justification (3–7 sentences)",
+      "justificationPlaceholder": "Justification (3-7 sentences)",
       "overallAssessment": "Overall assessment",
-      "assessmentPlaceholder": "2–5 sentences on overall performance",
+      "assessmentPlaceholder": "2-5 sentences on overall performance",
       "improvementTips": "Improvement tips (3 items)",
       "tipPlaceholder": "Tip",
       "submit": "Save grade",
@@ -7269,8 +7272,8 @@
       "allowSkip": "Allow skip",
       "requireCommentOnSkip": "Require comment on skip",
       "allowSelfCorrection": "Allow correcting one's own annotations",
-      "visibilitySection": "Blind grading",
-      "visibilitySectionHelp": "Hides peer/LLM grades until you submit yours — then revealed for comparison.",
+      "visibilitySection": "Blind correction",
+      "visibilitySectionHelp": "Hides peer/LLM grades until you submit yours, then reveals them for comparison.",
       "blindToLlmJudge": "Hide LLM judge scores",
       "blindToNonJudgeMetrics": "Hide classic automated metrics (BLEU, ROUGE, BERTScore …)",
       "blindToPeerCorrectors": "Hide other correctors' grades",
@@ -9712,11 +9715,12 @@
   },
   "dataImport": {
     "tabs": {
-      "upload": "Upload file",
+      "upload": "Upload raw data",
       "paste": "Paste table/JSON",
       "cloud": "Cloud storage",
       "structured": "Enter exam"
     },
+    "uploadStructuredHint": "Exam documents such as the problem statement or model solution in Word or PDF go in the tab",
     "cloud": {
       "organization": "Organization",
       "selectOrganization": "Select organization…",

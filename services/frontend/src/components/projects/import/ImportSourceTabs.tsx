@@ -102,6 +102,11 @@ export function ImportSourceTabs({
   const [extracting, setExtracting] = useState(false)
 
   const { order, defaultTab } = getImportTabConfig(projectKind, !!structuredTab)
+  // Only the user's pick is stored, so the tab follows a changed defaultTab
+  // until the user chooses one, and the upload hint can open the structured tab.
+  const [pickedTab, setPickedTab] = useState<ImportTabId | null>(null)
+  const activeTab =
+    pickedTab && order.includes(pickedTab) ? pickedTab : defaultTab
 
   const handlePastedDataChange = useCallback(
     (data: string) => {
@@ -192,7 +197,12 @@ export function ImportSourceTabs({
   }
 
   return (
-    <Tabs defaultValue={defaultTab} data-testid={`${p}-data-tabs`}>
+    <Tabs
+      defaultValue={defaultTab}
+      value={activeTab}
+      onValueChange={(tab) => setPickedTab(tab as ImportTabId)}
+      data-testid={`${p}-data-tabs`}
+    >
       {/* TabsList is inline-flex, so the row is laid out by flex direction:
           below sm the labels do not fit side by side (390 px phone), so the
           triggers stack in one column instead of widening the page. */}
@@ -216,6 +226,25 @@ export function ImportSourceTabs({
       )}
 
       <TabsContent value="upload" className="mt-6">
+        {/* This tab takes machine-readable data. Angabe, Musterlösung and
+            similar documents belong in the structured exam tab. */}
+        {structuredTab && (
+          <p
+            className="mb-4 text-sm text-zinc-600 dark:text-zinc-400"
+            data-testid={`${p}-upload-structured-hint`}
+          >
+            {t('dataImport.uploadStructuredHint')}{' '}
+            <button
+              type="button"
+              onClick={() => setPickedTab('structured')}
+              className="font-medium text-emerald-700 underline hover:text-emerald-800 dark:text-emerald-400 dark:hover:text-emerald-300"
+              data-testid={`${p}-upload-structured-link`}
+            >
+              {structuredTab.label}
+            </button>
+            .
+          </p>
+        )}
         <div
           className={
             selectedFile

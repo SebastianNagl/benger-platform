@@ -184,6 +184,90 @@ describe('ImportSourceTabs — rendering', () => {
     expect(list).toBeInTheDocument()
   })
 
+  it('points from the upload tab to the structured tab for exam documents', async () => {
+    const user = userEvent.setup()
+    setup({
+      projectKind: 'generic',
+      structuredTab: {
+        label: 'Enter exam',
+        content: <div data-testid="structured-content">structured</div>,
+      },
+    })
+    const hint = screen.getByTestId('test-import-upload-structured-hint')
+    expect(hint).toHaveTextContent('dataImport.uploadStructuredHint')
+    await user.click(screen.getByTestId('test-import-upload-structured-link'))
+    expect(screen.getByTestId('structured-content')).toBeInTheDocument()
+    expect(screen.getByTestId('test-import-structured-tab')).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+  })
+
+  function tabsFor(projectKind: string | undefined, withStructured: boolean) {
+    return (
+      <ImportSourceTabs
+        selectedFile={null}
+        pastedData=""
+        onFileChange={jest.fn()}
+        onPastedDataChange={jest.fn()}
+        projectKind={projectKind}
+        structuredTab={
+          withStructured
+            ? {
+                label: 'Enter exam',
+                content: <div data-testid="structured-content">structured</div>,
+              }
+            : undefined
+        }
+        testIdPrefix="test-import"
+      />
+    )
+  }
+
+  it('opens the structured tab once the exam kind and structured tab arrive after mount', () => {
+    const { rerender } = render(tabsFor(undefined, false))
+    expect(screen.getByTestId('test-import-upload-tab')).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    rerender(tabsFor('exam', true))
+    expect(screen.getByTestId('test-import-structured-tab')).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    expect(screen.getByTestId('structured-content')).toBeInTheDocument()
+  })
+
+  it('keeps the tab the user picked when the default changes later', async () => {
+    const user = userEvent.setup()
+    const { rerender } = render(tabsFor(undefined, false))
+    await user.click(screen.getByTestId('test-import-paste-tab'))
+    rerender(tabsFor('exam', true))
+    expect(screen.getByTestId('test-import-paste-tab')).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    expect(screen.queryByTestId('structured-content')).not.toBeInTheDocument()
+  })
+
+  it('falls back to the default when the picked tab disappears', async () => {
+    const user = userEvent.setup()
+    const { rerender } = render(tabsFor('generic', true))
+    await user.click(screen.getByTestId('test-import-structured-tab'))
+    rerender(tabsFor('generic', false))
+    expect(screen.getByTestId('test-import-upload-tab')).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+  })
+
+  it('shows no structured hint without a structured tab', () => {
+    setup()
+    expect(
+      screen.queryByTestId('test-import-upload-structured-hint'),
+    ).not.toBeInTheDocument()
+  })
+
   it('renders an empty cloud tab when no cloud panel is provided', async () => {
     const user = userEvent.setup()
     setup()
