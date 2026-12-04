@@ -16,7 +16,7 @@ Three optional parts, read the same way by the frontend:
 * ``data["text_key"]`` picks another catalog entry than the type's own, for
   a notification type that covers two events (``member_added_to_group``);
 * an entry's ``extras``, ordered ``[key, sentence]`` pairs, append each
-  sentence whose ``data[key]`` is set (a due date, the assigner's notes).
+  sentence whose ``data[key]`` is set (a due date, the assigner's notes);
 * an entry's ``fallbackTitle``, a title without placeholders, stands in
   when the data cannot fill the title (rows from before a caller sent
   ``project_title``).
