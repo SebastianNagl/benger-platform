@@ -14,6 +14,7 @@ import {
 } from '@/components/shared/Select'
 import { useI18n } from '@/contexts/I18nContext'
 import { ProjectSettings } from './types'
+import { WizardCollapsible } from './WizardCollapsible'
 
 interface StepSettingsProps {
   settings: ProjectSettings
@@ -42,97 +43,110 @@ export function StepSettings({
       </div>
 
       <div className="space-y-4">
-        {/* Assignment Mode */}
-        <div>
-          <Label>
-            {t('projects.creation.wizard.stepSettings.assignmentMode')}
-          </Label>
-          <p className="mb-1 text-xs text-zinc-500 dark:text-zinc-400">
-            {t('projects.creation.wizard.stepSettings.assignmentModeHint')}
-          </p>
-          <Select
-            value={settings.assignment_mode}
-            onValueChange={(value) =>
-              update({
-                assignment_mode: value as 'open' | 'manual' | 'auto',
-              })
-            }
-          >
-            <SelectTrigger data-testid="wizard-setting-mode">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="open">
-                {t('projects.creation.wizard.stepSettings.modes.open')}
-              </SelectItem>
-              <SelectItem value="manual">
-                {t('projects.creation.wizard.stepSettings.modes.manual')}
-              </SelectItem>
-              <SelectItem value="auto">
-                {t('projects.creation.wizard.stepSettings.modes.auto')}
-              </SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
+        {/* Assignment mode and annotation counts, collapsed: most projects
+            keep the defaults. The header shows the current mode. */}
+        <WizardCollapsible
+          title={t('projects.creation.wizard.stepSettings.assignmentMode')}
+          badge={t(
+            `projects.creation.wizard.stepSettings.modes.${settings.assignment_mode}`,
+          )}
+          data-testid="wizard-setting-assignment-section"
+        >
+          <div className="space-y-4">
+            <div>
+              <p className="mb-1 text-xs text-zinc-500 dark:text-zinc-400">
+                {t('projects.creation.wizard.stepSettings.assignmentModeHint')}
+              </p>
+              <Select
+                value={settings.assignment_mode}
+                onValueChange={(value) =>
+                  update({
+                    assignment_mode: value as 'open' | 'manual' | 'auto',
+                  })
+                }
+              >
+                <SelectTrigger
+                  data-testid="wizard-setting-mode"
+                  aria-label={t(
+                    'projects.creation.wizard.stepSettings.assignmentMode',
+                  )}
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="open">
+                    {t('projects.creation.wizard.stepSettings.modes.open')}
+                  </SelectItem>
+                  <SelectItem value="manual">
+                    {t('projects.creation.wizard.stepSettings.modes.manual')}
+                  </SelectItem>
+                  <SelectItem value="auto">
+                    {t('projects.creation.wizard.stepSettings.modes.auto')}
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
 
-        {/* Max / Min Annotations */}
-        <div className="grid grid-cols-2 gap-4">
-          <div>
-            <Label>
-              {t('projects.creation.wizard.stepSettings.maxAnnotations')}
-            </Label>
-            <Select
-              value={settings.maximum_annotations.toString()}
-              onValueChange={(value) =>
-                update({ maximum_annotations: parseInt(value) })
-              }
-              displayValue={
-                settings.maximum_annotations === 0
-                  ? t('projects.creation.wizard.stepSettings.unlimited')
-                  : undefined
-              }
-            >
-              <SelectTrigger data-testid="wizard-setting-max-annotations">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="0">
-                  {t('projects.creation.wizard.stepSettings.unlimited')}
-                </SelectItem>
-                <SelectItem value="1">1</SelectItem>
-                <SelectItem value="2">2</SelectItem>
-                <SelectItem value="3">3</SelectItem>
-                <SelectItem value="5">5</SelectItem>
-                <SelectItem value="10">10</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
+            {/* Max / Min Annotations */}
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <Label>
+                  {t('projects.creation.wizard.stepSettings.maxAnnotations')}
+                </Label>
+                <Select
+                  value={settings.maximum_annotations.toString()}
+                  onValueChange={(value) =>
+                    update({ maximum_annotations: parseInt(value) })
+                  }
+                  displayValue={
+                    settings.maximum_annotations === 0
+                      ? t('projects.creation.wizard.stepSettings.unlimited')
+                      : undefined
+                  }
+                >
+                  <SelectTrigger data-testid="wizard-setting-max-annotations">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="0">
+                      {t('projects.creation.wizard.stepSettings.unlimited')}
+                    </SelectItem>
+                    <SelectItem value="1">1</SelectItem>
+                    <SelectItem value="2">2</SelectItem>
+                    <SelectItem value="3">3</SelectItem>
+                    <SelectItem value="5">5</SelectItem>
+                    <SelectItem value="10">10</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
 
-          <div>
-            <Label>
-              {t('projects.creation.wizard.stepSettings.minAnnotations')}
-            </Label>
-            <Select
-              value={settings.min_annotations_per_task.toString()}
-              onValueChange={(value) =>
-                update({
-                  min_annotations_per_task: parseInt(value),
-                })
-              }
-            >
-              <SelectTrigger data-testid="wizard-setting-min-annotations">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="1">1</SelectItem>
-                <SelectItem value="2">2</SelectItem>
-                <SelectItem value="3">3</SelectItem>
-                <SelectItem value="4">4</SelectItem>
-                <SelectItem value="5">5</SelectItem>
-              </SelectContent>
-            </Select>
+              <div>
+                <Label>
+                  {t('projects.creation.wizard.stepSettings.minAnnotations')}
+                </Label>
+                <Select
+                  value={settings.min_annotations_per_task.toString()}
+                  onValueChange={(value) =>
+                    update({
+                      min_annotations_per_task: parseInt(value),
+                    })
+                  }
+                >
+                  <SelectTrigger data-testid="wizard-setting-min-annotations">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="1">1</SelectItem>
+                    <SelectItem value="2">2</SelectItem>
+                    <SelectItem value="3">3</SelectItem>
+                    <SelectItem value="4">4</SelectItem>
+                    <SelectItem value="5">5</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
           </div>
-        </div>
+        </WizardCollapsible>
 
         {/* Toggle settings */}
         <div className="space-y-4">

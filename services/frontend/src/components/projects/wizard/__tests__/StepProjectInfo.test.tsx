@@ -151,8 +151,88 @@ describe('StepProjectInfo', () => {
       expect(onChange).toHaveBeenCalledWith({ title: 'My Project' })
     })
 
+    it('keeps the description collapsed until its header is clicked', () => {
+      renderStep()
+      const toggle = screen.getByTestId(
+        'project-create-description-section-toggle',
+      )
+      expect(toggle).toHaveAttribute('aria-expanded', 'false')
+      expect(toggle).toHaveTextContent(
+        'projects.creation.wizard.step1.description',
+      )
+      expect(toggle).toHaveTextContent(
+        'projects.creation.wizard.step1.optional',
+      )
+      expect(
+        screen.queryByTestId('project-create-description-textarea'),
+      ).not.toBeInTheDocument()
+      fireEvent.click(toggle)
+      expect(toggle).toHaveAttribute('aria-expanded', 'true')
+      expect(
+        screen.getByTestId('project-create-description-textarea'),
+      ).toBeInTheDocument()
+    })
+
+    it('shows a description restored from a draft', () => {
+      renderStep({ description: 'From the draft' })
+      expect(
+        screen.getByTestId('project-create-description-textarea'),
+      ).toHaveValue('From the draft')
+    })
+
+    it('opens the description once a draft restores it after mount', () => {
+      const { rerender, onChange } = renderStep()
+      expect(
+        screen.queryByTestId('project-create-description-textarea'),
+      ).not.toBeInTheDocument()
+      rerender(
+        <StepProjectInfo
+          data={makeData({ description: 'From the draft' })}
+          onChange={onChange}
+          errors={{}}
+        />,
+      )
+      expect(
+        screen.getByTestId('project-create-description-textarea'),
+      ).toHaveValue('From the draft')
+    })
+
+    it('keeps the description open while the user clears it and closed once the user closes it', () => {
+      const { rerender, onChange } = renderStep({ description: 'Draft' })
+      const toggle = screen.getByTestId(
+        'project-create-description-section-toggle',
+      )
+      rerender(
+        <StepProjectInfo
+          data={makeData({ description: '' })}
+          onChange={onChange}
+          errors={{}}
+        />,
+      )
+      expect(toggle).toHaveAttribute('aria-expanded', 'true')
+      rerender(
+        <StepProjectInfo
+          data={makeData({ description: 'Typed again' })}
+          onChange={onChange}
+          errors={{}}
+        />,
+      )
+      fireEvent.click(toggle)
+      rerender(
+        <StepProjectInfo
+          data={makeData({ description: 'Typed again' })}
+          onChange={onChange}
+          errors={{}}
+        />,
+      )
+      expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    })
+
     it('emits description changes', () => {
       const { onChange } = renderStep()
+      fireEvent.click(
+        screen.getByTestId('project-create-description-section-toggle'),
+      )
       fireEvent.change(
         screen.getByTestId('project-create-description-textarea'),
         { target: { value: 'A description' } },
@@ -214,6 +294,34 @@ describe('StepProjectInfo', () => {
           llmGeneration: false,
           evaluation: false,
         },
+      })
+    })
+  })
+
+  describe('annotation instructions switch', () => {
+    it('is hidden while annotation is off', () => {
+      renderStep()
+      expect(
+        screen.queryByTestId('wizard-feature-annotationInstructions'),
+      ).not.toBeInTheDocument()
+    })
+
+    it('shows under annotation, off by default, and switches the step on', () => {
+      const { onChange, data } = renderStep({
+        features: { ...INITIAL_WIZARD_DATA.features, annotation: true },
+      })
+      const toggle = screen.getByTestId(
+        'wizard-feature-annotationInstructions-toggle',
+      )
+      expect(toggle).not.toBeChecked()
+      expect(
+        screen.getByLabelText(
+          'projects.creation.wizard.features.annotationInstructions',
+        ),
+      ).toBe(toggle)
+      fireEvent.click(toggle)
+      expect(onChange).toHaveBeenCalledWith({
+        features: { ...data.features, annotationInstructions: true },
       })
     })
   })

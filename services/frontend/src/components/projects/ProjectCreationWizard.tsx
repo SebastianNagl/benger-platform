@@ -317,22 +317,23 @@ export function ProjectCreationWizard() {
     }
 
     if (wizardData.features.annotation) {
-      steps.push(
-        {
-          id: 'labelingSetup',
-          name: t('projects.creation.wizard.steps.labelingSetup.name'),
-          description: t(
-            'projects.creation.wizard.steps.labelingSetup.description',
-          ),
-        },
-        {
+      steps.push({
+        id: 'labelingSetup',
+        name: t('projects.creation.wizard.steps.labelingSetup.name'),
+        description: t(
+          'projects.creation.wizard.steps.labelingSetup.description',
+        ),
+      })
+      // The instructions step only when switched on on page 1.
+      if (wizardData.features.annotationInstructions) {
+        steps.push({
           id: 'annotationInstructions',
           name: t('projects.creation.wizard.steps.annotationInstructions.name'),
           description: t(
             'projects.creation.wizard.steps.annotationInstructions.description',
           ),
-        },
-      )
+        })
+      }
     }
 
     if (wizardData.features.llmGeneration) {
@@ -885,14 +886,15 @@ export function ProjectCreationWizard() {
       ? { ...draftCtl.basicFields(wizardData) }
       : {}
 
-    if (wizardData.features.annotation && wizardData.instructions.trim()) {
+    // Instructions only from the instructions step, when it is switched on.
+    const withInstructions =
+      wizardData.features.annotation &&
+      wizardData.features.annotationInstructions
+    if (withInstructions && wizardData.instructions.trim()) {
       updatePayload.instructions = wizardData.instructions.trim()
     }
 
-    if (
-      wizardData.features.annotation &&
-      wizardData.conditionalInstructions.length > 0
-    ) {
+    if (withInstructions && wizardData.conditionalInstructions.length > 0) {
       updatePayload.conditional_instructions =
         wizardData.conditionalInstructions
     }

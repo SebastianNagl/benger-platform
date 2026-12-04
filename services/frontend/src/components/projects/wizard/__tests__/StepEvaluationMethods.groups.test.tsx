@@ -11,6 +11,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 import type { EvaluationConfig } from '@/lib/api/evaluation-types'
+import { openWizardMetricGroups } from '@/test-utils/wizardMetricGroups'
 import { StepEvaluationMethods } from '../StepEvaluationMethods'
 
 jest.mock('@/components/shared/Select', () =>
@@ -52,6 +53,7 @@ function renderExpandedRouge() {
       selectedModelIds={[]}
     />,
   )
+  openWizardMetricGroups()
   const row = screen.getByTestId('wizard-metric-rouge')
   fireEvent.click(within(row).getByRole('button'))
   return { onEvaluationConfigsChange }

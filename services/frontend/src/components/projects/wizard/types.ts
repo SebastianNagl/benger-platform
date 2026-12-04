@@ -3,6 +3,10 @@ import type { GradingReleaseMode } from '@/types/labelStudio'
 
 export interface WizardFeatures {
   annotation: boolean
+  // The annotation instructions step (part of annotation). Off for a new
+  // project: few fill it in. A draft saved before this switch existed gets
+  // it on when it holds instructions (draftSync.restoreWizardState).
+  annotationInstructions: boolean
   dataImport: boolean
   llmGeneration: boolean
   evaluation: boolean
@@ -161,6 +165,7 @@ export const INITIAL_WIZARD_DATA: WizardData = {
   description: '',
   features: {
     annotation: false,
+    annotationInstructions: false,
     dataImport: false,
     llmGeneration: false,
     evaluation: false,

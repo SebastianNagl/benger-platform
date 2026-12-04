@@ -192,7 +192,7 @@
         "**Project info**: name (required), description, icon and the **project type** – *Generic*, *Exam* or *Flashcard deck* (see “Which project type should I pick?”).",
         "Under **Project functions** tick what you need: *Data import*, *Annotation*, *LLM generation*, *Evaluation*. Each function adds its own step.",
         "Choose the **visibility**: *Private* (only you), *Organization* (members of one or more organizations, optionally a single group) or *Public*.",
-        "Click **Next** through *Data import*, *Labeling setup*, *Instructions*, *Models*, *Prompts*, *Evaluation* and *Settings*.",
+        "Click **Next** through *Data import*, *Labeling setup*, *Instructions* (only when you switch it on under *Project features* on the first page), *Models*, *Prompts*, *Evaluation* and *Settings*.",
         "Click **Create project** on the last step. You land on the project page."
       ],
       "tips": [
@@ -343,7 +343,7 @@
       "summary": "As **JSON, CSV, TSV or TXT**, either in the project wizard (step *Data import*) or later on the **Project data** page via the import icon. Every row or object becomes a task. Field names must match the `$field` placeholders of the labeling template.",
       "steps": [
         "Project page → quick action **Project data** → import icon (tooltip *Import*). In the wizard: step **Data import**.",
-        "Tab **Upload file** (drag & drop) or **Paste table/JSON** (paste text, *Validate data*). Organizations with a storage connection also get **Cloud storage**.",
+        "Tab **Upload raw data** (drag & drop) or **Paste table/JSON** (paste text, *Validate data*). Organizations with a storage connection also get **Cloud storage**.",
         "The **Data requirements** box shows which fields the template expects. Detected columns of your file appear as chips.",
         "If a field is missing, the import offers **Import anyway** or the **field mapping**, which maps columns to the expected fields.",
         "**Import**. The import runs in the background with a progress display."
@@ -480,7 +480,7 @@
     },
     "annotation-instructions": {
       "title": "How do I give annotators instructions and how does annotating work?",
-      "summary": "Write instructions in the wizard (step *Instructions*) or on the project page under **Annotation configuration → Annotation instructions**. Annotators start via **Start task** or **My tasks**, work task by task and submit with *Submit*.",
+      "summary": "Write instructions in the wizard (step *Instructions*, which you switch on with **Annotation instructions** under *Project features* on the first page) or on the project page under **Annotation configuration → Annotation instructions**. Annotators start via **Start task** or **My tasks**, work task by task and submit with *Submit*.",
       "steps": [
         "**Annotation instructions** (Markdown) are shown to annotators above the task.",
         "**Conditional instruction variants** for A/B tests: several variants with percentage weights that must add up to 100.",

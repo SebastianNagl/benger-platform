@@ -6,8 +6,15 @@
  * @jest-environment jsdom
  */
 
+import { openWizardMetricGroups } from '@/test-utils/wizardMetricGroups'
 import '@testing-library/jest-dom'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ProjectCreationWizard } from '../ProjectCreationWizard'
 
@@ -364,7 +371,7 @@ async function navigateToStep(
   // Enable features based on target step
   const featureMap: Record<string, string[]> = {
     labelingSetup: ['annotation'],
-    annotationInstructions: ['annotation'],
+    annotationInstructions: ['annotation', 'annotationInstructions'],
     dataImport: ['dataImport'],
     models: ['llmGeneration'],
     prompts: ['llmGeneration'],
@@ -449,9 +456,15 @@ describe('ProjectCreationWizard', () => {
       expect(screen.queryByTestId('wizard-step-dot-3')).not.toBeInTheDocument()
     })
 
-    it('renders project name input and description textarea', () => {
+    it('renders project name input and a collapsed description', () => {
       render(<ProjectCreationWizard />)
       expect(screen.getByTestId('project-create-name-input')).toHaveValue('')
+      expect(
+        screen.queryByTestId('project-create-description-textarea'),
+      ).not.toBeInTheDocument()
+      fireEvent.click(
+        screen.getByTestId('project-create-description-section-toggle'),
+      )
       expect(
         screen.getByTestId('project-create-description-textarea'),
       ).toHaveValue('')
@@ -489,11 +502,32 @@ describe('ProjectCreationWizard', () => {
   })
 
   describe('Dynamic Steps from Feature Checkboxes', () => {
-    it('adds labeling + instructions steps when Annotation is checked', async () => {
+    it('adds the labeling step when Annotation is checked', async () => {
       const user = userEvent.setup()
       render(<ProjectCreationWizard />)
 
       await enableFeature(user, 'annotation')
+
+      // Info + Labeling + Settings = 3 dots: the instructions step is off
+      for (let i = 1; i <= 3; i++) {
+        expect(screen.getByTestId(`wizard-step-dot-${i}`)).toBeInTheDocument()
+      }
+      expect(screen.queryByTestId('wizard-step-dot-4')).not.toBeInTheDocument()
+      expect(
+        screen.getByTestId('wizard-feature-annotationInstructions-toggle'),
+      ).not.toBeChecked()
+    })
+
+    it('adds the instructions step when it is switched on', async () => {
+      const user = userEvent.setup()
+      render(<ProjectCreationWizard />)
+
+      // The switch only shows while annotation is on.
+      expect(
+        screen.queryByTestId('wizard-feature-annotationInstructions'),
+      ).not.toBeInTheDocument()
+      await enableFeature(user, 'annotation')
+      await enableFeature(user, 'annotationInstructions')
 
       // Info + Labeling + Instructions + Settings = 4 dots
       for (let i = 1; i <= 4; i++) {
@@ -531,6 +565,7 @@ describe('ProjectCreationWizard', () => {
       render(<ProjectCreationWizard />)
 
       await enableFeature(user, 'annotation')
+      await enableFeature(user, 'annotationInstructions')
       await enableFeature(user, 'dataImport')
       await enableFeature(user, 'llmGeneration')
       await enableFeature(user, 'evaluation')
@@ -547,6 +582,7 @@ describe('ProjectCreationWizard', () => {
       render(<ProjectCreationWizard />)
 
       await enableFeature(user, 'annotation')
+      await enableFeature(user, 'annotationInstructions')
       // Info + Labeling + Instructions + Settings = 4
       expect(screen.getByTestId('wizard-step-dot-4')).toBeInTheDocument()
 
@@ -581,6 +617,9 @@ describe('ProjectCreationWizard', () => {
       await user.type(
         screen.getByTestId('project-create-name-input'),
         'My Project',
+      )
+      await user.click(
+        screen.getByTestId('project-create-description-section-toggle'),
       )
       await user.type(
         screen.getByTestId('project-create-description-textarea'),
@@ -831,6 +870,8 @@ describe('ProjectCreationWizard', () => {
       render(<ProjectCreationWizard />)
 
       await navigateToStep(user, 'evaluation')
+
+      openWizardMetricGroups()
 
       const bleuRow = screen.getByTestId('wizard-metric-bleu')
       await user.click(bleuRow.querySelector('input[type="checkbox"]')!)
@@ -1118,6 +1159,62 @@ describe('ProjectCreationWizard', () => {
       expect(mockCreateProject).toHaveBeenCalledTimes(1)
     })
 
+    it('sends no instructions once the instructions step is switched off', async () => {
+      const user = userEvent.setup()
+      mockCreateProject.mockResolvedValue({ id: 'project-no-instr' })
+      mockFetchProject.mockResolvedValue({})
+
+      render(<ProjectCreationWizard />)
+      await user.type(
+        screen.getByTestId('project-create-name-input'),
+        'No Instructions',
+      )
+      await enableFeature(user, 'annotation')
+      await enableFeature(user, 'annotationInstructions')
+
+      await user.click(screen.getByTestId('project-create-next-button'))
+      await waitFor(() => {
+        expect(screen.getByText('Labeling Configuration')).toBeInTheDocument()
+      })
+      await user.click(screen.getByText('Question Answering'))
+      await user.click(screen.getByTestId('project-create-next-button'))
+      await waitFor(() => {
+        expect(screen.getByText('Annotation Instructions')).toBeInTheDocument()
+      })
+      await user.type(
+        screen.getByTestId('wizard-instructions-textarea'),
+        'Typed, then dropped',
+      )
+
+      // Back to page 1, switch the step off: it leaves the wizard.
+      await user.click(screen.getByTestId('project-create-back-button'))
+      await user.click(screen.getByTestId('project-create-back-button'))
+      await enableFeature(user, 'annotationInstructions')
+      for (
+        let i = 0;
+        i < 5 && !screen.queryByTestId('project-create-submit-button');
+        i++
+      ) {
+        expect(
+          screen.queryByText('Annotation Instructions'),
+        ).not.toBeInTheDocument()
+        await user.click(screen.getByTestId('project-create-next-button'))
+      }
+      await user.click(screen.getByTestId('project-create-submit-button'))
+
+      await waitFor(() => {
+        expect(mockUpdate).toHaveBeenCalledWith(
+          'project-no-instr',
+          expect.objectContaining({ enable_annotation: true }),
+        )
+      })
+      const payload = mockUpdate.mock.calls.find(
+        ([id]) => id === 'project-no-instr',
+      )![1]
+      expect(payload).not.toHaveProperty('instructions')
+      expect(payload).not.toHaveProperty('conditional_instructions')
+    })
+
     it('creates project with all configuration when all features are set', async () => {
       const user = userEvent.setup()
       mockCreateProject.mockResolvedValue({ id: 'project-full' })
@@ -1132,6 +1229,7 @@ describe('ProjectCreationWizard', () => {
         'Full Project',
       )
       await enableFeature(user, 'annotation')
+      await enableFeature(user, 'annotationInstructions')
       await enableFeature(user, 'dataImport')
       await enableFeature(user, 'llmGeneration')
       await enableFeature(user, 'evaluation')
@@ -1177,6 +1275,7 @@ describe('ProjectCreationWizard', () => {
       await waitFor(() => {
         expect(screen.getByText('Evaluation Setup')).toBeInTheDocument()
       })
+      openWizardMetricGroups()
       await user.click(
         screen
           .getByTestId('wizard-metric-rouge')
@@ -1316,6 +1415,7 @@ describe('ProjectCreationWizard', () => {
         'Nav Test',
       )
       await enableFeature(user, 'annotation')
+      await enableFeature(user, 'annotationInstructions')
 
       // Go to step 2 (labeling)
       await user.click(screen.getByTestId('project-create-next-button'))
@@ -1600,6 +1700,7 @@ describe('ProjectCreationWizard: evaluation config save feedback', () => {
     await waitFor(() => {
       expect(screen.getByText('Evaluation Setup')).toBeInTheDocument()
     })
+    openWizardMetricGroups()
     await user.click(
       screen
         .getByTestId('wizard-metric-rouge')

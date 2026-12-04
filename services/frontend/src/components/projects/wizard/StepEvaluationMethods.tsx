@@ -44,6 +44,7 @@ import { OutputField } from '@/lib/labelConfig/fieldExtractor'
 import { DEFAULT_MODEL_ID } from '@/lib/modelDefaults'
 import { ChevronDownIcon, ChevronUpIcon } from '@heroicons/react/24/outline'
 import { createElement, Fragment, useMemo, useState } from 'react'
+import { WizardCollapsible } from './WizardCollapsible'
 
 interface StepEvaluationMethodsProps {
   evaluationConfigs: EvaluationConfig[]
@@ -265,15 +266,12 @@ export function StepEvaluationMethods({
 
       {/* Immediate evaluation toggle */}
       <div className="flex items-center justify-between">
-        <div>
-          <Label>
-            {t('projects.creation.wizard.step7.immediateEvaluation')}
-          </Label>
-          <p className="text-sm text-zinc-500 dark:text-zinc-400">
-            {t('projects.creation.wizard.step7.immediateEvaluationHint')}
-          </p>
-        </div>
+        <Label htmlFor="wizard-immediate-evaluation">
+          {t('projects.creation.wizard.step7.immediateEvaluation')}
+        </Label>
         <input
+          id="wizard-immediate-evaluation"
+          data-testid="wizard-immediate-evaluation"
           type="checkbox"
           checked={immediateEvaluationEnabled}
           onChange={(e) => onImmediateEvaluationChange(e.target.checked)}
@@ -302,292 +300,309 @@ export function StepEvaluationMethods({
         </div>
       )}
 
-      {/* Metric groups */}
-      <div className="space-y-6">
-        {groupedMetrics.map((group) => (
-          <div key={group.name}>
-            <div className="mb-3">
-              <h3 className="text-sm font-semibold text-zinc-900 dark:text-white">
-                {metricGroupLabel(group, t)}
-              </h3>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400">
+      {/* Metric groups, each collapsed until opened */}
+      <div className="space-y-3">
+        {groupedMetrics.map((group) => {
+          const groupSelected = group.metrics.filter((m) =>
+            selectedMetrics.has(m),
+          ).length
+          return (
+            <WizardCollapsible
+              key={group.name}
+              title={metricGroupLabel(group, t)}
+              badge={
+                groupSelected > 0
+                  ? t('projects.creation.wizard.step7.groupSelected', {
+                      count: groupSelected,
+                    })
+                  : undefined
+              }
+              data-testid={`wizard-metric-group-${group.name}`}
+            >
+              <p className="mb-3 text-xs text-zinc-500 dark:text-zinc-400">
                 {metricGroupDescription(group, t)}
               </p>
-            </div>
 
-            <div className="space-y-2">
-              {group.metrics.map((metricKey) => {
-                const def = metricDefinitions[metricKey]
-                if (!def) return null
+              <div className="space-y-2">
+                {group.metrics.map((metricKey) => {
+                  const def = metricDefinitions[metricKey]
+                  if (!def) return null
 
-                const isSelected = selectedMetrics.has(metricKey)
-                // ALL configs of this metric — usually one, but pairs exist
-                // (tier-selected judge configs); each gets its own editor.
-                const metricConfigs = evaluationConfigs.filter(
-                  (c) => c.metric === metricKey,
-                )
-                const isExpanded = expandedMetric === metricKey
+                  const isSelected = selectedMetrics.has(metricKey)
+                  // ALL configs of this metric — usually one, but pairs exist
+                  // (tier-selected judge configs); each gets its own editor.
+                  const metricConfigs = evaluationConfigs.filter(
+                    (c) => c.metric === metricKey,
+                  )
+                  const isExpanded = expandedMetric === metricKey
 
-                return (
-                  <div key={metricKey}>
-                    <div
-                      className="flex items-center justify-between"
-                      data-testid={`wizard-metric-${metricKey}`}
-                    >
-                      <div className="flex-1">
-                        <p className="flex items-center gap-2 text-sm font-medium text-zinc-900 dark:text-white">
-                          {metricDisplayName(def, t)}
-                          {immediateEvaluationEnabled &&
-                            !isMetricImmediateEligible(metricKey) && (
-                              <span
-                                title={t(
-                                  'projects.creation.wizard.step7.batchOnlyHint',
-                                )}
-                                className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-700 dark:bg-amber-900/30 dark:text-amber-400"
-                                data-testid={`metric-batch-only-${metricKey}`}
-                              >
-                                {t('projects.creation.wizard.step7.batchOnly')}
-                              </span>
-                            )}
-                        </p>
-                        <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                          {metricDescription(def, t)}
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        {isSelected && hasFieldOptions && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setExpandedMetric(isExpanded ? null : metricKey)
-                            }
-                            className="text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-300"
-                          >
-                            {isExpanded ? (
-                              <ChevronUpIcon className="h-4 w-4" />
-                            ) : (
-                              <ChevronDownIcon className="h-4 w-4" />
-                            )}
-                          </button>
-                        )}
-                        <input
-                          type="checkbox"
-                          checked={isSelected}
-                          onChange={() => toggleMetric(metricKey)}
-                          className="h-4 w-4 rounded border-zinc-300 text-emerald-600 focus:ring-emerald-500 dark:border-zinc-600"
-                        />
-                      </div>
-                    </div>
-
-                    {/* Field mapping (expanded) — one editor per config of
-                        this metric, so pairs stay individually editable. */}
-                    {isSelected &&
-                      isExpanded &&
-                      hasFieldOptions &&
-                      metricConfigs.map((config, configIndex) => (
-                        <div
-                          key={config.id}
-                          className="mt-2 ml-4 space-y-3 rounded-lg border border-zinc-200 p-3 dark:border-zinc-700"
-                          data-testid={`wizard-metric-config-${metricKey}-${configIndex}`}
-                        >
-                          {metricConfigs.length > 1 && (
-                            <p className="flex items-center gap-2 text-xs font-semibold text-zinc-700 dark:text-zinc-300">
-                              {config.display_name
-                                ? localizedEvalConfigName(
-                                    config,
-                                    t,
-                                    undefined,
-                                    modelName,
-                                  )
-                                : `${def.display_name} ${configIndex + 1}`}
-                              {config.variant && (
-                                <span className="rounded-full bg-zinc-100 px-2.5 py-0.5 text-xs font-medium text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400">
-                                  {config.variant}
+                  return (
+                    <div key={metricKey}>
+                      <div
+                        className="flex items-center justify-between"
+                        data-testid={`wizard-metric-${metricKey}`}
+                      >
+                        <div className="flex-1">
+                          <p className="flex items-center gap-2 text-sm font-medium text-zinc-900 dark:text-white">
+                            {metricDisplayName(def, t)}
+                            {immediateEvaluationEnabled &&
+                              !isMetricImmediateEligible(metricKey) && (
+                                <span
+                                  title={t(
+                                    'projects.creation.wizard.step7.batchOnlyHint',
+                                  )}
+                                  className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-700 dark:bg-amber-900/30 dark:text-amber-400"
+                                  data-testid={`metric-batch-only-${metricKey}`}
+                                >
+                                  {t(
+                                    'projects.creation.wizard.step7.batchOnly',
+                                  )}
                                 </span>
                               )}
-                            </p>
+                          </p>
+                          <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                            {metricDescription(def, t)}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          {isSelected && hasFieldOptions && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedMetric(isExpanded ? null : metricKey)
+                              }
+                              className="text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-300"
+                            >
+                              {isExpanded ? (
+                                <ChevronUpIcon className="h-4 w-4" />
+                              ) : (
+                                <ChevronDownIcon className="h-4 w-4" />
+                              )}
+                            </button>
                           )}
-                          <div>
-                            <Label className="text-xs">
-                              {t('projects.creation.wizard.step7.name')}
-                            </Label>
-                            <Input
-                              type="text"
-                              value={config.display_name || ''}
-                              placeholder={
-                                computeDefaultEvalName(
-                                  def,
-                                  config.metric_parameters,
-                                  metricKey,
-                                  modelName,
-                                ) ||
-                                t(
-                                  'projects.creation.wizard.step7.namePlaceholder',
-                                )
-                              }
-                              onChange={(e) =>
-                                updateConfig(
-                                  config.id,
-                                  'display_name',
-                                  e.target.value,
-                                )
-                              }
-                              className="mt-1 h-8"
-                              data-testid={
-                                configIndex === 0
-                                  ? `wizard-metric-name-${metricKey}`
-                                  : `wizard-metric-name-${metricKey}-${configIndex}`
-                              }
-                            />
-                          </div>
+                          <input
+                            type="checkbox"
+                            checked={isSelected}
+                            onChange={() => toggleMetric(metricKey)}
+                            className="h-4 w-4 rounded border-zinc-300 text-emerald-600 focus:ring-emerald-500 dark:border-zinc-600"
+                          />
+                        </div>
+                      </div>
 
-                          {predictionOptions.length > 0 && (
+                      {/* Field mapping (expanded) — one editor per config of
+                        this metric, so pairs stay individually editable. */}
+                      {isSelected &&
+                        isExpanded &&
+                        hasFieldOptions &&
+                        metricConfigs.map((config, configIndex) => (
+                          <div
+                            key={config.id}
+                            className="mt-2 ml-4 space-y-3 rounded-lg border border-zinc-200 p-3 dark:border-zinc-700"
+                            data-testid={`wizard-metric-config-${metricKey}-${configIndex}`}
+                          >
+                            {metricConfigs.length > 1 && (
+                              <p className="flex items-center gap-2 text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+                                {config.display_name
+                                  ? localizedEvalConfigName(
+                                      config,
+                                      t,
+                                      undefined,
+                                      modelName,
+                                    )
+                                  : `${def.display_name} ${configIndex + 1}`}
+                                {config.variant && (
+                                  <span className="rounded-full bg-zinc-100 px-2.5 py-0.5 text-xs font-medium text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400">
+                                    {config.variant}
+                                  </span>
+                                )}
+                              </p>
+                            )}
                             <div>
                               <Label className="text-xs">
-                                {t(
-                                  'projects.creation.wizard.step7.predictionField',
-                                )}
+                                {t('projects.creation.wizard.step7.name')}
                               </Label>
-                              <Select
-                                searchable
-                                value={shownFieldValue(
-                                  config.prediction_fields[0],
-                                  predictionOptions,
-                                  'prediction',
-                                  def.default_prediction_fields,
-                                )}
-                                onValueChange={(val) =>
-                                  updateConfig(config.id, 'prediction_fields', [
-                                    val,
-                                  ])
+                              <Input
+                                type="text"
+                                value={config.display_name || ''}
+                                placeholder={
+                                  computeDefaultEvalName(
+                                    def,
+                                    config.metric_parameters,
+                                    metricKey,
+                                    modelName,
+                                  ) ||
+                                  t(
+                                    'projects.creation.wizard.step7.namePlaceholder',
+                                  )
                                 }
-                              >
-                                <SelectTrigger>
-                                  <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  {predictionOptionGroups.map((group) => (
-                                    <Fragment key={group.kind}>
-                                      <SelectGroupLabel>
-                                        {t(group.labelKey)}
-                                      </SelectGroupLabel>
-                                      {group.options.map((opt) => (
-                                        <SelectItem
-                                          key={opt.value}
-                                          value={opt.value}
-                                          // "All model responses" before
-                                          // "All human annotations".
-                                          pinned={group.kind === 'special'}
-                                        >
-                                          {labelFor(opt)}
-                                        </SelectItem>
-                                      ))}
-                                    </Fragment>
-                                  ))}
-                                </SelectContent>
-                              </Select>
-                            </div>
-                          )}
-
-                          {referenceOptions.length > 0 && (
-                            <div>
-                              <Label className="text-xs">
-                                {t(
-                                  'projects.creation.wizard.step7.referenceField',
-                                )}
-                              </Label>
-                              <Select
-                                searchable
-                                value={shownFieldValue(
-                                  config.reference_fields[0],
-                                  referenceOptions,
-                                  'reference',
-                                )}
-                                onValueChange={(val) =>
-                                  updateConfig(config.id, 'reference_fields', [
-                                    val,
-                                  ])
+                                onChange={(e) =>
+                                  updateConfig(
+                                    config.id,
+                                    'display_name',
+                                    e.target.value,
+                                  )
                                 }
-                              >
-                                <SelectTrigger>
-                                  <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  {referenceOptions.map((opt) => (
-                                    <SelectItem
-                                      key={opt.value}
-                                      value={opt.value}
-                                    >
-                                      {labelFor(opt)}
-                                    </SelectItem>
-                                  ))}
-                                </SelectContent>
-                              </Select>
+                                className="mt-1 h-8"
+                                data-testid={
+                                  configIndex === 0
+                                    ? `wizard-metric-name-${metricKey}`
+                                    : `wizard-metric-name-${metricKey}-${configIndex}`
+                                }
+                              />
                             </div>
-                          )}
 
-                          {def.category === LLM_JUDGE_CATEGORY &&
-                            models.length > 0 && (
+                            {predictionOptions.length > 0 && (
                               <div>
                                 <Label className="text-xs">
                                   {t(
-                                    'projects.creation.wizard.step7.judgeModel',
+                                    'projects.creation.wizard.step7.predictionField',
                                   )}
                                 </Label>
                                 <Select
                                   searchable
-                                  keepOrder
-                                  value={
-                                    (config.metric_parameters as any)
-                                      ?.judge_model ||
-                                    // Preselect the shared default, but only when the
-                                    // catalog actually offers it — a value with no
-                                    // matching SelectItem renders as a blank trigger.
-                                    (models.some(
-                                      (m) => m.id === DEFAULT_MODEL_ID,
-                                    )
-                                      ? DEFAULT_MODEL_ID
-                                      : '')
-                                  }
+                                  value={shownFieldValue(
+                                    config.prediction_fields[0],
+                                    predictionOptions,
+                                    'prediction',
+                                    def.default_prediction_fields,
+                                  )}
                                   onValueChange={(val) =>
                                     updateConfig(
                                       config.id,
-                                      'metric_parameters',
-                                      {
-                                        ...config.metric_parameters,
-                                        judge_model: val,
-                                      },
+                                      'prediction_fields',
+                                      [val],
                                     )
                                   }
                                 >
                                   <SelectTrigger>
-                                    <SelectValue
-                                      placeholder={t(
-                                        'projects.creation.wizard.step7.selectJudgeModel',
-                                      )}
-                                    />
+                                    <SelectValue />
                                   </SelectTrigger>
                                   <SelectContent>
-                                    {renderProviderGroupedOptions(
-                                      models,
-                                      (m) => (
-                                        <SelectItem key={m.id} value={m.id}>
-                                          {m.name}
-                                        </SelectItem>
-                                      ),
-                                    )}
+                                    {predictionOptionGroups.map((group) => (
+                                      <Fragment key={group.kind}>
+                                        <SelectGroupLabel>
+                                          {t(group.labelKey)}
+                                        </SelectGroupLabel>
+                                        {group.options.map((opt) => (
+                                          <SelectItem
+                                            key={opt.value}
+                                            value={opt.value}
+                                            // "All model responses" before
+                                            // "All human annotations".
+                                            pinned={group.kind === 'special'}
+                                          >
+                                            {labelFor(opt)}
+                                          </SelectItem>
+                                        ))}
+                                      </Fragment>
+                                    ))}
                                   </SelectContent>
                                 </Select>
                               </div>
                             )}
-                        </div>
-                      ))}
-                  </div>
-                )
-              })}
-            </div>
-          </div>
-        ))}
+
+                            {referenceOptions.length > 0 && (
+                              <div>
+                                <Label className="text-xs">
+                                  {t(
+                                    'projects.creation.wizard.step7.referenceField',
+                                  )}
+                                </Label>
+                                <Select
+                                  searchable
+                                  value={shownFieldValue(
+                                    config.reference_fields[0],
+                                    referenceOptions,
+                                    'reference',
+                                  )}
+                                  onValueChange={(val) =>
+                                    updateConfig(
+                                      config.id,
+                                      'reference_fields',
+                                      [val],
+                                    )
+                                  }
+                                >
+                                  <SelectTrigger>
+                                    <SelectValue />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    {referenceOptions.map((opt) => (
+                                      <SelectItem
+                                        key={opt.value}
+                                        value={opt.value}
+                                      >
+                                        {labelFor(opt)}
+                                      </SelectItem>
+                                    ))}
+                                  </SelectContent>
+                                </Select>
+                              </div>
+                            )}
+
+                            {def.category === LLM_JUDGE_CATEGORY &&
+                              models.length > 0 && (
+                                <div>
+                                  <Label className="text-xs">
+                                    {t(
+                                      'projects.creation.wizard.step7.judgeModel',
+                                    )}
+                                  </Label>
+                                  <Select
+                                    searchable
+                                    keepOrder
+                                    value={
+                                      (config.metric_parameters as any)
+                                        ?.judge_model ||
+                                      // Preselect the shared default, but only when the
+                                      // catalog actually offers it — a value with no
+                                      // matching SelectItem renders as a blank trigger.
+                                      (models.some(
+                                        (m) => m.id === DEFAULT_MODEL_ID,
+                                      )
+                                        ? DEFAULT_MODEL_ID
+                                        : '')
+                                    }
+                                    onValueChange={(val) =>
+                                      updateConfig(
+                                        config.id,
+                                        'metric_parameters',
+                                        {
+                                          ...config.metric_parameters,
+                                          judge_model: val,
+                                        },
+                                      )
+                                    }
+                                  >
+                                    <SelectTrigger>
+                                      <SelectValue
+                                        placeholder={t(
+                                          'projects.creation.wizard.step7.selectJudgeModel',
+                                        )}
+                                      />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                      {renderProviderGroupedOptions(
+                                        models,
+                                        (m) => (
+                                          <SelectItem key={m.id} value={m.id}>
+                                            {m.name}
+                                          </SelectItem>
+                                        ),
+                                      )}
+                                    </SelectContent>
+                                  </Select>
+                                </div>
+                              )}
+                          </div>
+                        ))}
+                    </div>
+                  )
+                })}
+              </div>
+            </WizardCollapsible>
+          )
+        })}
       </div>
 
       {/* Korrektur Classic config: editable highlight labels */}

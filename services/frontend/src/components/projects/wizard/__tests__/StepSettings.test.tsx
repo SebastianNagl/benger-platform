@@ -42,14 +42,61 @@ const baseSettings = (
   ...overrides,
 })
 
-const renderStep = (overrides: Partial<ProjectSettings> = {}) => {
+const renderStep = (
+  overrides: Partial<ProjectSettings> = {},
+  { openAssignment = true }: { openAssignment?: boolean } = {},
+) => {
   const onSettingsChange = jest.fn()
   const settings = baseSettings(overrides)
   const utils = render(
     <StepSettings settings={settings} onSettingsChange={onSettingsChange} />,
   )
+  // The assignment section starts collapsed; most tests work inside it.
+  if (openAssignment) {
+    fireEvent.click(
+      screen.getByTestId('wizard-setting-assignment-section-toggle'),
+    )
+  }
   return { onSettingsChange, settings, ...utils }
 }
+
+describe('StepSettings: assignment section', () => {
+  it('starts collapsed and names the current mode in its header', () => {
+    renderStep({ assignment_mode: 'manual' }, { openAssignment: false })
+    const toggle = screen.getByTestId(
+      'wizard-setting-assignment-section-toggle',
+    )
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(toggle).toHaveTextContent(
+      'projects.creation.wizard.stepSettings.assignmentMode',
+    )
+    expect(toggle).toHaveTextContent(
+      'projects.creation.wizard.stepSettings.modes.manual',
+    )
+    expect(screen.queryByTestId('wizard-setting-mode')).not.toBeInTheDocument()
+    expect(
+      screen.queryByTestId('wizard-setting-max-annotations'),
+    ).not.toBeInTheDocument()
+    // The settings below it stay in view.
+    expect(
+      screen.getByTestId('wizard-setting-require-confirm'),
+    ).toBeInTheDocument()
+  })
+
+  it('opens with the mode and annotation counts', () => {
+    renderStep()
+    expect(
+      screen.getByTestId('wizard-setting-assignment-section-toggle'),
+    ).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByTestId('wizard-setting-mode')).toBeInTheDocument()
+    expect(
+      screen.getByTestId('wizard-setting-max-annotations'),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByTestId('wizard-setting-min-annotations'),
+    ).toBeInTheDocument()
+  })
+})
 
 describe('StepSettings — Select handlers', () => {
   it('updates the assignment mode', () => {

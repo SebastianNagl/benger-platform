@@ -267,7 +267,9 @@
           "title": "Fonctionnalités du projet",
           "editLater": "Modifiable ultérieurement",
           "annotation": "Annotation",
-          "annotationDescription": "Configuration et instructions d'annotation",
+          "annotationDescription": "Configuration de l'annotation",
+          "annotationInstructions": "Instructions d'annotation",
+          "annotationInstructionsDescription": "Consignes que les annotateurs voient pendant leur travail",
           "dataImport": "Import de données",
           "dataImportDescription": "Téléverser ou coller des données dans le projet",
           "llmGeneration": "Génération LLM",
@@ -464,7 +466,8 @@
           "judgeModel": "Modèle juge",
           "selectJudgeModel": "Choisir le modèle juge...",
           "noFieldsNote": "Importez des données et configurez l'annotation pour activer l'association des champs aux métriques.",
-          "advancedNote": "La configuration avancée de l'évaluation (paramètres des métriques, réglages du juge LLM) est disponible sur la page du projet après sa création."
+          "advancedNote": "La configuration avancée de l'évaluation (paramètres des métriques, réglages du juge LLM) est disponible sur la page du projet après sa création.",
+          "groupSelected": "{count} sélectionné(s)"
         },
         "stepSettings": {
           "title": "Paramètres du projet",
@@ -9712,11 +9715,12 @@
   },
   "dataImport": {
     "tabs": {
-      "upload": "Téléverser un fichier",
+      "upload": "Téléverser des données brutes",
       "paste": "Coller un tableau/JSON",
       "cloud": "Stockage cloud",
       "structured": "Saisir un examen"
     },
+    "uploadStructuredHint": "Les documents d'un examen, comme le sujet ou le corrigé en Word ou PDF, se saisissent dans l'onglet",
     "cloud": {
       "organization": "Organisation",
       "selectOrganization": "Sélectionner une organisation…",

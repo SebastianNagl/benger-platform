@@ -105,6 +105,35 @@ describe('serializeWizardState / restoreWizardState', () => {
     expect('draftImport' in restored.data).toBe(false)
   })
 
+  it('keeps the instructions step of a draft that holds instructions', () => {
+    // Drafts saved before the instructions switch existed carry no key.
+    expect(
+      restoreWizardState({
+        instructions: 'Lies die Angabe genau.',
+        features: { annotation: true },
+      }).data.features.annotationInstructions,
+    ).toBe(true)
+    expect(
+      restoreWizardState({
+        conditionalInstructions: [{ id: 'v1', content: 'x', weight: 1 }],
+        features: { annotation: true },
+      }).data.features.annotationInstructions,
+    ).toBe(true)
+    expect(
+      restoreWizardState({
+        instructions: '  ',
+        features: { annotation: true },
+      }).data.features.annotationInstructions,
+    ).toBe(false)
+    // A stored choice wins.
+    expect(
+      restoreWizardState({
+        instructions: 'x',
+        features: { annotation: true, annotationInstructions: false },
+      }).data.features.annotationInstructions,
+    ).toBe(false)
+  })
+
   it('restores an empty state to the initial wizard state', () => {
     const restored = restoreWizardState(null)
     expect(restored.data).toEqual(INITIAL_WIZARD_DATA)
