@@ -9,6 +9,7 @@ Centralized configuration of AI provider capabilities including:
 """
 
 import logging
+import time
 from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Dict, List, Optional
@@ -288,26 +289,112 @@ def _load_costs_from_catalog() -> Dict[str, Dict[str, "ModelCost"]]:
     catalog = load_catalog()
     by_provider: Dict[str, Dict[str, ModelCost]] = {}
     for m in catalog.models:
-        if m.get("input_cost_per_million") is None or m.get("output_cost_per_million") is None:
+        cost = _cost_of_entry(m)
+        if cost is None:
             continue
         provider = (m["provider"] or "").lower()
-        by_provider.setdefault(provider, {})[m["id"]] = ModelCost(
-            input=float(m["input_cost_per_million"]),
-            output=float(m["output_cost_per_million"]),
-        )
+        by_provider.setdefault(provider, {})[m["id"]] = cost
     return by_provider
 
 
 def reload_capability_caches() -> None:
     """Clear the in-memory cost, seed-support and provider caches so the next
     lookup re-reads the YAML. Called after `POST /api/admin/llm-models/reseed`
-    to make hotfix YAML edits visible without a process restart."""
+    to make hotfix YAML edits visible without a process restart, and after
+    every change through the catalog API (models added at runtime)."""
     global _COST_CACHE, _SEED_SUPPORT_CACHE, _PROVIDER_BY_MODEL_CACHE
-    global _REASONING_CONFIG_CACHE
+    global _REASONING_CONFIG_CACHE, _RUNTIME_ENTRIES
     _COST_CACHE = None
     _SEED_SUPPORT_CACHE = None
     _PROVIDER_BY_MODEL_CACHE = None
     _REASONING_CONFIG_CACHE = None
+    _RUNTIME_ENTRIES = None
+
+
+# Catalog models a superadmin added at runtime through the catalog API
+# (``llm_models.added_via_api``, routers/llm_models_admin.py). They live only
+# in the database, so the lookups below consult them after the YAML: an id
+# the YAML lists always resolves from the YAML. Each process keeps the rows
+# for _RUNTIME_ENTRIES_TTL_SECONDS (the API process that changes one clears
+# its copy at once), so a worker sees a new or changed model within a minute.
+_RUNTIME_ENTRIES_TTL_SECONDS = 60.0
+_RUNTIME_ENTRIES: Optional[Dict[str, Dict[str, Any]]] = None
+_RUNTIME_ENTRIES_LOADED_AT = 0.0
+
+
+def _load_runtime_entries_from_db() -> Dict[str, Dict[str, Any]]:
+    """{model_id: catalog entry} of every model added through the catalog API."""
+    from database import SessionLocal
+    from models import LLMModel
+    from seeds.llm_models_loader import entry_from_row
+
+    db = SessionLocal()
+    try:
+        rows = (
+            db.query(LLMModel)
+            .filter(LLMModel.is_official.is_(True), LLMModel.added_via_api.is_(True))
+            .all()
+        )
+        return {row.id: entry_from_row(row) for row in rows}
+    finally:
+        db.close()
+
+
+def runtime_catalog_entries() -> Dict[str, Dict[str, Any]]:
+    """The catalog entries of models added at runtime, keyed by id.
+
+    Never raises: without a reachable database (unit tests, scripts) the
+    previous copy, or nothing, is used until the next refresh.
+    """
+    global _RUNTIME_ENTRIES, _RUNTIME_ENTRIES_LOADED_AT
+    now = time.monotonic()
+    if (
+        _RUNTIME_ENTRIES is not None
+        and now - _RUNTIME_ENTRIES_LOADED_AT < _RUNTIME_ENTRIES_TTL_SECONDS
+    ):
+        return _RUNTIME_ENTRIES
+    try:
+        entries = _load_runtime_entries_from_db()
+    except Exception:
+        logger.debug("Catalog models added via the API could not be read", exc_info=True)
+        entries = _RUNTIME_ENTRIES if _RUNTIME_ENTRIES is not None else {}
+    _RUNTIME_ENTRIES = entries
+    _RUNTIME_ENTRIES_LOADED_AT = now
+    return entries
+
+
+def _runtime_entry(model_id: Any) -> Optional[Dict[str, Any]]:
+    if not isinstance(model_id, str):
+        return None
+    entries = runtime_catalog_entries()
+    entry = entries.get(model_id)
+    if entry is None:
+        lowered = model_id.lower()
+        entry = next((e for i, e in entries.items() if i.lower() == lowered), None)
+    return entry
+
+
+def _cost_of_entry(entry: Dict[str, Any]) -> Optional["ModelCost"]:
+    if entry.get("input_cost_per_million") is None or entry.get("output_cost_per_million") is None:
+        return None
+    return ModelCost(
+        input=float(entry["input_cost_per_million"]),
+        output=float(entry["output_cost_per_million"]),
+    )
+
+
+def _seed_support_of_entry(entry: Dict[str, Any]) -> Optional[bool]:
+    seed_block = (entry.get("constraints") or {}).get("seed") or {}
+    if "supported" in seed_block:
+        return bool(seed_block["supported"])
+    return None
+
+
+def _reasoning_config_of_entry(entry: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    rc = (entry.get("default_config") or {}).get("reasoning_config")
+    if isinstance(rc, dict) and isinstance(rc.get("parameter"), str):
+        return dict(rc)
+    return None
 
 
 # Backward-compat alias — the function used to be called `reload_cost_cache`
@@ -335,10 +422,9 @@ def _load_seed_support_from_catalog() -> Dict[str, bool]:
     catalog = load_catalog()
     out: Dict[str, bool] = {}
     for m in catalog.models:
-        constraints = m.get("constraints") or {}
-        seed_block = constraints.get("seed") or {}
-        if "supported" in seed_block:
-            out[m["id"]] = bool(seed_block["supported"])
+        supported = _seed_support_of_entry(m)
+        if supported is not None:
+            out[m["id"]] = supported
     return out
 
 
@@ -351,7 +437,8 @@ def model_supports_seed(provider: str, model_name: str) -> bool:
          This is the only place to express "this DeepInfra-hosted model
          supports seed even though DeepInfra-the-provider's default is
          conservative", and vice versa.
-      2. Provider-level default in PROVIDER_CAPABILITIES.
+      2. The same override of a model added through the catalog API.
+      3. Provider-level default in PROVIDER_CAPABILITIES.
 
     Callers (worker + AI services) use this to decide whether to forward
     the per-run seed to the API or set it to None. Pre-existing call
@@ -369,6 +456,10 @@ def model_supports_seed(provider: str, model_name: str) -> bool:
 
     if model_name in _SEED_SUPPORT_CACHE:
         return _SEED_SUPPORT_CACHE[model_name]
+    entry = _runtime_entry(model_name)
+    supported = _seed_support_of_entry(entry) if entry else None
+    if supported is not None:
+        return supported
     return supports_feature(provider, "seed")
 
 
@@ -382,9 +473,9 @@ def _load_reasoning_configs_from_catalog() -> Dict[str, Dict[str, Any]]:
 
     out: Dict[str, Dict[str, Any]] = {}
     for m in load_catalog().models:
-        rc = (m.get("default_config") or {}).get("reasoning_config")
-        if isinstance(rc, dict) and isinstance(rc.get("parameter"), str):
-            out[m["id"]] = dict(rc)
+        rc = _reasoning_config_of_entry(m)
+        if rc is not None:
+            out[m["id"]] = rc
     return out
 
 
@@ -405,6 +496,9 @@ def model_reasoning_config(model_name: str) -> Optional[Dict[str, Any]]:
             _REASONING_CONFIG_CACHE = {}
     rc = _REASONING_CONFIG_CACHE.get(model_name)
     if rc is None:
+        entry = _runtime_entry(model_name)
+        rc = _reasoning_config_of_entry(entry) if entry else None
+    if rc is None:
         return None
     from catalog_flags import reasoning_config_for
     from feature_flags.scope import scoped_flag
@@ -418,7 +512,8 @@ def get_model_cost(provider: str, model_name: str) -> Optional[ModelCost]:
     """Get cost information for a specific model.
 
     Costs are sourced from `services/shared/seeds/llm_models.yaml` (the same
-    file the seed function loads). The result is cached in-process; call
+    file the seed function loads), then from the models added through the
+    catalog API. The result is cached in-process; call
     `reload_capability_caches()` after editing the YAML in a long-running
     process to clear both this cache and the seed-support cache.
     """
@@ -426,12 +521,16 @@ def get_model_cost(provider: str, model_name: str) -> Optional[ModelCost]:
     if _COST_CACHE is None:
         _COST_CACHE = _load_costs_from_catalog()
 
-    provider_costs = _COST_CACHE.get(provider.lower())
-    if not provider_costs:
-        return None
+    provider_costs = _COST_CACHE.get(provider.lower()) or {}
 
     if model_name in provider_costs:
         return provider_costs[model_name]
+
+    entry = _runtime_entry(model_name)
+    if entry is not None and (entry.get("provider") or "").lower() == provider.lower():
+        cost = _cost_of_entry(entry)
+        if cost is not None:
+            return cost
 
     # Prefix match for snapshot suffixes (e.g. "claude-3-5-sonnet" -> "claude-3-5-sonnet-20241022")
     model_lower = model_name.lower()
@@ -558,9 +657,15 @@ def _provider_from_catalog(model_id: str) -> Optional[str]:
             _PROVIDER_BY_MODEL_CACHE = {}
     if not isinstance(model_id, str):
         return None
-    return _PROVIDER_BY_MODEL_CACHE.get(model_id) or _PROVIDER_BY_MODEL_CACHE.get(
+    provider = _PROVIDER_BY_MODEL_CACHE.get(model_id) or _PROVIDER_BY_MODEL_CACHE.get(
         model_id.lower()
     )
+    if provider is not None:
+        return provider
+    if model_id.lower().startswith("custom-"):
+        return None
+    entry = _runtime_entry(model_id)
+    return _normalize_catalog_provider(entry.get("provider")) if entry else None
 
 
 def get_provider_from_model(model_id: str) -> str:
@@ -569,8 +674,9 @@ def get_provider_from_model(model_id: str) -> str:
     Returns the lowercase provider key matching PROVIDER_CAPABILITIES keys.
 
     Resolution order:
-      1. The model catalog (llm_models.yaml), which records every official
-         model's provider explicitly. The id heuristics below cannot tell a
+      1. The model catalog (llm_models.yaml, then the models added through
+         the catalog API), which records every official model's provider
+         explicitly. The id heuristics below cannot tell a
          DeepInfra-hosted model whose id contains "gpt" or "mistral" from the
          vendor's own model, and would spend the wrong provider's key on it.
       2. For ids the catalog does not list: user-registered ``custom-`` ids,

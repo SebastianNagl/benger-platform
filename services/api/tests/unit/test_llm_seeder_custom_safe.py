@@ -10,7 +10,7 @@ table the YAML catalog seeds into. The seeder must therefore:
 
 Also covers the loader-side guard: the 'custom-' id namespace is reserved
 for user-registered rows (generated PKs), so a YAML/overlay entry using it
-is rejected outright by seeds.llm_models_loader._validate.
+is rejected outright by seeds.llm_models_loader.validate_entry.
 
 Runs the REAL YAML catalog against the test Postgres — same surface the
 Model Catalog Drift PR workflow exercises.
@@ -119,7 +119,7 @@ class TestSeederCustomRowSafety:
 
 class TestLoaderCustomNamespaceGuard:
     def test_validate_rejects_custom_prefix(self):
-        from seeds.llm_models_loader import _validate
+        from seeds.llm_models_loader import validate_entry
 
         # All REQUIRED_FIELDS present so the reserved-prefix branch (not the
         # missing-fields one) is what raises.
@@ -132,7 +132,7 @@ class TestLoaderCustomNamespaceGuard:
             "is_active": True,
         }
         with pytest.raises(ValueError, match="custom-"):
-            _validate(model, "src")
+            validate_entry(model, "src")
 
     def test_real_yaml_loads_clean(self):
         from seeds.llm_models_loader import load_catalog

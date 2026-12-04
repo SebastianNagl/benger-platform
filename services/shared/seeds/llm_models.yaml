@@ -276,15 +276,15 @@ models:
 
   - id: gpt-5.6-sol
     name: GPT-5.6 Sol
-    description: Flagship of the GPT-5.6 family (GA 2026-07-09), 1.05M context (promotional $4 / $20 price ends 2026-11-30; OpenAI has not published the regular price yet)
+    description: Flagship of the GPT-5.6 family (GA 2026-07-09), 1.05M context (promotional $4 / $20 price ended 2026-11-30; standard price $5 / $30)
     provider: OpenAI
     model_type: chat
     capabilities: [text-generation, data-synthesis, reasoning, multimodal, advanced-reasoning]
     is_active: true
-    # Promotional pricing ends 2026-11-30 (pricing page, 2026-11-26); the
-    # regular price is not published yet. Re-check after the promotion.
-    input_cost_per_million: 4.0
-    output_cost_per_million: 20.0
+    # Standard price after the promotion ended 2026-11-30 (pricing page,
+    # checked 2026-12-04).
+    input_cost_per_million: 5.0
+    output_cost_per_million: 30.0
     constraints:
       temperature:
         supported: false
@@ -440,7 +440,7 @@ models:
 
   - id: gpt-5
     name: GPT-5
-    description: Legacy flagship (deprecated, shuts down 2026-12-11 - replacement gpt-6.1-sol)
+    description: Legacy flagship (deprecated, shuts down 2026-12-11 - replacement gpt-6.2-sol)
     provider: OpenAI
     model_type: chat
     capabilities: [text-generation, data-synthesis, reasoning, multimodal, advanced-reasoning]
@@ -627,7 +627,7 @@ models:
 
   - id: gpt-5.1
     name: GPT-5.1
-    description: Efficient flagship with 400K context (deprecated, shuts down 2027-04-01 — replacement gpt-6-sol)
+    description: Efficient flagship with 400K context (deprecated, shuts down 2027-04-01 - replacement gpt-6.2-sol)
     provider: OpenAI
     model_type: chat
     capabilities: [text-generation, data-synthesis, reasoning, multimodal]
@@ -774,7 +774,7 @@ models:
 
   - id: o3-pro
     name: o3 Pro
-    description: Highest-tier o3 reasoning with extended compute (deprecated, shuts down 2026-12-11 - replacement gpt-6.1-sol)
+    description: Highest-tier o3 reasoning with extended compute (deprecated, shuts down 2026-12-11 - replacement gpt-6.2-sol with reasoning mode pro, Responses API)
     provider: OpenAI
     model_type: chat
     capabilities: [text-generation, reasoning, advanced-reasoning, multimodal]
@@ -808,7 +808,7 @@ models:
 
   - id: o3
     name: o3
-    description: Advanced reasoning model with deep thinking (deprecated, shuts down 2026-12-11 - replacement gpt-6.1-sol)
+    description: Advanced reasoning model with deep thinking (deprecated, shuts down 2026-12-11 - replacement gpt-6.2-sol)
     provider: OpenAI
     model_type: chat
     capabilities: [text-generation, reasoning, advanced-reasoning]
@@ -1633,13 +1633,13 @@ models:
 
   - id: gemini-4-carbon
     name: Gemini 4 Carbon
-    description: Google's most capable Gemini 4 reasoning model (released 2026-11-10), 1M context, paid tier only (promotional $2 / $10 through 2026-11-30)
+    description: Google's most capable Gemini 4 reasoning model (released 2026-11-10), 1M context, paid tier only
     provider: Google
     model_type: chat
     capabilities: [text-generation, data-synthesis, reasoning, multimodal, thinking]
     is_active: true
-    # $2 / $10 through 2026-11-30, then $4 / $20 (pricing page). The
-    # standing price is listed so estimates do not under-report.
+    # Introductory $2 / $10 ended 2026-11-30; standard $4 / $20 since
+    # 2026-12-01 (changelog and pricing page, checked 2026-12-04).
     input_cost_per_million: 4.0
     output_cost_per_million: 20.0
     constraints:
@@ -1697,13 +1697,13 @@ models:
 
   - id: gemini-4-argon
     name: Gemini 4 Argon
-    description: Efficient Gemini 4 reasoning model, faster and fewer tokens per turn than Carbon (released 2026-10-13), 1M context, paid tier only (promotional $2 / $10 through 2026-11-30)
+    description: Efficient Gemini 4 reasoning model, faster and fewer tokens per turn than Carbon (released 2026-10-13), 1M context, paid tier only (deprecated 2026-12-01; from 2026-12-15 Google answers requests for this id with gemini-4-carbon at Carbon rates - replacement gemini-4-carbon)
     provider: Google
     model_type: chat
     capabilities: [text-generation, data-synthesis, reasoning, multimodal, thinking]
-    is_active: true
-    # $2 / $10 through 2026-11-30, then $4 / $20 (pricing page). The
-    # standing price is listed so estimates do not under-report.
+    is_active: false
+    # Standard $4 / $20 since 2026-12-01 (introductory $2 / $10 ended
+    # 2026-11-30); deprecated 2026-12-01 (changelog, checked 2026-12-04).
     input_cost_per_million: 4.0
     output_cost_per_million: 20.0
     constraints:
@@ -2004,7 +2004,7 @@ models:
 
   - id: gemini-2.5-pro
     name: Gemini 2.5 Pro
-    description: State-of-the-art thinking model for complex problems (deprecated; from 2026-12-01 Google answers requests for this id with gemini-3.8-flash at its rates - replacement gemini-3.8-flash)
+    description: State-of-the-art thinking model for complex problems (deprecated; since 2026-12-01 Google answers requests for this id with gemini-3.8-flash at its rates - replacement gemini-3.8-flash)
     provider: Google
     model_type: chat
     capabilities: [text-generation, data-synthesis, reasoning, multimodal, thinking]
@@ -2041,7 +2041,7 @@ models:
 
   - id: gemini-2.5-flash
     name: Gemini 2.5 Flash
-    description: Best price/performance with thinking capabilities (deprecated; from 2026-12-01 Google answers requests for this id with gemini-3.5-flash-lite - replacement gemini-3.5-flash-lite)
+    description: Best price/performance with thinking capabilities (deprecated; since 2026-12-01 Google answers requests for this id with gemini-3.5-flash-lite - replacement gemini-3.5-flash-lite)
     provider: Google
     model_type: chat
     capabilities: [text-generation, data-synthesis, reasoning, thinking]
@@ -2352,7 +2352,7 @@ models:
     capabilities: [text-generation, data-synthesis, reasoning, analysis, coding]
     is_active: true
     input_cost_per_million: 1.65
-    output_cost_per_million: 4.95
+    output_cost_per_million: 4.951
     recommended_parameters:
       default:
         max_tokens: 8000
@@ -3125,6 +3125,86 @@ models:
         source: https://deepinfra.com/XiaomiMiMo/MiMo-V2.6-Flash
         retrieved: '2026-10-07'
 
+  - id: tencent/Hy4
+    name: Hy4
+    description: Tencent Hy team's flagship, 770B MoE / 49B activated with image input (added on DeepInfra 2026-11-21), 1M context, 131K max output
+    provider: DeepInfra
+    model_type: chat
+    capabilities: [text-generation, data-synthesis, reasoning, analysis, coding, multimodal]
+    is_active: true
+    input_cost_per_million: 0.834
+    output_cost_per_million: 2.501
+    recommended_parameters:
+      default:
+        max_tokens: 8000
+      generation:
+        temperature: 0.7
+      evaluation:
+        temperature: 0.0
+      provenance:
+        source: https://deepinfra.com/tencent/Hy4
+        retrieved: '2026-12-04'
+
+  - id: tencent/Hy4-flash
+    name: Hy4 Flash
+    description: Tencent Hy team's most cost-effective model, 220B MoE (incl. 64B Engram embeddings) / 12B activated with image input (added on DeepInfra 2026-11-23), 1M context, 131K max output
+    provider: DeepInfra
+    model_type: chat
+    capabilities: [text-generation, reasoning, analysis, coding, multimodal]
+    is_active: true
+    input_cost_per_million: 0.07
+    output_cost_per_million: 0.281
+    recommended_parameters:
+      default:
+        max_tokens: 8000
+      generation:
+        temperature: 0.7
+      evaluation:
+        temperature: 0.0
+      provenance:
+        source: https://deepinfra.com/tencent/Hy4-flash
+        retrieved: '2026-12-04'
+
+  - id: thinkingmachines/Inkling-2-Small
+    name: Inkling 2 Small
+    description: Thinking Machines open-weight (Apache 2.0) general-purpose multimodal model with reasoning (added on DeepInfra 2026-11-13), 1M context
+    provider: DeepInfra
+    model_type: chat
+    capabilities: [text-generation, reasoning, analysis, coding, multimodal]
+    is_active: true
+    input_cost_per_million: 0.3
+    output_cost_per_million: 1.0
+    recommended_parameters:
+      default:
+        max_tokens: 8000
+      generation:
+        temperature: 0.7
+      evaluation:
+        temperature: 0.0
+      provenance:
+        source: https://deepinfra.com/thinkingmachines/Inkling-2-Small
+        retrieved: '2026-12-04'
+
+  - id: thinkingmachines/Inkling-2-Mini
+    name: Inkling 2 Mini
+    description: Smaller Inkling 2 tier, open-weight (Apache 2.0) multimodal model with reasoning (added on DeepInfra 2026-11-24), 1M context
+    provider: DeepInfra
+    model_type: chat
+    capabilities: [text-generation, reasoning, analysis, coding, multimodal]
+    is_active: true
+    input_cost_per_million: 0.075
+    output_cost_per_million: 0.3
+    recommended_parameters:
+      default:
+        max_tokens: 8000
+      generation:
+        temperature: 0.7
+      evaluation:
+        temperature: 0.0
+      provenance:
+        source: https://deepinfra.com/thinkingmachines/Inkling-2-Mini
+        retrieved: '2026-12-04'
+
   - id: meta-llama/Llama-4-Maverick-17B-128E-Instruct-FP8
     name: Llama 4 Maverick
     description: 1M context 128-expert MoE model (deprecated on DeepInfra 2026-10-01 — replacement gemma-4-31B-it-turbo)
@@ -3147,7 +3227,7 @@ models:
 
   - id: meta-llama/Llama-4-Scout-17B-16E-Instruct
     name: Llama 4 Scout
-    description: 10M context multimodal MoE model
+    description: Multimodal MoE model (10M context in the model card; DeepInfra serves 327K)
     provider: DeepInfra
     model_type: chat
     capabilities: [text-generation, data-synthesis, reasoning, multimodal]
@@ -3218,9 +3298,29 @@ models:
     input_cost_per_million: 0.02
     output_cost_per_million: 0.05
 
+  - id: nvidia/NVIDIA-Nemotron-3.5-Super-VL
+    name: Nemotron 3.5 Super VL
+    description: NVIDIA's open multimodal 120B MoE / 12B activated (text, images, documents, GUIs, video) with reasoning and tool use (added on DeepInfra 2026-09-16), 262K context
+    provider: DeepInfra
+    model_type: chat
+    capabilities: [text-generation, reasoning, analysis, multimodal]
+    is_active: true
+    input_cost_per_million: 0.15
+    output_cost_per_million: 0.5
+    recommended_parameters:
+      default:
+        max_tokens: 8000
+      generation:
+        temperature: 0.7
+      evaluation:
+        temperature: 0.0
+      provenance:
+        source: https://deepinfra.com/nvidia/NVIDIA-Nemotron-3.5-Super-VL
+        retrieved: '2026-12-04'
+
   - id: nvidia/NVIDIA-Nemotron-3.5-Lightning
     name: Nemotron 3.5 Lightning
-    description: NVIDIA's fastest open model for always-on agents; up to 4x throughput of Nemotron 3 Nano, 1M context
+    description: NVIDIA's fastest open model for always-on agents; up to 4x throughput of Nemotron 3 Nano (1M context in the model card; DeepInfra serves 262K)
     provider: DeepInfra
     model_type: chat
     capabilities: [text-generation, reasoning, analysis]
@@ -3249,7 +3349,7 @@ models:
 
   - id: nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B
     name: Nemotron 3 Ultra 550B
-    description: NVIDIA's 550B MoE / 55B activated, up to 1M context
+    description: NVIDIA's 550B MoE / 55B activated (up to 1M context in the model card; DeepInfra serves 262K)
     provider: DeepInfra
     model_type: chat
     capabilities: [text-generation, data-synthesis, reasoning, analysis]
@@ -3510,7 +3610,7 @@ models:
 
   - id: microsoft/phi-4
     name: Phi-4
-    description: Microsoft's 14B dense model trained on synthetic and curated data, 16K context, no thinking mode
+    description: Microsoft's 14B dense model trained on synthetic and curated data, 16K context, no thinking mode (DeepInfra deprecation scheduled 2026-12-31 - replacement google/gemma-4-26B-A4B-it)
     provider: DeepInfra
     model_type: chat
     capabilities: [text-generation, reasoning]
@@ -3573,7 +3673,7 @@ models:
 
   - id: mistral-large-4
     name: Mistral Large 4
-    description: Mistral's open-weight multimodal flagship (Public Preview 2026-10-06), 1.05T MoE / 52B active, 1M context
+    description: Mistral's open-weight multimodal flagship (Public Preview 2026-10-06, now GA as v26.10, API id mistral-large-4-0, alias mistral-large), 1.05T MoE / 52B active, 1M context
     provider: Mistral
     model_type: chat
     capabilities: [text-generation, data-synthesis, reasoning, analysis, coding, multimodal]
@@ -3616,7 +3716,7 @@ models:
 
   - id: mistral-medium-latest
     name: Mistral Medium
-    description: Mistral Medium 3.5, frontier-class multimodal model, 131K context (deprecated 2026-10-31, retires 2027-04-30 - replacement mistral-large-4)
+    description: Mistral Medium 3.5, frontier-class multimodal model, 256K context (deprecated 2026-10-31, retires 2027-04-30 - replacement mistral-large-4)
     provider: Mistral
     model_type: chat
     capabilities: [text-generation, data-synthesis, reasoning, multimodal]
@@ -3636,7 +3736,7 @@ models:
 
   - id: mistral-small-latest
     name: Mistral Small
-    description: Mistral Small 4 — hybrid instruct/reasoning/coding, 131K context
+    description: Mistral Small 4 - hybrid instruct/reasoning/coding, 256K context
     provider: Mistral
     model_type: chat
     capabilities: [text-generation, reasoning, multimodal]
@@ -3714,7 +3814,7 @@ models:
 
   - id: codestral-latest
     name: Codestral
-    description: Mistral AI's code model for completion (128K context)
+    description: Mistral AI's code model for completion (Codestral 25.08, 128K context; deprecated 2026-11-30, retires 2026-12-31, Mistral names no replacement)
     provider: Mistral
     model_type: chat
     capabilities: [coding, text-generation]
@@ -3759,7 +3859,7 @@ models:
 
   - id: ministral-14b-latest
     name: Ministral 14B
-    description: Compact 14B model with text + vision, 262K context
+    description: Compact 14B model with text + vision, 256K context
     provider: Mistral
     model_type: chat
     capabilities: [text-generation, reasoning, multimodal]
@@ -3779,7 +3879,7 @@ models:
 
   - id: ministral-8b-latest
     name: Ministral 8B
-    description: Compact 8B model with text + vision, 262K context
+    description: Compact 8B model with text + vision, 256K context
     provider: Mistral
     model_type: chat
     capabilities: [text-generation, reasoning, multimodal]
@@ -3799,7 +3899,7 @@ models:
 
   - id: ministral-3b-latest
     name: Ministral 3B
-    description: Compact 3B model with text + vision, 131K context
+    description: Compact 3B model with text + vision, 256K context
     provider: Mistral
     model_type: chat
     capabilities: [text-generation, multimodal]

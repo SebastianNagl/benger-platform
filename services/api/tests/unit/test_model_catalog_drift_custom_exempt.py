@@ -123,3 +123,49 @@ def test_flipping_is_official_makes_row_count_as_drift(drift, seeded_sqlite_db):
     assert result["ok"] is False
     assert "custom-drift-exempt" in result["extra_in_db"]
     assert result["custom_rows"] == 0
+
+
+def _api_added_model(model_id="zz-api-added-drift"):
+    return LLMModel(
+        id=model_id,
+        name="Added through the catalog API",
+        provider="DeepInfra",
+        model_type="chat",
+        capabilities=["text-generation"],
+        is_active=True,
+        is_official=True,
+        added_via_api=True,
+    )
+
+
+def test_api_added_row_is_reported_not_drift(drift, seeded_sqlite_db):
+    """A model a superadmin added through the catalog API is an official,
+    active row the YAML does not list. It is listed under api_added and does
+    not fail the check, and the official comparison set stays the YAML's."""
+    db_url, session = seeded_sqlite_db
+    session.add(_api_added_model())
+    session.commit()
+
+    result = drift.diff(db_url)
+
+    assert result["ok"] is True
+    assert result["api_added"] == ["zz-api-added-drift"]
+    assert "zz-api-added-drift" not in result["extra_in_db"]
+    assert result["db_count"] == result["yaml_count"]
+
+
+def test_api_added_row_without_flag_is_drift(drift, seeded_sqlite_db):
+    """The exemption is exactly the added_via_api flag: the same row without
+    it is an active official row with no YAML entry."""
+    db_url, session = seeded_sqlite_db
+    session.add(_api_added_model())
+    session.commit()
+    row = session.query(LLMModel).filter(LLMModel.id == "zz-api-added-drift").one()
+    row.added_via_api = False
+    session.commit()
+
+    result = drift.diff(db_url)
+
+    assert result["ok"] is False
+    assert "zz-api-added-drift" in result["extra_in_db"]
+    assert result["api_added"] == []

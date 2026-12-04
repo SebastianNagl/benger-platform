@@ -458,6 +458,15 @@ class TestMigration161:
         from seeds.llm_models_loader import load_catalog
 
         by_id = {m["id"]: m for m in load_catalog().models}
+        # Later retirements rewrite saved references in migrations of their
+        # own, with their own mapping (180: gemini-4-argon).
+        later_path = os.path.join(
+            os.path.dirname(MIGRATION_PATH), "180_gemini_4_argon_references.py"
+        )
+        spec = importlib.util.spec_from_file_location("gemini_4_argon_references", later_path)
+        later = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(later)
+        replacements = {**migration.REPLACEMENTS, **later.REPLACEMENTS}
         # Every official row switched off in the catalog has a replacement,
         # except the three for which the catalog offers none.
         no_replacement = {
@@ -470,8 +479,8 @@ class TestMigration161:
             for m in by_id.values()
             if m["is_active"] is False and m.get("is_official", True)
         }
-        assert inactive - set(migration.REPLACEMENTS) == no_replacement
-        for retired, replacement in migration.REPLACEMENTS.items():
+        assert inactive - set(replacements) == no_replacement
+        for retired, replacement in replacements.items():
             assert by_id[retired]["is_active"] is False, retired
             assert by_id[replacement]["is_active"] is True, replacement
 

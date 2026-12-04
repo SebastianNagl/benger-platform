@@ -403,6 +403,19 @@ samples, last evaluation and average over each run's aggregated `metrics`)
 and the significance tests called without `evaluation_config_ids` (which
 add a run's aggregated `metrics` to the scores of the model it names).
 
+### Adding a provider model to the catalog
+
+A model a provider offers but the catalog does not list yet (a new DeepInfra
+model, say) does not need a custom model with its own key:
+`POST /api/admin/llm-models/models` adds it to the catalog at once, with the
+same fields and checks as an entry of `llm_models.yaml`, and the stored
+provider keys of users and organizations then pay for it like for any
+catalog model. `PATCH` on the same path changes or deactivates it, `GET
+/api/admin/llm-models/export` writes such models as YAML for the next
+catalog release, and a reseed keeps them until the YAML lists them. It is
+for superadmins only; an access key needs `admin:platform`. Fields, errors
+and precedence: [llm-model-catalog.md](llm-model-catalog.md).
+
 ### Round trip
 
 New tasks come in through the nested import: write them as

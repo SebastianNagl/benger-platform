@@ -30,6 +30,41 @@ PLATFORM_YAML = Path(__file__).parent / "llm_models.yaml"
 
 REQUIRED_FIELDS = {"id", "name", "provider", "model_type", "capabilities", "is_active"}
 
+#: Every field a catalog entry may carry, in the order the YAML writes them.
+#: ``constraints`` is stored in the ``parameter_constraints`` column.
+ENTRY_FIELDS = (
+    "id",
+    "name",
+    "description",
+    "provider",
+    "model_type",
+    "capabilities",
+    "is_active",
+    "input_cost_per_million",
+    "output_cost_per_million",
+    "default_config",
+    "constraints",
+    "recommended_parameters",
+)
+
+#: Providers a catalog entry may name: the provider key (the one the API-key
+#: services and ``PROVIDER_CAPABILITIES`` use) and the spelling the YAML
+#: writes, the only one an entry may use. A model's calls spend its
+#: organization's or user's key of that provider, so a provider outside this
+#: list could never run.
+CATALOG_PROVIDERS: Dict[str, str] = {
+    "openai": "OpenAI",
+    "anthropic": "Anthropic",
+    "google": "Google",
+    "grok": "Grok",
+    "mistral": "Mistral",
+    "cohere": "Cohere",
+    "deepinfra": "DeepInfra",
+}
+
+_DICT_FIELDS = ("default_config", "constraints", "recommended_parameters")
+_COST_FIELDS = ("input_cost_per_million", "output_cost_per_million")
+
 
 @dataclass
 class CatalogLoadResult:
@@ -48,20 +83,114 @@ def _load_yaml_file(path: Path) -> Dict[str, Any]:
     return data
 
 
-def _validate(model: Dict[str, Any], source: str) -> None:
+def entry_errors(model: Any) -> List[str]:
+    """Every reason a catalog entry is invalid (empty when it is valid).
+
+    The one validation of a catalog entry: the YAML loader applies it to
+    every file entry and the superadmin catalog API to every entry it
+    writes, so a model added at runtime is exactly as valid as one in
+    llm_models.yaml.
+    """
+    if not isinstance(model, dict):
+        return ["entry must be a mapping"]
+    errors: List[str] = []
     missing = REQUIRED_FIELDS - model.keys()
     if missing:
-        raise ValueError(f"{source}: model {model.get('id')!r} missing required fields: {sorted(missing)}")
-    if not isinstance(model["capabilities"], list):
-        raise ValueError(f"{source}: model {model['id']!r} 'capabilities' must be a list")
-    # The "custom-" id namespace is reserved for user-registered BYOM rows
-    # (generated PKs, migration 080). A YAML/overlay entry there could
-    # collide with a user's model or get swept by the official-only
-    # deactivation pass — reject it outright.
-    if str(model["id"]).startswith("custom-"):
-        raise ValueError(
-            f"{source}: model id {model['id']!r} uses the reserved 'custom-' prefix"
+        errors.append(f"missing required fields: {sorted(missing)}")
+    unknown = set(model) - set(ENTRY_FIELDS)
+    if unknown:
+        errors.append(f"unknown fields: {sorted(unknown)}")
+    model_id = model.get("id")
+    if "id" in model:
+        if not isinstance(model_id, str) or not model_id.strip():
+            errors.append("'id' must be a non-empty string")
+        elif model_id != model_id.strip() or any(c.isspace() for c in model_id):
+            errors.append("'id' must not contain whitespace")
+        elif model_id.startswith("custom-"):
+            # The "custom-" id namespace is reserved for user-registered
+            # BYOM rows (generated PKs, migration 080). A catalog entry there
+            # could collide with a user's model or get swept by the
+            # official-only deactivation pass.
+            errors.append(f"model id {model_id!r} uses the reserved 'custom-' prefix")
+    for key in ("name", "model_type"):
+        if key in model and (not isinstance(model[key], str) or not model[key].strip()):
+            errors.append(f"'{key}' must be a non-empty string")
+    if model.get("description") is not None and not isinstance(model["description"], str):
+        errors.append("'description' must be a string")
+    if "provider" in model and model["provider"] not in CATALOG_PROVIDERS.values():
+        errors.append(
+            f"unknown provider {model['provider']!r}; one of {sorted(CATALOG_PROVIDERS.values())}"
         )
+    if "capabilities" in model:
+        caps = model["capabilities"]
+        if not isinstance(caps, list) or not all(isinstance(c, str) and c for c in caps):
+            errors.append("'capabilities' must be a list of strings")
+    if "is_active" in model and not isinstance(model["is_active"], bool):
+        errors.append("'is_active' must be true or false")
+    for key in _COST_FIELDS:
+        value = model.get(key)
+        if value is None:
+            continue
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
+            errors.append(f"'{key}' must be a number >= 0")
+    for key in _DICT_FIELDS:
+        if model.get(key) is not None and not isinstance(model[key], dict):
+            errors.append(f"'{key}' must be a mapping")
+    return errors
+
+
+def validate_entry(model: Dict[str, Any], source: str) -> None:
+    """Raise ``ValueError`` naming the source when the entry is invalid."""
+    errors = entry_errors(model)
+    if errors:
+        model_id = model.get("id") if isinstance(model, dict) else None
+        raise ValueError(f"{source}: model {model_id!r}: " + "; ".join(errors))
+
+
+def entry_from_row(row: Any) -> Dict[str, Any]:
+    """The catalog entry (YAML shape) of an ``llm_models`` row.
+
+    Fields without a value are left out, like in the YAML; ``constraints``
+    comes from the ``parameter_constraints`` column.
+    """
+    entry: Dict[str, Any] = {}
+    for key in ENTRY_FIELDS:
+        column = "parameter_constraints" if key == "constraints" else key
+        value = getattr(row, column, None)
+        if value is None and key not in REQUIRED_FIELDS:
+            continue
+        entry[key] = value
+    return entry
+
+
+class _CatalogDumper(yaml.SafeDumper):
+    """Writes entries the way llm_models.yaml does: nested mappings as
+    blocks, lists of scalars inline, list items indented under their key."""
+
+    def increase_indent(self, flow: bool = False, indentless: bool = False):
+        return super().increase_indent(flow, False)
+
+
+def _represent_list(dumper: yaml.SafeDumper, data: list):
+    flow = all(not isinstance(item, (dict, list)) for item in data)
+    return dumper.represent_sequence("tag:yaml.org,2002:seq", data, flow_style=flow)
+
+
+_CatalogDumper.add_representer(list, _represent_list)
+
+
+def entries_to_yaml(entries: List[Dict[str, Any]]) -> str:
+    """A ``models:`` YAML document of catalog entries, ready to paste into
+    llm_models.yaml (each entry goes to its place in its provider's block)."""
+    ordered = [{k: e[k] for k in ENTRY_FIELDS if k in e} for e in entries]
+    return yaml.dump(
+        {"models": ordered},
+        Dumper=_CatalogDumper,
+        sort_keys=False,
+        allow_unicode=True,
+        default_flow_style=False,
+        width=4096,
+    )
 
 
 def _extension_package_names() -> List[str]:
@@ -121,7 +250,7 @@ def load_catalog() -> CatalogLoadResult:
         raw_chunks.append(path.read_bytes())
         data = _load_yaml_file(path)
         for m in data["models"]:
-            _validate(m, str(path))
+            validate_entry(m, str(path))
             by_id[m["id"]] = m  # later sources override
 
     if not by_id:
