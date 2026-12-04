@@ -80,7 +80,7 @@ export default function TaskDetailPage({ params }: TaskDetailPageProps) {
   const [task, setTask] = useState<Task | null>(null)
   const [loading, setLoading] = useState(true)
   // The read was refused with 403 exam_not_ready (a participant of an exam
-  // whose grading sheet is still being checked), not a missing task.
+  // that still lacks a grading sheet), not a missing task.
   const [examNotReady, setExamNotReady] = useState(false)
   const [showAnnotations, setShowAnnotations] = useState(false)
   const [annotations, setAnnotations] = useState<any[]>([])

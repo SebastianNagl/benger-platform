@@ -1,5 +1,5 @@
 {
-  "generated_from": "64a2de06daeabc827df038b30b933a571fe2f126",
+  "generated_from": "ed49f5b02217da052ccd1e281c0f87b6eeb8ffbb",
   "api_shared": [
     {
       "module": "account_activation",
@@ -3131,6 +3131,20 @@
       "name": "is_rubric_judge",
       "importers": [
         "benger_extended/sheet_judges.py"
+      ]
+    },
+    {
+      "module": "task_rubric_resolution",
+      "name": "is_unchecked_fallback",
+      "importers": [
+        "benger_extended/api/routers/rubric_review.py"
+      ]
+    },
+    {
+      "module": "task_rubric_resolution",
+      "name": "pick_grading_rubric",
+      "importers": [
+        "benger_extended/api/routers/rubric_review.py"
       ]
     },
     {

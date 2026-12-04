@@ -5956,7 +5956,7 @@
       "attemptedReadOnly": "Frühere Abgabe. Nur Ansicht, keine weiteren Änderungen."
     },
     "examNotReady": {
-      "description": "Diese Klausur ist noch nicht freigegeben, weil ihr Bewertungsbogen noch geprüft wird."
+      "description": "Diese Klausur ist noch nicht freigegeben, weil ihr noch ein Bewertungsbogen fehlt."
     },
     "textAreaPlaceholder": "Deine Antwort ..."
   },

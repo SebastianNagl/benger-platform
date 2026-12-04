@@ -35,6 +35,7 @@ from task_rubric_resolution import (
     RUBRIC_MISSING,
     register_sheet_judge_metric,
     resolve_grading_rubric,
+    resolve_grading_rubric_ids,
     split_held_rubric_judges,
     unregister_sheet_judge_metric,
 )
@@ -215,6 +216,70 @@ class TestResolveGradingRubric:
             confirmed.id
         )
 
+    def test_the_check_required_default_grades_with_the_newest_unchecked_sheet(
+        self, test_db, people
+    ):
+        owner, _student = people
+        project = _project(test_db, owner, [SHEET], review_required=True)
+        task = _task(test_db, project)
+        now = datetime.now(timezone.utc)
+        assert resolve_grading_rubric(test_db, task, {}) is None
+        _sheet(test_db, task, status="candidate", created_at=now - timedelta(minutes=5))
+        newest = _sheet(test_db, task, status="candidate", created_at=now)
+        _sheet(test_db, task, status="archived", created_at=now + timedelta(minutes=1))
+        assert resolve_grading_rubric(test_db, task, {}).id == newest.id
+        assert resolve_grading_rubric_ids(test_db, [task.id], {}) == {task.id: newest.id}
+        # Once a sheet is active (checked and activated), it grades.
+        active = _sheet(test_db, task, review_state="confirmed",
+                        created_at=now - timedelta(minutes=9))
+        assert resolve_grading_rubric(test_db, task, {}).id == active.id
+        assert resolve_grading_rubric_ids(test_db, [task.id], {}) == {task.id: active.id}
+
+    def test_selector_falls_back_to_an_unchecked_sheet_when_none_is_confirmed(
+        self, test_db, people
+    ):
+        owner, _student = people
+        project = _project(test_db, owner, [SHEET], review_required=True)
+        task = _task(test_db, project)
+        now = datetime.now(timezone.utc)
+        _sheet(test_db, task, status="candidate", generator="gen-a",
+               created_at=now - timedelta(minutes=5))
+        newest = _sheet(test_db, task, status="candidate", generator="gen-a", created_at=now)
+        _sheet(test_db, task, status="active", review_state="confirmed", generator="gen-b")
+        params = {"rubric_selector": {"generator_model_id": "gen-a"}}
+        assert resolve_grading_rubric(test_db, task, params).id == newest.id
+        assert resolve_grading_rubric_ids(test_db, [task.id], params) == {task.id: newest.id}
+
+    def test_the_check_required_default_skips_a_rejected_sheet(self, test_db, people):
+        owner, _student = people
+        project = _project(test_db, owner, [SHEET], review_required=True)
+        task = _task(test_db, project)
+        now = datetime.now(timezone.utc)
+        _sheet(test_db, task, status="candidate", review_state="unusable", created_at=now)
+        assert resolve_grading_rubric(test_db, task, {}) is None
+        assert resolve_grading_rubric_ids(test_db, [task.id], {}) == {}
+        unreviewed = _sheet(test_db, task, status="candidate",
+                            created_at=now - timedelta(minutes=5))
+        assert resolve_grading_rubric(test_db, task, {}).id == unreviewed.id
+        assert resolve_grading_rubric_ids(test_db, [task.id], {}) == {task.id: unreviewed.id}
+
+    def test_the_check_required_selector_skips_a_rejected_sheet(self, test_db, people):
+        owner, _student = people
+        project = _project(test_db, owner, [SHEET], review_required=True)
+        task = _task(test_db, project)
+        now = datetime.now(timezone.utc)
+        _sheet(test_db, task, status="candidate", generator="gen-a",
+               review_state="unusable", created_at=now)
+        params = {"rubric_selector": {"generator_model_id": "gen-a"}}
+        assert resolve_grading_rubric(test_db, task, params) is None
+        assert resolve_grading_rubric_ids(test_db, [task.id], params) == {}
+        kept, held = split_held_rubric_judges(test_db, task, [SHEET | {"metric_parameters": params}])
+        assert kept == [] and len(held) == 1
+        unreviewed = _sheet(test_db, task, status="candidate", generator="gen-a",
+                            created_at=now - timedelta(minutes=5))
+        assert resolve_grading_rubric(test_db, task, params).id == unreviewed.id
+        assert resolve_grading_rubric_ids(test_db, [task.id], params) == {task.id: unreviewed.id}
+
     def test_split_keeps_other_metrics_and_order(self, test_db, people):
         owner, _student = people
         project = _project(test_db, owner, [SHEET])
@@ -264,6 +329,21 @@ class TestHeldDispatch:
             "attempts": 0,
             "max_attempts": ied.SWEEP_MAX_ATTEMPTS,
         }
+
+    def test_an_unchecked_sheet_of_a_check_required_exam_grades_at_once(self, test_db, people):
+        owner, student = people
+        project = _project(test_db, owner, [SHEET], review_required=True)
+        task = _task(test_db, project)
+        _sheet(test_db, task, status="candidate")
+        annotation = _answer(test_db, project, task, student)
+        sent = []
+
+        outcome = _ensure(test_db, project, task, annotation, sent)
+
+        assert outcome.status != ied.OUTCOME_BLOCKED
+        assert len(sent) == 1
+        kept, held = ied.split_held_configs(test_db, project, task, [SHEET])
+        assert [c["id"] for c in kept] == ["cfg-sheet"] and held == []
 
     def test_a_fresh_held_answer_stays_in_the_sweep_scan(self, test_db, people):
         owner, student = people

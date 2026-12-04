@@ -5956,7 +5956,7 @@
       "attemptedReadOnly": "Past submission. View only, no further changes."
     },
     "examNotReady": {
-      "description": "This exam is not released yet because its grading sheet is still being checked."
+      "description": "This exam is not released yet because a grading sheet is still missing."
     },
     "textAreaPlaceholder": "Enter your answer ..."
   },

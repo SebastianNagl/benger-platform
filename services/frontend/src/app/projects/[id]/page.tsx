@@ -469,6 +469,7 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
   const ProjectSolverActions = useSlot('project-solver-actions')
   // Extended Quick Actions for the project's editors only.
   const ProjectEditorActions = useSlot('project-editor-actions')
+  const ProjectEditorNotices = useSlot('project-editor-notices')
   // Learning-platform (LMS) activities linked to this project, shown under the
   // quick actions. The slot renders nothing for projects outside an LMS.
   const ProjectLmsActivities = useSlot('project-lms-activities')
@@ -2242,6 +2243,18 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
             isSidebarHidden ? 'lg:col-span-3' : 'lg:col-span-2'
           }`}
         >
+          {/* Notices for the project's editors (extended), e.g. exam
+              sheets that still wait for their check; renders nothing
+              otherwise. */}
+          {ProjectEditorNotices && canEditProject() && (
+            <div
+              data-testid="project-editor-notices"
+              className="mb-8 empty:hidden"
+            >
+              <ProjectEditorNotices project={currentProject} />
+            </div>
+          )}
+
           {/* Project Details */}
           <ProjectMetadataCard project={currentProject} t={t} />
 

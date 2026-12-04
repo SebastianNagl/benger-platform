@@ -5956,7 +5956,7 @@
       "attemptedReadOnly": "Remise antérieure. Consultation uniquement, aucune modification possible."
     },
     "examNotReady": {
-      "description": "Cet examen n'est pas encore disponible, car sa grille d'évaluation est encore en cours de vérification."
+      "description": "Cet examen n'est pas encore disponible, car il lui manque encore une grille d'évaluation."
     },
     "textAreaPlaceholder": "Saisissez votre réponse ..."
   },

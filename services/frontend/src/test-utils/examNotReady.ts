@@ -34,16 +34,16 @@ export const NOTICE = {
   de: {
     formerTitle: 'Noch nicht freigegeben',
     description:
-      'Diese Klausur ist noch nicht freigegeben, weil ihr Bewertungsbogen noch geprüft wird.',
+      'Diese Klausur ist noch nicht freigegeben, weil ihr noch ein Bewertungsbogen fehlt.',
   },
   en: {
     formerTitle: 'Not released yet',
     description:
-      'This exam is not released yet because its grading sheet is still being checked.',
+      'This exam is not released yet because a grading sheet is still missing.',
   },
   fr: {
     formerTitle: 'Pas encore disponible',
     description:
-      "Cet examen n'est pas encore disponible, car sa grille d'évaluation est encore en cours de vérification.",
+      "Cet examen n'est pas encore disponible, car il lui manque encore une grille d'évaluation.",
   },
 } as const
