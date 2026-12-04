@@ -377,14 +377,18 @@ describe('StepProjectInfo', () => {
       expect(radio).toHaveAccessibleDescription(
         `${s1}visibility.organizationDescription`,
       )
-      // The whole row still selects.
-      fireEvent.click(
-        screen.getByText(`${s1}visibility.organizationDescription`),
-      )
       expect(radio).toHaveAttribute(
         'id',
         'wizard-visibility-organization-radio',
       )
+    })
+
+    it('selects a visibility option when its hint text is clicked', () => {
+      const { onChange } = renderStep({ visibility: 'private' })
+      fireEvent.click(
+        screen.getByText(`${s1}visibility.organizationDescription`),
+      )
+      expect(onChange).toHaveBeenCalledWith({ visibility: 'organization' })
     })
 
     it('captions the feature list and the organization list as groups', async () => {
