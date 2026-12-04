@@ -13,11 +13,7 @@
  * sets them to false.
  */
 
-/** Platform flags registered with the default state `everyone`. */
-export const DEFAULT_ON_FLAGS: Readonly<Record<string, boolean>> =
-  Object.freeze({
-    leaderboards: true,
-  })
+import { DEFAULT_ON_FLAGS } from '@/lib/featureFlags/platformFlags'
 
 let flags: Record<string, boolean> = { ...DEFAULT_ON_FLAGS }
 

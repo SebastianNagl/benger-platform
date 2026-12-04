@@ -40,3 +40,12 @@ export const BUG_REPORTS = 'bug_reports'
  * (`useFeatureFlagStatus`), so nobody sees them pop in while it loads.
  */
 export const LEADERBOARDS = 'leaderboards'
+
+/**
+ * The flags registered with the default state `everyone`. When the flags
+ * request fails they read on, as the server answers them for nearly every
+ * viewer, and the API still decides what it serves; every other flag reads
+ * off.
+ */
+export const DEFAULT_ON_FLAGS: Readonly<Record<string, boolean>> =
+  Object.freeze({ [LEADERBOARDS]: true })
