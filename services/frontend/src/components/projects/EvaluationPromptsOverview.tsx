@@ -19,6 +19,7 @@
 import { PromptTemplateEditor } from '@/components/evaluation/PromptTemplateEditor'
 import { PromptText } from '@/components/projects/PromptText'
 import { Button } from '@/components/shared/Button'
+import { Collapsible } from '@/components/shared/Collapsible'
 import { useI18n } from '@/contexts/I18nContext'
 import {
   DEFAULT_PROMPT_TEMPLATES,
@@ -33,7 +34,7 @@ import {
 import { localizedEvalConfigName } from '@/lib/evaluation/evalName'
 import { hasMetricEditor } from '@/lib/extensions/metricEditors'
 import { getPromptPreview } from '@/lib/extensions/promptPreviews'
-import { type ReactNode, useState } from 'react'
+import { useState } from 'react'
 
 interface EvaluationPromptsOverviewProps {
   projectId: string
@@ -45,55 +46,6 @@ interface EvaluationPromptsOverviewProps {
 
 function isPromptMethod(metric: string): boolean {
   return metric.startsWith('llm_judge_') || getPromptPreview(metric) !== null
-}
-
-function Disclosure({
-  title,
-  badge,
-  children,
-}: {
-  title: string
-  badge?: string
-  children: ReactNode
-}) {
-  const [open, setOpen] = useState(false)
-  return (
-    <div className="rounded-lg border border-zinc-200 dark:border-zinc-700">
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        aria-expanded={open}
-        className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-zinc-50 dark:hover:bg-zinc-800/50"
-      >
-        <span className="flex min-w-0 items-center gap-2">
-          <span className="truncate text-sm font-medium text-zinc-900 dark:text-white">
-            {title}
-          </span>
-          {badge && (
-            <span className="shrink-0 rounded-full bg-zinc-100 px-2.5 py-0.5 text-xs font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400">
-              {badge}
-            </span>
-          )}
-        </span>
-        <svg
-          className={`h-4 w-4 shrink-0 text-zinc-400 transition-transform ${
-            open ? 'rotate-90 transform' : ''
-          }`}
-          fill="none"
-          stroke="currentColor"
-          viewBox="0 0 24 24"
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth={2}
-            d="M9 5l7 7-7 7"
-          />
-        </svg>
-      </button>
-      {open && <div className="space-y-3 px-4 pb-4">{children}</div>}
-    </div>
-  )
 }
 
 /**
@@ -319,9 +271,9 @@ export function EvaluationPromptsOverview({
             {t('project.prompts.evaluation.empty')}
           </p>
         ) : (
-          <div className="space-y-2" data-testid="evaluation-prompts-methods">
+          <div className="space-y-3" data-testid="evaluation-prompts-methods">
             {methods.map(({ config, index }) => (
-              <Disclosure
+              <Collapsible
                 key={`${config.id ?? ''}-${index}`}
                 title={methodName(config)}
                 badge={
@@ -329,9 +281,10 @@ export function EvaluationPromptsOverview({
                     ? t('project.prompts.evaluation.disabled')
                     : undefined
                 }
+                bodyClassName="space-y-3"
               >
                 {renderMethodPrompts(config, index)}
-              </Disclosure>
+              </Collapsible>
             ))}
           </div>
         )}
@@ -344,9 +297,13 @@ export function EvaluationPromptsOverview({
         <p className="mb-3 text-xs text-zinc-500 dark:text-zinc-400">
           {t('project.prompts.templates.help')}
         </p>
-        <div className="space-y-2" data-testid="evaluation-prompts-templates">
+        <div className="space-y-3" data-testid="evaluation-prompts-templates">
           {Object.entries(DEFAULT_PROMPT_TEMPLATES).map(([key, tpl]) => (
-            <Disclosure key={key} title={answerTypeName(key)}>
+            <Collapsible
+              key={key}
+              title={answerTypeName(key)}
+              bodyClassName="space-y-3"
+            >
               <PromptText
                 label={t('generation.prompts.system')}
                 value={JUDGE_SYSTEM_PROMPT}
@@ -355,9 +312,12 @@ export function EvaluationPromptsOverview({
                 label={t('project.prompts.evaluation.prompt')}
                 value={tpl.template}
               />
-            </Disclosure>
+            </Collapsible>
           ))}
-          <Disclosure title={t('project.prompts.evaluation.sourceFallback')}>
+          <Collapsible
+            title={t('project.prompts.evaluation.sourceFallback')}
+            bodyClassName="space-y-3"
+          >
             <PromptText
               label={t('generation.prompts.system')}
               value={JUDGE_SYSTEM_PROMPT}
@@ -366,7 +326,7 @@ export function EvaluationPromptsOverview({
               label={t('project.prompts.evaluation.prompt')}
               value={JUDGE_FALLBACK_PROMPT_TEMPLATE}
             />
-          </Disclosure>
+          </Collapsible>
         </div>
       </div>
     </div>

@@ -17,6 +17,13 @@
 
 import { NewAnalysisRunForm } from '@/components/analysis/NewAnalysisRunForm'
 import { Dialog } from '@/components/shared/Dialog'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/shared/Select'
 import { useI18n } from '@/contexts/I18nContext'
 import { shortHash } from '@/lib/analysis/results'
 import {
@@ -174,11 +181,9 @@ export function StartAnalysisDialog({
             >
               {t('analysis.plans.source')}
             </label>
-            <select
-              id={pickerId}
+            <Select
               value={sourceValue(source)}
-              onChange={(e) => {
-                const value = e.target.value
+              onValueChange={(value) => {
                 setSource(
                   value.startsWith('plan:')
                     ? { kind: 'plan', planId: value.slice(5) }
@@ -187,24 +192,31 @@ export function StartAnalysisDialog({
                       : { kind: 'blank' },
                 )
               }}
-              className="block w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-emerald-500 focus:ring-emerald-500 focus:outline-none dark:border-zinc-600 dark:bg-zinc-800 dark:text-white"
-              data-testid="start-analysis-source"
             >
-              {(plans ?? []).map((p) => (
-                <option key={p.id} value={`plan:${p.id}`}>
-                  {t('analysis.plans.sourcePlan', { name: p.name })}
-                </option>
-              ))}
-              {planMissing && source.kind === 'plan' && (
-                <option value={sourceValue(source)} disabled>
-                  {t('analysis.plans.missing')}
-                </option>
-              )}
-              {fromRunId && (
-                <option value="run">{t('analysis.plans.sourceRun')}</option>
-              )}
-              <option value="blank">{t('analysis.plans.sourceBlank')}</option>
-            </select>
+              <SelectTrigger id={pickerId} data-testid="start-analysis-source">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {(plans ?? []).map((p) => (
+                  <SelectItem key={p.id} value={`plan:${p.id}`}>
+                    {t('analysis.plans.sourcePlan', { name: p.name })}
+                  </SelectItem>
+                ))}
+                {planMissing && source.kind === 'plan' && (
+                  <SelectItem value={sourceValue(source)} disabled>
+                    {t('analysis.plans.missing')}
+                  </SelectItem>
+                )}
+                {fromRunId && (
+                  <SelectItem value="run">
+                    {t('analysis.plans.sourceRun')}
+                  </SelectItem>
+                )}
+                <SelectItem value="blank">
+                  {t('analysis.plans.sourceBlank')}
+                </SelectItem>
+              </SelectContent>
+            </Select>
             {plan && (
               <p
                 className="mt-1 text-xs text-zinc-500 dark:text-zinc-400"

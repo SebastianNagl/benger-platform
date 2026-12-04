@@ -6,6 +6,13 @@ import { Breadcrumb } from '@/components/shared/Breadcrumb'
 import { Button } from '@/components/shared/Button'
 import { Card } from '@/components/shared/Card'
 import { RunStatusBadge } from '@/components/shared/RunStatusBadge'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/shared/Select'
 import { useI18n } from '@/contexts/I18nContext'
 import apiClient from '@/lib/api'
 import type { TrialRequestView } from '@/lib/api/variantViews'
@@ -475,18 +482,24 @@ export default function GenerationRunDetailPage({
             {data.children.length > 1 && (
               <label className="flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-400">
                 {t('generations.detail.runIndex')}
-                <select
-                  value={requestRun}
-                  onChange={(e) => setRequestRun(Number(e.target.value))}
-                  className="rounded-md border border-zinc-300 bg-white px-2 py-1 text-xs dark:border-zinc-700 dark:bg-zinc-900"
-                  data-testid="request-run-select"
+                <Select
+                  value={String(requestRun)}
+                  onValueChange={(value) => setRequestRun(Number(value))}
                 >
-                  {data.children.map((c, i) => (
-                    <option key={c.id} value={i}>
-                      {c.run_index}
-                    </option>
-                  ))}
-                </select>
+                  <SelectTrigger
+                    className="w-24"
+                    data-testid="request-run-select"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {data.children.map((c, i) => (
+                      <SelectItem key={c.id} value={String(i)}>
+                        {c.run_index}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </label>
             )}
           </div>

@@ -1,5 +1,6 @@
 'use client'
 
+import { Collapsible } from '@/components/shared/Collapsible'
 import { Input } from '@/components/shared/Input'
 import { Label } from '@/components/shared/Label'
 import {
@@ -30,7 +31,6 @@ import {
   WizardPublicRole,
   WizardVisibility,
 } from './types'
-import { WizardCollapsible } from './WizardCollapsible'
 
 // Select item for "whole organization" (a null group id).
 const ORG_WIDE = '__org__'
@@ -315,7 +315,7 @@ export function StepProjectInfo({
           )}
         </div>
 
-        <WizardCollapsible
+        <Collapsible
           title={
             <>
               {t('projects.creation.wizard.step1.description')}{' '}
@@ -341,7 +341,7 @@ export function StepProjectInfo({
             rows={4}
             data-testid="project-create-description-textarea"
           />
-        </WizardCollapsible>
+        </Collapsible>
 
         <ProjectTypeSelector
           projectKind={data.projectKind}

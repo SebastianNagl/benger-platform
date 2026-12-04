@@ -1,5 +1,12 @@
 'use client'
 
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/shared/Select'
 import { Textarea } from '@/components/shared/Textarea'
 import { useI18n } from '@/contexts/I18nContext'
 import { useState } from 'react'
@@ -103,24 +110,26 @@ export function TextPatternEditor({ parameters, onChange }: Props) {
         >
           {t('evaluationBuilder.parameters.textPattern.code')}
         </label>
-        <select
-          id="text-pattern-code"
+        <Select
           value={parameters.code ?? ''}
+          onValueChange={(code) => onChange({ code })}
           disabled={codes.length === 0}
-          onChange={(e) => onChange({ code: e.target.value })}
-          className="w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-600 dark:bg-zinc-800"
         >
-          {codes.length === 0 && (
-            <option value="">
-              {t('evaluationBuilder.parameters.textPattern.selectCode')}
-            </option>
-          )}
-          {codes.map((code) => (
-            <option key={code} value={code}>
-              {code}
-            </option>
-          ))}
-        </select>
+          <SelectTrigger id="text-pattern-code">
+            <SelectValue
+              placeholder={t(
+                'evaluationBuilder.parameters.textPattern.selectCode',
+              )}
+            />
+          </SelectTrigger>
+          <SelectContent>
+            {codes.map((code) => (
+              <SelectItem key={code} value={code}>
+                {code}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </div>
     </div>
   )
