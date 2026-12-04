@@ -1,0 +1,718 @@
+{
+  "annotation_assigned": {
+    "de": {
+      "message": "Du wurdest der Annotation der Aufgabe '{task_name}' zugewiesen",
+      "title": "Annotation zugewiesen: {task_name}"
+    },
+    "en": {
+      "message": "You have been assigned to annotate task '{task_name}'",
+      "title": "Annotation assigned: {task_name}"
+    },
+    "fr": {
+      "message": "Vous avez été affecté à l'annotation de la tâche « {task_name} »",
+      "title": "Annotation attribuée : {task_name}"
+    }
+  },
+  "annotation_batch_completed": {
+    "de": {
+      "message": "Der Annotations-Batch für die Aufgabe '{task_name}' wurde abgeschlossen",
+      "title": "Annotations-Batch abgeschlossen: {task_name}"
+    },
+    "en": {
+      "message": "Annotation batch for task '{task_name}' has been completed",
+      "title": "Annotation batch completed: {task_name}"
+    },
+    "fr": {
+      "message": "Le lot d'annotations de la tâche « {task_name} » est terminé",
+      "title": "Lot d'annotations terminé : {task_name}"
+    }
+  },
+  "annotation_completed": {
+    "de": {
+      "message": "Die Annotation für die Aufgabe '{task_name}' wurde abgeschlossen",
+      "title": "Annotation abgeschlossen: {task_name}"
+    },
+    "en": {
+      "message": "Annotation for task '{task_name}' has been completed",
+      "title": "Annotation completed: {task_name}"
+    },
+    "fr": {
+      "message": "L'annotation de la tâche « {task_name} » est terminée",
+      "title": "Annotation terminée : {task_name}"
+    }
+  },
+  "api_quota_warning": {
+    "de": {
+      "message": "Deine {provider}-API-Nutzung liegt bei {usage_percentage}% deines Kontingentlimits. Aktuelle Nutzung: {current_usage} von {quota_limit}.",
+      "title": "API-Kontingentwarnung: {provider}"
+    },
+    "en": {
+      "message": "Your {provider} API usage is at {usage_percentage}% of your quota limit. Current usage: {current_usage} of {quota_limit}.",
+      "title": "API Quota Warning: {provider}"
+    },
+    "fr": {
+      "message": "Votre utilisation de l'API {provider} atteint {usage_percentage} % de votre quota. Utilisation actuelle : {current_usage} sur {quota_limit}.",
+      "title": "Avertissement de quota API : {provider}"
+    }
+  },
+  "data_export_completed": {
+    "de": {
+      "message": "Der Datenexport für das Projekt '{project_title}' wurde abgeschlossen",
+      "title": "Datenexport abgeschlossen: {project_title}"
+    },
+    "en": {
+      "message": "Data export for project '{project_title}' has been completed",
+      "title": "Data Export Completed: {project_title}"
+    },
+    "fr": {
+      "message": "L'export de données pour le projet « {project_title} » est terminé",
+      "title": "Export de données terminé : {project_title}"
+    }
+  },
+  "data_import_failed": {
+    "de": {
+      "message": "Der Datenimport für das Projekt '{project_title}' ist fehlgeschlagen",
+      "title": "Datenimport fehlgeschlagen: {project_title}"
+    },
+    "en": {
+      "message": "Data import for project '{project_title}' has failed",
+      "title": "Data Import Failed: {project_title}"
+    },
+    "fr": {
+      "message": "L'import de données pour le projet « {project_title} » a échoué",
+      "title": "Échec de l'import de données : {project_title}"
+    }
+  },
+  "data_import_success": {
+    "de": {
+      "message": "{imported_by_username} hat {imported_items_count} Einträge in das Projekt '{project_title}' importiert",
+      "title": "Datenimport abgeschlossen: {project_title}"
+    },
+    "en": {
+      "message": "{imported_by_username} has imported {imported_items_count} items into project '{project_title}'",
+      "title": "Data Import Completed: {project_title}"
+    },
+    "fr": {
+      "message": "{imported_by_username} a importé {imported_items_count} entrées dans le projet « {project_title} »",
+      "title": "Import de données terminé : {project_title}"
+    }
+  },
+  "data_upload_completed": {
+    "de": {
+      "message": "Es wurden {upload_count} Einträge aus '{filename}' in die Aufgabe '{task_name}' hochgeladen.",
+      "title": "Daten-Upload abgeschlossen: {task_name}"
+    },
+    "en": {
+      "message": "Successfully uploaded {upload_count} items from '{filename}' to task '{task_name}'.",
+      "title": "Data upload completed: {task_name}"
+    },
+    "fr": {
+      "message": "{upload_count} entrées de « {filename} » ont été téléversées dans la tâche « {task_name} ».",
+      "title": "Téléversement de données terminé : {task_name}"
+    }
+  },
+  "error_occurred": {
+    "de": {
+      "message": "Ein Systemfehler ist aufgetreten.",
+      "title": "Fehler aufgetreten"
+    },
+    "en": {
+      "message": "A system error has occurred.",
+      "title": "Error Occurred"
+    },
+    "fr": {
+      "message": "Une erreur système s'est produite.",
+      "title": "Une erreur s'est produite"
+    }
+  },
+  "evaluation_completed": {
+    "de": {
+      "extras": [
+        [
+          "pass_rate_percent",
+          " Bestehensquote: {pass_rate_percent} %."
+        ],
+        [
+          "samples_errored",
+          " {samples_errored} nicht bewertet (Fehler)."
+        ]
+      ],
+      "message": "{samples_evaluated} Antworten evaluiert.",
+      "title": "Evaluierung abgeschlossen: {project_title}"
+    },
+    "en": {
+      "extras": [
+        [
+          "pass_rate_percent",
+          " Pass rate: {pass_rate_percent}%."
+        ],
+        [
+          "samples_errored",
+          " {samples_errored} not graded (error)."
+        ]
+      ],
+      "message": "{samples_evaluated} responses evaluated.",
+      "title": "Evaluation completed: {project_title}"
+    },
+    "fr": {
+      "extras": [
+        [
+          "pass_rate_percent",
+          " Taux de réussite : {pass_rate_percent} %."
+        ],
+        [
+          "samples_errored",
+          " {samples_errored} non notées (erreur)."
+        ]
+      ],
+      "message": "{samples_evaluated} réponses évaluées.",
+      "title": "Évaluation terminée : {project_title}"
+    }
+  },
+  "evaluation_failed": {
+    "de": {
+      "message": "Die Evaluierung ist fehlgeschlagen: {error_message}",
+      "title": "Evaluierung fehlgeschlagen: {project_name}"
+    },
+    "en": {
+      "message": "The evaluation failed: {error_message}",
+      "title": "Evaluation failed: {project_name}"
+    },
+    "fr": {
+      "message": "L'évaluation a échoué : {error_message}",
+      "title": "Échec de l'évaluation : {project_name}"
+    }
+  },
+  "evaluation_received_batch": {
+    "de": {
+      "message": "Ein Evaluierungslauf hat deine Bearbeitungen in '{project_title}' bewertet.",
+      "title": "Neue Evaluierung: {project_title}"
+    },
+    "en": {
+      "message": "An evaluation run has graded your submissions in '{project_title}'.",
+      "title": "New evaluation: {project_title}"
+    },
+    "fr": {
+      "message": "Une exécution d'évaluation a noté vos travaux dans « {project_title} ».",
+      "title": "Nouvelle évaluation : {project_title}"
+    }
+  },
+  "evaluation_received_human": {
+    "de": {
+      "message": "Deine Bearbeitung in '{project_title}' wurde korrigiert.",
+      "title": "Neue Korrektur: {project_title}"
+    },
+    "en": {
+      "message": "A grader has graded your submission in '{project_title}'.",
+      "title": "New grading: {project_title}"
+    },
+    "fr": {
+      "message": "Votre travail dans « {project_title} » a été corrigé.",
+      "title": "Nouvelle correction : {project_title}"
+    }
+  },
+  "evaluation_received_immediate": {
+    "de": {
+      "message": "Die KI-Korrektur deiner Bearbeitung in '{project_title}' liegt vor.",
+      "title": "KI-Korrektur fertig: {project_title}"
+    },
+    "en": {
+      "message": "The AI grading of your submission in '{project_title}' is ready.",
+      "title": "AI grading ready: {project_title}"
+    },
+    "fr": {
+      "message": "La correction IA de votre travail dans « {project_title} » est disponible.",
+      "title": "Correction IA prête : {project_title}"
+    }
+  },
+  "evaluation_released": {
+    "de": {
+      "message": "Deine Lehrkraft hat die Korrektur deiner Bearbeitung in '{project_title}' freigegeben.",
+      "title": "Korrektur freigegeben: {project_title}"
+    },
+    "en": {
+      "message": "Your teacher released the grading of your submission in '{project_title}'.",
+      "title": "Grading released: {project_title}"
+    },
+    "fr": {
+      "message": "Votre enseignant a transmis la correction de votre copie dans « {project_title} ».",
+      "title": "Correction transmise : {project_title}"
+    }
+  },
+  "korrektur_assigned": {
+    "de": {
+      "extras": [
+        [
+          "priority",
+          " Priorität: {priority}."
+        ],
+        [
+          "due_on",
+          " Fällig am {due_on}."
+        ],
+        [
+          "notes",
+          "\nHinweis: {notes}"
+        ]
+      ],
+      "message": "{assigned_by} hat dir {count} Korrekturelement(e) im Projekt '{project_title}' zugewiesen.",
+      "title": "Korrektur zugewiesen: {project_title}"
+    },
+    "en": {
+      "extras": [
+        [
+          "priority",
+          " Priority: {priority}."
+        ],
+        [
+          "due_on",
+          " Due: {due_on}."
+        ],
+        [
+          "notes",
+          "\nNote: {notes}"
+        ]
+      ],
+      "message": "{assigned_by} assigned you {count} correction item(s) in project '{project_title}'.",
+      "title": "Correction Assigned: {project_title}"
+    },
+    "fr": {
+      "extras": [
+        [
+          "priority",
+          " Priorité : {priority}."
+        ],
+        [
+          "due_on",
+          " Échéance : {due_on}."
+        ],
+        [
+          "notes",
+          "\nRemarque : {notes}"
+        ]
+      ],
+      "message": "{assigned_by} vous a attribué {count} élément(s) de correction dans le projet « {project_title} ».",
+      "title": "Correction attribuée : {project_title}"
+    }
+  },
+  "labeling_config_updated": {
+    "de": {
+      "message": "{updated_by_username} hat die Labeling-Konfiguration für das Projekt '{project_title}' aktualisiert",
+      "title": "Labeling-Konfiguration aktualisiert: {project_title}"
+    },
+    "en": {
+      "message": "{updated_by_username} has updated the labeling configuration for project '{project_title}'",
+      "title": "Labeling Config Updated: {project_title}"
+    },
+    "fr": {
+      "message": "{updated_by_username} a mis à jour la configuration d'annotation du projet « {project_title} »",
+      "title": "Configuration d'annotation mise à jour : {project_title}"
+    }
+  },
+  "llm_generation_completed": {
+    "de": {
+      "message": "{responses_generated} von {total_expected} Antworten erzeugt.",
+      "title": "Generierung abgeschlossen: {project_title}"
+    },
+    "en": {
+      "message": "{responses_generated} of {total_expected} responses generated.",
+      "title": "Generation completed: {project_title}"
+    },
+    "fr": {
+      "message": "{responses_generated} réponses générées sur {total_expected}.",
+      "title": "Génération terminée : {project_title}"
+    }
+  },
+  "llm_generation_failed": {
+    "de": {
+      "message": "Die Generierung mit {model_name} ist fehlgeschlagen: {error_message}",
+      "title": "Generierung fehlgeschlagen: {project_name}"
+    },
+    "en": {
+      "message": "Generation with {model_name} failed: {error_message}",
+      "title": "Generation failed: {project_name}"
+    },
+    "fr": {
+      "message": "La génération avec {model_name} a échoué : {error_message}",
+      "title": "Échec de la génération : {project_name}"
+    }
+  },
+  "long_running_operation_update": {
+    "de": {
+      "message": "{operation_type} für '{task_name}': {progress_message}",
+      "title": "Aufgabenfortschritt: {task_name}"
+    },
+    "en": {
+      "message": "{operation_type} for '{task_name}': {progress_message}",
+      "title": "Task Progress: {task_name}"
+    },
+    "fr": {
+      "message": "{operation_type} pour « {task_name} » : {progress_message}",
+      "title": "Progression de la tâche : {task_name}"
+    }
+  },
+  "member_added_to_group": {
+    "de": {
+      "message": "{added_by_name} hat dich in {organization_name} der Gruppe {group_name} hinzugefügt (Rolle: {group_role}).",
+      "title": "Zur Gruppe {group_name} hinzugefügt"
+    },
+    "en": {
+      "message": "{added_by_name} added you to the group {group_name} in {organization_name} (role: {group_role}).",
+      "title": "You were added to {group_name}"
+    },
+    "fr": {
+      "message": "{added_by_name} vous a ajouté(e) au groupe {group_name} de {organization_name} (rôle : {group_role}).",
+      "title": "Ajout au groupe {group_name}"
+    }
+  },
+  "member_joined": {
+    "de": {
+      "message": "{new_member_name} ({new_member_email}) ist deiner Organisation beigetreten",
+      "title": "Neues Mitglied bei {organization_name}"
+    },
+    "en": {
+      "message": "{new_member_name} ({new_member_email}) has joined your organization",
+      "title": "New member joined {organization_name}"
+    },
+    "fr": {
+      "message": "{new_member_name} ({new_member_email}) a rejoint votre organisation",
+      "title": "Nouveau membre dans {organization_name}"
+    }
+  },
+  "model_api_key_invalid": {
+    "de": {
+      "message": "Dein {model_provider}-API-Schlüssel ist ungültig oder abgelaufen. Bitte aktualisiere deinen API-Schlüssel in den Einstellungen.",
+      "title": "Ungültiger API-Schlüssel: {model_provider}"
+    },
+    "en": {
+      "message": "Your {model_provider} API key is invalid or expired. Please update your API key in settings.",
+      "title": "Invalid API Key: {model_provider}"
+    },
+    "fr": {
+      "message": "Votre clé API {model_provider} est non valide ou a expiré. Veuillez mettre à jour votre clé API dans les paramètres.",
+      "title": "Clé API non valide : {model_provider}"
+    }
+  },
+  "organization_invitation_accepted": {
+    "de": {
+      "message": "{new_member_name} ({new_member_email}) hat die Einladung angenommen und ist {organization_name} beigetreten.",
+      "title": "{new_member_name} ist {organization_name} beigetreten"
+    },
+    "en": {
+      "message": "{new_member_name} ({new_member_email}) has accepted the invitation and joined {organization_name}.",
+      "title": "{new_member_name} joined {organization_name}"
+    },
+    "fr": {
+      "message": "{new_member_name} ({new_member_email}) a accepté l'invitation et a rejoint {organization_name}.",
+      "title": "{new_member_name} a rejoint {organization_name}"
+    }
+  },
+  "organization_invitation_sent": {
+    "de": {
+      "message": "{inviter_name} hat eine Einladung an {invitee_email} gesendet, {organization_name} beizutreten.",
+      "title": "Einladung an {invitee_email} gesendet"
+    },
+    "en": {
+      "message": "{inviter_name} sent an invitation to {invitee_email} to join {organization_name}.",
+      "title": "Invitation sent to {invitee_email}"
+    },
+    "fr": {
+      "message": "{inviter_name} a envoyé une invitation à {invitee_email} pour rejoindre {organization_name}.",
+      "title": "Invitation envoyée à {invitee_email}"
+    }
+  },
+  "peer_feedback_received": {
+    "de": {
+      "message": "Eine andere teilnehmende Person hat deine Bearbeitung in '{project_title}' bewertet. Diese Bewertung zählt nicht zur Note.",
+      "title": "Peer-Feedback: {project_title}"
+    },
+    "en": {
+      "message": "A fellow participant graded your submission in '{project_title}'. This grading does not count towards your grade.",
+      "title": "Peer feedback: {project_title}"
+    },
+    "fr": {
+      "message": "Un autre participant a évalué votre copie dans « {project_title} ». Cette évaluation ne compte pas dans votre note.",
+      "title": "Évaluation par un pair : {project_title}"
+    }
+  },
+  "performance_alert": {
+    "de": {
+      "message": "Ein Leistungsproblem wurde bei {affected_service} erkannt.",
+      "title": "Leistungswarnung: {affected_service}"
+    },
+    "en": {
+      "message": "A performance issue has been detected with {affected_service}.",
+      "title": "Performance Alert: {affected_service}"
+    },
+    "fr": {
+      "message": "Un problème de performance a été détecté sur {affected_service}.",
+      "title": "Alerte de performance : {affected_service}"
+    }
+  },
+  "profile_confirmation_due": {
+    "de": {
+      "message": "Bitte bestätige dein Forschungsprofil bis {deadline}. Besuche deine Profilseite, um deine Daten zu überprüfen und zu bestätigen.",
+      "title": "Profilbestätigung fällig"
+    },
+    "en": {
+      "message": "Please confirm your research profile by {deadline}. Visit your profile page to review and confirm your data.",
+      "title": "Profile confirmation due"
+    },
+    "fr": {
+      "message": "Veuillez confirmer votre profil de recherche avant le {deadline}. Rendez-vous sur votre page de profil pour vérifier et confirmer vos données.",
+      "title": "Confirmation du profil à effectuer"
+    }
+  },
+  "project_archived": {
+    "de": {
+      "message": "{archived_by_username} hat das Projekt '{project_title}' archiviert",
+      "title": "Projekt archiviert: {project_title}"
+    },
+    "en": {
+      "message": "{archived_by_username} has archived project '{project_title}'",
+      "title": "Project Archived: {project_title}"
+    },
+    "fr": {
+      "message": "{archived_by_username} a archivé le projet « {project_title} »",
+      "title": "Projet archivé : {project_title}"
+    }
+  },
+  "project_completed": {
+    "de": {
+      "message": "Das Projekt '{project_title}' wurde abgeschlossen",
+      "title": "Projekt abgeschlossen: {project_title}"
+    },
+    "en": {
+      "message": "Project '{project_title}' has been completed",
+      "title": "Project Completed: {project_title}"
+    },
+    "fr": {
+      "message": "Le projet « {project_title} » a été terminé",
+      "title": "Projet terminé : {project_title}"
+    }
+  },
+  "project_created": {
+    "de": {
+      "message": "{creator_name} hat ein neues Projekt '{project_title}' erstellt",
+      "title": "Neues Projekt erstellt: {project_title}"
+    },
+    "en": {
+      "message": "{creator_name} created a new project '{project_title}'",
+      "title": "New Project Created: {project_title}"
+    },
+    "fr": {
+      "message": "{creator_name} a créé un nouveau projet « {project_title} »",
+      "title": "Nouveau projet créé : {project_title}"
+    }
+  },
+  "project_deleted": {
+    "de": {
+      "message": "{deleted_by_username} hat das Projekt '{project_title}' gelöscht",
+      "title": "Projekt gelöscht: {project_title}"
+    },
+    "en": {
+      "message": "{deleted_by_username} has deleted project '{project_title}'",
+      "title": "Project Deleted: {project_title}"
+    },
+    "fr": {
+      "message": "{deleted_by_username} a supprimé le projet « {project_title} »",
+      "title": "Projet supprimé : {project_title}"
+    }
+  },
+  "project_published": {
+    "de": {
+      "message": "Das Projekt '{project_title}' wurde veröffentlicht",
+      "title": "Projekt veröffentlicht: {project_title}"
+    },
+    "en": {
+      "message": "Project '{project_title}' has been published",
+      "title": "Project Published: {project_title}"
+    },
+    "fr": {
+      "message": "Le projet « {project_title} » a été publié",
+      "title": "Projet publié : {project_title}"
+    }
+  },
+  "project_shared": {
+    "de": {
+      "message": "Das Projekt '{project_title}' wurde mit dir geteilt",
+      "title": "Projekt geteilt: {project_title}"
+    },
+    "en": {
+      "message": "Project '{project_title}' has been shared with you",
+      "title": "Project Shared: {project_title}"
+    },
+    "fr": {
+      "message": "Le projet « {project_title} » a été partagé avec vous",
+      "title": "Projet partagé : {project_title}"
+    }
+  },
+  "project_updated": {
+    "de": {
+      "message": "Das Projekt '{project_title}' wurde aktualisiert",
+      "title": "Projekt aktualisiert: {project_title}"
+    },
+    "en": {
+      "message": "Project '{project_title}' has been updated",
+      "title": "Project Updated: {project_title}"
+    },
+    "fr": {
+      "message": "Le projet « {project_title} » a été mis à jour",
+      "title": "Projet mis à jour : {project_title}"
+    }
+  },
+  "security_alert": {
+    "de": {
+      "message": "Ein Sicherheitsereignis wurde erkannt.",
+      "title": "Sicherheitswarnung: {alert_type}"
+    },
+    "en": {
+      "message": "A security event has been detected.",
+      "title": "Security Alert: {alert_type}"
+    },
+    "fr": {
+      "message": "Un événement de sécurité a été détecté.",
+      "title": "Alerte de sécurité : {alert_type}"
+    }
+  },
+  "submission_returned": {
+    "de": {
+      "message": "Deine Abgabe in '{project_title}' wurde dir zurückgegeben. Grund: {reason}",
+      "title": "Abgabe zurückgegeben: {project_title}"
+    },
+    "en": {
+      "message": "Your submission in '{project_title}' was returned to you. Reason: {reason}",
+      "title": "Submission returned: {project_title}"
+    },
+    "fr": {
+      "message": "Votre remise dans « {project_title} » vous a été renvoyée. Motif : {reason}",
+      "title": "Remise renvoyée : {project_title}"
+    }
+  },
+  "system_alert": {
+    "de": {
+      "message": "Ein wichtiger Systemalarm wurde ausgegeben.",
+      "title": "Systemalarm"
+    },
+    "en": {
+      "message": "An important system alert has been issued.",
+      "title": "System Alert"
+    },
+    "fr": {
+      "message": "Une alerte système importante a été émise.",
+      "title": "Alerte système"
+    }
+  },
+  "system_maintenance": {
+    "de": {
+      "message": "Eine geplante Systemwartung ist vorgesehen.",
+      "title": "Systemwartung"
+    },
+    "en": {
+      "message": "Scheduled system maintenance is planned.",
+      "title": "System Maintenance"
+    },
+    "fr": {
+      "message": "Une maintenance planifiée du système est prévue.",
+      "title": "Maintenance du système"
+    }
+  },
+  "task_assigned": {
+    "de": {
+      "extras": [
+        [
+          "priority",
+          " Priorität: {priority}."
+        ],
+        [
+          "due_on",
+          " Fällig am {due_on}."
+        ],
+        [
+          "notes",
+          "\nNotizen: {notes}"
+        ]
+      ],
+      "message": "{assigned_by} hat dir {task_count} Aufgabe(n) im Projekt '{project_title}' zugewiesen.",
+      "title": "Neue Aufgaben: {project_title}"
+    },
+    "en": {
+      "extras": [
+        [
+          "priority",
+          " Priority: {priority}."
+        ],
+        [
+          "due_on",
+          " Due: {due_on}."
+        ],
+        [
+          "notes",
+          "\nNotes: {notes}"
+        ]
+      ],
+      "message": "{assigned_by} assigned you {task_count} task(s) in project '{project_title}'.",
+      "title": "New task assignment: {project_title}"
+    },
+    "fr": {
+      "extras": [
+        [
+          "priority",
+          " Priorité : {priority}."
+        ],
+        [
+          "due_on",
+          " Échéance : {due_on}."
+        ],
+        [
+          "notes",
+          "\nNotes : {notes}"
+        ]
+      ],
+      "message": "{assigned_by} vous a attribué {task_count} tâche(s) dans le projet « {project_title} ».",
+      "title": "Nouvelles tâches : {project_title}"
+    }
+  },
+  "task_assignment_removed": {
+    "de": {
+      "message": "Deine Zuweisung zu einer Aufgabe im Projekt '{project_title}' wurde entfernt.",
+      "title": "Aufgabenzuweisung entfernt: {project_title}"
+    },
+    "en": {
+      "message": "Your assignment to a task in project '{project_title}' was removed.",
+      "title": "Task assignment removed: {project_title}"
+    },
+    "fr": {
+      "message": "Votre attribution à une tâche du projet « {project_title} » a été retirée.",
+      "title": "Attribution de tâche retirée : {project_title}"
+    }
+  },
+  "task_due_soon": {
+    "de": {
+      "message": "Die Aufgabe '{task_name}' ist bald fällig",
+      "title": "Aufgabe bald fällig: {task_name}"
+    },
+    "en": {
+      "message": "Task '{task_name}' is due soon",
+      "title": "Task due soon: {task_name}"
+    },
+    "fr": {
+      "message": "La tâche « {task_name} » arrive bientôt à échéance",
+      "title": "Tâche bientôt à échéance : {task_name}"
+    }
+  },
+  "task_overdue": {
+    "de": {
+      "message": "Die Aufgabe '{task_name}' ist überfällig",
+      "title": "Aufgabe überfällig: {task_name}"
+    },
+    "en": {
+      "message": "Task '{task_name}' is overdue",
+      "title": "Task overdue: {task_name}"
+    },
+    "fr": {
+      "message": "La tâche « {task_name} » est en retard",
+      "title": "Tâche en retard : {task_name}"
+    }
+  }
+}
