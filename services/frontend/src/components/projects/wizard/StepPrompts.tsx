@@ -157,7 +157,7 @@ export function StepPrompts({
                 type="button"
                 onClick={() => selectTemplate(template)}
                 aria-pressed={promptTemplate === template.id}
-                className="flex h-full w-full flex-col justify-start rounded-lg p-3 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                className="flex h-full w-full cursor-pointer flex-col justify-start rounded-lg p-3 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
                 data-testid={`wizard-prompt-template-${template.id}`}
               >
                 <span className="block text-sm font-medium text-zinc-900 dark:text-white">

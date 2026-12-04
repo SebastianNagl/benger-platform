@@ -102,7 +102,7 @@ export function StepLabelingSetup({
                       type="button"
                       onClick={() => onChange(template)}
                       aria-pressed={selected}
-                      className="flex h-full w-full flex-col justify-start rounded-lg p-4 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                      className="flex h-full w-full cursor-pointer flex-col justify-start rounded-lg p-4 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
                       data-testid={`project-create-template-${template.id}`}
                     >
                       <span className="mb-3 flex items-start gap-3">
