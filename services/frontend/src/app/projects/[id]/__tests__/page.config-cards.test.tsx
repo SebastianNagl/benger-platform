@@ -923,6 +923,91 @@ describe('Evaluation card', () => {
     expectOneSavedToast()
   })
 
+  it('saves the release mode of the Korrektur grades on its own', async () => {
+    const store = setStore({
+      currentProject: {
+        ...baseProject,
+        grading_release_mode: 'review',
+        effective_grading_release_mode: 'review',
+        human_grade_release_mode: null,
+      },
+    })
+    render(<ProjectDetailPage params={params()} />)
+    await screen.findByTestId('config-card-project.evaluation.title')
+
+    jest.useFakeTimers()
+    const human = screen.getByTestId('evaluation-release-human')
+    const review = within(human).getByRole('radio', {
+      name: /project\.humanGradeRelease\.review\b/,
+    })
+    const immediate = within(human).getByRole('radio', {
+      name: /project\.humanGradeRelease\.immediate\b/,
+    })
+    // Nothing stored: the Korrektur grades are released at once.
+    expect(immediate).toBeChecked()
+
+    await act(async () => {
+      fireEvent.click(review)
+    })
+    expect(review).toBeChecked()
+    // The automatic choice is untouched.
+    expect(
+      within(screen.getByTestId('evaluation-release-automatic')).getByRole(
+        'radio',
+        { name: /project\.gradingRelease\.review\b/ },
+      ),
+    ).toBeChecked()
+    await flushAutosave()
+    expect(store.updateProject).toHaveBeenCalledTimes(1)
+    expect(store.updateProject).toHaveBeenCalledWith('proj-1', {
+      human_grade_release_mode: 'review',
+    })
+    expectOneSavedToast()
+
+    // And back to immediate: an explicit value, not a reset.
+    await act(async () => {
+      fireEvent.click(immediate)
+    })
+    await flushAutosave()
+    expect(store.updateProject).toHaveBeenCalledTimes(2)
+    expect(store.updateProject).toHaveBeenLastCalledWith('proj-1', {
+      human_grade_release_mode: 'immediate',
+    })
+  })
+
+  it('saves both release modes in one PATCH when both changed', async () => {
+    const store = setStore({
+      currentProject: {
+        ...baseProject,
+        grading_release_mode: 'immediate',
+        effective_grading_release_mode: 'immediate',
+        human_grade_release_mode: 'immediate',
+      },
+    })
+    render(<ProjectDetailPage params={params()} />)
+    await screen.findByTestId('config-card-project.evaluation.title')
+
+    jest.useFakeTimers()
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole('radio', {
+          name: /project\.gradingRelease\.review\b/,
+        }),
+      )
+      fireEvent.click(
+        screen.getByRole('radio', {
+          name: /project\.humanGradeRelease\.review\b/,
+        }),
+      )
+    })
+    await flushAutosave()
+    expect(store.updateProject).toHaveBeenCalledTimes(1)
+    expect(store.updateProject).toHaveBeenCalledWith('proj-1', {
+      grading_release_mode: 'review',
+      human_grade_release_mode: 'review',
+    })
+  })
+
   it('warns once when a save reports configs that will grade nothing', async () => {
     ;(apiClient.get as jest.Mock).mockImplementation((url: string) => {
       if (url.includes('/evaluation-config')) {

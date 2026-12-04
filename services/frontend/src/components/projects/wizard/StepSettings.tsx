@@ -259,22 +259,41 @@ export function StepSettings({
           )}
         </div>
 
-        {/* Release of automatic gradings */}
+        {/* Release of automatic gradings and of the Korrektur grades */}
         <div className="border-t border-zinc-200 pt-4 dark:border-zinc-700">
           <Label as="span">{t('project.settings.groups.release')}</Label>
-          <p className="mb-2 text-sm text-zinc-500 dark:text-zinc-400">
-            {t('project.gradingRelease.description')}
-          </p>
-          <GradingReleaseModeChoice
-            t={t}
-            value={settings.grading_release_mode ?? 'immediate'}
-            onChange={(grading_release_mode) =>
-              update({
-                grading_release_mode,
-                grading_release_mode_chosen: true,
-              })
-            }
-          />
+          <div className="space-y-4">
+            <div data-testid="wizard-release-automatic">
+              <Label as="span">{t('project.gradingRelease.title')}</Label>
+              <p className="mb-2 text-sm text-zinc-500 dark:text-zinc-400">
+                {t('project.gradingRelease.description')}
+              </p>
+              <GradingReleaseModeChoice
+                t={t}
+                value={settings.grading_release_mode ?? 'immediate'}
+                onChange={(grading_release_mode) =>
+                  update({
+                    grading_release_mode,
+                    grading_release_mode_chosen: true,
+                  })
+                }
+              />
+            </div>
+            <div data-testid="wizard-release-human">
+              <Label as="span">{t('project.humanGradeRelease.title')}</Label>
+              <p className="mb-2 text-sm text-zinc-500 dark:text-zinc-400">
+                {t('project.humanGradeRelease.description')}
+              </p>
+              <GradingReleaseModeChoice
+                t={t}
+                kind="human"
+                value={settings.human_grade_release_mode ?? 'immediate'}
+                onChange={(human_grade_release_mode) =>
+                  update({ human_grade_release_mode })
+                }
+              />
+            </div>
+          </div>
         </div>
 
         {/* Timed access window (annotate / generate / evaluate) */}

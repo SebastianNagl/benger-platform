@@ -935,6 +935,7 @@ describe('ProjectCreationWizard', () => {
             title: 'Bare Project',
             description: '',
             grading_release_mode: 'immediate',
+            human_grade_release_mode: 'immediate',
           }),
         )
       })
@@ -975,6 +976,50 @@ describe('ProjectCreationWizard', () => {
         expect(mockUpdate).toHaveBeenCalledWith(
           'project-review',
           expect.objectContaining({ grading_release_mode: 'review' }),
+        )
+      })
+    })
+
+    it('sends the release mode of the Korrektur grades chosen in the settings step', async () => {
+      const user = userEvent.setup()
+      mockCreateProject.mockResolvedValue({ id: 'project-held' })
+      mockFetchProject.mockResolvedValue({})
+
+      render(<ProjectCreationWizard />)
+      await user.type(
+        screen.getByTestId('project-create-name-input'),
+        'Held Project',
+      )
+      await user.click(screen.getByTestId('project-create-next-button'))
+      const immediate = within(
+        await screen.findByTestId('human-grade-release-mode-immediate'),
+      ).getByRole('radio')
+      const review = within(
+        screen.getByTestId('human-grade-release-mode-review'),
+      ).getByRole('radio')
+      expect(immediate).toBeChecked()
+      await user.click(review)
+      expect(review).toBeChecked()
+      // The automatic choice is a separate group and stays as it was.
+      expect(
+        within(screen.getByTestId('grading-release-mode-immediate')).getByRole(
+          'radio',
+        ),
+      ).toBeChecked()
+      await user.click(screen.getByTestId('project-create-submit-button'))
+
+      await waitFor(() => {
+        expect(mockCreateProject).toHaveBeenCalledWith(
+          expect.objectContaining({
+            grading_release_mode: 'immediate',
+            human_grade_release_mode: 'review',
+          }),
+        )
+      })
+      await waitFor(() => {
+        expect(mockUpdate).toHaveBeenCalledWith(
+          'project-held',
+          expect.objectContaining({ human_grade_release_mode: 'review' }),
         )
       })
     })

@@ -341,6 +341,40 @@ describe('StepSettings — release mode', () => {
   })
 })
 
+describe('StepSettings: release of the Korrektur grades', () => {
+  it('releases human grades immediately unless a mode is set', () => {
+    renderStep({ human_grade_release_mode: undefined })
+    expect(screen.getByTestId('wizard-release-human')).toHaveTextContent(
+      'project.humanGradeRelease.title',
+    )
+    expect(
+      screen.getByRole('radio', {
+        name: /project\.humanGradeRelease\.immediate\b/,
+      }),
+    ).toBeChecked()
+  })
+
+  it('reports the chosen mode without touching the automatic one', () => {
+    const { onSettingsChange, settings } = renderStep({
+      grading_release_mode: 'immediate',
+    })
+    fireEvent.click(
+      screen.getByRole('radio', {
+        name: /project\.humanGradeRelease\.review\b/,
+      }),
+    )
+    expect(onSettingsChange).toHaveBeenCalledWith({
+      ...settings,
+      human_grade_release_mode: 'review',
+    })
+    expect(
+      screen.getByRole('radio', {
+        name: /project\.gradingRelease\.immediate\b/,
+      }),
+    ).toBeChecked()
+  })
+})
+
 describe('StepSettings: accessible names', () => {
   it('names every switch after its label and describes it by its hint', () => {
     renderStep(

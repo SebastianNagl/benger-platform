@@ -516,6 +516,9 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
   // The stored release mode (null: not stored, the configs decide).
   const [gradingReleaseMode, setGradingReleaseMode] =
     useState<GradingReleaseMode | null>(null)
+  // The release mode of the Korrektur grades (null: immediate).
+  const [humanGradeReleaseMode, setHumanGradeReleaseMode] =
+    useState<GradingReleaseMode | null>(null)
 
   // Conditional instructions state
   const [conditionalInstructions, setConditionalInstructions] = useState<
@@ -939,6 +942,7 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
           (currentProject as any).immediate_evaluation_enabled || false,
       })
       setGradingReleaseMode(currentProject.grading_release_mode ?? null)
+      setHumanGradeReleaseMode(currentProject.human_grade_release_mode ?? null)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- Using currentProject.id instead of currentProject to prevent unnecessary re-renders
   }, [currentProject?.id])
@@ -1731,6 +1735,7 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
     values: {
       settings: evaluationSettings,
       releaseMode: gradingReleaseMode,
+      humanReleaseMode: humanGradeReleaseMode,
       defaults: {
         mode: evalDefaultsMode,
         temperature: evalDefaultTemperature,
@@ -1754,12 +1759,20 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
         // write the evaluation_config JSONB column via unlocked server-side
         // read-merge-writes (#289). The settings PATCH goes first so the
         // store's currentProject updates don't interleave either.
-        if (legs.includes('settings') || legs.includes('releaseMode')) {
+        // The two release modes ride along in the same PATCH.
+        if (
+          legs.includes('settings') ||
+          legs.includes('releaseMode') ||
+          legs.includes('humanReleaseMode')
+        ) {
           try {
             await updateProject(projectId, {
               ...(legs.includes('settings') ? values.settings : {}),
               ...(legs.includes('releaseMode')
                 ? { grading_release_mode: values.releaseMode }
+                : {}),
+              ...(legs.includes('humanReleaseMode')
+                ? { human_grade_release_mode: values.humanReleaseMode }
                 : {}),
             })
           } catch (error) {
@@ -1787,6 +1800,8 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
       if (previous.settings) setEvaluationSettings(previous.settings)
       if ('releaseMode' in previous)
         setGradingReleaseMode(previous.releaseMode ?? null)
+      if ('humanReleaseMode' in previous)
+        setHumanGradeReleaseMode(previous.humanReleaseMode ?? null)
       if (previous.defaults) {
         setEvalDefaultsMode(previous.defaults.mode)
         setEvalDefaultTemperature(previous.defaults.temperature)
@@ -2575,6 +2590,11 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
                         onReleaseModeChange={(mode) => {
                           markEvaluationDirty()
                           setGradingReleaseMode(mode)
+                        }}
+                        humanReleaseMode={humanGradeReleaseMode}
+                        onHumanReleaseModeChange={(mode) => {
+                          markEvaluationDirty()
+                          setHumanGradeReleaseMode(mode)
                         }}
                       />
 

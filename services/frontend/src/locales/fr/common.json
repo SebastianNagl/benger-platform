@@ -1563,11 +1563,20 @@
       "immediateEvaluation": "Les nouvelles remises sont évaluées immédiatement ; là où les résultats sont affichés, leurs auteurs les voient juste après la remise."
     },
     "gradingRelease": {
+      "title": "Évaluations par IA",
       "description": "S'applique à chaque évaluation automatique du projet, premières évaluations et réévaluations comprises.",
       "immediate": "Publier les évaluations immédiatement",
       "immediateHint": "Les participants voient chaque évaluation automatique tout de suite ; une réévaluation remplace l'évaluation visible.",
       "review": "Seulement après vérification par un enseignant",
       "reviewHint": "Chaque évaluation automatique attend comme brouillon jusqu'à ce qu'un enseignant la publie ; d'ici là, l'évaluation publiée auparavant reste visible."
+    },
+    "humanGradeRelease": {
+      "title": "Correction humaine",
+      "description": "S'applique à chaque note qu'un enseignant enregistre dans la correction.",
+      "immediate": "Publier immédiatement",
+      "immediateHint": "Les participants voient une note enregistrée tout de suite.",
+      "review": "Seulement après publication par un enseignant (d'un clic)",
+      "reviewHint": "Une note enregistrée reste invisible pour les participants, sans notification ni transfert vers le LMS, jusqu'à ce qu'un enseignant clique sur \"Publier\" dans la correction. Revenir plus tard à \"Publier immédiatement\" ne publie pas les notes retenues."
     }
   },
   "tasks": {

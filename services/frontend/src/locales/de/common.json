@@ -1563,11 +1563,20 @@
       "immediateEvaluation": "Neue Abgaben werden sofort bewertet; wo die Anzeige eingeschaltet ist, sehen die Verfassenden das Ergebnis direkt nach der Abgabe."
     },
     "gradingRelease": {
+      "title": "KI-Bewertungen",
       "description": "Gilt für jede automatische Bewertung des Projekts, für Erstbewertungen und Neubewertungen.",
       "immediate": "Bewertungen sofort freigeben",
       "immediateHint": "Teilnehmende sehen jede automatische Bewertung sofort; eine Neubewertung ersetzt die sichtbare Bewertung.",
       "review": "Erst nach Prüfung durch eine Lehrkraft",
       "reviewHint": "Jede automatische Bewertung wartet als Entwurf, bis eine Lehrkraft sie freigibt; bis dahin bleibt die zuletzt freigegebene Bewertung sichtbar."
+    },
+    "humanGradeRelease": {
+      "title": "Menschliche Korrektur",
+      "description": "Gilt für jede Note, die eine Lehrkraft in der Korrektur speichert.",
+      "immediate": "Sofort freigeben",
+      "immediateHint": "Teilnehmende sehen eine gespeicherte Korrektur sofort.",
+      "review": "Erst nach Freigabe durch eine Lehrkraft (auf Knopfdruck)",
+      "reviewHint": "Eine gespeicherte Korrektur bleibt für Teilnehmende unsichtbar, ohne Benachrichtigung und ohne Übertragung ins LMS, bis eine Lehrkraft sie in der Korrektur mit \"Freigeben\" freigibt. Wer später auf \"Sofort freigeben\" umstellt, gibt zurückgehaltene Korrekturen damit nicht frei."
     }
   },
   "tasks": {
