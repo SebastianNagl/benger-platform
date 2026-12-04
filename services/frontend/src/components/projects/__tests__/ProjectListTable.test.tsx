@@ -229,6 +229,9 @@ describe('ProjectListTable', () => {
 
   beforeEach(() => {
     jest.clearAllMocks()
+    // Filters persist per user in localStorage; start every test from the
+    // defaults.
+    window.localStorage.clear()
     ;(useRouter as jest.Mock).mockReturnValue({
       push: mockPush,
     })
@@ -468,11 +471,12 @@ describe('ProjectListTable', () => {
 
       render(<ProjectListTable />)
 
-      expect(screen.queryByText('Label')).not.toBeInTheDocument()
-      expect(
-        screen.queryByText('projects.list.actions'),
-      ).not.toBeInTheDocument()
-      expect(screen.queryByText('Actions')).not.toBeInTheDocument()
+      // The selection's Actions menu sits in the page header; the table
+      // itself has no action column.
+      const table = within(screen.getByTestId('projects-table'))
+      expect(table.queryByText('Label')).not.toBeInTheDocument()
+      expect(table.queryByText('projects.list.actions')).not.toBeInTheDocument()
+      expect(table.queryByText('Actions')).not.toBeInTheDocument()
     })
   })
 
@@ -1634,6 +1638,7 @@ describe('ProjectListTable', () => {
         true,
         false,
         false,
+        '',
       )
     })
 
@@ -2344,6 +2349,51 @@ describe('ProjectListTable', () => {
       const actionsButton = screen.getByTestId('projects-bulk-actions-button')
       expect(actionsButton).toHaveTextContent('2')
     })
+
+    it('keeps the actions button in the page header row, disabled until a row is selected', () => {
+      ;(useProjectStore as unknown as jest.Mock).mockReturnValue({
+        ...defaultStoreState,
+        projects: mockProjects,
+      })
+
+      render(<ProjectListTable />)
+
+      // Same row as "New project", present before any selection, so
+      // selecting a row never moves the layout.
+      const actionsButton = screen.getByTestId('projects-bulk-actions-button')
+      const createButton = screen.getByTestId('projects-create-button')
+      expect(actionsButton).toBeDisabled()
+      expect(createButton.parentElement?.contains(actionsButton)).toBe(true)
+
+      fireEvent.click(screen.getByTestId('projects-table-checkbox-1'))
+
+      expect(screen.getByTestId('projects-bulk-actions-button')).toBe(
+        actionsButton,
+      )
+      expect(actionsButton).not.toBeDisabled()
+    })
+
+    it('clears the selection when the search changes the rows shown', () => {
+      ;(useProjectStore as unknown as jest.Mock).mockReturnValue({
+        ...defaultStoreState,
+        projects: mockProjects,
+      })
+      const { rerender } = render(<ProjectListTable />)
+      fireEvent.click(screen.getByTestId('projects-table-checkbox-1'))
+      expect(
+        screen.getByTestId('projects-bulk-actions-button'),
+      ).not.toBeDisabled()
+
+      ;(useProjectStore as unknown as jest.Mock).mockReturnValue({
+        ...defaultStoreState,
+        projects: mockProjects,
+        searchQuery: 'Alpha',
+      })
+      rerender(<ProjectListTable />)
+
+      // A bulk action must never reach a project the new list hides.
+      expect(screen.getByTestId('projects-bulk-actions-button')).toBeDisabled()
+    })
   })
 
   describe('Date Formatting', () => {
@@ -2453,6 +2503,7 @@ describe('ProjectListTable', () => {
         false,
         false,
         false,
+        '',
       )
     })
 
@@ -2465,6 +2516,7 @@ describe('ProjectListTable', () => {
         true,
         false,
         false,
+        '',
       )
     })
 

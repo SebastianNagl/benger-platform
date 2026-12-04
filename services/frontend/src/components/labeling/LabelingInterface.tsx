@@ -22,6 +22,7 @@ import { useToast } from '@/components/shared/Toast'
 import { useAuth } from '@/contexts/AuthContext'
 import { useI18n } from '@/contexts/I18nContext'
 import { useActivityTracker } from '@/hooks/useActivityTracker'
+import { CloseOnEscape } from '@/hooks/useEscapeKey'
 import { useExternalPasteGuard } from '@/hooks/useExternalPasteGuard'
 import { useModernExamLayout } from '@/hooks/useModernExamLayout'
 import { useServerDraftSync } from '@/hooks/useServerDraftSync'
@@ -921,6 +922,7 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
 
       return (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 dark:bg-black/50">
+          <CloseOnEscape onEscape={handleInstructionsModalClose} />
           <div className="mx-4 max-w-2xl rounded-2xl bg-white p-6 shadow-xl dark:bg-zinc-800">
             <h3 className="flex items-center gap-2 text-lg font-semibold text-zinc-900 dark:text-white">
               <ExclamationTriangleIcon className="h-5 w-5 text-emerald-600" />

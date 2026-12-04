@@ -903,6 +903,42 @@ describe('PromptStructuresManager', () => {
       }
     })
 
+    it('should close the delete confirmation on Escape, not on a backdrop click, without deleting', async () => {
+      const user = userEvent.setup()
+      render(<PromptStructuresManager projectId={mockProjectId} />)
+
+      await waitFor(() => {
+        expect(
+          screen.queryByText('Loading prompt structures...'),
+        ).not.toBeInTheDocument()
+      })
+      await user.click(
+        screen.getByRole('button', { name: /Prompt Structures/i }),
+      )
+
+      const deleteButton = screen
+        .getAllByRole('button')
+        .find((button) => button.className.includes('text-red-600'))
+      expect(deleteButton).toBeDefined()
+      await user.click(deleteButton!)
+      const title = await screen.findByText('Delete Prompt Structure')
+      const backdrop = title.closest('.fixed') as HTMLElement
+      expect(backdrop).not.toBeNull()
+
+      // A click on the backdrop leaves the confirmation open.
+      await user.click(backdrop)
+      expect(screen.getByText('Delete Prompt Structure')).toBeInTheDocument()
+
+      await user.keyboard('{Escape}')
+
+      await waitFor(() => {
+        expect(
+          screen.queryByText('Delete Prompt Structure'),
+        ).not.toBeInTheDocument()
+      })
+      expect(apiClient.delete).not.toHaveBeenCalled()
+    })
+
     it('should handle delete errors', async () => {
       ;(apiClient.delete as jest.Mock).mockRejectedValue(
         new Error('Failed to delete'),

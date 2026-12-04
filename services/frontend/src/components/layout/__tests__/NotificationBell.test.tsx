@@ -311,6 +311,45 @@ describe('NotificationBell', () => {
       ).not.toBeInTheDocument()
     })
 
+    it('closes dropdown on Escape and returns focus to the bell', async () => {
+      const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime })
+      render(<NotificationBell />)
+
+      const button = screen.getByRole('button')
+      await user.click(button)
+      await user.click(screen.getByTestId('dropdown-refresh'))
+      expect(screen.getByTestId('notification-dropdown')).toBeInTheDocument()
+      expect(button).toHaveAttribute('aria-expanded', 'true')
+
+      await user.keyboard('{Escape}')
+
+      expect(
+        screen.queryByTestId('notification-dropdown'),
+      ).not.toBeInTheDocument()
+      expect(button).toHaveFocus()
+      expect(button).toHaveAttribute('aria-expanded', 'false')
+    })
+
+    it('closes dropdown on a click outside it', async () => {
+      const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime })
+      render(
+        <>
+          <p>Page content</p>
+          <NotificationBell />
+        </>,
+      )
+
+      await user.click(screen.getByRole('button'))
+      await user.click(screen.getByTestId('dropdown-refresh'))
+      expect(screen.getByTestId('notification-dropdown')).toBeInTheDocument()
+
+      await user.click(screen.getByText('Page content'))
+
+      expect(
+        screen.queryByTestId('notification-dropdown'),
+      ).not.toBeInTheDocument()
+    })
+
     it('handles dropdown callback functions', async () => {
       const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime })
       render(<NotificationBell />)

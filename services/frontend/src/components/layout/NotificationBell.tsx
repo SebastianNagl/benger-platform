@@ -1,14 +1,17 @@
 'use client'
 
 import { useI18n } from '@/contexts/I18nContext'
+import { useEscapeKey } from '@/hooks/useEscapeKey'
 import { useNotifications } from '@/hooks/useNotifications'
 import { BellIcon } from '@heroicons/react/24/outline'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { NotificationDropdown } from './NotificationDropdown'
 
 export function NotificationBell() {
   const { t } = useI18n()
   const [isOpen, setIsOpen] = useState(false)
+  const containerRef = useRef<HTMLDivElement>(null)
+  const buttonRef = useRef<HTMLButtonElement>(null)
   const {
     unreadCount,
     notifications,
@@ -26,15 +29,36 @@ export function NotificationBell() {
     return () => clearInterval(interval)
   }, [refreshNotifications])
 
+  // Close on Escape (focus back on the bell) or on a click anywhere outside
+  // the bell and its dropdown.
+  useEscapeKey(isOpen, () => {
+    setIsOpen(false)
+    buttonRef.current?.focus()
+  })
+  useEffect(() => {
+    if (!isOpen) return
+
+    function onPointerDown(event: PointerEvent) {
+      if (!containerRef.current?.contains(event.target as Node)) {
+        setIsOpen(false)
+      }
+    }
+
+    document.addEventListener('pointerdown', onPointerDown)
+    return () => document.removeEventListener('pointerdown', onPointerDown)
+  }, [isOpen])
+
   const hasUnread = unreadCount > 0
 
   return (
-    <div className="relative">
+    <div ref={containerRef} className="relative">
       {/* Bell Icon Button */}
       <button
+        ref={buttonRef}
         type="button"
         className="relative flex size-6 items-center justify-center rounded-md transition hover:bg-zinc-900/5 dark:hover:bg-white/5"
         onClick={() => setIsOpen(!isOpen)}
+        aria-expanded={isOpen}
         aria-label={
           hasUnread
             ? t('notifications.bellAriaLabelUnread', { count: unreadCount })

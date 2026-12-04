@@ -12,9 +12,9 @@
  *      the API-error branch, and the no-user early return in searchProjects.
  *
  *   2. The render path (NoResultsIcon / HighlightQuery / SearchResult /
- *      SearchResults — lines 593-751) and the SearchInput Escape handler /
- *      SearchDialog keydown (788-889): open the dialog, type, and assert the
- *      results list / no-results panel render.
+ *      SearchResults): open the dialog, type, and assert the results list /
+ *      no-results panel render. Keyboard handling (Escape, Cmd/Ctrl+K, focus
+ *      return) is covered with the real Dialog in Search.keyboard.test.tsx.
  *
  * HeadlessUI's real Dialog runs `setupGlobalFocusEvents` at import time which
  * throws under jsdom, so a lightweight passthrough Dialog is used (it still
@@ -303,19 +303,16 @@ describe('Search dialog render path', () => {
     })
   })
 
-  it('closes the dialog on Escape once the query has been cleared (SearchInput handler)', async () => {
+  it('closes the dialog on Escape while a query is typed (SearchInput handler)', async () => {
     const user = userEvent.setup()
     render(<Search />)
 
     await user.click(screen.getByRole('button'))
     const input = await screen.findByRole('searchbox')
 
-    // Type then delete so autocompleteState.query is an explicit '' (the
-    // SearchInput Escape branch requires query === '' AND the panel closed).
     await user.type(input, 'a')
-    await user.clear(input)
     await waitFor(() => {
-      expect((input as HTMLInputElement).value).toBe('')
+      expect((input as HTMLInputElement).value).toBe('a')
     })
 
     fireEvent.keyDown(input, { key: 'Escape' })

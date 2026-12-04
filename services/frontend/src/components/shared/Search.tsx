@@ -57,6 +57,9 @@ function useAutocomplete({ onNavigate }: { onNavigate: () => void }) {
   // State for real-time project search
   const [projectResults, setProjectResults] = useState<Result[]>([])
   const searchTimeoutRef = useRef<NodeJS.Timeout | null>(null)
+  // The query the latest project search belongs to. A response for any
+  // other query (typed over, or the dialog was closed meanwhile) is dropped.
+  const latestQueryRef = useRef('')
 
   function navigate({ itemUrl }: { itemUrl?: string }) {
     if (!itemUrl || typeof itemUrl !== 'string') {
@@ -131,6 +134,9 @@ function useAutocomplete({ onNavigate }: { onNavigate: () => void }) {
 
       try {
         const response = await projectsAPI.list(1, 10, query.trim(), false)
+        if (latestQueryRef.current !== query) {
+          return
+        }
         const results: Result[] = response.items.map((project: Project) => ({
           url: `/projects/${project.id}`,
           title: project.title,
@@ -140,6 +146,9 @@ function useAutocomplete({ onNavigate }: { onNavigate: () => void }) {
         }))
         setProjectResults(results)
       } catch (error) {
+        if (latestQueryRef.current !== query) {
+          return
+        }
         console.error('Project search failed:', error)
         setProjectResults([])
       }
@@ -160,6 +169,7 @@ function useAutocomplete({ onNavigate }: { onNavigate: () => void }) {
       defaultActiveItemId: 0,
       onStateChange({ state }) {
         setAutocompleteState(state)
+        latestQueryRef.current = state.query
         // Trigger debounced project search when query changes
         if (searchTimeoutRef.current) {
           clearTimeout(searchTimeoutRef.current)
@@ -439,15 +449,13 @@ const SearchInput = forwardRef<
         {...inputProps}
         placeholder={inputProps.placeholder || t('search.placeholder')}
         onKeyDown={(event) => {
-          if (
-            event.key === 'Escape' &&
-            !autocompleteState.isOpen &&
-            autocompleteState.query === ''
-          ) {
-            if (document.activeElement instanceof HTMLElement) {
-              document.activeElement.blur()
-            }
-
+          // Escape closes the whole search in one press, whatever the query
+          // or results. Autocomplete's own Escape handling (hide the
+          // results, then clear the query) calls preventDefault, which the
+          // Dialog treats as "already handled" and so never closes. An
+          // Escape that ends an IME composition stays with the input.
+          if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
+            event.preventDefault()
             onClose()
           } else {
             inputProps.onKeyDown(event)
@@ -480,25 +488,48 @@ function SearchDialog({
   let { autocomplete, autocompleteState } = useAutocomplete({
     onNavigate() {
       onNavigate()
-      setOpen(false)
+      close()
     },
   })
   let pathname = usePathname()
   let searchParams = useSearchParams()
 
-  useEffect(() => {
+  // Every way out (Escape, Cmd/Ctrl+K, a click outside, picking a result)
+  // ends the search: the query, its results and any pending project search
+  // are dropped, so the next open starts empty. The Dialog then returns
+  // focus to whatever had it before the search opened.
+  function close() {
     setOpen(false)
-  }, [pathname, searchParams, setOpen])
+    autocomplete.setQuery('')
+    autocomplete.setIsOpen(false)
+  }
+
+  let closeRef = useRef(close)
+  let toggleRef = useRef(() => {})
+  useEffect(() => {
+    closeRef.current = close
+    toggleRef.current = open ? close : () => setOpen(true)
+  })
 
   useEffect(() => {
-    if (open) {
-      return
-    }
+    closeRef.current()
+  }, [pathname, searchParams])
 
+  // Cmd+K (macOS) / Ctrl+K toggles the search: it opens when closed and
+  // closes when open.
+  useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key === 'k' && (event.metaKey || event.ctrlKey)) {
+      if (
+        (event.metaKey || event.ctrlKey) &&
+        !event.altKey &&
+        !event.shiftKey &&
+        typeof event.key === 'string' &&
+        event.key.toLowerCase() === 'k'
+      ) {
         event.preventDefault()
-        setOpen(true)
+        if (!event.repeat) {
+          toggleRef.current()
+        }
       }
     }
 
@@ -507,27 +538,24 @@ function SearchDialog({
     return () => {
       window.removeEventListener('keydown', onKeyDown)
     }
-  }, [open, setOpen])
+  }, [])
 
+  // The search fades in when it opens but closes at once: with a closing
+  // transition the Dialog stays mounted (invisible, holding focus and
+  // blocking the page) until the transition ends, so a key typed right
+  // after Escape or Cmd/Ctrl+K would land in the hidden search. The enter
+  // fade uses CSS @starting-style, so the Dialog has no transition to wait
+  // for and unmounts in the same update that closes it.
   return (
     <Dialog
       open={open}
-      onClose={() => {
-        setOpen(false)
-        autocomplete.setQuery('')
-      }}
+      onClose={close}
       className={clsx('fixed inset-0 z-50', className)}
     >
-      <DialogBackdrop
-        transition
-        className="fixed inset-0 bg-black/30 backdrop-blur-xs data-closed:opacity-0 data-enter:duration-300 data-enter:ease-out data-leave:duration-200 data-leave:ease-in dark:bg-black/40 dark:bg-black/50"
-      />
+      <DialogBackdrop className="fixed inset-0 bg-black/30 backdrop-blur-xs transition-opacity duration-300 ease-out dark:bg-black/50 starting:opacity-0" />
 
       <div className="fixed inset-0 overflow-y-auto px-4 py-4 sm:px-6 sm:py-20 md:py-32 lg:px-8 lg:py-[15vh]">
-        <DialogPanel
-          transition
-          className="mx-auto transform-gpu overflow-hidden rounded-2xl bg-zinc-50 shadow-xl ring-1 ring-zinc-900/7.5 data-closed:scale-95 data-closed:opacity-0 data-enter:duration-300 data-enter:ease-out data-leave:duration-200 data-leave:ease-in sm:max-w-xl dark:bg-zinc-800 dark:ring-zinc-800"
-        >
+        <DialogPanel className="mx-auto transform-gpu overflow-hidden rounded-2xl bg-zinc-50 shadow-xl ring-1 ring-zinc-900/7.5 transition duration-300 ease-out sm:max-w-xl dark:bg-zinc-800 dark:ring-zinc-800 starting:scale-95 starting:opacity-0">
           <div {...autocomplete.getRootProps({})}>
             <form
               ref={formRef}
@@ -540,7 +568,7 @@ function SearchDialog({
                 ref={inputRef}
                 autocomplete={autocomplete}
                 autocompleteState={autocompleteState}
-                onClose={() => setOpen(false)}
+                onClose={close}
               />
               <div
                 ref={panelRef}

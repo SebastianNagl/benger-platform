@@ -267,6 +267,34 @@ describe('before-task questionnaire', () => {
     )
   })
 
+  it('closes the instructions on Escape but not on a backdrop click, leaving the questionnaire', async () => {
+    mockList = [BEFORE]
+    mockDue = { before_task: true }
+    setup()
+
+    render(<LabelingInterface projectId="proj-1" />)
+
+    await screen.findByTestId('before-task-questionnaire')
+    const instructions = screen.getByText('Read carefully.')
+    const backdrop = instructions.closest('.fixed') as HTMLElement
+    expect(backdrop).not.toBeNull()
+
+    // A click on the backdrop leaves the instructions open.
+    fireEvent.pointerDown(backdrop)
+    fireEvent.mouseDown(backdrop)
+    fireEvent.click(backdrop)
+    expect(screen.getByText('Read carefully.')).toBeInTheDocument()
+
+    fireEvent.keyDown(document.activeElement ?? document.body, {
+      key: 'Escape',
+    })
+
+    await waitFor(() => {
+      expect(screen.queryByText('Read carefully.')).toBeNull()
+    })
+    expect(screen.getByTestId('before-task-questionnaire')).toBeInTheDocument()
+  })
+
   it('an optional one can be skipped; the timer starts after the skip', async () => {
     mockList = [{ ...BEFORE, required: false }]
     mockDue = { before_task: true }
@@ -313,6 +341,30 @@ describe('before-task questionnaire', () => {
     fireEvent.click(screen.getByText('Start'))
     await screen.findByTestId('timer')
     expect(timeline).toEqual(['before_task-answered', 'timer-start'])
+  })
+
+  it('an Escape on the strict pre-start screen keeps the instructions for after Start', async () => {
+    mockList = [BEFORE]
+    mockDue = { before_task: true }
+    setup({
+      currentProject: { ...timedProject, strict_timer_enabled: true },
+    })
+
+    render(<LabelingInterface projectId="proj-1" />)
+    await screen.findByTestId('before-task-questionnaire')
+    expect(screen.getByText('Read carefully.')).toBeInTheDocument()
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('before-form-submit'))
+    })
+    await screen.findByTestId('klausur-pre-start')
+    expect(screen.queryByText('Read carefully.')).toBeNull()
+
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+
+    fireEvent.click(screen.getByText('Start'))
+    await screen.findByTestId('timer')
+    expect(screen.getByText('Read carefully.')).toBeInTheDocument()
   })
 
   it('once answered (not due) the task and the timer come straight away', async () => {

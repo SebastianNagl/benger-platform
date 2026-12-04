@@ -202,7 +202,7 @@ describe('ProjectStore', () => {
       expect(state.pageSize).toBe(50)
     })
 
-    it('should handle search query', async () => {
+    it('sends the search only when the projects list passes it', async () => {
       act(() => {
         useProjectStore.setState({ searchQuery: 'test search' })
       })
@@ -215,13 +215,72 @@ describe('ProjectStore', () => {
         pages: 0,
       })
 
+      // Another caller (leaderboard, project picker) fetches every project,
+      // whatever the projects page searched for.
       await act(async () => {
         await useProjectStore.getState().fetchProjects()
       })
-
-      expect(mockProjectsAPI.list).toHaveBeenCalledWith(
+      expect(mockProjectsAPI.list).toHaveBeenLastCalledWith(
         1,
         50,
+        '',
+        false,
+        false,
+        false,
+      )
+
+      await act(async () => {
+        await useProjectStore
+          .getState()
+          .fetchProjects(
+            undefined,
+            undefined,
+            false,
+            false,
+            false,
+            'test search',
+          )
+      })
+      expect(mockProjectsAPI.list).toHaveBeenLastCalledWith(
+        1,
+        50,
+        'test search',
+        false,
+        false,
+        false,
+      )
+    })
+
+    it('keeps the list search when paging', async () => {
+      act(() => {
+        useProjectStore.setState({ searchQuery: 'test search' })
+      })
+      mockProjectsAPI.list.mockResolvedValue({
+        items: [],
+        total: 0,
+        page: 2,
+        page_size: 50,
+        pages: 2,
+      })
+
+      await act(async () => {
+        await useProjectStore.getState().setCurrentPage(2)
+      })
+      expect(mockProjectsAPI.list).toHaveBeenLastCalledWith(
+        2,
+        50,
+        'test search',
+        false,
+        false,
+        false,
+      )
+
+      await act(async () => {
+        await useProjectStore.getState().setPageSize(25)
+      })
+      expect(mockProjectsAPI.list).toHaveBeenLastCalledWith(
+        1,
+        25,
         'test search',
         false,
         false,
@@ -439,6 +498,80 @@ describe('ProjectStore', () => {
 
       // Check loading state is false after fetch
       expect(useProjectStore.getState().loading).toBe(false)
+    })
+
+    it('keeps the newest list when an older request resolves after it', async () => {
+      // A page restoring its filters can have a default-scope request and the
+      // restored-scope request in flight at once; the older one landing last
+      // must not replace the list the filters asked for.
+      const resolvers: Array<(value: any) => void> = []
+      mockProjectsAPI.list.mockImplementation(
+        () => new Promise((resolve) => resolvers.push(resolve)),
+      )
+      const ownOnly = [createMockProject({ id: '1', title: 'Own' })]
+      const allPrivate = [
+        createMockProject({ id: '1', title: 'Own' }),
+        createMockProject({ id: '2', title: 'Other user private' }),
+      ]
+
+      let older!: Promise<void>
+      let newer!: Promise<void>
+      act(() => {
+        older = useProjectStore
+          .getState()
+          .fetchProjects(undefined, undefined, false, false)
+        newer = useProjectStore
+          .getState()
+          .fetchProjects(undefined, undefined, false, true)
+      })
+
+      await act(async () => {
+        resolvers[1]({ items: allPrivate, total: 2, page: 1, pages: 1 })
+        await newer
+      })
+      await act(async () => {
+        resolvers[0]({ items: ownOnly, total: 1, page: 1, pages: 1 })
+        await older
+      })
+
+      const state = useProjectStore.getState()
+      expect(state.projects).toEqual(allPrivate)
+      expect(state.totalProjects).toBe(2)
+      expect(state.lastIncludeAllPrivate).toBe(true)
+      expect(state.loading).toBe(false)
+    })
+
+    it('ignores the failure of a request a newer one replaced', async () => {
+      const handlers: Array<{
+        resolve: (value: any) => void
+        reject: (error: Error) => void
+      }> = []
+      mockProjectsAPI.list.mockImplementation(
+        () =>
+          new Promise((resolve, reject) => handlers.push({ resolve, reject })),
+      )
+      const projects = [createMockProject({ id: '1' })]
+
+      let older!: Promise<void>
+      let newer!: Promise<void>
+      act(() => {
+        older = useProjectStore.getState().fetchProjects()
+        newer = useProjectStore.getState().fetchProjects()
+      })
+
+      await act(async () => {
+        handlers[1].resolve({ items: projects, total: 1, page: 1, pages: 1 })
+        await newer
+      })
+      await act(async () => {
+        handlers[0].reject(new Error('stale failure'))
+        await older
+      })
+
+      const state = useProjectStore.getState()
+      expect(state.projects).toEqual(projects)
+      expect(state.error).toBeNull()
+      expect(mockToast.error).not.toHaveBeenCalledWith('stale failure')
     })
   })
 

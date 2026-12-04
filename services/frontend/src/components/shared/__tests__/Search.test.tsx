@@ -132,6 +132,7 @@ jest.mock('react-highlight-words', () => {
 // Mock @algolia/autocomplete-core
 const mockAutocomplete = {
   setQuery: jest.fn(),
+  setIsOpen: jest.fn(),
   getInputProps: jest.fn(() => ({
     value: '',
     onChange: jest.fn(),
@@ -255,9 +256,16 @@ describe('Search Component', () => {
       render(<Search />)
 
       await user.click(screen.getByRole('button'))
-
       await waitFor(() => {
         expect(screen.getByTestId('dialog-wrapper')).toBeInTheDocument()
+      })
+
+      // The mocked Dialog does not autofocus the input as the real one does.
+      await user.click(screen.getByRole('textbox'))
+      await user.keyboard('{Escape}')
+
+      await waitFor(() => {
+        expect(screen.queryByTestId('dialog-wrapper')).not.toBeInTheDocument()
       })
     })
   })
@@ -284,10 +292,18 @@ describe('Search Component', () => {
       render(<Search />)
 
       await user.click(screen.getByRole('button'))
-
       await waitFor(() => {
         expect(screen.getByTestId('dialog-wrapper')).toBeInTheDocument()
       })
+
+      // The mocked Dialog does not autofocus the input as the real one does.
+      await user.click(screen.getByRole('textbox'))
+      await user.keyboard('{Escape}')
+
+      await waitFor(() => {
+        expect(mockAutocomplete.setQuery).toHaveBeenCalledWith('')
+      })
+      expect(mockAutocomplete.setIsOpen).toHaveBeenCalledWith(false)
     })
   })
 
