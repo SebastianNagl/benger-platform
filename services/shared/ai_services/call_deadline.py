@@ -13,10 +13,10 @@ Outside a job (the API, scripts, tests) no deadline is set and
 :func:`remaining_seconds` returns None: the clients then fall back to their
 own fixed limits.
 
-The streaming clients (custom OpenAI-compatible endpoints and the OpenAI
-API) take both of their limits from :func:`stream_time_limits`: one on
-silence (before the first byte and between two chunks) and one on the whole
-answer.
+The streaming clients (custom OpenAI-compatible endpoints, the OpenAI API,
+and the Anthropic, Google and Mistral SDKs through ``sdk_stream``) take both
+of their limits from :func:`stream_time_limits`: one on silence (before the
+first byte and between two chunks) and one on the whole answer.
 """
 
 from __future__ import annotations

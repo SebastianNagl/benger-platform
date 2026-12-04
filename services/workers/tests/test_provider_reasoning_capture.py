@@ -51,6 +51,7 @@ from ai_services.mistral_service import MistralService  # noqa: E402
 from ai_services.openai_compatible_service import OpenAICompatibleService  # noqa: E402
 from ai_services.openai_service import OpenAIService  # noqa: E402
 from openai_stream_fakes import chat_chunks, response_events  # noqa: E402
+from sdk_stream_fakes import anthropic_stream, google_stream, mistral_stream  # noqa: E402
 
 FIXTURES = pathlib.Path(__file__).parent / "fixtures" / "provider_reasoning"
 
@@ -274,7 +275,9 @@ class TestAnthropicReasoning:
 
         svc = AnthropicService(api_key="sk-ant-test-key")
         svc.client = MagicMock()
-        svc.client.messages.create.return_value = Message.model_validate(_fixture(fixture_name))
+        svc.client.messages.stream.return_value = anthropic_stream(
+            Message.model_validate(_fixture(fixture_name))
+        )
         return svc
 
     def test_thinking_blocks_joined_redacted_skipped_answer_unchanged(self):
@@ -314,7 +317,7 @@ class TestGoogleReasoning:
 
         svc = GoogleService(api_key="test-google-key")
         svc.client = MagicMock()
-        svc.client.models.generate_content.return_value = (
+        svc.client.models.generate_content_stream.return_value = google_stream(
             gtypes.GenerateContentResponse.model_validate(_fixture("google_thought_parts"))
         )
         return svc
@@ -326,14 +329,14 @@ class TestGoogleReasoning:
         assert out["reasoning"] == (
             "**Prüfung der Anspruchsgrundlage**\nIch beginne mit § 280 Abs. 1 BGB."
         )
-        config = svc.client.models.generate_content.call_args.kwargs["config"]
+        config = svc.client.models.generate_content_stream.call_args.kwargs["config"]
         assert config.thinking_config.include_thoughts is True
         assert config.thinking_config.thinking_budget == 1024
 
     def test_zero_budget_does_not_request_thoughts(self):
         svc = self._svc()
         svc.generate(prompt="p", model_name="gemini-2.5-flash", thinking_budget=0)
-        config = svc.client.models.generate_content.call_args.kwargs["config"]
+        config = svc.client.models.generate_content_stream.call_args.kwargs["config"]
         assert config.thinking_config.thinking_budget == 0
         assert not config.thinking_config.include_thoughts
 
@@ -361,8 +364,8 @@ class TestMistralAndCohereReasoning:
 
         svc = MistralService(api_key="dummy-key")
         svc.client = MagicMock()
-        svc.client.chat.complete.return_value = mmodels.ChatCompletionResponse.model_validate(
-            _fixture("mistral_magistral_thinking")
+        svc.client.chat.stream.return_value = mistral_stream(
+            mmodels.ChatCompletionResponse.model_validate(_fixture("mistral_magistral_thinking"))
         )
         out = svc.generate(prompt="p", model_name="magistral-medium-latest")
         assert out["success"] is True
@@ -376,7 +379,9 @@ class TestMistralAndCohereReasoning:
         body["choices"][0]["message"]["content"] = "  Nur die Antwort.  "
         svc = MistralService(api_key="dummy-key")
         svc.client = MagicMock()
-        svc.client.chat.complete.return_value = mmodels.ChatCompletionResponse.model_validate(body)
+        svc.client.chat.stream.return_value = mistral_stream(
+            mmodels.ChatCompletionResponse.model_validate(body)
+        )
         out = svc.generate(prompt="p", model_name="mistral-large-4")
         assert out["content"] == "Nur die Antwort."
         assert out["reasoning"] is None
@@ -426,7 +431,7 @@ class TestReasoningHelpers:
     def test_error_response_has_null_reasoning(self):
         svc = AnthropicService(api_key="sk-ant-test-key")
         svc.client = MagicMock()
-        svc.client.messages.create.side_effect = RuntimeError("boom")
+        svc.client.messages.stream.side_effect = RuntimeError("boom")
         out = svc.generate(prompt="p", model_name="claude-haiku-4-5-20251001")
         assert out["success"] is False
         assert "reasoning" in out and out["reasoning"] is None

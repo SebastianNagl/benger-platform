@@ -30,7 +30,7 @@ exactly the attributes the parsing code reads:
                 ``.message.content`` (list of blocks each with ``.text``),
                 ``.usage.tokens.input_tokens`` / ``.output_tokens``, and
                 ``.finish_reason``.
-  * Mistral  -> ``self.client.chat.complete(**params)`` returns an object
+  * Mistral  -> ``self.client.chat.stream(**params)`` streams an object
                 with ``.choices[0].message.content`` (str),
                 ``.usage.prompt_tokens`` / ``.completion_tokens`` /
                 ``.total_tokens``, and ``.choices[0].finish_reason``.
@@ -63,7 +63,6 @@ import os
 import types
 from unittest.mock import MagicMock, patch
 
-import pytest
 
 # Encryption / auth env must be set BEFORE importing the service modules:
 # importing the ai_services package transitively pulls /shared modules whose
@@ -82,6 +81,7 @@ os.environ.pop("E2E_TEST_MODE", None)
 from ai_services.cohere_service import CohereService  # noqa: E402
 from ai_services.mistral_service import MistralService  # noqa: E402
 from ai_services.grok_service import GrokService  # noqa: E402
+from sdk_stream_fakes import mistral_stream  # noqa: E402
 
 
 # --------------------------------------------------------------------------
@@ -127,7 +127,8 @@ def _make_cohere(client_chat_return):
 def _mistral_response(content, *, finish_reason, prompt_tokens=None,
                       completion_tokens=None, total_tokens=None,
                       with_usage=True, no_choices=False):
-    """Build a fake Mistral chat.complete response.
+    """Build a fake Mistral chat.complete response (streamed by
+    ``sdk_stream_fakes.mistral_stream``).
 
     Content lives at ``choices[0].message.content`` (a plain str).
     ``no_choices=True`` makes ``.choices`` falsy to exercise the empty-string
@@ -154,9 +155,9 @@ def _mistral_response(content, *, finish_reason, prompt_tokens=None,
 def _make_mistral(complete_return):
     svc = MistralService(api_key="dummy-key")
     svc.client = MagicMock()
-    # mistral path is self.client.chat.complete(**params)
+    # mistral path is self.client.chat.stream(**params)
     svc.client.chat = MagicMock()
-    svc.client.chat.complete = MagicMock(return_value=complete_return)
+    svc.client.chat.stream = MagicMock(return_value=mistral_stream(complete_return))
     return svc
 
 
@@ -471,21 +472,24 @@ class TestMistralParsing:
         assert out["usage"]["completion_tokens"] == 0
         assert out["usage"]["total_tokens"] == 0
 
-    def test_no_choices_empty_content_and_none_finish_reason(self):
-        """Empty choices list -> content '' and finish_reason None (so
-        truncated False) without IndexError. This is the degenerate-response
-        guard the `if response.choices else ...` ternaries provide."""
+    def test_stream_without_a_choice_is_an_incomplete_answer(self, monkeypatch):
+        """A stream that ends without any choice, so without a finish
+        reason, did not deliver the answer (the connection closed early):
+        an error without IndexError, retried once like any other transient
+        error, not an empty answer scored as a real one."""
+        from ai_services import base_service
+
+        monkeypatch.setattr(base_service, "_sleep", lambda delay: None)
         resp = _mistral_response(
             "", finish_reason="stop", prompt_tokens=3, completion_tokens=0,
             total_tokens=3, no_choices=True
         )
         svc = _make_mistral(resp)
         out = svc.generate(prompt="p")
+        assert out["success"] is False
         assert out["content"] == ""
-        assert out["metadata"]["finish_reason"] is None
-        assert out["metadata"]["truncated"] is False
-        # usage still parsed from the response.
-        assert out["usage"]["total_tokens"] == 3
+        assert out["error"] == "Mistral stream ended before the answer was complete"
+        assert svc.client.chat.stream.call_count == 2
 
     def test_tokens_not_swapped(self):
         resp = _mistral_response(

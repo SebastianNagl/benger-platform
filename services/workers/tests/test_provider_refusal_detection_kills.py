@@ -131,6 +131,7 @@ from ai_services.cohere_service import CohereService  # noqa: E402
 from ai_services.grok_service import GrokService  # noqa: E402
 from ai_services.mistral_service import MistralService  # noqa: E402
 from ai_services import deepinfra_service as di_mod  # noqa: E402
+from sdk_stream_fakes import mistral_stream  # noqa: E402
 
 DeepInfraService = di_mod.DeepInfraService
 
@@ -294,7 +295,7 @@ def _make_cohere(client_chat_return):
     return svc
 
 
-# ===== MISTRAL fakes (chat.complete objects) ==============================
+# ===== MISTRAL fakes (chat.complete objects, streamed) =====================
 def _mistral_response(content, *, finish_reason, prompt_tokens=1,
                       completion_tokens=1, total_tokens=2):
     message = types.SimpleNamespace(content=content)
@@ -313,7 +314,7 @@ def _make_mistral(complete_return):
     svc = MistralService(api_key="dummy-key")
     svc.client = MagicMock()
     svc.client.chat = MagicMock()
-    svc.client.chat.complete = MagicMock(return_value=complete_return)
+    svc.client.chat.stream = MagicMock(return_value=mistral_stream(complete_return))
     return svc
 
 
