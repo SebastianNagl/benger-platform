@@ -585,9 +585,7 @@ describe('ConfusionMatrixChart', () => {
     it('should apply metrics summary styling', () => {
       const { container } = render(<ConfusionMatrixChart data={mockData} />)
 
-      const summary = container.querySelector(
-        '.rounded-lg.border.bg-white.p-4',
-      )
+      const summary = container.querySelector('.rounded-lg.border.bg-white.p-4')
       expect(summary).toBeInTheDocument()
     })
 
@@ -606,9 +604,7 @@ describe('ConfusionMatrixChart', () => {
     it('should apply card styling to each metric card', () => {
       const { container } = render(<ConfusionMatrixChart data={mockData} />)
 
-      const cards = container.querySelectorAll(
-        '.rounded-lg.border.p-3',
-      )
+      const cards = container.querySelectorAll('.rounded-lg.border.p-3')
       expect(cards).toHaveLength(3)
     })
 
