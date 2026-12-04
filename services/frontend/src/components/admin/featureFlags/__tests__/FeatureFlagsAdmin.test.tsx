@@ -2,8 +2,9 @@
  * @jest-environment jsdom
  *
  * FeatureFlagsAdmin (/admin/feature-flags): flags grouped by owner with the
- * master flag first, the three-way state control (with a confirmation before
- * a master flag goes off), the allowlist editor, rows no package registers
+ * master flag first, the four-way state control (with a confirmation before
+ * a master flag goes off), the target editor of `allowlist` and
+ * `everyone_except`, rows no package registers
  * any more (marked, deletable) and the flag store refresh after every write.
  */
 import '@testing-library/jest-dom'
@@ -409,6 +410,75 @@ describe('FeatureFlagsAdmin', () => {
     await waitFor(() =>
       expect(screen.queryByTestId('ff-target-t-user')).not.toBeInTheDocument(),
     )
+  })
+
+  it('offers everyone except and shows the targets as the ones left out', async () => {
+    mockSetState.mockResolvedValueOnce(
+      row('public_api', { state: 'everyone_except' }),
+    )
+    await renderLoaded()
+    // Off, everyone, allowlist and everyone except, in that order.
+    const radios = within(
+      screen.getByRole('radiogroup', { name: 'public_api' }),
+    ).getAllByRole('radio')
+    expect(radios.map((r) => r.getAttribute('data-testid'))).toEqual([
+      'ff-state-public_api-off',
+      'ff-state-public_api-everyone',
+      'ff-state-public_api-allowlist',
+      'ff-state-public_api-everyone_except',
+    ])
+    expect(screen.queryByTestId('ff-allowlist-public_api')).toBeNull()
+
+    fireEvent.click(screen.getByTestId('ff-state-public_api-everyone_except'))
+    await waitFor(() =>
+      expect(mockSetState).toHaveBeenCalledWith(
+        'public_api',
+        'everyone_except',
+      ),
+    )
+    const editor = await screen.findByTestId('ff-allowlist-public_api')
+    expect(editor).toHaveAttribute('data-state', 'everyone_except')
+    expect(screen.getByTestId('ff-except-hint-public_api')).toHaveTextContent(
+      'admin.featureFlagsConsole.exceptHint',
+    )
+    expect(editor).toHaveTextContent('admin.featureFlagsConsole.exceptEmpty')
+    expect(editor).not.toHaveTextContent(
+      'admin.featureFlagsConsole.allowlistEmpty',
+    )
+    expect(
+      screen.getByTestId('ff-state-public_api-everyone_except'),
+    ).toHaveAttribute('aria-checked', 'true')
+  })
+
+  it('lists the organizations left out of an everyone except flag', async () => {
+    mockList.mockResolvedValueOnce([
+      row('leaderboards', { state: 'everyone_except', targets: [orgTarget] }),
+      row('public_api'),
+    ])
+    mockAddTarget.mockResolvedValueOnce({
+      id: 't-org-b',
+      kind: 'organization',
+      organization_id: 'org-b',
+      name: 'Uni B',
+    })
+    await renderLoaded()
+    const editor = screen.getByTestId('ff-allowlist-leaderboards')
+    expect(editor).toHaveTextContent('Uni A')
+    expect(editor).not.toHaveTextContent(
+      'admin.featureFlagsConsole.exceptEmpty',
+    )
+    const select = await screen.findByTestId('ff-org-select-leaderboards')
+    await waitFor(() =>
+      expect(within(select).getAllByRole('option')).toHaveLength(2),
+    )
+    fireEvent.change(select, { target: { value: 'org-b' } })
+    fireEvent.click(screen.getByTestId('ff-org-add-leaderboards'))
+    await waitFor(() =>
+      expect(mockAddTarget).toHaveBeenCalledWith('leaderboards', {
+        organization_id: 'org-b',
+      }),
+    )
+    await waitFor(() => expect(mockRefresh).toHaveBeenCalled())
   })
 
   it('searches users after a short pause and adds one', async () => {

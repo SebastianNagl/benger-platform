@@ -2795,3 +2795,21 @@ API change).
   - The 40 % preset is labelled "Prüfungsschlüssel (ab 40 %)" / "Exam scale
     (pass at 40 %)" / "Barème d'examen (réussite à partir de 40 %)"; the
     preset id stays `uebungsklausur`.
+2.111 (2026-12-04): the feature flag state `everyone_except` and the platform
+  flag `leaderboards`.
+  - `feature_flags.STATE_EVERYONE_EXCEPT` (`everyone_except`) joins
+    `STATES`; `TARGETED_STATES` names the two states whose targets decide
+    (`allowlist`, `everyone_except`). A flag in `everyone_except` is on for
+    everybody, anonymous callers included, except the listed users and the
+    members of the listed organizations (every active membership counts, as
+    for an allowlist; an organization access key counts for its
+    organization). Migration 176 allows the state in
+    `ck_feature_flags_state`; the admin console and `PUT
+    /api/feature-flags/{name}` set it, the targets are the same rows.
+  - `feature_flags.LEADERBOARDS` (`leaderboards`), a platform flag on for
+    `everyone` by default, covers the `/api/leaderboards` routes, the cohort
+    leaderboard and the leaderboard pages and entries.
+  - `feature_flags.deps.require_feature_flag_for_caller(name)` gates a route
+    anonymous callers reach too, and `feature_flags.deps.require_leaderboards`
+    is that gate for `leaderboards`; the extended human leaderboard router
+    puts it on its routes.

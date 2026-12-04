@@ -1,5 +1,5 @@
 {
-  "generated_from": "8096ba5407a790a65730c5487b3dbb73ec0d76af",
+  "generated_from": "64a2de06daeabc827df038b30b933a571fe2f126",
   "api_shared": [
     {
       "module": "account_activation",
@@ -578,6 +578,13 @@
       "name": "require_feature_flag",
       "importers": [
         "benger_extended/feature_flags/deps.py"
+      ]
+    },
+    {
+      "module": "feature_flags.deps",
+      "name": "require_leaderboards",
+      "importers": [
+        "benger_extended/api/routers/leaderboards_human.py"
       ]
     },
     {

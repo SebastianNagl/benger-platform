@@ -34,6 +34,11 @@ export interface SearchIndexContext {
    * flag `public_api`). Off or unknown hides its page and guides.
    */
   publicApi?: boolean
+  /**
+   * The leaderboards (feature flag `leaderboards`, on by default). Only
+   * `false` hides their page.
+   */
+  leaderboards?: boolean
   /** Injected for tests; defaults to the registry. */
   guides?: HowToGuide[]
 }
@@ -89,15 +94,17 @@ export function buildPageIndex(ctx: SearchIndexContext): SearchEntry[] {
       'berichte report pdf csv export',
     ),
   )
-  pages.push(
-    page(
-      t,
-      '/leaderboards',
-      'leaderboards',
-      cat.benger,
-      'bestenliste rangliste ranking annotatoren llm co-creation',
-    ),
-  )
+  if (ctx.leaderboards !== false) {
+    pages.push(
+      page(
+        t,
+        '/leaderboards',
+        'leaderboards',
+        cat.benger,
+        'bestenliste rangliste ranking annotatoren llm co-creation',
+      ),
+    )
+  }
   if (user) {
     pages.push(
       page(

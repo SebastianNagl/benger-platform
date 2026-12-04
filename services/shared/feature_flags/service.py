@@ -16,7 +16,10 @@ Evaluation
     ``off`` -> False, ``everyone`` -> True (anonymous callers included),
     ``allowlist`` -> True when the user is listed or any organization the
     user is an active member of is listed (every membership counts, the core
-    2.21 rule). An unknown flag name -> False. A flag owned by a package
+    2.21 rule), ``everyone_except`` -> the opposite of that test: True
+    unless the user is listed or any organization the user is an active
+    member of is listed (anonymous callers pass; core 2.111). An unknown
+    flag name -> False. A flag owned by a package
     with a master flag also needs that master flag on for the same caller
     (owner coupling, ``registry.coupled_master``).
 
@@ -50,7 +53,9 @@ from .registry import (
     PUBLIC_API,
     STATE_ALLOWLIST,
     STATE_EVERYONE,
+    STATE_EVERYONE_EXCEPT,
     STATE_OFF,
+    TARGETED_STATES,
     all_flags,
     coupled_master,
     flag,
@@ -391,16 +396,27 @@ def entry_allows(
     user_id: Optional[str],
     org_ids: Callable[[], Set[str]],
 ) -> bool:
-    """One entry for one caller. Anonymous callers pass only ``everyone``,
-    unless ``org_ids`` (an organization key, a project's organizations)
-    names a listed organization."""
+    """One entry for one caller. Anonymous callers pass ``everyone`` and
+    ``everyone_except``, and ``allowlist`` only when ``org_ids`` (an
+    organization key, a project's organizations) names a listed
+    organization. ``everyone_except`` refuses exactly the callers
+    ``allowlist`` would let through."""
     if not entry:
         return False
     state = entry.get("state")
     if state == STATE_EVERYONE:
         return True
-    if state != STATE_ALLOWLIST:
+    if state not in TARGETED_STATES:
         return False
+    listed = _targets_match(entry, user_id, org_ids)
+    return not listed if state == STATE_EVERYONE_EXCEPT else listed
+
+
+def _targets_match(
+    entry: Dict, user_id: Optional[str], org_ids: Callable[[], Set[str]]
+) -> bool:
+    """Whether the caller is one of the entry's targets: the listed user,
+    or a member of (or a key of) any listed organization."""
     if user_id and user_id in (entry.get("users") or ()):
         return True
     listed_orgs = entry.get("orgs") or ()
@@ -422,7 +438,7 @@ def needs_orgs(snapshot: Dict[str, Dict], names: Iterable[str], user_id: Optiona
     for name in _with_masters(names):
         entry = entry_of(snapshot, name) or {}
         if (
-            entry.get("state") == STATE_ALLOWLIST
+            entry.get("state") in TARGETED_STATES
             and entry.get("orgs")
             and user_id not in (entry.get("users") or ())
         ):
@@ -539,7 +555,8 @@ async def is_enabled_for_caller(db, user, name: str, *, organization_id=None) ->
 
 def on_for_anybody(snapshot: Dict[str, Dict], name: str) -> bool:
     """Whether ``name`` is on for at least one possible caller (state
-    ``everyone``, or ``allowlist`` with a target), the POLICY_GLOBAL reading
+    ``everyone`` or ``everyone_except``, which anonymous callers always
+    pass, or ``allowlist`` with a target), the POLICY_GLOBAL reading
     of :func:`entry_on_globally`. Content that was built while the flag was
     on for its author and is read by others (a published report) is served
     while this holds, and hidden once the flag is ``off`` for everybody."""
@@ -596,19 +613,22 @@ async def public_api_enabled(db, user, *, organization_id=None) -> bool:
     ``everyone`` opens it for every caller, anonymous ones included. With
     ``allowlist``, an organization key passes when its organization is
     listed; any other caller is evaluated like every flag (listed user, or
-    member of a listed organization). ``off`` closes it.
+    member of a listed organization). ``everyone_except`` is the mirror: an
+    organization key of a listed organization is refused, anonymous callers
+    pass, any other caller is evaluated like every flag. ``off`` closes it.
     """
     snapshot = await load_snapshot(db)
     entry = entry_of(snapshot, PUBLIC_API) or {}
     state = entry.get("state")
     if state == STATE_EVERYONE:
         return True
-    if state != STATE_ALLOWLIST:
+    if state not in TARGETED_STATES:
         return False
-    if organization_id and str(organization_id) in {
+    key_org_listed = bool(organization_id) and str(organization_id) in {
         str(org) for org in (entry.get("orgs") or ())
-    }:
-        return True
+    }
+    if key_org_listed:
+        return state == STATE_ALLOWLIST
     if user_id_of(user) is None:
-        return False
+        return state == STATE_EVERYONE_EXCEPT
     return (await evaluate_snapshot(db, snapshot, user, [PUBLIC_API]))[PUBLIC_API]

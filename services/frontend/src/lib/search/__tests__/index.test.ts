@@ -116,6 +116,20 @@ describe('buildPageIndex', () => {
     ).not.toContain('/admin/access-keys')
   })
 
+  it('lists the leaderboards unless their flag is off', () => {
+    const urls = (leaderboards?: boolean) =>
+      buildPageIndex({
+        t,
+        locale: 'de',
+        user: {},
+        organizations: [],
+        leaderboards,
+      }).map((p) => p.url)
+    expect(urls(undefined)).toContain('/leaderboards')
+    expect(urls(true)).toContain('/leaderboards')
+    expect(urls(false)).not.toContain('/leaderboards')
+  })
+
   it('omits signed-in-only pages for anonymous visitors', () => {
     const urls = buildPageIndex({
       t,

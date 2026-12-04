@@ -11,6 +11,10 @@ import '@testing-library/jest-dom'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
+// The flag store answers from a map (leaderboards on, as registered).
+jest.mock('@/lib/featureFlags', () =>
+  jest.requireActual('@/test-utils/featureFlagsMock').featureFlagsMockModule(),
+)
 jest.mock('@/contexts/I18nContext', () => ({
   useI18n: () => ({
     // t(key, fallback?) — page passes `t(key) || fallback`, so returning the
@@ -59,6 +63,8 @@ const mockUseSlot = jest.fn()
 jest.mock('@/lib/extensions/slots', () => ({
   useSlot: (name: string) => mockUseSlot(name),
 }))
+
+import { setMockFeatureFlags } from '@/test-utils/featureFlagsMock'
 
 import LeaderboardsPage from '../page'
 
@@ -158,5 +164,22 @@ describe('LeaderboardsPage — extended edition (slots present)', () => {
     await user.click(screen.getByRole('button', { name: 'LLMs' }))
     await user.click(screen.getByRole('button', { name: 'Human Annotators' }))
     expect(screen.getByTestId('human-tab')).toBeInTheDocument()
+  })
+})
+
+describe('LeaderboardsPage behind the leaderboards flag', () => {
+  beforeEach(() => {
+    mockUseSlot.mockReturnValue(null)
+  })
+
+  it('renders the not-found page while the flag is off for the viewer', () => {
+    setMockFeatureFlags({ leaderboards: false })
+    render(<LeaderboardsPage />)
+    expect(
+      screen.queryByTestId('llm-leaderboard-table'),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('heading', { name: 'Leaderboards' }),
+    ).not.toBeInTheDocument()
   })
 })

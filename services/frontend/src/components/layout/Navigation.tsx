@@ -13,8 +13,11 @@ import { Tag } from '@/components/shared/Tag'
 import { useAuth } from '@/contexts/AuthContext'
 import { useI18n } from '@/contexts/I18nContext'
 import { useSlot } from '@/lib/extensions/slots'
-import { useFeatureFlag } from '@/lib/featureFlags'
-import { COMPLIANCE_RECORDS } from '@/lib/featureFlags/platformFlags'
+import { useFeatureFlag, useFeatureFlagStatus } from '@/lib/featureFlags'
+import {
+  COMPLIANCE_RECORDS,
+  LEADERBOARDS,
+} from '@/lib/featureFlags/platformFlags'
 import { remToPx } from '@/lib/remToPx'
 import { bestOrgRole } from '@/utils/permissions'
 import { CloseButton } from '@headlessui/react'
@@ -517,6 +520,8 @@ export function Navigation(props: React.ComponentPropsWithoutRef<'nav'>) {
   // active for the viewer and registers the dashboard.
   // The /compliance shells are behind the compliance_records flag too.
   const complianceRecords = useFeatureFlag(COMPLIANCE_RECORDS)
+  // On by default: the entry only goes once the answer is off.
+  const leaderboards = useFeatureFlagStatus(LEADERBOARDS) !== 'off'
   const hasCompliance =
     useComplianceSlot('ComplianceDashboard').status === 'on' &&
     complianceRecords
@@ -558,11 +563,15 @@ export function Navigation(props: React.ComponentPropsWithoutRef<'nav'>) {
             },
           ]
         : []),
-      {
-        title: t('navigation.leaderboards'),
-        href: '/leaderboards',
-        icon: <LeaderboardIcon />,
-      },
+      ...(leaderboards
+        ? [
+            {
+              title: t('navigation.leaderboards'),
+              href: '/leaderboards',
+              icon: <LeaderboardIcon />,
+            },
+          ]
+        : []),
     ]
 
     const projectsAndDataLinks = [

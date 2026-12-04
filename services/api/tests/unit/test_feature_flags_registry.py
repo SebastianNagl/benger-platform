@@ -12,6 +12,7 @@ from feature_flags.registry import (
     PLATFORM_OWNER,
     STATE_ALLOWLIST,
     STATE_EVERYONE,
+    STATE_EVERYONE_EXCEPT,
     STATE_OFF,
     FlagDefinition,
 )
@@ -127,6 +128,152 @@ class TestEvaluation:
     def test_extensions_view(self):
         master = registry.register_master_flag("benger_fake", "fake", STATE_OFF)
         assert service.extensions_view({master: True}) == {"fake": True}
+
+
+class TestEveryoneExcept:
+    """``everyone_except``: on for everybody but the listed users and the
+    members of the listed organizations, the mirror of ``allowlist``."""
+
+    def _eval(self, entry, user_id=None, orgs=()):
+        _fake_flags("fake_deny")
+        return service.evaluate_names(
+            {"fake_deny": entry}, ["fake_deny"], user_id, lambda: set(orgs)
+        )["fake_deny"]
+
+    def test_the_state_is_registered(self):
+        assert STATE_EVERYONE_EXCEPT == "everyone_except"
+        assert STATE_EVERYONE_EXCEPT in registry.STATES
+        assert set(registry.TARGETED_STATES) == {STATE_ALLOWLIST, STATE_EVERYONE_EXCEPT}
+        registry.register_flags(
+            "benger_fake", [FlagDefinition("fake_default", "x", STATE_EVERYONE_EXCEPT)]
+        )
+
+    def test_without_targets_everybody_gets_it(self):
+        entry = {"state": STATE_EVERYONE_EXCEPT, "users": [], "orgs": []}
+        assert self._eval(entry) is True
+        assert self._eval(entry, "u1", ["o1"]) is True
+
+    def test_members_of_a_listed_organization_are_left_out(self):
+        entry = {"state": STATE_EVERYONE_EXCEPT, "users": [], "orgs": ["o1"]}
+        assert self._eval(entry, "u1", ["o1"]) is False
+        assert self._eval(entry, "u2", ["o2"]) is True
+        assert self._eval(entry, "u3", []) is True
+
+    def test_one_listed_membership_of_several_is_enough(self):
+        # The allowlist counts every membership; leaving out mirrors it.
+        entry = {"state": STATE_EVERYONE_EXCEPT, "users": [], "orgs": ["o1"]}
+        assert self._eval(entry, "u1", ["o2", "o1", "o3"]) is False
+
+    def test_a_listed_user_is_left_out(self):
+        entry = {"state": STATE_EVERYONE_EXCEPT, "users": ["u1"], "orgs": []}
+        assert self._eval(entry, "u1") is False
+        assert self._eval(entry, "u2") is True
+
+    def test_anonymous_callers_get_it(self):
+        entry = {"state": STATE_EVERYONE_EXCEPT, "users": ["u1"], "orgs": ["o1"]}
+        assert self._eval(entry) is True
+        # An organization key of a listed organization does not.
+        assert self._eval(entry, None, ["o1"]) is False
+
+    def test_it_is_the_exact_opposite_of_the_allowlist(self):
+        _fake_flags("fake_deny")
+        cases = [
+            (None, []),
+            (None, ["o1"]),
+            ("u1", []),
+            ("u2", []),
+            ("u2", ["o1"]),
+            ("u2", ["o2"]),
+            ("u2", ["o2", "o1"]),
+        ]
+        for user_id, orgs in cases:
+            allow = {"state": STATE_ALLOWLIST, "users": ["u1"], "orgs": ["o1"]}
+            deny = dict(allow, state=STATE_EVERYONE_EXCEPT)
+            assert self._eval(deny, user_id, orgs) is (not self._eval(allow, user_id, orgs))
+
+    def test_memberships_are_read_only_when_an_organization_is_listed(self):
+        _fake_flags("fake_deny")
+        listed = {"fake_deny": {"state": STATE_EVERYONE_EXCEPT, "users": [], "orgs": ["o1"]}}
+        users_only = {"fake_deny": {"state": STATE_EVERYONE_EXCEPT, "users": ["u1"], "orgs": []}}
+        assert service.needs_orgs(listed, ["fake_deny"], "u2") is True
+        assert service.needs_orgs(listed, ["fake_deny"], None) is False
+        assert service.needs_orgs(users_only, ["fake_deny"], "u2") is False
+
+    def test_it_counts_as_on_for_anybody(self):
+        _fake_flags("fake_deny")
+        snapshot = {"fake_deny": {"state": STATE_EVERYONE_EXCEPT, "users": [], "orgs": ["o1"]}}
+        assert service.on_for_anybody(snapshot, "fake_deny") is True
+        assert service.entry_on_globally(snapshot["fake_deny"]) is True
+
+    def test_owner_coupling_still_applies(self):
+        _fake_flags("fake_deny")
+        master = registry.register_master_flag("benger_fake", "fake", STATE_EVERYONE_EXCEPT)
+        snapshot = {
+            "fake_deny": {"state": STATE_EVERYONE, "users": [], "orgs": []},
+            master: {"state": STATE_EVERYONE_EXCEPT, "users": [], "orgs": ["o1"]},
+        }
+        assert service.evaluate_names(snapshot, ["fake_deny"], "u1", lambda: {"o1"}) == {
+            "fake_deny": False
+        }
+        assert service.evaluate_names(snapshot, ["fake_deny"], "u1", lambda: {"o2"}) == {
+            "fake_deny": True
+        }
+
+
+class TestPublicApiEveryoneExcept:
+    """``public_api`` in ``everyone_except``: an organization key of a listed
+    organization is refused, anonymous callers pass."""
+
+    @pytest.fixture
+    def snapshot(self, monkeypatch):
+        entry = {"state": STATE_EVERYONE_EXCEPT, "users": ["u1"], "orgs": ["o1"]}
+
+        async def _load(db, **kwargs):
+            return {registry.PUBLIC_API: entry}
+
+        async def _evaluate(db, snap, user, names):
+            uid = service.user_id_of(user)
+            return service.evaluate_names(snap, names, uid, lambda: set())
+
+        monkeypatch.setattr(service, "load_snapshot", _load)
+        monkeypatch.setattr(service, "evaluate_snapshot", _evaluate)
+        return entry
+
+    async def test_a_key_of_a_listed_organization_is_refused(self, snapshot):
+        assert await service.public_api_enabled(None, None, organization_id="o1") is False
+
+    async def test_a_key_of_another_organization_passes(self, snapshot):
+        assert await service.public_api_enabled(None, None, organization_id="o2") is True
+
+    async def test_anonymous_callers_pass(self, snapshot):
+        assert await service.public_api_enabled(None, None) is True
+
+    async def test_a_listed_user_is_refused(self, snapshot):
+        assert await service.public_api_enabled(None, "u1") is False
+        assert await service.public_api_enabled(None, "u2") is True
+
+    async def test_the_allowlist_reading_is_unchanged(self, snapshot):
+        snapshot["state"] = STATE_ALLOWLIST
+        assert await service.public_api_enabled(None, None, organization_id="o1") is True
+        assert await service.public_api_enabled(None, None) is False
+        assert await service.public_api_enabled(None, "u1") is True
+
+
+class TestLeaderboardsFlag:
+    def test_it_is_a_platform_flag_on_for_everyone(self):
+        definition = registry.flag(registry.LEADERBOARDS)
+        assert definition is not None
+        assert definition.name == "leaderboards"
+        assert definition.default_state == STATE_EVERYONE
+        assert registry.flag_owner(registry.LEADERBOARDS) == PLATFORM_OWNER
+        assert registry.coupled_master(registry.LEADERBOARDS) is None
+
+    def test_without_a_row_it_is_on_for_every_caller(self):
+        names = [registry.LEADERBOARDS]
+        assert service.evaluate_names({}, names, None, set) == {registry.LEADERBOARDS: True}
+        assert service.evaluate_names({}, names, "u1", lambda: {"o1"}) == {
+            registry.LEADERBOARDS: True
+        }
 
 
 class TestSync:

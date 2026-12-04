@@ -43,6 +43,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from auth_module import require_user
 from auth_module.user_service import get_password_hash, verify_password
 from database import get_async_db
+from feature_flags.deps import require_leaderboards
 from models import User
 from project_models import (
     Annotation,
@@ -409,7 +410,10 @@ async def evict_member(
         await db.commit()
 
 
-@router.get("/{project_id}/cohort-leaderboard")
+@router.get(
+    "/{project_id}/cohort-leaderboard",
+    dependencies=[Depends(require_leaderboards)],
+)
 async def cohort_leaderboard(
     project_id: str,
     current_user=Depends(require_user),

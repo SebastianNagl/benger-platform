@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 from aggregate_summaries import SCOPES, _TUM_SCOPE_ORG_IDS
 from auth_module.dependencies import get_current_user
 from database import get_async_db
+from feature_flags.deps import require_leaderboards
 from models import EvaluationRun, LLMModel, User
 from project_models import Annotation, Project, ProjectOrganization
 from services.project_access import (
@@ -60,6 +61,12 @@ except ImportError:
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/leaderboards", tags=["leaderboards"])
+
+# The rankings sit behind the platform flag ``leaderboards`` (core 2.111):
+# 404 ``feature_disabled`` for a caller it is off for, anonymous callers
+# included. One model's scores by project (``/llm-models/{id}/projects``)
+# is not a ranking and stays open: the model list on /models shows it too.
+_LEADERBOARDS_GATE = [Depends(require_leaderboards)]
 
 
 def _intersect_with_allowlisted_org_projects(
@@ -400,7 +407,7 @@ class LLMModelProjectScoresResponse(BaseModel):
     computed_at: Optional[str] = None
 
 
-@router.get("/statistics")
+@router.get("/statistics", dependencies=_LEADERBOARDS_GATE)
 async def get_leaderboard_statistics(
     project_ids: Optional[List[str]] = Query(None),
     period: str = Query("overall", regex="^(overall|monthly|weekly)$"),
@@ -577,7 +584,11 @@ async def _evaluation_types_in_scope_async(
     return _flatten_evaluation_type_ids(rows)
 
 
-@router.get("/llm-models", response_model=LLMLeaderboardResponse)
+@router.get(
+    "/llm-models",
+    response_model=LLMLeaderboardResponse,
+    dependencies=_LEADERBOARDS_GATE,
+)
 async def get_llm_leaderboard(
     project_ids: Optional[List[str]] = Query(
         None, description="Filter by specific projects (empty = all projects)"
@@ -1105,7 +1116,7 @@ async def get_llm_model_project_scores(
     )
 
 
-@router.get("/llm-models/{model_id:path}")
+@router.get("/llm-models/{model_id:path}", dependencies=_LEADERBOARDS_GATE)
 async def get_llm_model_details(
     model_id: str,
     project_ids: Optional[List[str]] = Query(None),

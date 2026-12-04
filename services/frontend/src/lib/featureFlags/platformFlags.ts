@@ -30,3 +30,13 @@ export const REPORT_PAPER = 'report_paper'
  * superadmin list at /admin/bug-reports.
  */
 export const BUG_REPORTS = 'bug_reports'
+
+/**
+ * The leaderboards: the /leaderboards page, the student leaderboard, a
+ * project's cohort leaderboard and their entries in navigation and search.
+ * Unlike the flags above it is on for everyone by default; an admin can
+ * leave single organizations out (state `everyone_except`). Entries that
+ * are on by default only disappear once the answer is `off`
+ * (`useFeatureFlagStatus`), so nobody sees them pop in while it loads.
+ */
+export const LEADERBOARDS = 'leaderboards'
