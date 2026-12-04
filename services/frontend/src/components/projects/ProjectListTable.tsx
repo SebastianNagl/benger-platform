@@ -1095,7 +1095,7 @@ export function ProjectListTable({
                 )}
                 <th
                   scope="col"
-                  className="px-4 py-3 text-left text-xs font-medium tracking-wider text-zinc-500 uppercase dark:text-zinc-400"
+                  className="min-w-48 px-4 py-3 text-left text-xs font-medium tracking-wider text-zinc-500 uppercase dark:text-zinc-400"
                 >
                   <button
                     onClick={() => handleSort('title')}
@@ -1254,20 +1254,28 @@ export function ProjectListTable({
                       >
                         <div>
                           {/* One line: a long title ends in "…" at the
-                              description's width, full title on hover. */}
-                          <div className="flex items-center gap-2 text-sm font-medium whitespace-nowrap text-zinc-900 dark:text-zinc-100">
-                            <span
-                              className="mr-0.5"
-                              aria-hidden
-                              data-testid={`project-icon-${project.id}`}
-                            >
-                              {projectIcon(project)}
-                            </span>
-                            <span
-                              className="max-w-md min-w-0 truncate"
-                              title={project.title}
-                            >
-                              {project.title}
+                              description's width, full title on hover.
+                              The minmax(0,max-content) track keeps the
+                              title from setting the column's minimum
+                              width, so the table shrinks this column to
+                              fit instead of overflowing; badges that no
+                              longer fit beside the title wrap below it. */}
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium whitespace-nowrap text-zinc-900 dark:text-zinc-100">
+                            <span className="grid min-w-0 grid-cols-[auto_minmax(0,max-content)] items-center gap-2">
+                              <span
+                                className="mr-0.5"
+                                aria-hidden
+                                data-testid={`project-icon-${project.id}`}
+                              >
+                                {projectIcon(project)}
+                              </span>
+                              <span
+                                className="max-w-md truncate"
+                                title={project.title}
+                                data-testid={`project-title-${project.id}`}
+                              >
+                                {project.title}
+                              </span>
                             </span>
                             {showDeletedOnly && (
                               <span
@@ -1391,8 +1399,10 @@ export function ProjectListTable({
                             })()}
                           </div>
                           {project.description && (
-                            <div className="max-w-md truncate text-sm text-zinc-500 dark:text-zinc-400">
-                              {project.description}
+                            <div className="grid grid-cols-[minmax(0,max-content)] text-sm text-zinc-500 dark:text-zinc-400">
+                              <span className="max-w-md truncate">
+                                {project.description}
+                              </span>
                             </div>
                           )}
                         </div>
@@ -1402,11 +1412,13 @@ export function ProjectListTable({
                         onClick={() => router.push(`/projects/${project.id}`)}
                         data-testid={`project-organizations-${project.id}`}
                       >
-                        <div
-                          className="max-w-[14rem] truncate"
-                          title={organizationNames(project)}
-                        >
-                          {organizationNames(project)}
+                        <div className="grid grid-cols-[minmax(0,max-content)]">
+                          <span
+                            className="max-w-[14rem] truncate"
+                            title={organizationNames(project)}
+                          >
+                            {organizationNames(project)}
+                          </span>
                         </div>
                       </td>
                       <td
@@ -1440,7 +1452,7 @@ export function ProjectListTable({
                         </div>
                       </td>
                       <td
-                        className="cursor-pointer px-4 py-3 text-sm whitespace-nowrap text-zinc-500 dark:text-zinc-400"
+                        className="cursor-pointer px-4 py-3 text-sm text-zinc-500 dark:text-zinc-400"
                         onClick={() => router.push(`/projects/${project.id}`)}
                       >
                         <span
