@@ -12,6 +12,7 @@
 """
 
 import copy
+import json
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -213,7 +214,10 @@ class TestJudgeWording:
         ev.bind_task_rubric(_row("anywhere"), margin_notes=False)
         assert ev.checklist is None
         ev.ai_service.generate_structured.return_value = {
-            "success": True, "content": '{"scores": {}}', "usage": {}, "metadata": {},
+            "success": True,
+            "content": json.dumps({"scores": {key: {"score": 0, "evidence": "", "reason": ""} for key in ev.custom_criteria}}),
+            "usage": {},
+            "metadata": {},
         }
         ev._evaluate_multidim_single_call(context="", ground_truth="", prediction="answer text")
         kwargs = ev.ai_service.generate_structured.call_args.kwargs

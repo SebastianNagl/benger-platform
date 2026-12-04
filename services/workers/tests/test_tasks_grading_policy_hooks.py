@@ -538,3 +538,28 @@ class TestBlockAfterFailedPolicyQuery:
         assert meta["label_config_version"] == 7
         assert not [o for o in db.added if type(o).__name__ == "EvaluationJudgeRun"]
         assert finalized == [("eval-hook-1", False)]
+
+    def test_the_run_records_the_deployed_version(self):
+        """The run's provenance names the image tag the deployment sets
+        (``BENGER_APP_VERSION``). It read ``WORKER_IMAGE_TAG`` before, which no
+        deployment sets, so every run said "unknown"."""
+        db = _AbortingDB()
+        with patch.dict(
+            sys.modules,
+            _fake_extended(policy_fn=_failed_check_policy, finalize_fn=lambda rid, ok: None),
+        ), patch.dict(os.environ, {"BENGER_APP_VERSION": "v20261204-aaaaaaa-bbbbbbb"}):
+            _run(db, _configs(), [])
+        (run,) = [o for o in db.added if type(o).__name__ == "EvaluationRun"]
+        assert run.eval_metadata["app_version"] == "v20261204-aaaaaaa-bbbbbbb"
+        assert "worker_image_tag" not in run.eval_metadata
+
+    def test_an_unset_version_is_recorded_as_none(self):
+        db = _AbortingDB()
+        env = {k: v for k, v in os.environ.items() if k != "BENGER_APP_VERSION"}
+        with patch.dict(
+            sys.modules,
+            _fake_extended(policy_fn=_failed_check_policy, finalize_fn=lambda rid, ok: None),
+        ), patch.dict(os.environ, env, clear=True):
+            _run(db, _configs(), [])
+        (run,) = [o for o in db.added if type(o).__name__ == "EvaluationRun"]
+        assert run.eval_metadata["app_version"] is None

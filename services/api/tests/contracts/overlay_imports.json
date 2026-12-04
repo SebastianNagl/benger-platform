@@ -1,5 +1,5 @@
 {
-  "generated_from": "6e76baf7a0358315156d9fa9f565db8996b5e344",
+  "generated_from": "8eabb259e1397dd97bdb93a9106e4952f6b152b1",
   "api_shared": [
     {
       "module": "account_activation",
@@ -3360,6 +3360,13 @@
       "importers": [
         "benger_extended/workers/feedback_judge.py",
         "benger_extended/workers/margin_notes.py"
+      ]
+    },
+    {
+      "module": "ml_evaluation.grading_provenance",
+      "name": "grading_code",
+      "importers": [
+        "benger_extended/workers/feedback_judge.py"
       ]
     },
     {

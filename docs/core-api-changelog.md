@@ -2895,3 +2895,17 @@ API change).
     automatic choice shows, and the stored field is kept as it is. The new
     contract `services/shared/contracts/human_graded_metrics/graded.json`
     pins the frontend list to the backend one (tests on both sides).
+
+2.116 (2026-12-04): `ml_evaluation.grading_provenance.grading_code()`: the
+deployed version (`BENGER_APP_VERSION`) and the SHA-256 of each module that
+sets a judge row's points after the judge answered (`evidence_check`,
+`checklist_scoring`, `llm_judge_evaluator`). Every multi-dim and
+Bewertungsbogen judge row records it as `judge_prompts_used.grading_code`,
+next to `judge_prompts_used.rubric_binding` (the lane `bind_task_rubric`
+chose, requirement or step, and why). The extended French feedback judge
+records it on its rows too. Two related changes: the run provenance of a
+grading on submit stores `app_version` instead of `worker_image_tag` (it
+read `WORKER_IMAGE_TAG`, which no deployment set, so every run said
+"unknown"), and a multi-dim or step-lane judgment that leaves a scored step
+without a score is retried and then a `parse_error` naming the steps,
+instead of counting each missing step as 0 points.

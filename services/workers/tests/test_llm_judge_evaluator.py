@@ -881,6 +881,13 @@ GRUNDPRINZIPIEN_CRITERIA = {
     "subsumption":        {"name": "Subsumtion & Fallbezug", "description": "", "rubric": "", "max_score": 25},
     "clarity":            {"name": "Klarheit & Präzision", "description": "", "rubric": "", "max_score": 10},
 }
+# The other three dimensions of a judgment that gives result_correctness 38:
+# every dimension must be scored (a missing one is retried, not counted 0).
+_OTHER_DIMS_ZERO = (
+    '"legal_knowledge": {"score": 0, "max": 25, "reason": ""}, '
+    '"subsumption": {"score": 0, "max": 25, "reason": ""}, '
+    '"clarity": {"score": 0, "max": 10, "reason": ""}'
+)
 
 
 class TestJinjaPreprocessor:
@@ -1251,8 +1258,9 @@ class TestEvaluateMultidimSingleCall:
         ok = {
             "success": True,
             "content": (
-                '{"scores": {"result_correctness": {"score": 38, "max": 40, "reason": "ok"}},'
-                ' "total_score": 38}'
+                '{"scores": {"result_correctness": {"score": 38, "max": 40, "reason": "ok"}, '
+                + _OTHER_DIMS_ZERO
+                + '}, "total_score": 38}'
             ),
             "usage": {},
             "metadata": {"finish_reason": "stop"},
@@ -1274,7 +1282,11 @@ class TestEvaluateMultidimSingleCall:
         limited["usage"] = {"prompt_tokens": 40, "completion_tokens": 0, "total_tokens": 40}
         ok = {
             "success": True,
-            "content": '{"scores": {"result_correctness": {"score": 38, "max": 40, "reason": "ok"}}}',
+            "content": (
+                '{"scores": {"result_correctness": {"score": 38, "max": 40, "reason": "ok"}, '
+                + _OTHER_DIMS_ZERO
+                + "}}"
+            ),
             "usage": {"prompt_tokens": 50, "completion_tokens": 7, "total_tokens": 57},
             "metadata": {"finish_reason": "stop"},
         }
@@ -1306,8 +1318,9 @@ class TestEvaluateMultidimSingleCall:
         broken_end = '{\n  "scores": {"result_correctness": {"score": 38, "max": 40, ' + body + "}\n"
         broken_middle = '{"scores": {"result_correctness": {"score": 38 "max": 40, ' + body + "}}}"
         ok = (
-            '{"scores": {"result_correctness": {"score": 38, "max": 40, "reason": "ok"}},'
-            ' "total_score": 38}'
+            '{"scores": {"result_correctness": {"score": 38, "max": 40, "reason": "ok"}, '
+            + _OTHER_DIMS_ZERO
+            + '}, "total_score": 38}'
         )
 
         def answer(content, tokens, ms):
@@ -1347,7 +1360,11 @@ class TestEvaluateMultidimSingleCall:
 
     def test_short_parse_error_answer_is_kept_whole(self):
         ev = self._evaluator()
-        ok = '{"scores": {"result_correctness": {"score": 38, "max": 40, "reason": "ok"}}}'
+        ok = (
+            '{"scores": {"result_correctness": {"score": 38, "max": 40, "reason": "ok"}, '
+            + _OTHER_DIMS_ZERO
+            + "}}"
+        )
         ev.ai_service.generate_structured.side_effect = [
             {"success": True, "content": "not json", "usage": {}, "metadata": {}},
             {"success": True, "content": ok, "usage": {}, "metadata": {}},
@@ -1881,7 +1898,10 @@ class TestSinglePassSubstitution:
             custom_prompt_template="Stray { brace pred={prediction}",
         )
         ev.ai_service.generate_structured.return_value = {
-            "success": True, "content": '{"scores": {}}', "usage": {}, "metadata": {},
+            "success": True,
+            "content": _json.dumps({"scores": {key: {"score": 0, "reason": ""} for key in _STEPS}}),
+            "usage": {},
+            "metadata": {},
         }
         result = ev._evaluate_multidim_single_call(context="", ground_truth="", prediction="P")
         assert not result.get("error")
@@ -2120,7 +2140,12 @@ class TestRubricModeSingleCall:
     def test_flattened_field_outputs_count_as_the_answer(self):
         ev = self._evaluator()
         ev.ai_service.generate_structured.return_value["content"] = _json.dumps(
-            {"scores": {"s01_rechtsweg": {"evidence": "Rechtsweg nach § 40 VwGO", "score": 2}}}
+            {
+                "scores": {
+                    **{key: {"evidence": "", "score": 0} for key in _STEPS},
+                    "s01_rechtsweg": {"evidence": "Rechtsweg nach § 40 VwGO", "score": 2},
+                }
+            }
         )
         result = self._call(
             ev, prediction="", field_outputs={"gliederung": "I. Rechtsweg nach § 40 VwGO"}
