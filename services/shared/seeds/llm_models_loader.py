@@ -49,8 +49,9 @@ ENTRY_FIELDS = (
 
 #: Providers a catalog entry may name: the provider key (the one the API-key
 #: services and ``PROVIDER_CAPABILITIES`` use) and the spelling the YAML
-#: writes, the only one an entry may use. A model's calls spend its organization's or user's key of that
-#: provider, so a provider outside this list could never run.
+#: writes, the only one an entry may use. A model's calls spend its
+#: organization's or user's key of that provider, so a provider outside this
+#: list could never run.
 CATALOG_PROVIDERS: Dict[str, str] = {
     "openai": "OpenAI",
     "anthropic": "Anthropic",
