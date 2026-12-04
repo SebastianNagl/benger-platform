@@ -13,7 +13,8 @@ Snapshot
     reads the database and caches under that generation, so a reader that
     raced a write caches under a generation nobody reads any more instead of
     serving the pre-write state until the TTL expires. Redis being down only
-    costs a DB read. A
+    costs a DB read: a load whose generation read fails skips the cache
+    for that load (no writes, no further Redis calls). A
     registered flag without a row (not synced yet) evaluates with its
     registered default, so a missing row never flips a feature.
 
@@ -212,9 +213,11 @@ class _RedisUrlCache:
             url, decode_responses=True, socket_connect_timeout=2, socket_timeout=2
         )
 
-    def get(self, key):
+    def get_or_raise(self, key):
         raw = self._client.get(key)
         return json.loads(raw) if raw else None
+
+    get = get_or_raise
 
     def set(self, key, value, ttl=300):
         self._client.setex(key, ttl, json.dumps(value, default=str))
@@ -268,34 +271,54 @@ def _start_generation(cache) -> Optional[str]:
     return generation
 
 
-def _read_generation(cache) -> Optional[str]:
+# _read_generation's answer when Redis could not be read (not a miss).
+_UNREADABLE = object()
+
+
+def _read_generation(cache):
+    """The current generation, None when it is missing, or
+    :data:`_UNREADABLE` when the read failed."""
     try:
-        value = cache.get(GENERATION_KEY)
-    except Exception:
-        logger.warning("feature flags: could not read the cache generation", exc_info=True)
-        return None
+        value = cache.get_or_raise(GENERATION_KEY)
+    except Exception as exc:
+        logger.warning("feature flags: could not read the cache generation: %s", exc)
+        return _UNREADABLE
     return str(value) if value else None
+
+
+def _generation_of(cache) -> Optional[str]:
+    """The current generation, a fresh one when it is missing (never set,
+    expired, Redis flushed), or None when Redis cannot be read or written.
+    Only a genuine miss starts a generation: after a read error the reader
+    skips the cache, so an outage costs no write and never falls back to a
+    fixed generation."""
+    generation = _read_generation(cache)
+    if generation is _UNREADABLE:
+        return None
+    return generation or _start_generation(cache)
 
 
 def cache_generation() -> Optional[str]:
     """The current cache generation, or None when Redis cannot be used.
 
-    Take it before reading the database and pass it to :func:`cache_set`.
-
-    A missing generation (never set, expired, Redis flushed) and a read
-    error look the same here, because the API's ``redis_cache`` answers
-    ``None`` for both. Either way the reader starts a fresh generation
-    instead of falling back to a fixed one, so a snapshot cached under an
-    older generation is never served again. A read error therefore costs
-    one extra invalidation, never a stale answer."""
+    Take it before reading the database and pass it to :func:`cache_set`."""
     cache = _cache()
     if cache is None:
         return None
-    return _read_generation(cache) or _start_generation(cache)
+    return _generation_of(cache)
 
 
 def _snapshot_key(generation: str) -> str:
     return f"{SNAPSHOT_KEY}:{generation}"
+
+
+def _cached_snapshot(cache, generation: str) -> Optional[Dict[str, Dict]]:
+    try:
+        value = cache.get(_snapshot_key(generation))
+    except Exception:
+        logger.warning("feature flags: could not read the cached snapshot", exc_info=True)
+        return None
+    return value if isinstance(value, dict) else None
 
 
 def cache_get() -> Optional[Dict[str, Dict]]:
@@ -305,14 +328,24 @@ def cache_get() -> Optional[Dict[str, Dict]]:
     if cache is None:
         return None
     generation = _read_generation(cache)
+    if generation is None or generation is _UNREADABLE:
+        return None
+    return _cached_snapshot(cache, generation)
+
+
+def _cache_lookup():
+    """``(cache, snapshot)`` for a snapshot load. ``cache`` is None when
+    Redis is not to be used for this load (unavailable, or the generation
+    read failed: an outage costs that one failed read and nothing more)."""
+    cache = _cache()
+    if cache is None:
+        return None, None
+    generation = _read_generation(cache)
+    if generation is _UNREADABLE:
+        return None, None
     if generation is None:
-        return None
-    try:
-        value = cache.get(_snapshot_key(generation))
-    except Exception:
-        logger.warning("feature flags: could not read the cached snapshot", exc_info=True)
-        return None
-    return value if isinstance(value, dict) else None
+        return cache, None
+    return cache, _cached_snapshot(cache, generation)
 
 
 def cache_set(snapshot: Dict[str, Dict], generation: Optional[str]) -> None:
@@ -408,18 +441,18 @@ def load_snapshot_sync(db, *, use_cache: bool = True, sync: bool = True) -> Dict
     ``use_cache=False, sync=False`` is the worker read: a direct DB read
     that neither touches Redis nor writes.
     """
+    cache = None
     if use_cache:
-        cached = cache_get()
+        cache, cached = _cache_lookup()
         if cached is not None:
             return cached
     if sync:
         _maybe_sync_sync(db)
-    generation = cache_generation() if use_cache else None
+    generation = _generation_of(cache) if cache is not None else None
     snapshot = build_snapshot(
         db.execute(_select_flags()).all(), db.execute(_select_targets()).all()
     )
-    if use_cache:
-        cache_set(snapshot, generation)
+    cache_set(snapshot, generation)
     return snapshot
 
 
@@ -428,12 +461,12 @@ async def load_snapshot(db, *, sync: bool = True) -> Dict[str, Dict]:
 
     ``sync=False`` never writes (the router gates run it before handlers
     that own the session's transaction)."""
-    cached = cache_get()
+    cache, cached = _cache_lookup()
     if cached is not None:
         return cached
     if sync:
         await _maybe_sync(db)
-    generation = cache_generation()
+    generation = _generation_of(cache) if cache is not None else None
     flags = (await db.execute(_select_flags())).all()
     targets = (await db.execute(_select_targets())).all()
     snapshot = build_snapshot(flags, targets)

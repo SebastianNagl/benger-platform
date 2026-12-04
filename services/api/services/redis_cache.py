@@ -138,6 +138,14 @@ class RedisCache:
             logger.warning(f"Redis GET error for key {key}: {e}")
             return None
 
+    def get_or_raise(self, key: str) -> Optional[Any]:
+        """Like :meth:`get`, but a Redis error raises instead of answering
+        None, so a caller can tell an outage from a missing key."""
+        if not self.is_available:
+            return None
+        value = self.redis_client.get(key)
+        return json.loads(value) if value else None
+
     def set(self, key: str, value: Any, ttl: int = 300) -> bool:
         """Set value in cache with TTL"""
         if not self.is_available:

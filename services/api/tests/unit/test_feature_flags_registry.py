@@ -472,6 +472,62 @@ class TestSnapshotCacheRace:
             service.invalidate_cache()
         assert [r for r in caplog.records if r.levelno >= 30] == []
 
+    @staticmethod
+    def _drop_redis_mid_life(monkeypatch):
+        """Redis goes away while the API runs: ``is_available`` stays True
+        (it is only set at connect time) and the client raises on every
+        call. Returns the list of calls the client received."""
+        import redis_cache
+
+        calls = []
+
+        class _DownClient:
+            def __getattr__(self, name):
+                def call(*args, **kwargs):
+                    calls.append((name, args[:1]))
+                    raise ConnectionError("Redis went away")
+
+                return call
+
+        monkeypatch.setattr(redis_cache.cache, "redis_client", _DownClient())
+        assert redis_cache.cache.is_available is True
+        return calls
+
+    def _assert_one_failed_read_per_load(self, calls, caplog, loads):
+        # Before the cache generation, a load with Redis down cost one failed
+        # GET of the snapshot key (and a failed SET); now at most one failed
+        # GET of the generation key, and never a write.
+        assert calls == [("get", (service.GENERATION_KEY,))] * loads
+        warnings = [r for r in caplog.records if r.levelno >= 30]
+        assert len(warnings) <= loads
+
+    def test_redis_dropping_mid_life_costs_one_failed_read_per_load(
+        self, mock_redis, monkeypatch, caplog
+    ):
+        calls = self._drop_redis_mid_life(monkeypatch)
+        tables = _FlagTables(STATE_EVERYONE_EXCEPT, orgs=["tum"])
+        with caplog.at_level("WARNING"):
+            first = service.load_snapshot_sync(_Session(tables), sync=False)
+            tables.targets = []
+            second = service.load_snapshot_sync(_Session(tables), sync=False)
+        assert service.evaluate_names(first, [registry.LEADERBOARDS], "u1", lambda: {"tum"}) == {
+            registry.LEADERBOARDS: False
+        }
+        assert service.evaluate_names(second, [registry.LEADERBOARDS], "u1", lambda: {"tum"}) == {
+            registry.LEADERBOARDS: True
+        }
+        self._assert_one_failed_read_per_load(calls, caplog, loads=2)
+
+    async def test_redis_dropping_mid_life_async_costs_one_failed_read_per_load(
+        self, mock_redis, monkeypatch, caplog
+    ):
+        calls = self._drop_redis_mid_life(monkeypatch)
+        tables = _FlagTables(STATE_EVERYONE_EXCEPT, orgs=["tum"])
+        with caplog.at_level("WARNING"):
+            snapshot = await service.load_snapshot(_AsyncSession(tables), sync=False)
+        assert snapshot[registry.LEADERBOARDS]["orgs"] == ["tum"]
+        self._assert_one_failed_read_per_load(calls, caplog, loads=1)
+
     def test_a_worker_read_never_writes_to_redis(self, mock_redis):
         from feature_flags.worker import worker_snapshot
 
