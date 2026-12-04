@@ -106,8 +106,9 @@ BUG_REPORTS = "bug_reports"
 #: The leaderboards (core 2.111): the /leaderboards page with its model,
 #: annotator and co-creation rankings, the student leaderboard, a project's
 #: cohort leaderboard, their navigation entries and the leaderboard API
-#: routes (not one model's scores by project, which the model list shows). On for everyone by default; ``everyone_except`` hides them for
-#: single organizations. Off: the pages are not found, the entries are gone
+#: routes (not one model's scores by project, which the model list shows).
+#: On for everyone by default; ``everyone_except`` hides them for single
+#: organizations. Off: the pages are not found, the entries are gone
 #: and the routes answer 404 ``feature_disabled``.
 LEADERBOARDS = "leaderboards"
 
