@@ -2247,7 +2247,10 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
               sheets that still wait for their check; renders nothing
               otherwise. */}
           {ProjectEditorNotices && canEditProject() && (
-            <div data-testid="project-editor-notices" className="mb-8 empty:hidden">
+            <div
+              data-testid="project-editor-notices"
+              className="mb-8 empty:hidden"
+            >
               <ProjectEditorNotices project={currentProject} />
             </div>
           )}

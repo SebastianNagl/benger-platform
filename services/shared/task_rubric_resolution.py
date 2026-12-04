@@ -142,7 +142,10 @@ def _newest_first(rows) -> list:
     # row sorts as the oldest.
     return sorted(
         rows,
-        key=lambda r: (getattr(r, "created_at", None) is not None, getattr(r, "created_at", None) or 0),
+        key=lambda r: (
+            getattr(r, "created_at", None) is not None,
+            getattr(r, "created_at", None) or 0,
+        ),
         reverse=True,
     )
 
@@ -159,12 +162,12 @@ def pick_grading_rubric(
     ``generator_model_id``; ``review_required`` the project's
     ``rubric_review_required``."""
     usable = [
-        r
-        for r in rows or ()
-        if getattr(r, "status", None) != "archived" and _has_scored_step(r)
+        r for r in rows or () if getattr(r, "status", None) != "archived" and _has_scored_step(r)
     ]
     if generator:
-        own = _newest_first(r for r in usable if getattr(r, "generator_model_id", None) == generator)
+        own = _newest_first(
+            r for r in usable if getattr(r, "generator_model_id", None) == generator
+        )
         if not review_required:
             return own[0] if own else None
         return _checked_or_unreviewed(own)
@@ -193,9 +196,7 @@ def _strict_pick_found(rows, generator) -> bool:
     then needs no review flag to be read."""
     if generator:
         return False
-    return any(
-        getattr(r, "status", None) == "active" and _has_scored_step(r) for r in rows
-    )
+    return any(getattr(r, "status", None) == "active" and _has_scored_step(r) for r in rows)
 
 
 def resolve_grading_rubric(db, task, metric_parameters, *, review_required: Optional[bool] = None):
