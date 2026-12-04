@@ -105,8 +105,10 @@ async def get_metric_distribution(
             bucket_start = min_val + i * bucket_size
             bucket_end = min_val + (i + 1) * bucket_size
             bucket_label = f"{bucket_start:.2f}-{bucket_end:.2f}"
+            # The last bucket runs up to the maximum itself: its computed
+            # end can fall just below it by float rounding.
             count = sum(
-                1 for v in values if bucket_start <= v < bucket_end or (i == 9 and v == bucket_end)
+                1 for v in values if bucket_start <= v < bucket_end or (i == 9 and v >= bucket_start)
             )
             histogram[bucket_label] = count
 
