@@ -1,7 +1,7 @@
 /**
  * Tests for useProjectListFilters: the project list's filters are restored
  * per user, a blocked or corrupt storage falls back to the
- * defaults, and a reset forgets the stored entry.
+ * defaults, and setting the defaults forgets the stored entry.
  *
  * @jest-environment jsdom
  */
@@ -133,14 +133,14 @@ describe('useProjectListFilters', () => {
     )
   })
 
-  it('reset returns to the defaults and removes the stored entry', () => {
+  it('setting the defaults removes the stored entry', () => {
     window.localStorage.setItem(
       key(),
       JSON.stringify({ search: 'x', includeAllPrivate: true }),
     )
     const { result } = renderHook(() => useProjectListFilters('user-1'))
 
-    act(() => result.current.resetFilters())
+    act(() => result.current.setFilters(DEFAULT_PROJECT_LIST_FILTERS))
 
     expect(result.current.filters).toEqual(DEFAULT_PROJECT_LIST_FILTERS)
     expect(window.localStorage.getItem(key())).toBeNull()

@@ -26,6 +26,7 @@ import { useI18n } from '@/contexts/I18nContext'
 import { useProgress } from '@/contexts/ProgressContext'
 import { useConfirm } from '@/hooks/useDialogs'
 import {
+  DEFAULT_PROJECT_LIST_FILTERS,
   isDefaultProjectListFilters,
   useProjectListFilters,
   type ProjectSortField,
@@ -111,14 +112,14 @@ export function ProjectListTable({
   } = useProjectStore()
 
   // Search, sort and the private-projects scope, restored per user and
-  // shared by the active, archived and deleted lists, so they survive opening a project and coming back. Nothing is fetched
-  // until they are restored (`filtersReady`): the toolbar, its active-filter
+  // shared by the active, archived and deleted lists, so they survive
+  // opening a project and coming back. Nothing is fetched until they are
+  // restored (`filtersReady`): the toolbar, its active-filter
   // dot and the request must all come from these same values.
   const {
     filters,
     ready: filtersReady,
     setFilters,
-    resetFilters,
   } = useProjectListFilters(user?.id)
   const { sortField, sortOrder, search: localSearchQuery } = filters
   const setSortField = (sortField: SortField) => setFilters({ sortField })
@@ -127,12 +128,10 @@ export function ProjectListTable({
   // Superadmin-only opt-in to broaden the response to every other user's
   // private projects. Default OFF (narrow view). Only a superadmin sees the
   // toggle, and the deleted view has none, so a stored value counts only
-  // where the toggle is shown: the indicator never marks a filter the user
-  // cannot see or undo.
-  const includeAllPrivate =
-    Boolean(user?.is_superadmin) &&
-    !showDeletedOnly &&
-    filters.includeAllPrivate
+  // where the toggle is shown: the indicator never marks, and "clear all"
+  // never clears, a filter the user cannot see.
+  const showsPrivateToggle = Boolean(user?.is_superadmin) && !showDeletedOnly
+  const includeAllPrivate = showsPrivateToggle && filters.includeAllPrivate
   const persistIncludeAllPrivate = (next: boolean) =>
     setFilters({ includeAllPrivate: next })
   const [selectedProjects, setSelectedProjects] = useState<Set<string>>(
@@ -980,7 +979,13 @@ export function ProjectListTable({
           hasActiveFilters={
             !isDefaultProjectListFilters({ ...filters, includeAllPrivate })
           }
-          onClearFilters={resetFilters}
+          onClearFilters={() =>
+            setFilters({
+              ...DEFAULT_PROJECT_LIST_FILTERS,
+              includeAllPrivate:
+                !showsPrivateToggle && filters.includeAllPrivate,
+            })
+          }
           clearLabel={t('common.filters.clearAll')}
           rightExtras={
             <span className="text-sm text-zinc-600 dark:text-zinc-400">
@@ -1043,7 +1048,7 @@ export function ProjectListTable({
               </SelectContent>
             </Select>
           </FilterToolbar.Field>
-          {user?.is_superadmin && !showDeletedOnly && (
+          {showsPrivateToggle && (
             <FilterToolbar.Field label={t('projects.list.showAllPrivate')}>
               <ToggleSwitch
                 enabled={includeAllPrivate}

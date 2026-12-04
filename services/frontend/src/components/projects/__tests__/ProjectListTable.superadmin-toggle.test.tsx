@@ -316,4 +316,21 @@ describe('ProjectListTable — superadmin private-projects toggle', () => {
       false,
     )
   })
+
+  it('reset on the deleted list keeps the private scope it does not show', async () => {
+    mockUser.current = { id: 'user-1', is_superadmin: true }
+    storeFilters({ includeAllPrivate: true, sortField: 'title' })
+    const user = userEvent.setup()
+    render(<ProjectListTable showDeletedOnly />)
+
+    await user.click(screen.getByTestId('filter-reset'))
+
+    expect(screen.getByTestId('filter-indicator')).toHaveTextContent('inactive')
+    expect(JSON.parse(window.localStorage.getItem(STORAGE_KEY)!)).toEqual({
+      search: '',
+      sortField: 'created_at',
+      sortOrder: 'desc',
+      includeAllPrivate: true,
+    })
+  })
 })

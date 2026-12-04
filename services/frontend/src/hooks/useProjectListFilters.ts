@@ -134,14 +134,9 @@ export function useProjectListFilters(userId: string | undefined) {
     [userId],
   )
 
-  const resetFilters = useCallback(() => {
-    setFilters(DEFAULT_PROJECT_LIST_FILTERS)
-  }, [setFilters])
-
   return {
     filters: state.filters,
     ready: state.restoredFor === key,
     setFilters,
-    resetFilters,
   }
 }
