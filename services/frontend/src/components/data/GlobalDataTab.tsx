@@ -6,6 +6,7 @@
 'use client'
 
 import { Button } from '@/components/shared/Button'
+import { Card } from '@/components/shared/Card'
 import { FilterToolbar } from '@/components/shared/FilterToolbar'
 import { Input } from '@/components/shared/Input'
 import { Pagination } from '@/components/shared/Pagination'
@@ -576,7 +577,7 @@ export function GlobalDataTab() {
       </FilterToolbar>
 
       {/* Table */}
-      <div className="scrollbar-thin scrollbar-thumb-zinc-300 scrollbar-track-transparent overflow-x-auto rounded-lg border border-zinc-200 dark:scrollbar-thumb-zinc-600 dark:border-zinc-700">
+      <Card className="scrollbar-thin scrollbar-thumb-zinc-300 scrollbar-track-transparent overflow-x-auto dark:scrollbar-thumb-zinc-600">
         <table className="min-w-[1200px] divide-y divide-zinc-200 dark:divide-zinc-700">
           <thead className="bg-zinc-50 dark:bg-zinc-800">
             <tr>
@@ -741,7 +742,7 @@ export function GlobalDataTab() {
             ))}
           </tbody>
         </table>
-      </div>
+      </Card>
 
       {/* Pagination */}
       {totalTasks > 0 && (

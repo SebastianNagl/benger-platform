@@ -11,6 +11,8 @@
 
 'use client'
 
+import { Alert } from '@/components/shared/Alert'
+import { Card } from '@/components/shared/Card'
 import { useI18n } from '@/contexts/I18nContext'
 import { formatDecimal } from '@/lib/i18n/locales'
 import {
@@ -162,11 +164,11 @@ export function EvaluationResultsTable({
 
   if (results.length === 0) {
     return (
-      <div className="rounded-lg border border-zinc-200 bg-white p-8 text-center dark:border-zinc-700 dark:bg-zinc-800">
+      <Card className="p-8 text-center">
         <p className="text-zinc-500 dark:text-zinc-400">
           {t('evaluation.resultsTable.noResults')}
         </p>
-      </div>
+      </Card>
     )
   }
 
@@ -200,7 +202,7 @@ export function EvaluationResultsTable({
       </div>
 
       {/* Table */}
-      <div className="overflow-x-auto rounded-lg border border-zinc-200 dark:border-zinc-700">
+      <Card className="overflow-x-auto">
         <table className="min-w-full divide-y divide-zinc-200 dark:divide-zinc-700">
           <thead className="bg-zinc-50 dark:bg-zinc-800">
             <tr>
@@ -351,17 +353,17 @@ export function EvaluationResultsTable({
             })}
           </tbody>
         </table>
-      </div>
+      </Card>
 
       {/* Footer Notes */}
       {baselineModel && (
-        <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-3 text-xs text-zinc-700 dark:border-zinc-700 dark:bg-zinc-800/50 dark:text-zinc-300">
-          <p>
+        <Alert variant="info">
+          <p className="text-xs text-zinc-700 dark:text-zinc-300">
             {t('evaluation.resultsTable.baselineNote', {
               model: baselineModel,
             })}
           </p>
-        </div>
+        </Alert>
       )}
     </div>
   )

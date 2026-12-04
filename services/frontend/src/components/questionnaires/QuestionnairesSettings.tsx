@@ -324,6 +324,7 @@ function QuestionnaireBlock({
               className="min-w-0"
             >
               <div
+                // eslint-disable-next-line no-restricted-syntax -- live preview frame of the rendered questionnaire
                 className="max-h-[28rem] min-h-[10rem] overflow-y-auto rounded-lg border border-zinc-200 p-4 dark:border-zinc-700"
                 data-testid={id('preview')}
               >

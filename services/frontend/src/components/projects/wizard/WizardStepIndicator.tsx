@@ -36,6 +36,10 @@ export function WizardStepIndicator({
                 onClick={() => isClickable && onStepClick(index)}
                 disabled={!isClickable}
                 title={step.name}
+                // Named by number and step, not by the digit or the check
+                // icon alone, so a screen reader announces where it leads.
+                aria-label={`${index + 1}. ${step.name}`}
+                aria-current={isActive ? 'step' : undefined}
                 className={cn(
                   'flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full border-2 text-sm font-medium transition-colors sm:h-8 sm:w-8',
                   isActive && 'border-emerald-600 bg-emerald-600 text-white',
@@ -47,7 +51,11 @@ export function WizardStepIndicator({
                 )}
                 data-testid={`wizard-step-dot-${index + 1}`}
               >
-                {isCompleted ? <CheckIcon className="h-4 w-4" /> : index + 1}
+                {isCompleted ? (
+                  <CheckIcon className="h-4 w-4" aria-hidden="true" />
+                ) : (
+                  index + 1
+                )}
               </button>
               {index < steps.length - 1 && (
                 <div

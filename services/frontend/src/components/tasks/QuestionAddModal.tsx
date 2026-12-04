@@ -8,6 +8,7 @@
 
 import { Button } from '@/components/shared/Button'
 import { Input } from '@/components/shared/Input'
+import { ItemGroup } from '@/components/shared/ItemGroup'
 import { Textarea } from '@/components/shared/Textarea'
 import { useI18n } from '@/contexts/I18nContext'
 import { Dialog, Transition } from '@headlessui/react'
@@ -226,10 +227,7 @@ export function QuestionAddModal({
 
                 <div className="max-h-[70vh] space-y-6 overflow-y-auto">
                   {questions.map((question, qIndex) => (
-                    <div
-                      key={qIndex}
-                      className="space-y-4 rounded-lg border border-zinc-200 p-4 dark:border-zinc-700"
-                    >
+                    <ItemGroup key={qIndex} className="space-y-4">
                       <div className="flex items-start justify-between">
                         <h4 className="text-sm font-medium text-zinc-700 dark:text-zinc-300">
                           {t('tasks.questions.questionNumber', {
@@ -380,7 +378,7 @@ export function QuestionAddModal({
                           />
                         </div>
                       )}
-                    </div>
+                    </ItemGroup>
                   ))}
                 </div>
 

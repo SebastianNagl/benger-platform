@@ -122,6 +122,7 @@ export function HighlightField({
     <FieldWrapper field={field} errors={errors} className={className}>
       <div
         id={`highlight-${field.name}`}
+        // eslint-disable-next-line no-restricted-syntax -- text surface the reader selects spans on, an editor-like surface rather than a card
         className={`rounded-md border border-zinc-300 p-4 dark:border-zinc-600 ${
           readonly ? 'bg-zinc-50 dark:bg-zinc-800' : 'bg-white dark:bg-zinc-700'
         }`}

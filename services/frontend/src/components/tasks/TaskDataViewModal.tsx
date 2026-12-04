@@ -1,5 +1,6 @@
 'use client'
 
+import { Card } from '@/components/shared/Card'
 import { SearchInput } from '@/components/shared/SearchInput'
 import { Textarea } from '@/components/shared/Textarea'
 import { useI18n } from '@/contexts/I18nContext'
@@ -409,10 +410,7 @@ function FormattedDataView({ data, searchTerm }: FormattedDataViewProps) {
   return (
     <div className="space-y-4">
       {data.map(([key, value]) => (
-        <div
-          key={key}
-          className="rounded-lg border border-zinc-200 p-4 dark:border-zinc-700"
-        >
+        <Card key={key} className="p-4">
           <div className="mb-2 flex items-center gap-2">
             <span className="font-medium text-zinc-900 dark:text-white">
               {highlightMatch(key, searchTerm)}
@@ -424,7 +422,7 @@ function FormattedDataView({ data, searchTerm }: FormattedDataViewProps) {
           <div className="text-zinc-700 dark:text-zinc-300">
             {formatValueForDisplay(value, searchTerm)}
           </div>
-        </div>
+        </Card>
       ))}
     </div>
   )
@@ -474,10 +472,7 @@ function EditableDataView({
         const isString = typeof value === 'string'
         const error = fieldErrors[key]
         return (
-          <div
-            key={key}
-            className="rounded-lg border border-zinc-200 p-4 dark:border-zinc-700"
-          >
+          <div key={key}>
             <div className="mb-2 flex items-center gap-2">
               <span className="font-medium text-zinc-900 dark:text-white">
                 {key}

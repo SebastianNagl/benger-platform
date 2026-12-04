@@ -8,8 +8,10 @@
  * them (only a last-4 access-key hint).
  */
 
+import { Alert } from '@/components/shared/Alert'
 import { Button } from '@/components/shared/Button'
 import { Input } from '@/components/shared/Input'
+import { ItemGroup } from '@/components/shared/ItemGroup'
 import { useI18n } from '@/contexts/I18nContext'
 import {
   organizationsAPI,
@@ -367,23 +369,27 @@ export function OrgStorageConnections({
           <div className="max-h-[70vh] overflow-y-auto px-6 py-4">
             <div className="space-y-6">
               {message && (
-                <div
-                  className={`rounded-md border p-4 text-sm ${
-                    message.type === 'success'
-                      ? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-400'
-                      : 'border-red-200 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-950/50 dark:text-red-400'
-                  }`}
+                <Alert
+                  variant={message.type === 'success' ? 'success' : 'error'}
                 >
-                  {message.text}
-                </div>
+                  <p
+                    className={`text-sm ${
+                      message.type === 'success'
+                        ? 'text-emerald-700 dark:text-emerald-400'
+                        : 'text-red-700 dark:text-red-400'
+                    }`}
+                  >
+                    {message.text}
+                  </p>
+                </Alert>
               )}
 
               {!isAdmin && (
-                <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-700 dark:bg-zinc-800/50">
+                <Alert variant="info">
                   <p className="text-sm text-zinc-600 dark:text-zinc-400">
                     {t('organizations.storageConnections.adminOnly')}
                   </p>
-                </div>
+                </Alert>
               )}
 
               {/* Connection list */}
@@ -392,20 +398,19 @@ export function OrgStorageConnections({
                   {t('organizations.storageConnections.loading')}
                 </p>
               ) : connections.length === 0 && editingId !== 'new' ? (
-                <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-700 dark:bg-zinc-800/50">
+                <Alert variant="info">
                   <p className="text-sm text-zinc-600 dark:text-zinc-400">
                     {t('organizations.storageConnections.empty')}
                   </p>
-                </div>
+                </Alert>
               ) : (
                 <div className="grid grid-cols-1 gap-4">
                   {connections.map((conn) => {
                     const isTestLoading = testLoading[conn.id] || false
                     const isDeleting = deletingId === conn.id
                     return (
-                      <div
+                      <ItemGroup
                         key={conn.id}
-                        className="rounded-lg border border-zinc-200 bg-white p-4 dark:border-zinc-700 dark:bg-zinc-800"
                         data-testid={`storage-connection-${conn.id}`}
                       >
                         <div className="mb-2 flex items-start justify-between">
@@ -500,7 +505,7 @@ export function OrgStorageConnections({
                             )}
                           </div>
                         )}
-                      </div>
+                      </ItemGroup>
                     )
                   })}
                 </div>
@@ -508,10 +513,7 @@ export function OrgStorageConnections({
 
               {/* Add / edit form */}
               {isAdmin && editingId !== null && (
-                <div
-                  className="rounded-lg border border-zinc-200 bg-white p-4 dark:border-zinc-700 dark:bg-zinc-800"
-                  data-testid="storage-connection-form"
-                >
+                <ItemGroup data-testid="storage-connection-form">
                   <h3 className="mb-3 font-medium text-zinc-900 dark:text-white">
                     {isCreate
                       ? t('organizations.storageConnections.addTitle')
@@ -688,7 +690,7 @@ export function OrgStorageConnections({
                       </Button>
                     </div>
                   </div>
-                </div>
+                </ItemGroup>
               )}
 
               {isAdmin && editingId === null && (

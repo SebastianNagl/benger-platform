@@ -26,8 +26,10 @@ import { RunFits, RunSpec } from '@/components/analysis/RunSpecAndFits'
 import { VariantDesignsLoader } from '@/components/analysis/VariantDesignPanel'
 import { ComplianceInlineSlot } from '@/components/compliance/ComplianceSlot'
 import { RunAgreementBlock } from '@/components/evaluation/statistics/AgreementValidity'
+import { Alert } from '@/components/shared/Alert'
 import { Breadcrumb } from '@/components/shared/Breadcrumb'
 import { Button } from '@/components/shared/Button'
+import { Card } from '@/components/shared/Card'
 import { FeatureFlagGate } from '@/components/shared/FeatureFlagGate'
 import { RunStatusBadge } from '@/components/shared/RunStatusBadge'
 import { useAuth } from '@/contexts/AuthContext'
@@ -66,10 +68,7 @@ function Section({
   testId?: string
 }) {
   return (
-    <section
-      className="rounded-lg border border-zinc-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-900"
-      data-testid={testId}
-    >
+    <Card className="p-5" data-testid={testId}>
       <h2 className="text-base font-semibold text-zinc-900 dark:text-white">
         {title}
       </h2>
@@ -79,7 +78,7 @@ function Section({
         </p>
       )}
       <div className="mt-4">{children}</div>
-    </section>
+    </Card>
   )
 }
 
@@ -261,13 +260,14 @@ function AnalysisRunPageContent() {
     return (
       <div className="container mx-auto px-4 py-8">
         {breadcrumb}
-        <div
-          className="rounded border border-red-300 bg-red-50 p-4 text-sm text-red-700 dark:border-red-800 dark:bg-red-900/20 dark:text-red-300"
-          data-testid="analysis-run-error"
-        >
-          {state.kind === 'notFound'
-            ? t('analysis.run.notFound')
-            : state.message}
+        <div data-testid="analysis-run-error">
+          <Alert variant="error">
+            <p className="text-sm text-red-700 dark:text-red-300">
+              {state.kind === 'notFound'
+                ? t('analysis.run.notFound')
+                : state.message}
+            </p>
+          </Alert>
         </div>
       </div>
     )
@@ -326,61 +326,64 @@ function AnalysisRunPageContent() {
       </div>
 
       {downloadError && (
-        <div
-          className="rounded border border-red-300 bg-red-50 p-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-900/20 dark:text-red-300"
-          role="alert"
-        >
-          {downloadError}
+        <div role="alert">
+          <Alert variant="error">
+            <p className="text-sm text-red-700 dark:text-red-300">
+              {downloadError}
+            </p>
+          </Alert>
         </div>
       )}
 
       {isRunActive(r.status) && (
-        <div
-          className="rounded border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800 dark:border-amber-900/60 dark:bg-amber-900/20 dark:text-amber-300"
-          role="status"
-          data-testid="analysis-run-active"
-        >
-          {t(`analysis.run.${r.status}`)}
+        <div role="status" data-testid="analysis-run-active">
+          <Alert variant="warning">
+            <p className="text-sm text-amber-800 dark:text-amber-300">
+              {t(`analysis.run.${r.status}`)}
+            </p>
+          </Alert>
         </div>
       )}
 
       {r.status === 'failed' && (
-        <div
-          className="rounded border border-red-300 bg-red-50 p-4 text-sm text-red-700 dark:border-red-800 dark:bg-red-900/20 dark:text-red-300"
-          role="alert"
-          data-testid="analysis-run-failed"
-        >
-          <p className="font-medium">{t('analysis.run.failed')}</p>
-          {r.error_message && <p className="mt-1">{r.error_message}</p>}
+        <div role="alert" data-testid="analysis-run-failed">
+          <Alert variant="error">
+            <div className="text-sm text-red-700 dark:text-red-300">
+              <p className="font-medium">{t('analysis.run.failed')}</p>
+              {r.error_message && <p className="mt-1">{r.error_message}</p>}
+            </div>
+          </Alert>
         </div>
       )}
 
       {warnings.length > 0 && (
-        <div
-          className="rounded border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800 dark:border-amber-900/60 dark:bg-amber-900/20 dark:text-amber-300"
-          data-testid="analysis-run-warnings"
-        >
-          <p className="font-medium">
-            {t('analysis.run.warnings', { count: warnings.length })}
-          </p>
-          <ul className="mt-1 list-disc space-y-0.5 pl-5">
-            {warnings.map((w, i) => (
-              <li key={i} className="break-words">
-                {w}
-              </li>
-            ))}
-          </ul>
+        <div data-testid="analysis-run-warnings">
+          <Alert variant="warning">
+            <div className="text-sm text-amber-800 dark:text-amber-300">
+              <p className="font-medium">
+                {t('analysis.run.warnings', { count: warnings.length })}
+              </p>
+              <ul className="mt-1 list-disc space-y-0.5 pl-5">
+                {warnings.map((w, i) => (
+                  <li key={i} className="break-words">
+                    {w}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </Alert>
         </div>
       )}
 
       {r.status === 'completed' && (
         <>
           {estimatesError && (
-            <div
-              className="rounded border border-red-300 bg-red-50 p-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-900/20 dark:text-red-300"
-              role="alert"
-            >
-              {estimatesError}
+            <div role="alert">
+              <Alert variant="error">
+                <p className="text-sm text-red-700 dark:text-red-300">
+                  {estimatesError}
+                </p>
+              </Alert>
             </div>
           )}
           {!estimates && !estimatesError && (

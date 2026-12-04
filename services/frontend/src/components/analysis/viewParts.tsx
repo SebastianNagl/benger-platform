@@ -6,6 +6,8 @@
  * follows the analysis run page.
  */
 
+import { Alert } from '@/components/shared/Alert'
+import { Card } from '@/components/shared/Card'
 import { systemParts } from '@/lib/analysis/labels'
 import { MISSING } from '@/lib/analysis/results'
 import clsx from 'clsx'
@@ -26,10 +28,7 @@ export function ViewPanel({
   testId?: string
 }) {
   return (
-    <div
-      className="min-w-0 rounded-md border border-zinc-200 p-4 dark:border-zinc-800"
-      data-testid={testId}
-    >
+    <Card className="min-w-0 p-4" data-testid={testId}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <h3 className="text-sm font-semibold break-words text-zinc-900 dark:text-white">
@@ -44,7 +43,7 @@ export function ViewPanel({
         {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
       </div>
       <div className="mt-3 min-w-0">{children}</div>
-    </div>
+    </Card>
   )
 }
 
@@ -92,20 +91,19 @@ export function Notice({
   testId?: string
 }) {
   return (
-    <div
-      role={tone === 'error' ? 'alert' : 'status'}
-      data-testid={testId}
-      className={clsx(
-        'rounded-md border p-3 text-sm',
-        tone === 'error' &&
-          'border-red-300 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-900/20 dark:text-red-300',
-        tone === 'warning' &&
-          'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900/60 dark:bg-amber-900/20 dark:text-amber-300',
-        tone === 'info' &&
-          'border-zinc-200 bg-zinc-50 text-zinc-600 dark:border-zinc-800 dark:bg-zinc-800/40 dark:text-zinc-400',
-      )}
-    >
-      {children}
+    <div role={tone === 'error' ? 'alert' : 'status'} data-testid={testId}>
+      <Alert variant={tone}>
+        <div
+          className={clsx(
+            'text-sm',
+            tone === 'error' && 'text-red-700 dark:text-red-300',
+            tone === 'warning' && 'text-amber-800 dark:text-amber-300',
+            tone === 'info' && 'text-zinc-600 dark:text-zinc-400',
+          )}
+        >
+          {children}
+        </div>
+      </Alert>
     </div>
   )
 }

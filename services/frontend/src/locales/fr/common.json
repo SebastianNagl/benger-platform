@@ -1467,7 +1467,10 @@
       "cancel": "Annuler",
       "saving": "Enregistrement...",
       "titlePlaceholder": "Ajouter une description...",
-      "addDescription": "Ajouter une description"
+      "addDescription": "Ajouter une description",
+      "editTitle": "Modifier le titre",
+      "editDescription": "Modifier la description",
+      "changeIcon": "Modifier l'icône du projet"
     },
     "sharing": {
       "title": "Partage individuel",
@@ -2896,8 +2899,12 @@
         "message": "{updated_by_username} a mis à jour la configuration d'annotation du projet « {project_title} »"
       },
       "evaluation_completed": {
-        "title": "Évaluation terminée : {task_name}",
-        "message": "L'évaluation du modèle « {model_name} » pour la tâche « {task_name} » s'est terminée avec succès."
+        "title": "Évaluation terminée : {project_title}",
+        "message": "{samples_evaluated} réponses évaluées.",
+        "extras": [
+          ["pass_rate_percent", " Taux de réussite : {pass_rate_percent} %."],
+          ["samples_errored", " {samples_errored} non notées (erreur)."]
+        ]
       },
       "evaluation_failed": {
         "title": "Échec de l'évaluation : {project_name}",
@@ -2944,16 +2951,26 @@
         "message": "Le lot d'annotations de la tâche « {task_name} » est terminé"
       },
       "task_assigned": {
-        "title": "Tâche attribuée : {task_name}",
-        "message": "La tâche « {task_name} » vous a été attribuée"
+        "title": "Nouvelles tâches : {project_title}",
+        "message": "{assigned_by} vous a attribué {task_count} tâche(s) dans le projet « {project_title} ».",
+        "extras": [
+          ["priority", " Priorité : {priority}."],
+          ["due_on", " Échéance : {due_on}."],
+          ["notes", "\nNotes : {notes}"]
+        ]
       },
       "korrektur_assigned": {
         "title": "Correction attribuée : {project_title}",
-        "message": "{assigned_by} vous a attribué {count} élément(s) de correction dans le projet « {project_title} »"
+        "message": "{assigned_by} vous a attribué {count} élément(s) de correction dans le projet « {project_title} ».",
+        "extras": [
+          ["priority", " Priorité : {priority}."],
+          ["due_on", " Échéance : {due_on}."],
+          ["notes", "\nRemarque : {notes}"]
+        ]
       },
       "task_assignment_removed": {
-        "title": "Attribution de tâche retirée : {task_name}",
-        "message": "Votre attribution à la tâche « {task_name} » a été retirée"
+        "title": "Attribution de tâche retirée : {project_title}",
+        "message": "Votre attribution à une tâche du projet « {project_title} » a été retirée."
       },
       "task_due_soon": {
         "title": "Tâche bientôt à échéance : {task_name}",
@@ -2976,8 +2993,8 @@
         "message": "{new_member_name} ({new_member_email}) a rejoint votre organisation"
       },
       "llm_generation_completed": {
-        "title": "Génération LLM terminée : {task_name}",
-        "message": "La génération LLM pour la tâche « {task_name} » s'est terminée avec succès."
+        "title": "Génération terminée : {project_title}",
+        "message": "{responses_generated} réponses générées sur {total_expected}."
       },
       "llm_generation_failed": {
         "title": "Échec de la génération : {project_name}",
@@ -3018,6 +3035,10 @@
       "profile_confirmation_due": {
         "title": "Confirmation du profil à effectuer",
         "message": "Veuillez confirmer votre profil de recherche avant le {deadline}. Rendez-vous sur votre page de profil pour vérifier et confirmer vos données."
+      },
+      "member_added_to_group": {
+        "title": "Ajout au groupe {group_name}",
+        "message": "{added_by_name} vous a ajouté(e) au groupe {group_name} de {organization_name} (rôle : {group_role})."
       }
     }
   },
@@ -7324,11 +7345,8 @@
     "tabs": {
       "review": "Relecture",
       "reference": "Référence",
-      "falloesungGrade": "Notation (résolution de cas standard)",
       "falloesungLlmReference": "Pré-évaluation LLM (comparaison, non reprise)",
-      "customGrade": "Notation (grille personnalisée)",
       "customLlmReference": "Pré-évaluation LLM (comparaison, non reprise)",
-      "rubricGrade": "Notation (grille d'évaluation)",
       "rubricLlmReference": "Pré-évaluation IA (comparaison, non reprise)"
     },
     "comments": {
@@ -7541,7 +7559,8 @@
       "close": "Fermer"
     },
     "breadcrumb": {
-      "ariaLabel": "Fil d'Ariane"
+      "ariaLabel": "Fil d'Ariane",
+      "home": "Accueil"
     },
     "itemStepper": {
       "previous": "Élément précédent",

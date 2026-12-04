@@ -1,5 +1,7 @@
 'use client'
 
+import { Badge } from '@/components/shared/Badge'
+import { Card } from '@/components/shared/Card'
 import { useI18n } from '@/contexts/I18nContext'
 import { isDemoHost } from '@/lib/utils/subdomain'
 import { XMarkIcon } from '@heroicons/react/24/outline'
@@ -31,20 +33,20 @@ export function DemoEnvBadge() {
   return (
     <>
       <div className="fixed right-4 bottom-4 z-50">
-        <button
-          type="button"
+        <Badge
+          variant="secondary"
           onClick={() => setOpen((o) => !o)}
-          className="flex items-center gap-2 rounded-full border border-zinc-300 bg-zinc-100 px-3 py-1.5 text-xs font-medium text-zinc-700 shadow-sm transition-colors duration-200 hover:bg-zinc-200 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700"
+          className="gap-2"
           title={body}
           aria-expanded={open}
         >
           <span className="h-2 w-2 rounded-full bg-zinc-500 dark:bg-zinc-400" />
           {label}
-        </button>
+        </Badge>
       </div>
       {open && (
         <div className="fixed right-4 bottom-16 z-50">
-          <div className="max-w-sm rounded-lg border border-zinc-200 bg-white p-4 shadow-lg dark:border-zinc-700 dark:bg-zinc-800">
+          <Card className="max-w-sm p-4 shadow-lg">
             <div className="mb-2 flex items-start justify-between gap-4">
               <h3 className="text-sm font-medium text-zinc-900 dark:text-zinc-100">
                 {label}
@@ -59,7 +61,7 @@ export function DemoEnvBadge() {
               </button>
             </div>
             <p className="text-xs text-zinc-600 dark:text-zinc-400">{body}</p>
-          </div>
+          </Card>
         </div>
       )}
     </>

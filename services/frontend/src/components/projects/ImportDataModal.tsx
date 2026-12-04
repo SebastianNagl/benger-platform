@@ -16,6 +16,7 @@
 
 import { CloudImportPanel } from '@/components/projects/import/CloudImportPanel'
 import { ImportSourceTabs } from '@/components/projects/import/ImportSourceTabs'
+import { Alert } from '@/components/shared/Alert'
 import { Button } from '@/components/shared/Button'
 import { Dialog } from '@/components/shared/Dialog'
 import { useToast } from '@/components/shared/Toast'
@@ -39,10 +40,7 @@ import {
 import { formatDateTime } from '@/lib/reports/format'
 import { logger } from '@/lib/utils/logger'
 import { useProjectStore } from '@/stores/projectStore'
-import {
-  ArrowPathIcon,
-  ExclamationTriangleIcon,
-} from '@heroicons/react/24/outline'
+import { ArrowPathIcon } from '@heroicons/react/24/outline'
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 
 interface ImportDataModalProps {
@@ -402,39 +400,36 @@ export function ImportDataModal({
       >
         <div className="space-y-4">
           {validationErrors.length > 0 && (
-            <div className="rounded-lg border border-red-200 bg-red-50 p-4 dark:border-red-800 dark:bg-red-900/20">
-              <div className="flex items-start space-x-2">
-                <ExclamationTriangleIcon className="mt-0.5 h-5 w-5 shrink-0 text-red-600 dark:text-red-400" />
-                <div className="flex-1">
-                  <h4 className="text-sm font-medium text-red-900 dark:text-red-100">
-                    {t('tasks.importModal.validationError')}
-                  </h4>
-                  <p className="mt-1 text-sm text-red-800 dark:text-red-200">
-                    {t('tasks.importModal.validationErrorDescription')}
+            <Alert variant="error">
+              <div>
+                <h4 className="text-sm font-medium text-red-900 dark:text-red-100">
+                  {t('tasks.importModal.validationError')}
+                </h4>
+                <p className="mt-1 text-sm text-red-800 dark:text-red-200">
+                  {t('tasks.importModal.validationErrorDescription')}
+                </p>
+                {validationErrors.map((error, index) => (
+                  <p
+                    key={index}
+                    className="mt-2 rounded bg-red-100 p-2 font-mono text-sm text-red-700 dark:bg-red-900/30 dark:text-red-300"
+                  >
+                    {error}
                   </p>
-                  {validationErrors.map((error, index) => (
-                    <p
-                      key={index}
-                      className="mt-2 rounded bg-red-100 p-2 font-mono text-sm text-red-700 dark:bg-red-900/30 dark:text-red-300"
-                    >
-                      {error}
-                    </p>
-                  ))}
-                  <div className="mt-3 flex gap-2">
-                    <Button
-                      variant="outline"
-                      onClick={() => handleImport(parsedData)}
-                      className="text-xs"
-                    >
-                      {t('tasks.importModal.importAnyway')}
-                    </Button>
-                    <span className="self-center text-xs text-red-600 dark:text-red-400">
-                      {t('tasks.importModal.orUseFieldMapping')}
-                    </span>
-                  </div>
+                ))}
+                <div className="mt-3 flex gap-2">
+                  <Button
+                    variant="outline"
+                    onClick={() => handleImport(parsedData)}
+                    className="text-xs"
+                  >
+                    {t('tasks.importModal.importAnyway')}
+                  </Button>
+                  <span className="self-center text-xs text-red-600 dark:text-red-400">
+                    {t('tasks.importModal.orUseFieldMapping')}
+                  </span>
                 </div>
               </div>
-            </div>
+            </Alert>
           )}
 
           <ImportPreviewWithMapping
@@ -465,45 +460,42 @@ export function ImportDataModal({
         </p>
 
         {(templateFields.length > 0 || optionalFields.length > 0) && (
-          <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 dark:border-amber-800 dark:bg-amber-900/20">
-            <div className="flex items-start space-x-2">
-              <ExclamationTriangleIcon className="mt-0.5 h-5 w-5 shrink-0 text-amber-600 dark:text-amber-400" />
-              <div className="flex-1">
-                <h4 className="text-sm font-medium text-amber-900 dark:text-amber-100">
-                  {t('tasks.importModal.fieldRequirements')}
-                </h4>
-                <p className="mt-1 text-sm text-amber-800 dark:text-amber-200">
-                  {t('tasks.importModal.fieldRequirementsDescription')}
-                </p>
-                <div
-                  className="mt-2 flex flex-wrap gap-2"
-                  data-testid="import-required-fields"
-                >
-                  {templateFields.map((field) => (
-                    <code
-                      key={field}
-                      className="inline-flex items-center rounded bg-amber-100 px-2 py-1 font-mono text-xs text-amber-800 dark:bg-amber-800 dark:text-amber-200"
-                    >
-                      ${field}
-                    </code>
-                  ))}
-                </div>
-                {optionalFields.length > 0 && (
-                  <p
-                    className="mt-2 text-xs text-amber-700 dark:text-amber-300"
-                    data-testid="import-optional-fields"
+          <Alert variant="warning">
+            <div>
+              <h4 className="text-sm font-medium text-amber-900 dark:text-amber-100">
+                {t('tasks.importModal.fieldRequirements')}
+              </h4>
+              <p className="mt-1 text-sm text-amber-800 dark:text-amber-200">
+                {t('tasks.importModal.fieldRequirementsDescription')}
+              </p>
+              <div
+                className="mt-2 flex flex-wrap gap-2"
+                data-testid="import-required-fields"
+              >
+                {templateFields.map((field) => (
+                  <code
+                    key={field}
+                    className="inline-flex items-center rounded bg-amber-100 px-2 py-1 font-mono text-xs text-amber-800 dark:bg-amber-800 dark:text-amber-200"
                   >
-                    {t('tasks.importModal.optionalFields', {
-                      fields: optionalFields.map((f) => `$${f}`).join(', '),
-                    })}
-                  </p>
-                )}
-                <p className="mt-2 text-xs text-amber-700 dark:text-amber-300">
-                  {t('tasks.importModal.missingFieldsWarning')}
-                </p>
+                    ${field}
+                  </code>
+                ))}
               </div>
+              {optionalFields.length > 0 && (
+                <p
+                  className="mt-2 text-xs text-amber-700 dark:text-amber-300"
+                  data-testid="import-optional-fields"
+                >
+                  {t('tasks.importModal.optionalFields', {
+                    fields: optionalFields.map((f) => `$${f}`).join(', '),
+                  })}
+                </p>
+              )}
+              <p className="mt-2 text-xs text-amber-700 dark:text-amber-300">
+                {t('tasks.importModal.missingFieldsWarning')}
+              </p>
             </div>
-          </div>
+          </Alert>
         )}
 
         <ImportSourceTabs

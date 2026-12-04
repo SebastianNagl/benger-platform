@@ -11,6 +11,7 @@
  * series colour.
  */
 
+import { FloatingPanel } from '@/components/shared/FloatingPanel'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 
 export const FALLBACK_WIDTH = 640
@@ -86,12 +87,12 @@ export function ChartTooltip({
   if (!tip) return null
   const left = Math.min(Math.max(tip.x + 12, 4), Math.max(4, width - 220))
   return (
-    <div
-      className="pointer-events-none absolute z-10 w-max max-w-[210px] rounded-md border border-zinc-200 bg-white px-2.5 py-1.5 text-xs text-zinc-700 shadow-md dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
+    <FloatingPanel
+      className="pointer-events-none absolute z-10 w-max max-w-[210px] px-2.5 py-1.5 text-xs text-zinc-700 dark:text-zinc-200"
       style={{ left, top: Math.max(0, tip.y - 8) }}
       role="tooltip"
     >
       {tip.content}
-    </div>
+    </FloatingPanel>
   )
 }

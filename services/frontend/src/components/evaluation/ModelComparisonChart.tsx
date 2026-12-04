@@ -8,6 +8,8 @@
 
 'use client'
 
+import { Alert } from '@/components/shared/Alert'
+import { Card } from '@/components/shared/Card'
 import { useI18n } from '@/contexts/I18nContext'
 import { formatDecimal } from '@/lib/i18n/locales'
 import {
@@ -127,17 +129,19 @@ export function ModelComparisonChart({
   // comma-joined list is revealed only when the <details> is expanded.
   const MissingDataWarning = () =>
     modelsWithMissingData.size > 0 ? (
-      <details className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-700 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-400">
-        <summary className="cursor-pointer">
-          <strong>{t('evaluation.modelComparison.missingData')}:</strong>{' '}
-          {t('evaluation.modelComparison.missingDataSummary', {
-            count: modelsWithMissingData.size,
-          })}
-        </summary>
-        <div className="mt-2 wrap-break-word">
-          {Array.from(modelsWithMissingData).join(', ')}
-        </div>
-      </details>
+      <Alert variant="warning" className="mb-3">
+        <details className="text-sm text-amber-700 dark:text-amber-400">
+          <summary className="cursor-pointer">
+            <strong>{t('evaluation.modelComparison.missingData')}:</strong>{' '}
+            {t('evaluation.modelComparison.missingDataSummary', {
+              count: modelsWithMissingData.size,
+            })}
+          </summary>
+          <div className="mt-2 wrap-break-word">
+            {Array.from(modelsWithMissingData).join(', ')}
+          </div>
+        </details>
+      </Alert>
     ) : null
 
   if (visualizationType === 'radar') {
@@ -251,7 +255,7 @@ export function ModelComparisonChart({
       </ResponsiveContainer>
 
       {/* Model performance summary table */}
-      <div className="mt-4 overflow-x-auto rounded-lg border border-zinc-200 dark:border-zinc-700">
+      <Card className="mt-4 overflow-x-auto">
         <table className="w-full text-sm">
           <thead className="bg-zinc-50 dark:bg-zinc-800">
             <tr>
@@ -344,7 +348,7 @@ export function ModelComparisonChart({
             })}
           </tbody>
         </table>
-      </div>
+      </Card>
     </div>
   )
 }

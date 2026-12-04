@@ -3,6 +3,7 @@
 import { CloudImportPanel } from '@/components/projects/import/CloudImportPanel'
 import { ImportSourceTabs } from '@/components/projects/import/ImportSourceTabs'
 import { Alert } from '@/components/shared/Alert'
+import { Card } from '@/components/shared/Card'
 import { useI18n } from '@/contexts/I18nContext'
 import { useSlot } from '@/lib/extensions/slots'
 
@@ -126,7 +127,7 @@ export function StepDataImport({
       />
 
       {dataColumns.length > 0 && (
-        <div className="rounded-lg border border-zinc-200 p-3 dark:border-zinc-700">
+        <Card className="p-3">
           <p className="mb-2 text-xs font-medium text-zinc-700 dark:text-zinc-300">
             {t('projects.creation.wizard.step2.detectedColumns')}
           </p>
@@ -140,7 +141,7 @@ export function StepDataImport({
               </span>
             ))}
           </div>
-        </div>
+        </Card>
       )}
 
       <div className="rounded-lg bg-zinc-50 p-4 dark:bg-zinc-800/50">

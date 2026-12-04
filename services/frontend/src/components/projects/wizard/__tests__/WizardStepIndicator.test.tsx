@@ -42,4 +42,25 @@ describe('WizardStepIndicator', () => {
     screen.getByTestId('wizard-step-dot-4').click()
     expect(onStepClick).toHaveBeenCalledWith(3)
   })
+
+  it('names every dot by its number and step, and marks the current one', () => {
+    render(
+      <WizardStepIndicator
+        steps={steps}
+        currentStepIndex={2}
+        onStepClick={jest.fn()}
+      />,
+    )
+    // A done step shows only a check icon: the name must not depend on it.
+    expect(
+      screen.getByRole('button', { name: '1. Step 1' }),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '3. Step 3' })).toHaveAttribute(
+      'aria-current',
+      'step',
+    )
+    expect(
+      screen.getByRole('button', { name: '5. Step 5' }),
+    ).not.toHaveAttribute('aria-current')
+  })
 })

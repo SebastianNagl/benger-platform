@@ -624,13 +624,14 @@ describe('AuthButton', () => {
         'w-60',
         'bg-white',
         'dark:bg-zinc-800',
-        'border',
-        'border-zinc-200',
-        'dark:border-zinc-700',
+        // the shared FloatingPanel look: a ring, no border
+        'ring-1',
+        'ring-black/5',
         'rounded-lg',
         'shadow-lg',
         'z-50',
       )
+      expect(dropdown).not.toHaveClass('border')
     })
 
     it('rotates chevron icon when dropdown is open', async () => {

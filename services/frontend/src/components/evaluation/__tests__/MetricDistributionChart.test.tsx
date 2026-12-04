@@ -635,9 +635,7 @@ describe('MetricDistributionChart', () => {
         <MetricDistributionChart data={mockDistributionData} />,
       )
 
-      const statsContainer = container.querySelector(
-        '.bg-zinc-50.p-4.rounded-lg',
-      )
+      const statsContainer = container.querySelector('.grid.p-4.rounded-lg')
       expect(statsContainer).toBeInTheDocument()
       expect(statsContainer).toHaveClass('grid')
     })

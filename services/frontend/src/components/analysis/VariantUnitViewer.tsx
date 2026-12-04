@@ -16,6 +16,7 @@
  * fetches one and opens each answer's request with `RequestRecordLoader`.
  */
 
+import { Card } from '@/components/shared/Card'
 import { useI18n } from '@/contexts/I18nContext'
 import { levelText } from '@/lib/analysis/labels'
 import { MISSING } from '@/lib/analysis/results'
@@ -78,117 +79,116 @@ function Answer({
     a.localeCompare(b, undefined, { numeric: true }),
   )
   return (
-    <li
-      className="min-w-0 rounded-md border border-zinc-200 p-3 dark:border-zinc-800"
-      data-testid="unit-answer"
-    >
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-500 dark:text-zinc-400">
-        <span className="font-medium text-zinc-700 dark:text-zinc-300">
-          {t('analysis.views.unit.run', { run: g.run_index + 1 })}
-        </span>
-        <SystemName systemKey={g.system_key} />
-        {g.structure_key && (
-          <span className="font-mono">{g.structure_key}</span>
-        )}
-        {g.refusal && (
-          <span className="font-medium text-amber-700 dark:text-amber-400">
-            {t('analysis.views.unit.refusal')}
+    <li className="min-w-0" data-testid="unit-answer">
+      <Card className="p-3">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-500 dark:text-zinc-400">
+          <span className="font-medium text-zinc-700 dark:text-zinc-300">
+            {t('analysis.views.unit.run', { run: g.run_index + 1 })}
           </span>
-        )}
-        {g.parse_status && g.parse_status !== 'success' && (
-          <span className="font-medium text-amber-700 dark:text-amber-400">
-            {t('analysis.views.unit.parseStatus', { status: g.parse_status })}
-          </span>
-        )}
-        {g.retried && <span>{t('analysis.views.unit.retried')}</span>}
-      </div>
-      {fields.length > 0 ? (
-        <dl className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm">
-          {fields.map(([name, value]) => (
-            <div key={name} className="flex min-w-0 gap-1.5">
-              <dt className="font-mono text-xs leading-5 text-zinc-500 dark:text-zinc-400">
-                {name}
-              </dt>
-              <dd className="font-semibold break-words text-zinc-900 tabular-nums dark:text-zinc-100">
-                <FieldValue value={value} />
-              </dd>
-            </div>
-          ))}
-        </dl>
-      ) : (
-        <p className="mt-2 text-sm text-zinc-500 italic dark:text-zinc-400">
-          {t('analysis.views.unit.noValues')}
-        </p>
-      )}
-      <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs">
-        {g.response !== null && g.response !== '' && (
-          <button
-            type="button"
-            className="font-medium text-emerald-700 hover:underline dark:text-emerald-400"
-            onClick={() => setShowText((v) => !v)}
-            aria-expanded={showText}
-          >
-            {showText
-              ? t('analysis.views.unit.hideAnswer')
-              : t('analysis.views.unit.showAnswer')}
-          </button>
-        )}
-        {requestView && (
-          <button
-            type="button"
-            className="font-medium text-emerald-700 hover:underline disabled:cursor-not-allowed disabled:text-zinc-400 disabled:no-underline dark:text-emerald-400 dark:disabled:text-zinc-500"
-            onClick={() => setShowRequest((v) => !v)}
-            aria-expanded={showRequest}
-            disabled={!g.has_request_record && !g.request_sha256}
-            title={
-              g.has_request_record || g.request_sha256
-                ? undefined
-                : t('analysis.views.unit.noRequest')
-            }
-            data-testid="unit-answer-request"
-          >
-            {showRequest
-              ? t('analysis.views.unit.hideRequest')
-              : t('analysis.views.unit.showRequest')}
-          </button>
-        )}
-        {g.request_sha256 && (
-          <span className="min-w-0 text-zinc-500 dark:text-zinc-400">
-            SHA-256 <ShortHash value={g.request_sha256} />
-          </span>
-        )}
-        {g.hash_check === 'record_missing' && (
-          <span
-            className="min-w-0 text-zinc-500 dark:text-zinc-400"
-            data-testid="unit-answer-hash-unverifiable"
-          >
-            {t('generations.detail.request.hashUnverifiable')}
-          </span>
-        )}
-        {g.hash_check === 'mismatch' && (
-          <span
-            className="inline-flex min-w-0 items-center gap-1 font-medium text-red-700 dark:text-red-400"
-            data-testid="unit-answer-hash-mismatch"
-          >
-            <ExclamationTriangleIcon
-              className="h-4 w-4 shrink-0"
-              aria-hidden="true"
-            />
-            {t('generations.detail.request.hashMismatch')}
-          </span>
-        )}
-      </div>
-      {showText && (
-        <pre className="mt-2 max-h-60 overflow-auto rounded-md bg-zinc-50 p-2 font-mono text-xs break-words whitespace-pre-wrap text-zinc-800 dark:bg-zinc-800/60 dark:text-zinc-200">
-          {g.response}
-          {g.response_truncated ? '…' : ''}
-        </pre>
-      )}
-      {showRequest && requestView && (
-        <div className="mt-3 border-t border-zinc-200 pt-3 dark:border-zinc-800">
-          {requestView(g)}
+          <SystemName systemKey={g.system_key} />
+          {g.structure_key && (
+            <span className="font-mono">{g.structure_key}</span>
+          )}
+          {g.refusal && (
+            <span className="font-medium text-amber-700 dark:text-amber-400">
+              {t('analysis.views.unit.refusal')}
+            </span>
+          )}
+          {g.parse_status && g.parse_status !== 'success' && (
+            <span className="font-medium text-amber-700 dark:text-amber-400">
+              {t('analysis.views.unit.parseStatus', { status: g.parse_status })}
+            </span>
+          )}
+          {g.retried && <span>{t('analysis.views.unit.retried')}</span>}
         </div>
-      )}
+        {fields.length > 0 ? (
+          <dl className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm">
+            {fields.map(([name, value]) => (
+              <div key={name} className="flex min-w-0 gap-1.5">
+                <dt className="font-mono text-xs leading-5 text-zinc-500 dark:text-zinc-400">
+                  {name}
+                </dt>
+                <dd className="font-semibold break-words text-zinc-900 tabular-nums dark:text-zinc-100">
+                  <FieldValue value={value} />
+                </dd>
+              </div>
+            ))}
+          </dl>
+        ) : (
+          <p className="mt-2 text-sm text-zinc-500 italic dark:text-zinc-400">
+            {t('analysis.views.unit.noValues')}
+          </p>
+        )}
+        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs">
+          {g.response !== null && g.response !== '' && (
+            <button
+              type="button"
+              className="font-medium text-emerald-700 hover:underline dark:text-emerald-400"
+              onClick={() => setShowText((v) => !v)}
+              aria-expanded={showText}
+            >
+              {showText
+                ? t('analysis.views.unit.hideAnswer')
+                : t('analysis.views.unit.showAnswer')}
+            </button>
+          )}
+          {requestView && (
+            <button
+              type="button"
+              className="font-medium text-emerald-700 hover:underline disabled:cursor-not-allowed disabled:text-zinc-400 disabled:no-underline dark:text-emerald-400 dark:disabled:text-zinc-500"
+              onClick={() => setShowRequest((v) => !v)}
+              aria-expanded={showRequest}
+              disabled={!g.has_request_record && !g.request_sha256}
+              title={
+                g.has_request_record || g.request_sha256
+                  ? undefined
+                  : t('analysis.views.unit.noRequest')
+              }
+              data-testid="unit-answer-request"
+            >
+              {showRequest
+                ? t('analysis.views.unit.hideRequest')
+                : t('analysis.views.unit.showRequest')}
+            </button>
+          )}
+          {g.request_sha256 && (
+            <span className="min-w-0 text-zinc-500 dark:text-zinc-400">
+              SHA-256 <ShortHash value={g.request_sha256} />
+            </span>
+          )}
+          {g.hash_check === 'record_missing' && (
+            <span
+              className="min-w-0 text-zinc-500 dark:text-zinc-400"
+              data-testid="unit-answer-hash-unverifiable"
+            >
+              {t('generations.detail.request.hashUnverifiable')}
+            </span>
+          )}
+          {g.hash_check === 'mismatch' && (
+            <span
+              className="inline-flex min-w-0 items-center gap-1 font-medium text-red-700 dark:text-red-400"
+              data-testid="unit-answer-hash-mismatch"
+            >
+              <ExclamationTriangleIcon
+                className="h-4 w-4 shrink-0"
+                aria-hidden="true"
+              />
+              {t('generations.detail.request.hashMismatch')}
+            </span>
+          )}
+        </div>
+        {showText && (
+          <pre className="mt-2 max-h-60 overflow-auto rounded-md bg-zinc-50 p-2 font-mono text-xs break-words whitespace-pre-wrap text-zinc-800 dark:bg-zinc-800/60 dark:text-zinc-200">
+            {g.response}
+            {g.response_truncated ? '…' : ''}
+          </pre>
+        )}
+        {showRequest && requestView && (
+          <div className="mt-3 border-t border-zinc-200 pt-3 dark:border-zinc-800">
+            {requestView(g)}
+          </div>
+        )}
+      </Card>
     </li>
   )
 }
@@ -209,8 +209,8 @@ function TextBox({ text }: { text: UnitText }) {
         {text.path}
         {text.kind === 'free' && ` · ${t('analysis.views.unit.free')}`}
       </p>
-      <p
-        className="rounded-md border border-zinc-200 bg-zinc-50 p-3 text-sm leading-relaxed break-words whitespace-pre-wrap text-zinc-800 dark:border-zinc-700 dark:bg-zinc-800/60 dark:text-zinc-200"
+      <Card
+        className="p-3 text-sm leading-relaxed break-words whitespace-pre-wrap text-zinc-800 dark:text-zinc-200"
         data-testid="unit-text"
       >
         {segments(text.text ?? '', text.spans).map((piece, i) =>
@@ -227,7 +227,7 @@ function TextBox({ text }: { text: UnitText }) {
           ),
         )}
         {text.truncated && '…'}
-      </p>
+      </Card>
     </div>
   )
 }

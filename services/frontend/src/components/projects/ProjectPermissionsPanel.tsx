@@ -26,6 +26,7 @@
 
 'use client'
 
+import { Alert } from '@/components/shared/Alert'
 import { useAutoSave } from '@/components/shared/AutoSave'
 import { Label } from '@/components/shared/Label'
 import {
@@ -437,11 +438,10 @@ export function ProjectPermissionsPanel({
       )}
 
       {error && (
-        <div
-          className="rounded-md bg-red-50 p-4 dark:bg-red-900/20"
-          data-testid="project-permissions-error"
-        >
-          <p className="text-sm text-red-800 dark:text-red-200">{error}</p>
+        <div data-testid="project-permissions-error">
+          <Alert variant="error">
+            <p className="text-sm text-red-800 dark:text-red-200">{error}</p>
+          </Alert>
         </div>
       )}
 
@@ -462,7 +462,7 @@ export function ProjectPermissionsPanel({
           </p>
           <div className="mt-3 space-y-3">
             <label
-              className="flex cursor-pointer items-start space-x-3 rounded-lg border border-zinc-200 p-4 transition-colors hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-800/50"
+              className="flex cursor-pointer items-start space-x-3"
               data-testid="private-option"
             >
               <input
@@ -486,7 +486,7 @@ export function ProjectPermissionsPanel({
             </label>
 
             <label
-              className="flex cursor-pointer items-start space-x-3 rounded-lg border border-zinc-200 p-4 transition-colors hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-800/50"
+              className="flex cursor-pointer items-start space-x-3"
               data-testid="organization-option"
             >
               <input
@@ -508,7 +508,7 @@ export function ProjectPermissionsPanel({
             </label>
 
             <label
-              className="flex cursor-pointer items-start space-x-3 rounded-lg border border-zinc-200 p-4 transition-colors hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-800/50"
+              className="flex cursor-pointer items-start space-x-3"
               data-testid="public-option"
             >
               <input
@@ -532,13 +532,16 @@ export function ProjectPermissionsPanel({
         </div>
 
         {lmsOrganizations.length > 0 && (
-          <div
-            className="rounded-md border border-zinc-200 bg-zinc-50 p-3 text-sm text-zinc-700 dark:border-zinc-700 dark:bg-zinc-800/50 dark:text-zinc-300"
-            data-testid="project-permissions-lms-note"
-          >
-            {t('project.permissions.lmsNote', {
-              organizations: lmsOrganizations.map((org) => org.name).join(', '),
-            })}
+          <div data-testid="project-permissions-lms-note">
+            <Alert variant="info">
+              <p className="text-sm text-zinc-700 dark:text-zinc-300">
+                {t('project.permissions.lmsNote', {
+                  organizations: lmsOrganizations
+                    .map((org) => org.name)
+                    .join(', '),
+                })}
+              </p>
+            </Alert>
           </div>
         )}
 
@@ -578,7 +581,7 @@ export function ProjectPermissionsPanel({
                   return (
                     <div key={org.id}>
                       <label
-                        className="flex cursor-pointer items-center space-x-3 rounded-lg border border-zinc-200 p-3 transition-colors hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-800/50"
+                        className="flex cursor-pointer items-center space-x-3"
                         data-testid={`organization-item-${org.id}`}
                       >
                         <input
@@ -677,7 +680,7 @@ export function ProjectPermissionsPanel({
             </p>
             <div className="mt-3 space-y-3">
               <label
-                className="flex cursor-pointer items-start space-x-3 rounded-lg border border-zinc-200 p-3 transition-colors hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-800/50"
+                className="flex cursor-pointer items-start space-x-3"
                 data-testid="public-role-annotator-option"
               >
                 <input
@@ -698,7 +701,7 @@ export function ProjectPermissionsPanel({
                 </div>
               </label>
               <label
-                className="flex cursor-pointer items-start space-x-3 rounded-lg border border-zinc-200 p-3 transition-colors hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-800/50"
+                className="flex cursor-pointer items-start space-x-3"
                 data-testid="public-role-contributor-option"
               >
                 <input

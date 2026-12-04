@@ -6,6 +6,7 @@
  */
 
 import { CopyValueButton } from '@/components/analysis/RunProvenance'
+import { Card } from '@/components/shared/Card'
 import { useI18n } from '@/contexts/I18nContext'
 import { MISSING } from '@/lib/analysis/results'
 import type { AnalysisFit, AnalysisRun } from '@/lib/api/analysis'
@@ -53,6 +54,7 @@ export function RunSpec({ run }: { run: AnalysisRun }) {
           <CopyValueButton value={json} label={t('analysis.spec.copy')} />
         </span>
       </div>
+      {/* eslint-disable-next-line no-restricted-syntax -- code block showing the run spec JSON */}
       <pre className="max-h-[32rem] overflow-auto rounded-lg border border-zinc-200 bg-zinc-50 p-3 font-mono text-xs leading-relaxed text-zinc-800 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200">
         {json}
       </pre>
@@ -76,7 +78,7 @@ export function RunFits({ fits }: { fits: readonly AnalysisFit[] }) {
     'px-3 py-2 text-left text-xs font-medium tracking-wider text-zinc-500 uppercase dark:text-zinc-400'
   const td = 'px-3 py-1.5 font-mono text-xs text-zinc-800 dark:text-zinc-200'
   return (
-    <div className="overflow-x-auto rounded-lg border border-zinc-200 dark:border-zinc-800">
+    <Card className="overflow-x-auto">
       <table
         className="min-w-full divide-y divide-zinc-200 dark:divide-zinc-800"
         data-testid="run-fits"
@@ -136,6 +138,6 @@ export function RunFits({ fits }: { fits: readonly AnalysisFit[] }) {
           })}
         </tbody>
       </table>
-    </div>
+    </Card>
   )
 }

@@ -76,6 +76,7 @@ jest.mock('@/contexts/I18nContext', () => ({
 
 // Mock Heroicons
 jest.mock('@heroicons/react/24/outline', () => ({
+  InformationCircleIcon: () => <div data-testid="info-circle-icon" />,
   ArrowRightIcon: () => <div data-testid="arrow-right-icon" />,
   CheckCircleIcon: () => <div data-testid="check-circle-icon" />,
   EqualsIcon: () => <div data-testid="equals-icon" />,

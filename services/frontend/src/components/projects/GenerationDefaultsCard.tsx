@@ -84,7 +84,7 @@ export function GenerationDefaultsCard({
           {/* 3-mode picker — controls per-model pre-fill when a
             model is added. recommended/minimum read each model's
             catalog metadata; custom uses the inputs below. */}
-          <div className="mb-4 rounded-md border border-zinc-200 bg-zinc-50 p-3 dark:border-zinc-700 dark:bg-zinc-800/40">
+          <div className="mb-4">
             <div className="mb-2 text-xs font-medium text-zinc-700 dark:text-zinc-300">
               {t('project.generationDefaults.modeLabel')}
             </div>

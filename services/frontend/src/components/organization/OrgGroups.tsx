@@ -9,8 +9,11 @@ import {
   GroupRealNamesSetting,
   RealNameMarker,
 } from '@/components/organization/RealNamesSetting'
+import { Alert } from '@/components/shared/Alert'
 import { Button } from '@/components/shared/Button'
+import { Card } from '@/components/shared/Card'
 import { Input } from '@/components/shared/Input'
+import { ItemGroup } from '@/components/shared/ItemGroup'
 import {
   Select,
   SelectContent,
@@ -473,15 +476,20 @@ export function OrgGroups({
             <div className="space-y-6">
               {/* Message banner */}
               {message && (
-                <div
-                  data-testid="org-groups-message"
-                  className={`rounded-md border p-4 text-sm ${
-                    message.type === 'success'
-                      ? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-400'
-                      : 'border-red-200 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-950/50 dark:text-red-400'
-                  }`}
-                >
-                  {message.text}
+                <div data-testid="org-groups-message">
+                  <Alert
+                    variant={message.type === 'success' ? 'success' : 'error'}
+                  >
+                    <p
+                      className={`text-sm ${
+                        message.type === 'success'
+                          ? 'text-emerald-700 dark:text-emerald-400'
+                          : 'text-red-700 dark:text-red-400'
+                      }`}
+                    >
+                      {message.text}
+                    </p>
+                  </Alert>
                 </div>
               )}
 
@@ -568,10 +576,7 @@ export function OrgGroups({
                   )}
 
                   {canManageMembersOf(selectedGroup) && (
-                    <form
-                      onSubmit={handleAddMember}
-                      className="rounded-lg border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-700 dark:bg-zinc-800/50"
-                    >
+                    <form onSubmit={handleAddMember}>
                       <label className="mb-2 block text-sm font-medium text-zinc-700 dark:text-zinc-300">
                         {t('admin.organizations.groups.addMemberLabel')}
                       </label>
@@ -656,7 +661,7 @@ export function OrgGroups({
                       {t('admin.organizations.groups.noMembers')}
                     </p>
                   ) : (
-                    <div className="divide-y divide-zinc-200 rounded-lg border border-zinc-200 dark:divide-zinc-700 dark:border-zinc-700">
+                    <Card className="divide-y divide-zinc-200 dark:divide-zinc-800">
                       {members.map((member) => {
                         const isBusy = memberLoading[member.user_id] || false
                         return (
@@ -751,53 +756,52 @@ export function OrgGroups({
                           </div>
                         )
                       })}
-                    </div>
+                    </Card>
                   )}
                 </div>
               ) : (
                 /* ── Group list ──────────────────────────────────────── */
                 <>
                   {isAdmin && (
-                    <form
-                      onSubmit={handleCreateGroup}
-                      className="rounded-lg border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-700 dark:bg-zinc-800/50"
-                    >
-                      <h3 className="mb-3 text-sm font-semibold text-zinc-900 dark:text-white">
-                        {t('admin.organizations.groups.createTitle')}
-                      </h3>
-                      <div className="space-y-3">
-                        <Input
-                          type="text"
-                          value={newName}
-                          onChange={(e) => setNewName(e.target.value)}
-                          placeholder={t(
-                            'admin.organizations.groups.namePlaceholder',
-                          )}
-                          data-testid="group-create-name"
-                        />
-                        <Input
-                          type="text"
-                          value={newDescription}
-                          onChange={(e) => setNewDescription(e.target.value)}
-                          placeholder={t(
-                            'admin.organizations.groups.descriptionPlaceholder',
-                          )}
-                          data-testid="group-create-description"
-                        />
-                        <div className="flex justify-end">
-                          <Button
-                            type="submit"
-                            variant="filled"
-                            disabled={creating || !newName.trim()}
-                            data-testid="group-create-submit"
-                          >
-                            {creating
-                              ? t('admin.organizations.groups.creating')
-                              : t('admin.organizations.groups.create')}
-                          </Button>
+                    <Card className="p-4">
+                      <form onSubmit={handleCreateGroup}>
+                        <h3 className="mb-3 text-sm font-semibold text-zinc-900 dark:text-white">
+                          {t('admin.organizations.groups.createTitle')}
+                        </h3>
+                        <div className="space-y-3">
+                          <Input
+                            type="text"
+                            value={newName}
+                            onChange={(e) => setNewName(e.target.value)}
+                            placeholder={t(
+                              'admin.organizations.groups.namePlaceholder',
+                            )}
+                            data-testid="group-create-name"
+                          />
+                          <Input
+                            type="text"
+                            value={newDescription}
+                            onChange={(e) => setNewDescription(e.target.value)}
+                            placeholder={t(
+                              'admin.organizations.groups.descriptionPlaceholder',
+                            )}
+                            data-testid="group-create-description"
+                          />
+                          <div className="flex justify-end">
+                            <Button
+                              type="submit"
+                              variant="filled"
+                              disabled={creating || !newName.trim()}
+                              data-testid="group-create-submit"
+                            >
+                              {creating
+                                ? t('admin.organizations.groups.creating')
+                                : t('admin.organizations.groups.create')}
+                            </Button>
+                          </div>
                         </div>
-                      </div>
-                    </form>
+                      </form>
+                    </Card>
                   )}
 
                   {groupsLoading ? (
@@ -805,11 +809,11 @@ export function OrgGroups({
                       {t('admin.organizations.groups.loading')}
                     </p>
                   ) : groups.length === 0 ? (
-                    <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-700 dark:bg-zinc-800/50">
+                    <Alert variant="info">
                       <p className="text-sm text-zinc-600 dark:text-zinc-400">
                         {t('admin.organizations.groups.noGroups')}
                       </p>
-                    </div>
+                    </Alert>
                   ) : (
                     <div className="space-y-3">
                       {groups.map((group) => {
@@ -817,10 +821,9 @@ export function OrgGroups({
                         const isEditing = editingGroupId === group.id
 
                         return (
-                          <div
+                          <ItemGroup
                             key={group.id}
                             data-testid={`group-row-${group.id}`}
-                            className="rounded-lg border border-zinc-200 bg-white p-4 dark:border-zinc-700 dark:bg-zinc-800"
                           >
                             {isEditing ? (
                               <div className="space-y-3">
@@ -967,7 +970,7 @@ export function OrgGroups({
                                 </div>
                               </div>
                             )}
-                          </div>
+                          </ItemGroup>
                         )
                       })}
                     </div>

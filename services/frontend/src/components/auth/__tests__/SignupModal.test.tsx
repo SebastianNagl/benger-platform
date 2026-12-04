@@ -742,12 +742,13 @@ describe('SignupModal Component', () => {
 
       await user.click(screen.getByRole('button', { name: 'Create account' }))
 
+      // The error sits in the shared Alert (error variant).
       const errorContainer = screen
         .getByText(/Password must be at least/)
-        .closest('div')
+        .closest('.rounded-lg')
       expect(errorContainer).toHaveClass(
         'dark:border-red-800',
-        'dark:bg-red-950/50',
+        'dark:bg-red-900/20',
       )
     })
   })

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 
+import { Card } from '@/components/shared/Card'
 import { useI18n } from '@/contexts/I18nContext'
 import { organizationsAPI } from '@/lib/api/organizations'
 import { useSlot } from '@/lib/extensions/slots'
@@ -81,10 +82,7 @@ export function ProjectBillingCard({ project }: Props) {
   }
 
   return (
-    <div
-      className="rounded-lg border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-900"
-      data-testid="project-billing-card"
-    >
+    <Card className="p-6" data-testid="project-billing-card">
       <h3 className="mb-6 text-lg font-semibold text-zinc-900 dark:text-white">
         {t('project.billing.title')}
       </h3>
@@ -105,6 +103,6 @@ export function ProjectBillingCard({ project }: Props) {
           )
         )}
       </div>
-    </div>
+    </Card>
   )
 }

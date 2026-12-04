@@ -19,6 +19,7 @@
 
 'use client'
 
+import { Alert } from '@/components/shared/Alert'
 import { Button } from '@/components/shared/Button'
 import { Dialog } from '@/components/shared/Dialog'
 import {
@@ -354,52 +355,52 @@ export function MergeResultsModal({
         )}
 
         {error && (
-          <div
-            role="alert"
-            className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200"
-            data-testid="merge-results-error"
-          >
-            {error}
+          <div role="alert" data-testid="merge-results-error">
+            <Alert variant="error">
+              <p className="text-sm text-red-800 dark:text-red-200">{error}</p>
+            </Alert>
           </div>
         )}
 
         {summary?.repeated && (
-          <div
-            className="rounded-md border border-zinc-200 bg-zinc-50 p-3 text-sm text-zinc-800 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200"
-            data-testid="merge-results-repeated"
-          >
-            {t('projects.mergeImport.alreadyMerged', {
-              date: formatDateTime(summary.repeated.completedAt, locale),
-            })}
+          <div data-testid="merge-results-repeated">
+            <Alert variant="info">
+              <p className="text-sm text-zinc-800 dark:text-zinc-200">
+                {t('projects.mergeImport.alreadyMerged', {
+                  date: formatDateTime(summary.repeated.completedAt, locale),
+                })}
+              </p>
+            </Alert>
           </div>
         )}
 
         {summary && !summary.repeated && (
-          <div
-            className="rounded-md border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-100"
-            data-testid="merge-results-summary"
-          >
-            <p>
-              {t('projects.mergeImport.summaryAdded', {
-                tasks: summary.matchedTasks,
-                generations: added.generations ?? 0,
-                evaluations: added.evaluations ?? 0,
-                rows: added.task_evaluations ?? 0,
-              })}
-            </p>
-            <p>
-              {t('projects.mergeImport.summarySkipped', {
-                generations: skipped.generations ?? 0,
-                evaluations: skipped.evaluations ?? 0,
-              })}
-            </p>
-            {summary.modelsAdded.length > 0 && (
-              <p>
-                {t('projects.mergeImport.summaryModels', {
-                  models: summary.modelsAdded.map(modelName).join(', '),
-                })}
-              </p>
-            )}
+          <div data-testid="merge-results-summary">
+            <Alert variant="success">
+              <div className="text-sm text-emerald-900 dark:text-emerald-100">
+                <p>
+                  {t('projects.mergeImport.summaryAdded', {
+                    tasks: summary.matchedTasks,
+                    generations: added.generations ?? 0,
+                    evaluations: added.evaluations ?? 0,
+                    rows: added.task_evaluations ?? 0,
+                  })}
+                </p>
+                <p>
+                  {t('projects.mergeImport.summarySkipped', {
+                    generations: skipped.generations ?? 0,
+                    evaluations: skipped.evaluations ?? 0,
+                  })}
+                </p>
+                {summary.modelsAdded.length > 0 && (
+                  <p>
+                    {t('projects.mergeImport.summaryModels', {
+                      models: summary.modelsAdded.map(modelName).join(', '),
+                    })}
+                  </p>
+                )}
+              </div>
+            </Alert>
           </div>
         )}
 

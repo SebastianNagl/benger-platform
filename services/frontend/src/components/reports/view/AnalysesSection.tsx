@@ -11,6 +11,7 @@
  * prose (`content.sections.analyses`), matched by run and exhibit id.
  */
 
+import { Alert } from '@/components/shared/Alert'
 import type { AnalysesSection as AnalysesContent } from '@/lib/api/reports'
 import { exhibitEstimates } from '@/lib/reports/analyses'
 import { formatCount, formatDate } from '@/lib/reports/format'
@@ -112,18 +113,19 @@ export function AnalysesSection({
                 </p>
               )}
               {run.warnings.length > 0 && (
-                <div
-                  className="mt-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-900/20 dark:text-amber-200"
-                  data-testid="report-analysis-warnings"
-                >
-                  <p className="font-medium">
-                    {t('reports.view.analyses.warnings')}
-                  </p>
-                  <ul className="mt-1 list-disc pl-5 [overflow-wrap:anywhere]">
-                    {run.warnings.map((w, i) => (
-                      <li key={i}>{w}</li>
-                    ))}
-                  </ul>
+                <div className="mt-3" data-testid="report-analysis-warnings">
+                  <Alert variant="warning">
+                    <div className="text-xs text-amber-900 dark:text-amber-200">
+                      <p className="font-medium">
+                        {t('reports.view.analyses.warnings')}
+                      </p>
+                      <ul className="mt-1 list-disc pl-5 [overflow-wrap:anywhere]">
+                        {run.warnings.map((w, i) => (
+                          <li key={i}>{w}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  </Alert>
                 </div>
               )}
               {run.truncated && (

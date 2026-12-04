@@ -1,5 +1,6 @@
 'use client'
 
+import { Card } from '@/components/shared/Card'
 import { formatCount, formatNumber } from '@/lib/reports/format'
 import type { SubjectDistribution } from '@/lib/reports/select'
 import {
@@ -75,9 +76,9 @@ export function PerSubjectDistribution({
       <SubHeading>{t('reports.view.perSubjectDistribution')}</SubHeading>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {subjects.map((subject) => (
-          <div
+          <Card
             key={subject.id}
-            className="rounded-md border border-zinc-200 p-3 dark:border-zinc-800"
+            className="p-3"
             data-testid="subject-histogram"
           >
             <div className="mb-1 flex items-baseline justify-between gap-2">
@@ -129,7 +130,7 @@ export function PerSubjectDistribution({
                 </BarChart>
               </ResponsiveContainer>
             </div>
-          </div>
+          </Card>
         ))}
       </div>
       <p className="mt-2 text-xs text-zinc-500 dark:text-zinc-400">

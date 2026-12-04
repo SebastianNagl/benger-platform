@@ -5,27 +5,10 @@ const require = createRequire(import.meta.url)
 
 const nextConfig = require('eslint-config-next/core-web-vitals')
 
-// Style guard (docs/development/ui-style.md): a raw text field that draws
-// its own frame (border, rounded corners or ring) instead of using the
-// shared Input, Textarea or Select, which carry the app's pill look.
-// Checkboxes, radios and other non-text inputs are not text fields. The
-// shared components themselves are exempt below.
-const OWN_FRAME = '/(^|\\s)(border|rounded|ring)(-[^\\s]+)?(\\s|$)/'
-const RAW_TEXT_FIELD =
-  "JSXOpeningElement[name.name=/^(input|textarea|select)$/]:not(:has(JSXAttribute[name.name='type'][value.value=/^(checkbox|radio|file|range|hidden|color)$/])) > JSXAttribute[name.name='className']"
-const rawFieldMessage =
-  'Use the shared Input, Textarea or Select (components/shared) instead of a raw field with its own border, rounding or ring; see docs/development/ui-style.md.'
-const styleGuardRule = [
-  'error',
-  {
-    selector: `${RAW_TEXT_FIELD} Literal[value=${OWN_FRAME}]`,
-    message: rawFieldMessage,
-  },
-  {
-    selector: `${RAW_TEXT_FIELD} TemplateElement[value.raw=${OWN_FRAME}]`,
-    message: rawFieldMessage,
-  },
-]
+// Style guard (docs/development/ui-style.md): raw text fields and hand-made
+// bordered boxes that should be shared components. The selectors live in
+// eslint-style-guard.cjs, where a test runs them on examples.
+const { styleGuardRule } = require('./eslint-style-guard.cjs')
 
 const eslintConfig = [
   ...nextConfig,

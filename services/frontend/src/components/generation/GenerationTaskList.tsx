@@ -1,6 +1,7 @@
 'use client'
 
 import { Button } from '@/components/shared/Button'
+import { Card } from '@/components/shared/Card'
 import { FilterToolbar } from '@/components/shared/FilterToolbar'
 import { Pagination } from '@/components/shared/Pagination'
 import {
@@ -621,7 +622,7 @@ export function GenerationTaskList({
       {filterToolbar}
 
       {/* Table */}
-      <div className="scrollbar-thin scrollbar-thumb-zinc-300 scrollbar-track-transparent overflow-x-auto rounded-lg border border-zinc-200 dark:scrollbar-thumb-zinc-600 dark:border-zinc-700">
+      <Card className="scrollbar-thin scrollbar-thumb-zinc-300 scrollbar-track-transparent overflow-x-auto dark:scrollbar-thumb-zinc-600">
         <table className="min-w-full divide-y divide-zinc-200 dark:divide-zinc-700">
           <thead className="bg-zinc-50 dark:bg-zinc-800">
             <tr>
@@ -789,7 +790,7 @@ export function GenerationTaskList({
               ))}
           </tbody>
         </table>
-      </div>
+      </Card>
 
       {/* Pagination */}
       {data.total > 0 && (

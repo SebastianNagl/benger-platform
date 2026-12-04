@@ -1,5 +1,6 @@
 'use client'
 
+import { Collapsible } from '@/components/shared/Collapsible'
 import { useI18n } from '@/contexts/I18nContext'
 
 interface ReasoningEntry {
@@ -33,12 +34,13 @@ export function reasoningEntries(
 }
 
 /**
- * Collapsed section with the reasoning a model returned beside its answer.
- * Renders nothing when the result carries no reasoning.
+ * Collapsed section with the reasoning a model returned beside its answer,
+ * a shared Collapsible without a frame of its own. Renders nothing when the
+ * result carries no reasoning.
  */
 export function GenerationReasoning({
   result,
-  className = 'rounded-lg border p-4',
+  className,
 }: {
   result: Record<string, any> | undefined
   className?: string
@@ -49,14 +51,13 @@ export function GenerationReasoning({
   )
   if (entries.length === 0) return null
   return (
-    <details className={className} data-testid="generation-reasoning">
-      <summary className="cursor-pointer text-sm font-medium text-zinc-700 dark:text-zinc-300">
-        {t('generation.resultModal.viewReasoning')}
-      </summary>
-      <p className="mt-2 text-xs text-zinc-500 dark:text-zinc-400">
-        {t('generation.resultModal.reasoningHint')}
-      </p>
-      <div className="mt-2 space-y-3">
+    <Collapsible
+      title={t('generation.resultModal.viewReasoning')}
+      description={t('generation.resultModal.reasoningHint')}
+      className={className}
+      data-testid="generation-reasoning"
+    >
+      <div className="space-y-3">
         {entries.map((entry, index) => (
           <div key={index}>
             {entry.label && (
@@ -70,6 +71,6 @@ export function GenerationReasoning({
           </div>
         ))}
       </div>
-    </details>
+    </Collapsible>
   )
 }

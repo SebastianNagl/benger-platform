@@ -55,7 +55,7 @@ export const REPORT_SNAPSHOT_FIXTURE: ReportSnapshot = {
     },
     {
       id: 'korrektur_falloesung',
-      name: 'Korrektur (Standard Falllösung)',
+      name: 'Korrektur (Falllösung)',
       category: 'human',
       scale: '0-100',
       higher_is_better: true,

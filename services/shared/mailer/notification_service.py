@@ -43,6 +43,7 @@ from sqlalchemy import and_, cast, desc
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Session
 
+from account_activation import DEFAULT_MAIL_LANGUAGE, mail_language_for
 from models import (
     Notification,
     NotificationType,
@@ -51,6 +52,7 @@ from models import (
     User,
     UserNotificationPreference,
 )
+from notification_texts import localized_notification
 
 logger = logging.getLogger(__name__)
 
@@ -91,6 +93,23 @@ def _service_account_ids(db: Session, user_ids) -> set:
         return {str(r[0]) for r in rows}
     except Exception:
         return set()
+
+
+def _recipient_languages(db: Session, user_ids) -> Dict[str, str]:
+    """Each recipient's language for the stored notification text
+    (``mail_language_for``: the user's preference, German by default). No
+    user column stores a language yet, so without one every recipient gets
+    the default and no query is made. Empty on any failure."""
+    if not hasattr(User, "language_preference"):
+        return {}
+    ids = [str(u) for u in (user_ids or []) if u]
+    if not ids:
+        return {}
+    try:
+        users = db.query(User).filter(User.id.in_(ids)).all()
+        return {str(u.id): mail_language_for(u) for u in users}
+    except Exception:
+        return {}
 
 
 def default_channels(notification_type: Union[NotificationType, str]) -> Dict[str, bool]:
@@ -247,7 +266,22 @@ class NotificationService:
         if service_ids:
             user_ids = [u for u in user_ids if u not in service_ids]
 
+        # The stored title and message, which the emails show as they are,
+        # are written in each recipient's language (notification_texts);
+        # the caller's text stays where the catalog cannot render it.
+        languages = _recipient_languages(db, user_ids)
+        localized: Dict[str, Optional[tuple]] = {}
+
+        def texts_for(user_id: str) -> tuple:
+            language = languages.get(str(user_id), DEFAULT_MAIL_LANGUAGE)
+            if language not in localized:
+                localized[language] = localized_notification(
+                    notification_type_str, data, language
+                )
+            return localized[language] or (title, message)
+
         for user_id in user_ids:
+            user_title, user_message = texts_for(user_id)
             # In-app channel: only insert a notifications row when in_app is enabled.
             if not NotificationService._user_wants_channel(db, user_id, notification_type_str, "in_app"):
                 if NotificationService._user_wants_channel(db, user_id, notification_type_str, "email"):
@@ -257,8 +291,8 @@ class NotificationService:
                             "id": None,
                             "user_id": user_id,
                             "type": notification_type_str,
-                            "title": title,
-                            "message": message,
+                            "title": user_title,
+                            "message": user_message,
                             "data": data or {},
                         }
                     )
@@ -272,8 +306,8 @@ class NotificationService:
                 user_id=user_id,
                 organization_id=organization_id,
                 type=notification_type_str,
-                title=title,
-                message=message,
+                title=user_title,
+                message=user_message,
                 data=data or {},
             )
 
@@ -1548,11 +1582,15 @@ def notify_added_to_group(
             f"{organization_name} as {group_role}."
         ),
         data={
+            # MEMBER_JOINED covers this event too; its own text says who
+            # joined, this one who added you (notification_texts).
+            "text_key": "member_added_to_group",
             "organization_id": organization_id,
             "organization_name": organization_name,
             "group_id": group_id,
             "group_name": group_name,
             "group_role": group_role,
+            "added_by_name": added_by_name,
         },
         organization_id=organization_id,
     )

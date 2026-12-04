@@ -6,6 +6,7 @@
  * scrollable table, and the table itself with its cell classes.
  */
 
+import { Card } from '@/components/shared/Card'
 import type { ReactNode } from 'react'
 
 export const th =
@@ -26,19 +27,18 @@ export function Block({
   testId?: string
 }) {
   return (
-    <section
-      className="rounded-lg border border-zinc-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-900"
-      data-testid={testId}
-    >
-      <h3 className="text-lg font-semibold text-zinc-900 dark:text-white">
-        {title}
-      </h3>
-      {description && (
-        <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
-          {description}
-        </p>
-      )}
-      <div className="mt-4 space-y-5">{children}</div>
+    <section data-testid={testId}>
+      <Card className="p-5">
+        <h3 className="text-lg font-semibold text-zinc-900 dark:text-white">
+          {title}
+        </h3>
+        {description && (
+          <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
+            {description}
+          </p>
+        )}
+        <div className="mt-4 space-y-5">{children}</div>
+      </Card>
     </section>
   )
 }
@@ -64,9 +64,7 @@ export function SubBlock({
           {description}
         </p>
       )}
-      <div className="overflow-x-auto rounded-lg border border-zinc-200 dark:border-zinc-800">
-        {children}
-      </div>
+      <Card className="overflow-x-auto">{children}</Card>
     </div>
   )
 }

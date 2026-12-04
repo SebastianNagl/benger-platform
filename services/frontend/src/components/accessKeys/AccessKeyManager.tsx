@@ -10,7 +10,9 @@
  * lists those groups' keys to them anyway.
  */
 
+import { Alert } from '@/components/shared/Alert'
 import { Button } from '@/components/shared/Button'
+import { Card } from '@/components/shared/Card'
 import { useI18n } from '@/contexts/I18nContext'
 import { accessKeysAPI } from '@/lib/api/accessKeys'
 import { organizationsAPI } from '@/lib/api/organizations'
@@ -288,34 +290,35 @@ export function AccessKeyManager({
         onDone={renewOf ? undefined : () => setView({ kind: 'list' })}
         footer={
           renewOf ? (
-            <div
-              className="space-y-3 rounded-md border border-zinc-200 p-3 dark:border-zinc-700"
-              data-testid="access-key-renew-choices"
-            >
-              <p className="text-sm text-zinc-700 dark:text-zinc-300">
-                {t('accessKeys.renew.oldStillActive', {
-                  name: renewOf.name,
-                  prefix: renewOf.key_prefix,
-                })}
-              </p>
-              <div className="flex flex-wrap justify-end gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setView({ kind: 'list' })}
-                  data-testid="access-key-keep-old"
-                >
-                  {t('accessKeys.renew.keepOld')}
-                </Button>
-                <Button
-                  type="button"
-                  variant="filled"
-                  onClick={() => revokeOld(renewOf, created.key.key_prefix)}
-                  data-testid="access-key-revoke-old"
-                >
-                  {t('accessKeys.renew.revokeOld')}
-                </Button>
-              </div>
+            <div data-testid="access-key-renew-choices">
+              <Alert variant="info">
+                <div className="space-y-3">
+                  <p className="text-sm text-zinc-700 dark:text-zinc-300">
+                    {t('accessKeys.renew.oldStillActive', {
+                      name: renewOf.name,
+                      prefix: renewOf.key_prefix,
+                    })}
+                  </p>
+                  <div className="flex flex-wrap justify-end gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setView({ kind: 'list' })}
+                      data-testid="access-key-keep-old"
+                    >
+                      {t('accessKeys.renew.keepOld')}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="filled"
+                      onClick={() => revokeOld(renewOf, created.key.key_prefix)}
+                      data-testid="access-key-revoke-old"
+                    >
+                      {t('accessKeys.renew.revokeOld')}
+                    </Button>
+                  </div>
+                </div>
+              </Alert>
             </div>
           ) : undefined
         }
@@ -391,15 +394,18 @@ export function AccessKeyManager({
   return (
     <div className="space-y-4" data-testid="access-key-list-view">
       {notice && (
-        <div
-          className={`rounded-md border p-3 text-sm ${
-            notice.type === 'success'
-              ? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-400'
-              : 'border-red-200 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-950/50 dark:text-red-400'
-          }`}
-          data-testid="access-key-notice"
-        >
-          {notice.text}
+        <div data-testid="access-key-notice">
+          <Alert variant={notice.type}>
+            <p
+              className={`text-sm ${
+                notice.type === 'success'
+                  ? 'text-emerald-700 dark:text-emerald-400'
+                  : 'text-red-700 dark:text-red-400'
+              }`}
+            >
+              {notice.text}
+            </p>
+          </Alert>
         </div>
       )}
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -432,26 +438,28 @@ export function AccessKeyManager({
           {t('accessKeys.empty')}
         </p>
       ) : (
-        <ul
-          className="divide-y divide-zinc-200 rounded-lg border border-zinc-200 dark:divide-zinc-700 dark:border-zinc-700"
-          data-testid="access-key-list"
-        >
-          {keys.map((key) => (
-            <KeyRow
-              key={key.id}
-              accessKey={key}
-              isOrg={isOrg}
-              groupName={groupName}
-              locale={locale}
-              onUsage={() => setView({ kind: 'usage', key })}
-              onRenew={() => {
-                setRenewError(null)
-                setView({ kind: 'renew', key })
-              }}
-              onRevoke={() => setView({ kind: 'revoke', key })}
-            />
-          ))}
-        </ul>
+        <Card className="overflow-hidden">
+          <ul
+            className="divide-y divide-zinc-200 dark:divide-zinc-700"
+            data-testid="access-key-list"
+          >
+            {keys.map((key) => (
+              <KeyRow
+                key={key.id}
+                accessKey={key}
+                isOrg={isOrg}
+                groupName={groupName}
+                locale={locale}
+                onUsage={() => setView({ kind: 'usage', key })}
+                onRenew={() => {
+                  setRenewError(null)
+                  setView({ kind: 'renew', key })
+                }}
+                onRevoke={() => setView({ kind: 'revoke', key })}
+              />
+            ))}
+          </ul>
+        </Card>
       )}
     </div>
   )

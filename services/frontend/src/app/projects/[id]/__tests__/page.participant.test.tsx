@@ -623,6 +623,7 @@ describe('ProjectDetailPage — header icon editing', () => {
     const icon = await screen.findByTestId('project-header-icon')
     expect(icon.tagName).toBe('BUTTON')
     expect(icon).toHaveTextContent('📚')
+    expect(icon).toHaveAccessibleName('project.editing.changeIcon')
     fireEvent.click(icon)
     fireEvent.click(await screen.findByTestId('project-icon-🎓'))
     fireEvent.click(screen.getByTestId('project-icon-save'))
@@ -710,6 +711,18 @@ describe('ProjectDetailPage — header spacing, activity counts, held exam', () 
     fireEvent.click(screen.getByTestId('project-add-description'))
     expect(
       screen.getByPlaceholderText('project.editing.titlePlaceholder'),
+    ).toBeInTheDocument()
+  })
+
+  it('the icon-only edit buttons next to the title and description have names', async () => {
+    setup({ description: 'Zivilrecht I' })
+    renderPage()
+    await screen.findByTestId('project-description')
+    expect(
+      screen.getByRole('button', { name: 'project.editing.editTitle' }),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'project.editing.editDescription' }),
     ).toBeInTheDocument()
   })
 

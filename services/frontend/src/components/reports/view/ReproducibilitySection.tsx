@@ -1,3 +1,4 @@
+import { Card } from '@/components/shared/Card'
 import { formatCount, formatDate, formatDateTime } from '@/lib/reports/format'
 import type { ReportReproducibility } from '@/types/report'
 import clsx from 'clsx'
@@ -310,9 +311,9 @@ export function ReproducibilitySection({
         >
           <div className="space-y-4">
             {repro.analysis_runs.map((run) => (
-              <div
+              <Card
                 key={run.id}
-                className="break-inside-avoid rounded-md border border-zinc-200 p-4 dark:border-zinc-800"
+                className="break-inside-avoid p-4"
                 data-testid="repro-analysis-run"
               >
                 <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
@@ -377,7 +378,7 @@ export function ReproducibilitySection({
                     },
                   ]}
                 />
-              </div>
+              </Card>
             ))}
           </div>
         </Block>

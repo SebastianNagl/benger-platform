@@ -6,6 +6,7 @@
  * Issue #216: Implement Unified Task Configuration and Display System
  */
 
+import { Card } from '@/components/shared/Card'
 import { useI18n } from '@/contexts/I18nContext'
 import { formatDecimal } from '@/lib/i18n/locales'
 import {
@@ -98,7 +99,7 @@ export function FileUploadField({
           </div>
         </div>
       ) : (
-        <div className="flex items-center justify-between rounded-md border border-zinc-300 p-4 dark:border-zinc-600">
+        <Card className="flex items-center justify-between p-4">
           <div className="flex items-center space-x-3">
             <DocumentIcon className="h-8 w-8 text-zinc-400" />
             <div>
@@ -119,7 +120,7 @@ export function FileUploadField({
               <XMarkIcon className="h-5 w-5" />
             </button>
           )}
-        </div>
+        </Card>
       )}
     </FieldWrapper>
   )

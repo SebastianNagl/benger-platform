@@ -11,6 +11,7 @@ import { FilterDropdown } from '@/components/projects/FilterDropdown'
 import { ImportDataModal } from '@/components/projects/ImportDataModal'
 import { MergeResultsModal } from '@/components/projects/MergeResultsModal'
 import { TaskAssignmentModal } from '@/components/projects/TaskAssignmentModal'
+import { Alert } from '@/components/shared/Alert'
 import { Button } from '@/components/shared/Button'
 import { Input } from '@/components/shared/Input'
 import { useToast } from '@/components/shared/Toast'
@@ -1171,22 +1172,24 @@ export function ProjectDataTab({ projectId }: ProjectDataTabProps) {
             would silently operate on only 50 rows even when the project
             has thousands of matching tasks. */}
         {showSelectAllMatching && (
-          <div className="mb-3 flex items-center justify-between rounded-md border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-100">
-            <span>
-              {t('annotationTab.display.pageAllSelected', {
-                count: filteredTasks.length,
-              })}
-            </span>
-            <button
-              type="button"
-              onClick={handleSelectAllMatching}
-              className="ml-4 font-medium underline-offset-2 hover:underline"
-            >
-              {t('annotationTab.display.selectAllMatching', {
-                count: totalTasks,
-              })}
-            </button>
-          </div>
+          <Alert variant="success" className="mb-3">
+            <div className="flex items-center justify-between text-sm text-emerald-900 dark:text-emerald-100">
+              <span>
+                {t('annotationTab.display.pageAllSelected', {
+                  count: filteredTasks.length,
+                })}
+              </span>
+              <button
+                type="button"
+                onClick={handleSelectAllMatching}
+                className="ml-4 font-medium underline-offset-2 hover:underline"
+              >
+                {t('annotationTab.display.selectAllMatching', {
+                  count: totalTasks,
+                })}
+              </button>
+            </div>
+          </Alert>
         )}
 
         {/* Data Table */}

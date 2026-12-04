@@ -13,6 +13,8 @@
 'use client'
 
 import { GenerationReasoning } from '@/components/generation/GenerationReasoning'
+import { Card } from '@/components/shared/Card'
+import { ItemGroup } from '@/components/shared/ItemGroup'
 import { LoadingSpinner } from '@/components/shared/LoadingSpinner'
 import { useI18n } from '@/contexts/I18nContext'
 import { isFeedbackOnlyResult } from '@/lib/evaluation/feedbackOnly'
@@ -80,10 +82,7 @@ export function ResultsTabs({
         ) : annotationData && annotationData.length > 0 ? (
           <div className="space-y-6">
             {annotationData.map((annotation, annIndex) => (
-              <div
-                key={annotation.id}
-                className="rounded-lg border border-zinc-200 p-4 dark:border-zinc-700"
-              >
+              <Card key={annotation.id} className="p-4">
                 {/* Annotation Header */}
                 <div className="mb-4 flex items-center justify-between">
                   <div className="flex items-center gap-3">
@@ -173,7 +172,7 @@ export function ResultsTabs({
                     </div>
                   )}
                 </div>
-              </div>
+              </Card>
             ))}
 
             {/* Full JSON Section (collapsed) */}
@@ -265,6 +264,7 @@ export function ResultsTabs({
                       <h4 className="mb-2 font-medium text-zinc-900 dark:text-white">
                         {t('evaluation.multiFieldResults.promptUsed')}
                       </h4>
+                      {/* eslint-disable-next-line no-restricted-syntax -- code block: the raw prompt sent to the model, shown preformatted */}
                       <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-700 dark:bg-zinc-800/50">
                         <pre className="text-sm whitespace-pre-wrap text-zinc-700 dark:text-zinc-300">
                           {selectedGen.prompt_used}
@@ -370,10 +370,7 @@ export function ResultsTabs({
           return (
             <div className="space-y-6">
               {visibleResults.map((result, index) => (
-                <div
-                  key={result.id}
-                  className="rounded-lg border border-zinc-200 p-4 dark:border-zinc-700"
-                >
+                <Card key={result.id} className="p-4">
                   {/* Result Header */}
                   <div className="mb-4 flex items-center justify-between">
                     <div className="flex items-center gap-3">
@@ -559,11 +556,8 @@ export function ResultsTabs({
                               </h5>
                               {Object.entries(llmResponses).map(
                                 ([metric, response]) => (
-                                  <div
-                                    key={metric}
-                                    className="mb-3 rounded-lg border border-amber-200 bg-amber-50 p-3 dark:border-amber-800 dark:bg-amber-900/20"
-                                  >
-                                    <span className="mb-2 block text-xs font-medium text-amber-700 dark:text-amber-400">
+                                  <ItemGroup key={metric} className="mb-3 p-3">
+                                    <span className="mb-2 block text-xs font-medium text-zinc-500 dark:text-zinc-400">
                                       {metric}
                                     </span>
                                     <div className="space-y-2">
@@ -575,16 +569,16 @@ export function ResultsTabs({
                                               key={fieldKey}
                                               className="text-sm"
                                             >
-                                              <span className="font-medium text-amber-800 dark:text-amber-300">
+                                              <span className="font-medium text-zinc-700 dark:text-zinc-300">
                                                 {fieldKey}:
                                               </span>
                                               {typeof fieldValue ===
                                               'string' ? (
-                                                <p className="mt-1 whitespace-pre-wrap text-amber-900 dark:text-amber-200">
+                                                <p className="mt-1 whitespace-pre-wrap text-zinc-800 dark:text-zinc-200">
                                                   {fieldValue}
                                                 </p>
                                               ) : (
-                                                <pre className="mt-1 overflow-x-auto rounded bg-amber-100 p-2 text-xs text-amber-900 dark:bg-amber-900/40 dark:text-amber-200">
+                                                <pre className="mt-1 overflow-x-auto rounded bg-zinc-50 p-2 text-xs text-zinc-800 dark:bg-zinc-800 dark:text-zinc-200">
                                                   {JSON.stringify(
                                                     fieldValue,
                                                     null,
@@ -597,7 +591,7 @@ export function ResultsTabs({
                                         },
                                       )}
                                     </div>
-                                  </div>
+                                  </ItemGroup>
                                 ),
                               )}
                             </div>
@@ -624,6 +618,7 @@ export function ResultsTabs({
                       <h5 className="mb-2 text-sm font-medium text-zinc-700 dark:text-zinc-300">
                         {t('evaluation.multiFieldResults.modelPrediction')}
                       </h5>
+                      {/* eslint-disable-next-line no-restricted-syntax -- code block: the raw model prediction, shown preformatted */}
                       <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-3 dark:border-zinc-700 dark:bg-zinc-800/50">
                         <pre className="text-xs whitespace-pre-wrap text-zinc-700 dark:text-zinc-300">
                           {typeof result.prediction === 'string'
@@ -654,7 +649,7 @@ export function ResultsTabs({
                         ` | ${new Date(result.created_at).toLocaleString(intlTag(locale))}`}
                     </div>
                   )}
-                </div>
+                </Card>
               ))}
 
               {/* Full JSON Section (collapsed) */}

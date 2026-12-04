@@ -283,6 +283,7 @@ export function BugReportDialog({
                 <img
                   src={preview}
                   alt={t('bugReport.screenshotPreview')}
+                  // eslint-disable-next-line no-restricted-syntax -- frame of the screenshot preview image
                   className="max-h-32 max-w-[60%] rounded border border-zinc-200 object-contain dark:border-zinc-700"
                 />
                 <div className="min-w-0 text-xs text-zinc-500 dark:text-zinc-400">
@@ -325,11 +326,11 @@ export function BugReportDialog({
             />
           </div>
 
-          <details className="rounded-lg border border-zinc-200 text-sm dark:border-zinc-700">
-            <summary className="cursor-pointer px-3 py-2 text-zinc-700 dark:text-zinc-300">
+          <details className="text-sm">
+            <summary className="cursor-pointer font-medium text-zinc-700 dark:text-zinc-300">
               {t('bugReport.attachedSummary')}
             </summary>
-            <div className="border-t border-zinc-200 px-3 py-2 dark:border-zinc-700">
+            <div className="mt-2">
               <p className="mb-2 text-xs text-zinc-500 dark:text-zinc-400">
                 {t('bugReport.attachedHint')}
               </p>

@@ -1,8 +1,10 @@
 'use client'
 
 import { Notification } from '@/components/layout/NotificationDropdown'
+import { Alert } from '@/components/shared/Alert'
 import { Breadcrumb } from '@/components/shared/Breadcrumb'
 import { Button } from '@/components/shared/Button'
+import { Card } from '@/components/shared/Card'
 import { FilterToolbar } from '@/components/shared/FilterToolbar'
 import { ResponsiveContainer } from '@/components/shared/ResponsiveContainer'
 import {
@@ -580,7 +582,7 @@ function NotificationsPageContent() {
 
       {/* Bulk Actions Bar */}
       {showBulkActions && (
-        <div className="flex items-center gap-4 rounded-lg border border-zinc-200 bg-white px-4 py-3 dark:border-zinc-700 dark:bg-zinc-900">
+        <Card className="flex items-center gap-4 px-4 py-3">
           <span className="text-sm font-medium text-emerald-900 dark:text-emerald-100">
             {t('notifications.selected', { count: selectedNotifications.size })}
           </span>
@@ -609,7 +611,7 @@ function NotificationsPageContent() {
               {t('notifications.cancel')}
             </Button>
           </div>
-        </div>
+        </Card>
       )}
 
       {/* Notifications Display */}
@@ -621,27 +623,20 @@ function NotificationsPageContent() {
           </span>
         </div>
       ) : error ? (
-        <div className="rounded-md border border-red-200 bg-red-50 p-4 dark:border-red-800 dark:bg-red-950">
-          <div className="flex">
-            <ExclamationTriangleIcon className="h-5 w-5 shrink-0 text-red-600 dark:text-red-400" />
-            <div className="ml-3">
-              <h3 className="text-sm font-medium text-red-800 dark:text-red-200">
-                {t('notifications.errorTitle')}
-              </h3>
-              <p className="mt-1 text-sm text-red-700 dark:text-red-300">
-                {error}
-              </p>
-              <button
-                onClick={handleRefresh}
-                className="mt-2 text-sm font-medium text-red-800 underline hover:text-red-900 dark:text-red-200 dark:hover:text-red-100"
-              >
-                {t('notifications.tryAgain')}
-              </button>
-            </div>
-          </div>
-        </div>
+        <Alert variant="error">
+          <h3 className="text-sm font-medium text-red-800 dark:text-red-200">
+            {t('notifications.errorTitle')}
+          </h3>
+          <p className="mt-1 text-sm text-red-700 dark:text-red-300">{error}</p>
+          <button
+            onClick={handleRefresh}
+            className="mt-2 text-sm font-medium text-red-800 underline hover:text-red-900 dark:text-red-200 dark:hover:text-red-100"
+          >
+            {t('notifications.tryAgain')}
+          </button>
+        </Alert>
       ) : notifications.length === 0 ? (
-        <div className="rounded-lg border border-zinc-200 bg-white p-8 dark:border-zinc-700 dark:bg-zinc-900">
+        <Card className="p-8">
           <div className="text-center">
             <InformationCircleIcon className="mx-auto mb-4 h-12 w-12 text-zinc-400" />
             <h3 className="mb-2 text-lg font-semibold text-zinc-900 dark:text-white">
@@ -655,10 +650,10 @@ function NotificationsPageContent() {
                   : t('notifications.noNotificationsDescription')}
             </p>
           </div>
-        </div>
+        </Card>
       ) : (
         <>
-          <div className="overflow-hidden rounded-lg border border-zinc-200 dark:border-zinc-700">
+          <Card className="overflow-hidden p-0">
             <table className="min-w-full divide-y divide-zinc-200 dark:divide-zinc-700">
               <thead className="bg-zinc-50 dark:bg-zinc-800">
                 <tr>
@@ -736,7 +731,7 @@ function NotificationsPageContent() {
                 })}
               </tbody>
             </table>
-          </div>
+          </Card>
 
           {/* Load More */}
           {hasMore && (

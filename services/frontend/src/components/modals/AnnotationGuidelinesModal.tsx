@@ -1,3 +1,4 @@
+import { Button } from '@/components/shared/Button'
 import { Textarea } from '@/components/shared/Textarea'
 import { useI18n } from '@/contexts/I18nContext'
 import { Dialog } from '@headlessui/react'
@@ -148,18 +149,12 @@ export function AnnotationGuidelinesModal({
 
           {/* Footer */}
           <div className="flex items-center justify-end gap-3 border-t border-zinc-200 px-6 py-4 dark:border-zinc-700">
-            <button
-              onClick={handleCancel}
-              className="h-8 rounded-full border border-zinc-300 bg-white px-4 text-sm font-medium text-zinc-700 transition-colors hover:bg-zinc-50 dark:border-zinc-600 dark:bg-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-600"
-            >
+            <Button variant="outline" onClick={handleCancel}>
               {t('modals.annotationGuidelines.cancel')}
-            </button>
-            <button
-              onClick={handleSave}
-              className="h-8 rounded-full bg-zinc-900 px-4 text-sm font-medium text-white transition-colors hover:bg-zinc-700 dark:bg-emerald-500 dark:hover:bg-emerald-400"
-            >
+            </Button>
+            <Button variant="filled" onClick={handleSave}>
               {t('modals.annotationGuidelines.save')}
-            </button>
+            </Button>
           </div>
         </Dialog.Panel>
       </div>

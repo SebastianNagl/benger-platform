@@ -128,7 +128,7 @@ describe('ModelProviderStatus', () => {
 
       const svg = container.querySelector('svg')
       expect(svg).toBeInTheDocument()
-      expect(svg).toHaveClass('h-4', 'w-4', 'text-amber-600')
+      expect(svg).toHaveClass('h-5', 'w-5', 'text-amber-600')
     })
   })
 

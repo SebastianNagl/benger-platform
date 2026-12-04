@@ -1,7 +1,9 @@
 'use client'
 
+import { Alert } from '@/components/shared/Alert'
 import { Breadcrumb } from '@/components/shared/Breadcrumb'
 import { Button } from '@/components/shared/Button'
+import { Card } from '@/components/shared/Card'
 import { ResponsiveContainer } from '@/components/shared/ResponsiveContainer'
 import { useAuth } from '@/contexts/AuthContext'
 import { useI18n } from '@/contexts/I18nContext'
@@ -591,38 +593,32 @@ function NotificationSettingsContent() {
 
       {/* Error/Success Messages */}
       {error && (
-        <div className="mb-6 rounded-lg border border-red-200 bg-red-50 p-4 dark:border-red-800 dark:bg-red-900/20">
-          <div className="flex">
-            <ExclamationTriangleIcon className="mt-0.5 mr-2 h-5 w-5 shrink-0 text-red-400" />
-            <div className="text-red-800 dark:text-red-200">{error}</div>
-          </div>
-        </div>
+        <Alert variant="error" className="mb-6">
+          <div className="text-red-800 dark:text-red-200">{error}</div>
+        </Alert>
       )}
 
       {success && (
-        <div className="mb-6 rounded-lg border border-emerald-200 bg-emerald-50 p-4 dark:border-emerald-800 dark:bg-emerald-900/20">
-          <div className="flex">
-            <CheckCircleIcon className="mt-0.5 mr-2 h-5 w-5 shrink-0 text-emerald-400" />
-            <div className="text-emerald-800 dark:text-emerald-200">
-              {success}
-            </div>
+        <Alert variant="success" className="mb-6">
+          <div className="text-emerald-800 dark:text-emerald-200">
+            {success}
           </div>
-        </div>
+        </Alert>
       )}
 
       {loading ? (
-        <div className="rounded-lg border border-zinc-200 bg-white p-8 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+        <Card className="p-8">
           <div className="flex items-center justify-center">
             <ArrowPathIcon className="h-8 w-8 animate-spin text-zinc-400" />
             <span className="ml-2 text-zinc-600 dark:text-zinc-400">
               {t('settings.notifications.ui.loading')}
             </span>
           </div>
-        </div>
+        </Card>
       ) : (
         <div className="space-y-6">
           {/* Notification Preferences Table */}
-          <div className="overflow-hidden rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+          <Card className="overflow-hidden">
             <div className="border-b border-zinc-200 bg-zinc-50 px-6 py-4 dark:border-zinc-700 dark:bg-zinc-800/50">
               <h3 className="text-lg font-semibold text-zinc-900 dark:text-white">
                 {t('settings.notifications.title')}
@@ -827,7 +823,7 @@ function NotificationSettingsContent() {
                 </div>
               </div>
             </div>
-          </div>
+          </Card>
 
           {/* Save Button */}
           <div className="flex justify-end pt-6">

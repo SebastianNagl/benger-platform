@@ -93,7 +93,7 @@ export function EvaluationDefaultsCard({
           {/* 3-mode picker — controls per-judge pre-fill when a
             new llm_judge_* metric is configured. Same shape
             as the generation-side picker. */}
-          <div className="mb-4 rounded-md border border-zinc-200 bg-zinc-50 p-3 dark:border-zinc-700 dark:bg-zinc-800/40">
+          <div className="mb-4">
             <div className="mb-2 text-xs font-medium text-zinc-700 dark:text-zinc-300">
               {t('project.evaluationDefaults.modeLabel')}
             </div>

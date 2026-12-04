@@ -1,3 +1,4 @@
+import { Card } from '@/components/shared/Card'
 import {
   formatCount,
   formatGradePoints,
@@ -82,7 +83,7 @@ export function RankingTable({
       {rows.length === 0 ? (
         <QuietNote>{t('reports.view.noSeries')}</QuietNote>
       ) : (
-        <div className="overflow-x-auto rounded-md border border-zinc-200 dark:border-zinc-800">
+        <Card className="overflow-x-auto p-0">
           <table className="min-w-full divide-y divide-zinc-200 dark:divide-zinc-800">
             <thead className="bg-zinc-50 dark:bg-zinc-900/60">
               <tr>
@@ -167,7 +168,7 @@ export function RankingTable({
               ))}
             </tbody>
           </table>
-        </div>
+        </Card>
       )}
     </div>
   )

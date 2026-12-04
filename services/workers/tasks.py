@@ -5627,6 +5627,11 @@ def finalize_evaluation_run(
                 # "Evaluation Failed" (green icon, success toast).
                 _notify_evaluation_failed(db, evaluation)
             elif triggered_by:
+                from project_models import Project
+
+                project = (
+                    db.query(Project).filter(Project.id == evaluation.project_id).first()
+                )
                 NotificationService.create_notification(
                     db=db,
                     user_ids=[triggered_by],
@@ -5651,6 +5656,21 @@ def finalize_evaluation_run(
                         "pass_rate": (
                             samples_passed_total / samples_graded_total
                             if samples_graded_total > 0 else 0
+                        ),
+                        # For the localized text (notification_texts):
+                        # the pass rate as a whole percent, only when
+                        # something was graded.
+                        "project_title": (
+                            project.title if project else str(evaluation.project_id)
+                        ),
+                        **(
+                            {
+                                "pass_rate_percent": str(
+                                    round(100 * samples_passed_total / samples_graded_total)
+                                )
+                            }
+                            if evaluation.status == "completed" and samples_graded_total > 0
+                            else {}
                         ),
                     },
                 )

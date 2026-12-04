@@ -159,64 +159,66 @@ export default function ReportsPage() {
               <Link
                 key={report.id}
                 href={`/reports/${report.id}`}
-                className="block rounded-lg border border-zinc-200 bg-white p-6 no-underline shadow-sm transition-shadow hover:shadow-md dark:border-zinc-800 dark:bg-zinc-900"
+                className="block h-full no-underline"
                 data-testid={`report-card-${report.id}`}
               >
-                <div className="flex items-start justify-between gap-3">
-                  <h3 className="m-0 text-lg font-semibold text-zinc-900 dark:text-white">
-                    {report.project_title}
-                  </h3>
-                  <span
-                    data-testid="report-visibility"
-                    className={`inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-xs font-medium ${
-                      isPublic
-                        ? 'bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300'
-                        : 'bg-zinc-100 text-zinc-700 dark:bg-zinc-700 dark:text-zinc-300'
-                    }`}
-                  >
-                    {isPublic
-                      ? t('reports.visibility.public')
-                      : t('reports.visibility.organizations')}
-                  </span>
-                </div>
-
-                {report.organizations.length > 0 && (
-                  <div className="mt-4 flex flex-wrap gap-2">
-                    {report.organizations.map((org) => (
-                      <span
-                        key={org.id}
-                        className="inline-block rounded-full bg-zinc-100 px-2.5 py-0.5 text-xs font-medium text-zinc-700 dark:bg-zinc-700 dark:text-zinc-300"
-                      >
-                        {org.name}
-                      </span>
-                    ))}
+                <Card className="h-full p-6 transition-shadow hover:shadow-md">
+                  <div className="flex items-start justify-between gap-3">
+                    <h3 className="m-0 text-lg font-semibold text-zinc-900 dark:text-white">
+                      {report.project_title}
+                    </h3>
+                    <span
+                      data-testid="report-visibility"
+                      className={`inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-xs font-medium ${
+                        isPublic
+                          ? 'bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300'
+                          : 'bg-zinc-100 text-zinc-700 dark:bg-zinc-700 dark:text-zinc-300'
+                      }`}
+                    >
+                      {isPublic
+                        ? t('reports.visibility.public')
+                        : t('reports.visibility.organizations')}
+                    </span>
                   </div>
-                )}
 
-                <div className="mt-4 space-y-2 text-sm text-zinc-600 dark:text-zinc-400">
-                  <div>
-                    {report.task_count} {t('reports.tasks')}
-                  </div>
-                  {report.annotation_count > 0 && (
+                  {report.organizations.length > 0 && (
+                    <div className="mt-4 flex flex-wrap gap-2">
+                      {report.organizations.map((org) => (
+                        <span
+                          key={org.id}
+                          className="inline-block rounded-full bg-zinc-100 px-2.5 py-0.5 text-xs font-medium text-zinc-700 dark:bg-zinc-700 dark:text-zinc-300"
+                        >
+                          {org.name}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="mt-4 space-y-2 text-sm text-zinc-600 dark:text-zinc-400">
                     <div>
-                      {report.annotation_count} {t('reports.annotations')}
+                      {report.task_count} {t('reports.tasks')}
                     </div>
-                  )}
-                  <div>
-                    {report.model_count} {t('reports.models')}
-                  </div>
-                  {(report.analysis_count ?? 0) > 0 && (
-                    <div data-testid={`report-analysis-count-${report.id}`}>
-                      {report.analysis_count} {t('reports.analyses')}
-                    </div>
-                  )}
-                  <div className="text-xs text-zinc-500 dark:text-zinc-500">
-                    {t('reports.published')}{' '}
-                    {new Date(report.published_at).toLocaleDateString(
-                      intlTag(locale),
+                    {report.annotation_count > 0 && (
+                      <div>
+                        {report.annotation_count} {t('reports.annotations')}
+                      </div>
                     )}
+                    <div>
+                      {report.model_count} {t('reports.models')}
+                    </div>
+                    {(report.analysis_count ?? 0) > 0 && (
+                      <div data-testid={`report-analysis-count-${report.id}`}>
+                        {report.analysis_count} {t('reports.analyses')}
+                      </div>
+                    )}
+                    <div className="text-xs text-zinc-500 dark:text-zinc-500">
+                      {t('reports.published')}{' '}
+                      {new Date(report.published_at).toLocaleDateString(
+                        intlTag(locale),
+                      )}
+                    </div>
                   </div>
-                </div>
+                </Card>
               </Link>
             )
           })}

@@ -21,6 +21,7 @@ import { XMarkIcon } from '@heroicons/react/24/outline'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import { Breadcrumb } from '@/components/shared/Breadcrumb'
+import { Button } from '@/components/shared/Button'
 import { Card } from '@/components/shared/Card'
 import { ConfirmationDialog } from '@/components/shared/ConfirmationDialog'
 import { ResponsiveContainer } from '@/components/shared/ResponsiveContainer'
@@ -468,15 +469,16 @@ function FlagCard({
           </p>
         </div>
         {unregistered ? (
-          <button
+          <Button
             type="button"
+            variant="danger"
             disabled={busy}
             onClick={onDelete}
-            className="h-8 shrink-0 rounded-full border border-red-300 px-3 text-sm font-medium text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-red-700 dark:text-red-400 dark:hover:bg-red-950"
+            className="shrink-0"
             data-testid={`ff-delete-${row.name}`}
           >
             {t('common.delete')}
-          </button>
+          </Button>
         ) : (
           <div
             role="radiogroup"
@@ -649,36 +651,38 @@ function AllowlistEditor({
             data-testid={`ff-user-search-${row.name}`}
           />
           {results.length > 0 && (
-            <ul className="mt-1 max-h-48 overflow-y-auto rounded-md border border-zinc-200 dark:border-zinc-700">
-              {results.map((user) => {
-                const listed = listedUsers.has(user.id)
-                return (
-                  <li key={user.id}>
-                    <button
-                      type="button"
-                      disabled={busy || listed}
-                      onClick={() => {
-                        onAdd({ user_id: user.id })
-                        setQuery('')
-                      }}
-                      className="flex w-full flex-col items-start px-3 py-1.5 text-left text-sm hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50 dark:hover:bg-zinc-800"
-                      data-testid={`ff-user-option-${user.id}`}
-                    >
-                      <span className="text-zinc-900 dark:text-white">
-                        {user.pseudonym
-                          ? `${user.pseudonym} (${user.name || user.username || user.id})`
-                          : user.name || user.username || user.id}
-                      </span>
-                      {user.email && (
-                        <span className="text-xs text-zinc-500 dark:text-zinc-400">
-                          {user.email}
+            <Card className="mt-1 max-h-48 overflow-y-auto">
+              <ul>
+                {results.map((user) => {
+                  const listed = listedUsers.has(user.id)
+                  return (
+                    <li key={user.id}>
+                      <button
+                        type="button"
+                        disabled={busy || listed}
+                        onClick={() => {
+                          onAdd({ user_id: user.id })
+                          setQuery('')
+                        }}
+                        className="flex w-full flex-col items-start px-3 py-1.5 text-left text-sm hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50 dark:hover:bg-zinc-800"
+                        data-testid={`ff-user-option-${user.id}`}
+                      >
+                        <span className="text-zinc-900 dark:text-white">
+                          {user.pseudonym
+                            ? `${user.pseudonym} (${user.name || user.username || user.id})`
+                            : user.name || user.username || user.id}
                         </span>
-                      )}
-                    </button>
-                  </li>
-                )
-              })}
-            </ul>
+                        {user.email && (
+                          <span className="text-xs text-zinc-500 dark:text-zinc-400">
+                            {user.email}
+                          </span>
+                        )}
+                      </button>
+                    </li>
+                  )
+                })}
+              </ul>
+            </Card>
           )}
         </div>
         <div>

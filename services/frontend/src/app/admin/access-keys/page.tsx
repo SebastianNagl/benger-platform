@@ -17,8 +17,10 @@ import {
   formatDate,
   orgRoleLabelKey,
 } from '@/components/accessKeys/accessKeyUtils'
+import { Alert } from '@/components/shared/Alert'
 import { Breadcrumb } from '@/components/shared/Breadcrumb'
 import { Button } from '@/components/shared/Button'
+import { Card } from '@/components/shared/Card'
 import { LoadingSpinner } from '@/components/shared/LoadingSpinner'
 import { ResponsiveContainer } from '@/components/shared/ResponsiveContainer'
 import {
@@ -168,7 +170,7 @@ export default function AdminAccessKeysPage() {
       </div>
 
       {revoking ? (
-        <div className="max-w-xl rounded-lg border border-zinc-200 p-4 dark:border-zinc-700">
+        <Card className="max-w-xl p-4">
           <RevokeKeyPanel
             accessKey={revoking}
             onCancel={() => setRevoking(null)}
@@ -179,7 +181,7 @@ export default function AdminAccessKeysPage() {
               await load()
             }}
           />
-        </div>
+        </Card>
       ) : (
         <>
           <div className="mb-4 grid gap-4 sm:grid-cols-3">
@@ -277,11 +279,12 @@ export default function AdminAccessKeysPage() {
           </div>
 
           {notice && (
-            <div
-              className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-400"
-              data-testid="admin-access-keys-notice"
-            >
-              {notice}
+            <div className="mb-4" data-testid="admin-access-keys-notice">
+              <Alert variant="success">
+                <p className="text-sm text-emerald-700 dark:text-emerald-400">
+                  {notice}
+                </p>
+              </Alert>
             </div>
           )}
 
@@ -297,7 +300,7 @@ export default function AdminAccessKeysPage() {
               {t('accessKeys.empty')}
             </p>
           ) : (
-            <div className="overflow-x-auto rounded-lg border border-zinc-200 dark:border-zinc-700">
+            <Card className="overflow-x-auto p-0">
               <table
                 className="min-w-full divide-y divide-zinc-200 text-sm dark:divide-zinc-700"
                 data-testid="admin-access-keys-table"
@@ -386,7 +389,7 @@ export default function AdminAccessKeysPage() {
                   ))}
                 </tbody>
               </table>
-            </div>
+            </Card>
           )}
 
           {cursor && (

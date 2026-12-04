@@ -12,6 +12,7 @@
 
 'use client'
 
+import { Alert } from '@/components/shared/Alert'
 import { useI18n } from '@/contexts/I18nContext'
 import {
   wizardDraftsAPI,
@@ -20,7 +21,6 @@ import {
 import { getWizardDraftPolicies } from '@/lib/extensions/wizardDraft'
 import { useActiveExtensions } from '@/lib/featureFlags'
 import { intlTag } from '@/lib/i18n/locales'
-import { DocumentTextIcon } from '@heroicons/react/24/outline'
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 
@@ -97,34 +97,28 @@ export function WizardDraftHint() {
     : '/projects/create'
 
   return (
-    <div
-      className="mb-6 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200"
-      role="status"
-      data-testid="wizard-draft-hint"
-    >
-      <DocumentTextIcon
-        className="mt-0.5 h-4 w-4 shrink-0"
-        aria-hidden="true"
-      />
-      <p className="min-w-0 break-words">
-        {single
-          ? t('projects.creation.wizard.draft.hintOne')
-          : t('projects.creation.wizard.draft.hintMany', {
-              count: drafts.length,
-            })}
-        {': '}
-        <span className="font-medium">{named}</span>
-        {rest > 0 &&
-          ` ${t('projects.creation.wizard.draft.hintMore', { count: rest })}`}
-        <span aria-hidden="true">{' · '}</span>
-        <Link
-          href={href}
-          className="font-semibold whitespace-nowrap underline underline-offset-2 hover:text-amber-700 dark:hover:text-amber-100"
-          data-testid="wizard-draft-hint-continue"
-        >
-          {t('projects.creation.wizard.draft.continue')}
-        </Link>
-      </p>
+    <div className="mb-6" role="status" data-testid="wizard-draft-hint">
+      <Alert variant="warning">
+        <p className="min-w-0 text-sm break-words text-amber-900 dark:text-amber-200">
+          {single
+            ? t('projects.creation.wizard.draft.hintOne')
+            : t('projects.creation.wizard.draft.hintMany', {
+                count: drafts.length,
+              })}
+          {': '}
+          <span className="font-medium">{named}</span>
+          {rest > 0 &&
+            ` ${t('projects.creation.wizard.draft.hintMore', { count: rest })}`}
+          <span aria-hidden="true">{' · '}</span>
+          <Link
+            href={href}
+            className="font-semibold whitespace-nowrap underline underline-offset-2 hover:text-amber-700 dark:hover:text-amber-100"
+            data-testid="wizard-draft-hint-continue"
+          >
+            {t('projects.creation.wizard.draft.continue')}
+          </Link>
+        </p>
+      </Alert>
     </div>
   )
 }

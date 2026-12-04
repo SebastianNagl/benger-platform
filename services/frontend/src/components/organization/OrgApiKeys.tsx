@@ -1,7 +1,9 @@
 'use client'
 
+import { Alert } from '@/components/shared/Alert'
 import { Button } from '@/components/shared/Button'
 import { Input } from '@/components/shared/Input'
+import { ItemGroup } from '@/components/shared/ItemGroup'
 import {
   Select,
   SelectContent,
@@ -553,20 +555,24 @@ export function OrgApiKeys({
             <div className="space-y-6">
               {/* Message banner */}
               {message && (
-                <div
-                  className={`rounded-md border p-4 text-sm ${
-                    message.type === 'success'
-                      ? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-400'
-                      : 'border-red-200 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-950/50 dark:text-red-400'
-                  }`}
+                <Alert
+                  variant={message.type === 'success' ? 'success' : 'error'}
                 >
-                  {message.text}
-                </div>
+                  <p
+                    className={`text-sm ${
+                      message.type === 'success'
+                        ? 'text-emerald-700 dark:text-emerald-400'
+                        : 'text-red-700 dark:text-red-400'
+                    }`}
+                  >
+                    {message.text}
+                  </p>
+                </Alert>
               )}
 
               {/* Scope selector: org-wide pool vs one group's keys */}
               {(isAdmin || canManageGroups) && manageableGroups.length > 0 && (
-                <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-700 dark:bg-zinc-800/50">
+                <div>
                   <label
                     htmlFor="org-api-keys-scope"
                     className="block text-sm font-medium text-zinc-900 dark:text-zinc-100"
@@ -618,7 +624,7 @@ export function OrgApiKeys({
               {/* Group scope: who pays for the group's projects (org admins
                   and the group's admins) */}
               {scopeGroupId && canEditKeys && (
-                <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-700 dark:bg-zinc-800/50">
+                <div>
                   <label
                     htmlFor="org-api-keys-group-pays"
                     className="block text-sm font-medium text-zinc-900 dark:text-zinc-100"
@@ -669,7 +675,7 @@ export function OrgApiKeys({
 
               {/* Org-wide mode toggle (org admins, org-wide scope only) */}
               {isAdmin && !scopeGroupId && (
-                <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-700 dark:bg-zinc-800/50">
+                <div>
                   <div className="flex items-center justify-between">
                     <div>
                       <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100">
@@ -707,20 +713,20 @@ export function OrgApiKeys({
 
               {/* Non-admin info when members-pay mode */}
               {!isAdmin && !canManageGroups && requirePrivateKeys && (
-                <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-700 dark:bg-zinc-800/50">
+                <Alert variant="info">
                   <p className="text-sm text-zinc-600 dark:text-zinc-400">
                     {t('organization.apiKeys.membersConfigureOwn')}
                   </p>
-                </div>
+                </Alert>
               )}
 
               {/* Non-admin info when org-pays mode */}
               {!isAdmin && !canManageGroups && !requirePrivateKeys && (
-                <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-4 dark:border-emerald-800 dark:bg-emerald-900/20">
+                <Alert variant="success">
                   <p className="text-sm text-emerald-700 dark:text-emerald-400">
                     {t('organization.apiKeys.orgProvidesSharedKeys')}
                   </p>
-                </div>
+                </Alert>
               )}
 
               {/* Provider cards (org admins; group admins in a group scope) */}
@@ -753,10 +759,7 @@ export function OrgApiKeys({
                       const showKey = showApiKeys[provider.id] || false
 
                       return (
-                        <div
-                          key={provider.id}
-                          className="rounded-lg border border-zinc-200 bg-white p-4 dark:border-zinc-700 dark:bg-zinc-800"
-                        >
+                        <ItemGroup key={provider.id}>
                           <div className="mb-3 flex items-center justify-between">
                             <div className="flex items-center space-x-3">
                               <div className="flex h-8 w-8 items-center justify-center rounded-full bg-zinc-100 dark:bg-zinc-700">
@@ -791,17 +794,23 @@ export function OrgApiKeys({
                           {hasKey ? (
                             <div className="space-y-3">
                               {testResult && (
-                                <div
-                                  className={`rounded-md p-3 text-sm ${
+                                <Alert
+                                  variant={
                                     testResult.type === 'success'
-                                      ? 'border border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-400'
-                                      : 'border border-red-200 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-950/50 dark:text-red-400'
-                                  }`}
+                                      ? 'success'
+                                      : 'error'
+                                  }
                                 >
-                                  <div className="whitespace-pre-wrap">
+                                  <div
+                                    className={`text-sm whitespace-pre-wrap ${
+                                      testResult.type === 'success'
+                                        ? 'text-emerald-700 dark:text-emerald-400'
+                                        : 'text-red-700 dark:text-red-400'
+                                    }`}
+                                  >
                                     {testResult.message}
                                   </div>
-                                </div>
+                                </Alert>
                               )}
 
                               <div className="flex justify-end space-x-2">
@@ -866,17 +875,23 @@ export function OrgApiKeys({
                               </div>
 
                               {testResult && (
-                                <div
-                                  className={`rounded-md p-3 text-sm ${
+                                <Alert
+                                  variant={
                                     testResult.type === 'success'
-                                      ? 'border border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-400'
-                                      : 'border border-red-200 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-950/50 dark:text-red-400'
-                                  }`}
+                                      ? 'success'
+                                      : 'error'
+                                  }
                                 >
-                                  <div className="whitespace-pre-wrap">
+                                  <div
+                                    className={`text-sm whitespace-pre-wrap ${
+                                      testResult.type === 'success'
+                                        ? 'text-emerald-700 dark:text-emerald-400'
+                                        : 'text-red-700 dark:text-red-400'
+                                    }`}
+                                  >
                                     {testResult.message}
                                   </div>
-                                </div>
+                                </Alert>
                               )}
 
                               <div className="flex justify-end space-x-2">
@@ -906,7 +921,7 @@ export function OrgApiKeys({
                               </div>
                             </div>
                           )}
-                        </div>
+                        </ItemGroup>
                       )
                     })}
                   </div>
@@ -952,11 +967,11 @@ export function OrgApiKeys({
                           {t('organization.customModelKeys.loading')}
                         </p>
                       ) : customModels.length === 0 ? (
-                        <div className="mt-4 rounded-lg border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-700 dark:bg-zinc-800/50">
+                        <Alert variant="info" className="mt-4">
                           <p className="text-sm text-zinc-600 dark:text-zinc-400">
                             {t('organization.customModelKeys.noModels')}
                           </p>
-                        </div>
+                        </Alert>
                       ) : (
                         <div className="mt-4 grid grid-cols-1 gap-6">
                           {customModels.map((model) => {
@@ -966,10 +981,7 @@ export function OrgApiKeys({
                             const showKey = showCustomKeys[model.id] || false
 
                             return (
-                              <div
-                                key={model.id}
-                                className="rounded-lg border border-zinc-200 bg-white p-4 dark:border-zinc-700 dark:bg-zinc-800"
-                              >
+                              <ItemGroup key={model.id}>
                                 <div className="mb-3 flex items-center justify-between">
                                   <div>
                                     <h4 className="font-medium text-zinc-900 dark:text-white">
@@ -1078,7 +1090,7 @@ export function OrgApiKeys({
                                     </div>
                                   </div>
                                 )}
-                              </div>
+                              </ItemGroup>
                             )
                           })}
                         </div>

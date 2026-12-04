@@ -1,5 +1,6 @@
 'use client'
 
+import { Alert } from '@/components/shared/Alert'
 import { Button } from '@/components/shared/Button'
 import { Input } from '@/components/shared/Input'
 import { useI18n } from '@/contexts/I18nContext'
@@ -130,42 +131,46 @@ export function ProfilePersonalSection({
           </p>
           {pendingEmail && (
             <div
-              className={`mt-3 rounded-md border p-3 text-sm ${
-                pendingSent
-                  ? 'border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-900/20 dark:text-emerald-100'
-                  : 'border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-100'
-              }`}
+              className="mt-3"
               role="status"
               data-testid="profile-email-change-pending"
             >
-              <p>
-                {pendingSent
-                  ? t('profile.emailChangeSent', {
-                      email: pendingEmail,
-                      current: profile?.email ?? '',
-                    })
-                  : t('profile.emailChangeNotSent', { email: pendingEmail })}
-              </p>
-              <div className="mt-2 flex flex-wrap gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={onResendEmailChange}
-                  disabled={emailChangeBusy || !onResendEmailChange}
-                  data-testid="profile-email-change-resend"
+              <Alert variant={pendingSent ? 'success' : 'warning'}>
+                <p
+                  className={`text-sm ${
+                    pendingSent
+                      ? 'text-emerald-900 dark:text-emerald-100'
+                      : 'text-amber-900 dark:text-amber-100'
+                  }`}
                 >
-                  {t('profile.emailChangeResend')}
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={onCancelEmailChange}
-                  disabled={emailChangeBusy || !onCancelEmailChange}
-                  data-testid="profile-email-change-cancel"
-                >
-                  {t('profile.emailChangeCancel')}
-                </Button>
-              </div>
+                  {pendingSent
+                    ? t('profile.emailChangeSent', {
+                        email: pendingEmail,
+                        current: profile?.email ?? '',
+                      })
+                    : t('profile.emailChangeNotSent', { email: pendingEmail })}
+                </p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={onResendEmailChange}
+                    disabled={emailChangeBusy || !onResendEmailChange}
+                    data-testid="profile-email-change-resend"
+                  >
+                    {t('profile.emailChangeResend')}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={onCancelEmailChange}
+                    disabled={emailChangeBusy || !onCancelEmailChange}
+                    data-testid="profile-email-change-cancel"
+                  >
+                    {t('profile.emailChangeCancel')}
+                  </Button>
+                </div>
+              </Alert>
             </div>
           )}
         </div>

@@ -97,6 +97,7 @@ jest.mock('date-fns', () => ({
 }))
 
 jest.mock('@heroicons/react/24/outline', () => ({
+  XCircleIcon: (props: any) => <svg data-testid="x-circle-icon" {...props} />,
   ArrowPathIcon: (props: any) => <svg data-testid="refresh-icon" {...props} />,
   CheckCircleIcon: (props: any) => <svg data-testid="cc-icon" {...props} />,
   CheckIcon: (props: any) => <svg data-testid="check-icon" {...props} />,

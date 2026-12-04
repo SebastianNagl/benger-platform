@@ -1,5 +1,6 @@
 'use client'
 
+import { Alert } from '@/components/shared/Alert'
 import { useI18n } from '@/contexts/I18nContext'
 
 /**
@@ -40,12 +41,12 @@ export function SeedNotSentNotice({
       ? 'generation.seedNotSent.declaredUnsupported'
       : 'generation.seedNotSent.unsupportedByModel'
   return (
-    <div
-      role="status"
-      data-testid="seed-not-sent-notice"
-      className={`rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-300 ${className}`}
-    >
-      {t(key, { seed: String(info.requested ?? '') })}
+    <div role="status" data-testid="seed-not-sent-notice" className={className}>
+      <Alert variant="warning">
+        <p className="text-sm text-amber-800 dark:text-amber-300">
+          {t(key, { seed: String(info.requested ?? '') })}
+        </p>
+      </Alert>
     </div>
   )
 }

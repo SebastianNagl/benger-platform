@@ -71,6 +71,7 @@ export default function ArchitecturePage() {
                 <InlineText text={t(`architecture.sections.${s.id}.intro`)} />
               </p>
               {s.diagram && (
+                // eslint-disable-next-line no-restricted-syntax -- code block: the ASCII diagram needs its own monospace frame
                 <div className="mt-5 overflow-x-auto rounded-lg border border-zinc-200 bg-zinc-50 p-5 dark:border-zinc-800 dark:bg-zinc-900">
                   <pre className="font-mono text-xs leading-relaxed text-zinc-800 dark:text-zinc-200">
                     {s.diagram}

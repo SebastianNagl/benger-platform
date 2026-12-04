@@ -1,6 +1,6 @@
 import { Badge } from '@/components/shared/Badge'
+import { Button } from '@/components/shared/Button'
 import { formatDate, formatDateTime } from '@/lib/reports/format'
-import Link from 'next/link'
 import type { TranslateFn } from './chartTheme'
 
 interface ReportHeaderProps {
@@ -48,12 +48,9 @@ export function ReportHeader({
           )}
         </div>
         {editHref && (
-          <Link
-            href={editHref}
-            className="inline-flex h-8 items-center rounded-full border border-zinc-300 px-3 text-sm font-medium text-zinc-700 transition hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
-          >
+          <Button variant="outline" href={editHref}>
             {t('reports.view.edit')}
-          </Link>
+          </Button>
         )}
       </div>
       <div className="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-sm text-zinc-500 dark:text-zinc-400">

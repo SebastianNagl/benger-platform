@@ -1,5 +1,6 @@
 'use client'
 
+import { Card } from '@/components/shared/Card'
 import { ChevronDownIcon } from '@heroicons/react/24/outline'
 
 import { useI18n } from '@/contexts/I18nContext'
@@ -46,10 +47,7 @@ export function ProfileHistorySection({
       {expanded && (
         <div className="mt-6 space-y-3">
           {profileHistory.map((entry) => (
-            <div
-              key={entry.id}
-              className="rounded-lg border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-700 dark:bg-zinc-800/50"
-            >
+            <Card key={entry.id} className="p-4">
               <div className="flex items-center justify-between">
                 <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">
                   {entry.change_type}
@@ -61,7 +59,7 @@ export function ProfileHistorySection({
               <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
                 {t('profile.changedFields')}: {entry.changed_fields.join(', ')}
               </p>
-            </div>
+            </Card>
           ))}
         </div>
       )}

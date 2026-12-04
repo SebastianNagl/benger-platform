@@ -9,6 +9,7 @@
 
 'use client'
 
+import { Alert } from '@/components/shared/Alert'
 import { Badge } from '@/components/shared/Badge'
 import { Button } from '@/components/shared/Button'
 import { Card } from '@/components/shared/Card'
@@ -351,7 +352,7 @@ export default function PreferenceEvaluation() {
                 )}
                 {isTie && <EqualsIcon className="h-6 w-6 text-emerald-500" />}
               </div>
-              <div className="rounded-lg border bg-white p-4 dark:border-zinc-700 dark:bg-zinc-900">
+              <div className="rounded-lg bg-zinc-50 p-4 dark:bg-zinc-800/50">
                 <p className="text-sm whitespace-pre-wrap">
                   {response.content}
                 </p>
@@ -378,8 +379,8 @@ export default function PreferenceEvaluation() {
           </div>
 
           {selectedWinner && !isTie && (
-            <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-4 dark:border-zinc-700 dark:bg-emerald-900/20">
-              <p className="text-sm">
+            <Alert variant="success">
+              <p className="text-sm text-emerald-900 dark:text-emerald-200">
                 <span className="font-medium">
                   {t('evaluation.human.preference.prefer')}:
                 </span>{' '}
@@ -388,23 +389,23 @@ export default function PreferenceEvaluation() {
                     ?.anonymized_id
                 }
               </p>
-            </div>
+            </Alert>
           )}
 
           {isTie && (
-            <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-700 dark:bg-zinc-800/50">
-              <p className="text-sm">
+            <Alert variant="info">
+              <p className="text-sm text-zinc-700 dark:text-zinc-300">
                 {t('evaluation.human.preference.equalDescription')}
               </p>
-            </div>
+            </Alert>
           )}
 
           {!selectedWinner && !isTie && (
-            <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-700 dark:bg-zinc-800/50">
+            <Alert variant="info">
               <p className="text-sm text-zinc-600 dark:text-zinc-400">
                 {t('evaluation.human.preference.instructions')}
               </p>
-            </div>
+            </Alert>
           )}
         </Card>
 

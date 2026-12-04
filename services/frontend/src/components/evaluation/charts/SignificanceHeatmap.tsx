@@ -7,6 +7,8 @@
 
 'use client'
 
+import { Alert } from '@/components/shared/Alert'
+import { Card } from '@/components/shared/Card'
 import { useI18n } from '@/contexts/I18nContext'
 import { useTheme } from 'next-themes'
 import dynamic from 'next/dynamic'
@@ -239,11 +241,11 @@ export function SignificanceHeatmap({
         />
       </div>
 
-      <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-4 text-zinc-700 dark:border-zinc-700 dark:bg-zinc-800/50 dark:text-zinc-300">
+      <Card className="p-4">
         <h4 className="mb-3 font-medium text-zinc-900 dark:text-white">
           {t('evaluation.charts.significance.legend')}
         </h4>
-        <div className="space-y-3">
+        <div className="space-y-3 text-zinc-700 dark:text-zinc-300">
           <div>
             <h5 className="mb-2 text-sm font-medium text-zinc-700 dark:text-zinc-300">
               {t('evaluation.charts.significance.colorScale')}
@@ -306,14 +308,14 @@ export function SignificanceHeatmap({
             </div>
           </div>
 
-          <div className="rounded border-l-4 border-zinc-300 bg-white p-3 text-sm dark:border-zinc-600 dark:bg-zinc-900/60">
-            <p className="text-zinc-700 dark:text-zinc-300">
+          <Alert variant="info">
+            <p className="text-sm text-zinc-700 dark:text-zinc-300">
               <strong>{t('evaluation.charts.significance.noteLabel')}:</strong>{' '}
               {t('evaluation.charts.significance.noteText')}
             </p>
-          </div>
+          </Alert>
         </div>
-      </div>
+      </Card>
     </div>
   )
 }

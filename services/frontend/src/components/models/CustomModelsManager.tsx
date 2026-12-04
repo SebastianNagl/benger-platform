@@ -18,7 +18,9 @@
 
 import { CustomModelFormModal } from '@/components/models/CustomModelFormModal'
 import { CustomModelList } from '@/components/models/CustomModelList'
+import { Alert } from '@/components/shared/Alert'
 import { Button } from '@/components/shared/Button'
+import { Card } from '@/components/shared/Card'
 import { useAuth } from '@/contexts/AuthContext'
 import { useI18n } from '@/contexts/I18nContext'
 import { customModelsAPI } from '@/lib/api/customModels'
@@ -160,20 +162,20 @@ export function CustomModelsManager({
       </div>
 
       {error && (
-        <div className="mb-6 rounded-lg border border-red-200 bg-red-50 p-4 text-red-800 dark:border-red-800 dark:bg-red-900/20 dark:text-red-200">
-          {error}
-        </div>
+        <Alert variant="error" className="mb-6">
+          <p className="text-sm text-red-800 dark:text-red-200">{error}</p>
+        </Alert>
       )}
 
       {loading ? (
-        <div className="rounded-lg border border-zinc-200 bg-white p-8 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+        <Card className="p-8">
           <div className="flex items-center justify-center">
             <ArrowPathIcon className="h-8 w-8 animate-spin text-zinc-400" />
             <span className="ml-2 text-zinc-600 dark:text-zinc-400">
               {t('customModels.page.loading')}
             </span>
           </div>
-        </div>
+        </Card>
       ) : compactWhenEmpty && visibleModels.length === 0 ? (
         // Compact empty state: when the section sits above the official
         // catalog, two empty sub-lists would push the catalog down for

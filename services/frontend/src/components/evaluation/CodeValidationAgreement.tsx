@@ -13,6 +13,7 @@
 'use client'
 
 import { kappaBand } from '@/components/evaluation/AnnotatorAgreement'
+import { Card } from '@/components/shared/Card'
 import { useI18n } from '@/contexts/I18nContext'
 import type {
   BetweenCoders,
@@ -190,7 +191,7 @@ export function CodeValidationAgreement({
       </dl>
 
       {categories.length > 0 && (
-        <div className="overflow-x-auto rounded-lg border border-zinc-200 dark:border-zinc-800">
+        <Card className="overflow-x-auto">
           <table
             className="min-w-full divide-y divide-zinc-200 text-sm dark:divide-zinc-800"
             data-testid="validation-categories"
@@ -229,7 +230,7 @@ export function CodeValidationAgreement({
               })}
             </tbody>
           </table>
-        </div>
+        </Card>
       )}
 
       <ul className="space-y-0.5 text-xs text-zinc-500 dark:text-zinc-400">
