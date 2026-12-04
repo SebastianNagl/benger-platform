@@ -1,3 +1,4 @@
+import { Alert } from '@/components/shared/Alert'
 import { Card } from '@/components/shared/Card'
 import type { ReactNode } from 'react'
 
@@ -54,8 +55,8 @@ export function SubHeading({ children }: { children: ReactNode }) {
 /** Quiet inline note for empty states. */
 export function QuietNote({ children }: { children: ReactNode }) {
   return (
-    <p className="rounded-md border border-dashed border-zinc-200 px-4 py-3 text-sm text-zinc-500 dark:border-zinc-700 dark:text-zinc-400">
-      {children}
-    </p>
+    <Alert variant="info">
+      <p className="text-sm text-zinc-500 dark:text-zinc-400">{children}</p>
+    </Alert>
   )
 }

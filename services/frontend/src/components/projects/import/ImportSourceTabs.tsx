@@ -248,8 +248,10 @@ export function ImportSourceTabs({
         <div
           className={
             selectedFile
-              ? 'rounded-lg border border-solid border-emerald-500 bg-emerald-50 transition-colors dark:bg-emerald-950/30'
-              : 'cursor-pointer rounded-lg border border-dashed border-zinc-300 transition-colors hover:border-emerald-500 dark:border-zinc-700'
+              ? // eslint-disable-next-line no-restricted-syntax -- drag-and-drop zone for the upload, not a card
+                'rounded-lg border border-solid border-emerald-500 bg-emerald-50 transition-colors dark:bg-emerald-950/30'
+              : // eslint-disable-next-line no-restricted-syntax -- drag-and-drop zone for the upload, not a card
+                'cursor-pointer rounded-lg border border-dashed border-zinc-300 transition-colors hover:border-emerald-500 dark:border-zinc-700'
           }
           onDrop={handleDrop}
           onDragOver={handleDragOver}

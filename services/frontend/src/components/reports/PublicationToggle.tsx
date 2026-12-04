@@ -18,6 +18,7 @@
 'use client'
 
 import { Button } from '@/components/shared/Button'
+import { Card } from '@/components/shared/Card'
 import { Input } from '@/components/shared/Input'
 import { useI18n } from '@/contexts/I18nContext'
 import {
@@ -199,7 +200,7 @@ export function PublicationToggle({
       : t('project.report.publication.draft')
 
   return (
-    <div className="rounded-lg border border-zinc-200 bg-white p-4 shadow-sm dark:border-zinc-700 dark:bg-zinc-800">
+    <Card className="p-4">
       <div className="space-y-3">
         <div className="flex items-center justify-between gap-2">
           <h3 className="min-w-0 text-sm font-medium text-zinc-900 dark:text-white">
@@ -330,7 +331,7 @@ export function PublicationToggle({
               <legend className="text-sm font-medium text-zinc-700 dark:text-zinc-300">
                 {t('reports.publication.visibilityLabel')}
               </legend>
-              <label className="flex cursor-pointer items-start gap-3 rounded-md border border-zinc-200 p-3 dark:border-zinc-700">
+              <label className="flex cursor-pointer items-start gap-3">
                 <input
                   type="radio"
                   name="report-visibility"
@@ -348,7 +349,7 @@ export function PublicationToggle({
                   </span>
                 </span>
               </label>
-              <label className="flex cursor-pointer items-start gap-3 rounded-md border border-zinc-200 p-3 dark:border-zinc-700">
+              <label className="flex cursor-pointer items-start gap-3">
                 <input
                   type="radio"
                   name="report-visibility"
@@ -407,6 +408,6 @@ export function PublicationToggle({
           </div>
         </div>
       )}
-    </div>
+    </Card>
   )
 }

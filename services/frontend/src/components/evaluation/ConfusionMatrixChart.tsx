@@ -7,6 +7,8 @@
 
 'use client'
 
+import { Card } from '@/components/shared/Card'
+import { ItemGroup } from '@/components/shared/ItemGroup'
 import { useI18n } from '@/contexts/I18nContext'
 import { formatDecimal } from '@/lib/i18n/locales'
 import dynamic from 'next/dynamic'
@@ -133,7 +135,7 @@ export function ConfusionMatrixChart({
       </div>
 
       {/* Metrics Summary */}
-      <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-800 dark:bg-zinc-800/50">
+      <Card className="p-4">
         <h4 className="mb-3 font-semibold text-zinc-900 dark:text-white">
           {t('evaluation.confusionMatrix.classificationMetrics')}
         </h4>
@@ -148,10 +150,7 @@ export function ConfusionMatrixChart({
 
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
           {data.labels.map((label) => (
-            <div
-              key={label}
-              className="rounded-md border border-zinc-200 bg-white p-3 shadow-sm dark:border-zinc-700 dark:bg-zinc-900"
-            >
+            <ItemGroup key={label} className="p-3">
               <div className="mb-2 font-medium text-zinc-700 dark:text-zinc-300">
                 {label}
               </div>
@@ -196,10 +195,10 @@ export function ConfusionMatrixChart({
                   </span>
                 </div>
               </div>
-            </div>
+            </ItemGroup>
           ))}
         </div>
-      </div>
+      </Card>
     </div>
   )
 }

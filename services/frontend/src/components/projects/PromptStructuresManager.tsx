@@ -558,20 +558,22 @@ export function PromptStructuresManager({
                       </div>
                       {!readOnly && (
                         <div className="flex shrink-0 items-start gap-2">
-                          <button
+                          <Button
+                            variant="outline"
                             onClick={() => openEditModal(key, structure)}
-                            className="flex h-9 w-9 items-center justify-center rounded-full border border-zinc-300 bg-white text-zinc-700 transition-colors hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700"
+                            className="w-8 px-0"
                             title={t('projects.promptStructures.editTooltip')}
                           >
                             <PencilIcon className="h-4 w-4" />
-                          </button>
-                          <button
+                          </Button>
+                          <Button
+                            variant="danger"
                             onClick={() => setDeletingKey(key)}
-                            className="flex h-9 w-9 items-center justify-center rounded-md border border-red-300 bg-white text-red-600 transition-colors hover:bg-red-50 dark:border-red-800 dark:bg-zinc-800 dark:text-red-400 dark:hover:bg-red-950"
+                            className="w-8 px-0"
                             title={t('projects.promptStructures.deleteTooltip')}
                           >
                             <TrashIcon className="h-4 w-4" />
-                          </button>
+                          </Button>
                         </div>
                       )}
                     </div>

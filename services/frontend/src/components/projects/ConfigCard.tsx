@@ -13,6 +13,7 @@
 'use client'
 
 import { AutoSaveStatusProvider } from '@/components/shared/AutoSave'
+import { Card } from '@/components/shared/Card'
 import { useI18n } from '@/contexts/I18nContext'
 import { useState, type ReactNode } from 'react'
 
@@ -90,7 +91,7 @@ function ConfigCardFrame({
   children: ReactNode
 }) {
   return (
-    <div className="mb-8 rounded-lg border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+    <Card className="mb-8 p-6">
       <div className="flex w-full items-center">
         <button
           type="button"
@@ -145,6 +146,6 @@ function ConfigCardFrame({
           {children}
         </div>
       )}
-    </div>
+    </Card>
   )
 }

@@ -615,10 +615,13 @@ describe('EditableAnnotationGuidelines', () => {
         <EditableAnnotationGuidelines task={taskWithGuidelines} />,
       )
 
-      const guidelinesContainer = container.querySelector('.bg-zinc-50')
+      // The guidelines sit in the shared Card.
+      const guidelinesContainer = container.querySelector(
+        '.whitespace-pre-wrap',
+      )?.parentElement
       expect(guidelinesContainer).toBeInTheDocument()
       expect(guidelinesContainer).toHaveClass(
-        'dark:bg-zinc-800/50',
+        'bg-white',
         'rounded-lg',
         'p-4',
         'border',
@@ -701,10 +704,12 @@ describe('EditableAnnotationGuidelines', () => {
         <EditableAnnotationGuidelines task={taskWithGuidelines} />,
       )
 
-      const guidelinesContainer = container.querySelector('.bg-zinc-50')
+      const guidelinesContainer = container.querySelector(
+        '.whitespace-pre-wrap',
+      )?.parentElement
       expect(guidelinesContainer).toHaveClass(
-        'dark:bg-zinc-800/50',
-        'dark:border-zinc-700',
+        'dark:bg-zinc-900',
+        'dark:border-zinc-800',
       )
 
       const guidelinesText = container.querySelector('.whitespace-pre-wrap')

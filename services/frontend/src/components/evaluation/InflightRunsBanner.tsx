@@ -17,6 +17,7 @@
 
 'use client'
 
+import { Alert } from '@/components/shared/Alert'
 import { Button } from '@/components/shared/Button'
 import { useToast } from '@/components/shared/Toast'
 import { useI18n } from '@/contexts/I18nContext'
@@ -24,7 +25,6 @@ import { useConfirm } from '@/hooks/useDialogs'
 import { apiClient } from '@/lib/api/client'
 import {
   ArrowPathIcon,
-  ExclamationTriangleIcon,
   PauseIcon,
   PlayIcon,
   XMarkIcon,
@@ -312,62 +312,59 @@ export function InflightRunsBanner({
   }
 
   return (
-    <div
-      role="status"
-      aria-live="polite"
-      className="rounded-lg border border-amber-300 bg-amber-50 p-3 dark:border-amber-700 dark:bg-amber-900/20"
-    >
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2 text-sm text-amber-900 dark:text-amber-100">
-          <ExclamationTriangleIcon className="h-5 w-5 shrink-0" />
-          <span className="font-medium">
-            {latestFailed
-              ? t('evaluation.lifecycle.latestFailedHeading')
-              : t('evaluation.inflight.heading', {
-                  count: inflight.length,
-                } as any)}
-          </span>
-        </div>
-        {cancellable.length > 1 && (
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={cancelAll}
-            disabled={bulkCancelling || busy.size > 0}
-            className="text-amber-900 dark:text-amber-100"
-          >
-            {bulkCancelling
-              ? t('evaluation.cancel.cancellingAll')
-              : t('evaluation.cancel.cancelAll')}
-          </Button>
-        )}
-      </div>
-      <ul className="mt-2 space-y-1.5">
-        {(latestFailed ? [latestFailed] : inflight).map(renderRow)}
-      </ul>
-      {shownFailures.length > 0 && (
-        <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-amber-900 dark:text-amber-100">
-          <span className="opacity-70">
-            {t('evaluation.inflight.failuresLabel')}
-          </span>
-          {shownFailures.map(([reason, n]) => (
-            <span
-              key={reason}
-              className="rounded bg-amber-200/70 px-1.5 py-0.5 font-mono dark:bg-amber-800/40"
-              title={reason}
+    <div role="status" aria-live="polite">
+      <Alert variant="warning">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-sm text-amber-900 dark:text-amber-100">
+            <span className="font-medium">
+              {latestFailed
+                ? t('evaluation.lifecycle.latestFailedHeading')
+                : t('evaluation.inflight.heading', {
+                    count: inflight.length,
+                  } as any)}
+            </span>
+          </div>
+          {cancellable.length > 1 && (
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={cancelAll}
+              disabled={bulkCancelling || busy.size > 0}
+              className="text-amber-900 dark:text-amber-100"
             >
-              {reason}: {n}
-            </span>
-          ))}
-          {hiddenFailureCount > 0 && (
-            <span className="rounded bg-amber-300/70 px-1.5 py-0.5 dark:bg-amber-700/40">
-              {t('evaluation.inflight.failuresMore', {
-                count: hiddenFailureCount,
-              } as any)}
-            </span>
+              {bulkCancelling
+                ? t('evaluation.cancel.cancellingAll')
+                : t('evaluation.cancel.cancelAll')}
+            </Button>
           )}
         </div>
-      )}
+        <ul className="mt-2 space-y-1.5">
+          {(latestFailed ? [latestFailed] : inflight).map(renderRow)}
+        </ul>
+        {shownFailures.length > 0 && (
+          <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-amber-900 dark:text-amber-100">
+            <span className="opacity-70">
+              {t('evaluation.inflight.failuresLabel')}
+            </span>
+            {shownFailures.map(([reason, n]) => (
+              <span
+                key={reason}
+                className="rounded bg-amber-200/70 px-1.5 py-0.5 font-mono dark:bg-amber-800/40"
+                title={reason}
+              >
+                {reason}: {n}
+              </span>
+            ))}
+            {hiddenFailureCount > 0 && (
+              <span className="rounded bg-amber-300/70 px-1.5 py-0.5 dark:bg-amber-700/40">
+                {t('evaluation.inflight.failuresMore', {
+                  count: hiddenFailureCount,
+                } as any)}
+              </span>
+            )}
+          </div>
+        )}
+      </Alert>
     </div>
   )
 }

@@ -10,10 +10,10 @@
 
 'use client'
 
-import { Badge } from '@/components/shared/Badge'
 import { Button } from '@/components/shared/Button'
 import { Card } from '@/components/shared/Card'
 import { Checkbox } from '@/components/shared/Checkbox'
+import { Collapsible } from '@/components/shared/Collapsible'
 import { SearchInput } from '@/components/shared/SearchInput'
 import { useI18n } from '@/contexts/I18nContext'
 import {
@@ -21,7 +21,6 @@ import {
   metricGroupLabel,
   type MetricCategory,
 } from '@/lib/api/evaluation-types'
-import { ChevronDownIcon, ChevronRightIcon } from '@heroicons/react/24/outline'
 import { useState } from 'react'
 
 interface MetricSelectorProps {
@@ -269,58 +268,36 @@ export function MetricSelector({
               ).length
 
               return (
-                <div
+                <Collapsible
                   key={category.name}
-                  className="rounded-lg border border-zinc-200 dark:border-zinc-700"
+                  title={metricGroupLabel(category, t)}
+                  badge={`${selectedInCategory}/${category.metrics.length}`}
+                  description={metricGroupDescription(category, t)}
+                  open={isExpanded}
+                  onOpenChange={() => toggleCategory(category.name)}
+                  bodyClassName="mt-2"
                 >
-                  {/* Category Header */}
-                  <div
-                    className="flex cursor-pointer items-center justify-between bg-zinc-50 px-4 py-3 hover:bg-zinc-100 dark:bg-zinc-800 dark:hover:bg-zinc-700"
-                    onClick={() => toggleCategory(category.name)}
-                  >
-                    <div className="flex items-center space-x-2">
-                      {isExpanded ? (
-                        <ChevronDownIcon className="h-4 w-4 text-zinc-500" />
-                      ) : (
-                        <ChevronRightIcon className="h-4 w-4 text-zinc-500" />
-                      )}
-                      <div>
-                        <h4 className="text-sm font-medium text-zinc-900 dark:text-zinc-100">
-                          {metricGroupLabel(category, t)}
-                        </h4>
-                        <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                          {metricGroupDescription(category, t)}
-                        </p>
-                      </div>
-                    </div>
-                    <Badge variant="secondary" className="text-xs">
-                      {selectedInCategory}/{category.metrics.length}
-                    </Badge>
-                  </div>
-
                   {/* Category Metrics */}
-                  {isExpanded && (
-                    <div className="space-y-1 p-4">
-                      {category.metrics.map((metric) => {
-                        const isSelected = selectedMetrics.includes(metric)
-                        return (
-                          <label
-                            key={metric}
-                            className="flex cursor-pointer items-center space-x-2 rounded p-2 hover:bg-zinc-50 dark:hover:bg-zinc-800"
-                          >
-                            <Checkbox
-                              checked={isSelected}
-                              onChange={() => toggleMetric(metric)}
-                            />
-                            <span className="flex-1 text-sm font-medium text-zinc-700 dark:text-zinc-300">
-                              {metric}
-                            </span>
-                          </label>
-                        )
-                      })}
-                    </div>
-                  )}
-                </div>
+                  <div className="space-y-1">
+                    {category.metrics.map((metric) => {
+                      const isSelected = selectedMetrics.includes(metric)
+                      return (
+                        <label
+                          key={metric}
+                          className="flex cursor-pointer items-center space-x-2 rounded p-2 hover:bg-zinc-50 dark:hover:bg-zinc-800"
+                        >
+                          <Checkbox
+                            checked={isSelected}
+                            onChange={() => toggleMetric(metric)}
+                          />
+                          <span className="flex-1 text-sm font-medium text-zinc-700 dark:text-zinc-300">
+                            {metric}
+                          </span>
+                        </label>
+                      )
+                    })}
+                  </div>
+                </Collapsible>
               )
             })}
           </div>

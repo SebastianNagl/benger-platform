@@ -13,11 +13,12 @@
 'use client'
 
 import { Button } from '@/components/shared/Button'
+import { Checkbox } from '@/components/shared/Checkbox'
+import { FloatingPanel } from '@/components/shared/FloatingPanel'
 import { useI18n } from '@/contexts/I18nContext'
 import {
   ArrowTrendingUpIcon,
   BeakerIcon,
-  CheckIcon,
   ChevronDownIcon,
   ScaleIcon,
 } from '@heroicons/react/24/outline'
@@ -192,7 +193,7 @@ export function StatisticsSelector({
 
       {/* Dropdown menu */}
       {isOpen && (
-        <div className="absolute z-50 mt-1 w-64 rounded-lg border border-zinc-200 bg-white shadow-lg dark:border-zinc-700 dark:bg-zinc-800">
+        <FloatingPanel className="absolute z-50 mt-1 w-64">
           {/* Select all / Clear all options */}
           <div className="flex items-center justify-between border-b border-zinc-100 px-3 py-2 dark:border-zinc-700">
             <button
@@ -234,28 +235,18 @@ export function StatisticsSelector({
                     const isSelected = selectedMethods.includes(method.id)
 
                     return (
-                      <button
+                      <label
                         key={method.id}
-                        type="button"
-                        onClick={() => toggleMethod(method.id)}
-                        className={`flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-zinc-50 dark:hover:bg-zinc-700 ${
+                        className={`flex w-full cursor-pointer items-center gap-3 px-3 py-2 text-left hover:bg-zinc-50 dark:hover:bg-zinc-700 ${
                           isSelected
                             ? 'bg-emerald-50 dark:bg-emerald-900/20'
                             : ''
                         }`}
                       >
-                        {/* Checkbox indicator */}
-                        <div
-                          className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
-                            isSelected
-                              ? 'border-emerald-500 bg-emerald-500'
-                              : 'border-zinc-300 dark:border-zinc-600'
-                          }`}
-                        >
-                          {isSelected && (
-                            <CheckIcon className="h-3 w-3 text-white" />
-                          )}
-                        </div>
+                        <Checkbox
+                          checked={isSelected}
+                          onChange={() => toggleMethod(method.id)}
+                        />
 
                         {/* Label */}
                         <span
@@ -267,7 +258,7 @@ export function StatisticsSelector({
                         >
                           {method.label}
                         </span>
-                      </button>
+                      </label>
                     )
                   })}
                 </div>
@@ -282,7 +273,7 @@ export function StatisticsSelector({
               total: STATISTICAL_METHODS.length,
             })}
           </div>
-        </div>
+        </FloatingPanel>
       )}
     </div>
   )

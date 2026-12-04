@@ -39,8 +39,10 @@ import { HistoricalTrendChart } from '@/components/evaluation/charts/HistoricalT
 import { SignificanceHeatmap } from '@/components/evaluation/charts/SignificanceHeatmap'
 import { useMultiConfigChartData } from '@/components/evaluation/results/useMultiConfigChartData'
 import { RealNameMarker } from '@/components/organization/RealNamesSetting'
+import { Alert } from '@/components/shared/Alert'
 import { Button } from '@/components/shared/Button'
 import { Card } from '@/components/shared/Card'
+import { FloatingPanel } from '@/components/shared/FloatingPanel'
 import { LoadingSpinner } from '@/components/shared/LoadingSpinner'
 import { useToast } from '@/components/shared/Toast'
 import { useAuth } from '@/contexts/AuthContext'
@@ -1190,7 +1192,7 @@ export function MetricResultsView({
                 />
               </Button>
               {modelsDropdownOpen && (
-                <div className="absolute z-50 mt-1 max-h-60 w-64 overflow-auto rounded-lg border border-zinc-200 bg-white p-2 shadow-lg dark:border-zinc-700 dark:bg-zinc-800">
+                <FloatingPanel className="absolute z-50 mt-1 max-h-60 w-64 overflow-auto p-2">
                   <button
                     type="button"
                     onClick={() =>
@@ -1251,7 +1253,7 @@ export function MetricResultsView({
                       )}
                     </label>
                   ))}
-                </div>
+                </FloatingPanel>
               )}
             </div>
           )}
@@ -1281,7 +1283,7 @@ export function MetricResultsView({
                 />
               </Button>
               {metricsDropdownOpen && (
-                <div className="absolute z-50 mt-1 max-h-60 w-56 overflow-auto rounded-lg border border-zinc-200 bg-white p-2 shadow-lg dark:border-zinc-700 dark:bg-zinc-800">
+                <FloatingPanel className="absolute z-50 mt-1 max-h-60 w-56 overflow-auto p-2">
                   <button
                     type="button"
                     onClick={() =>
@@ -1330,7 +1332,7 @@ export function MetricResultsView({
                       )}
                     </label>
                   ))}
-                </div>
+                </FloatingPanel>
               )}
             </div>
           )}
@@ -1588,12 +1590,14 @@ export function MetricResultsView({
                 {t('evaluation.viewer.results.statisticalSignificance')}
               </h3>
               {significanceError && (
-                <div className="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-4 text-amber-700 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-400">
-                  <strong>
-                    {t('evaluation.viewer.results.significanceError')}
-                  </strong>{' '}
-                  {significanceError}
-                </div>
+                <Alert variant="warning" className="mb-4">
+                  <p className="text-amber-700 dark:text-amber-400">
+                    <strong>
+                      {t('evaluation.viewer.results.significanceError')}
+                    </strong>{' '}
+                    {significanceError}
+                  </p>
+                </Alert>
               )}
               {significanceData.length > 0 ? (
                 <SignificanceHeatmap

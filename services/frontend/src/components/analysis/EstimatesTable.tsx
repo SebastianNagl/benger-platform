@@ -10,7 +10,9 @@
  * estimates without the filters and the count line.
  */
 
+import { Alert } from '@/components/shared/Alert'
 import { Badge } from '@/components/shared/Badge'
+import { Card } from '@/components/shared/Card'
 import {
   Select,
   SelectContent,
@@ -118,9 +120,11 @@ function EstimateDetails({ estimate }: { estimate: AnalysisEstimate }) {
   return (
     <div className="space-y-4 text-xs" data-testid="estimate-details">
       {estimate.message && (
-        <p className="rounded border border-amber-200 bg-amber-50 px-3 py-2 text-amber-800 dark:border-amber-900/60 dark:bg-amber-900/20 dark:text-amber-300">
-          {estimate.message}
-        </p>
+        <Alert variant="warning">
+          <p className="text-amber-800 dark:text-amber-300">
+            {estimate.message}
+          </p>
+        </Alert>
       )}
       <dl className="grid grid-cols-2 gap-x-6 gap-y-1 sm:grid-cols-4">
         {facts.map(([label, value]) => (
@@ -375,7 +379,7 @@ export function EstimatesTable({
         </div>
       )}
 
-      <div className="overflow-x-auto rounded-lg border border-zinc-200 dark:border-zinc-800">
+      <Card className="overflow-x-auto">
         <table
           className="min-w-full divide-y divide-zinc-200 text-sm dark:divide-zinc-800"
           data-testid="estimates-table"
@@ -561,7 +565,7 @@ export function EstimatesTable({
             })}
           </tbody>
         </table>
-      </div>
+      </Card>
     </div>
   )
 }

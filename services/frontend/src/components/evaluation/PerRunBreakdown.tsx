@@ -13,6 +13,7 @@
 
 'use client'
 
+import { Card } from '@/components/shared/Card'
 import { useI18n } from '@/contexts/I18nContext'
 import { runStatusLabel } from '@/lib/evaluation/runDisplay'
 import { formatDecimal } from '@/lib/i18n/locales'
@@ -98,14 +99,16 @@ export function PerRunBreakdown({
 
   if (sortedRows.length === 0) {
     return (
-      <div className="rounded border border-zinc-200 bg-white p-6 text-center text-sm text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400">
-        {t('eval.perRun.empty')}
-      </div>
+      <Card className="p-6 text-center">
+        <p className="text-sm text-zinc-500 dark:text-zinc-400">
+          {t('eval.perRun.empty')}
+        </p>
+      </Card>
     )
   }
 
   return (
-    <div className="overflow-hidden rounded border border-zinc-200 dark:border-zinc-800">
+    <Card className="overflow-hidden">
       <table className="min-w-full divide-y divide-zinc-200 text-sm dark:divide-zinc-800">
         <thead className="bg-zinc-50 text-xs text-zinc-500 uppercase dark:bg-zinc-800/50 dark:text-zinc-400">
           <tr>
@@ -180,6 +183,6 @@ export function PerRunBreakdown({
           ))}
         </tbody>
       </table>
-    </div>
+    </Card>
   )
 }

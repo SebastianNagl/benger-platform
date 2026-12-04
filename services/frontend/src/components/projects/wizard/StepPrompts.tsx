@@ -125,12 +125,13 @@ export function StepPrompts({
         </p>
         {/* Generation prompts and judge prompts are easy to mix up: say
             which one this step sets. */}
-        <p
-          className="mt-3 rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-900 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-200"
-          data-testid="wizard-prompts-generation-only"
-        >
-          {t('projects.creation.wizard.step6.generationOnly')}
-        </p>
+        <div className="mt-3" data-testid="wizard-prompts-generation-only">
+          <Alert variant="info">
+            <p className="text-sm text-zinc-700 dark:text-zinc-300">
+              {t('projects.creation.wizard.step6.generationOnly')}
+            </p>
+          </Alert>
+        </div>
       </div>
 
       {/* Template selector */}

@@ -1,5 +1,6 @@
 'use client'
 
+import { Button } from '@/components/shared/Button'
 import { Collapsible } from '@/components/shared/Collapsible'
 import { Input } from '@/components/shared/Input'
 import { Label } from '@/components/shared/Label'
@@ -268,18 +269,19 @@ export function StepProjectInfo({
         </div>
         {/* Project icon: pre-filled with the type default; click to pick. */}
         <div className="flex shrink-0 flex-col items-center gap-1">
-          <button
+          <Button
             type="button"
+            variant="outline"
             onClick={() => setIconPickerOpen(true)}
             title={t('projects.creation.wizard.step1.icon.title')}
             data-testid="project-icon-button"
-            className="flex h-14 w-14 items-center justify-center rounded-xl border border-zinc-200 text-3xl transition-colors hover:border-emerald-400 hover:bg-emerald-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 dark:border-zinc-700 dark:hover:bg-emerald-900/20"
+            className="h-14 w-14 px-0 text-3xl"
           >
             {data.icon ||
               defaultIconForKind(
                 data.projectKind === 'generic' ? null : data.projectKind,
               )}
-          </button>
+          </Button>
           <span className="text-[11px] text-zinc-500 dark:text-zinc-400">
             {t('projects.creation.wizard.step1.icon.clickToEdit')}
           </span>
@@ -555,7 +557,7 @@ export function StepProjectInfo({
                   return (
                     <div key={org.id}>
                       <label
-                        className="flex cursor-pointer items-center space-x-3 rounded-lg border border-zinc-200 p-3 transition-colors hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-800/50"
+                        className="flex cursor-pointer items-center space-x-3 py-1"
                         data-testid={`wizard-organization-${org.id}-option`}
                       >
                         <input

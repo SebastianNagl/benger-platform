@@ -81,6 +81,10 @@ jest.mock('@/components/shared/Card', () => ({
 }))
 
 jest.mock('@heroicons/react/24/outline', () => ({
+  CheckCircleIcon: () => <div data-testid="check-circle-icon" />,
+  ExclamationTriangleIcon: () => <div data-testid="exclamation-icon" />,
+  InformationCircleIcon: () => <div data-testid="info-circle-icon" />,
+  XCircleIcon: () => <div data-testid="x-circle-icon" />,
   ArrowLeftIcon: () => <div data-testid="arrow-left-icon" />,
 }))
 

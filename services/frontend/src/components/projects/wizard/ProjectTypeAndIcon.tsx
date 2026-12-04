@@ -213,21 +213,17 @@ export function IconPickerModal({
           data-testid="project-icon-choices"
         >
           {ICON_CHOICES.map((e) => (
-            <button
+            <Button
               key={e}
               type="button"
+              variant={draft === e ? 'filled' : 'outline'}
               onClick={() => setDraft(e)}
               aria-pressed={draft === e}
               data-testid={`project-icon-${e}`}
-              className={cn(
-                'flex h-10 w-10 items-center justify-center rounded-md border text-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500',
-                draft === e
-                  ? 'border-emerald-500 bg-emerald-50 ring-1 ring-emerald-500 dark:bg-emerald-900/20'
-                  : 'border-zinc-200 hover:border-zinc-300 dark:border-zinc-700 dark:hover:border-zinc-600',
-              )}
+              className="w-10 px-0 text-xl"
             >
               {e}
-            </button>
+            </Button>
           ))}
         </div>
         <div className="flex items-center gap-3">

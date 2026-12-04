@@ -13,6 +13,7 @@ import {
   useBeforeTaskQuestionnaire,
 } from '@/components/questionnaires/BeforeTaskQuestionnaire'
 import { QuestionnairePrompt } from '@/components/questionnaires/QuestionnairePrompt'
+import { Alert } from '@/components/shared/Alert'
 import { Badge } from '@/components/shared/Badge'
 import { Button } from '@/components/shared/Button'
 import { Card } from '@/components/shared/Card'
@@ -1057,14 +1058,14 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
                 {t('annotation.strictTimer.readyTitle')}
               </h2>
               {variantContent && (
-                <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-left dark:border-emerald-800 dark:bg-emerald-950">
-                  <p className="text-sm font-medium text-emerald-800 dark:text-emerald-200">
+                <Alert variant="info" className="text-left">
+                  <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100">
                     {t('annotation.instructions.title')}
                   </p>
-                  <p className="mt-2 text-sm whitespace-pre-wrap text-emerald-700 dark:text-emerald-300">
+                  <p className="mt-2 text-sm whitespace-pre-wrap text-zinc-700 dark:text-zinc-300">
                     {variantContent}
                   </p>
-                </div>
+                </Alert>
               )}
               <p className="text-zinc-500 dark:text-zinc-400">
                 {t('annotation.strictTimer.readyDescription', {
@@ -1390,22 +1391,24 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
             }
           >
             {readOnlyView && (
-              <div
-                className="rounded-lg border border-zinc-200 bg-zinc-50 p-3 text-sm text-zinc-600 dark:border-zinc-700 dark:bg-zinc-800/40 dark:text-zinc-300"
-                data-testid="labeling-read-only-notice"
-              >
-                {attemptedReadOnly
-                  ? t('annotation.window.attemptedReadOnly')
-                  : t('annotation.window.closedReadOnly')}
+              <div data-testid="labeling-read-only-notice">
+                <Alert variant="info">
+                  <p className="text-sm text-zinc-600 dark:text-zinc-300">
+                    {attemptedReadOnly
+                      ? t('annotation.window.attemptedReadOnly')
+                      : t('annotation.window.closedReadOnly')}
+                  </p>
+                </Alert>
               </div>
             )}
             <ServerDraftSyncWarning sync={serverDraftSync} />
             {nonStrictOvertime && !readOnlyView && (
-              <div
-                className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950/40 dark:text-red-300"
-                data-testid="timer-overtime-hint"
-              >
-                {t('annotation.timer.overtimeHint')}
+              <div data-testid="timer-overtime-hint">
+                <Alert variant="error">
+                  <p className="text-sm text-red-700 dark:text-red-300">
+                    {t('annotation.timer.overtimeHint')}
+                  </p>
+                </Alert>
               </div>
             )}
             {/* Dynamic annotation interface - label config is required */}
@@ -1531,19 +1534,16 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
             ) : (
               <Card>
                 <div className="p-6">
-                  <div className="rounded-lg border border-red-200 bg-red-50 p-4 dark:border-red-800 dark:bg-red-900/20">
-                    <div className="flex items-start gap-3">
-                      <ExclamationTriangleIcon className="mt-0.5 h-5 w-5 shrink-0 text-red-600 dark:text-red-400" />
-                      <div className="text-sm text-red-800 dark:text-red-200">
-                        <p className="font-medium">
-                          {t('annotation.errors.noLabelConfigTitle')}
-                        </p>
-                        <p className="mt-1">
-                          {t('annotation.errors.noLabelConfigText')}
-                        </p>
-                      </div>
+                  <Alert variant="error">
+                    <div className="text-sm text-red-800 dark:text-red-200">
+                      <p className="font-medium">
+                        {t('annotation.errors.noLabelConfigTitle')}
+                      </p>
+                      <p className="mt-1">
+                        {t('annotation.errors.noLabelConfigText')}
+                      </p>
                     </div>
-                  </div>
+                  </Alert>
                 </div>
               </Card>
             )}

@@ -12,6 +12,7 @@
 
 'use client'
 
+import { Alert } from '@/components/shared/Alert'
 import { Button } from '@/components/shared/Button'
 import { Label } from '@/components/shared/Label'
 import { useToast } from '@/components/shared/Toast'
@@ -192,11 +193,10 @@ export function ModelPermissionsPanel({
   return (
     <div className="space-y-6" data-testid="model-permissions-panel">
       {error && (
-        <div
-          className="rounded-md bg-red-50 p-4 dark:bg-red-900/20"
-          data-testid="model-permissions-error"
-        >
-          <p className="text-sm text-red-800 dark:text-red-200">{error}</p>
+        <div data-testid="model-permissions-error">
+          <Alert variant="error">
+            <p className="text-sm text-red-800 dark:text-red-200">{error}</p>
+          </Alert>
         </div>
       )}
 
@@ -209,7 +209,7 @@ export function ModelPermissionsPanel({
         </p>
         <div className="mt-3 space-y-3">
           <label
-            className="flex cursor-pointer items-start space-x-3 rounded-lg border border-zinc-200 p-4 transition-colors hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-800/50"
+            className="flex cursor-pointer items-start space-x-3"
             data-testid="model-visibility-private-option"
           >
             <input
@@ -231,7 +231,7 @@ export function ModelPermissionsPanel({
           </label>
 
           <label
-            className="flex cursor-pointer items-start space-x-3 rounded-lg border border-zinc-200 p-4 transition-colors hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-800/50"
+            className="flex cursor-pointer items-start space-x-3"
             data-testid="model-visibility-organization-option"
           >
             <input
@@ -253,7 +253,7 @@ export function ModelPermissionsPanel({
           </label>
 
           <label
-            className="flex cursor-pointer items-start space-x-3 rounded-lg border border-zinc-200 p-4 transition-colors hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-800/50"
+            className="flex cursor-pointer items-start space-x-3"
             data-testid="model-visibility-public-option"
           >
             <input
@@ -303,7 +303,7 @@ export function ModelPermissionsPanel({
               {availableOrganizations.map((org) => (
                 <label
                   key={org.id}
-                  className="flex cursor-pointer items-center space-x-3 rounded-lg border border-zinc-200 p-3 transition-colors hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-800/50"
+                  className="flex cursor-pointer items-center space-x-3"
                   data-testid={`model-permissions-organization-item-${org.id}`}
                 >
                   <input

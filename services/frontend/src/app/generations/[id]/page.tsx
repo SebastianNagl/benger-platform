@@ -2,6 +2,7 @@
 
 import { RequestRecordView } from '@/components/analysis/RequestRecordView'
 import { SeedNotSentNotice } from '@/components/generation/SeedNotSentNotice'
+import { Alert } from '@/components/shared/Alert'
 import { Breadcrumb } from '@/components/shared/Breadcrumb'
 import { Button } from '@/components/shared/Button'
 import { Card } from '@/components/shared/Card'
@@ -197,9 +198,11 @@ export default function GenerationRunDetailPage({
   if (error || !data) {
     return (
       <div className="container mx-auto px-4 py-8">
-        <div className="rounded border border-red-300 bg-red-50 p-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-900/20 dark:text-red-300">
-          {error || 'Not found'}
-        </div>
+        <Alert variant="error">
+          <p className="text-sm text-red-700 dark:text-red-300">
+            {error || 'Not found'}
+          </p>
+        </Alert>
         <Button
           variant="text"
           className="mt-4"
@@ -325,12 +328,14 @@ export default function GenerationRunDetailPage({
 
       {/* Error banner */}
       {data.status === 'failed' && data.error_message && (
-        <div className="mb-6 rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-700 dark:border-red-800 dark:bg-red-900/20 dark:text-red-300">
-          <div className="font-medium">{t('generations.detail.error')}</div>
-          <pre className="mt-2 text-xs whitespace-pre-wrap">
-            {data.error_message}
-          </pre>
-        </div>
+        <Alert variant="error" className="mb-6">
+          <div className="text-sm text-red-700 dark:text-red-300">
+            <div className="font-medium">{t('generations.detail.error')}</div>
+            <pre className="mt-2 text-xs whitespace-pre-wrap">
+              {data.error_message}
+            </pre>
+          </div>
+        </Alert>
       )}
 
       {/* Parameters */}
@@ -340,6 +345,7 @@ export default function GenerationRunDetailPage({
             {t('generations.detail.parameters')}
           </h2>
           <SeedNotSentNotice parameters={data.parameters} className="mb-2" />
+          {/* eslint-disable-next-line no-restricted-syntax -- code block: the raw generation parameters as JSON */}
           <pre className="rounded-md border border-zinc-200 bg-zinc-50 p-3 text-xs dark:border-zinc-800 dark:bg-zinc-900/40">
             {JSON.stringify(data.parameters, null, 2)}
           </pre>
@@ -352,7 +358,7 @@ export default function GenerationRunDetailPage({
           <h2 className="mb-2 text-sm font-semibold text-zinc-900 dark:text-white">
             {t('generations.detail.trials')}
           </h2>
-          <div className="overflow-x-auto rounded-lg border border-zinc-200 dark:border-zinc-800">
+          <Card className="overflow-x-auto p-0">
             <table className="min-w-full divide-y divide-zinc-200 text-sm dark:divide-zinc-800">
               <thead className="bg-zinc-50 text-left text-xs tracking-wide text-zinc-500 uppercase dark:bg-zinc-900/40 dark:text-zinc-400">
                 <tr>
@@ -399,7 +405,7 @@ export default function GenerationRunDetailPage({
                 ))}
               </tbody>
             </table>
-          </div>
+          </Card>
         </div>
       )}
 
@@ -411,6 +417,7 @@ export default function GenerationRunDetailPage({
             <h2 className="mb-2 text-sm font-semibold text-zinc-900 dark:text-white">
               {t('generations.detail.response')}
             </h2>
+            {/* eslint-disable-next-line no-restricted-syntax -- code block: the raw model response, shown preformatted as returned */}
             <pre className="rounded-md border border-zinc-200 bg-zinc-50 p-3 text-xs dark:border-zinc-800 dark:bg-zinc-900/40">
               {data.children[0].response_preview}
             </pre>
@@ -424,7 +431,7 @@ export default function GenerationRunDetailPage({
           <h2 className="mb-2 text-sm font-semibold text-zinc-900 dark:text-white">
             {t('generations.detail.linkedEvaluations')}
           </h2>
-          <div className="overflow-x-auto rounded-lg border border-zinc-200 dark:border-zinc-800">
+          <Card className="overflow-x-auto p-0">
             <table className="min-w-full divide-y divide-zinc-200 text-sm dark:divide-zinc-800">
               <thead className="bg-zinc-50 text-left text-xs tracking-wide text-zinc-500 uppercase dark:bg-zinc-900/40 dark:text-zinc-400">
                 <tr>
@@ -467,7 +474,7 @@ export default function GenerationRunDetailPage({
                 ))}
               </tbody>
             </table>
-          </div>
+          </Card>
         </div>
       )}
 
@@ -528,6 +535,7 @@ export default function GenerationRunDetailPage({
                 : 'generations.detail.prompt',
             )}
           </h2>
+          {/* eslint-disable-next-line no-restricted-syntax -- code block: the raw prompt sent to the model, shown preformatted */}
           <pre className="max-h-96 overflow-auto rounded-md border border-zinc-200 bg-zinc-50 p-3 text-xs dark:border-zinc-800 dark:bg-zinc-900/40">
             {data.prompt_used}
           </pre>

@@ -3,6 +3,7 @@
 import { Alert } from '@/components/shared/Alert'
 import { Breadcrumb } from '@/components/shared/Breadcrumb'
 import { Button } from '@/components/shared/Button'
+import { Card } from '@/components/shared/Card'
 import { ResponsiveContainer } from '@/components/shared/ResponsiveContainer'
 import { useAuth } from '@/contexts/AuthContext'
 import { useI18n } from '@/contexts/I18nContext'
@@ -301,10 +302,7 @@ export default function DashboardPage() {
           </p>
         )}
         {visibleTiles.map((tile) => (
-          <div
-            key={tile.key}
-            className="rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-900"
-          >
+          <Card key={tile.key}>
             <div className="p-4">
               <div className="flex items-center">
                 <div className="shrink-0">
@@ -360,7 +358,7 @@ export default function DashboardPage() {
                 </div>
               </div>
             </div>
-          </div>
+          </Card>
         ))}
       </div>
 
@@ -368,7 +366,7 @@ export default function DashboardPage() {
       {canAccessProjects && (
         <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
           {/* Recent Projects */}
-          <div className="rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+          <Card>
             <div className="px-6 py-6">
               <div className="mb-6 flex items-center justify-between">
                 <h3 className="text-lg font-semibold text-zinc-900 dark:text-white">
@@ -453,10 +451,10 @@ export default function DashboardPage() {
                 </div>
               )}
             </div>
-          </div>
+          </Card>
 
           {/* Quick Actions */}
-          <div className="rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+          <Card>
             <div className="px-6 py-6">
               <h3 className="mb-6 text-lg font-semibold text-zinc-900 dark:text-white">
                 {t('dashboard.quickActions')}
@@ -519,7 +517,7 @@ export default function DashboardPage() {
                 )}
               </div>
             </div>
-          </div>
+          </Card>
         </div>
       )}
     </ResponsiveContainer>

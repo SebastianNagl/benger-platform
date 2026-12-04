@@ -10,6 +10,7 @@
  */
 
 import { Button } from '@/components/shared/Button'
+import { Card } from '@/components/shared/Card'
 import { ConfirmationDialog } from '@/components/shared/ConfirmationDialog'
 import { useToast } from '@/components/shared/Toast'
 import { useI18n } from '@/contexts/I18nContext'
@@ -104,12 +105,12 @@ export function CustomModelList({
 
   if (models.length === 0) {
     return (
-      <div
-        className="rounded-lg border border-dashed border-zinc-300 py-8 text-center text-sm text-zinc-500 dark:border-zinc-700 dark:text-zinc-400"
+      <Card
+        className="py-8 text-center text-sm text-zinc-500 dark:text-zinc-400"
         data-testid="custom-model-list-empty"
       >
         {emptyMessage ?? t('customModels.list.empty')}
-      </div>
+      </Card>
     )
   }
 
@@ -120,11 +121,7 @@ export function CustomModelList({
         const visibilityOpen = visibilityOpenFor === model.id
 
         return (
-          <div
-            key={model.id}
-            className="rounded-lg border border-zinc-200 bg-white dark:border-zinc-700 dark:bg-zinc-900"
-            data-testid={`custom-model-row-${model.id}`}
-          >
+          <Card key={model.id} data-testid={`custom-model-row-${model.id}`}>
             <div className="flex flex-wrap items-center justify-between gap-3 p-4">
               <button
                 type="button"
@@ -264,7 +261,6 @@ export function CustomModelList({
 
                 {visibilityOpen && model.can_edit && (
                   <div
-                    className="rounded-lg border border-zinc-200 p-4 dark:border-zinc-700"
                     data-testid={`custom-model-visibility-panel-${model.id}`}
                   >
                     <ModelPermissionsPanel
@@ -290,7 +286,7 @@ export function CustomModelList({
                 />
               </div>
             )}
-          </div>
+          </Card>
         )
       })}
 

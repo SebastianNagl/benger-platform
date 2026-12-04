@@ -40,6 +40,7 @@ export default function ImageDisplay({
         alt={name || t('labeling.display.imageAlt')}
         width={width}
         height={height}
+        // eslint-disable-next-line no-restricted-syntax -- image preview frame, no shared component is meant for it
         className="h-auto max-w-full rounded-lg border border-zinc-200 dark:border-zinc-700"
       />
     </div>

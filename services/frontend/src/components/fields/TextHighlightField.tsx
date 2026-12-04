@@ -294,6 +294,7 @@ export function TextHighlightField({
         {/* Text display area */}
         <div
           ref={textRef}
+          // eslint-disable-next-line no-restricted-syntax -- text surface the reader selects spans on, an editor-like surface rather than a card
           className={`text-display-area rounded-lg border border-zinc-200 bg-white p-4 dark:border-zinc-700 dark:bg-zinc-800 ${
             readonly ? 'cursor-default' : 'cursor-text'
           }`}

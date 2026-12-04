@@ -18,6 +18,7 @@ import {
 import { Badge } from '@/components/shared/Badge'
 import { Button } from '@/components/shared/Button'
 import { Card } from '@/components/shared/Card'
+import { Dialog } from '@/components/shared/Dialog'
 import { FilterToolbar } from '@/components/shared/FilterToolbar'
 import { Input } from '@/components/shared/Input'
 import {
@@ -2130,53 +2131,45 @@ export function OrganizationsTab() {
         </div>
       )}
 
-      {showBulkInviteModal && (
-        <div className="fixed inset-0 z-60 h-full w-full overflow-y-auto bg-zinc-600/50 dark:bg-zinc-900/75">
-          <div className="relative top-20 mx-auto w-96 rounded-md border border-zinc-200 bg-white p-5 shadow-lg dark:border-zinc-700 dark:bg-zinc-800">
-            <div className="mt-3">
-              <h3 className="mb-4 text-lg font-semibold text-zinc-900 dark:text-white">
-                {t('admin.organizations.bulkInviteTitle')}
-              </h3>
-              <form onSubmit={handleBulkInvite}>
-                <div className="mb-4">
-                  <label className="mb-2 block text-sm font-medium text-zinc-700 dark:text-zinc-300">
-                    {t('admin.organizations.bulkEmailsLabel')}
-                  </label>
-                  <Textarea
-                    value={bulkEmails}
-                    onChange={(e) => setBulkEmails(e.target.value)}
-                    rows={5}
-                    placeholder={t('admin.organizations.bulkEmailsPlaceholder')}
-                    required
-                  />
-                  <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
-                    {t('admin.organizations.bulkEmailsHelp')}
-                  </p>
-                </div>
-                {renderInviteRoleFields('bulk-invite', bulkRole, setBulkRole)}
-                <div className="flex justify-end space-x-3">
-                  <Button
-                    type="button"
-                    onClick={() => setShowBulkInviteModal(false)}
-                    variant="outline"
-                  >
-                    {t('admin.organizations.cancel')}
-                  </Button>
-                  <Button
-                    type="submit"
-                    disabled={bulkInviting}
-                    variant="primary"
-                  >
-                    {bulkInviting
-                      ? t('admin.organizations.bulkInviteSending')
-                      : t('admin.organizations.bulkInviteSubmit')}
-                  </Button>
-                </div>
-              </form>
-            </div>
+      <Dialog
+        isOpen={showBulkInviteModal}
+        onClose={() => setShowBulkInviteModal(false)}
+        title={t('admin.organizations.bulkInviteTitle')}
+        className="max-w-sm"
+      >
+        <form onSubmit={handleBulkInvite}>
+          <div className="mb-4">
+            <label className="mb-2 block text-sm font-medium text-zinc-700 dark:text-zinc-300">
+              {t('admin.organizations.bulkEmailsLabel')}
+            </label>
+            <Textarea
+              value={bulkEmails}
+              onChange={(e) => setBulkEmails(e.target.value)}
+              rows={5}
+              placeholder={t('admin.organizations.bulkEmailsPlaceholder')}
+              required
+            />
+            <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+              {t('admin.organizations.bulkEmailsHelp')}
+            </p>
           </div>
-        </div>
-      )}
+          {renderInviteRoleFields('bulk-invite', bulkRole, setBulkRole)}
+          <div className="flex justify-end space-x-3">
+            <Button
+              type="button"
+              onClick={() => setShowBulkInviteModal(false)}
+              variant="outline"
+            >
+              {t('admin.organizations.cancel')}
+            </Button>
+            <Button type="submit" disabled={bulkInviting} variant="primary">
+              {bulkInviting
+                ? t('admin.organizations.bulkInviteSending')
+                : t('admin.organizations.bulkInviteSubmit')}
+            </Button>
+          </div>
+        </form>
+      </Dialog>
     </div>
   )
 }

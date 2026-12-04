@@ -404,8 +404,10 @@ describe('ProjectSelector', () => {
       const project1 = screen
         .getByText('Test Project 1')
         .closest('div[role="button"]')
-      expect(project1).toHaveClass('border-emerald-500')
-      expect(project1).toHaveClass('bg-emerald-50')
+      // The row is a shared ItemGroup; the chosen one is marked for assistive
+      // tech and with the emerald selection ring.
+      expect(project1).toHaveAttribute('aria-pressed', 'true')
+      expect(project1).toHaveClass('ring-emerald-500')
     })
 
     it('should show checkmark for selected project', () => {
@@ -728,7 +730,7 @@ describe('ProjectSelector', () => {
       const projectRow = screen
         .getByText('Test Project 1')
         .closest('div[role="button"]')
-      expect(projectRow).toHaveClass('hover:shadow-md')
+      expect(projectRow).toHaveClass('hover:bg-zinc-50')
     })
 
     it('should have rounded corners on project rows', () => {
@@ -750,7 +752,9 @@ describe('ProjectSelector', () => {
       const projectRow = screen
         .getByText('Test Project 1')
         .closest('div[role="button"]')
-      expect(projectRow).toHaveClass('dark:bg-zinc-800')
+      // The shared ItemGroup frame and the row's own hover tint.
+      expect(projectRow).toHaveClass('dark:border-zinc-700')
+      expect(projectRow).toHaveClass('dark:hover:bg-zinc-800')
     })
   })
 })

@@ -6,6 +6,7 @@ import {
 } from '@/components/models/ModelDetailModal'
 import { Badge } from '@/components/shared/Badge'
 import { Button } from '@/components/shared/Button'
+import { Card } from '@/components/shared/Card'
 import { FilterToolbar } from '@/components/shared/FilterToolbar'
 import { Pagination } from '@/components/shared/Pagination'
 import {
@@ -597,7 +598,7 @@ export function LLMLeaderboardTable() {
           </p>
         </div>
       ) : (
-        <div className="overflow-hidden rounded-lg border border-zinc-200 dark:border-zinc-700">
+        <Card className="overflow-hidden p-0">
           <table className="min-w-full divide-y divide-zinc-200 dark:divide-zinc-700">
             <thead className="bg-zinc-50 dark:bg-zinc-800">
               <tr>
@@ -706,7 +707,7 @@ export function LLMLeaderboardTable() {
               })}
             </tbody>
           </table>
-        </div>
+        </Card>
       )}
 
       {/* Pagination */}

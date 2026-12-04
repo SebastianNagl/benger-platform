@@ -4,6 +4,7 @@ import { UserGroupIcon } from '@heroicons/react/24/outline'
 import { useCallback, useState } from 'react'
 
 import { Button } from '@/components/shared/Button'
+import { Card } from '@/components/shared/Card'
 import { useToast } from '@/components/shared/Toast'
 import { useI18n } from '@/contexts/I18nContext'
 import { useConfirm } from '@/hooks/useDialogs'
@@ -118,12 +119,8 @@ export function ParticipantCard({
   if (participation && !canLeave && cohortIsEmpty) return null
 
   return (
-    <div
-      className={
-        awaitingCohort
-          ? 'hidden'
-          : 'rounded-lg border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-900'
-      }
+    <Card
+      className={awaitingCohort ? 'hidden' : 'p-6'}
       data-testid="participant-card"
       data-pending={awaitingCohort ? 'true' : undefined}
     >
@@ -170,7 +167,7 @@ export function ParticipantCard({
           <CohortLeaderboard projectId={projectId} onEmpty={onCohortEmpty} />
         </div>
       )}
-    </div>
+    </Card>
   )
 }
 

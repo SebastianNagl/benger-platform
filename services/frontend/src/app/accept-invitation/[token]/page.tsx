@@ -1,6 +1,8 @@
 'use client'
 
+import { Alert } from '@/components/shared/Alert'
 import { Button } from '@/components/shared/Button'
+import { Card } from '@/components/shared/Card'
 import { useAuth } from '@/contexts/AuthContext'
 import { useI18n } from '@/contexts/I18nContext'
 import { api } from '@/lib/api'
@@ -13,7 +15,6 @@ import {
   CheckCircleIcon,
   ClockIcon,
   ExclamationTriangleIcon,
-  InformationCircleIcon,
   UserPlusIcon,
 } from '@heroicons/react/24/outline'
 import { useRouter } from 'next/navigation'
@@ -137,7 +138,7 @@ export default function AcceptInvitationPage({
     return (
       <div className="flex min-h-screen items-center justify-center bg-zinc-50 dark:bg-zinc-900">
         <div className="mx-auto w-full max-w-md">
-          <div className="rounded-lg border border-zinc-200 bg-white p-8 text-center shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+          <Card className="p-8 text-center">
             <ExclamationTriangleIcon className="mx-auto mb-4 h-12 w-12 text-red-500" />
             <h1 className="mb-2 text-xl font-semibold text-zinc-900 dark:text-white">
               {t('invitation.invalidTitle')}
@@ -148,7 +149,7 @@ export default function AcceptInvitationPage({
             <Button onClick={() => router.push('/')} variant="outline">
               {t('invitation.returnHome')}
             </Button>
-          </div>
+          </Card>
         </div>
       </div>
     )
@@ -158,7 +159,7 @@ export default function AcceptInvitationPage({
     return (
       <div className="flex min-h-screen items-center justify-center bg-zinc-50 dark:bg-zinc-900">
         <div className="mx-auto w-full max-w-md">
-          <div className="rounded-lg border border-zinc-200 bg-white p-8 text-center shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+          <Card className="p-8 text-center">
             <CheckCircleIcon className="mx-auto mb-4 h-12 w-12 text-emerald-500" />
             <h1 className="mb-2 text-xl font-semibold text-zinc-900 dark:text-white">
               {t('invitation.welcomeTo', {
@@ -171,7 +172,7 @@ export default function AcceptInvitationPage({
             <p className="text-sm text-zinc-500 dark:text-zinc-400">
               {t('invitation.redirectingToOrg')}
             </p>
-          </div>
+          </Card>
         </div>
       </div>
     )
@@ -189,7 +190,7 @@ export default function AcceptInvitationPage({
   return (
     <div className="flex min-h-screen items-center justify-center bg-zinc-50 dark:bg-zinc-900">
       <div className="mx-auto w-full max-w-lg">
-        <div className="overflow-hidden rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+        <Card className="overflow-hidden">
           {/* Header */}
           <div className="border-b border-emerald-200 bg-emerald-50 px-6 py-4 dark:border-emerald-800 dark:bg-emerald-900/20">
             <div className="flex items-center">
@@ -261,46 +262,35 @@ export default function AcceptInvitationPage({
 
             {/* Error Message */}
             {acceptError && (
-              <div
-                className="mb-6 rounded-lg border border-red-200 bg-red-50 p-4 dark:border-red-800 dark:bg-red-900/20"
-                role="alert"
-              >
-                <div className="flex">
-                  <ExclamationTriangleIcon className="mt-0.5 mr-2 h-5 w-5 shrink-0 text-red-400" />
+              <div className="mb-6" role="alert">
+                <Alert variant="error">
                   <div className="text-red-800 dark:text-red-200">
                     {acceptError}
                   </div>
-                </div>
+                </Alert>
               </div>
             )}
 
             {/* Expiry Warning */}
             {expired && (
-              <div className="mb-6 rounded-lg border border-red-200 bg-red-50 p-4 dark:border-red-800 dark:bg-red-900/20">
-                <div className="flex">
-                  <ExclamationTriangleIcon className="mt-0.5 mr-2 h-5 w-5 shrink-0 text-red-400" />
-                  <div className="text-red-800 dark:text-red-200">
-                    {t('invitation.expired')}
-                  </div>
+              <Alert variant="error" className="mb-6">
+                <div className="text-red-800 dark:text-red-200">
+                  {t('invitation.expired')}
                 </div>
-              </div>
+              </Alert>
             )}
 
             {/* Signed in with an account under another address */}
             {user && signedInAsOtherAddress && (
-              <div
-                className="mb-6 rounded-lg border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-700 dark:bg-zinc-800/50"
-                data-testid="invitation-other-account-note"
-              >
-                <div className="flex">
-                  <InformationCircleIcon className="mt-0.5 mr-2 h-5 w-5 shrink-0 text-zinc-400" />
+              <div className="mb-6" data-testid="invitation-other-account-note">
+                <Alert variant="info">
                   <div className="text-zinc-700 dark:text-zinc-300">
                     {t('invitation.acceptWithCurrentAccount', {
                       invitedEmail: invitation.email,
                       currentEmail: user.email,
                     })}
                   </div>
-                </div>
+                </Alert>
               </div>
             )}
 
@@ -361,7 +351,7 @@ export default function AcceptInvitationPage({
               </Button>
             </div>
           </div>
-        </div>
+        </Card>
       </div>
     </div>
   )

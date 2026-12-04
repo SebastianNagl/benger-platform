@@ -1,17 +1,15 @@
 'use client'
 
 import { Card } from '@/components/shared/Card'
+import { Collapsible } from '@/components/shared/Collapsible'
 import { Input } from '@/components/shared/Input'
+import { ItemGroup } from '@/components/shared/ItemGroup'
 import { Label } from '@/components/shared/Label'
 import { useI18n } from '@/contexts/I18nContext'
 import { useModels } from '@/hooks/useModels'
 import { DEFAULT_MODEL_ID } from '@/lib/modelDefaults'
 import { cn } from '@/lib/utils'
-import {
-  AdjustmentsHorizontalIcon,
-  ChevronDownIcon,
-  ChevronUpIcon,
-} from '@heroicons/react/24/outline'
+import { ChevronDownIcon, ChevronUpIcon } from '@heroicons/react/24/outline'
 import { useEffect, useRef, useState } from 'react'
 import { GenerationParameters, ModelConfig } from './types'
 
@@ -49,7 +47,6 @@ export function StepModels({
   const { t } = useI18n()
   const { models, loading, error } = useModels()
   const [expandedModel, setExpandedModel] = useState<string | null>(null)
-  const [showDefaults, setShowDefaults] = useState(false)
   const seeded = useRef(false)
 
   // Preselect the default model the first time the catalog arrives, so a new
@@ -217,7 +214,7 @@ export function StepModels({
                       </div>
 
                       {isSelected && isExpanded && (
-                        <div className="mt-2 ml-4 rounded-lg border border-zinc-200 p-3 dark:border-zinc-700">
+                        <ItemGroup className="mt-2 ml-4 p-3">
                           <div className="grid grid-cols-2 gap-3">
                             <div>
                               <Label
@@ -283,7 +280,7 @@ export function StepModels({
                               />
                             </div>
                           </div>
-                        </div>
+                        </ItemGroup>
                       )}
                     </div>
                   )
@@ -295,119 +292,92 @@ export function StepModels({
       )}
 
       {/* Default generation parameters (collapsible) */}
-      <div className="rounded-lg border border-zinc-200 dark:border-zinc-700">
-        <button
-          type="button"
-          onClick={() => setShowDefaults(!showDefaults)}
-          aria-expanded={showDefaults}
-          className="flex w-full items-center justify-between p-3 text-left"
-        >
-          <div className="flex items-center gap-2">
-            <AdjustmentsHorizontalIcon className="h-4 w-4 text-zinc-500" />
-            <span className="text-sm font-medium text-zinc-900 dark:text-white">
-              {t('projects.creation.wizard.step5.defaultParams')}
-            </span>
-          </div>
-          {showDefaults ? (
-            <ChevronUpIcon className="h-4 w-4 text-zinc-400" />
-          ) : (
-            <ChevronDownIcon className="h-4 w-4 text-zinc-400" />
-          )}
-        </button>
-
-        {showDefaults && (
-          <div className="border-t border-zinc-200 p-3 dark:border-zinc-700">
-            <div className="grid gap-4 sm:grid-cols-3">
-              <div>
-                <Label
-                  className="text-xs"
-                  htmlFor="wizard-generation-temperature"
-                >
-                  {t('projects.creation.wizard.step5.temperature')}:{' '}
-                  {generationParameters.temperature}
-                </Label>
-                <input
-                  id="wizard-generation-temperature"
-                  type="range"
-                  min="0"
-                  max="2"
-                  step="0.1"
-                  value={generationParameters.temperature}
-                  onChange={(e) =>
-                    onGenerationParametersChange({
-                      ...generationParameters,
-                      temperature: parseFloat(e.target.value),
-                    })
-                  }
-                  className="mt-1 w-full accent-emerald-600"
-                />
-              </div>
-              <div>
-                <Label
-                  className="text-xs"
-                  htmlFor="wizard-generation-max-tokens"
-                >
-                  {t('projects.creation.wizard.step5.maxTokens')}
-                </Label>
-                <Input
-                  id="wizard-generation-max-tokens"
-                  type="number"
-                  min={1}
-                  max={32768}
-                  value={generationParameters.max_tokens}
-                  onChange={(e) =>
-                    onGenerationParametersChange({
-                      ...generationParameters,
-                      max_tokens: parseInt(e.target.value) || 4096,
-                    })
-                  }
-                  className="mt-1 text-sm"
-                />
-              </div>
-              <div>
-                <Label
-                  className="text-xs"
-                  htmlFor="wizard-generation-batch-size"
-                >
-                  {t('projects.creation.wizard.step5.batchSize')}
-                </Label>
-                <Input
-                  id="wizard-generation-batch-size"
-                  type="number"
-                  min={1}
-                  max={50}
-                  value={generationParameters.batch_size}
-                  onChange={(e) =>
-                    onGenerationParametersChange({
-                      ...generationParameters,
-                      batch_size: parseInt(e.target.value) || 10,
-                    })
-                  }
-                  className="mt-1 text-sm"
-                />
-              </div>
-              <div>
-                <Label className="text-xs" htmlFor="wizard-generation-seed">
-                  {t('projects.creation.wizard.step5.seed')}
-                </Label>
-                <Input
-                  id="wizard-generation-seed"
-                  type="number"
-                  min={0}
-                  value={generationParameters.seed}
-                  onChange={(e) =>
-                    onGenerationParametersChange({
-                      ...generationParameters,
-                      seed: parseInt(e.target.value) || 42,
-                    })
-                  }
-                  className="mt-1 text-sm"
-                />
-              </div>
+      <Collapsible title={t('projects.creation.wizard.step5.defaultParams')}>
+        <div>
+          <div className="grid gap-4 sm:grid-cols-3">
+            <div>
+              <Label
+                className="text-xs"
+                htmlFor="wizard-generation-temperature"
+              >
+                {t('projects.creation.wizard.step5.temperature')}:{' '}
+                {generationParameters.temperature}
+              </Label>
+              <input
+                id="wizard-generation-temperature"
+                type="range"
+                min="0"
+                max="2"
+                step="0.1"
+                value={generationParameters.temperature}
+                onChange={(e) =>
+                  onGenerationParametersChange({
+                    ...generationParameters,
+                    temperature: parseFloat(e.target.value),
+                  })
+                }
+                className="mt-1 w-full accent-emerald-600"
+              />
+            </div>
+            <div>
+              <Label className="text-xs" htmlFor="wizard-generation-max-tokens">
+                {t('projects.creation.wizard.step5.maxTokens')}
+              </Label>
+              <Input
+                id="wizard-generation-max-tokens"
+                type="number"
+                min={1}
+                max={32768}
+                value={generationParameters.max_tokens}
+                onChange={(e) =>
+                  onGenerationParametersChange({
+                    ...generationParameters,
+                    max_tokens: parseInt(e.target.value) || 4096,
+                  })
+                }
+                className="mt-1 text-sm"
+              />
+            </div>
+            <div>
+              <Label className="text-xs" htmlFor="wizard-generation-batch-size">
+                {t('projects.creation.wizard.step5.batchSize')}
+              </Label>
+              <Input
+                id="wizard-generation-batch-size"
+                type="number"
+                min={1}
+                max={50}
+                value={generationParameters.batch_size}
+                onChange={(e) =>
+                  onGenerationParametersChange({
+                    ...generationParameters,
+                    batch_size: parseInt(e.target.value) || 10,
+                  })
+                }
+                className="mt-1 text-sm"
+              />
+            </div>
+            <div>
+              <Label className="text-xs" htmlFor="wizard-generation-seed">
+                {t('projects.creation.wizard.step5.seed')}
+              </Label>
+              <Input
+                id="wizard-generation-seed"
+                type="number"
+                min={0}
+                value={generationParameters.seed}
+                onChange={(e) =>
+                  onGenerationParametersChange({
+                    ...generationParameters,
+                    seed: parseInt(e.target.value) || 42,
+                  })
+                }
+                className="mt-1 text-sm"
+              />
             </div>
           </div>
-        )}
-      </div>
+        </div>
+      </Collapsible>
     </div>
   )
 }

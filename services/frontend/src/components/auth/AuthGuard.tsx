@@ -2,9 +2,9 @@
 
 import { LoginModal } from '@/components/auth/LoginModal'
 import { Button } from '@/components/shared/Button'
+import { Dialog } from '@/components/shared/Dialog'
 import { useAuth } from '@/contexts/AuthContext'
 import { useI18n } from '@/contexts/I18nContext'
-import { Dialog, DialogBackdrop, DialogPanel } from '@headlessui/react'
 import { useRouter } from 'next/navigation'
 import React, { useState } from 'react'
 
@@ -69,55 +69,44 @@ export function AuthGuard({ children, requireAuth = true }: AuthGuardProps) {
         <div className="pointer-events-none opacity-50 blur-sm">{children}</div>
 
         {/* Authentication Required Dialog */}
-        <Dialog
-          open={showAuthDialog}
-          onClose={handleCloseDialog}
-          className="relative z-50"
-          data-testid="auth-dialog"
-        >
-          <DialogBackdrop className="fixed inset-0 bg-black/30 dark:bg-black/50" />
+        <Dialog open={showAuthDialog} onClose={handleCloseDialog}>
+          <div className="text-center" data-testid="auth-dialog">
+            <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-emerald-100 dark:bg-emerald-900/20">
+              <svg
+                className="h-6 w-6 text-emerald-600 dark:text-emerald-400"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={2}
+                  d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"
+                />
+              </svg>
+            </div>
 
-          <div className="fixed inset-0 flex items-center justify-center p-4">
-            <DialogPanel className="mx-auto max-w-md rounded-2xl border border-zinc-200 bg-white p-6 shadow-xl dark:border-zinc-700 dark:bg-zinc-800">
-              <div className="text-center">
-                <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-emerald-100 dark:bg-emerald-900/20">
-                  <svg
-                    className="h-6 w-6 text-emerald-600 dark:text-emerald-400"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={2}
-                      d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"
-                    />
-                  </svg>
-                </div>
+            <h3 className="mb-2 text-lg font-semibold text-zinc-900 dark:text-white">
+              {t('auth.guard.authRequired')}
+            </h3>
 
-                <h3 className="mb-2 text-lg font-semibold text-zinc-900 dark:text-white">
-                  {t('auth.guard.authRequired')}
-                </h3>
+            <p className="mb-6 text-sm text-zinc-600 dark:text-zinc-400">
+              {t('auth.guard.authRequiredDescription')}
+            </p>
 
-                <p className="mb-6 text-sm text-zinc-600 dark:text-zinc-400">
-                  {t('auth.guard.authRequiredDescription')}
-                </p>
-
-                <div className="flex justify-center gap-3">
-                  <Button onClick={handleSignIn} className="flex-1">
-                    {t('auth.guard.goToSignIn')}
-                  </Button>
-                  <Button
-                    variant="outline"
-                    onClick={handleCloseDialog}
-                    className="flex-1"
-                  >
-                    {t('auth.guard.cancel')}
-                  </Button>
-                </div>
-              </div>
-            </DialogPanel>
+            <div className="flex justify-center gap-3">
+              <Button onClick={handleSignIn} className="flex-1">
+                {t('auth.guard.goToSignIn')}
+              </Button>
+              <Button
+                variant="outline"
+                onClick={handleCloseDialog}
+                className="flex-1"
+              >
+                {t('auth.guard.cancel')}
+              </Button>
+            </div>
           </div>
         </Dialog>
 

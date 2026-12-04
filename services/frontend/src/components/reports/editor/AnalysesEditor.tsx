@@ -11,8 +11,11 @@
  */
 
 import { AnalysisExhibit } from '@/components/reports/view/AnalysisExhibit'
+import { Alert } from '@/components/shared/Alert'
 import { Button } from '@/components/shared/Button'
+import { Card } from '@/components/shared/Card'
 import { Input } from '@/components/shared/Input'
+import { ItemGroup } from '@/components/shared/ItemGroup'
 import { Label } from '@/components/shared/Label'
 import {
   Select,
@@ -66,10 +69,6 @@ type EstimatesState =
 
 const NO_BAND = 'none'
 
-const subCardClass =
-  'rounded-lg border border-zinc-200 p-4 dark:border-zinc-700 dark:bg-zinc-900/40'
-const exhibitCardClass =
-  'rounded-md border border-zinc-200 bg-zinc-50/60 p-3 sm:p-4 dark:border-zinc-700 dark:bg-zinc-800/40'
 const iconButtonClass =
   'rounded p-1 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 disabled:cursor-not-allowed disabled:opacity-40 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-white'
 
@@ -234,7 +233,7 @@ function ExhibitEditor({
   const current = inSnapshot(snapshot, runId, exhibit)
 
   return (
-    <div className={exhibitCardClass} data-testid="analysis-exhibit-editor">
+    <ItemGroup className="p-3 sm:p-4" data-testid="analysis-exhibit-editor">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <span className="text-sm font-semibold text-zinc-900 dark:text-white">
@@ -400,7 +399,7 @@ function ExhibitEditor({
           />
         )}
       </div>
-    </div>
+    </ItemGroup>
   )
 }
 
@@ -564,9 +563,8 @@ export function AnalysesEditor({
           }
         }
         return (
-          <section
+          <ItemGroup
             key={run.run_id}
-            className={subCardClass}
             data-testid="analysis-run-editor"
             data-run-id={run.run_id}
           >
@@ -615,28 +613,33 @@ export function AnalysesEditor({
             </div>
 
             {memberOnly && (
-              <p
-                className="mb-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-900/20 dark:text-amber-200"
-                data-testid="analysis-run-member-only"
-              >
-                <span className="font-semibold">
-                  {t('reports.editor.analyses.memberOnly')}
-                </span>
-                {': '}
-                {isPublic
-                  ? t('reports.editor.analyses.memberOnlyPublic')
-                  : t('reports.editor.analyses.memberOnlyHint')}
-              </p>
+              <div className="mb-3" data-testid="analysis-run-member-only">
+                <Alert variant="warning">
+                  <p className="text-xs text-amber-900 dark:text-amber-200">
+                    <span className="font-semibold">
+                      {t('reports.editor.analyses.memberOnly')}
+                    </span>
+                    {': '}
+                    {isPublic
+                      ? t('reports.editor.analyses.memberOnlyPublic')
+                      : t('reports.editor.analyses.memberOnlyHint')}
+                  </p>
+                </Alert>
+              </div>
             )}
 
             {unavailable && (
-              <p
-                className="mb-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-900/20 dark:text-amber-200"
+              <div
+                className="mb-3"
                 role="alert"
                 data-testid="analysis-run-unavailable"
               >
-                {t('reports.editor.analyses.runUnavailable')}
-              </p>
+                <Alert variant="warning">
+                  <p className="text-xs text-amber-900 dark:text-amber-200">
+                    {t('reports.editor.analyses.runUnavailable')}
+                  </p>
+                </Alert>
+              </div>
             )}
 
             <div className="space-y-3">
@@ -670,15 +673,16 @@ export function AnalysesEditor({
               </div>
 
               {union.size > MAX_REPORT_ESTIMATES_PER_RUN && (
-                <p
-                  className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-900/20 dark:text-amber-200"
-                  data-testid="analysis-run-too-many"
-                >
-                  {t('reports.editor.analyses.tooManyEstimates', {
-                    count: formatCount(union.size, locale),
-                    max: formatCount(MAX_REPORT_ESTIMATES_PER_RUN, locale),
-                  })}
-                </p>
+                <div data-testid="analysis-run-too-many">
+                  <Alert variant="warning">
+                    <p className="text-xs text-amber-900 dark:text-amber-200">
+                      {t('reports.editor.analyses.tooManyEstimates', {
+                        count: formatCount(union.size, locale),
+                        max: formatCount(MAX_REPORT_ESTIMATES_PER_RUN, locale),
+                      })}
+                    </p>
+                  </Alert>
+                </div>
               )}
 
               {run.exhibits.map((exhibit, j) => {
@@ -739,11 +743,11 @@ export function AnalysesEditor({
                 </Button>
               </div>
             </div>
-          </section>
+          </ItemGroup>
         )
       })}
 
-      <div className="rounded-lg border border-dashed border-zinc-300 p-4 dark:border-zinc-700">
+      <Card className="p-4">
         {optionsFailed ? (
           <p className="text-sm text-red-700 dark:text-red-400">
             {t('reports.editor.analyses.runsFailed')}
@@ -806,7 +810,7 @@ export function AnalysesEditor({
         <p className="mt-2 text-xs text-zinc-500 dark:text-zinc-400">
           {t('reports.editor.analyses.singleProjectOnly')}
         </p>
-      </div>
+      </Card>
     </div>
   )
 }

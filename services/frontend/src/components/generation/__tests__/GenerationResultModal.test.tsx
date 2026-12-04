@@ -931,8 +931,10 @@ describe('GenerationResultModal Component', () => {
         />,
       )
 
+      // The error sits in the shared error Alert, whose outer box carries
+      // the red tint.
       const errorText = screen.getByText('API rate limit exceeded')
-      expect(errorText.closest('div')).toHaveClass('bg-red-50')
+      expect(errorText.closest('.bg-red-50')).toBeInTheDocument()
     })
   })
 
@@ -1037,7 +1039,8 @@ describe('GenerationResultModal Component', () => {
       })
     })
 
-    it('displays placeholder when no prompt data stored', () => {
+    it('displays placeholder when no prompt data stored', async () => {
+      const user = userEvent.setup()
       const resultWithoutPrompt = {
         ...mockCompletedResult,
         prompt_used: undefined,
@@ -1052,7 +1055,8 @@ describe('GenerationResultModal Component', () => {
         />,
       )
 
-      expect(screen.getByText('View Prompt Used')).toBeInTheDocument()
+      // The prompt section is a shared Collapsible, closed by default.
+      await user.click(screen.getByText('View Prompt Used'))
       expect(
         screen.getByText(/No prompt data stored|Keine Prompt-Daten/),
       ).toBeInTheDocument()

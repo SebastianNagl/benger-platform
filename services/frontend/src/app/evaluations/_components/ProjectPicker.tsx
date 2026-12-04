@@ -8,6 +8,7 @@
  */
 
 import { Button } from '@/components/shared/Button'
+import { FloatingPanel } from '@/components/shared/FloatingPanel'
 import { Input } from '@/components/shared/Input'
 import { useI18n } from '@/contexts/I18nContext'
 import { projectsAPI } from '@/lib/api/projects'
@@ -143,8 +144,8 @@ export function ProjectPicker({
         />
       </Button>
       {open && (
-        <div
-          className="absolute z-50 mt-1 w-72 max-w-[calc(100vw-2rem)] rounded-lg border border-zinc-200 bg-white shadow-lg dark:border-zinc-700 dark:bg-zinc-800"
+        <FloatingPanel
+          className="absolute z-50 mt-1 w-72 max-w-[calc(100vw-2rem)]"
           data-testid="project-picker-panel"
         >
           <div className="border-b border-zinc-200 p-2 dark:border-zinc-700">
@@ -201,7 +202,7 @@ export function ProjectPicker({
               </button>
             </div>
           )}
-        </div>
+        </FloatingPanel>
       )}
     </div>
   )

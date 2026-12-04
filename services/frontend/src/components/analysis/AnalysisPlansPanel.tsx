@@ -16,6 +16,7 @@
 import { AnalysisSpecForm } from '@/components/analysis/NewAnalysisRunForm'
 import { CopyValueButton } from '@/components/analysis/RunProvenance'
 import { Button } from '@/components/shared/Button'
+import { Card } from '@/components/shared/Card'
 import { ConfirmationDialog } from '@/components/shared/ConfirmationDialog'
 import { Dialog } from '@/components/shared/Dialog'
 import { useI18n } from '@/contexts/I18nContext'
@@ -164,77 +165,79 @@ export function AnalysisPlansPanel({
           {t('analysis.plans.empty')}
         </p>
       ) : (
-        <ul className="divide-y divide-zinc-200 rounded-md border border-zinc-200 dark:divide-zinc-700 dark:border-zinc-700">
-          {plans.map((plan) => (
-            <li
-              key={plan.id}
-              className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-3 py-2"
-              data-testid={`analysis-plan-${plan.id}`}
-            >
-              <div className="min-w-0">
-                <p className="truncate text-sm font-medium text-zinc-900 dark:text-zinc-100">
-                  {plan.name}
-                </p>
-                <p className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-                  <span className="inline-flex items-center gap-1">
-                    {t('analysis.plans.hash')}
-                    <code
-                      className="font-mono text-zinc-800 dark:text-zinc-200"
-                      title={plan.spec_hash}
-                    >
-                      {shortHash(plan.spec_hash)}
-                    </code>
-                    <CopyValueButton
-                      value={plan.spec_hash}
-                      label={t('analysis.provenance.copy', {
-                        what: t('analysis.plans.hash'),
-                      })}
-                    />
-                  </span>
-                  {plan.saved_at && (
-                    <span>
-                      {t('analysis.plans.savedAt', {
-                        date: formatDateTime(plan.saved_at, locale),
-                      })}
+        <Card className="overflow-hidden">
+          <ul className="divide-y divide-zinc-200 dark:divide-zinc-700">
+            {plans.map((plan) => (
+              <li
+                key={plan.id}
+                className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-3 py-2"
+                data-testid={`analysis-plan-${plan.id}`}
+              >
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-medium text-zinc-900 dark:text-zinc-100">
+                    {plan.name}
+                  </p>
+                  <p className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-zinc-500 dark:text-zinc-400">
+                    <span className="inline-flex items-center gap-1">
+                      {t('analysis.plans.hash')}
+                      <code
+                        className="font-mono text-zinc-800 dark:text-zinc-200"
+                        title={plan.spec_hash}
+                      >
+                        {shortHash(plan.spec_hash)}
+                      </code>
+                      <CopyValueButton
+                        value={plan.spec_hash}
+                        label={t('analysis.provenance.copy', {
+                          what: t('analysis.plans.hash'),
+                        })}
+                      />
                     </span>
-                  )}
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  variant="primary"
-                  className="px-2 py-1 text-xs"
-                  onClick={() => onStartPlan(plan.id)}
-                  aria-label={t('analysis.plans.startNamed', {
-                    name: plan.name,
-                  })}
-                >
-                  {t('analysis.plans.start')}
-                </Button>
-                <Button
-                  variant="outline"
-                  className="px-2 py-1 text-xs"
-                  onClick={() => setEditor({ mode: 'edit', plan })}
-                  aria-label={t('analysis.plans.editNamed', {
-                    name: plan.name,
-                  })}
-                >
-                  {t('analysis.plans.edit')}
-                </Button>
-                <Button
-                  variant="outline"
-                  className="px-2 py-1 text-xs"
-                  onClick={() => setConfirmDelete(plan)}
-                  aria-label={t('analysis.plans.deleteNamed', {
-                    name: plan.name,
-                  })}
-                >
-                  {t('analysis.plans.delete')}
-                </Button>
-              </div>
-            </li>
-          ))}
-        </ul>
+                    {plan.saved_at && (
+                      <span>
+                        {t('analysis.plans.savedAt', {
+                          date: formatDateTime(plan.saved_at, locale),
+                        })}
+                      </span>
+                    )}
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    variant="primary"
+                    className="px-2 py-1 text-xs"
+                    onClick={() => onStartPlan(plan.id)}
+                    aria-label={t('analysis.plans.startNamed', {
+                      name: plan.name,
+                    })}
+                  >
+                    {t('analysis.plans.start')}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    className="px-2 py-1 text-xs"
+                    onClick={() => setEditor({ mode: 'edit', plan })}
+                    aria-label={t('analysis.plans.editNamed', {
+                      name: plan.name,
+                    })}
+                  >
+                    {t('analysis.plans.edit')}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    className="px-2 py-1 text-xs"
+                    onClick={() => setConfirmDelete(plan)}
+                    aria-label={t('analysis.plans.deleteNamed', {
+                      name: plan.name,
+                    })}
+                  >
+                    {t('analysis.plans.delete')}
+                  </Button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </Card>
       )}
 
       <Dialog

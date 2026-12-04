@@ -8,6 +8,7 @@
 
 'use client'
 
+import { Card } from '@/components/shared/Card'
 import { useI18n } from '@/contexts/I18nContext'
 import { intlTag } from '@/lib/i18n/locales'
 import { projectIcon, projectKindLabelKey } from '@/lib/projectKind'
@@ -27,7 +28,7 @@ export function ProjectMetadataCard({ project, t }: ProjectMetadataCardProps) {
   const { locale } = useI18n()
   const tag = intlTag(locale)
   return (
-    <div className="mb-8 rounded-lg border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+    <Card className="mb-8 p-6">
       <h2 className="mb-6 text-lg font-semibold text-zinc-900 dark:text-white">
         {t('project.details.title')}
       </h2>
@@ -141,6 +142,6 @@ export function ProjectMetadataCard({ project, t }: ProjectMetadataCardProps) {
           </dd>
         </div>
       </dl>
-    </div>
+    </Card>
   )
 }

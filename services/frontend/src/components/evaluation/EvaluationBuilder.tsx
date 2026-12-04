@@ -20,6 +20,7 @@
 
 import { Badge } from '@/components/shared/Badge'
 import { Button } from '@/components/shared/Button'
+import { Card } from '@/components/shared/Card'
 import { Checkbox } from '@/components/shared/Checkbox'
 import { Input } from '@/components/shared/Input'
 import { renderProviderGroupedOptions } from '@/components/shared/ProviderGroupedOptions'
@@ -2025,106 +2026,113 @@ export function EvaluationBuilder({
 
       {/* Configured methods: one compact row each */}
       {evaluations.length > 0 ? (
-        <ul
-          className="divide-y divide-zinc-200 rounded-lg border border-zinc-200 dark:divide-zinc-700 dark:border-zinc-700"
-          data-testid="evaluation-method-list"
-        >
-          {evaluations.map((evaluation) => {
-            const metricDef = getMetricDefinitions()[evaluation.metric]
-            const name =
-              (evaluation.display_name &&
-                localizedEvalConfigName(evaluation, t, undefined, modelName)) ||
-              metricDef?.display_name ||
-              evaluation.metric
-            const metricName = metricDef?.display_name || evaluation.metric
-            // Scripted/imported configs may omit the field arrays — never
-            // crash the whole builder on it.
-            const predictions = (evaluation.prediction_fields ?? [])
-              .map((field) => getFieldLabel(field, t))
-              .join(', ')
-            const references = metricDef?.reference_free
-              ? t('evaluationBuilder.review.noReferenceNeeded')
-              : (evaluation.reference_fields ?? []).join(', ')
-            return (
-              <li
-                key={evaluation.id}
-                className="flex items-center gap-3 px-4 py-3"
-                data-testid="evaluation-method-row"
-              >
-                <div
-                  className={`min-w-0 flex-1 ${!evaluation.enabled ? 'opacity-50' : ''}`}
+        <Card className="overflow-hidden">
+          <ul
+            className="divide-y divide-zinc-200 dark:divide-zinc-700"
+            data-testid="evaluation-method-list"
+          >
+            {evaluations.map((evaluation) => {
+              const metricDef = getMetricDefinitions()[evaluation.metric]
+              const name =
+                (evaluation.display_name &&
+                  localizedEvalConfigName(
+                    evaluation,
+                    t,
+                    undefined,
+                    modelName,
+                  )) ||
+                metricDef?.display_name ||
+                evaluation.metric
+              const metricName = metricDef?.display_name || evaluation.metric
+              // Scripted/imported configs may omit the field arrays — never
+              // crash the whole builder on it.
+              const predictions = (evaluation.prediction_fields ?? [])
+                .map((field) => getFieldLabel(field, t))
+                .join(', ')
+              const references = metricDef?.reference_free
+                ? t('evaluationBuilder.review.noReferenceNeeded')
+                : (evaluation.reference_fields ?? []).join(', ')
+              return (
+                <li
+                  key={evaluation.id}
+                  className="flex items-center gap-3 px-4 py-3"
+                  data-testid="evaluation-method-row"
                 >
-                  <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                    <span className="truncate font-medium text-zinc-900 dark:text-zinc-100">
-                      {name}
-                    </span>
-                    {!name.includes(metricName) && (
-                      <Badge variant="secondary" className="text-[10px]">
-                        {metricName}
-                      </Badge>
-                    )}
-                    {!evaluation.enabled && (
-                      <Badge variant="secondary" className="text-[10px]">
-                        {t('evaluationBuilder.list.disabled')}
-                      </Badge>
-                    )}
+                  <div
+                    className={`min-w-0 flex-1 ${!evaluation.enabled ? 'opacity-50' : ''}`}
+                  >
+                    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                      <span className="truncate font-medium text-zinc-900 dark:text-zinc-100">
+                        {name}
+                      </span>
+                      {!name.includes(metricName) && (
+                        <Badge variant="secondary" className="text-[10px]">
+                          {metricName}
+                        </Badge>
+                      )}
+                      {!evaluation.enabled && (
+                        <Badge variant="secondary" className="text-[10px]">
+                          {t('evaluationBuilder.list.disabled')}
+                        </Badge>
+                      )}
+                    </div>
+                    <p
+                      className="mt-0.5 truncate text-xs text-zinc-500 dark:text-zinc-400"
+                      title={`${t('evaluationBuilder.list.predictions')} ${predictions} · ${t('evaluationBuilder.list.references')} ${references}`}
+                    >
+                      <span className="font-medium">
+                        {t('evaluationBuilder.list.predictions')}
+                      </span>{' '}
+                      {predictions}
+                      <span aria-hidden="true"> · </span>
+                      <span className="font-medium">
+                        {t('evaluationBuilder.list.references')}
+                      </span>{' '}
+                      {references}
+                    </p>
                   </div>
-                  <p
-                    className="mt-0.5 truncate text-xs text-zinc-500 dark:text-zinc-400"
-                    title={`${t('evaluationBuilder.list.predictions')} ${predictions} · ${t('evaluationBuilder.list.references')} ${references}`}
-                  >
-                    <span className="font-medium">
-                      {t('evaluationBuilder.list.predictions')}
-                    </span>{' '}
-                    {predictions}
-                    <span aria-hidden="true"> · </span>
-                    <span className="font-medium">
-                      {t('evaluationBuilder.list.references')}
-                    </span>{' '}
-                    {references}
-                  </p>
-                </div>
-                <div className="flex shrink-0 items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => handleToggleEnabled(evaluation.id)}
-                    className="rounded-md p-1.5 text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-300"
-                    title={
-                      evaluation.enabled
-                        ? t('common.disable')
-                        : t('common.enable')
-                    }
-                  >
-                    <Checkbox
-                      checked={evaluation.enabled}
-                      onChange={() => {}}
-                    />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleEditEvaluation(evaluation)}
-                    className="rounded-md p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-emerald-600 focus:ring-2 focus:ring-emerald-500 focus:outline-none dark:hover:bg-zinc-800 dark:hover:text-emerald-400"
-                    title={t('common.edit')}
-                    aria-label={`${t('common.edit')}: ${name}`}
-                    data-testid="evaluation-method-edit"
-                  >
-                    <PencilIcon className="h-4 w-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleRemoveEvaluation(evaluation.id)}
-                    className="rounded-md p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-red-600 focus:ring-2 focus:ring-red-500 focus:outline-none dark:hover:bg-zinc-800 dark:hover:text-red-400"
-                    title={t('common.remove')}
-                    aria-label={`${t('common.remove')}: ${name}`}
-                    data-testid="evaluation-method-delete"
-                  >
-                    <TrashIcon className="h-4 w-4" />
-                  </button>
-                </div>
-              </li>
-            )
-          })}
-        </ul>
+                  <div className="flex shrink-0 items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleEnabled(evaluation.id)}
+                      className="rounded-md p-1.5 text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-300"
+                      title={
+                        evaluation.enabled
+                          ? t('common.disable')
+                          : t('common.enable')
+                      }
+                    >
+                      <Checkbox
+                        checked={evaluation.enabled}
+                        onChange={() => {}}
+                      />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleEditEvaluation(evaluation)}
+                      className="rounded-md p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-emerald-600 focus:ring-2 focus:ring-emerald-500 focus:outline-none dark:hover:bg-zinc-800 dark:hover:text-emerald-400"
+                      title={t('common.edit')}
+                      aria-label={`${t('common.edit')}: ${name}`}
+                      data-testid="evaluation-method-edit"
+                    >
+                      <PencilIcon className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveEvaluation(evaluation.id)}
+                      className="rounded-md p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-red-600 focus:ring-2 focus:ring-red-500 focus:outline-none dark:hover:bg-zinc-800 dark:hover:text-red-400"
+                      title={t('common.remove')}
+                      aria-label={`${t('common.remove')}: ${name}`}
+                      data-testid="evaluation-method-delete"
+                    >
+                      <TrashIcon className="h-4 w-4" />
+                    </button>
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
+        </Card>
       ) : (
         <div className="py-8 text-center text-zinc-500">
           <p className="text-sm">{t('evaluationBuilder.emptyState.title')}</p>

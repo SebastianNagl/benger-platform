@@ -24,6 +24,7 @@
 import { ProjectPageHeader } from '@/components/projects/ProjectPageHeader'
 import { AnalysesEditor } from '@/components/reports/editor/AnalysesEditor'
 import { hasHumanEvaluations } from '@/components/reports/view'
+import { Alert } from '@/components/shared/Alert'
 import { Button } from '@/components/shared/Button'
 import { Input } from '@/components/shared/Input'
 import { Label } from '@/components/shared/Label'
@@ -623,33 +624,32 @@ export default function ReportEditorPage({ params }: ReportEditorPageProps) {
   if (notAuthor || !user) {
     return (
       <div className="mx-auto max-w-2xl px-4 pt-16 pb-10 sm:px-6 lg:px-8">
-        <div
-          className="rounded-lg border border-amber-200 bg-amber-50 p-6 dark:border-amber-800 dark:bg-amber-900/20"
-          role="alert"
-        >
-          <h1 className="text-lg font-semibold text-amber-900 dark:text-amber-200">
-            {t(
-              reportPaper
-                ? 'reports.editor.notAuthor'
-                : 'reports.editor.notSuperadmin',
-            )}
-          </h1>
-          <p className="mt-2 text-sm text-amber-800 dark:text-amber-300">
-            {t(
-              reportPaper
-                ? 'reports.editor.notAuthorHint'
-                : 'reports.editor.notSuperadminHint',
-            )}
-          </p>
-          <div className="mt-4 flex gap-3">
-            <Button
-              onClick={() => router.push(`/projects/${projectId}`)}
-              variant="outline"
-            >
-              <ArrowLeftIcon className="mr-2 h-4 w-4" />
-              {t('project.report.editor.backToProject')}
-            </Button>
-          </div>
+        <div role="alert">
+          <Alert variant="warning">
+            <h1 className="text-lg font-semibold text-amber-900 dark:text-amber-200">
+              {t(
+                reportPaper
+                  ? 'reports.editor.notAuthor'
+                  : 'reports.editor.notSuperadmin',
+              )}
+            </h1>
+            <p className="mt-2 text-sm text-amber-800 dark:text-amber-300">
+              {t(
+                reportPaper
+                  ? 'reports.editor.notAuthorHint'
+                  : 'reports.editor.notSuperadminHint',
+              )}
+            </p>
+            <div className="mt-4 flex gap-3">
+              <Button
+                onClick={() => router.push(`/projects/${projectId}`)}
+                variant="outline"
+              >
+                <ArrowLeftIcon className="mr-2 h-4 w-4" />
+                {t('project.report.editor.backToProject')}
+              </Button>
+            </div>
+          </Alert>
         </div>
       </div>
     )
@@ -722,15 +722,15 @@ export default function ReportEditorPage({ params }: ReportEditorPageProps) {
                 ? t('reports.editor.refreshing')
                 : t('reports.editor.refresh')}
             </Button>
-            <a
+            <Button
               href={`/reports/${report.id}`}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex h-8 items-center rounded-full border border-zinc-300 px-3 text-sm font-medium text-zinc-700 hover:bg-zinc-50 dark:border-zinc-600 dark:text-zinc-200 dark:hover:bg-zinc-800"
+              variant="outline"
             >
               <ArrowTopRightOnSquareIcon className="mr-2 h-4 w-4" />
               {t('reports.editor.preview')}
-            </a>
+            </Button>
             <Button
               onClick={() => router.push(`/projects/${projectId}`)}
               variant="outline"

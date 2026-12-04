@@ -12,6 +12,7 @@
  * offers an immediate connection test against the new model.
  */
 
+import { Alert } from '@/components/shared/Alert'
 import { Button } from '@/components/shared/Button'
 import { Input } from '@/components/shared/Input'
 import {
@@ -585,24 +586,31 @@ export function CustomModelFormModal({
                 className="space-y-4"
                 data-testid="custom-model-form-success"
               >
-                <div className="rounded-md border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-400">
-                  {t('customModels.form.successMessage', {
-                    name: createdModel.name,
-                  })}
-                </div>
+                <Alert variant="success">
+                  <p className="text-sm text-emerald-700 dark:text-emerald-400">
+                    {t('customModels.form.successMessage', {
+                      name: createdModel.name,
+                    })}
+                  </p>
+                </Alert>
 
                 {testResult && (
-                  <div
-                    className={`rounded-md p-3 text-sm ${
-                      testResult.type === 'success'
-                        ? 'border border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-400'
-                        : 'border border-red-200 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-950/50 dark:text-red-400'
-                    }`}
-                    data-testid="custom-model-form-test-result"
-                  >
-                    <div className="whitespace-pre-wrap">
-                      {testResult.message}
-                    </div>
+                  <div data-testid="custom-model-form-test-result">
+                    <Alert
+                      variant={
+                        testResult.type === 'success' ? 'success' : 'error'
+                      }
+                    >
+                      <div
+                        className={`text-sm whitespace-pre-wrap ${
+                          testResult.type === 'success'
+                            ? 'text-emerald-700 dark:text-emerald-400'
+                            : 'text-red-700 dark:text-red-400'
+                        }`}
+                      >
+                        {testResult.message}
+                      </div>
+                    </Alert>
                   </div>
                 )}
 
@@ -629,11 +637,12 @@ export function CustomModelFormModal({
             ) : (
               <div className="space-y-4">
                 {submitError && (
-                  <div
-                    className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950/50 dark:text-red-400"
-                    data-testid="custom-model-form-error"
-                  >
-                    {submitError}
+                  <div data-testid="custom-model-form-error">
+                    <Alert variant="error">
+                      <p className="text-sm text-red-700 dark:text-red-400">
+                        {submitError}
+                      </p>
+                    </Alert>
                   </div>
                 )}
 
@@ -732,7 +741,7 @@ export function CustomModelFormModal({
                 </div>
 
                 {/* Requires API key */}
-                <div className="flex items-start justify-between gap-4 rounded-lg border border-zinc-200 p-3 dark:border-zinc-700">
+                <div className="flex items-start justify-between gap-4">
                   <div>
                     <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">
                       {t('customModels.form.requiresApiKey')}

@@ -2774,29 +2774,27 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
                             'project.settings.visibilityDangerZone.prepareHint',
                           )}
                         </p>
-                        <div className="rounded-md border border-red-500/40 bg-red-50/40 p-4 dark:border-red-500/40 dark:bg-red-900/10">
-                          <ProjectPermissionsPanel
-                            projectId={projectId}
-                            projectCreatorId={currentProject.created_by}
-                            effectiveRole={currentProject.effective_role}
-                            initialVisibility={
-                              currentProject.is_public
-                                ? 'public'
-                                : currentProject.is_private
-                                  ? 'private'
-                                  : 'organization'
-                            }
-                            initialPublicRole={
-                              currentProject.public_role === 'CONTRIBUTOR'
-                                ? 'CONTRIBUTOR'
-                                : 'ANNOTATOR'
-                            }
-                            initialOrganizations={
-                              currentProject.organizations ?? []
-                            }
-                            onSave={() => fetchProject(projectId)}
-                          />
-                        </div>
+                        <ProjectPermissionsPanel
+                          projectId={projectId}
+                          projectCreatorId={currentProject.created_by}
+                          effectiveRole={currentProject.effective_role}
+                          initialVisibility={
+                            currentProject.is_public
+                              ? 'public'
+                              : currentProject.is_private
+                                ? 'private'
+                                : 'organization'
+                          }
+                          initialPublicRole={
+                            currentProject.public_role === 'CONTRIBUTOR'
+                              ? 'CONTRIBUTOR'
+                              : 'ANNOTATOR'
+                          }
+                          initialOrganizations={
+                            currentProject.organizations ?? []
+                          }
+                          onSave={() => fetchProject(projectId)}
+                        />
                         {ProjectLmsLinking &&
                           currentProject.kind === 'exam' && (
                             <div className="mt-6 empty:hidden">
@@ -2895,7 +2893,7 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
         {/* Sidebar */}
         <div className="space-y-6">
           {/* Quick Actions */}
-          <div className="rounded-lg border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+          <Card className="p-6">
             <h2 className="mb-6 text-lg font-semibold text-zinc-900 dark:text-white">
               {t('project.quickActions.title')}
             </h2>
@@ -3042,7 +3040,7 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
                 </Button>
               )}
             </div>
-          </div>
+          </Card>
 
           {ProjectLmsActivities && (
             <ProjectLmsActivities projectId={currentProject.id} />
@@ -3064,7 +3062,7 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
           <ProjectBillingCard project={currentProject} />
 
           {/* Project Statistics */}
-          <div className="rounded-lg border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+          <Card className="p-6">
             <h2 className="mb-6 text-lg font-semibold text-zinc-900 dark:text-white">
               {t('project.statistics.title')}
             </h2>
@@ -3139,10 +3137,10 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
                 />
               </div>
             </dl>
-          </div>
+          </Card>
 
           {/* Recent Activity */}
-          <div className="rounded-lg border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+          <Card className="p-6">
             <h2 className="mb-6 text-lg font-semibold text-zinc-900 dark:text-white">
               {t('project.recentActivity.title')}
             </h2>
@@ -3207,11 +3205,11 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
                 )}
               </div>
             )}
-          </div>
+          </Card>
 
           {/* Project Report - Issue #770 */}
           {!isDeletedView && reportStatus?.canEdit && (
-            <div className="rounded-lg border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+            <Card className="p-6">
               <div className="mb-4 flex items-center justify-between">
                 <h2 className="text-lg font-semibold text-zinc-900 dark:text-white">
                   {t('project.report.title')}
@@ -3262,7 +3260,7 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
                   {t('project.report.editReport')}
                 </Button>
               </div>
-            </div>
+            </Card>
           )}
 
           {/* Compliance overlay (optional slot): e.g. running an assessment

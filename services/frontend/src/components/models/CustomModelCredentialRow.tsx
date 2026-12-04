@@ -10,8 +10,10 @@
  * informational "no key required" state with only a Test button.
  */
 
+import { Alert } from '@/components/shared/Alert'
 import { Button } from '@/components/shared/Button'
 import { Input } from '@/components/shared/Input'
+import { ItemGroup } from '@/components/shared/ItemGroup'
 import { useI18n } from '@/contexts/I18nContext'
 import { customModelsAPI } from '@/lib/api/customModels'
 import { EyeIcon, EyeSlashIcon } from '@heroicons/react/24/outline'
@@ -170,23 +172,23 @@ export function CustomModelCredentialRow({
 
   const resultBox = (result: TestResult | null, testId: string) =>
     result && (
-      <div
-        className={`rounded-md p-3 text-sm ${
-          result.type === 'success'
-            ? 'border border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-400'
-            : 'border border-red-200 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-950/50 dark:text-red-400'
-        }`}
-        data-testid={testId}
-      >
-        <div className="whitespace-pre-wrap">{result.message}</div>
+      <div data-testid={testId}>
+        <Alert variant={result.type === 'success' ? 'success' : 'error'}>
+          <div
+            className={`text-sm whitespace-pre-wrap ${
+              result.type === 'success'
+                ? 'text-emerald-700 dark:text-emerald-400'
+                : 'text-red-700 dark:text-red-400'
+            }`}
+          >
+            {result.message}
+          </div>
+        </Alert>
       </div>
     )
 
   return (
-    <div
-      className="rounded-lg border border-zinc-200 bg-white p-4 dark:border-zinc-700 dark:bg-zinc-800"
-      data-testid={`custom-model-credential-row-${modelId}`}
-    >
+    <ItemGroup data-testid={`custom-model-credential-row-${modelId}`}>
       <div className="mb-3 flex items-center justify-between">
         <div>
           <h4 className="font-medium text-zinc-900 dark:text-white">
@@ -217,11 +219,12 @@ export function CustomModelCredentialRow({
 
       {!requiresApiKey ? (
         <div className="space-y-3">
-          <div
-            className="rounded-md border border-zinc-200 bg-zinc-50 p-3 text-sm text-zinc-700 dark:border-zinc-700 dark:bg-zinc-800/50 dark:text-zinc-300"
-            data-testid="credential-no-key-required"
-          >
-            {t('customModels.credential.noKeyRequired')}
+          <div data-testid="credential-no-key-required">
+            <Alert variant="info">
+              <p className="text-sm text-zinc-700 dark:text-zinc-300">
+                {t('customModels.credential.noKeyRequired')}
+              </p>
+            </Alert>
           </div>
 
           {resultBox(testResult, 'credential-test-result')}
@@ -332,6 +335,6 @@ export function CustomModelCredentialRow({
           </div>
         </div>
       )}
-    </div>
+    </ItemGroup>
   )
 }

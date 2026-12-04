@@ -6,6 +6,7 @@
 
 'use client'
 
+import { ItemGroup } from '@/components/shared/ItemGroup'
 import { useI18n } from '@/contexts/I18nContext'
 import {
   getGroupedMetrics,
@@ -50,10 +51,7 @@ export function MetricStep({
           columns from lg up. */}
       <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-2">
         {getGroupedMetrics(flags).map((group) => (
-          <div
-            key={group.name}
-            className="rounded-lg border p-3 dark:border-zinc-700"
-          >
+          <ItemGroup key={group.name} className="p-3">
             <h5 className="mb-2 text-xs font-medium text-zinc-700 dark:text-zinc-300">
               {metricGroupLabel(group, t)}
             </h5>
@@ -100,7 +98,7 @@ export function MetricStep({
                 )
               })}
             </div>
-          </div>
+          </ItemGroup>
         ))}
       </div>
     </div>

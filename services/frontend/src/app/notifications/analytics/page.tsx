@@ -1,5 +1,8 @@
 'use client'
 
+import { Alert } from '@/components/shared/Alert'
+import { Card } from '@/components/shared/Card'
+import { ItemGroup } from '@/components/shared/ItemGroup'
 import {
   Select,
   SelectContent,
@@ -69,7 +72,7 @@ function SimpleBarChart({
   const maxValue = Math.max(...data.map((item) => item.value))
 
   return (
-    <div className="rounded-lg border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+    <Card className="p-6">
       <h3 className="mb-4 text-lg font-semibold text-zinc-900 dark:text-white">
         {title}
       </h3>
@@ -104,7 +107,7 @@ function SimpleBarChart({
           </div>
         )}
       </div>
-    </div>
+    </Card>
   )
 }
 
@@ -122,7 +125,7 @@ function StatCard({
   color: string
 }) {
   return (
-    <div className="rounded-lg border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+    <Card className="p-6">
       <div className="flex items-center">
         <div className={`rounded-lg p-2 ${color}`}>
           <Icon className="h-6 w-6 text-white" />
@@ -141,7 +144,7 @@ function StatCard({
           )}
         </div>
       </div>
-    </div>
+    </Card>
   )
 }
 
@@ -325,12 +328,9 @@ export default function NotificationAnalyticsPage() {
       </div>
 
       {error && (
-        <div className="mb-6 rounded-md border border-red-200 bg-red-50 p-4 dark:border-zinc-700 dark:bg-red-900/20">
-          <div className="flex">
-            <ExclamationTriangleIcon className="mr-2 h-5 w-5 text-red-400" />
-            <p className="text-red-700 dark:text-red-300">{error}</p>
-          </div>
-        </div>
+        <Alert variant="error" className="mb-6">
+          <p className="text-red-700 dark:text-red-300">{error}</p>
+        </Alert>
       )}
 
       {summary && (
@@ -402,7 +402,7 @@ export default function NotificationAnalyticsPage() {
           </div>
 
           {/* Recent Activity by Type */}
-          <div className="rounded-lg border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+          <Card className="p-6">
             <h3 className="mb-4 text-lg font-semibold text-zinc-900 dark:text-white">
               {t('notifications.analytics.recentActivityDetails')}
             </h3>
@@ -422,10 +422,7 @@ export default function NotificationAnalyticsPage() {
                   .map(([type, count]) => {
                     const IconComponent = typeIcons[type] || BellIcon
                     return (
-                      <div
-                        key={type}
-                        className="flex items-center rounded-lg border border-zinc-200 p-3 dark:border-zinc-700"
-                      >
+                      <ItemGroup key={type} className="flex items-center">
                         <div
                           className="mr-3 rounded-lg p-2"
                           style={{
@@ -444,12 +441,12 @@ export default function NotificationAnalyticsPage() {
                             })}
                           </p>
                         </div>
-                      </div>
+                      </ItemGroup>
                     )
                   })}
               </div>
             )}
-          </div>
+          </Card>
 
           {/* Summary Information */}
           <div className="mt-6 rounded-lg bg-zinc-50 p-4 dark:bg-zinc-800/50">

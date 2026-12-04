@@ -1,7 +1,9 @@
 'use client'
 
+import { Alert } from '@/components/shared/Alert'
 import { Breadcrumb } from '@/components/shared/Breadcrumb'
 import { Button } from '@/components/shared/Button'
+import { Card } from '@/components/shared/Card'
 import { RunStatusBadge } from '@/components/shared/RunStatusBadge'
 import {
   Select,
@@ -396,13 +398,13 @@ export default function RunsPage() {
       </div>
 
       {error && (
-        <div className="mb-4 rounded border border-red-300 bg-red-50 p-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-900/20 dark:text-red-300">
-          {error}
-        </div>
+        <Alert variant="error" className="mb-4">
+          <p className="text-sm text-red-700 dark:text-red-300">{error}</p>
+        </Alert>
       )}
 
       {/* Table */}
-      <div className="overflow-x-auto rounded-lg border border-zinc-200 dark:border-zinc-800">
+      <Card className="overflow-x-auto">
         <table className="min-w-full divide-y divide-zinc-200 text-sm dark:divide-zinc-800">
           <thead className="bg-zinc-50 text-left text-xs tracking-wide text-zinc-500 uppercase dark:bg-zinc-900/40 dark:text-zinc-400">
             <tr>
@@ -608,7 +610,7 @@ export default function RunsPage() {
               ))}
           </tbody>
         </table>
-      </div>
+      </Card>
 
       {/* Pagination */}
       {data && data.total > PAGE_SIZE && (

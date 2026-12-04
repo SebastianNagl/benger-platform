@@ -52,7 +52,7 @@ describe('ModelProviderStatus', () => {
     it('renders component container', () => {
       const { container } = render(<ModelProviderStatus {...defaultProps} />)
 
-      const statusContainer = container.querySelector('.rounded-md.p-3')
+      const statusContainer = container.querySelector('.rounded-lg.p-4')
       expect(statusContainer).toBeInTheDocument()
     })
 
@@ -76,7 +76,7 @@ describe('ModelProviderStatus', () => {
     it('applies empty className by default', () => {
       const { container } = render(<ModelProviderStatus {...defaultProps} />)
 
-      const statusContainer = container.querySelector('.rounded-md.p-3')
+      const statusContainer = container.querySelector('.rounded-lg.p-4')
       expect(statusContainer).toBeInTheDocument()
     })
   })
@@ -94,18 +94,17 @@ describe('ModelProviderStatus', () => {
       expect(successContainer).toBeInTheDocument()
       expect(successContainer).toHaveClass(
         'border-emerald-200',
-        'dark:bg-emerald-950/50',
+        'dark:bg-emerald-900/20',
         'dark:border-emerald-800',
       )
     })
 
-    it('displays green status indicator', () => {
+    it('displays the green success icon', () => {
       const { container } = render(<ModelProviderStatus {...configuredProps} />)
 
-      const statusDot = container.querySelector(
-        '.h-2.w-2.bg-emerald-500.rounded-full',
-      )
-      expect(statusDot).toBeInTheDocument()
+      const successIcon = container.querySelector('svg.text-emerald-600')
+      expect(successIcon).toBeInTheDocument()
+      expect(successIcon).toHaveClass('dark:text-emerald-400')
     })
 
     it('shows provider name with success styling', () => {
@@ -172,7 +171,7 @@ describe('ModelProviderStatus', () => {
       expect(warningContainer).toBeInTheDocument()
       expect(warningContainer).toHaveClass(
         'border-amber-200',
-        'dark:bg-amber-950/50',
+        'dark:bg-amber-900/20',
         'dark:border-amber-800',
       )
     })
@@ -180,15 +179,15 @@ describe('ModelProviderStatus', () => {
     it('displays warning icon', () => {
       const { container } = render(<ModelProviderStatus {...defaultProps} />)
 
-      const warningIcon = container.querySelector('svg.h-4.w-4.text-amber-600')
+      const warningIcon = container.querySelector('svg.h-5.w-5.text-amber-600')
       expect(warningIcon).toBeInTheDocument()
-      expect(warningIcon).toHaveClass('dark:text-amber-500')
+      expect(warningIcon).toHaveClass('dark:text-amber-400')
     })
 
-    it('renders warning icon with correct path', () => {
+    it('renders the warning icon as a drawn path', () => {
       const { container } = render(<ModelProviderStatus {...defaultProps} />)
 
-      const warningPath = container.querySelector('path[d*="M12 9v2m0 4h.01"]')
+      const warningPath = container.querySelector('svg.text-amber-600 path')
       expect(warningPath).toBeInTheDocument()
     })
 
@@ -255,9 +254,13 @@ describe('ModelProviderStatus', () => {
       const { container } = render(<ModelProviderStatus {...defaultProps} />)
 
       const iconMessageGroup = container.querySelector(
-        '.flex.items-center.space-x-2',
+        '.flex.items-start.gap-3',
       )
       expect(iconMessageGroup).toBeInTheDocument()
+      expect(iconMessageGroup?.querySelector('svg')).toBeInTheDocument()
+      expect(iconMessageGroup).toHaveTextContent(
+        'Configure OpenAI API key to access models',
+      )
     })
   })
 
@@ -361,7 +364,7 @@ describe('ModelProviderStatus', () => {
       )
 
       const successContainer = container.querySelector(
-        '.dark\\:bg-emerald-950\\/50',
+        '.dark\\:bg-emerald-900\\/20',
       )
       expect(successContainer).toBeInTheDocument()
       expect(successContainer).toHaveClass('dark:border-emerald-800')
@@ -371,7 +374,7 @@ describe('ModelProviderStatus', () => {
       const { container } = render(<ModelProviderStatus {...defaultProps} />)
 
       const warningContainer = container.querySelector(
-        '.dark\\:bg-amber-950\\/50',
+        '.dark\\:bg-amber-900\\/20',
       )
       expect(warningContainer).toBeInTheDocument()
       expect(warningContainer).toHaveClass('dark:border-amber-800')
@@ -406,7 +409,7 @@ describe('ModelProviderStatus', () => {
       const { container } = render(<ModelProviderStatus {...defaultProps} />)
 
       const icon = container.querySelector('svg')
-      expect(icon).toHaveClass('dark:text-amber-500')
+      expect(icon).toHaveClass('dark:text-amber-400')
     })
   })
 
@@ -486,7 +489,7 @@ describe('ModelProviderStatus', () => {
         </div>,
       )
 
-      const statusComponents = container.querySelectorAll('.rounded-md.p-3')
+      const statusComponents = container.querySelectorAll('.rounded-lg.p-4')
       expect(statusComponents).toHaveLength(2)
     })
 
@@ -497,7 +500,7 @@ describe('ModelProviderStatus', () => {
 
       const statusContainer = container.querySelector('.mb-4.shadow-sm')
       expect(statusContainer).toBeInTheDocument()
-      expect(statusContainer).toHaveClass('rounded-md', 'p-3')
+      expect(statusContainer).toHaveClass('rounded-lg', 'p-4')
     })
   })
 
@@ -528,7 +531,7 @@ describe('ModelProviderStatus', () => {
         <ModelProviderStatus {...defaultProps} provider="AI" />,
       )
 
-      const statusContainer = container.querySelector('.rounded-md.p-3')
+      const statusContainer = container.querySelector('.rounded-lg.p-4')
       expect(statusContainer).toBeInTheDocument()
     })
 

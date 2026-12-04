@@ -14,6 +14,7 @@
  */
 
 import { RunFits } from '@/components/analysis/RunSpecAndFits'
+import { Alert } from '@/components/shared/Alert'
 import { Badge } from '@/components/shared/Badge'
 import { useI18n } from '@/contexts/I18nContext'
 import {
@@ -367,20 +368,19 @@ export function AnalysisFitBlock({ run }: { run: AnalysisRun }) {
       testId="analysis-fit-block"
     >
       {warnings.length > 0 && (
-        <div
-          className="rounded border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-900/60 dark:bg-amber-900/20 dark:text-amber-300"
-          data-testid="analysis-fit-warnings"
-        >
-          <p className="font-medium">
-            {t('analysis.run.warnings', { count: warnings.length })}
-          </p>
-          <ul className="mt-1 list-disc space-y-0.5 pl-5">
-            {warnings.map((w, i) => (
-              <li key={i} className="break-words">
-                {w}
-              </li>
-            ))}
-          </ul>
+        <div data-testid="analysis-fit-warnings">
+          <Alert variant="warning">
+            <p className="text-sm font-medium text-amber-900 dark:text-amber-200">
+              {t('analysis.run.warnings', { count: warnings.length })}
+            </p>
+            <ul className="mt-1 list-disc space-y-0.5 pl-5 text-sm text-amber-800 dark:text-amber-300">
+              {warnings.map((w, i) => (
+                <li key={i} className="break-words">
+                  {w}
+                </li>
+              ))}
+            </ul>
+          </Alert>
         </div>
       )}
       {fits.length > 0 ? (

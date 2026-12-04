@@ -123,10 +123,7 @@ export function InformationSection() {
                   'report',
                 ] as const
               ).map((step) => (
-                <div
-                  key={step}
-                  className="flex items-start gap-4 rounded-lg border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900"
-                >
+                <Card key={step} className="flex items-start gap-4 p-5">
                   <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-sm font-bold text-white">
                     {t(`landing.information.howItWorks.steps.${step}.number`)}
                   </div>
@@ -140,7 +137,7 @@ export function InformationSection() {
                       )}
                     </p>
                   </div>
-                </div>
+                </Card>
               ))}
             </div>
           </TabsContent>

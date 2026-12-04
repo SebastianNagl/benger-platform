@@ -26,6 +26,7 @@ jest.mock('next/navigation', () => ({
   redirect: jest.fn(),
 }))
 jest.mock('@heroicons/react/24/outline', () => ({
+  XCircleIcon: () => <div data-testid="error-icon" />,
   CheckCircleIcon: () => <div data-testid="check-icon" />,
   ExclamationTriangleIcon: () => <div data-testid="warning-icon" />,
   InformationCircleIcon: () => <div data-testid="info-icon" />,

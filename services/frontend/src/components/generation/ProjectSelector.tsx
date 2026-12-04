@@ -1,6 +1,7 @@
 'use client'
 
 import { Card } from '@/components/shared/Card'
+import { ItemGroup } from '@/components/shared/ItemGroup'
 import { LoadingSpinner } from '@/components/shared/LoadingSpinner'
 import { SearchInput } from '@/components/shared/SearchInput'
 import { useI18n } from '@/contexts/I18nContext'
@@ -93,7 +94,7 @@ export function ProjectSelector({
 
       {/* Table Header */}
       {sortedProjects.length > 0 && (
-        <div className="mb-2 overflow-x-auto rounded-lg border border-zinc-200 bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-800/50">
+        <div className="mb-2 overflow-x-auto">
           <div className="min-w-[640px]">
             <div className="grid grid-cols-[32px_1fr_80px_80px_80px_80px_120px] items-center gap-2 px-4 py-3 text-xs font-medium tracking-wider text-zinc-500 uppercase md:grid-cols-[32px_1fr_96px_96px_96px_96px_140px] md:gap-3 lg:grid-cols-[32px_1fr_96px_128px_128px_128px_160px] lg:gap-4 dark:text-zinc-400">
               <div>{/* Checkbox */}</div>
@@ -124,14 +125,15 @@ export function ProjectSelector({
           {sortedProjects.map((project) => {
             const isSelected = project.id === selectedProjectId
             return (
-              <div
+              <ItemGroup
                 key={project.id}
                 data-testid={`project-row-${project.id}`}
                 data-project-id={project.id}
-                className={`group cursor-pointer rounded-lg border transition-all hover:shadow-md ${
+                aria-pressed={isSelected}
+                className={`group cursor-pointer p-0 transition-colors ${
                   isSelected
-                    ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-900/20'
-                    : 'border-zinc-200 bg-white hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-800 dark:hover:bg-zinc-700/50'
+                    ? 'ring-2 ring-emerald-500'
+                    : 'hover:bg-zinc-50 dark:hover:bg-zinc-800'
                 }`}
                 onClick={(e) => {
                   e.preventDefault()
@@ -271,12 +273,12 @@ export function ProjectSelector({
                     </div>
                   </div>
                 </div>
-              </div>
+              </ItemGroup>
             )
           })}
         </div>
       ) : (
-        <div className="rounded-lg border border-zinc-200 bg-white p-8 text-center dark:border-zinc-700 dark:bg-zinc-800">
+        <Card className="p-8 text-center">
           <p className="text-zinc-600 dark:text-zinc-400">
             {searchQuery
               ? t('generation.projectSelector.emptyStates.noProjectsFound')
@@ -287,7 +289,7 @@ export function ProjectSelector({
               {t('generation.projectSelector.emptyStates.createFirst')}
             </p>
           )}
-        </div>
+        </Card>
       )}
     </div>
   )

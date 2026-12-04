@@ -13,6 +13,7 @@
 
 'use client'
 
+import { Card } from '@/components/shared/Card'
 import { useI18n } from '@/contexts/I18nContext'
 import { formatDecimal } from '@/lib/i18n/locales'
 import dynamic from 'next/dynamic'
@@ -115,7 +116,7 @@ export function JudgeAgreementHeatmap({
   const zmax = 1
 
   return (
-    <div className="rounded border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-900">
+    <Card className="p-3">
       <div className="mb-2 flex items-baseline justify-between">
         <h4 className="text-sm font-semibold text-zinc-900 dark:text-white">
           {scoreType === 'pearson'
@@ -165,6 +166,6 @@ export function JudgeAgreementHeatmap({
         config={{ displayModeBar: false, responsive: true }}
         style={{ width: '100%' }}
       />
-    </div>
+    </Card>
   )
 }

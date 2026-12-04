@@ -11,6 +11,7 @@
 import { Alert } from '@/components/shared/Alert'
 import { Badge } from '@/components/shared/Badge'
 import { Button } from '@/components/shared/Button'
+import { Card } from '@/components/shared/Card'
 import { Input } from '@/components/shared/Input'
 import {
   Select,
@@ -222,7 +223,7 @@ function SampleValue({
       <h4 className="mb-2 text-sm font-medium text-zinc-700 dark:text-zinc-300">
         {label}
       </h4>
-      <div className="rounded-md border border-zinc-200 bg-white p-3 dark:border-zinc-700 dark:bg-zinc-900">
+      <Card className="p-3">
         {text === '' ? (
           <p className="text-sm text-zinc-400 dark:text-zinc-500">
             {t('evaluation.sampleResultsTable.empty')}
@@ -257,7 +258,7 @@ function SampleValue({
               : t('evaluation.sampleResultsTable.showMore')}
           </button>
         )}
-      </div>
+      </Card>
     </div>
   )
 }
@@ -594,7 +595,7 @@ export function SampleResultsTable({
       </div>
 
       {/* Table */}
-      <div className="overflow-x-auto rounded-lg border border-zinc-200 dark:border-zinc-800">
+      <Card className="overflow-x-auto">
         <table className="w-full divide-y divide-zinc-200 dark:divide-zinc-800">
           <thead className="bg-zinc-50 dark:bg-zinc-800/50">
             {table.getHeaderGroups().map((headerGroup) => (
@@ -696,7 +697,7 @@ export function SampleResultsTable({
                           <h4 className="mb-2 text-sm font-medium text-zinc-700 dark:text-zinc-300">
                             {t('evaluation.sampleResultsTable.allMetrics')}
                           </h4>
-                          <div className="grid grid-cols-2 gap-3 rounded-md border border-zinc-200 bg-white p-3 md:grid-cols-4 lg:grid-cols-6 dark:border-zinc-700 dark:bg-zinc-900">
+                          <Card className="grid grid-cols-2 gap-3 p-3 md:grid-cols-4 lg:grid-cols-6">
                             {visibleMetricKeys(row.original.metrics).map(
                               (key) => {
                                 const value = row.original.metrics[key]
@@ -732,7 +733,7 @@ export function SampleResultsTable({
                                 )
                               },
                             )}
-                          </div>
+                          </Card>
                         </div>
 
                         {judgeResponses(row.original.metrics).map(
@@ -773,7 +774,7 @@ export function SampleResultsTable({
             ))}
           </tbody>
         </table>
-      </div>
+      </Card>
 
       {/* Pagination */}
       <div className="flex flex-wrap items-center justify-between gap-3">

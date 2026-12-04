@@ -586,7 +586,7 @@ describe('ConfusionMatrixChart', () => {
       const { container } = render(<ConfusionMatrixChart data={mockData} />)
 
       const summary = container.querySelector(
-        '.rounded-lg.border.bg-zinc-50.p-4',
+        '.rounded-lg.border.bg-white.p-4',
       )
       expect(summary).toBeInTheDocument()
     })
@@ -607,7 +607,7 @@ describe('ConfusionMatrixChart', () => {
       const { container } = render(<ConfusionMatrixChart data={mockData} />)
 
       const cards = container.querySelectorAll(
-        '.rounded-md.border.bg-white.p-3.shadow-sm',
+        '.rounded-lg.border.p-3',
       )
       expect(cards).toHaveLength(3)
     })
@@ -647,7 +647,7 @@ describe('ConfusionMatrixChart', () => {
     it('should have semantic metric card structure', () => {
       const { container } = render(<ConfusionMatrixChart data={mockData} />)
 
-      const cards = container.querySelectorAll('.rounded-md.border.bg-white')
+      const cards = container.querySelectorAll('.rounded-lg.border.p-3')
       expect(cards.length).toBe(3)
 
       cards.forEach((card) => {

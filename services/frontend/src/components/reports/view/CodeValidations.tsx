@@ -14,6 +14,7 @@ import {
   codeLabel,
   validationAgreementFromReport,
 } from '@/components/evaluation/CodeValidationAgreement'
+import { Card } from '@/components/shared/Card'
 import { formatDate } from '@/lib/reports/format'
 import type {
   ReportAnalysesSnapshot,
@@ -62,9 +63,9 @@ export function CodeValidations({
             .join('; ')
           const completed = formatDate(v.completed_at, locale)
           return (
-            <article
+            <Card
               key={v.id}
-              className="min-w-0 rounded-md border border-zinc-200 p-4 dark:border-zinc-800"
+              className="min-w-0 p-4"
               data-testid="report-code-validation"
             >
               <h4 className="text-sm font-semibold [overflow-wrap:anywhere] text-zinc-900 dark:text-white">
@@ -133,7 +134,7 @@ export function CodeValidations({
                   {t('reports.view.codeValidations.recordedOnly')}
                 </p>
               )}
-            </article>
+            </Card>
           )
         })}
       </div>

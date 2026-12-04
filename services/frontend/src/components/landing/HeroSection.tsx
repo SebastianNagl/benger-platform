@@ -2,6 +2,7 @@
 
 import { HeroPattern } from '@/components/shared'
 import { Button } from '@/components/shared/Button'
+import { Card } from '@/components/shared/Card'
 import { RotatingText } from '@/components/shared/RotatingText'
 import { useI18n } from '@/contexts/I18nContext'
 import { getSisterHostUrl } from '@/lib/utils/subdomain'
@@ -75,14 +76,16 @@ export function HeroSection() {
             <a
               href={studentSiteUrl}
               data-testid="hero-student-site"
-              className="group mt-10 flex w-full flex-col items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-6 py-5 text-center transition-colors hover:border-emerald-400 hover:bg-emerald-100/70 sm:mt-14 sm:flex-row sm:justify-between sm:gap-6 sm:text-left dark:border-emerald-900 dark:bg-emerald-950/40 dark:hover:border-emerald-700 dark:hover:bg-emerald-950/70"
+              className="group mt-10 block w-full sm:mt-14"
             >
-              <span className="text-base text-emerald-900 dark:text-emerald-200">
-                {t('landing.cta.studentPrompt')}
-              </span>
-              <span className="shrink-0 text-base font-semibold text-emerald-700 group-hover:text-emerald-600 dark:text-emerald-400 dark:group-hover:text-emerald-300">
-                {t('landing.cta.studentLink')} &rarr;
-              </span>
+              <Card className="flex flex-col items-center gap-2 px-6 py-5 text-center sm:flex-row sm:justify-between sm:gap-6 sm:text-left">
+                <span className="text-base text-zinc-900 dark:text-zinc-100">
+                  {t('landing.cta.studentPrompt')}
+                </span>
+                <span className="shrink-0 text-base font-semibold text-emerald-700 group-hover:text-emerald-600 dark:text-emerald-400 dark:group-hover:text-emerald-300">
+                  {t('landing.cta.studentLink')} &rarr;
+                </span>
+              </Card>
             </a>
           )}
         </div>
