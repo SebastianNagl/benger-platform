@@ -760,6 +760,7 @@ export function ProjectCreationWizard() {
       organization_id?: string
       organization_group_id?: string | null
       grading_release_mode: GradingReleaseMode
+      human_grade_release_mode: GradingReleaseMode
     } = {
       title: wizardData.title.trim(),
       description: wizardData.description.trim(),
@@ -772,6 +773,8 @@ export function ProjectCreationWizard() {
       grading_release_mode:
         wizardData.settings.grading_release_mode ??
         wizardReleaseMode(wizardData),
+      human_grade_release_mode:
+        wizardData.settings.human_grade_release_mode ?? 'immediate',
     }
     if (wizardData.visibility === 'private') {
       createData.is_private = true
@@ -983,6 +986,8 @@ export function ProjectCreationWizard() {
       s.annotation_time_limit_seconds
     updatePayload.grading_release_mode =
       s.grading_release_mode ?? wizardReleaseMode(wizardData)
+    updatePayload.human_grade_release_mode =
+      s.human_grade_release_mode ?? 'immediate'
     updatePayload.strict_timer_enabled = s.strict_timer_enabled
     updatePayload.window_start_at = s.window_start_at
     updatePayload.window_end_at = s.window_end_at
@@ -1242,6 +1247,9 @@ export function ProjectCreationWizard() {
           <StepSettings
             settings={wizardData.settings}
             onSettingsChange={(settings) => updateWizardData({ settings })}
+            evaluationConfigs={
+              wizardData.features.evaluation ? wizardData.evaluationConfigs : []
+            }
           />
         )
       default:

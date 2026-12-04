@@ -109,6 +109,13 @@ class Project(Base):
     # (``grading_basis.release_mode_from_configs``).
     grading_release_mode = Column(String(16), nullable=True)
 
+    # Whether a grade an editor saves in the Korrektur (the human methods,
+    # ``korrektur_*``) reaches the participants at once (``immediate``) or is
+    # held until an editor releases it there (``review``), migration 178.
+    # Independent of ``grading_release_mode``, which covers the automatic
+    # methods only. NULL means ``immediate``.
+    human_grade_release_mode = Column(String(16), nullable=True)
+
     # Whether annotators may paste text copied outside BenGER into the
     # annotation interface. Default True; False makes the labeling UI reject
     # pastes and drops whose text was not copied inside the app (mig 123).
@@ -307,6 +314,11 @@ class Project(Base):
         sa.CheckConstraint(
             "grading_release_mode IS NULL OR grading_release_mode IN ('immediate', 'review')",
             name="ck_projects_grading_release_mode",
+        ),
+        sa.CheckConstraint(
+            "human_grade_release_mode IS NULL "
+            "OR human_grade_release_mode IN ('immediate', 'review')",
+            name="ck_projects_human_grade_release_mode",
         ),
         sa.Index(
             "ix_projects_is_public",

@@ -53,6 +53,10 @@ interface EvaluationDefaultsCardProps {
   /** Release mode of every automatic grading (group "Freigabe"). */
   releaseMode?: GradingReleaseMode
   onReleaseModeChange?: (mode: GradingReleaseMode) => void
+  /** Release mode of the grades saved in the Korrektur (same group;
+   * projects.human_grade_release_mode, null = immediate). */
+  humanReleaseMode?: GradingReleaseMode | null
+  onHumanReleaseModeChange?: (mode: GradingReleaseMode) => void
 }
 
 export function EvaluationDefaultsCard({
@@ -73,6 +77,8 @@ export function EvaluationDefaultsCard({
   onImmediateEvaluationChange,
   releaseMode,
   onReleaseModeChange,
+  humanReleaseMode,
+  onHumanReleaseModeChange,
 }: EvaluationDefaultsCardProps) {
   return (
     <SubSection
@@ -318,17 +324,38 @@ export function EvaluationDefaultsCard({
             />
           </SettingsGroup>
         ) : null}
-        {onReleaseModeChange ? (
+        {onReleaseModeChange || onHumanReleaseModeChange ? (
           <SettingsGroup
             title={t('project.settings.groups.release')}
-            description={t('project.gradingRelease.description')}
             data-testid="evaluation-release-group"
           >
-            <GradingReleaseModeChoice
-              t={t}
-              value={releaseMode ?? 'immediate'}
-              onChange={onReleaseModeChange}
-            />
+            {onReleaseModeChange ? (
+              <SettingField
+                label={t('project.gradingRelease.title')}
+                help={t('project.gradingRelease.description')}
+                data-testid="evaluation-release-automatic"
+              >
+                <GradingReleaseModeChoice
+                  t={t}
+                  value={releaseMode ?? 'immediate'}
+                  onChange={onReleaseModeChange}
+                />
+              </SettingField>
+            ) : null}
+            {onHumanReleaseModeChange ? (
+              <SettingField
+                label={t('project.humanGradeRelease.title')}
+                help={t('project.humanGradeRelease.description')}
+                data-testid="evaluation-release-human"
+              >
+                <GradingReleaseModeChoice
+                  t={t}
+                  kind="human"
+                  value={humanReleaseMode ?? 'immediate'}
+                  onChange={onHumanReleaseModeChange}
+                />
+              </SettingField>
+            ) : null}
           </SettingsGroup>
         ) : null}
       </SettingsGroupStack>

@@ -2866,3 +2866,32 @@ API change).
     barème Korrektur as a headline metric; `_extract_primary_score` reads
     it after `korrektur_falloesung`; the Korrektur page's tab label is
     `korrekturWorkflow.metricTabs.korrektur_frei`.
+2.115 (2026-12-04): the release mode of the grades saved in the Korrektur
+  (migration 178, additive).
+  - `projects.human_grade_release_mode` (`VARCHAR(16)`, NULL or `immediate`
+    / `review`, CHECK `ck_projects_human_grade_release_mode`;
+    `project_models.Project.human_grade_release_mode`): whether a grade an
+    editor saves in the Korrektur reaches the participants at once or is
+    held until an editor releases it there. NULL means `immediate`, so no
+    project changes. It is independent of `grading_release_mode`, which
+    covers the automatic gradings only. The platform only stores and shows
+    the setting; holding and releasing the grades is the overlay's job.
+  - The project create, update and read schemas carry
+    `human_grade_release_mode` (`GradingReleaseMode`, optional); a PATCH may
+    set it back to `immediate`. Project export and import carry it; an
+    absent or unknown value imports as NULL.
+  - Frontend: `Project.human_grade_release_mode`, and
+    `GradingReleaseModeChoice` takes `kind` (`automatic`, the default, or
+    `human`), which picks the i18n keys (`project.gradingRelease.*` or
+    `project.humanGradeRelease.*`), the radio name and the test ids
+    (`grading-release-mode*` or `human-grade-release-mode*`). The project
+    page's release group and the wizard's settings step show the human
+    choice only where `useHumanGradeReleaseAvailable(configs)` holds: the
+    `extended` overlay is active and an enabled config's metric is a
+    graded human method (`hasHumanGradingMethod`, `GRADED_HUMAN_METRICS` in
+    `lib/evaluation/humanGradedMetrics.ts`: `HUMAN_GRADED_METRICS` minus
+    `FEEDBACK_ONLY_HUMAN_METRICS`, so neither Classic comments
+    `korrektur_classic` nor peer review `korrektur_peer`); elsewhere only the
+    automatic choice shows, and the stored field is kept as it is. The new
+    contract `services/shared/contracts/human_graded_metrics/graded.json`
+    pins the frontend list to the backend one (tests on both sides).

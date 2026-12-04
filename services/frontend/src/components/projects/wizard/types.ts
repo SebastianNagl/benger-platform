@@ -66,6 +66,10 @@ export interface ProjectSettings {
   grading_release_mode?: GradingReleaseMode
   // Whether the user or a kind preset chose the release mode.
   grading_release_mode_chosen?: boolean
+  // Whether a grade saved in the Korrektur reaches participants at once or
+  // is held until an editor releases it there. Optional for drafts saved
+  // before it; absent means immediate.
+  human_grade_release_mode?: GradingReleaseMode
 }
 
 export interface GenerationParameters {
@@ -217,6 +221,7 @@ export const INITIAL_WIZARD_DATA: WizardData = {
     window_start_at: null,
     window_end_at: null,
     grading_release_mode: 'immediate',
+    human_grade_release_mode: 'immediate',
   },
 }
 

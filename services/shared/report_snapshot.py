@@ -73,7 +73,11 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from annotator_agreement import project_annotator_agreement
-from human_graded_metrics import is_human_graded_metric, scored_run_sql
+from human_graded_metrics import (
+    FEEDBACK_ONLY_HUMAN_METRICS,
+    is_human_graded_metric,
+    scored_run_sql,
+)
 from sheet_labels import is_cross_sheet, merge_counts, sheet_refs
 from user_display import masked_name
 
@@ -182,6 +186,10 @@ def _humanize(metric: str) -> str:
 # SQL
 # ---------------------------------------------------------------------------
 
+# The feedback-only human metrics (peer review) as a SQL array body: such a
+# row is feedback, never a draft waiting for its release.
+_FEEDBACK_ONLY_KEYS = ", ".join(f"'{key}'" for key in sorted(FEEDBACK_ONLY_HUMAN_METRICS))
+
 # One normalized row per (evaluation row, metric key). Values and derived
 # companions are extracted in SQL; nothing heavy leaves the database.
 _VALUES_CTE = """
@@ -196,6 +204,13 @@ rows AS (
     FROM task_evaluations te
     JOIN runs ON runs.id = te.evaluation_id
     WHERE te.metrics IS NOT NULL AND jsonb_typeof(te.metrics::jsonb) = 'object'
+      -- A grade of a participant's answer that still waits for its release
+      -- (a held automatic grading or a held Korrektur grade) stays out of a
+      -- report its readers may see (current_scores.sql_awaits_release;
+      -- feedback-only peer rows are never drafts).
+      AND NOT (te.annotation_id IS NOT NULL
+               AND COALESCE(task_evaluation_review_status(te.metrics::jsonb), 'released') <> 'released'
+               AND NOT (te.metrics::jsonb ?| ARRAY[{feedback_only_keys}]::text[]))
 ),
 vals AS (
     SELECT r.id AS row_id, r.generation_id, r.annotation_id, r.config_id,
@@ -243,7 +258,7 @@ subjects AS (
     WHERE v.value IS NOT NULL
       AND (v.generation_id IS NOT NULL OR v.annotation_id IS NOT NULL)
 )
-"""
+""".replace("{feedback_only_keys}", _FEEDBACK_ONLY_KEYS)
 
 _STATS_SQL = _VALUES_CTE + """
 SELECT kind, subject_id, config_id, metric,

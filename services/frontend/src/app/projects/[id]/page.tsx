@@ -37,6 +37,7 @@ import { ConfigCard } from '@/components/projects/ConfigCard'
 import { EvaluationDefaultsCard } from '@/components/projects/EvaluationDefaultsCard'
 import { EvaluationPromptsOverview } from '@/components/projects/EvaluationPromptsOverview'
 import { GenerationDefaultsCard } from '@/components/projects/GenerationDefaultsCard'
+import { useHumanGradeReleaseAvailable } from '@/components/projects/GradingReleaseModeChoice'
 import {
   LabelConfigEditor,
   labelConfigError,
@@ -279,6 +280,8 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
   const [evaluationConfigs, setEvaluationConfigs] = useState<
     EvaluationConfig[]
   >([])
+  const humanGradeReleaseAvailable =
+    useHumanGradeReleaseAvailable(evaluationConfigs)
   const [availableEvaluationFields, setAvailableEvaluationFields] =
     useState<AvailableEvaluationFields>({
       model_response_fields: [],
@@ -515,6 +518,9 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
   })
   // The stored release mode (null: not stored, the configs decide).
   const [gradingReleaseMode, setGradingReleaseMode] =
+    useState<GradingReleaseMode | null>(null)
+  // The release mode of the Korrektur grades (null: immediate).
+  const [humanGradeReleaseMode, setHumanGradeReleaseMode] =
     useState<GradingReleaseMode | null>(null)
 
   // Conditional instructions state
@@ -939,6 +945,7 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
           (currentProject as any).immediate_evaluation_enabled || false,
       })
       setGradingReleaseMode(currentProject.grading_release_mode ?? null)
+      setHumanGradeReleaseMode(currentProject.human_grade_release_mode ?? null)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- Using currentProject.id instead of currentProject to prevent unnecessary re-renders
   }, [currentProject?.id])
@@ -1731,6 +1738,7 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
     values: {
       settings: evaluationSettings,
       releaseMode: gradingReleaseMode,
+      humanReleaseMode: humanGradeReleaseMode,
       defaults: {
         mode: evalDefaultsMode,
         temperature: evalDefaultTemperature,
@@ -1754,12 +1762,20 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
         // write the evaluation_config JSONB column via unlocked server-side
         // read-merge-writes (#289). The settings PATCH goes first so the
         // store's currentProject updates don't interleave either.
-        if (legs.includes('settings') || legs.includes('releaseMode')) {
+        // The two release modes ride along in the same PATCH.
+        if (
+          legs.includes('settings') ||
+          legs.includes('releaseMode') ||
+          legs.includes('humanReleaseMode')
+        ) {
           try {
             await updateProject(projectId, {
               ...(legs.includes('settings') ? values.settings : {}),
               ...(legs.includes('releaseMode')
                 ? { grading_release_mode: values.releaseMode }
+                : {}),
+              ...(legs.includes('humanReleaseMode')
+                ? { human_grade_release_mode: values.humanReleaseMode }
                 : {}),
             })
           } catch (error) {
@@ -1787,6 +1803,8 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
       if (previous.settings) setEvaluationSettings(previous.settings)
       if ('releaseMode' in previous)
         setGradingReleaseMode(previous.releaseMode ?? null)
+      if ('humanReleaseMode' in previous)
+        setHumanGradeReleaseMode(previous.humanReleaseMode ?? null)
       if (previous.defaults) {
         setEvalDefaultsMode(previous.defaults.mode)
         setEvalDefaultTemperature(previous.defaults.temperature)
@@ -2576,6 +2594,15 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
                           markEvaluationDirty()
                           setGradingReleaseMode(mode)
                         }}
+                        humanReleaseMode={humanGradeReleaseMode}
+                        onHumanReleaseModeChange={
+                          humanGradeReleaseAvailable
+                            ? (mode) => {
+                                markEvaluationDirty()
+                                setHumanGradeReleaseMode(mode)
+                              }
+                            : undefined
+                        }
                       />
 
                       {/* Grading section (extended slot, e.g. Korrektur):

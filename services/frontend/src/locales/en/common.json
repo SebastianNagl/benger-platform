@@ -1563,11 +1563,20 @@
       "immediateEvaluation": "New submissions are evaluated at once; where results are shown, their authors see them right after submitting."
     },
     "gradingRelease": {
+      "title": "AI gradings",
       "description": "Applies to every automatic grading of the project, first gradings and re-gradings alike.",
       "immediate": "Release gradings immediately",
       "immediateHint": "Participants see every automatic grading at once; a re-grade replaces the visible grading.",
       "review": "Only after review by a teacher",
       "reviewHint": "Every automatic grading waits as a draft until a teacher releases it; until then the grading released before stays visible."
+    },
+    "humanGradeRelease": {
+      "title": "Human grading",
+      "description": "Applies to every grade a teacher saves in the grading view.",
+      "immediate": "Release immediately",
+      "immediateHint": "Participants see a saved grade at once.",
+      "review": "Only after a teacher releases it (at the press of a button)",
+      "reviewHint": "A saved grade stays invisible to participants, with no notification and no transfer to the LMS, until a teacher presses \"Release\" in the grading view. Switching back to \"Release immediately\" later does not release held grades by itself."
     }
   },
   "tasks": {

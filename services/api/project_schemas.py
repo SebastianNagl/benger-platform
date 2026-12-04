@@ -201,6 +201,9 @@ class ProjectCreate(ProjectBase):
     # null: not set, the project follows its configs
     # (grading_basis.project_release_mode).
     grading_release_mode: Optional[GradingReleaseMode] = None
+    # When a grade saved in the Korrektur reaches the participants
+    # (projects.human_grade_release_mode); null: immediate.
+    human_grade_release_mode: Optional[GradingReleaseMode] = None
 
     is_private: bool = Field(
         False, description="Whether this is a private project (not assigned to any organization)"
@@ -380,6 +383,10 @@ class ProjectUpdate(BaseModel):
     # (grading_basis.project_release_mode). An explicit null resets the
     # project to the mode its configs imply.
     grading_release_mode: Optional[GradingReleaseMode] = None
+    # Whether a grade saved in the Korrektur reaches the participants at
+    # once or is held until an editor releases it there, independent of
+    # grading_release_mode. null (or absent) means immediate.
+    human_grade_release_mode: Optional[GradingReleaseMode] = None
     # False blocks pasting text copied outside BenGER in the labeling UI.
     allow_external_paste: Optional[bool] = None
     # False hides the writer's own file upload (overlay solution upload).
@@ -571,6 +578,8 @@ class ProjectResponse(ProjectBase):
     # applies (the stored one, else the one the configs imply).
     grading_release_mode: Optional[GradingReleaseMode] = None
     effective_grading_release_mode: GradingReleaseMode = "immediate"
+    # The release mode of the Korrektur grades (null: immediate).
+    human_grade_release_mode: Optional[GradingReleaseMode] = None
     allow_external_paste: bool = True
     allow_solution_upload: bool = True
     handwriting_ocr_enabled: bool = True
