@@ -119,7 +119,7 @@ export function ProjectTypeSelector({
   const selected = options.find((o) => o.id === selectedId)
   return (
     <div data-testid="project-type-and-icon">
-      <Label>
+      <Label as="span" id="project-kind-title">
         {t('projects.creation.wizard.step1.kind.title')}{' '}
         <span className="text-red-600 dark:text-red-400">*</span>
       </Label>
@@ -128,7 +128,7 @@ export function ProjectTypeSelector({
         <div
           className="flex max-w-full min-w-0 flex-wrap items-center gap-2"
           role="radiogroup"
-          aria-label={t('projects.creation.wizard.step1.kind.title')}
+          aria-labelledby="project-kind-title"
         >
           {options.map((opt) => {
             const isSelected = selectedId === opt.id
@@ -233,6 +233,9 @@ export function IconPickerModal({
         <div className="flex items-center gap-3">
           <span className="inline-block w-24">
             <Input
+              id="project-icon-input"
+              aria-label={t('projects.creation.wizard.step1.icon.customLabel')}
+              aria-describedby="project-icon-help"
               value={draft}
               maxLength={8}
               onChange={(e) => setDraft(e.target.value)}
@@ -243,7 +246,10 @@ export function IconPickerModal({
               data-testid="project-icon-input"
             />
           </span>
-          <p className="text-xs text-zinc-500 dark:text-zinc-400">
+          <p
+            id="project-icon-help"
+            className="text-xs text-zinc-500 dark:text-zinc-400"
+          >
             {t('projects.creation.wizard.step1.icon.help')}
           </p>
         </div>

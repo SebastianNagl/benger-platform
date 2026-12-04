@@ -356,14 +356,18 @@ export function StepProjectInfo({
 
       {/* Feature Checkboxes */}
       <div className="space-y-3">
-        <Label>
+        <Label as="span" id="wizard-features-title">
           {t('projects.creation.wizard.features.title')}{' '}
           <span className="font-normal text-zinc-500 dark:text-zinc-400">
             ({t('projects.creation.wizard.features.editLater')})
           </span>
         </Label>
 
-        <div className="space-y-4">
+        <div
+          className="space-y-4"
+          role="group"
+          aria-labelledby="wizard-features-title"
+        >
           {FEATURE_CHECKBOXES.map(
             ({ key, labelKey, descriptionKey, requires }) =>
               requires && !data.features[requires] ? null : (
@@ -421,11 +425,21 @@ export function StepProjectInfo({
 
       {/* Visibility */}
       <div className="space-y-3">
-        <Label>{t('projects.creation.wizard.step1.visibilityLabel')}</Label>
-        <p className="text-sm text-zinc-500 dark:text-zinc-400">
+        <Label as="span" id="wizard-visibility-title">
+          {t('projects.creation.wizard.step1.visibilityLabel')}
+        </Label>
+        <p
+          id="wizard-visibility-description"
+          className="text-sm text-zinc-500 dark:text-zinc-400"
+        >
           {t('projects.creation.wizard.step1.visibilityDescription')}
         </p>
-        <div className="space-y-2">
+        <div
+          className="space-y-2"
+          role="radiogroup"
+          aria-labelledby="wizard-visibility-title"
+          aria-describedby="wizard-visibility-description"
+        >
           {(
             [
               {
@@ -458,14 +472,24 @@ export function StepProjectInfo({
               className="flex cursor-pointer items-center justify-between"
               data-testid={`wizard-visibility-${value}-option`}
             >
+              {/* The whole row selects; the radio is named by the title
+                  and described by the hint. */}
               <div>
-                <Label>{t(labelKey)}</Label>
-                <p className="text-sm text-zinc-500 dark:text-zinc-400">
+                <Label as="span" id={`wizard-visibility-${value}-label`}>
+                  {t(labelKey)}
+                </Label>
+                <p
+                  id={`wizard-visibility-${value}-description`}
+                  className="text-sm text-zinc-500 dark:text-zinc-400"
+                >
                   {t(descKey)}
                 </p>
               </div>
               <input
                 type="radio"
+                id={`wizard-visibility-${value}-radio`}
+                aria-labelledby={`wizard-visibility-${value}-label`}
+                aria-describedby={`wizard-visibility-${value}-description`}
                 name="wizard-visibility"
                 checked={data.visibility === value}
                 onChange={() => onChange({ visibility: value })}
@@ -481,13 +505,16 @@ export function StepProjectInfo({
             className="ml-6 space-y-2"
             data-testid="wizard-organization-section"
           >
-            <Label>
+            <Label as="span" id="wizard-organizations-title">
               {t('projects.creation.wizard.step1.assignedOrganizations')}
               <span className="ml-2 text-sm text-red-600 dark:text-red-400">
                 *
               </span>
             </Label>
-            <p className="text-sm text-zinc-500 dark:text-zinc-400">
+            <p
+              id="wizard-organizations-help"
+              className="text-sm text-zinc-500 dark:text-zinc-400"
+            >
               {t('projects.creation.wizard.step1.assignedOrganizationsHelp')}
             </p>
             {preselectedOrganization &&
@@ -508,7 +535,13 @@ export function StepProjectInfo({
                 {t('projects.creation.wizard.step1.noOrganizationsAvailable')}
               </p>
             ) : (
-              <div className="space-y-2" data-testid="wizard-organization-list">
+              <div
+                className="space-y-2"
+                role="group"
+                aria-labelledby="wizard-organizations-title"
+                aria-describedby="wizard-organizations-help"
+                data-testid="wizard-organization-list"
+              >
                 {orgs.map((org) => {
                   const isChecked = data.organizationIds.includes(org.id)
                   const groupOptions = isChecked ? groupOptionsFor(org) : []
@@ -527,6 +560,7 @@ export function StepProjectInfo({
                       >
                         <input
                           type="checkbox"
+                          id={`wizard-organization-${org.id}-checkbox`}
                           checked={isChecked}
                           onChange={() => toggleOrg(org.id)}
                           className="h-4 w-4 rounded border-zinc-300 accent-emerald-600 focus:ring-emerald-500 dark:border-zinc-600 dark:accent-emerald-500"
@@ -614,11 +648,21 @@ export function StepProjectInfo({
             className="ml-6 space-y-2"
             data-testid="wizard-public-role-section"
           >
-            <Label>{t('projects.creation.wizard.step1.publicRoleLabel')}</Label>
-            <p className="text-sm text-zinc-500 dark:text-zinc-400">
+            <Label as="span" id="wizard-public-role-title">
+              {t('projects.creation.wizard.step1.publicRoleLabel')}
+            </Label>
+            <p
+              id="wizard-public-role-description"
+              className="text-sm text-zinc-500 dark:text-zinc-400"
+            >
               {t('projects.creation.wizard.step1.publicRoleDescription')}
             </p>
-            <div className="space-y-2">
+            <div
+              className="space-y-2"
+              role="radiogroup"
+              aria-labelledby="wizard-public-role-title"
+              aria-describedby="wizard-public-role-description"
+            >
               {(['ANNOTATOR', 'CONTRIBUTOR'] as WizardPublicRole[]).map(
                 (role) => (
                   <label
@@ -627,12 +671,18 @@ export function StepProjectInfo({
                     data-testid={`wizard-public-role-${role.toLowerCase()}-option`}
                   >
                     <div>
-                      <Label>
+                      <Label
+                        as="span"
+                        id={`wizard-public-role-${role.toLowerCase()}-label`}
+                      >
                         {t(
                           `projects.creation.wizard.step1.publicRole.${role.toLowerCase()}`,
                         )}
                       </Label>
-                      <p className="text-sm text-zinc-500 dark:text-zinc-400">
+                      <p
+                        id={`wizard-public-role-${role.toLowerCase()}-description`}
+                        className="text-sm text-zinc-500 dark:text-zinc-400"
+                      >
                         {t(
                           `projects.creation.wizard.step1.publicRole.${role.toLowerCase()}Description`,
                         )}
@@ -640,6 +690,9 @@ export function StepProjectInfo({
                     </div>
                     <input
                       type="radio"
+                      id={`wizard-public-role-${role.toLowerCase()}-radio`}
+                      aria-labelledby={`wizard-public-role-${role.toLowerCase()}-label`}
+                      aria-describedby={`wizard-public-role-${role.toLowerCase()}-description`}
                       name="wizard-public-role"
                       checked={data.publicRole === role}
                       onChange={() =>

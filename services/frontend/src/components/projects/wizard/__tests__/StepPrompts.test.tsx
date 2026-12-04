@@ -62,6 +62,22 @@ describe('StepPrompts', () => {
     ).toHaveTextContent('projects.creation.wizard.step6.generationOnly')
   })
 
+  describe('template cards', () => {
+    it('are buttons in a captioned group that say which one is chosen', () => {
+      renderStep({ promptTemplate: 'legal-analysis' })
+      const group = screen.getByRole('group', {
+        name: 'projects.creation.wizard.step6.templateLabel',
+      })
+      const chosen = screen.getByTestId('wizard-prompt-template-legal-analysis')
+      expect(chosen.tagName).toBe('BUTTON')
+      expect(group).toContainElement(chosen)
+      expect(chosen).toHaveAttribute('aria-pressed', 'true')
+      expect(
+        screen.getByTestId('wizard-prompt-template-custom'),
+      ).toHaveAttribute('aria-pressed', 'false')
+    })
+  })
+
   describe('template selection', () => {
     it('seeds system + instruction prompts when a preset template is chosen', () => {
       const {

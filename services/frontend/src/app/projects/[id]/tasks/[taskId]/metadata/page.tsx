@@ -167,7 +167,9 @@ export default function TaskMetadataPage({ params }: TaskMetadataPageProps) {
                 href: `/projects/${projectId}/data`,
               },
               {
-                label: `${t('navigation.task')} ${shortTaskLabel(task)}`,
+                label: t('tasks.detail.taskLabel', {
+                  id: shortTaskLabel(task),
+                }),
                 href: `/projects/${projectId}/tasks/${task.id}`,
               },
               {

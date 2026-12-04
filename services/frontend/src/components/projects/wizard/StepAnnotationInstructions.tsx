@@ -120,10 +120,17 @@ export function StepAnnotationInstructions({
                   <Button
                     variant="outline"
                     onClick={() => removeVariant(index)}
+                    aria-label={t(
+                      'projects.creation.wizard.step4.removeVariant',
+                      { number: index + 1 },
+                    )}
                     className="h-8 w-8 p-0"
                     data-testid={`wizard-variant-remove-${index}`}
                   >
-                    <TrashIcon className="h-4 w-4 text-red-500" />
+                    <TrashIcon
+                      className="h-4 w-4 text-red-500"
+                      aria-hidden="true"
+                    />
                   </Button>
                 </div>
 
@@ -229,8 +236,14 @@ export function StepAnnotationInstructions({
         </Collapsible>
 
         {/* Annotation display settings */}
-        <div className="space-y-4 border-t border-zinc-200 pt-4 dark:border-zinc-700">
-          <Label>{t('projects.creation.wizard.step4.displaySettings')}</Label>
+        <div
+          className="space-y-4 border-t border-zinc-200 pt-4 dark:border-zinc-700"
+          role="group"
+          aria-labelledby="wizard-display-settings-title"
+        >
+          <Label as="span" id="wizard-display-settings-title">
+            {t('projects.creation.wizard.step4.displaySettings')}
+          </Label>
 
           <WizardToggleRow
             label={t('projects.creation.wizard.step4.showInstructions')}

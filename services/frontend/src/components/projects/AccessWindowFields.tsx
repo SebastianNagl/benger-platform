@@ -88,15 +88,25 @@ export function AccessWindowFields({
       <div className="flex items-center justify-between gap-4">
         <div>
           {showTitle && (
-            <Label>{t('project.settings.accessWindow.title')}</Label>
+            <Label htmlFor="access-window-toggle">
+              {t('project.settings.accessWindow.title')}
+            </Label>
           )}
-          <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
+          <p
+            id="access-window-hint"
+            className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400"
+          >
             {t('project.settings.accessWindow.hint')}
           </p>
         </div>
         <input
           type="checkbox"
-          aria-label={t('project.settings.accessWindow.title')}
+          id="access-window-toggle"
+          // Without the visible title the checkbox still needs its name.
+          aria-label={
+            showTitle ? undefined : t('project.settings.accessWindow.title')
+          }
+          aria-describedby="access-window-hint"
           data-testid="access-window-toggle"
           checked={enabled}
           onChange={(e) => {

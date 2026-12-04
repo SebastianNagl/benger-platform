@@ -1088,6 +1088,7 @@ export function ProjectListTable({
                         !sortedProjects.every((p) => selectedProjects.has(p.id))
                       }
                       onChange={(checked) => handleSelectAll(checked)}
+                      aria-label={t('projects.table.selectAll')}
                       data-testid="projects-table-header-checkbox"
                     />
                   </th>
@@ -1239,6 +1240,9 @@ export function ProjectListTable({
                               <TableCheckbox
                                 checked={selectedProjects.has(project.id)}
                                 onChange={() => handleSelectProject(project.id)}
+                                aria-label={t('projects.table.selectProject', {
+                                  title: project.title,
+                                })}
                                 data-testid={`projects-table-checkbox-${project.id}`}
                               />
                             )}

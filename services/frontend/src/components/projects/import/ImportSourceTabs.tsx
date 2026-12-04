@@ -327,7 +327,9 @@ export function ImportSourceTabs({
       <TabsContent value="paste" className="mt-6">
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <Label>{t('projects.creation.wizard.step2.paste.label')}</Label>
+            <Label htmlFor={`${p}-paste-data`}>
+              {t('projects.creation.wizard.step2.paste.label')}
+            </Label>
             <ExtractTextButton
               onText={(text) =>
                 handlePastedDataChange(JSON.stringify([{ text }], null, 2))
@@ -335,6 +337,7 @@ export function ImportSourceTabs({
             />
           </div>
           <Textarea
+            id={`${p}-paste-data`}
             placeholder={t('projects.creation.wizard.step2.paste.placeholder')}
             rows={10}
             className="font-mono text-sm"

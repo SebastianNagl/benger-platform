@@ -283,7 +283,7 @@ export default function TaskDetailPage({ params }: TaskDetailPageProps) {
                   href: `/projects/${projectId}/data`,
                 },
                 {
-                  label: t('tasks.detail.taskBreadcrumb', {
+                  label: t('tasks.detail.taskLabel', {
                     id: shortTaskLabel(task),
                   }),
                   href: `/projects/${projectId}/tasks/${task.id}`,
@@ -310,7 +310,7 @@ export default function TaskDetailPage({ params }: TaskDetailPageProps) {
             <div className="rounded-lg border border-zinc-200 bg-white p-4 shadow-sm sm:p-6 dark:border-zinc-800 dark:bg-zinc-900">
               <div className="mb-4">
                 <h2 className="text-xl font-semibold wrap-anywhere text-zinc-900 dark:text-white">
-                  {t('tasks.detail.taskHeading', { id: shortTaskLabel(task) })}
+                  {t('tasks.detail.taskLabel', { id: shortTaskLabel(task) })}
                 </h2>
                 <p
                   className="mt-0.5 font-mono text-xs wrap-anywhere text-zinc-500 dark:text-zinc-400"

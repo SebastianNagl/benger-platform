@@ -68,50 +68,69 @@ export function StepLabelingSetup({
         <TabsContent value="templates" className="mt-6">
           <div className="space-y-4">
             <div>
-              <Label>
+              <Label as="span" id="project-create-templates-title">
                 {t('projects.creation.wizard.step3.templates.label')}
               </Label>
-              <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
+              <p
+                id="project-create-templates-description"
+                className="mt-1 text-sm text-zinc-600 dark:text-zinc-400"
+              >
                 {t('projects.creation.wizard.step3.templates.description')}
               </p>
             </div>
 
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-              {nlpTemplates.map((template) => (
-                <Card
-                  key={template.id}
-                  className={cn(
-                    'cursor-pointer transition-colors hover:border-emerald-600',
-                    labelingConfig?.id === template.id &&
-                      'ring-2 ring-emerald-500',
-                  )}
-                  onClick={() => onChange(template)}
-                  data-testid={`project-create-template-${template.id}`}
-                >
-                  <div className="p-4">
-                    <div className="mb-3 flex items-start gap-3">
-                      <div className="text-2xl">{template.icon}</div>
-                      <div className="flex-1">
-                        <h4 className="mb-1 font-medium text-zinc-900 dark:text-white">
-                          {template.name}
-                        </h4>
-                        <p className="text-sm text-zinc-600 dark:text-zinc-400">
-                          {template.description}
-                        </p>
-                      </div>
-                    </div>
-                    {labelingConfig?.id === template.id && (
-                      <div className="border-t border-zinc-200 pt-2 dark:border-zinc-700">
-                        <Badge variant="default" className="text-xs">
-                          {t(
-                            'projects.creation.wizard.step3.templates.selected',
-                          )}
-                        </Badge>
-                      </div>
+            <div
+              className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3"
+              role="group"
+              aria-labelledby="project-create-templates-title"
+              aria-describedby="project-create-templates-description"
+            >
+              {nlpTemplates.map((template) => {
+                const selected = labelingConfig?.id === template.id
+                return (
+                  <Card
+                    key={template.id}
+                    className={cn(
+                      'transition-colors hover:border-emerald-600',
+                      selected && 'ring-2 ring-emerald-500',
                     )}
-                  </div>
-                </Card>
-              ))}
+                  >
+                    {/* A real button, so a template can be picked with the
+                        keyboard and a screen reader hears whether it is the
+                        chosen one. */}
+                    <button
+                      type="button"
+                      onClick={() => onChange(template)}
+                      aria-pressed={selected}
+                      className="flex h-full w-full flex-col justify-start rounded-lg p-4 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                      data-testid={`project-create-template-${template.id}`}
+                    >
+                      <span className="mb-3 flex items-start gap-3">
+                        <span className="text-2xl" aria-hidden="true">
+                          {template.icon}
+                        </span>
+                        <span className="flex-1">
+                          <span className="mb-1 block font-medium text-zinc-900 dark:text-white">
+                            {template.name}
+                          </span>
+                          <span className="block text-sm text-zinc-600 dark:text-zinc-400">
+                            {template.description}
+                          </span>
+                        </span>
+                      </span>
+                      {selected && (
+                        <span className="block border-t border-zinc-200 pt-2 dark:border-zinc-700">
+                          <Badge variant="default" className="text-xs">
+                            {t(
+                              'projects.creation.wizard.step3.templates.selected',
+                            )}
+                          </Badge>
+                        </span>
+                      )}
+                    </button>
+                  </Card>
+                )
+              })}
             </div>
           </div>
         </TabsContent>
@@ -119,13 +138,20 @@ export function StepLabelingSetup({
         <TabsContent value="custom" className="mt-6">
           <div className="space-y-4">
             <div>
-              <Label>{t('projects.creation.wizard.step3.custom.label')}</Label>
-              <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
+              <Label htmlFor="project-create-custom-config">
+                {t('projects.creation.wizard.step3.custom.label')}
+              </Label>
+              <p
+                id="project-create-custom-config-description"
+                className="mt-1 text-sm text-zinc-600 dark:text-zinc-400"
+              >
                 {t('projects.creation.wizard.step3.custom.description')}
               </p>
             </div>
 
             <Textarea
+              id="project-create-custom-config"
+              aria-describedby="project-create-custom-config-description"
               placeholder={`<View>
   <Text name="text" value="$text"/>
   <Labels name="label" toName="text">
@@ -173,7 +199,9 @@ export function StepLabelingSetup({
       {/* Preview */}
       {labelingConfig && (
         <div>
-          <Label>{t('projects.creation.wizard.step3.preview.title')}</Label>
+          <Label as="span">
+            {t('projects.creation.wizard.step3.preview.title')}
+          </Label>
           <Card className="mt-2">
             <div className="p-4">
               <div className="mb-3 flex items-center gap-3">
