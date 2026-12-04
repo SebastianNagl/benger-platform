@@ -9,6 +9,7 @@ runs, and the script accepts a fresh file and rejects a stale or missing one.
 
 import os
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -154,15 +155,38 @@ def test_healthcheck_script_rejects_a_missing_file(tmp_path):
 
 @pytest.mark.unit
 def test_script_default_path_matches_the_module_default():
-    text = SCRIPT.read_text()
-    assert "${CELERY_HEARTBEAT_FILE:-/tmp/celery-worker-heartbeat}" in text
-    if "CELERY_HEARTBEAT_FILE" not in os.environ:
-        import importlib
+    env = {k: v for k, v in os.environ.items() if k != "CELERY_HEARTBEAT_FILE"}
+    module_default = Path(
+        subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                "import worker_liveness; print(worker_liveness.HEARTBEAT_FILE)",
+            ],
+            cwd=Path(worker_liveness.__file__).resolve().parent,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+    )
 
-        assert (
-            importlib.reload(worker_liveness).HEARTBEAT_FILE
-            == "/tmp/celery-worker-heartbeat"
+    def run_script():
+        return subprocess.run(
+            ["sh", str(SCRIPT)], env=env, capture_output=True, check=False
         )
+
+    existed = module_default.exists()
+    try:
+        module_default.touch()
+        assert run_script().returncode == 0
+        module_default.unlink()
+        assert run_script().returncode == 1
+    finally:
+        if existed:
+            module_default.touch()
+        else:
+            module_default.unlink(missing_ok=True)
 
 
 @pytest.mark.unit
