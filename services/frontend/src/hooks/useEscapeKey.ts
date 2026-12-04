@@ -22,3 +22,12 @@ export function useEscapeKey(active: boolean, onEscape: () => void) {
     return () => document.removeEventListener('keydown', onKeyDown)
   }, [active])
 }
+
+/**
+ * Listen for Escape only while this is mounted, so the listener lives exactly
+ * as long as the overlay that renders it.
+ */
+export function CloseOnEscape({ onEscape }: { onEscape: () => void }) {
+  useEscapeKey(true, onEscape)
+  return null
+}

@@ -18,7 +18,7 @@ import { Label } from '@/components/shared/Label'
 import { TaskFieldReferencePanel } from '@/components/shared/TaskFieldReferencePanel'
 import { Textarea } from '@/components/shared/Textarea'
 import { useI18n } from '@/contexts/I18nContext'
-import { useEscapeKey } from '@/hooks/useEscapeKey'
+import { CloseOnEscape } from '@/hooks/useEscapeKey'
 import { apiClient } from '@/lib/api/client'
 import { useFeatureFlag } from '@/lib/featureFlags'
 import { VARIANT_EXPERIMENTS } from '@/lib/featureFlags/platformFlags'
@@ -121,7 +121,6 @@ export function PromptStructuresManager({
 
   // Delete confirmation
   const [deletingKey, setDeletingKey] = useState<string | null>(null)
-  useEscapeKey(deletingKey !== null && !saving, () => setDeletingKey(null))
 
   const fetchStructures = useCallback(async () => {
     setLoading(true)
@@ -780,6 +779,11 @@ export function PromptStructuresManager({
       {/* Delete Confirmation Modal */}
       {deletingKey && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4 dark:bg-black/50">
+          <CloseOnEscape
+            onEscape={() => {
+              if (!saving) setDeletingKey(null)
+            }}
+          />
           <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl dark:bg-zinc-800">
             <h3 className="mb-4 text-lg font-semibold text-zinc-900 dark:text-white">
               {t('project.promptStructures.deletePromptStructure')}

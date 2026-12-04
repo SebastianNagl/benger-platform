@@ -343,6 +343,30 @@ describe('before-task questionnaire', () => {
     expect(timeline).toEqual(['before_task-answered', 'timer-start'])
   })
 
+  it('an Escape on the strict pre-start screen keeps the instructions for after Start', async () => {
+    mockList = [BEFORE]
+    mockDue = { before_task: true }
+    setup({
+      currentProject: { ...timedProject, strict_timer_enabled: true },
+    })
+
+    render(<LabelingInterface projectId="proj-1" />)
+    await screen.findByTestId('before-task-questionnaire')
+    expect(screen.getByText('Read carefully.')).toBeInTheDocument()
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('before-form-submit'))
+    })
+    await screen.findByTestId('klausur-pre-start')
+    expect(screen.queryByText('Read carefully.')).toBeNull()
+
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+
+    fireEvent.click(screen.getByText('Start'))
+    await screen.findByTestId('timer')
+    expect(screen.getByText('Read carefully.')).toBeInTheDocument()
+  })
+
   it('once answered (not due) the task and the timer come straight away', async () => {
     mockList = [BEFORE]
     mockDue = { before_task: false }
