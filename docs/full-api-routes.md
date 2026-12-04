@@ -20,6 +20,12 @@ project (`any`) or only for its own projects (`bound`).
 | POST | `/api/admin/evaluation-runs/relabel` | `admin:platform` | bound |
 | GET | `/api/admin/grading-feedback/export` | `admin:platform` | bound |
 | GET | `/api/admin/llm-models/catalog-version` | `admin:platform` | any |
+| GET | `/api/admin/llm-models/events` | `admin:platform` | any |
+| GET | `/api/admin/llm-models/export` | `admin:platform` | any |
+| GET | `/api/admin/llm-models/models` | `admin:platform` | any |
+| POST | `/api/admin/llm-models/models` | `admin:platform` | any |
+| GET | `/api/admin/llm-models/models/{model_id:path}` | `admin:platform` | any |
+| PATCH | `/api/admin/llm-models/models/{model_id:path}` | `admin:platform` | any |
 | POST | `/api/admin/llm-models/reseed` | `admin:platform` | any |
 | GET | `/api/admin/lti/events` | `org:read` | bound |
 | GET | `/api/admin/lti/grade-syncs` | `org:read` | bound |

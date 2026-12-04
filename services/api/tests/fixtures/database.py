@@ -228,6 +228,9 @@ def _create_tables():
                 "endpoint_model_name VARCHAR(255)",
                 "ALTER TABLE llm_models ADD COLUMN IF NOT EXISTS "
                 "requires_api_key BOOLEAN NOT NULL DEFAULT true",
+                # Migration 179: catalog rows added through the admin API.
+                "ALTER TABLE llm_models ADD COLUMN IF NOT EXISTS "
+                "added_via_api BOOLEAN NOT NULL DEFAULT false",
             ):
                 conn.execute(text(ddl))
             # Mirror migration 080's backfill: pre-existing catalog rows are
