@@ -444,7 +444,10 @@ The run decides that once when it finishes. In an immediate project only such a
 the `gap_fill` row stays a draft that waits for the teacher (`is_waiting_draft` true),
 and the teacher's release makes it the student's grade. The project's `grading_release_mode`
 (`immediate` or `review`) travels in `project`; an export without it imports
-as a project that follows its evaluation configs. `is_method_current` is true
+as a project that follows its evaluation configs. The release mode of the
+grades saved in the Korrektur, `human_grade_release_mode` (`immediate` or
+`review`), travels in `project` as well; an export without it, or with an
+unknown value, imports as `immediate`. `is_method_current` is true
 for the score the teacher views show for the row's evaluation method and submission: where an
 extension groups several configs as one method, the official config's
 current score, else the current score of another config of the group, whose

@@ -117,6 +117,9 @@ export interface Project {
   // effective_grading_release_mode (read-only) is the mode that applies.
   grading_release_mode?: GradingReleaseMode | null
   effective_grading_release_mode?: GradingReleaseMode
+  // When a grade saved in the Korrektur reaches the participants
+  // (projects.human_grade_release_mode); null or absent: immediate.
+  human_grade_release_mode?: GradingReleaseMode | null
 
   // Peer review: participants may grade each other's submissions (feedback
   // only, never a grade). Only an effective role of ORG_ADMIN changes it.

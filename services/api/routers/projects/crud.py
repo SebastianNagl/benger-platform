@@ -633,6 +633,7 @@ async def create_project(
         # solution is hidden; NULL ("follow the reference") is legacy only.
         annotator_step_detail_after_submit=True,
         grading_release_mode=project.grading_release_mode,
+        human_grade_release_mode=project.human_grade_release_mode,
         # A project created from 2.109 on gets the 40 % key with its first
         # grading-sheet method (rubric_structure.with_sheet_default_grade_scale).
         evaluation_config=with_sheet_default_marker(None),

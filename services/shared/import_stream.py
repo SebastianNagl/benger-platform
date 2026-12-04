@@ -3758,6 +3758,13 @@ def _create_imported_project(
             if project_data.get("grading_release_mode") in ("immediate", "review")
             else None
         ),
+        # Absent (an older export) or unknown: NULL, i.e. immediate, which
+        # is what every project did before the setting existed.
+        human_grade_release_mode=(
+            project_data.get("human_grade_release_mode")
+            if project_data.get("human_grade_release_mode") in ("immediate", "review")
+            else None
+        ),
         immediate_evaluation_enabled=_setting(
             project_data, "immediate_evaluation_enabled", False
         ),

@@ -1,0 +1,9 @@
+{
+  "description": "The human-graded methods whose grades are scores a teacher can hold for release: human_graded_metrics.HUMAN_GRADED_METRICS minus FEEDBACK_ONLY_HUMAN_METRICS. The frontend's GRADED_HUMAN_METRICS (services/frontend/src/lib/evaluation/humanGradedMetrics.ts) mirrors it; services/api/tests/unit/test_graded_human_metrics_contract.py and the frontend test humanGradedMetrics.test.ts keep both equal to this file.",
+  "metrics": [
+    "korrektur_custom",
+    "korrektur_falloesung",
+    "korrektur_feedback",
+    "korrektur_frei"
+  ]
+}

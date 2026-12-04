@@ -36,6 +36,10 @@ import { useAuth } from '@/contexts/AuthContext'
 import { useI18n } from '@/contexts/I18nContext'
 import { useModels } from '@/hooks/useModels'
 import { apiClient } from '@/lib/api/client'
+import {
+  _resetActiveExtensionsForTests,
+  setActiveExtensions,
+} from '@/lib/extensions/active'
 import { useUIStore } from '@/stores'
 import { useProjectStore } from '@/stores/projectStore'
 import '@testing-library/jest-dom'
@@ -829,8 +833,76 @@ describe('Generation card — defaults and start CTA', () => {
   })
 })
 
+// A project graded in the Korrektur, with the Extended overlay active: the
+// release choice of the human grades applies.
+function withHumanKorrektur(
+  configs: any[] = [
+    { id: 'k1', metric: 'korrektur_falloesung', enabled: true },
+  ],
+) {
+  setActiveExtensions(['extended'])
+  ;(apiClient.get as jest.Mock).mockImplementation((url: string) => {
+    if (url.includes('/evaluation-config')) {
+      return Promise.resolve({ evaluation_configs: configs })
+    }
+    return Promise.resolve({ task: { id: 't' }, remaining: 5 })
+  })
+}
+
 // ── Evaluation card ───────────────────────────────────────────────────────
 describe('Evaluation card', () => {
+  afterEach(() => _resetActiveExtensionsForTests())
+
+  it('shows the Korrektur release choice for a human Korrektur method', async () => {
+    withHumanKorrektur()
+    render(<ProjectDetailPage params={params()} />)
+    expect(
+      await screen.findByTestId('evaluation-release-human'),
+    ).toBeInTheDocument()
+  })
+
+  it.each([
+    [
+      'without the Extended overlay',
+      () => {
+        withHumanKorrektur()
+        _resetActiveExtensionsForTests()
+      },
+    ],
+    [
+      'without an enabled human Korrektur method',
+      () =>
+        withHumanKorrektur([
+          { id: 'e1', metric: 'llm_judge_feedback', enabled: true },
+          { id: 'k1', metric: 'korrektur_falloesung', enabled: false },
+        ]),
+    ],
+    [
+      'when the only human methods are Classic comments and peer review',
+      () =>
+        withHumanKorrektur([
+          { id: 'c1', metric: 'korrektur_classic', enabled: true },
+          { id: 'p1', metric: 'korrektur_peer', enabled: true },
+        ]),
+    ],
+  ])('hides the Korrektur release choice %s', async (_case, arrange) => {
+    arrange()
+    render(<ProjectDetailPage params={params()} />)
+    await screen.findByTestId('config-card-project.evaluation.title')
+    await waitFor(() => {
+      expect(screen.getByTestId('evaluation-builder')).not.toHaveAttribute(
+        'data-count',
+        '0',
+      )
+    })
+    expect(
+      screen.queryByTestId('evaluation-release-human'),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByTestId('evaluation-release-automatic'),
+    ).toBeInTheDocument()
+  })
+
   it('flipping immediate-eval asks first, then saves only that setting', async () => {
     ;(apiClient.get as jest.Mock).mockImplementation((url: string) => {
       if (url.includes('/evaluation-config')) {
@@ -921,6 +993,93 @@ describe('Evaluation card', () => {
       grading_release_mode: 'immediate',
     })
     expectOneSavedToast()
+  })
+
+  it('saves the release mode of the Korrektur grades on its own', async () => {
+    withHumanKorrektur()
+    const store = setStore({
+      currentProject: {
+        ...baseProject,
+        grading_release_mode: 'review',
+        effective_grading_release_mode: 'review',
+        human_grade_release_mode: null,
+      },
+    })
+    render(<ProjectDetailPage params={params()} />)
+    await screen.findByTestId('config-card-project.evaluation.title')
+
+    const human = await screen.findByTestId('evaluation-release-human')
+    jest.useFakeTimers()
+    const review = within(human).getByRole('radio', {
+      name: /project\.humanGradeRelease\.review\b/,
+    })
+    const immediate = within(human).getByRole('radio', {
+      name: /project\.humanGradeRelease\.immediate\b/,
+    })
+    // Nothing stored: the Korrektur grades are released at once.
+    expect(immediate).toBeChecked()
+
+    await act(async () => {
+      fireEvent.click(review)
+    })
+    expect(review).toBeChecked()
+    // The automatic choice is untouched.
+    expect(
+      within(screen.getByTestId('evaluation-release-automatic')).getByRole(
+        'radio',
+        { name: /project\.gradingRelease\.review\b/ },
+      ),
+    ).toBeChecked()
+    await flushAutosave()
+    expect(store.updateProject).toHaveBeenCalledTimes(1)
+    expect(store.updateProject).toHaveBeenCalledWith('proj-1', {
+      human_grade_release_mode: 'review',
+    })
+    expectOneSavedToast()
+
+    // And back to immediate: an explicit value, not a reset.
+    await act(async () => {
+      fireEvent.click(immediate)
+    })
+    await flushAutosave()
+    expect(store.updateProject).toHaveBeenCalledTimes(2)
+    expect(store.updateProject).toHaveBeenLastCalledWith('proj-1', {
+      human_grade_release_mode: 'immediate',
+    })
+  })
+
+  it('saves both release modes in one PATCH when both changed', async () => {
+    withHumanKorrektur()
+    const store = setStore({
+      currentProject: {
+        ...baseProject,
+        grading_release_mode: 'immediate',
+        effective_grading_release_mode: 'immediate',
+        human_grade_release_mode: 'immediate',
+      },
+    })
+    render(<ProjectDetailPage params={params()} />)
+    await screen.findByTestId('evaluation-release-human')
+
+    jest.useFakeTimers()
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole('radio', {
+          name: /project\.gradingRelease\.review\b/,
+        }),
+      )
+      fireEvent.click(
+        screen.getByRole('radio', {
+          name: /project\.humanGradeRelease\.review\b/,
+        }),
+      )
+    })
+    await flushAutosave()
+    expect(store.updateProject).toHaveBeenCalledTimes(1)
+    expect(store.updateProject).toHaveBeenCalledWith('proj-1', {
+      grading_release_mode: 'review',
+      human_grade_release_mode: 'review',
+    })
   })
 
   it('warns once when a save reports configs that will grade nothing', async () => {

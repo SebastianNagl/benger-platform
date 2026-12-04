@@ -525,3 +525,47 @@ describe('EvaluationDefaultsCard', () => {
     })
   })
 })
+
+describe('EvaluationDefaultsCard: release modes', () => {
+  it('shows the automatic and the human choice under their own headings', async () => {
+    const user = userEvent.setup()
+    const onReleaseModeChange = jest.fn()
+    const onHumanReleaseModeChange = jest.fn()
+    renderCard({
+      releaseMode: 'review',
+      onReleaseModeChange,
+      humanReleaseMode: null,
+      onHumanReleaseModeChange,
+    })
+    await expand(user)
+    const automatic = screen.getByTestId('evaluation-release-automatic')
+    const human = screen.getByTestId('evaluation-release-human')
+    expect(automatic).toHaveTextContent('project.gradingRelease.title')
+    expect(automatic).toHaveTextContent('project.gradingRelease.description')
+    expect(human).toHaveTextContent('project.humanGradeRelease.title')
+    expect(human).toHaveTextContent('project.humanGradeRelease.description')
+    // Not stored: the human grades are released at once.
+    expect(
+      screen.getByRole('radio', {
+        name: /project\.humanGradeRelease\.immediate\b/,
+      }),
+    ).toBeChecked()
+    fireEvent.click(
+      screen.getByRole('radio', {
+        name: /project\.humanGradeRelease\.review\b/,
+      }),
+    )
+    expect(onHumanReleaseModeChange).toHaveBeenCalledWith('review')
+    expect(onReleaseModeChange).not.toHaveBeenCalled()
+    expect(
+      screen.getByRole('radio', { name: /project\.gradingRelease\.review\b/ }),
+    ).toBeChecked()
+  })
+
+  it('renders no release group without either handler', async () => {
+    const user = userEvent.setup()
+    renderCard()
+    await expand(user)
+    expect(screen.queryByTestId('evaluation-release-group')).toBeNull()
+  })
+})

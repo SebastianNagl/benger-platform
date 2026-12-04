@@ -1,7 +1,10 @@
 'use client'
 
 import { AccessWindowFields } from '@/components/projects/AccessWindowFields'
-import { GradingReleaseModeChoice } from '@/components/projects/GradingReleaseModeChoice'
+import {
+  GradingReleaseModeChoice,
+  useHumanGradeReleaseAvailable,
+} from '@/components/projects/GradingReleaseModeChoice'
 import { Alert } from '@/components/shared/Alert'
 import { Collapsible } from '@/components/shared/Collapsible'
 import { Input } from '@/components/shared/Input'
@@ -14,19 +17,24 @@ import {
   SelectValue,
 } from '@/components/shared/Select'
 import { useI18n } from '@/contexts/I18nContext'
+import type { EvaluationConfig } from '@/lib/api/evaluation-types'
 import { ProjectSettings } from './types'
 import { WizardToggleRow } from './WizardToggleRow'
 
 interface StepSettingsProps {
   settings: ProjectSettings
   onSettingsChange: (settings: ProjectSettings) => void
+  /** The evaluation methods the wizard saves with the project. */
+  evaluationConfigs?: readonly EvaluationConfig[]
 }
 
 export function StepSettings({
   settings,
   onSettingsChange,
+  evaluationConfigs,
 }: StepSettingsProps) {
   const { t } = useI18n()
+  const showHumanRelease = useHumanGradeReleaseAvailable(evaluationConfigs)
 
   const update = (partial: Partial<ProjectSettings>) => {
     onSettingsChange({ ...settings, ...partial })
@@ -259,22 +267,43 @@ export function StepSettings({
           )}
         </div>
 
-        {/* Release of automatic gradings */}
+        {/* Release of automatic gradings and of the Korrektur grades */}
         <div className="border-t border-zinc-200 pt-4 dark:border-zinc-700">
           <Label as="span">{t('project.settings.groups.release')}</Label>
-          <p className="mb-2 text-sm text-zinc-500 dark:text-zinc-400">
-            {t('project.gradingRelease.description')}
-          </p>
-          <GradingReleaseModeChoice
-            t={t}
-            value={settings.grading_release_mode ?? 'immediate'}
-            onChange={(grading_release_mode) =>
-              update({
-                grading_release_mode,
-                grading_release_mode_chosen: true,
-              })
-            }
-          />
+          <div className="space-y-4">
+            <div data-testid="wizard-release-automatic">
+              <Label as="span">{t('project.gradingRelease.title')}</Label>
+              <p className="mb-2 text-sm text-zinc-500 dark:text-zinc-400">
+                {t('project.gradingRelease.description')}
+              </p>
+              <GradingReleaseModeChoice
+                t={t}
+                value={settings.grading_release_mode ?? 'immediate'}
+                onChange={(grading_release_mode) =>
+                  update({
+                    grading_release_mode,
+                    grading_release_mode_chosen: true,
+                  })
+                }
+              />
+            </div>
+            {showHumanRelease ? (
+              <div data-testid="wizard-release-human">
+                <Label as="span">{t('project.humanGradeRelease.title')}</Label>
+                <p className="mb-2 text-sm text-zinc-500 dark:text-zinc-400">
+                  {t('project.humanGradeRelease.description')}
+                </p>
+                <GradingReleaseModeChoice
+                  t={t}
+                  kind="human"
+                  value={settings.human_grade_release_mode ?? 'immediate'}
+                  onChange={(human_grade_release_mode) =>
+                    update({ human_grade_release_mode })
+                  }
+                />
+              </div>
+            ) : null}
+          </div>
         </div>
 
         {/* Timed access window (annotate / generate / evaluate) */}
