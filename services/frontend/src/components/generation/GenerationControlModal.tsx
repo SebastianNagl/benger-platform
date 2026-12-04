@@ -7,6 +7,7 @@ import { Button } from '@/components/shared/Button'
 import { Collapsible } from '@/components/shared/Collapsible'
 import { CostEstimatePanel } from '@/components/shared/CostEstimatePanel'
 import { Input } from '@/components/shared/Input'
+import { ItemGroup } from '@/components/shared/ItemGroup'
 import {
   RUN_DIALOG as R,
   SelectionFooter,
@@ -872,11 +873,11 @@ function GenerationControlModalBody({
                         <p className={`mb-2 ${R.hint}`}>
                           {t('generation.controlModal.perModelTokenLimitsDesc')}
                         </p>
-                        <div className="max-h-40 divide-y divide-zinc-100 overflow-y-auto rounded-lg border border-zinc-200 dark:divide-zinc-700/60 dark:border-zinc-700">
+                        <ItemGroup className="max-h-40 space-y-2 overflow-y-auto">
                           {selectedModels.map((modelId) => (
                             <div
                               key={modelId}
-                              className="flex items-center gap-2 px-3 py-1.5"
+                              className="flex items-center gap-2"
                             >
                               <span className="min-w-0 flex-1 truncate text-sm text-zinc-700 dark:text-zinc-300">
                                 {modelId}
@@ -905,7 +906,7 @@ function GenerationControlModalBody({
                               </div>
                             </div>
                           ))}
-                        </div>
+                        </ItemGroup>
                       </div>
                     )}
                   </Collapsible>

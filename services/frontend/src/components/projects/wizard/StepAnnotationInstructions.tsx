@@ -3,6 +3,7 @@
 import { Button } from '@/components/shared/Button'
 import { Collapsible } from '@/components/shared/Collapsible'
 import { Input } from '@/components/shared/Input'
+import { ItemGroup } from '@/components/shared/ItemGroup'
 import { Label } from '@/components/shared/Label'
 import { Textarea } from '@/components/shared/Textarea'
 import { useI18n } from '@/contexts/I18nContext'
@@ -111,9 +112,8 @@ export function StepAnnotationInstructions({
         >
           <div className="space-y-4">
             {conditionalInstructions.map((variant, index) => (
-              <div
+              <ItemGroup
                 key={index}
-                className="rounded-lg border border-zinc-200 p-4 dark:border-zinc-700"
                 data-testid={`wizard-variant-${index}`}
               >
                 <div className="mb-3 flex items-center justify-between">
@@ -208,7 +208,7 @@ export function StepAnnotationInstructions({
                     }
                   />
                 </div>
-              </div>
+              </ItemGroup>
             ))}
 
             {hasWeightError && (

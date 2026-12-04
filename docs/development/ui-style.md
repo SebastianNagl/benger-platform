@@ -16,6 +16,7 @@ the same components through `@/components/shared/...`.
 | Choice from a list | `Select`, `SelectTrigger`, `SelectContent`, `SelectItem`, `SelectValue` (`searchable` for loaded lists) | Pill trigger like `Input`, floating list |
 | Field label | `Label` | `text-sm font-medium` |
 | A part that opens and closes | `Collapsible` | No frame: title, optional grey pill badge, chevron that turns; the body sits under the title |
+| One repeated item that groups several fields | `ItemGroup` | `rounded-lg`, zinc-200 border (zinc-700 dark), no shadow |
 | Boxed content | `Card` with `CardHeader`, `CardTitle`, `CardContent`, `CardFooter` | `rounded-lg`, zinc-200 border (zinc-800 dark), white (zinc-900 dark), small shadow |
 | Actions | `Button` (`primary`, `secondary`, `outline`, `filled`, `danger`, `dangerFilled`, `text`) | Pill, 32px high |
 | Switching views | `Tabs`, `TabsList`, `TabsTrigger`, `TabsContent` | Pill bar on zinc-100, active tab white |
@@ -35,9 +36,11 @@ project page's own `SubSection` is the same pattern with a larger title).
    section, card, button, tab bar and badge. Pass a `className` only for
    layout (width, margin, grid placement) or text size, not for borders,
    radii, rings or colours.
-2. Do not wrap form fields or collapsible sections in a bordered box of
-   their own. A collapsible part of a form, card or dialog is a
-   `Collapsible`; the fields inside it keep their pill shape.
+2. Form fields and collapsible sections never get a box of their own. A
+   collapsible part of a form, card or dialog is a `Collapsible`; the fields
+   inside it keep their pill shape. The one allowed bordered group is
+   `ItemGroup`, for a repeated item that groups several fields (an
+   instruction variant, a per-model limit list).
 3. Use the app's colours: zinc for text, borders and surfaces, emerald for
    focus, selection and primary accents, red, amber and emerald tints for
    errors, warnings and success. Every colour needs its `dark:` partner.
@@ -60,6 +63,9 @@ its own border, rounded corners or ring. Checkboxes, radios and other
 non-text inputs, the shared components and test files are exempt. The same
 configuration lints the extended overlay. A justified exception carries an
 `eslint-disable-next-line no-restricted-syntax` comment with its reason.
+`ItemGroup` lives in the shared components, so the fields inside it are the
+normal shared `Input`, `Textarea` and `Select` and the guard needs no
+exception for it.
 
 The guard does not cover bordered boxes used as collapsibles or hand-made
 cards: those are too varied to match without false alarms, so rules 1 and 2
