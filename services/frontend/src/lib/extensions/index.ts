@@ -59,8 +59,10 @@ export type {
 export {
   getRegisteredWizardProjectTypes,
   getRegisteredWizardTemplates,
+  getWizardEvaluationEditHook,
   getWizardKindPreset,
   getWizardPostCreateHooks,
+  registerWizardEvaluationEditHook,
   registerWizardKindPreset,
   registerWizardPostCreateHook,
   registerWizardProjectType,
@@ -69,6 +71,7 @@ export {
 export type {
   RegisteredWizardProjectType,
   RegisteredWizardTemplate,
+  WizardEvaluationEditHook,
   WizardKindPreset,
   WizardPostCreateHook,
 } from './wizardTemplates'

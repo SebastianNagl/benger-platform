@@ -128,6 +128,14 @@ describe('StepProjectInfo', () => {
       expect(screen.getByTestId('rubric-slot-stub')).toHaveTextContent('true')
     })
 
+    it('hands the slot the wizard state, so it can follow the project type', () => {
+      mockRubricSlot = ({ data }) => (
+        <div data-testid="rubric-slot-stub">{data?.projectKind}</div>
+      )
+      renderStep({ projectKind: 'exam' })
+      expect(screen.getByTestId('rubric-slot-stub')).toHaveTextContent('exam')
+    })
+
     it('toggles features.rubric via the slot onToggle', () => {
       mockRubricSlot = ({ onToggle }) => (
         <button data-testid="rubric-slot-stub" onClick={onToggle}>
