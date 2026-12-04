@@ -133,17 +133,19 @@ def test_healthcheck_script_accepts_a_fresh_file(tmp_path):
 
 @pytest.mark.unit
 def test_healthcheck_script_rejects_a_stale_file(tmp_path):
+    # Written now and left to age rather than backdated: a backdated file can
+    # predate PID 1 when the tests run in a freshly started container (as in
+    # CI), and the script then rejects it for that reason instead of its age.
     path = tmp_path / "hb"
     path.write_text("")
-    old = time.time() - 61
-    os.utime(path, (old, old))
+    time.sleep(2.1)
 
-    result = _run_check(path)
+    result = _run_check(path, "1")
 
     assert result.returncode == 1
     assert "old" in result.stderr
     # A longer limit passed as the first argument accepts the same file.
-    assert _run_check(path, "120").returncode == 0
+    assert _run_check(path, "60").returncode == 0
 
 
 @pytest.mark.unit
