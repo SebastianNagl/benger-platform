@@ -310,10 +310,14 @@ def assign_tasks(
                     "project_id": project_id,
                     "project_title": project.title,
                     "task_ids": [a.task_id for a in user_tasks],
+                    "task_count": task_count,
                     "assigned_by": current_user.name or current_user.email,
                     "assigned_by_user_id": current_user.id,
                     "priority": priority,
                     "due_date": due_date.isoformat() if due_date else None,
+                    # For the localized text (notification_texts).
+                    "due_on": due_date.strftime("%Y-%m-%d") if due_date else None,
+                    "notes": notes or None,
                 },
                 organization_id=organization_id_for_notif,
             )

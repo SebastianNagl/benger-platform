@@ -5,6 +5,13 @@ type TFunction = (key: string, variables?: Record<string, any>) => any
 /**
  * Given a notification and the i18n t() function, return the translated
  * title and message. Falls back to the raw DB strings for unknown types.
+ *
+ * The catalog is `notifications.content.<key>`, where the key is the
+ * notification's type unless `data.text_key` names another entry (one type
+ * covering two events). An entry's optional `extras`, ordered
+ * `[dataKey, sentence]` pairs, append each sentence whose data value is
+ * set. The backend writes the stored text from the same catalog
+ * (`services/shared/notification_texts.py`).
  */
 export function getTranslatedNotification(
   t: TFunction,
@@ -12,11 +19,18 @@ export function getTranslatedNotification(
 ): { title: string; message: string } {
   const { type, data, title: rawTitle, message: rawMessage } = notification
   const d = normalizeData(type, data || {})
+  const entry = `notifications.content.${
+    typeof d.text_key === 'string' && d.text_key ? d.text_key : type
+  }`
 
-  const titleKey = `notifications.content.${type}.title`
-  const messageKey = `notifications.content.${type}.message`
+  const titleKey = `${entry}.title`
+  const messageKey = `${entry}.message`
   const translatedTitle = t(titleKey, d)
-  const translatedMessage = t(messageKey, d)
+  const translatedMessage = withExtras(
+    t(messageKey, d),
+    t(`${entry}.extras`),
+    d,
+  )
 
   // An unknown type (the key comes back as-is) or unresolved {variable}
   // placeholders fall back to the raw DB text, which is always meaningful
@@ -34,6 +48,35 @@ export function getTranslatedNotification(
         ? translatedMessage
         : rawMessage,
   }
+}
+
+function isSet(value: unknown): boolean {
+  return (
+    value !== undefined &&
+    value !== null &&
+    value !== '' &&
+    value !== 0 &&
+    value !== false
+  )
+}
+
+/** The message plus each extra sentence whose data value is set. */
+function withExtras(
+  message: unknown,
+  extras: unknown,
+  d: Record<string, any>,
+): unknown {
+  if (typeof message !== 'string' || !Array.isArray(extras)) return message
+  let text = message
+  for (const pair of extras) {
+    if (!Array.isArray(pair) || pair.length !== 2) continue
+    const [key, sentence] = pair
+    if (typeof sentence !== 'string' || !isSet(d[key])) continue
+    text += sentence.replace(/\{(\w+)\}/g, (match: string, name: string) =>
+      isSet(d[name]) || d[name] === 0 ? String(d[name]) : match,
+    )
+  }
+  return text
 }
 
 /**

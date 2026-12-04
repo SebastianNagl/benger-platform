@@ -2119,6 +2119,7 @@ def generate_llm_responses_impl(
                         ),
                         data={
                             "project_id": project_id,
+                            "project_title": project.title,
                             "generation_id": generation_id,
                             "model_id": model_id,
                             "responses_generated": responses_generated,

@@ -2899,8 +2899,12 @@
         "message": "{updated_by_username} has updated the labeling configuration for project '{project_title}'"
       },
       "evaluation_completed": {
-        "title": "Evaluation completed: {task_name}",
-        "message": "Evaluation of model '{model_name}' on task '{task_name}' has completed successfully."
+        "title": "Evaluation completed: {project_title}",
+        "message": "{samples_evaluated} responses evaluated.",
+        "extras": [
+          ["pass_rate_percent", " Pass rate: {pass_rate_percent}%."],
+          ["samples_errored", " {samples_errored} not graded (error)."]
+        ]
       },
       "evaluation_failed": {
         "title": "Evaluation failed: {project_name}",
@@ -2947,16 +2951,26 @@
         "message": "Annotation batch for task '{task_name}' has been completed"
       },
       "task_assigned": {
-        "title": "Task assigned: {task_name}",
-        "message": "You have been assigned to task '{task_name}'"
+        "title": "New task assignment: {project_title}",
+        "message": "{assigned_by} assigned you {task_count} task(s) in project '{project_title}'.",
+        "extras": [
+          ["priority", " Priority: {priority}."],
+          ["due_on", " Due: {due_on}."],
+          ["notes", "\nNotes: {notes}"]
+        ]
       },
       "korrektur_assigned": {
         "title": "Correction Assigned: {project_title}",
-        "message": "{assigned_by} assigned you {count} correction item(s) in project '{project_title}'"
+        "message": "{assigned_by} assigned you {count} correction item(s) in project '{project_title}'.",
+        "extras": [
+          ["priority", " Priority: {priority}."],
+          ["due_on", " Due: {due_on}."],
+          ["notes", "\nNote: {notes}"]
+        ]
       },
       "task_assignment_removed": {
-        "title": "Task assignment removed: {task_name}",
-        "message": "Your assignment to task '{task_name}' has been removed"
+        "title": "Task assignment removed: {project_title}",
+        "message": "Your assignment to a task in project '{project_title}' was removed."
       },
       "task_due_soon": {
         "title": "Task due soon: {task_name}",
@@ -2979,8 +2993,8 @@
         "message": "{new_member_name} ({new_member_email}) has joined your organization"
       },
       "llm_generation_completed": {
-        "title": "LLM Generation Completed: {task_name}",
-        "message": "LLM generation for task '{task_name}' has completed successfully."
+        "title": "Generation completed: {project_title}",
+        "message": "{responses_generated} of {total_expected} responses generated."
       },
       "llm_generation_failed": {
         "title": "Generation failed: {project_name}",
@@ -3021,6 +3035,10 @@
       "profile_confirmation_due": {
         "title": "Profile confirmation due",
         "message": "Please confirm your research profile by {deadline}. Visit your profile page to review and confirm your data."
+      },
+      "member_added_to_group": {
+        "title": "You were added to {group_name}",
+        "message": "{added_by_name} added you to the group {group_name} in {organization_name} (role: {group_role})."
       }
     }
   },

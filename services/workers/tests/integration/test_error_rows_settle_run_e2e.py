@@ -178,6 +178,10 @@ def test_error_rows_stay_out_of_the_failed_count_and_the_pass_rate(
     )
     assert data["pass_rate"] == 0.5
     assert data["samples_errored"] == 1
+    # What the stored text in the recipient's language is filled from
+    # (shared/notification_texts.py).
+    assert data["pass_rate_percent"] == "50"
+    assert data["project_title"]
 
 
 TIMED_OUT = "judge call timed out after 600s"
