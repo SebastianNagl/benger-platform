@@ -216,6 +216,37 @@ def test_worker_keeps_a_sheet_judge_with_an_active_sheet(
     assert "nothing_to_grade" not in run.eval_metadata
 
 
+def test_worker_grades_with_an_unchecked_sheet_when_the_check_is_required(
+    db_conn, cleanup, make_user, make_project, make_task, make_annotation, monkeypatch
+):
+    """Core 2.113: the check must not keep an answer from its grade. On a
+    project that requires it, a task whose sheet still waits for the check
+    grades with that sheet instead of holding the judge."""
+    user = make_user()
+    project = make_project(created_by=user.id)
+    project.rubric_review_required = True
+    db_conn.commit()
+    task = make_task(project.id, {"musterloesung": "Die Klage ist zulässig."})
+    unchecked = _sheet(db_conn, task, status="candidate")
+    annotation = make_annotation(project.id, task.id, completed_by=user.id, result=_answer())
+    _install_extended(monkeypatch)
+    judged = []
+
+    def fake_judge(**kwargs):
+        from task_rubric_resolution import resolve_grading_rubric
+
+        sheet = resolve_grading_rubric(db_conn, task, kwargs.get("metric_params") or {})
+        judged.append((kwargs["metric_type"], sheet.id if sheet else None))
+        return {"status": "completed", "metric": kwargs["metric_type"]}
+
+    monkeypatch.setattr(tasks, "_evaluate_llm_judge_single", fake_judge)
+
+    _out, run, _rows = _run_worker(db_conn, cleanup, project, task, annotation, [_sheet_judge()])
+
+    assert judged == [("llm_judge_rubric", unchecked.id)]
+    assert "nothing_to_grade" not in run.eval_metadata
+
+
 def test_a_late_missing_sheet_error_row_carries_the_code(
     db_conn, cleanup, make_user, make_project, make_task, make_annotation, monkeypatch
 ):

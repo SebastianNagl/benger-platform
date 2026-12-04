@@ -2827,3 +2827,19 @@ API change).
   - The `ProjectWizardRubricEntry` slot on page 1 also receives `data`, the
     wizard state, next to `checked` and `onToggle`, so it can step aside
     where the project type decides the Bewertungsbogen step itself.
+2.113 (2026-12-04): an unchecked sheet no longer keeps an answer from its
+  grade, and the project page has a slot for notices to its editors.
+  - `task_rubric_resolution.pick_grading_rubric(rows, *, generator,
+    review_required)` is the one pure selection rule behind
+    `resolve_grading_rubric` and `resolve_grading_rubric_ids`. On a project
+    with `rubric_review_required`, a task without a usable active sheet (or,
+    on the selector path, without a confirmed sheet of the generator) now
+    grades with its newest usable unchecked sheet instead of holding the
+    sheet judge (a confirmed sheet comes before an unconfirmed one). The
+    grade records the sheet in `details.rubric_id` as before; a sheet edited
+    in the check later is a new row, so such a grade reads as resting on an
+    older sheet. Projects without the check keep the strict rule.
+  - `task_rubric_resolution.is_unchecked_fallback(row, *, review_required)`
+    says whether a picked sheet grades without a person having confirmed it.
+  - Project page slot `project-editor-notices` (props `{ project }`), at
+    the top of the main column, rendered for the project's editors only.
