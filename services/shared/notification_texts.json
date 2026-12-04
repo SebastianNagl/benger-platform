@@ -137,6 +137,7 @@
           " {samples_errored} nicht bewertet (Fehler)."
         ]
       ],
+      "fallbackTitle": "Evaluierung abgeschlossen",
       "message": "{samples_evaluated} Antworten evaluiert.",
       "title": "Evaluierung abgeschlossen: {project_title}"
     },
@@ -151,6 +152,7 @@
           " {samples_errored} not graded (error)."
         ]
       ],
+      "fallbackTitle": "Evaluation completed",
       "message": "{samples_evaluated} responses evaluated.",
       "title": "Evaluation completed: {project_title}"
     },
@@ -165,6 +167,7 @@
           " {samples_errored} non notées (erreur)."
         ]
       ],
+      "fallbackTitle": "Évaluation terminée",
       "message": "{samples_evaluated} réponses évaluées.",
       "title": "Évaluation terminée : {project_title}"
     }

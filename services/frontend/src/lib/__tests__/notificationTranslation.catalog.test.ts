@@ -104,6 +104,37 @@ describe('notification catalog', () => {
     ).toBe('Ajout au groupe Tutoren')
   })
 
+  it.each([
+    ['de', 'Evaluierung abgeschlossen', '1 Antworten evaluiert.'],
+    ['en', 'Evaluation completed', '1 responses evaluated.'],
+    ['fr', 'Évaluation terminée', '1 réponses évaluées.'],
+  ] as [Locale, string, string][])(
+    'gives an evaluation row without project_title the %s fallback title',
+    (locale, title, message) => {
+      // Rows written before the worker sent project_title.
+      const legacy = notification('evaluation_completed', {
+        project_id: 'p1',
+        evaluation_id: 'e1',
+        samples_evaluated: 1,
+        samples_errored: 0,
+        pass_rate: 1,
+      })
+      expect(getTranslatedNotification(tFor(locale), legacy)).toEqual({
+        title,
+        message,
+      })
+    },
+  )
+
+  it('keeps the raw title of a type without a fallback title', () => {
+    expect(
+      getTranslatedNotification(
+        tFor('de'),
+        notification('project_deleted', { deleted_by_username: 'Ann' }),
+      ).title,
+    ).toBe('raw title')
+  })
+
   it.each(LOCALES)(
     'renders the evaluation and generation summaries in %s',
     (locale) => {

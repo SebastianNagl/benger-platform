@@ -11,17 +11,21 @@ uses to show a notification in the reader's interface language; a frontend
 test keeps the two identical. The placeholders (``{project_title}``) are
 filled from the notification's ``data``, with the same key aliases the
 frontend applies (``normalizeData`` in ``lib/notificationTranslation.ts``).
-Two optional parts, read the same way by the frontend:
+Three optional parts, read the same way by the frontend:
 
 * ``data["text_key"]`` picks another catalog entry than the type's own, for
   a notification type that covers two events (``member_added_to_group``);
 * an entry's ``extras``, ordered ``[key, sentence]`` pairs, append each
-  sentence whose ``data[key]`` is set (a due date, the assigner's notes).
+  sentence whose ``data[key]`` is set (a due date, the assigner's notes);
+* an entry's ``fallbackTitle``, a title without placeholders, stands in
+  when the data cannot fill the title (rows from before a caller sent
+  ``project_title``).
 
 Two cases keep the text the caller wrote:
 
-* a placeholder the data cannot fill (an older caller with other keys), so
-  a notification never shows a literal ``{task_name}``;
+* a placeholder the data cannot fill and no ``fallbackTitle`` covers (an
+  older caller with other keys), so a notification never shows a literal
+  ``{task_name}``;
 * the free-text types (``FREE_TEXT_TYPES``): a system or security alert
   carries a message written by a person or a monitor, which a fixed
   catalog sentence would replace with a generic one.
@@ -114,6 +118,8 @@ def localized_notification(
     texts = entry[_language(language)]
     values = _values(notification_type, data)
     title = _fill(texts["title"], values)
+    if title is None and "fallbackTitle" in texts:
+        title = _fill(texts["fallbackTitle"], values)
     message = _fill(texts["message"], values)
     if title is None or message is None:
         return None
