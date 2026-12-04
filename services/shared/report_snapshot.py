@@ -119,9 +119,9 @@ _PRIMARY_PREFERENCE = [
 # extended edition enriches, takes precedence in the viewer).
 _METRIC_NAMES = {
     "llm_judge_falloesung": "Falllösung LLM Judge",
-    "korrektur_falloesung": "Korrektur (Standard Falllösung)",
+    "korrektur_falloesung": "Korrektur (Falllösung)",
     "llm_judge_custom": "Custom LLM Judge",
-    "korrektur_custom": "Korrektur (Custom Rubric)",
+    "korrektur_custom": "Korrektur (Bewertungsbogen)",
     # French exam types: value = note / 20 (0-1 scale, never Notenpunkte).
     "korrektur_feedback": "Korrektur (Barème /20)",
     "korrektur_classic": "Korrektur (Classic)",

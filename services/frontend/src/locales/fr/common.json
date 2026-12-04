@@ -7324,11 +7324,8 @@
     "tabs": {
       "review": "Relecture",
       "reference": "Référence",
-      "falloesungGrade": "Notation (résolution de cas standard)",
       "falloesungLlmReference": "Pré-évaluation LLM (comparaison, non reprise)",
-      "customGrade": "Notation (grille personnalisée)",
       "customLlmReference": "Pré-évaluation LLM (comparaison, non reprise)",
-      "rubricGrade": "Notation (grille d'évaluation)",
       "rubricLlmReference": "Pré-évaluation IA (comparaison, non reprise)"
     },
     "comments": {

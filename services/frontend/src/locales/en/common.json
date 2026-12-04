@@ -7210,11 +7210,8 @@
     "tabs": {
       "review": "Review",
       "reference": "Reference",
-      "falloesungGrade": "Grade (Standard Falllösung)",
       "falloesungLlmReference": "LLM pre-grade (reference only, not adopted)",
-      "customGrade": "Grading (custom rubric)",
       "customLlmReference": "LLM pre-grading (comparison, not adopted)",
-      "rubricGrade": "Grading (grading sheet)",
       "rubricLlmReference": "AI pre-grading (comparison, not adopted)"
     },
     "comments": {

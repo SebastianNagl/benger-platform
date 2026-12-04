@@ -7324,11 +7324,8 @@
     "tabs": {
       "review": "Review",
       "reference": "Referenz",
-      "falloesungGrade": "Bewertung (Standard Falllösung)",
       "falloesungLlmReference": "LLM-Vorbewertung (Vergleich, nicht übernommen)",
-      "customGrade": "Bewertung (Custom Rubrik)",
       "customLlmReference": "LLM-Vorbewertung (Vergleich, nicht übernommen)",
-      "rubricGrade": "Bewertung (Bewertungsbogen)",
       "rubricLlmReference": "KI-Vorbewertung (Vergleich, nicht übernommen)"
     },
     "comments": {

@@ -656,7 +656,7 @@
         "**Semantic**: Semantic Similarity, BERTScore, MoverScore. Compare meaning via embeddings. In immediate evaluation their results arrive a little after the other methods'.",
         "**Classification**: Accuracy, Precision, Recall, F1 for choice tasks.",
         "**LLM-as-Judge**: *Classic* (predefined dimensions), *Custom* (your own prompt and criteria), *Falllösung* (10 legal dimensions with grade points 0 to 18), *LLM Custom Rubric* (a per-task auto-generated grading sheet).",
-        "**Human grading**: *Korrektur (Classic)* with comments and highlights, *Korrektur (Falllösung)* and *Korrektur (Custom Rubric)* on the same scheme as the respective judge. They unlock the **Human grading** page in the project.",
+        "**Human grading**: *Korrektur (classic)* with comments and highlights, *Korrektur (case solution)* and *Korrektur (grading sheet)* on the same scheme as the respective judge. They unlock the **Human grading** page in the project.",
         "For every method: **prediction field** (e.g. `loesung` or *All model outputs*) and **reference field** (e.g. `task.musterloesung`). With several references the best match counts."
       ],
       "tips": [
@@ -720,7 +720,7 @@
       "title": "How do humans grade submissions (human grading) and what is the review workflow?",
       "summary": "**Human grading** is the grading of submissions by people on the case-solution scheme, a custom rubric or with comments. It is enabled via the *Korrektur (…)* methods and used via the quick action **Human grading**. **Review** is a checking phase in which annotations are reviewed before finalization.",
       "steps": [
-        "Enable grading: pick the method *Korrektur (Falllösung)*, *Korrektur (Custom Rubric)* or *Korrektur (Classic)*. Inside the method you set the queue (who grades what), blind grading (hide other assessments) and a time limit.",
+        "Enable grading: pick the method *Korrektur (case solution)*, *Korrektur (grading sheet)* or *Korrektur (classic)*. Inside the method you set the queue (who grades what), blind grading (hide other assessments) and a time limit.",
         "Grade: project page → **Human grading** → next submission. Points per dimension, overall assessment and improvement tips, optional margin notes.",
         "Annotators see their grading under **My tasks**, students under *Feedback* in the exam. A human grade overrides the AI grade on the leaderboard and in the learning platform.",
         "Review: project page → *Annotation workflow & behavior* → **Enable review phase**, mode *Direct correction*, *Independent review* or *Both*. Used via the quick action **Review workflow**."
