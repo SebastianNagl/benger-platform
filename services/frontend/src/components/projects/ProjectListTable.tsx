@@ -25,6 +25,13 @@ import { useAuth } from '@/contexts/AuthContext'
 import { useI18n } from '@/contexts/I18nContext'
 import { useProgress } from '@/contexts/ProgressContext'
 import { useConfirm } from '@/hooks/useDialogs'
+import {
+  DEFAULT_PROJECT_LIST_FILTERS,
+  isDefaultProjectListFilters,
+  useProjectListFilters,
+  type ProjectSortField,
+  type ProjectSortOrder,
+} from '@/hooks/useProjectListFilters'
 import { projectsAPI } from '@/lib/api/projects'
 import { useSlot } from '@/lib/extensions/slots'
 import { dateFnsLocale, formatDecimal, intlTag } from '@/lib/i18n/locales'
@@ -58,9 +65,8 @@ import { formatDistanceToNow } from 'date-fns'
 import { useRouter } from 'next/navigation'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
-type SortField =
-  'title' | 'organization' | 'created_at' | 'task_count' | 'progress'
-type SortOrder = 'asc' | 'desc'
+type SortField = ProjectSortField
+type SortOrder = ProjectSortOrder
 
 // Code the project importer puts in the job error when the file is a
 // Projektdaten task export (services/shared/import_stream.py).
@@ -105,40 +111,32 @@ export function ProjectListTable({
     setPageSize,
   } = useProjectStore()
 
-  const [sortField, setSortField] = useState<SortField>('created_at')
-  const [sortOrder, setSortOrder] = useState<SortOrder>('desc')
-  const [localSearchQuery, setLocalSearchQuery] = useState('')
+  // Search, sort and the private-projects scope, restored per user and
+  // shared by the active, archived and deleted lists, so they survive
+  // opening a project and coming back. Nothing is fetched until they are
+  // restored (`filtersReady`): the toolbar, its active-filter
+  // dot and the request must all come from these same values.
+  const {
+    filters,
+    ready: filtersReady,
+    setFilters,
+  } = useProjectListFilters(user?.id)
+  const { sortField, sortOrder, search: localSearchQuery } = filters
+  const setSortField = (sortField: SortField) => setFilters({ sortField })
+  const setSortOrder = (sortOrder: SortOrder) => setFilters({ sortOrder })
+  const setLocalSearchQuery = (search: string) => setFilters({ search })
+  // Superadmin-only opt-in to broaden the response to every other user's
+  // private projects. Default OFF (narrow view). Only a superadmin sees the
+  // toggle, and the deleted view has none, so a stored value counts only
+  // where the toggle is shown: the indicator never marks, and "clear all"
+  // never clears, a filter the user cannot see.
+  const showsPrivateToggle = Boolean(user?.is_superadmin) && !showDeletedOnly
+  const includeAllPrivate = showsPrivateToggle && filters.includeAllPrivate
+  const persistIncludeAllPrivate = (next: boolean) =>
+    setFilters({ includeAllPrivate: next })
   const [selectedProjects, setSelectedProjects] = useState<Set<string>>(
     new Set(),
   )
-  // Superadmin-only opt-in to broaden the response to include every other
-  // user's private projects. Default OFF (narrow view) — the toggle restores
-  // the legacy "see everything" surface. Persisted in localStorage so a
-  // superadmin's preference survives refresh.
-  const includeAllPrivateStorageKey = 'projects-include-all-private'
-  const [includeAllPrivate, setIncludeAllPrivate] = useState<boolean>(false)
-  useEffect(() => {
-    if (typeof window === 'undefined') return
-    try {
-      const stored = window.localStorage.getItem(includeAllPrivateStorageKey)
-      if (stored === 'true') setIncludeAllPrivate(true)
-    } catch {
-      // localStorage may be unavailable (Safari private mode, quota); fall
-      // back to the default narrow view.
-    }
-  }, [])
-  const persistIncludeAllPrivate = (next: boolean) => {
-    setIncludeAllPrivate(next)
-    if (typeof window === 'undefined') return
-    try {
-      window.localStorage.setItem(
-        includeAllPrivateStorageKey,
-        next ? 'true' : 'false',
-      )
-    } catch {
-      // ignore persistence failures
-    }
-  }
   const fileInputRef = useRef<HTMLInputElement>(null)
   // Where a create-new import lands, asked before the file picker opens (the
   // way the wizard names its target): the orgs the user may create in, plus
@@ -184,19 +182,41 @@ export function ProjectListTable({
   // acts per row.
   const canSelect = userCanCreateProjects && !showDeletedOnly
 
-  // Clear selections when page changes
+  // Clear the selection when the rows shown change (another page, search or
+  // scope): a bulk action must never act on a project no longer listed.
   useEffect(() => {
     setSelectedProjects(new Set())
-  }, [currentPage])
+  }, [currentPage, searchQuery, includeAllPrivate])
 
-  // Update search query in store with debounce
+  // Hand the search to the store, which sends it with the request: a
+  // restored search at once, so the first fetch already carries it, and
+  // typing after a 300 ms pause.
+  const searchRestoredRef = useRef(false)
   useEffect(() => {
+    if (!filtersReady) {
+      // Another user: hand their restored search over at once too.
+      searchRestoredRef.current = false
+      return
+    }
+    if (!searchRestoredRef.current) {
+      searchRestoredRef.current = true
+      if (searchQuery !== localSearchQuery) setSearchQuery(localSearchQuery)
+      return
+    }
     const delayDebounceFn = setTimeout(() => {
       setSearchQuery(localSearchQuery)
     }, 300)
 
     return () => clearTimeout(delayDebounceFn)
-  }, [localSearchQuery, setSearchQuery])
+    // `searchQuery` is read once, at the restore; a store update must not
+    // restart the debounce of what the user types.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filtersReady, localSearchQuery, setSearchQuery])
+
+  // The store's search matches the search box: the filters are restored and
+  // no typed change is waiting for its debounce. The list is fetched only
+  // then, so it never shows results for a search the box no longer holds.
+  const searchSettled = filtersReady && searchQuery === localSearchQuery
 
   // Single fetch effect — collapses what used to be two effects that both
   // fired on mount (one for archive/private toggles, one for search). The
@@ -204,15 +224,18 @@ export function ProjectListTable({
   // time the page loaded; one effect with the union of deps does the same
   // job without the second round-trip.
   useEffect(() => {
+    if (!searchSettled) return
     fetchProjects(
       undefined,
       undefined,
       showArchivedOnly,
       includeAllPrivate,
       showDeletedOnly,
+      searchQuery,
     )
   }, [
     fetchProjects,
+    searchSettled,
     searchQuery,
     showArchivedOnly,
     includeAllPrivate,
@@ -227,6 +250,7 @@ export function ProjectListTable({
       showArchivedOnly,
       includeAllPrivate,
       showDeletedOnly,
+      searchQuery,
     )
 
   const [busyId, setBusyId] = useState<string | null>(null)
@@ -777,10 +801,11 @@ export function ProjectListTable({
     )
   }
 
-  // Spinner while loading unless rows of THIS view are already there: the
-  // store may still hold the previous view's rows (archived, deleted), which
-  // the filter above drops, and an empty table would claim "no projects".
-  if (loading && sortedProjects.length === 0) {
+  // Spinner while loading (or before the first fetch, until the filters are
+  // restored) unless rows of THIS view are already there: the store may
+  // still hold the previous view's rows (archived, deleted), which the filter
+  // above drops, and an empty table would claim "no projects".
+  if ((loading || !filtersReady) && sortedProjects.length === 0) {
     return (
       <div className="flex min-h-[400px] items-center justify-center">
         <div className="h-8 w-8 animate-spin rounded-full border-2 border-zinc-300 border-t-emerald-500 dark:border-zinc-600 dark:border-t-emerald-400"></div>
@@ -807,7 +832,21 @@ export function ProjectListTable({
               </p>
             )}
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            {/* Actions over the selected rows, in the page's button row. It
+                stays in place, disabled while nothing is selected, so
+                selecting a row never moves the layout. */}
+            {canSelect && (
+              <ProjectBulkActions
+                selectedCount={selectedProjects.size}
+                onDelete={handleBulkDelete}
+                onFullExport={() => handleBulkExport(true)}
+                onAsyncExport={handleAsyncExport}
+                onArchive={showArchivedOnly ? undefined : handleBulkArchive}
+                onUnarchive={showArchivedOnly ? handleBulkUnarchive : undefined}
+                isArchivedContext={showArchivedOnly}
+              />
+            )}
             {(showArchivedOnly || showDeletedOnly) && userCanCreateProjects && (
               <Button
                 onClick={() => router.push('/projects')}
@@ -940,17 +979,15 @@ export function ProjectListTable({
           searchLabel={t('common.filters.search')}
           filtersLabel={t('common.filters.filters')}
           hasActiveFilters={
-            sortField !== 'created_at' ||
-            sortOrder !== 'desc' ||
-            localSearchQuery.trim() !== '' ||
-            includeAllPrivate
+            !isDefaultProjectListFilters({ ...filters, includeAllPrivate })
           }
-          onClearFilters={() => {
-            setSortField('created_at')
-            setSortOrder('desc')
-            setLocalSearchQuery('')
-            persistIncludeAllPrivate(false)
-          }}
+          onClearFilters={() =>
+            setFilters({
+              ...DEFAULT_PROJECT_LIST_FILTERS,
+              includeAllPrivate:
+                !showsPrivateToggle && filters.includeAllPrivate,
+            })
+          }
           clearLabel={t('common.filters.clearAll')}
           rightExtras={
             <span className="text-sm text-zinc-600 dark:text-zinc-400">
@@ -1013,7 +1050,7 @@ export function ProjectListTable({
               </SelectContent>
             </Select>
           </FilterToolbar.Field>
-          {user?.is_superadmin && !showDeletedOnly && (
+          {showsPrivateToggle && (
             <FilterToolbar.Field label={t('projects.list.showAllPrivate')}>
               <ToggleSwitch
                 enabled={includeAllPrivate}
@@ -1022,21 +1059,6 @@ export function ProjectListTable({
             </FilterToolbar.Field>
           )}
         </FilterToolbar>
-
-        {/* Bulk Actions */}
-        {selectedProjects.size > 0 && canSelect && (
-          <div className="flex items-center justify-end space-x-3">
-            <ProjectBulkActions
-              selectedCount={selectedProjects.size}
-              onDelete={handleBulkDelete}
-              onFullExport={() => handleBulkExport(true)}
-              onAsyncExport={handleAsyncExport}
-              onArchive={showArchivedOnly ? undefined : handleBulkArchive}
-              onUnarchive={showArchivedOnly ? handleBulkUnarchive : undefined}
-              isArchivedContext={showArchivedOnly}
-            />
-          </div>
-        )}
       </div>
 
       {/* Table */}

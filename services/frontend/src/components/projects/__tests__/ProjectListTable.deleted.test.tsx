@@ -104,6 +104,7 @@ describe('ProjectListTable in deleted mode', () => {
       false,
       false,
       true,
+      '',
     )
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
       'Gelöschte Projekte',
@@ -166,6 +167,7 @@ describe('ProjectListTable in deleted mode', () => {
         false,
         false,
         true,
+        '',
       ),
     )
     expect(mockAddToast).toHaveBeenCalledWith(
@@ -299,6 +301,7 @@ describe('ProjectListTable in deleted mode', () => {
       false,
       false,
       false,
+      '',
     )
     expect(screen.getByTestId('projects-table-row-p2')).toBeInTheDocument()
     expect(

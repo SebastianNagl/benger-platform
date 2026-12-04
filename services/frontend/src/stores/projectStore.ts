@@ -33,6 +33,13 @@ const projectFetchesInFlight = new Map<
   { promise?: Promise<Project | null> }
 >()
 
+// Sequence number of the latest project-list request. Lists with different
+// scopes (search, archive state, all private projects) can be in flight at
+// once, e.g. when a page restores its filters; only the newest may fill the
+// store, so an older response that lands later cannot replace the list the
+// page's filters asked for.
+let latestProjectListRequest = 0
+
 interface ProjectStore {
   // State
   projects: Project[]
@@ -72,6 +79,7 @@ interface ProjectStore {
     isArchived?: boolean,
     includeAllPrivate?: boolean,
     onlyDeleted?: boolean,
+    search?: string,
   ) => Promise<void>
   fetchProject: (
     projectId: string,
@@ -171,6 +179,7 @@ export const useProjectStore = create<ProjectStore>()(
         isArchived?: boolean,
         includeAllPrivate?: boolean,
         onlyDeleted?: boolean,
+        search?: string,
       ) => {
         const currentPageToUse = page ?? get().currentPage
         const pageSizeToUse = pageSize ?? get().pageSize
@@ -187,7 +196,12 @@ export const useProjectStore = create<ProjectStore>()(
         // (dashboard, model pickers, the active list) cannot pull deleted
         // projects into the store.
         const onlyDeletedToUse = onlyDeleted ?? false
-        const search = get().searchQuery
+        // The projects list's search is never inherited either: only the
+        // list and its pagination pass it, so another caller (leaderboard,
+        // project pickers) never gets a list narrowed by it.
+        const searchToUse = search ?? ''
+        const requestId = ++latestProjectListRequest
+        const isLatest = () => requestId === latestProjectListRequest
 
         set({
           loading: true,
@@ -200,12 +214,14 @@ export const useProjectStore = create<ProjectStore>()(
           const response = await projectsAPI.list(
             currentPageToUse,
             pageSizeToUse,
-            search,
+            searchToUse,
             // Deleted projects are listed whatever their archive state.
             onlyDeletedToUse ? undefined : isArchivedToUse,
             includeAllPrivateToUse,
             onlyDeletedToUse,
           )
+
+          if (!isLatest()) return
 
           // Ensure response has the expected structure
           const projects = response?.items || []
@@ -221,6 +237,7 @@ export const useProjectStore = create<ProjectStore>()(
             totalPages: pages,
           })
         } catch (error) {
+          if (!isLatest()) return
           const message =
             error instanceof Error
               ? error.message
@@ -865,6 +882,7 @@ export const useProjectStore = create<ProjectStore>()(
           undefined,
           undefined,
           get().lastOnlyDeleted,
+          get().searchQuery,
         )
       },
 
@@ -876,6 +894,7 @@ export const useProjectStore = create<ProjectStore>()(
           undefined,
           undefined,
           get().lastOnlyDeleted,
+          get().searchQuery,
         )
       },
 

@@ -36,6 +36,15 @@ jest.mock('@/stores/projectStore', () => ({
   useProjectStore: jest.fn(),
 }))
 
+// A signed-in user: the list's filters are stored per user.
+jest.mock('@/contexts/AuthContext', () => ({
+  useAuth: () => ({
+    user: { id: 'search-test-user', is_superadmin: false },
+    organizations: [],
+    isLoading: false,
+  }),
+}))
+
 jest.mock('@/hooks/useDialogs', () => ({
   useConfirm: () => jest.fn(),
 }))
@@ -133,6 +142,9 @@ describe('ProjectListTable Search Functionality', () => {
 
   beforeEach(() => {
     jest.clearAllMocks()
+    // Filters persist per user in localStorage; start every test from the
+    // defaults.
+    window.localStorage.clear()
 
     // Mock shared components to prevent import errors
     jest.mock('@/components/shared', () => {
@@ -281,10 +293,34 @@ describe('ProjectListTable Search Functionality', () => {
       jest.useRealTimers()
     })
 
-    it('should trigger fetchProjects when search query changes', async () => {
+    it('fetches the list with a restored search', () => {
+      window.localStorage.setItem(
+        'project-list-filters:search-test-user',
+        JSON.stringify({ search: 'Vertrag' }),
+      )
+      ;(useProjectStore as unknown as jest.Mock).mockReturnValue({
+        ...defaultStoreState,
+        searchQuery: 'Vertrag',
+      })
+
+      render(<ProjectListTable />)
+
+      expect(mockFetchProjects).toHaveBeenCalledTimes(1)
+      expect(mockFetchProjects).toHaveBeenCalledWith(
+        undefined,
+        undefined,
+        false,
+        false,
+        false,
+        'Vertrag',
+      )
+    })
+
+    it('replaces a stale store search before the first fetch', async () => {
       jest.useFakeTimers()
 
-      // Start with a search query
+      // The store still holds a search from an earlier visit, but this view
+      // has none stored: the box is empty.
       ;(useProjectStore as unknown as jest.Mock).mockReturnValue({
         ...defaultStoreState,
         searchQuery: 'initial',
@@ -292,19 +328,12 @@ describe('ProjectListTable Search Functionality', () => {
 
       const { rerender } = render(<ProjectListTable />)
 
-      // Verify initial fetch
-      expect(mockFetchProjects).toHaveBeenCalledWith(
-        undefined,
-        undefined,
-        false,
-        false,
-        false,
-      )
+      // The box's search goes to the store at once, and nothing is fetched
+      // with the stale one the box does not show.
+      expect(mockSetSearchQuery).toHaveBeenCalledWith('')
+      expect(mockFetchProjects).not.toHaveBeenCalled()
 
-      // Clear mock to track new calls
-      mockFetchProjects.mockClear()
-
-      // Update search query to empty
+      // Once the store holds the box's search, the list is fetched.
       ;(useProjectStore as unknown as jest.Mock).mockReturnValue({
         ...defaultStoreState,
         searchQuery: '',
@@ -312,13 +341,14 @@ describe('ProjectListTable Search Functionality', () => {
 
       rerender(<ProjectListTable />)
 
-      // Should trigger fetchProjects when searchQuery changes
+      expect(mockFetchProjects).toHaveBeenCalledTimes(1)
       expect(mockFetchProjects).toHaveBeenCalledWith(
         undefined,
         undefined,
         false,
         false,
         false,
+        '',
       )
 
       jest.useRealTimers()
@@ -445,6 +475,7 @@ describe('ProjectListTable Search Functionality', () => {
         false,
         false,
         false,
+        '',
       )
     })
 
@@ -456,6 +487,7 @@ describe('ProjectListTable Search Functionality', () => {
         true,
         false,
         false,
+        '',
       )
     })
   })

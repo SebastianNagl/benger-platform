@@ -3,7 +3,9 @@
  * projects-list filter bar. The toggle defaults OFF (narrow view that hides
  * other users' private projects); flipping it on threads
  * include_all_private=true through to projectStore.fetchProjects and persists
- * the choice in localStorage so it survives refresh.
+ * the choice per user in localStorage, so it survives leaving the page. The
+ * active-filter indicator and the request always come from the same restored
+ * value: no request goes out with the default before it is restored.
  *
  * @jest-environment jsdom
  */
@@ -56,7 +58,10 @@ jest.mock('@/contexts/ProgressContext', () => ({
 
 // AuthContext is overridden per test via the `mockUser` ref below.
 const mockUser = {
-  current: { is_superadmin: false } as { is_superadmin: boolean },
+  current: { id: 'user-1', is_superadmin: false } as {
+    id: string
+    is_superadmin: boolean
+  },
 }
 jest.mock('@/contexts/AuthContext', () => ({
   useAuth: () => ({
@@ -79,10 +84,23 @@ jest.mock('@/contexts/I18nContext', () => ({
   }),
 }))
 
-// Pass-through FilterToolbar mock so the toggle slot renders.
+// Pass-through FilterToolbar mock so the toggle slot renders; it exposes the
+// active-filter indicator and the reset button.
 jest.mock('@/components/shared/FilterToolbar', () => {
-  const FilterToolbar = ({ children }: any) => (
-    <div data-testid="filter-toolbar">{children}</div>
+  const FilterToolbar = ({
+    children,
+    hasActiveFilters,
+    onClearFilters,
+  }: any) => (
+    <div data-testid="filter-toolbar">
+      <span data-testid="filter-indicator">
+        {hasActiveFilters ? 'active' : 'inactive'}
+      </span>
+      <button data-testid="filter-reset" onClick={onClearFilters}>
+        reset
+      </button>
+      {children}
+    </div>
   )
   // eslint-disable-next-line react/display-name
   FilterToolbar.Field = ({ label, children }: any) => (
@@ -112,7 +130,7 @@ jest.mock('@/components/shared/ToggleSwitch', () => ({
   ),
 }))
 
-const STORAGE_KEY = 'projects-include-all-private'
+const STORAGE_KEY = 'project-list-filters:user-1'
 
 describe('ProjectListTable — superadmin private-projects toggle', () => {
   const mockFetchProjects = jest.fn()
@@ -131,6 +149,9 @@ describe('ProjectListTable — superadmin private-projects toggle', () => {
     setPageSize: jest.fn(),
   }
 
+  const storeFilters = (filters: Record<string, unknown>) =>
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(filters))
+
   beforeEach(() => {
     jest.clearAllMocks()
     window.localStorage.clear()
@@ -139,7 +160,7 @@ describe('ProjectListTable — superadmin private-projects toggle', () => {
   })
 
   it('hides the toggle for non-superadmin users', () => {
-    mockUser.current = { is_superadmin: false }
+    mockUser.current = { id: 'user-1', is_superadmin: false }
     render(<ProjectListTable />)
 
     expect(
@@ -148,45 +169,120 @@ describe('ProjectListTable — superadmin private-projects toggle', () => {
   })
 
   it('shows the toggle for superadmins, defaulting to OFF (narrow view)', () => {
-    mockUser.current = { is_superadmin: true }
+    mockUser.current = { id: 'user-1', is_superadmin: true }
     render(<ProjectListTable />)
 
     const toggle = screen.getByTestId('superadmin-private-toggle')
-    expect(toggle).toBeInTheDocument()
     expect(toggle).toHaveAttribute('aria-checked', 'false')
+    expect(screen.getByTestId('filter-indicator')).toHaveTextContent('inactive')
   })
 
-  it('hydrates the toggle from localStorage', async () => {
-    mockUser.current = { is_superadmin: true }
-    window.localStorage.setItem(STORAGE_KEY, 'true')
+  it('restores the toggle and fetches only with the restored scope', () => {
+    mockUser.current = { id: 'user-1', is_superadmin: true }
+    storeFilters({ includeAllPrivate: true })
 
     render(<ProjectListTable />)
 
-    await waitFor(() => {
-      expect(screen.getByTestId('superadmin-private-toggle')).toHaveAttribute(
-        'aria-checked',
-        'true',
-      )
-    })
+    expect(screen.getByTestId('superadmin-private-toggle')).toHaveAttribute(
+      'aria-checked',
+      'true',
+    )
+    expect(screen.getByTestId('filter-indicator')).toHaveTextContent('active')
+    // One request, already with the restored scope: no default-scope request
+    // that could land last and show a list the toggle does not describe.
+    expect(mockFetchProjects).toHaveBeenCalledTimes(1)
+    expect(mockFetchProjects).toHaveBeenCalledWith(
+      undefined,
+      undefined,
+      false,
+      true,
+      false,
+      '',
+    )
   })
 
-  it('flipping the toggle calls fetchProjects(includeAllPrivate=true) and persists the preference', async () => {
-    mockUser.current = { is_superadmin: true }
-    const user = userEvent.setup()
+  it('restores the filters of the signed-in user only', () => {
+    mockUser.current = { id: 'user-2', is_superadmin: true }
+    storeFilters({ includeAllPrivate: true })
+
     render(<ProjectListTable />)
 
-    // Initial mount runs fetchProjects with includeAllPrivate=false.
+    expect(screen.getByTestId('superadmin-private-toggle')).toHaveAttribute(
+      'aria-checked',
+      'false',
+    )
     expect(mockFetchProjects).toHaveBeenCalledWith(
       undefined,
       undefined,
       false,
       false,
       false,
+      '',
+    )
+  })
+
+  it('applies the stored scope to the archived list but not to the deleted list', () => {
+    mockUser.current = { id: 'user-1', is_superadmin: true }
+    storeFilters({ includeAllPrivate: true })
+
+    const { unmount } = render(<ProjectListTable showArchivedOnly />)
+    expect(mockFetchProjects).toHaveBeenLastCalledWith(
+      undefined,
+      undefined,
+      true,
+      true,
+      false,
+      '',
+    )
+    unmount()
+    mockFetchProjects.mockClear()
+
+    render(<ProjectListTable showDeletedOnly />)
+    expect(screen.getByTestId('filter-indicator')).toHaveTextContent('inactive')
+    expect(mockFetchProjects).toHaveBeenLastCalledWith(
+      undefined,
+      undefined,
+      false,
+      false,
+      true,
+      '',
+    )
+  })
+
+  it('ignores a stored toggle for a user who is no longer superadmin', () => {
+    mockUser.current = { id: 'user-1', is_superadmin: false }
+    storeFilters({ includeAllPrivate: true })
+
+    render(<ProjectListTable />)
+
+    // No visible toggle, so it neither widens the list nor lights the dot.
+    expect(screen.getByTestId('filter-indicator')).toHaveTextContent('inactive')
+    expect(mockFetchProjects).toHaveBeenCalledWith(
+      undefined,
+      undefined,
+      false,
+      false,
+      false,
+      '',
+    )
+  })
+
+  it('flipping the toggle calls fetchProjects(includeAllPrivate=true) and persists it per user', async () => {
+    mockUser.current = { id: 'user-1', is_superadmin: true }
+    const user = userEvent.setup()
+    render(<ProjectListTable />)
+
+    expect(mockFetchProjects).toHaveBeenCalledWith(
+      undefined,
+      undefined,
+      false,
+      false,
+      false,
+      '',
     )
     mockFetchProjects.mockClear()
 
-    const toggle = screen.getByTestId('superadmin-private-toggle')
-    await user.click(toggle)
+    await user.click(screen.getByTestId('superadmin-private-toggle'))
 
     await waitFor(() => {
       expect(mockFetchProjects).toHaveBeenCalledWith(
@@ -195,8 +291,54 @@ describe('ProjectListTable — superadmin private-projects toggle', () => {
         false,
         true,
         false,
+        '',
       )
     })
-    expect(window.localStorage.getItem(STORAGE_KEY)).toBe('true')
+    expect(screen.getByTestId('filter-indicator')).toHaveTextContent('active')
+    expect(JSON.parse(window.localStorage.getItem(STORAGE_KEY)!)).toMatchObject(
+      { includeAllPrivate: true },
+    )
+  })
+
+  it('reset returns to the defaults and forgets the stored filters', async () => {
+    mockUser.current = { id: 'user-1', is_superadmin: true }
+    storeFilters({ includeAllPrivate: true, sortField: 'title' })
+    const user = userEvent.setup()
+    render(<ProjectListTable />)
+    mockFetchProjects.mockClear()
+
+    await user.click(screen.getByTestId('filter-reset'))
+
+    expect(screen.getByTestId('superadmin-private-toggle')).toHaveAttribute(
+      'aria-checked',
+      'false',
+    )
+    expect(screen.getByTestId('filter-indicator')).toHaveTextContent('inactive')
+    expect(window.localStorage.getItem(STORAGE_KEY)).toBeNull()
+    expect(mockFetchProjects).toHaveBeenCalledWith(
+      undefined,
+      undefined,
+      false,
+      false,
+      false,
+      '',
+    )
+  })
+
+  it('reset on the deleted list keeps the private scope it does not show', async () => {
+    mockUser.current = { id: 'user-1', is_superadmin: true }
+    storeFilters({ includeAllPrivate: true, sortField: 'title' })
+    const user = userEvent.setup()
+    render(<ProjectListTable showDeletedOnly />)
+
+    await user.click(screen.getByTestId('filter-reset'))
+
+    expect(screen.getByTestId('filter-indicator')).toHaveTextContent('inactive')
+    expect(JSON.parse(window.localStorage.getItem(STORAGE_KEY)!)).toEqual({
+      search: '',
+      sortField: 'created_at',
+      sortOrder: 'desc',
+      includeAllPrivate: true,
+    })
   })
 })
