@@ -8,7 +8,7 @@ creates. Hardcoded strings per the open-core split rule: the names are hooks
 the extended edition writes, not the grading logic.
 
 Every method listed in ``HUMAN_GRADED_METRICS`` needs its own partial unique
-index on ``evaluation_runs`` (migrations 037, 061, 122 and 158), or the
+index on ``evaluation_runs`` (migrations 037, 061, 122, 158 and 177), or the
 singleton upsert has no constraint to match.
 
 One of them, ``PEER_REVIEW_METRIC``, is feedback only: a participant's
@@ -30,7 +30,13 @@ from typing import Any, Final
 PEER_REVIEW_METRIC: Final[str] = "korrektur_peer"
 
 HUMAN_GRADED_METRICS: Final[frozenset[str]] = frozenset(
-    {"korrektur_falloesung", "korrektur_custom", "korrektur_feedback", PEER_REVIEW_METRIC}
+    {
+        "korrektur_falloesung",
+        "korrektur_custom",
+        "korrektur_feedback",
+        "korrektur_frei",
+        PEER_REVIEW_METRIC,
+    }
 )
 
 # Human-graded methods whose rows are never a score of the graded subject.

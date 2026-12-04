@@ -7216,7 +7216,8 @@
       "korrektur_classic": "Commentaires (classique)",
       "korrektur_falloesung": "Notations (résolution de cas)",
       "korrektur_custom": "Notations (grille d'évaluation)",
-      "korrektur_feedback": "Notations (barème /20)"
+      "korrektur_feedback": "Notations (barème /20)",
+      "korrektur_frei": "Notations (libre)"
     },
     "itemFilter": {
       "label": "Statut",

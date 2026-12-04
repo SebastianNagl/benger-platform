@@ -114,6 +114,16 @@ class TestExtractPrimaryScore:
         }
         assert _extract_primary_score(metrics) == 0.5
 
+    def test_korrektur_frei_beats_the_legacy_score_key(self):
+        from routers.evaluations.results import _extract_primary_score
+        # The free human grade: value = Notenpunkte / 18, with flat siblings.
+        metrics = {
+            "score": 0.3,
+            "korrektur_frei_grade_points": 9.0,
+            "korrektur_frei": {"value": 0.5, "details": {"grade_points": 9}},
+        }
+        assert _extract_primary_score(metrics) == 0.5
+
 
 # ---------------------------------------------------------------------------
 # GET /evaluations/results/{project_id} - list evaluation results

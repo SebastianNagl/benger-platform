@@ -14,6 +14,7 @@ const KORREKTUR_METRICS = [
   'korrektur_falloesung',
   'korrektur_custom',
   'korrektur_feedback',
+  'korrektur_frei',
 ] as const
 
 const TABS = {
@@ -41,5 +42,7 @@ describe('Korrektur metric tab labels', () => {
     expect(TABS.en.korrektur_falloesung).toMatch(/^Grades \(/)
     expect(TABS.de.korrektur_feedback).toMatch(/^Bewertungen \(/)
     expect(TABS.en.korrektur_feedback).toMatch(/^Grades \(/)
+    expect(TABS.de.korrektur_frei).toBe('Bewertungen (frei)')
+    expect(TABS.en.korrektur_frei).toBe('Grades (free)')
   })
 })
