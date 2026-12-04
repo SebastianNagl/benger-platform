@@ -343,7 +343,7 @@
       "summary": "As **JSON, CSV, TSV or TXT**, either in the project wizard (step *Data import*) or later on the **Project data** page via the import icon. Every row or object becomes a task. Field names must match the `$field` placeholders of the labeling template.",
       "steps": [
         "Project page → quick action **Project data** → import icon (tooltip *Import*). In the wizard: step **Data import**.",
-        "Tab **Upload raw data (JSON, CSV)** (drag & drop) or **Paste table/JSON** (paste text, *Validate data*). Organizations with a storage connection also get **Cloud storage**.",
+        "Tab **Upload raw data (JSON, CSV, TSV, TXT)** (drag & drop) or **Paste table/JSON** (paste text, *Validate data*). Organizations with a storage connection also get **Cloud storage**.",
         "The **Data requirements** box shows which fields the template expects. Detected columns of your file appear as chips.",
         "If a field is missing, the import offers **Import anyway** or the **field mapping**, which maps columns to the expected fields.",
         "**Import**. The import runs in the background with a progress display."

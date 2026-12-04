@@ -400,7 +400,7 @@
       "summary": "Als **JSON, CSV, TSV oder TXT**, entweder im Projekt-Assistenten (Schritt *Datenimport*) oder später auf der Seite **Projektdaten** über das Import-Symbol. Jede Zeile bzw. jedes Objekt wird eine Aufgabe. Die Feldnamen müssen zu den `$feld`-Platzhaltern der Annotationsvorlage passen.",
       "steps": [
         "Projektseite → Schnellaktion **Projektdaten** → Import-Symbol (Tooltip *Importieren*). Im Assistenten: Schritt **Datenimport**.",
-        "Tab **Rohdaten hochladen (JSON, CSV)** (Drag & Drop) oder **Tabelle/JSON einfügen** (Text einfügen, *Daten validieren*). Organisationen mit Speicheranbindung haben zusätzlich **Cloud-Speicher**.",
+        "Tab **Rohdaten hochladen (JSON, CSV, TSV, TXT)** (Drag & Drop) oder **Tabelle/JSON einfügen** (Text einfügen, *Daten validieren*). Organisationen mit Speicheranbindung haben zusätzlich **Cloud-Speicher**.",
         "Die Box **Datenanforderungen** zeigt, welche Felder die Vorlage erwartet. Erkannte Spalten deiner Datei erscheinen als Chips.",
         "Fehlt ein Feld, bietet der Import **Trotzdem importieren** oder die **Feldzuordnung** an, mit der du Spalten auf die erwarteten Felder abbildest.",
         "**Importieren**. Der Import läuft im Hintergrund, der Fortschritt wird angezeigt."

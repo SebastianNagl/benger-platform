@@ -102,8 +102,11 @@ export function ImportSourceTabs({
   const [extracting, setExtracting] = useState(false)
 
   const { order, defaultTab } = getImportTabConfig(projectKind, !!structuredTab)
-  // Controlled so the upload tab's hint can lead to the structured tab.
-  const [activeTab, setActiveTab] = useState<string>(defaultTab)
+  // Only the user's pick is stored, so the tab follows a changed defaultTab
+  // until the user chooses one, and the upload hint can open the structured tab.
+  const [pickedTab, setPickedTab] = useState<ImportTabId | null>(null)
+  const activeTab =
+    pickedTab && order.includes(pickedTab) ? pickedTab : defaultTab
 
   const handlePastedDataChange = useCallback(
     (data: string) => {
@@ -197,7 +200,7 @@ export function ImportSourceTabs({
     <Tabs
       defaultValue={defaultTab}
       value={activeTab}
-      onValueChange={setActiveTab}
+      onValueChange={(tab) => setPickedTab(tab as ImportTabId)}
       data-testid={`${p}-data-tabs`}
     >
       {/* TabsList is inline-flex, so the row is laid out by flex direction:
@@ -233,7 +236,7 @@ export function ImportSourceTabs({
             {t('dataImport.uploadStructuredHint')}{' '}
             <button
               type="button"
-              onClick={() => setActiveTab('structured')}
+              onClick={() => setPickedTab('structured')}
               className="font-medium text-emerald-700 underline hover:text-emerald-800 dark:text-emerald-400 dark:hover:text-emerald-300"
               data-testid={`${p}-upload-structured-link`}
             >

@@ -9715,7 +9715,7 @@
   },
   "dataImport": {
     "tabs": {
-      "upload": "Upload raw data (JSON, CSV)",
+      "upload": "Upload raw data (JSON, CSV, TSV, TXT)",
       "paste": "Paste table/JSON",
       "cloud": "Cloud storage",
       "structured": "Enter exam"

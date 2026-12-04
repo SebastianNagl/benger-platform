@@ -9715,7 +9715,7 @@
   },
   "dataImport": {
     "tabs": {
-      "upload": "Téléverser des données brutes (JSON, CSV)",
+      "upload": "Téléverser des données brutes (JSON, CSV, TSV, TXT)",
       "paste": "Coller un tableau/JSON",
       "cloud": "Stockage cloud",
       "structured": "Saisir un examen"
