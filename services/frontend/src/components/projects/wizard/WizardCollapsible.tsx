@@ -16,6 +16,8 @@ interface WizardCollapsibleProps {
   title: ReactNode
   /** Short text next to the title, e.g. the current choice or a count. */
   badge?: ReactNode
+  /** Opens the section on mount and whenever it turns true later (e.g. data
+   *  restored after mount); turning false never closes it. */
   defaultOpen?: boolean
   children: ReactNode
   'data-testid'?: string
@@ -29,6 +31,11 @@ export function WizardCollapsible({
   'data-testid': testId,
 }: WizardCollapsibleProps) {
   const [open, setOpen] = useState(defaultOpen)
+  const [prevDefaultOpen, setPrevDefaultOpen] = useState(defaultOpen)
+  if (prevDefaultOpen !== defaultOpen) {
+    setPrevDefaultOpen(defaultOpen)
+    if (defaultOpen) setOpen(true)
+  }
   const bodyId = useId()
   return (
     <div

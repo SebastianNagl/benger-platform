@@ -160,7 +160,9 @@ describe('StepProjectInfo', () => {
       expect(toggle).toHaveTextContent(
         'projects.creation.wizard.step1.description',
       )
-      expect(toggle).toHaveTextContent('projects.creation.wizard.step1.optional')
+      expect(toggle).toHaveTextContent(
+        'projects.creation.wizard.step1.optional',
+      )
       expect(
         screen.queryByTestId('project-create-description-textarea'),
       ).not.toBeInTheDocument()
@@ -176,6 +178,54 @@ describe('StepProjectInfo', () => {
       expect(
         screen.getByTestId('project-create-description-textarea'),
       ).toHaveValue('From the draft')
+    })
+
+    it('opens the description once a draft restores it after mount', () => {
+      const { rerender, onChange } = renderStep()
+      expect(
+        screen.queryByTestId('project-create-description-textarea'),
+      ).not.toBeInTheDocument()
+      rerender(
+        <StepProjectInfo
+          data={makeData({ description: 'From the draft' })}
+          onChange={onChange}
+          errors={{}}
+        />,
+      )
+      expect(
+        screen.getByTestId('project-create-description-textarea'),
+      ).toHaveValue('From the draft')
+    })
+
+    it('keeps the description open while the user clears it and closed once the user closes it', () => {
+      const { rerender, onChange } = renderStep({ description: 'Draft' })
+      const toggle = screen.getByTestId(
+        'project-create-description-section-toggle',
+      )
+      rerender(
+        <StepProjectInfo
+          data={makeData({ description: '' })}
+          onChange={onChange}
+          errors={{}}
+        />,
+      )
+      expect(toggle).toHaveAttribute('aria-expanded', 'true')
+      rerender(
+        <StepProjectInfo
+          data={makeData({ description: 'Typed again' })}
+          onChange={onChange}
+          errors={{}}
+        />,
+      )
+      fireEvent.click(toggle)
+      rerender(
+        <StepProjectInfo
+          data={makeData({ description: 'Typed again' })}
+          onChange={onChange}
+          errors={{}}
+        />,
+      )
+      expect(toggle).toHaveAttribute('aria-expanded', 'false')
     })
 
     it('emits description changes', () => {

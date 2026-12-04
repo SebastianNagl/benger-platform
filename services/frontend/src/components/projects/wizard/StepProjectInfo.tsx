@@ -324,7 +324,7 @@ export function StepProjectInfo({
               </span>
             </>
           }
-          // A description restored from a draft stays in view.
+          // A description restored from a draft, also after mount, opens the section.
           defaultOpen={Boolean(data.description.trim())}
           data-testid="project-create-description-section"
         >
