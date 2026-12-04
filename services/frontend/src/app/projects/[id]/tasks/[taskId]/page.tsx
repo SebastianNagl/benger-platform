@@ -295,6 +295,15 @@ export default function TaskDetailPage({ params }: TaskDetailPageProps) {
             anywhere, so nothing widens the page (rubric e2e D02). */}
         <div className="p-4 sm:p-6">
           <div className="mx-auto max-w-4xl">
+            {/* Per-task Bewertungsbogen (extended edition), above the task
+                data: its create and generate actions stay in view instead of
+                under the full case and reference solution. */}
+            {TaskRubricPanel && projectId && taskId && (
+              <div className="mb-6" data-testid="task-rubric-panel-slot">
+                <TaskRubricPanel projectId={projectId} taskId={taskId} />
+              </div>
+            )}
+
             <div className="rounded-lg border border-zinc-200 bg-white p-4 shadow-sm sm:p-6 dark:border-zinc-800 dark:bg-zinc-900">
               <h2 className="mb-4 text-xl font-semibold wrap-anywhere text-zinc-900 dark:text-white">
                 {t('tasks.detail.taskHeading', { id: task.id })}
@@ -451,13 +460,6 @@ export default function TaskDetailPage({ params }: TaskDetailPageProps) {
                   })}
                 </p>
                 {/* TODO: Load and display actual annotations */}
-              </div>
-            )}
-
-            {/* Per-task Bewertungsbogen (extended edition) */}
-            {TaskRubricPanel && projectId && taskId && (
-              <div className="mt-6">
-                <TaskRubricPanel projectId={projectId} taskId={taskId} />
               </div>
             )}
           </div>
