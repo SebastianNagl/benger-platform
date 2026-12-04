@@ -291,8 +291,7 @@ class TestExtensionLoader:
         # 2.113 adds task_rubric_resolution.pick_grading_rubric (an unchecked
         # sheet no longer keeps an answer from its grade) and the project
         # page's editor notice slot.
-        # 2.114 adds the korrektur_frei human metric (migration 177) and the
-        # pass flag of a directly entered grade in the key recompute.
+        # 2.114 adds the korrektur_frei human metric (migration 177).
         assert CORE_API_VERSION == "2.114"
 
     def test_tasks_with_feedback_for_user_empty_without_package(self):

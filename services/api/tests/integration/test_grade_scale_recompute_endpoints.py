@@ -342,59 +342,6 @@ class TestGradeScaleRecompute:
         )
         assert drift.json()["stale"] == 0
 
-    def test_a_directly_entered_grade_follows_a_raised_pass_mark(
-        self, client, test_db, test_users, auth_headers, test_org
-    ):
-        """The free human Korrektur (korrektur_frei) stores 5 Notenpunkte at
-        pass mark 4. The exam's key then passes from 6: after the recompute
-        the grade is still 5 but the row reads not passed everywhere."""
-        key = _percent_key("standard")
-        project = _seed_project(test_db, test_users, test_org, {"grade_scale": key})
-        row = _seed_graded_row(
-            test_db, project, test_users[0].id,
-            metrics={
-                "korrektur_frei": {
-                    "value": 5 / 18,
-                    "method": "korrektur_frei",
-                    "details": {
-                        "grade_points": 5,
-                        "passed": True,
-                        "pass_grade": 4,
-                        "overall_assessment": "Knapp.",
-                    },
-                    "error": None,
-                },
-                "korrektur_frei_grade_points": 5.0,
-                "korrektur_frei_passed": 1.0,
-            },
-            passed=True,
-        )
-        row_id = row.id
-        project.evaluation_config = {"grade_scale": {**key, "pass_grade": 6}}
-        test_db.commit()
-
-        drift = client.get(
-            f"{BASE}/projects/{project.id}/grade-scale/drift",
-            headers=_headers(auth_headers, test_org),
-        )
-        assert drift.json()["stale"] == 1
-        resp = client.post(
-            f"{BASE}/projects/{project.id}/grade-scale/recompute",
-            headers=_headers(auth_headers, test_org),
-        )
-        assert resp.status_code == 200, resp.text
-        assert resp.json()["updated"] == 1
-
-        reloaded = _reload(test_db, row_id)
-        details = reloaded.metrics["korrektur_frei"]["details"]
-        assert details["grade_points"] == 5
-        assert details["passed"] is False
-        assert details["pass_grade"] == 6
-        assert details["overall_assessment"] == "Knapp."
-        assert reloaded.metrics["korrektur_frei_grade_points"] == 5.0
-        assert reloaded.metrics["korrektur_frei_passed"] == 0.0
-        assert reloaded.passed is False
-
     def test_the_row_level_pass_flag_follows_a_failing_grade(
         self, client, test_db, test_users, auth_headers, test_org
     ):

@@ -279,95 +279,23 @@ class TestOutOfScopeRows:
         assert updated is None and row_passed is None and sources == set()
 
 
-def _frei_lane(grade_points=5, passed=True, pass_grade=4):
-    return {
+def test_a_free_grade_is_never_rewritten_by_a_key_change():
+    """korrektur_frei stores the Notenpunkte the grader gave and passed by
+    the fixed pass mark of 4; with no points behind it a key change has
+    nothing to recompute, also when the key's own pass mark differs."""
+    metrics = {
         "korrektur_frei": {
-            "value": grade_points / 18.0,
+            "value": 5 / 18,
             "method": "korrektur_frei",
-            "details": {
-                "grade_points": grade_points,
-                "passed": passed,
-                "pass_grade": pass_grade,
-                "overall_assessment": "Gut begründet.",
-            },
+            "details": {"grade_points": 5, "passed": True, "overall_assessment": "Knapp."},
             "error": None,
         },
-        "korrektur_frei_grade_points": float(grade_points),
-        "korrektur_frei_passed": 1.0 if passed else 0.0,
+        "korrektur_frei_grade_points": 5.0,
+        "korrektur_frei_passed": 1.0,
     }
-
-
-def _with_pass_grade(config, pass_grade):
-    out = copy.deepcopy(config)
-    out["grade_scale"]["pass_grade"] = pass_grade
-    return out
-
-
-class TestDirectGrade:
-    """A grade entered directly (``korrektur_frei``): ``grade_points`` and
-    ``pass_grade`` but no points total. The grade stays; its pass flag
-    follows the key's pass mark."""
-
-    def test_the_rule_reads_the_blob_shape_not_the_metric_name(self):
-        metrics = _frei_lane(5)
-        metrics["some_direct_grade"] = metrics.pop("korrektur_frei")
-        metrics["some_direct_grade_passed"] = metrics.pop("korrektur_frei_passed")
-        _, updated, row_passed, _ = _plan_row(
-            metrics, True, _with_pass_grade(UEBUNGSKLAUSUR, 6), {}
-        )
-        assert row_passed is False
-        assert updated["some_direct_grade"]["details"]["passed"] is False
-        assert updated["some_direct_grade_passed"] == 0.0
-
-    def test_a_grade_without_its_pass_mark_still_cannot_move(self):
-        """A blob with grade_points but neither points nor pass_grade (an
-        older or foreign shape) stays out of the rewrite, as before."""
-        metrics = _frei_lane(5)
-        del metrics["korrektur_frei"]["details"]["pass_grade"]
-        assert _plan_row(metrics, True, _with_pass_grade(UEBUNGSKLAUSUR, 6), {}) == (
-            True, None, None, set()
-        )
-
-    def test_a_steady_pass_mark_is_not_stale(self):
-        in_scope, updated, row_passed, sources = _plan_row(_frei_lane(5), True, UEBUNGSKLAUSUR, {})
-        assert in_scope is True
-        assert updated is None and row_passed is None and sources == set()
-
-    def test_a_raised_pass_mark_fails_the_grade_but_keeps_it(self):
-        metrics = _frei_lane(5)
-        before = copy.deepcopy(metrics)
-        in_scope, updated, row_passed, _ = _plan_row(
-            metrics, True, _with_pass_grade(UEBUNGSKLAUSUR, 6), {}
-        )
-        assert in_scope is True
-        assert row_passed is False
-        details = updated["korrektur_frei"]["details"]
-        assert details["grade_points"] == 5
-        assert details["passed"] is False
-        assert details["pass_grade"] == 6
-        assert details["overall_assessment"] == "Gut begründet."
-        assert updated["korrektur_frei_grade_points"] == 5.0
-        assert updated["korrektur_frei_passed"] == 0.0
-        assert metrics == before
-
-    def test_a_lowered_pass_mark_passes_the_grade(self):
-        _, updated, row_passed, _ = _plan_row(
-            _frei_lane(3, passed=False), False, _with_pass_grade(UEBUNGSKLAUSUR, 2), {}
-        )
-        assert row_passed is True
-        assert updated["korrektur_frei"]["details"]["passed"] is True
-        assert updated["korrektur_frei_passed"] == 1.0
-
-    def test_without_a_key_the_default_pass_mark_applies(self):
-        _, updated, row_passed, _ = _plan_row(_frei_lane(4, passed=False), False, None, {})
-        assert row_passed is True
-        assert updated["korrektur_frei"]["details"]["passed"] is True
-
-    def test_the_planner_is_idempotent(self):
-        config = _with_pass_grade(UEBUNGSKLAUSUR, 6)
-        _, updated, row_passed, _ = _plan_row(_frei_lane(5), True, config, {})
-        again = _plan_row(updated, row_passed, config, {})
-        assert again == (True, None, None, set())
+    key = copy.deepcopy(UEBUNGSKLAUSUR)
+    key["grade_scale"]["pass_grade"] = 6
+    assert _plan_row(metrics, True, key, {}) == (True, None, None, set())
 
 
 class TestSiblingMetrics:
