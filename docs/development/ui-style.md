@@ -25,6 +25,7 @@ the same components through `@/components/shared/...`.
 | On/off setting | `Checkbox`, `ToggleSwitch` | Emerald accent |
 | Modal | `Dialog`, `ConfirmationDialog`, `AlertDialog` | |
 | Search and filters above a list | `FilterToolbar` | One row of pill controls |
+| Dropdown menu, filter panel, chart tooltip | `FloatingPanel` (position via `className`) | White (zinc-800 dark), ring, large shadow, like the `Select` list |
 
 The project page shows the reference look: its cards are `Card`s, and the
 sections inside a card open and close the way `Collapsible` does (the
