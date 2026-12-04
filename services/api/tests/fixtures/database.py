@@ -94,6 +94,16 @@ def _create_tables():
                     "AND (eval_metadata ->> 'evaluation_type') = 'korrektur_feedback'"
                 )
             )
+            # Migration 177: the korrektur_frei sibling (free Notenpunkte grade).
+            conn.execute(
+                text(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS "
+                    "uq_human_eval_run_per_project_metric_frei "
+                    "ON evaluation_runs (project_id, model_id) "
+                    "WHERE model_id = 'human' "
+                    "AND (eval_metadata ->> 'evaluation_type') = 'korrektur_frei'"
+                )
+            )
             # Migration 158: the korrektur_peer sibling (peer review).
             conn.execute(
                 text(

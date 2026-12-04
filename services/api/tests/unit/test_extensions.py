@@ -288,7 +288,12 @@ class TestExtensionLoader:
         # 2.112 adds the wizard's evaluation-methods edit hook
         # (registerWizardEvaluationEditHook) and the wizard state on the
         # ProjectWizardRubricEntry slot.
-        assert CORE_API_VERSION == "2.112"
+        # 2.113 adds task_rubric_resolution.pick_grading_rubric (an unchecked
+        # sheet no longer keeps an answer from its grade) and the project
+        # page's editor notice slot.
+        # 2.114 adds the korrektur_frei human metric (migration 177) and the
+        # pass flag of a directly entered grade in the key recompute.
+        assert CORE_API_VERSION == "2.114"
 
     def test_tasks_with_feedback_for_user_empty_without_package(self):
         """Community edition: no human-feedback workflow -> empty set."""

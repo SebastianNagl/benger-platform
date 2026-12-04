@@ -7216,7 +7216,8 @@
       "korrektur_classic": "Kommentare (Classic)",
       "korrektur_falloesung": "Bewertungen (Falllösung)",
       "korrektur_custom": "Bewertungen (Bewertungsbogen)",
-      "korrektur_feedback": "Bewertungen (Barème /20)"
+      "korrektur_feedback": "Bewertungen (Barème /20)",
+      "korrektur_frei": "Bewertungen (frei)"
     },
     "itemFilter": {
       "label": "Status",

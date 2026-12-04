@@ -7097,7 +7097,8 @@
       "korrektur_classic": "Comments (Classic)",
       "korrektur_falloesung": "Grades (Falllösung)",
       "korrektur_custom": "Grades (grading sheet)",
-      "korrektur_feedback": "Grades (barème /20)"
+      "korrektur_feedback": "Grades (barème /20)",
+      "korrektur_frei": "Grades (free)"
     },
     "itemFilter": {
       "label": "Status",

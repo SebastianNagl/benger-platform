@@ -454,3 +454,63 @@ class TestMetricSetExports:
     def test_set_is_frozen(self):
         with pytest.raises(AttributeError):
             HUMAN_GRADED_METRICS.add("anything")  # type: ignore[attr-defined]
+
+
+class TestKorrekturFreiHumanEvalRun:
+    """korrektur_frei (one Notenpunkte grade without a scheme) is a
+    human-graded metric; migration 177 gives it its own partial index."""
+
+    def test_korrektur_frei_is_human_graded(self):
+        assert is_human_graded_metric("korrektur_frei")
+
+    def test_singleton_per_metric(self, test_db: Session, admin_user: User):
+        project = _make_project(test_db, admin_user)
+
+        falloesung_run = get_or_create_human_eval_run(
+            test_db, project.id, "korrektur_falloesung", admin_user.id
+        )
+        test_db.commit()
+        frei_run = get_or_create_human_eval_run(
+            test_db, project.id, "korrektur_frei", admin_user.id
+        )
+        test_db.commit()
+        again = get_or_create_human_eval_run(
+            test_db, project.id, "korrektur_frei", admin_user.id
+        )
+        test_db.commit()
+
+        assert frei_run.id == again.id
+        assert frei_run.id != falloesung_run.id
+        assert frei_run.eval_metadata["evaluation_type"] == "korrektur_frei"
+
+    def test_partial_unique_index_rejects_bypass_insert(
+        self, test_db: Session, admin_user: User
+    ):
+        project = _make_project(test_db, admin_user)
+
+        get_or_create_human_eval_run(test_db, project.id, "korrektur_frei", admin_user.id)
+        test_db.commit()
+
+        with pytest.raises(IntegrityError):
+            test_db.execute(
+                text(
+                    """
+                    INSERT INTO evaluation_runs
+                      (id, project_id, model_id, evaluation_type_ids, metrics,
+                       eval_metadata, status, samples_evaluated, has_sample_results,
+                       created_by, created_at)
+                    VALUES
+                      (:id, :pid, 'human',
+                       '["korrektur_frei"]'::json,
+                       '{}'::json,
+                       '{"evaluation_type": "korrektur_frei"}'::json,
+                       'in_progress', 0, true, :uid, now())
+                    """
+                ),
+                {
+                    "id": str(uuid.uuid4()),
+                    "pid": project.id,
+                    "uid": admin_user.id,
+                },
+            )
+            test_db.flush()

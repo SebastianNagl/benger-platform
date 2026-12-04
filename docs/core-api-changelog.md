@@ -2850,3 +2850,21 @@ API change).
     having reviewed it.
   - Project page slot `project-editor-notices` (props `{ project }`), at
     the top of the main column, rendered for the project's editors only.
+2.114 (2026-12-04): `korrektur_frei`, the free human Korrektur (margin
+  notes, an overall comment and one Notenpunkte grade 0-18, without a
+  grading scheme), is a human-graded metric.
+  - `HUMAN_GRADED_METRICS` lists it, so `get_or_create_human_eval_run`
+    accepts it and the results read endpoints accept its runs; migration
+    177 adds its partial unique index
+    `uq_human_eval_run_per_project_metric_frei`. `runs` counts its run as
+    one that graded submissions.
+  - Its blob carries `details.grade_points` and `details.passed` but no
+    points (`total_score` / `raw_score`): the grade is entered, not
+    computed. The Notenschlüssel recompute keeps the grade and moves only
+    its pass flag (`details.passed`, `details.pass_grade`, the sibling
+    `korrektur_frei_passed` and the row's `passed`) to the current key's
+    pass mark.
+  - `report_snapshot` names it ("Korrektur (frei)") and ranks it after the
+    barème Korrektur as a headline metric; `_extract_primary_score` reads
+    it after `korrektur_falloesung`; the Korrektur page's tab label is
+    `korrekturWorkflow.metricTabs.korrektur_frei`.

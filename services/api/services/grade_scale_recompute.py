@@ -23,6 +23,14 @@ are out of scope by the same rule: their note /20 lives in
 Notenschlüssel, so they never carry ``grade_points`` and a key change can
 never rewrite them.
 
+A grade entered directly (``korrektur_frei``, the free human Korrektur:
+one Notenpunkte value, no points) carries ``grade_points`` but no points to
+recompute it from, so the grade itself stays as the grader gave it. Its
+pass flag follows the CURRENT key's pass mark (``pass_grade``): a key
+change that moves the pass mark moves ``details.passed`` (and
+``details.pass_grade``, the sibling ``<metric>_passed`` and the row's
+``passed``) with it.
+
 Points and total per blob (the two grading lanes name them differently)::
 
     points = details.total_score ?? details.raw_score
@@ -76,7 +84,12 @@ from sqlalchemy.orm.attributes import flag_modified
 from grade_scale_history import latest_grade_scale_change, mark_recomputed
 from models import EvaluationRun, TaskEvaluation, User
 from project_models import Project, TaskRubric
-from rubric_structure import grade_for_rubric, grade_scale_is_default
+from rubric_structure import (
+    effective_grade_scale,
+    grade_for_rubric,
+    grade_scale_is_default,
+    resolve_grade_scale,
+)
 from run_metrics_aggregate import aggregate_runs_metrics_from_db
 
 logger = logging.getLogger(__name__)
@@ -101,7 +114,13 @@ _ROW_GRADE_PRECEDENCE: Tuple[str, ...] = (
     "llm_judge_rubric",
     "llm_judge_custom",
     "korrektur_custom",
+    "korrektur_frei",
 )
+
+# Metrics whose grade is entered directly in Notenpunkte, with no points
+# behind it: the grade is evidence, only its pass flag is derived (from the
+# key's pass mark). String keys only, like the precedence list above.
+_DIRECT_GRADE_METRICS: Tuple[str, ...] = ("korrektur_frei",)
 
 
 # The run-summary keys a grade rewrite can move: the means of the sibling
@@ -165,6 +184,31 @@ def _blob_points_and_total(details: Dict[str, Any]) -> Optional[Tuple[float, flo
     return float(points), float(total)
 
 
+def _pass_grade(project_config: Any) -> int:
+    """The pass mark of the project's current key (its ``pass_grade``, else
+    the default), as every grade computation reads it."""
+    return int(effective_grade_scale(resolve_grade_scale(project_config), 100.0)["pass_grade"])
+
+
+def _refresh_pass_flag(
+    metrics: Dict[str, Any], key: str, details: Dict[str, Any], passed: bool
+) -> bool:
+    """Set the pass flag of a directly entered grade where the writer put it
+    (``details.passed`` and the sibling ``<key>_passed``); True when one
+    moved."""
+    changed = False
+    if "passed" in details and details["passed"] != passed:
+        details["passed"] = passed
+        changed = True
+    sibling = f"{key}_passed"
+    if sibling in metrics:
+        flag = 1.0 if passed else 0.0
+        if metrics[sibling] != flag:
+            metrics[sibling] = flag
+            changed = True
+    return changed
+
+
 def _row_grade_key(keys: List[str]) -> str:
     """The in-scope metric key whose grade is the row's grade."""
 
@@ -210,6 +254,15 @@ def _plan_row(
         # From here on the blob IS a grade: it counts toward `graded` even
         # when it cannot be recomputed.
         in_scope = True
+        if key in _DIRECT_GRADE_METRICS:
+            passed = int(stored_grade) >= _pass_grade(project_config)
+            graded_keys.append(key)
+            passed_by_key[key] = passed
+            changed |= _refresh_pass_flag(updated, key, details, passed)
+            if "pass_grade" in details and details["pass_grade"] != _pass_grade(project_config):
+                details["pass_grade"] = _pass_grade(project_config)
+                changed = True
+            continue
         measured = _blob_points_and_total(details)
         if measured is None:
             continue
