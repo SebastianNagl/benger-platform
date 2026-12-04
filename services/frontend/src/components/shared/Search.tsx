@@ -57,6 +57,9 @@ function useAutocomplete({ onNavigate }: { onNavigate: () => void }) {
   // State for real-time project search
   const [projectResults, setProjectResults] = useState<Result[]>([])
   const searchTimeoutRef = useRef<NodeJS.Timeout | null>(null)
+  // The query the latest project search belongs to. A response for any
+  // other query (typed over, or the dialog was closed meanwhile) is dropped.
+  const latestQueryRef = useRef('')
 
   function navigate({ itemUrl }: { itemUrl?: string }) {
     if (!itemUrl || typeof itemUrl !== 'string') {
@@ -131,6 +134,9 @@ function useAutocomplete({ onNavigate }: { onNavigate: () => void }) {
 
       try {
         const response = await projectsAPI.list(1, 10, query.trim(), false)
+        if (latestQueryRef.current !== query) {
+          return
+        }
         const results: Result[] = response.items.map((project: Project) => ({
           url: `/projects/${project.id}`,
           title: project.title,
@@ -140,6 +146,9 @@ function useAutocomplete({ onNavigate }: { onNavigate: () => void }) {
         }))
         setProjectResults(results)
       } catch (error) {
+        if (latestQueryRef.current !== query) {
+          return
+        }
         console.error('Project search failed:', error)
         setProjectResults([])
       }
@@ -160,6 +169,7 @@ function useAutocomplete({ onNavigate }: { onNavigate: () => void }) {
       defaultActiveItemId: 0,
       onStateChange({ state }) {
         setAutocompleteState(state)
+        latestQueryRef.current = state.query
         // Trigger debounced project search when query changes
         if (searchTimeoutRef.current) {
           clearTimeout(searchTimeoutRef.current)
@@ -439,15 +449,13 @@ const SearchInput = forwardRef<
         {...inputProps}
         placeholder={inputProps.placeholder || t('search.placeholder')}
         onKeyDown={(event) => {
-          if (
-            event.key === 'Escape' &&
-            !autocompleteState.isOpen &&
-            autocompleteState.query === ''
-          ) {
-            if (document.activeElement instanceof HTMLElement) {
-              document.activeElement.blur()
-            }
-
+          // Escape closes the whole search in one press, whatever the query
+          // or results. Autocomplete's own Escape handling (hide the
+          // results, then clear the query) calls preventDefault, which the
+          // Dialog treats as "already handled" and so never closes. An
+          // Escape that ends an IME composition stays with the input.
+          if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
+            event.preventDefault()
             onClose()
           } else {
             inputProps.onKeyDown(event)
@@ -480,25 +488,44 @@ function SearchDialog({
   let { autocomplete, autocompleteState } = useAutocomplete({
     onNavigate() {
       onNavigate()
-      setOpen(false)
+      close()
     },
   })
   let pathname = usePathname()
   let searchParams = useSearchParams()
 
+  // Every way out (Escape, Cmd/Ctrl+K, a click outside, picking a result)
+  // ends the search: the query, its results and any pending project search
+  // are dropped, so the next open starts empty. The Dialog then returns
+  // focus to whatever had it before the search opened.
+  function close() {
+    setOpen(false)
+    autocomplete.setQuery('')
+    autocomplete.setIsOpen(false)
+  }
+
   useEffect(() => {
     setOpen(false)
   }, [pathname, searchParams, setOpen])
 
+  // Cmd+K (macOS) / Ctrl+K toggles the search: it opens when closed and
+  // closes when open.
+  let toggleRef = useRef(() => {})
   useEffect(() => {
-    if (open) {
-      return
-    }
-
+    toggleRef.current = open ? close : () => setOpen(true)
+  })
+  useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key === 'k' && (event.metaKey || event.ctrlKey)) {
+      if (
+        event.key.toLowerCase() === 'k' &&
+        (event.metaKey || event.ctrlKey) &&
+        !event.altKey &&
+        !event.shiftKey
+      ) {
         event.preventDefault()
-        setOpen(true)
+        if (!event.repeat) {
+          toggleRef.current()
+        }
       }
     }
 
@@ -507,15 +534,12 @@ function SearchDialog({
     return () => {
       window.removeEventListener('keydown', onKeyDown)
     }
-  }, [open, setOpen])
+  }, [])
 
   return (
     <Dialog
       open={open}
-      onClose={() => {
-        setOpen(false)
-        autocomplete.setQuery('')
-      }}
+      onClose={close}
       className={clsx('fixed inset-0 z-50', className)}
     >
       <DialogBackdrop
@@ -540,7 +564,7 @@ function SearchDialog({
                 ref={inputRef}
                 autocomplete={autocomplete}
                 autocompleteState={autocompleteState}
-                onClose={() => setOpen(false)}
+                onClose={close}
               />
               <div
                 ref={panelRef}

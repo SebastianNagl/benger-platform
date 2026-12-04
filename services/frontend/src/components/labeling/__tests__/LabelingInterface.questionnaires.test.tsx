@@ -267,6 +267,26 @@ describe('before-task questionnaire', () => {
     )
   })
 
+  it('closes the instructions on Escape, leaving the questionnaire', async () => {
+    mockList = [BEFORE]
+    mockDue = { before_task: true }
+    setup()
+
+    render(<LabelingInterface projectId="proj-1" />)
+
+    await screen.findByTestId('before-task-questionnaire')
+    expect(screen.getByText('Read carefully.')).toBeInTheDocument()
+
+    fireEvent.keyDown(document.activeElement ?? document.body, {
+      key: 'Escape',
+    })
+
+    await waitFor(() => {
+      expect(screen.queryByText('Read carefully.')).toBeNull()
+    })
+    expect(screen.getByTestId('before-task-questionnaire')).toBeInTheDocument()
+  })
+
   it('an optional one can be skipped; the timer starts after the skip', async () => {
     mockList = [{ ...BEFORE, required: false }]
     mockDue = { before_task: true }
