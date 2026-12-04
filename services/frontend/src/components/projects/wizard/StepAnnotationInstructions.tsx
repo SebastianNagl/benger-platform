@@ -112,10 +112,7 @@ export function StepAnnotationInstructions({
         >
           <div className="space-y-4">
             {conditionalInstructions.map((variant, index) => (
-              <ItemGroup
-                key={index}
-                data-testid={`wizard-variant-${index}`}
-              >
+              <ItemGroup key={index} data-testid={`wizard-variant-${index}`}>
                 <div className="mb-3 flex items-center justify-between">
                   <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">
                     {t('projects.creation.wizard.step4.variant')} {index + 1}
