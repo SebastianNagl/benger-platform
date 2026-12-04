@@ -9,19 +9,34 @@ that would only produce an error row. Generic row lookup only: what a sheet
 means, how it is checked and when it becomes active belong to the overlay
 that writes ``task_rubrics``.
 
-Selection:
+Selection (:func:`pick_grading_rubric`, the one rule for every reader):
 
 - default: the task's single ``status='active'`` sheet (unique per task,
   ``ux_task_rubrics_one_active``);
 - ``metric_parameters.rubric_selector.generator_model_id``: that generator's
   newest non-archived sheet, the lever for crossed rubric-source x judge
-  designs. On a project with ``rubric_review_required`` only a sheet a person
-  confirmed (``review_state == 'confirmed'``) counts there, so the selector
-  never grades with a sheet that bypassed the check. The default path takes
-  the active sheet as it is: while the flag is on, a sheet is activated only
-  once confirmed (``task_rubric_service.activate_task_rubric``), but
-  switching the flag on leaves a sheet that was already active in place, and
-  it keeps grading.
+  designs. On a project with ``rubric_review_required`` a sheet a person
+  confirmed (``review_state == 'confirmed'``) comes first there. The default
+  path takes the active sheet as it is: while the flag is on, a sheet is
+  activated only once confirmed (``task_rubric_service.activate_task_rubric``),
+  but switching the flag on leaves a sheet that was already active in place,
+  and it keeps grading.
+- unchecked fallback: on a project with ``rubric_review_required`` the check
+  must not keep an answer from its grade. When neither rule above finds a
+  usable sheet (no active one, or none a person confirmed), the task's
+  newest usable sheet nobody reviewed yet (``review_state`` None) grades
+  instead (of the selector's generator on the selector path); a confirmed
+  sheet still comes before it. A sheet a reviewer rejected (any other
+  ``review_state``, e.g. ``unusable``) never grades through the fallback, so
+  a task whose only sheets were rejected has no sheet: its judge is held
+  and graders get ``rubric_missing``. The grade records the sheet it used
+  (``details.rubric_id``), and a sheet edited in the check later is a new
+  row, so such a grade shows up as resting on an older sheet instead of
+  being re-graded silently. On the default path a project without the
+  check keeps the strict rule: there a sheet that is not active was left
+  inactive on purpose. The selector path, with or without the check, skips
+  sheets without a scored step and takes the newest usable sheet of the
+  generator.
 
 Every reader that sizes or runs a sheet judge goes through
 :func:`resolve_grading_rubric`, the cost estimate included, so estimate and
@@ -106,35 +121,104 @@ def _has_scored_step(row) -> bool:
     return any(isinstance(d, dict) and d.get("max_score") is not None for d in criteria.values())
 
 
+def _is_confirmed(row) -> bool:
+    return getattr(row, "review_state", None) == REVIEW_STATE_CONFIRMED
+
+
+def _is_unreviewed(row) -> bool:
+    return getattr(row, "review_state", None) is None
+
+
+def _checked_or_unreviewed(newest):
+    """The newest confirmed sheet of ``newest``, else its newest sheet nobody
+    reviewed yet; a sheet a reviewer rejected never grades here."""
+    return next((r for r in newest if _is_confirmed(r)), None) or next(
+        (r for r in newest if _is_unreviewed(r)), None
+    )
+
+
+def _newest_first(rows) -> list:
+    # created_at can be None on a row that was never flushed (tests); such a
+    # row sorts as the oldest.
+    return sorted(
+        rows,
+        key=lambda r: (
+            getattr(r, "created_at", None) is not None,
+            getattr(r, "created_at", None) or 0,
+        ),
+        reverse=True,
+    )
+
+
+def pick_grading_rubric(
+    rows: Iterable[Any],
+    *,
+    generator: Optional[str] = None,
+    review_required: bool = False,
+):
+    """The sheet a sheet judge grades one task with, picked from ``rows``
+    (that task's ``task_rubrics`` rows, any status), else None. Pure: the
+    selection rule of the module doc. ``generator`` is the selector's
+    ``generator_model_id``; ``review_required`` the project's
+    ``rubric_review_required``."""
+    usable = [
+        r for r in rows or () if getattr(r, "status", None) != "archived" and _has_scored_step(r)
+    ]
+    if generator:
+        own = _newest_first(
+            r for r in usable if getattr(r, "generator_model_id", None) == generator
+        )
+        if not review_required:
+            return own[0] if own else None
+        return _checked_or_unreviewed(own)
+    active = next((r for r in usable if r.status == "active"), None)
+    if active is not None:
+        return active
+    if not review_required:
+        return None
+    return _checked_or_unreviewed(_newest_first(usable))
+
+
+def is_unchecked_fallback(row, *, review_required: bool) -> bool:
+    """Whether ``row``, picked by :func:`pick_grading_rubric`, grades on a
+    project that requires the check without anybody having reviewed it."""
+    return bool(review_required) and row is not None and _is_unreviewed(row)
+
+
+def _selector_generator(metric_parameters) -> Optional[str]:
+    selector = (metric_parameters or {}).get("rubric_selector") or {}
+    generator = selector.get("generator_model_id") if isinstance(selector, dict) else None
+    return generator if generator else None
+
+
+def _strict_pick_found(rows, generator) -> bool:
+    """Whether the rule without the unchecked fallback finds a sheet, which
+    then needs no review flag to be read."""
+    if generator:
+        return False
+    return any(getattr(r, "status", None) == "active" and _has_scored_step(r) for r in rows)
+
+
 def resolve_grading_rubric(db, task, metric_parameters, *, review_required: Optional[bool] = None):
-    """The ``task_rubrics`` row a sheet judge grades ``task`` with, else None.
+    """The ``task_rubrics`` row a sheet judge grades ``task`` with, else None
+    (:func:`pick_grading_rubric` over the task's non-archived rows).
 
     ``review_required`` is the project's ``rubric_review_required`` when the
-    caller already knows it; otherwise it is read (only on the selector path,
-    which is the only one that needs it).
+    caller already knows it; otherwise it is read when the answer depends on
+    it (the selector path, and a task without a usable active sheet).
     """
     from project_models import TaskRubric
 
-    selector = (metric_parameters or {}).get("rubric_selector") or {}
-    generator = selector.get("generator_model_id") if isinstance(selector, dict) else None
-
-    query = db.query(TaskRubric).filter(TaskRubric.task_id == task.id)
+    generator = _selector_generator(metric_parameters)
+    query = db.query(TaskRubric).filter(
+        TaskRubric.task_id == task.id, TaskRubric.status != "archived"
+    )
     if generator:
-        query = query.filter(
-            TaskRubric.generator_model_id == generator,
-            TaskRubric.status != "archived",
-        )
-        if review_required is None:
-            review_required = _project_requires_review(db, task)
-        if review_required:
-            query = query.filter(TaskRubric.review_state == REVIEW_STATE_CONFIRMED)
-        row = query.order_by(TaskRubric.created_at.desc()).first()
-    else:
-        row = query.filter(TaskRubric.status == "active").first()
-
-    if row is None or not _has_scored_step(row):
-        return None
-    return row
+        query = query.filter(TaskRubric.generator_model_id == generator)
+    rows = query.all()
+    if review_required is None and not _strict_pick_found(rows, generator):
+        review_required = _project_requires_review(db, task)
+    return pick_grading_rubric(rows, generator=generator, review_required=bool(review_required))
 
 
 _TASK_ID_CHUNK = 1000
@@ -152,35 +236,26 @@ def resolve_grading_rubric_ids(
     wanted = [str(t) for t in task_ids or () if t]
     if not wanted:
         return {}
-    selector = (metric_parameters or {}).get("rubric_selector") or {}
-    generator = selector.get("generator_model_id") if isinstance(selector, dict) else None
+    generator = _selector_generator(metric_parameters)
+    if review_required is None:
+        project_id = db.query(Task.project_id).filter(Task.id == wanted[0]).scalar()
+        review_required = _project_id_requires_review(db, project_id)
 
-    query = db.query(TaskRubric)
+    query = db.query(TaskRubric).filter(TaskRubric.status != "archived")
     if generator:
-        query = query.filter(
-            TaskRubric.generator_model_id == generator,
-            TaskRubric.status != "archived",
-        )
-        if review_required is None:
-            project_id = db.query(Task.project_id).filter(Task.id == wanted[0]).scalar()
-            review_required = _project_id_requires_review(db, project_id)
-        if review_required:
-            query = query.filter(TaskRubric.review_state == REVIEW_STATE_CONFIRMED)
-        query = query.order_by(TaskRubric.task_id, TaskRubric.created_at.desc())
-    else:
-        query = query.filter(TaskRubric.status == "active")
+        query = query.filter(TaskRubric.generator_model_id == generator)
 
-    rows = []
+    by_task: dict = {}
     for i in range(0, len(wanted), _TASK_ID_CHUNK):
-        rows.extend(query.filter(TaskRubric.task_id.in_(wanted[i : i + _TASK_ID_CHUNK])).all())
+        for row in query.filter(TaskRubric.task_id.in_(wanted[i : i + _TASK_ID_CHUNK])).all():
+            by_task.setdefault(str(row.task_id), []).append(row)
 
     picked: dict = {}
-    for row in rows:
-        task_id = str(row.task_id)
-        if task_id in picked:
-            continue  # the selector path keeps the newest row per task
-        picked[task_id] = row
-    return {task_id: row.id for task_id, row in picked.items() if _has_scored_step(row)}
+    for task_id, rows in by_task.items():
+        row = pick_grading_rubric(rows, generator=generator, review_required=bool(review_required))
+        if row is not None:
+            picked[task_id] = row.id
+    return picked
 
 
 #: Metrics whose judge reads the task's sheet when a config sets
@@ -258,7 +333,9 @@ __all__ = [
     "RUBRIC_MISSING",
     "USE_TASK_RUBRIC_PARAM",
     "is_rubric_judge",
+    "is_unchecked_fallback",
     "metric_reads_task_sheet",
+    "pick_grading_rubric",
     "register_sheet_judge_metric",
     "resolve_grading_rubric",
     "resolve_grading_rubric_ids",

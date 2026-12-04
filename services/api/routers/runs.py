@@ -157,7 +157,9 @@ def _samples_errored(eval_metadata: Optional[Dict[str, Any]]) -> Optional[int]:
 
 #: Run types whose subjects are submitted answers: the human-graded runs and
 #: the grading on submit.
-_SUBMISSION_RUN_TYPES = frozenset({"immediate", "korrektur_falloesung", "korrektur_custom", "korrektur_feedback"})
+_SUBMISSION_RUN_TYPES = frozenset(
+    {"immediate", "korrektur_falloesung", "korrektur_custom", "korrektur_feedback", "korrektur_frei"}
+)
 
 
 def _graded_submissions(eval_metadata: Optional[Dict[str, Any]]) -> bool:

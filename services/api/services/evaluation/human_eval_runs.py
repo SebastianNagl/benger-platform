@@ -3,7 +3,9 @@
 Some evaluation methods (today: `korrektur_falloesung`, the human-graded
 Standard Falllösung correction, `korrektur_custom`, its
 custom-annotation-type sibling, `korrektur_feedback`, the human
-correction of the French exam types on a barème /20, and `korrektur_peer`,
+correction of the French exam types on a barème /20, `korrektur_frei`,
+the free human grade (one Notenpunkte value without a scheme), and
+`korrektur_peer`,
 a participant's feedback-only grading of a fellow participant's submission)
 are not run by a worker against an LLM —
 humans submit grades through the Korrektur queue and each submission
@@ -15,11 +17,11 @@ preserved per-grader history.
 This module owns the find-or-create helper that both
 `POST /evaluations/run` (when the configured metric is human-graded) and
 the extended `submit_falloesung_grade` / `submit_custom_grade` /
-`submit_feedback_grade` endpoints use to resolve the destination run. The
-per-metric partial unique indexes (migration 037 for
+`submit_feedback_grade` / `submit_frei_grade` endpoints use to resolve the
+destination run. The per-metric partial unique indexes (migration 037 for
 `korrektur_falloesung`, 061 for `korrektur_custom`, 122 for
-`korrektur_feedback`, 158 for `korrektur_peer`) make the upsert safe under
-concurrent submits.
+`korrektur_feedback`, 158 for `korrektur_peer`, 177 for `korrektur_frei`)
+make the upsert safe under concurrent submits.
 """
 
 from __future__ import annotations
@@ -43,7 +45,7 @@ from models import EvaluationRun
 # project, no worker involvement) live in /shared/human_graded_metrics.py,
 # re-exported here for the existing importers. Every metric listed there
 # needs a matching partial unique index on evaluation_runs (migrations 037,
-# 061, 122 and 158): the upsert below infers the index from a per-metric
+# 061, 122, 158 and 177): the upsert below infers the index from a per-metric
 # predicate, and without the index the ON CONFLICT clause raises "no unique
 # or exclusion constraint matching the ON CONFLICT specification".
 __all__ = [
@@ -131,7 +133,8 @@ def get_or_create_human_eval_run(
     for korrektur_falloesung, `uq_human_eval_run_per_project_metric_custom`
     for korrektur_custom, `uq_human_eval_run_per_project_metric_feedback`
     for korrektur_feedback, `uq_human_eval_run_per_project_metric_peer` for
-    korrektur_peer).
+    korrektur_peer, `uq_human_eval_run_per_project_metric_frei` for
+    korrektur_frei).
 
     `created_by` is the user who triggered this call and is recorded
     only on first creation; it has no semantic meaning for the ongoing

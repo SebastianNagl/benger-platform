@@ -34,6 +34,7 @@ export interface FeatureFlagAdminRow {
   state: FeatureFlagState
   /** null for a row no loaded package registers */
   default_state: FeatureFlagState | null
+  /** The last admin change of the state or targets; null until one. */
   updated_at: string | null
   targets: FeatureFlagTarget[]
   /** False for a stored row no loaded package registers any more. */

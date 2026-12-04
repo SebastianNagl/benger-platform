@@ -135,24 +135,38 @@ export function StepPrompts({
 
       {/* Template selector */}
       <div>
-        <Label>{t('projects.creation.wizard.step6.templateLabel')}</Label>
-        <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <Label as="span" id="wizard-prompt-template-title">
+          {t('projects.creation.wizard.step6.templateLabel')}
+        </Label>
+        <div
+          className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4"
+          role="group"
+          aria-labelledby="wizard-prompt-template-title"
+        >
           {PROMPT_TEMPLATES.map((template) => (
             <Card
               key={template.id}
               className={cn(
-                'cursor-pointer p-3 transition-colors hover:border-emerald-600',
+                'transition-colors hover:border-emerald-600',
                 promptTemplate === template.id && 'ring-2 ring-emerald-500',
               )}
-              onClick={() => selectTemplate(template)}
-              data-testid={`wizard-prompt-template-${template.id}`}
             >
-              <p className="text-sm font-medium text-zinc-900 dark:text-white">
-                {t(template.nameKey)}
-              </p>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                {t(template.descriptionKey)}
-              </p>
+              {/* A real button: pickable with the keyboard, and it says
+                  whether it is the chosen template. */}
+              <button
+                type="button"
+                onClick={() => selectTemplate(template)}
+                aria-pressed={promptTemplate === template.id}
+                className="flex h-full w-full cursor-pointer flex-col justify-start rounded-lg p-3 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                data-testid={`wizard-prompt-template-${template.id}`}
+              >
+                <span className="block text-sm font-medium text-zinc-900 dark:text-white">
+                  {t(template.nameKey)}
+                </span>
+                <span className="block text-xs text-zinc-500 dark:text-zinc-400">
+                  {t(template.descriptionKey)}
+                </span>
+              </button>
             </Card>
           ))}
         </div>

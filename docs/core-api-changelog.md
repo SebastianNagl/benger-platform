@@ -2813,3 +2813,56 @@ API change).
     anonymous callers reach too, and `feature_flags.deps.require_leaderboards`
     is that gate for `leaderboards`; the extended human leaderboard router
     puts it on its routes.
+2.112 (2026-12-04): the wizard's evaluation-methods edit hook and the wizard
+  state on the Bewertungsbogen entry slot (no migration, additive; frontend
+  only).
+  - `@/lib/extensions`: `registerWizardEvaluationEditHook(hook)`,
+    `getWizardEvaluationEditHook()` and the type `WizardEvaluationEditHook`
+    (`(data) => partial | null`). The evaluation step calls the hook when the
+    user changes the method list by hand (adds or removes a method, renames
+    it, changes its fields or judge model) and merges the partial it returns
+    into the same update; writes by extension slots are not edits. One hook
+    per owner, the newest one whose owner is active counts. The extended
+    edition uses it to mark an exam's grading as set up by hand.
+  - The `ProjectWizardRubricEntry` slot on page 1 also receives `data`, the
+    wizard state, next to `checked` and `onToggle`, so it can step aside
+    where the project type decides the Bewertungsbogen step itself.
+2.113 (2026-12-04): an unchecked sheet no longer keeps an answer from its
+  grade, and the project page has a slot for notices to its editors.
+  - `task_rubric_resolution.pick_grading_rubric(rows, *, generator,
+    review_required)` is the one pure selection rule behind
+    `resolve_grading_rubric` and `resolve_grading_rubric_ids`. On a project
+    with `rubric_review_required`, a task without a usable active sheet (or,
+    on the selector path, without a confirmed sheet of the generator) now
+    grades with its newest usable sheet nobody reviewed yet (`review_state`
+    null) instead of holding the sheet judge; a confirmed sheet still comes
+    first. A sheet a reviewer rejected (e.g. `review_state='unusable'`) never
+    grades through this fallback, so a task whose only sheets were rejected
+    still holds the judge and graders get `rubric_missing`. The grade
+    records the sheet in `details.rubric_id` as before; a sheet edited in
+    the check later is a new row, so such a grade reads as resting on an
+    older sheet. On the default path projects without the check keep the
+    strict rule. The selector path, with or without the check, now skips
+    sheets without a scored step and takes the newest usable sheet of the
+    generator (before, a newest sheet without a scored step meant no sheet).
+  - `task_rubric_resolution.is_unchecked_fallback(row, *, review_required)`
+    says whether a picked sheet grades on such a project without anybody
+    having reviewed it.
+  - Project page slot `project-editor-notices` (props `{ project }`), at
+    the top of the main column, rendered for the project's editors only.
+2.114 (2026-12-04): `korrektur_frei`, the free human Korrektur (margin
+  notes, an overall comment and one Notenpunkte grade 0-18, without a
+  grading scheme), is a human-graded metric.
+  - `HUMAN_GRADED_METRICS` lists it, so `get_or_create_human_eval_run`
+    accepts it and the results read endpoints accept its runs; migration
+    177 adds its partial unique index
+    `uq_human_eval_run_per_project_metric_frei`. `runs` counts its run as
+    one that graded submissions.
+  - Its blob carries `details.grade_points` and `details.passed` but no
+    points (`total_score` / `raw_score`): the grade is entered, not
+    computed, and passed is the fixed pass mark of 4 Notenpunkte, so the
+    Notenschlüssel recompute has nothing to recompute and leaves it alone.
+  - `report_snapshot` names it ("Korrektur (frei)") and ranks it after the
+    barème Korrektur as a headline metric; `_extract_primary_score` reads
+    it after `korrektur_falloesung`; the Korrektur page's tab label is
+    `korrekturWorkflow.metricTabs.korrektur_frei`.

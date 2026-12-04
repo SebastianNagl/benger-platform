@@ -68,7 +68,8 @@ def _extract_primary_score(metrics: Optional[Dict[str, Any]]) -> Optional[float]
     Precedence (handles multi-metric edge cases first, then generic fallback):
     1. llm_judge_custom (pinned for backwards-compat)
     2. Any llm_judge_* numeric key (excluding metadata suffixes)
-    3. korrektur_falloesung (human-graded total score)
+    3. korrektur_falloesung (human-graded total score), then korrektur_frei
+       (the free human grade, Notenpunkte / 18)
     4. score, overall_score (legacy keys)
     5. Generic: first non-metadata, non-error numeric value (covers
        bleu, rouge, meteor, exact_match, accuracy, f1, etc.)
@@ -98,10 +99,11 @@ def _extract_primary_score(metrics: Optional[Dict[str, Any]]) -> Optional[float]
 
     # 3. Domain-specific human-graded metric: takes precedence over generic
     # `score` / `overall_score` so projects using Falllosung-grade headline it.
-    if "korrektur_falloesung" in metrics:
-        coerced = _coerce_metric_value(metrics["korrektur_falloesung"])
-        if coerced is not None:
-            return coerced
+    for key in ("korrektur_falloesung", "korrektur_frei"):
+        if key in metrics:
+            coerced = _coerce_metric_value(metrics[key])
+            if coerced is not None:
+                return coerced
 
     # 4. Legacy generic keys
     for key in ("score", "overall_score"):

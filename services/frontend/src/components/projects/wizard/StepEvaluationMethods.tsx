@@ -2,6 +2,7 @@
 
 import { Alert } from '@/components/shared/Alert'
 import { Badge } from '@/components/shared/Badge'
+import { Collapsible } from '@/components/shared/Collapsible'
 import { Input } from '@/components/shared/Input'
 import { Label } from '@/components/shared/Label'
 import { renderProviderGroupedOptions } from '@/components/shared/ProviderGroupedOptions'
@@ -39,12 +40,12 @@ import {
   localizedEvalConfigName,
 } from '@/lib/evaluation/evalName'
 import { useSlot } from '@/lib/extensions/slots'
+import { getWizardEvaluationEditHook } from '@/lib/extensions/wizardTemplates'
 import { useFeatureFlagMap } from '@/lib/featureFlags'
 import { OutputField } from '@/lib/labelConfig/fieldExtractor'
 import { DEFAULT_MODEL_ID } from '@/lib/modelDefaults'
 import { ChevronDownIcon, ChevronUpIcon } from '@heroicons/react/24/outline'
 import { createElement, Fragment, useMemo, useState } from 'react'
-import { WizardCollapsible } from './WizardCollapsible'
 
 interface StepEvaluationMethodsProps {
   evaluationConfigs: EvaluationConfig[]
@@ -152,11 +153,25 @@ export function StepEvaluationMethods({
   const defaultReference =
     referenceOptions.length > 0 ? referenceOptions[0].value : ''
 
+  // A change the user makes in the method list below. A registered edit
+  // hook (extended: an exam's grading becomes "set up by hand") adds its
+  // partial to the same update; without one it is a plain config change.
+  const editConfigs = (next: EvaluationConfig[]) => {
+    const hook = getWizardEvaluationEditHook()
+    const extra =
+      hook && wizardData && onWizardChange
+        ? hook({ ...wizardData, evaluationConfigs: next })
+        : null
+    if (extra && onWizardChange) {
+      onWizardChange({ ...extra, evaluationConfigs: next })
+    } else {
+      onEvaluationConfigsChange(next)
+    }
+  }
+
   const toggleMetric = (metricKey: string) => {
     if (selectedMetrics.has(metricKey)) {
-      onEvaluationConfigsChange(
-        evaluationConfigs.filter((c) => c.metric !== metricKey),
-      )
+      editConfigs(evaluationConfigs.filter((c) => c.metric !== metricKey))
     } else {
       const def = metricDefinitions[metricKey]
       if (!def) return
@@ -177,7 +192,7 @@ export function StepEvaluationMethods({
         defaultParams.judge_model = DEFAULT_MODEL_ID
       }
 
-      onEvaluationConfigsChange([
+      editConfigs([
         ...evaluationConfigs,
         {
           id: generateEvaluationId(metricKey),
@@ -214,7 +229,7 @@ export function StepEvaluationMethods({
     field: keyof EvaluationConfig,
     value: any,
   ) => {
-    onEvaluationConfigsChange(
+    editConfigs(
       evaluationConfigs.map((c) =>
         c.id === configId ? { ...c, [field]: value } : c,
       ),
@@ -318,7 +333,7 @@ export function StepEvaluationMethods({
             selectedMetrics.has(m),
           ).length
           return (
-            <WizardCollapsible
+            <Collapsible
               key={group.name}
               title={metricGroupLabel(group, t)}
               badge={
@@ -403,6 +418,7 @@ export function StepEvaluationMethods({
                           )}
                           <input
                             type="checkbox"
+                            id={`wizard-metric-${metricKey}-checkbox`}
                             checked={isSelected}
                             onChange={() => toggleMetric(metricKey)}
                             aria-label={metricDisplayName(def, t)}
@@ -441,10 +457,14 @@ export function StepEvaluationMethods({
                               </p>
                             )}
                             <div>
-                              <Label className="text-xs">
+                              <Label
+                                className="text-xs"
+                                htmlFor={`wizard-metric-${config.id}-name`}
+                              >
                                 {t('projects.creation.wizard.step7.name')}
                               </Label>
                               <Input
+                                id={`wizard-metric-${config.id}-name`}
                                 type="text"
                                 value={config.display_name || ''}
                                 placeholder={
@@ -476,7 +496,10 @@ export function StepEvaluationMethods({
 
                             {predictionOptions.length > 0 && (
                               <div>
-                                <Label className="text-xs">
+                                <Label
+                                  className="text-xs"
+                                  htmlFor={`wizard-metric-${config.id}-prediction`}
+                                >
                                   {t(
                                     'projects.creation.wizard.step7.predictionField',
                                   )}
@@ -497,7 +520,9 @@ export function StepEvaluationMethods({
                                     )
                                   }
                                 >
-                                  <SelectTrigger>
+                                  <SelectTrigger
+                                    id={`wizard-metric-${config.id}-prediction`}
+                                  >
                                     <SelectValue />
                                   </SelectTrigger>
                                   <SelectContent>
@@ -526,7 +551,10 @@ export function StepEvaluationMethods({
 
                             {referenceOptions.length > 0 && (
                               <div>
-                                <Label className="text-xs">
+                                <Label
+                                  className="text-xs"
+                                  htmlFor={`wizard-metric-${config.id}-reference`}
+                                >
                                   {t(
                                     'projects.creation.wizard.step7.referenceField',
                                   )}
@@ -546,7 +574,9 @@ export function StepEvaluationMethods({
                                     )
                                   }
                                 >
-                                  <SelectTrigger>
+                                  <SelectTrigger
+                                    id={`wizard-metric-${config.id}-reference`}
+                                  >
                                     <SelectValue />
                                   </SelectTrigger>
                                   <SelectContent>
@@ -566,7 +596,10 @@ export function StepEvaluationMethods({
                             {def.category === LLM_JUDGE_CATEGORY &&
                               models.length > 0 && (
                                 <div>
-                                  <Label className="text-xs">
+                                  <Label
+                                    className="text-xs"
+                                    htmlFor={`wizard-metric-${config.id}-judge-model`}
+                                  >
                                     {t(
                                       'projects.creation.wizard.step7.judgeModel',
                                     )}
@@ -597,7 +630,9 @@ export function StepEvaluationMethods({
                                       )
                                     }
                                   >
-                                    <SelectTrigger>
+                                    <SelectTrigger
+                                      id={`wizard-metric-${config.id}-judge-model`}
+                                    >
                                       <SelectValue
                                         placeholder={t(
                                           'projects.creation.wizard.step7.selectJudgeModel',
@@ -623,7 +658,7 @@ export function StepEvaluationMethods({
                   )
                 })}
               </div>
-            </WizardCollapsible>
+            </Collapsible>
           )
         })}
       </div>
@@ -644,6 +679,11 @@ export function StepEvaluationMethods({
               <div key={index} className="flex items-center gap-2">
                 <input
                   type="color"
+                  id={`wizard-korrektur-label-${index}-color`}
+                  aria-label={t(
+                    'projects.creation.wizard.korrekturLabels.colorLabel',
+                    { number: index + 1 },
+                  )}
                   value={label.background}
                   onChange={(e) => {
                     const updated = [...getKorrekturLabels()]
@@ -657,6 +697,11 @@ export function StepEvaluationMethods({
                 />
                 <Input
                   type="text"
+                  id={`wizard-korrektur-label-${index}-name`}
+                  aria-label={t(
+                    'projects.creation.wizard.korrekturLabels.nameLabel',
+                    { number: index + 1 },
+                  )}
                   value={label.value}
                   onChange={(e) => {
                     const updated = [...getKorrekturLabels()]

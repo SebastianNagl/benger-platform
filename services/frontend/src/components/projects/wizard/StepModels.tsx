@@ -299,6 +299,7 @@ export function StepModels({
         <button
           type="button"
           onClick={() => setShowDefaults(!showDefaults)}
+          aria-expanded={showDefaults}
           className="flex w-full items-center justify-between p-3 text-left"
         >
           <div className="flex items-center gap-2">

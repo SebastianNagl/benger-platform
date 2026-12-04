@@ -96,6 +96,8 @@ _PRIMARY_PREFERENCE = [
     "llm_judge_custom",
     "korrektur_custom",
     "korrektur_feedback",
+    # The free human grade: one Notenpunkte value (value = grade / 18).
+    "korrektur_frei",
     "llm_judge_lexam",
     "llm_judge_classic",
     "accuracy",
@@ -119,6 +121,7 @@ _METRIC_NAMES = {
     # French exam types: value = note / 20 (0-1 scale, never Notenpunkte).
     "korrektur_feedback": "Korrektur (Barème /20)",
     "korrektur_classic": "Korrektur (Classic)",
+    "korrektur_frei": "Korrektur (frei)",
     "llm_judge_rubric": "LLM Custom Rubric",
     "llm_judge_lexam": "LEXam Judge (DE)",
     "llm_judge_classic": "Classic LLM Judge",

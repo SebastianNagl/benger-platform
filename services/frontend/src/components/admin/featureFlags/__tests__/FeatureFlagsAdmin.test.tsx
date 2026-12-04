@@ -380,6 +380,11 @@ describe('FeatureFlagsAdmin', () => {
     })
     mockRemoveTarget.mockResolvedValueOnce(undefined)
     await renderLoaded()
+    const card = screen.getByTestId('ff-row-extension.compliance')
+    // No admin has changed this flag yet, so it shows no change date.
+    expect(
+      within(card).queryByText(/featureFlagsConsole\.updatedAt/),
+    ).not.toBeInTheDocument()
     const allowlist = screen.getByTestId('ff-allowlist-extension.compliance')
     expect(allowlist).toHaveTextContent('Kluge Eule (Erika Muster)')
     expect(allowlist).toHaveTextContent('Uni A')
@@ -399,6 +404,9 @@ describe('FeatureFlagsAdmin', () => {
       }),
     )
     expect(await screen.findByTestId('ff-target-t-org-b')).toBeInTheDocument()
+    expect(
+      within(card).getByText(/featureFlagsConsole\.updatedAt/),
+    ).toBeInTheDocument()
 
     fireEvent.click(screen.getByTestId('ff-target-remove-t-user'))
     await waitFor(() =>

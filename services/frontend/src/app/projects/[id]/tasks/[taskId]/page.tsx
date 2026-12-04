@@ -80,7 +80,7 @@ export default function TaskDetailPage({ params }: TaskDetailPageProps) {
   const [task, setTask] = useState<Task | null>(null)
   const [loading, setLoading] = useState(true)
   // The read was refused with 403 exam_not_ready (a participant of an exam
-  // whose grading sheet is still being checked), not a missing task.
+  // that still lacks a grading sheet), not a missing task.
   const [examNotReady, setExamNotReady] = useState(false)
   const [showAnnotations, setShowAnnotations] = useState(false)
   const [annotations, setAnnotations] = useState<any[]>([])
@@ -283,7 +283,7 @@ export default function TaskDetailPage({ params }: TaskDetailPageProps) {
                   href: `/projects/${projectId}/data`,
                 },
                 {
-                  label: t('tasks.detail.taskBreadcrumb', {
+                  label: t('tasks.detail.taskLabel', {
                     id: shortTaskLabel(task),
                   }),
                   href: `/projects/${projectId}/tasks/${task.id}`,
@@ -310,7 +310,7 @@ export default function TaskDetailPage({ params }: TaskDetailPageProps) {
             <div className="rounded-lg border border-zinc-200 bg-white p-4 shadow-sm sm:p-6 dark:border-zinc-800 dark:bg-zinc-900">
               <div className="mb-4">
                 <h2 className="text-xl font-semibold wrap-anywhere text-zinc-900 dark:text-white">
-                  {t('tasks.detail.taskHeading', { id: shortTaskLabel(task) })}
+                  {t('tasks.detail.taskLabel', { id: shortTaskLabel(task) })}
                 </h2>
                 <p
                   className="mt-0.5 font-mono text-xs wrap-anywhere text-zinc-500 dark:text-zinc-400"
@@ -381,7 +381,7 @@ export default function TaskDetailPage({ params }: TaskDetailPageProps) {
                       value={editedData}
                       onChange={(e) => setEditedData(e.target.value)}
                       rows={10}
-                      className="w-full bg-zinc-50 font-mono text-sm text-zinc-900 dark:bg-zinc-800 dark:text-white"
+                      className="font-mono"
                       placeholder={t('tasks.detail.editDataPlaceholder')}
                     />
                     <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">

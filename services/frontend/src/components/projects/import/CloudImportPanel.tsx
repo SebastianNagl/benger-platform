@@ -41,7 +41,7 @@ import {
   DocumentIcon,
   FolderIcon,
 } from '@heroicons/react/24/outline'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 
 export interface CloudImportSelection {
   organizationId: string
@@ -109,6 +109,7 @@ export function CloudImportPanel({
   const { t, locale } = useI18n()
   const { addToast } = useToast()
   const { organizations } = useAuth()
+  const fieldId = useId()
   const { startProgress, updateProgress, completeProgress } = useProgress()
 
   const [organizationId, setOrganizationId] = useState<string>(
@@ -390,7 +391,10 @@ export function CloudImportPanel({
       {/* Org + connection pickers */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div>
-          <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+          <label
+            htmlFor={`${fieldId}-org`}
+            className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300"
+          >
             {t('dataImport.cloud.organization')}
           </label>
           <Select
@@ -398,7 +402,10 @@ export function CloudImportPanel({
             value={organizationId}
             onValueChange={handleOrgChange}
           >
-            <SelectTrigger data-testid="cloud-import-org-select">
+            <SelectTrigger
+              id={`${fieldId}-org`}
+              data-testid="cloud-import-org-select"
+            >
               <SelectValue
                 placeholder={t('dataImport.cloud.selectOrganization')}
               />
@@ -413,7 +420,10 @@ export function CloudImportPanel({
           </Select>
         </div>
         <div>
-          <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+          <label
+            htmlFor={`${fieldId}-connection`}
+            className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300"
+          >
             {t('dataImport.cloud.connection')}
           </label>
           <Select
@@ -422,7 +432,10 @@ export function CloudImportPanel({
             onValueChange={handleConnectionChange}
             disabled={!organizationId || connectionsLoading}
           >
-            <SelectTrigger data-testid="cloud-import-connection-select">
+            <SelectTrigger
+              id={`${fieldId}-connection`}
+              data-testid="cloud-import-connection-select"
+            >
               <SelectValue
                 placeholder={
                   connectionsLoading

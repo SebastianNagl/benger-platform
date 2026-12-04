@@ -614,6 +614,22 @@ describe('ProjectListTable', () => {
   })
 
   describe('Row Selection', () => {
+    it('names the select-all and row checkboxes', () => {
+      ;(useProjectStore as unknown as jest.Mock).mockReturnValue({
+        ...defaultStoreState,
+        projects: mockProjects,
+      })
+
+      render(<ProjectListTable />)
+
+      expect(
+        screen.getByRole('checkbox', { name: 'Select all projects' }),
+      ).toBe(screen.getByTestId('projects-table-header-checkbox'))
+      expect(
+        screen.getByTestId('projects-table-checkbox-1'),
+      ).toHaveAccessibleName(`Select project “${mockProjects[0].title}”`)
+    })
+
     it('should select individual project', () => {
       ;(useProjectStore as unknown as jest.Mock).mockReturnValue({
         ...defaultStoreState,

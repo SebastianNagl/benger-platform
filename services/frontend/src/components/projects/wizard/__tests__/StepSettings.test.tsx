@@ -379,3 +379,39 @@ describe('StepSettings: accessible names', () => {
     )
   })
 })
+
+describe('StepSettings: accessible names', () => {
+  const k = 'projects.creation.wizard.stepSettings.'
+
+  it('labels the annotation count pickers with their captions', () => {
+    renderStep()
+    expect(screen.getByLabelText(`${k}maxAnnotations`)).toBe(
+      screen.getByTestId('wizard-setting-max-annotations'),
+    )
+    expect(screen.getByLabelText(`${k}minAnnotations`)).toBe(
+      screen.getByTestId('wizard-setting-min-annotations'),
+    )
+  })
+
+  it('gives the time limit field an id and binds every label', () => {
+    const { container } = renderStep({
+      annotation_time_limit_enabled: true,
+      annotation_time_limit_seconds: 1800,
+    })
+    expect(
+      screen.getByRole('spinbutton', { name: new RegExp(`${k}timeLimit`) }),
+    ).toHaveAttribute('id', 'wizard-setting-time-limit-minutes')
+    for (const label of container.querySelectorAll('label')) {
+      expect((label as HTMLLabelElement).control).toBeInstanceOf(HTMLElement)
+    }
+  })
+
+  it('names the access window switch by its visible title and hint', () => {
+    renderStep()
+    const toggle = screen.getByTestId('access-window-toggle')
+    expect(toggle).toHaveAccessibleName('project.settings.accessWindow.title')
+    expect(toggle).toHaveAccessibleDescription(
+      'project.settings.accessWindow.hint',
+    )
+  })
+})

@@ -174,6 +174,19 @@ describe('CloudImportPanel — pickers', () => {
     ).not.toBeInTheDocument()
   })
 
+  it('labels the organization and connection pickers', async () => {
+    mockOrganizations = [ORG_A]
+    render(<CloudImportPanel mode="select" />)
+    expect(screen.getByLabelText('dataImport.cloud.organization')).toBe(
+      screen.getByTestId('cloud-import-org-select'),
+    )
+    await waitFor(() =>
+      expect(screen.getByLabelText('dataImport.cloud.connection')).toBe(
+        screen.getByTestId('cloud-import-connection-select'),
+      ),
+    )
+  })
+
   it('auto-selects a single org and loads its connections', async () => {
     mockOrganizations = [ORG_A]
     render(<CloudImportPanel mode="select" />)

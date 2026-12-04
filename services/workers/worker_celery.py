@@ -199,6 +199,12 @@ else:
 app.conf.broker_url = os.getenv("CELERY_BROKER_URL", broker_url)
 app.conf.result_backend = os.getenv("CELERY_RESULT_BACKEND", result_backend)
 
+# Heartbeat file the container healthchecks read (scripts/worker_healthcheck.sh)
+# instead of running `celery inspect ping`; see worker_liveness.py.
+from worker_liveness import LivenessHeartbeat  # noqa: E402
+
+app.steps["consumer"].add(LivenessHeartbeat)
+
 
 # Extension activation context per task (core 2.42). The API (and any task
 # that dispatches further tasks) adds the header ``benger_ext_ctx`` =

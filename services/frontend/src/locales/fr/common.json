@@ -193,7 +193,9 @@
       "organization": "Organisation",
       "tasks": "Tâches",
       "annotations": "ANNOTATIONS",
-      "progress": "Avancement"
+      "progress": "Avancement",
+      "selectAll": "Sélectionner tous les projets",
+      "selectProject": "Sélectionner le projet « {title} »"
     },
     "noProjects": "Aucun projet trouvé",
     "noArchivedProjects": "Aucun projet archivé.",
@@ -331,6 +333,7 @@
           "icon": {
             "title": "Icône",
             "help": "Affichée dans les listes, l'en-tête du projet et sous « Découvrir ». Sans choix, l'icône du type est utilisée.",
+            "customLabel": "Symbole personnalisé",
             "clickToEdit": "Cliquer pour modifier"
           },
           "groupScopeNoRights": "Vous ne pouvez pas créer de projets dans cette organisation : votre rôle dans l'organisation et dans vos groupes est annotateur."
@@ -405,7 +408,8 @@
           "showSkipButton": "Afficher le bouton Passer",
           "showSkipButtonHint": "Permettre aux annotateurs de passer des tâches",
           "weightError": "La somme des poids doit être de 100 % (actuellement {sum} %)",
-          "addVariant": "Ajouter une variante"
+          "addVariant": "Ajouter une variante",
+          "removeVariant": "Supprimer la variante {number}"
         },
         "step5": {
           "title": "Choisir les modèles LLM",
@@ -590,6 +594,8 @@
           "description": "Couleurs et noms des surlignages que les correcteurs peuvent utiliser pour commenter.",
           "namePlaceholder": "Nom de l'étiquette",
           "remove": "Supprimer l'étiquette",
+          "colorLabel": "Couleur du label {number}",
+          "nameLabel": "Nom du label {number}",
           "add": "+ Ajouter une étiquette"
         },
         "variantIdPlaceholder": "par ex. variant_a",
@@ -1666,8 +1672,7 @@
       "invalidJson": "Format JSON non valide",
       "confirmSkip": "Voulez-vous vraiment ignorer cette tâche ?",
       "taskSkipped": "Tâche ignorée avec succès",
-      "taskBreadcrumb": "Tâche {id}",
-      "taskHeading": "Tâche n°{id}",
+      "taskLabel": "Tâche {id}",
       "annotationCount": "Cette tâche comporte {count} annotation(s).",
       "loadFailed": "Impossible de charger la tâche",
       "noAnnotationsAvailable": "Aucune annotation disponible pour cette tâche",
@@ -1681,7 +1686,7 @@
       "notFound": "Tâche introuvable",
       "notFoundDescription": "La tâche recherchée n'existe pas.",
       "backToDataManager": "Retour au gestionnaire de données",
-      "heading": "Tâche n°{id} - Métadonnées",
+      "heading": "Tâche {id} - Métadonnées",
       "title": "Métadonnées de la tâche",
       "edit": "Modifier",
       "saving": "Enregistrement...",
@@ -5956,7 +5961,7 @@
       "attemptedReadOnly": "Remise antérieure. Consultation uniquement, aucune modification possible."
     },
     "examNotReady": {
-      "description": "Cet examen n'est pas encore disponible, car sa grille d'évaluation est encore en cours de vérification."
+      "description": "Cet examen n'est pas encore disponible, car il lui manque encore une grille d'évaluation."
     },
     "textAreaPlaceholder": "Saisissez votre réponse ..."
   },
@@ -7211,7 +7216,8 @@
       "korrektur_classic": "Commentaires (classique)",
       "korrektur_falloesung": "Notations (résolution de cas)",
       "korrektur_custom": "Notations (grille d'évaluation)",
-      "korrektur_feedback": "Notations (barème /20)"
+      "korrektur_feedback": "Notations (barème /20)",
+      "korrektur_frei": "Notations (libre)"
     },
     "itemFilter": {
       "label": "Statut",

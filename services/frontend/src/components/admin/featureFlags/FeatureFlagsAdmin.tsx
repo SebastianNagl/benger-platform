@@ -244,7 +244,12 @@ export function FeatureFlagsAdmin() {
     setBusy(row.name)
     try {
       const target = await featureFlagsAPI.addTarget(row.name, body)
-      replaceRow(row.name, (r) => ({ ...r, targets: [...r.targets, target] }))
+      // The server records the change at the same moment.
+      replaceRow(row.name, (r) => ({
+        ...r,
+        targets: [...r.targets, target],
+        updated_at: new Date().toISOString(),
+      }))
       addToast(
         t(`${K}.targetAdded`, { target: targetLabel(target) }),
         'success',
@@ -267,6 +272,7 @@ export function FeatureFlagsAdmin() {
       replaceRow(row.name, (r) => ({
         ...r,
         targets: r.targets.filter((x) => x.id !== target.id),
+        updated_at: new Date().toISOString(),
       }))
       addToast(
         t(`${K}.targetRemoved`, { target: targetLabel(target) }),

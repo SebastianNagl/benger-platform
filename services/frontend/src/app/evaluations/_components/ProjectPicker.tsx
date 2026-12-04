@@ -8,6 +8,7 @@
  */
 
 import { Button } from '@/components/shared/Button'
+import { Input } from '@/components/shared/Input'
 import { useI18n } from '@/contexts/I18nContext'
 import { projectsAPI } from '@/lib/api/projects'
 import type { Project } from '@/types/labelStudio'
@@ -147,13 +148,12 @@ export function ProjectPicker({
           data-testid="project-picker-panel"
         >
           <div className="border-b border-zinc-200 p-2 dark:border-zinc-700">
-            <input
+            <Input
               type="search"
               value={list.search}
               onChange={(e) => list.setSearch(e.target.value)}
               placeholder={t('evaluation.viewer.filters.searchProjects')}
               aria-label={t('evaluation.viewer.filters.searchProjects')}
-              className="w-full rounded-md border border-zinc-300 bg-white px-2.5 py-1.5 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 focus:outline-none dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100"
               data-testid="project-picker-search"
               autoFocus
             />

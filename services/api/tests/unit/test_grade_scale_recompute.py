@@ -279,6 +279,25 @@ class TestOutOfScopeRows:
         assert updated is None and row_passed is None and sources == set()
 
 
+def test_a_free_grade_is_never_rewritten_by_a_key_change():
+    """korrektur_frei stores the Notenpunkte the grader gave and passed by
+    the fixed pass mark of 4; with no points behind it a key change has
+    nothing to recompute, also when the key's own pass mark differs."""
+    metrics = {
+        "korrektur_frei": {
+            "value": 5 / 18,
+            "method": "korrektur_frei",
+            "details": {"grade_points": 5, "passed": True, "overall_assessment": "Knapp."},
+            "error": None,
+        },
+        "korrektur_frei_grade_points": 5.0,
+        "korrektur_frei_passed": 1.0,
+    }
+    key = copy.deepcopy(UEBUNGSKLAUSUR)
+    key["grade_scale"]["pass_grade"] = 6
+    assert _plan_row(metrics, True, key, {}) == (True, None, None, set())
+
+
 class TestSiblingMetrics:
     def test_siblings_are_refreshed_when_the_writer_put_them_there(self):
         metrics = _rubric_lane(grade_points=10)

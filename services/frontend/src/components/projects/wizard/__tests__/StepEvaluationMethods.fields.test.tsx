@@ -185,3 +185,43 @@ describe('a project with no fields yet', () => {
     ).toBeInTheDocument()
   })
 })
+
+describe('field mapping labels', () => {
+  it('binds the name, prediction and reference captions to their fields', () => {
+    const { container } = setupExpanded('bleu')
+    const s7 = 'projects.creation.wizard.step7.'
+    expect(screen.getByLabelText(`${s7}name`)).toBe(
+      screen.getByTestId('wizard-metric-name-bleu'),
+    )
+    expect(screen.getByLabelText(`${s7}predictionField`).tagName).toBe('SELECT')
+    expect(screen.getByLabelText(`${s7}referenceField`).tagName).toBe('SELECT')
+    for (const label of container.querySelectorAll('label')) {
+      expect((label as HTMLLabelElement).control).toBeInstanceOf(HTMLElement)
+    }
+  })
+})
+
+describe('Korrektur (Classic) highlight labels', () => {
+  it('names the colour and name field of each label after its number', () => {
+    setup({
+      evaluationConfigs: [
+        {
+          id: 'korrektur_classic-1',
+          metric: 'korrektur_classic',
+          prediction_fields: [],
+          reference_fields: [],
+          enabled: true,
+          metric_parameters: {
+            highlight_labels: [{ value: 'Error', background: '#ff6b6b' }],
+          },
+        } as EvaluationConfig,
+      ],
+    })
+    const k = 'projects.creation.wizard.korrekturLabels.'
+    expect(screen.getByLabelText(`${k}colorLabel`)).toHaveAttribute(
+      'id',
+      'wizard-korrektur-label-0-color',
+    )
+    expect(screen.getByLabelText(`${k}nameLabel`)).toHaveValue('Error')
+  })
+})

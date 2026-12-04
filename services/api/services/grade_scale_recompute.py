@@ -22,6 +22,9 @@ are out of scope by the same rule: their note /20 lives in
 ``details.grade`` and is computed from the barème, not from the 0-18
 Notenschlüssel, so they never carry ``grade_points`` and a key change can
 never rewrite them.
+The free human grade (``korrektur_frei``) does carry ``grade_points`` but
+no points behind it: the grade is entered directly and passes at the fixed
+4 Notenpunkte, so with nothing to recompute a key change leaves it alone.
 
 Points and total per blob (the two grading lanes name them differently)::
 

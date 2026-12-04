@@ -193,7 +193,9 @@
       "organization": "Organization",
       "tasks": "Tasks",
       "annotations": "ANNOTATIONS",
-      "progress": "Progress"
+      "progress": "Progress",
+      "selectAll": "Select all projects",
+      "selectProject": "Select project “{title}”"
     },
     "noProjects": "No projects found",
     "noArchivedProjects": "No archived projects.",
@@ -331,6 +333,7 @@
           "icon": {
             "title": "Icon",
             "help": "Shown in lists, the project header and under “Discover”. Without a choice the type icon is used.",
+            "customLabel": "Custom icon",
             "clickToEdit": "Click to edit"
           },
           "groupScopeNoRights": "You cannot create projects in this organization: your role in the organization and in your groups is annotator."
@@ -405,7 +408,8 @@
           "showSkipButton": "Show Skip Button",
           "showSkipButtonHint": "Allow annotators to skip tasks",
           "weightError": "Weights must sum to 100% (currently {sum}%)",
-          "addVariant": "Add Variant"
+          "addVariant": "Add Variant",
+          "removeVariant": "Remove variant {number}"
         },
         "step5": {
           "title": "Select LLM Models",
@@ -590,6 +594,8 @@
           "description": "Colors and names of the highlights graders can use when commenting.",
           "namePlaceholder": "Label name",
           "remove": "Remove label",
+          "colorLabel": "Color of label {number}",
+          "nameLabel": "Name of label {number}",
           "add": "+ Add label"
         },
         "variantIdPlaceholder": "e.g., variant_a",
@@ -1666,8 +1672,7 @@
       "invalidJson": "Invalid JSON format",
       "confirmSkip": "Are you sure you want to skip this task?",
       "taskSkipped": "Task skipped successfully",
-      "taskBreadcrumb": "Task {id}",
-      "taskHeading": "Task #{id}",
+      "taskLabel": "Task {id}",
       "annotationCount": "This task has {count} annotation(s).",
       "loadFailed": "Failed to load task",
       "noAnnotationsAvailable": "No annotations available for this task",
@@ -1681,7 +1686,7 @@
       "notFound": "Task not found",
       "notFoundDescription": "The task you're looking for doesn't exist.",
       "backToDataManager": "Back to Data Manager",
-      "heading": "Task #{id} - Metadata",
+      "heading": "Task {id} - Metadata",
       "title": "Task Metadata",
       "edit": "Edit",
       "saving": "Saving...",
@@ -5956,7 +5961,7 @@
       "attemptedReadOnly": "Past submission. View only, no further changes."
     },
     "examNotReady": {
-      "description": "This exam is not released yet because its grading sheet is still being checked."
+      "description": "This exam is not released yet because a grading sheet is still missing."
     },
     "textAreaPlaceholder": "Enter your answer ..."
   },
@@ -7092,7 +7097,8 @@
       "korrektur_classic": "Comments (Classic)",
       "korrektur_falloesung": "Grades (Falllösung)",
       "korrektur_custom": "Grades (grading sheet)",
-      "korrektur_feedback": "Grades (barème /20)"
+      "korrektur_feedback": "Grades (barème /20)",
+      "korrektur_frei": "Grades (free)"
     },
     "itemFilter": {
       "label": "Status",

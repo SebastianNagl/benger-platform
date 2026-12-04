@@ -131,6 +131,51 @@ export function _resetWizardKindPresets() {
 }
 
 /**
+ * Evaluation-methods edit hook — called by the wizard's evaluation step when
+ * the user changes the list of evaluation methods by hand (adds or removes a
+ * method, renames it, changes its fields or judge model). It receives the
+ * wizard state with the edited `evaluationConfigs` and returns a partial
+ * merged into the same update, or null. The extended edition uses it to
+ * mark an exam's grading as set up by hand, so nothing derives or swaps the
+ * methods afterwards. Writes by extension slots are not edits. One hook per
+ * owner; the newest one whose owner is active counts.
+ */
+export type WizardEvaluationEditHook = (
+  data: Record<string, any>,
+) => Record<string, any> | null
+
+const EVALUATION_EDIT_HOOK = 'evaluation-methods-edited'
+const evaluationEditHooks: RegistrationStacks<WizardEvaluationEditHook> =
+  new Map()
+const evaluationEditHookOwners: RegistrationOwners = new Map()
+
+export function registerWizardEvaluationEditHook(
+  hook: WizardEvaluationEditHook,
+) {
+  recordRegistration(
+    evaluationEditHookOwners,
+    'wizard evaluation edit hook',
+    EVALUATION_EDIT_HOOK,
+  )
+  pushRegistration(evaluationEditHooks, EVALUATION_EDIT_HOOK, hook)
+}
+
+export function getWizardEvaluationEditHook():
+  WizardEvaluationEditHook | undefined {
+  return resolveRegistration(
+    evaluationEditHooks,
+    EVALUATION_EDIT_HOOK,
+    isOwnerActive,
+  )
+}
+
+/** Test helper. */
+export function _resetWizardEvaluationEditHook() {
+  evaluationEditHooks.clear()
+  evaluationEditHookOwners.clear()
+}
+
+/**
  * Project types — extra options for the wizard's project-type picker next
  * to the three built-in ones (Generisch / Klausur / Kartenstapel, always
  * shown). A registered type is a flavour of a base kind: the project is

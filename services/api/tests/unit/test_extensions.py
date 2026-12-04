@@ -285,7 +285,14 @@ class TestExtensionLoader:
         # sheet_default_grade_scale).
         # 2.111 adds the flag state everyone_except and the platform flag
         # leaderboards (feature_flags.deps.require_leaderboards).
-        assert CORE_API_VERSION == "2.111"
+        # 2.112 adds the wizard's evaluation-methods edit hook
+        # (registerWizardEvaluationEditHook) and the wizard state on the
+        # ProjectWizardRubricEntry slot.
+        # 2.113 adds task_rubric_resolution.pick_grading_rubric (an unchecked
+        # sheet no longer keeps an answer from its grade) and the project
+        # page's editor notice slot.
+        # 2.114 adds the korrektur_frei human metric (migration 177).
+        assert CORE_API_VERSION == "2.114"
 
     def test_tasks_with_feedback_for_user_empty_without_package(self):
         """Community edition: no human-feedback workflow -> empty set."""

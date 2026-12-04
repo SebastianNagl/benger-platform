@@ -31,6 +31,9 @@ user/organization is 422; a target that already exists is 409
 ``target_exists``; a target naming a user or organization that does not
 exist is 404 ``user_not_found`` / ``organization_not_found``. Every write
 drops the cached snapshot.
+
+``updated_at`` is the time of the last admin change (state or targets) and
+null for a flag no admin has changed yet.
 """
 
 from __future__ import annotations
@@ -41,7 +44,7 @@ from typing import Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, model_validator
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -151,6 +154,11 @@ async def _ensure_row(db: AsyncSession, definition: FlagDefinition):
     ).scalar_one()
 
 
+def _mark_changed(row) -> None:
+    """Record an admin change of the flag's state or targets."""
+    row.updated_at = func.now()
+
+
 def _target_out(target, user, org) -> FlagTargetOut:
     if target.user_id:
         return FlagTargetOut(
@@ -197,7 +205,7 @@ def _flag_out(definition: FlagDefinition, row, targets: List[FlagTargetOut]) -> 
         owner=flag_owner(definition.name),
         state=getattr(row, "state", None) or definition.default_state,
         default_state=definition.default_state,
-        updated_at=getattr(row, "updated_at", None) or getattr(row, "created_at", None),
+        updated_at=getattr(row, "updated_at", None),
         targets=targets if row is not None else [],
         registered=True,
         is_master=is_master(definition.name),
@@ -212,7 +220,7 @@ def _unregistered_out(row, targets: List[FlagTargetOut]) -> FlagOut:
         owner=None,
         state=state,
         default_state=None,
-        updated_at=getattr(row, "updated_at", None) or getattr(row, "created_at", None),
+        updated_at=getattr(row, "updated_at", None),
         targets=targets,
         registered=False,
         is_master=row.name.startswith("extension."),
@@ -289,6 +297,7 @@ async def set_feature_flag_state(
     definition = _definition_or_404(name)
     row = await _ensure_row(db, definition)
     row.state = body.state
+    _mark_changed(row)
     await db.commit()
     service.invalidate_cache()
     await db.refresh(row)
@@ -337,6 +346,7 @@ async def add_feature_flag_target(
         created_by=str(admin.id),
     )
     db.add(target)
+    _mark_changed(row)
     try:
         await db.commit()
     except IntegrityError as exc:
@@ -356,16 +366,18 @@ async def remove_feature_flag_target(
     from models import FeatureFlag, FeatureFlagTarget
 
     _definition_or_404(name)
-    target = (
+    found = (
         await db.execute(
-            select(FeatureFlagTarget)
+            select(FeatureFlagTarget, FeatureFlag)
             .join(FeatureFlag, FeatureFlag.id == FeatureFlagTarget.flag_id)
             .where(FeatureFlagTarget.id == target_id, FeatureFlag.name == name)
         )
-    ).scalar_one_or_none()
-    if target is None:
+    ).first()
+    if found is None:
         raise HTTPException(status_code=404, detail={"code": "target_not_found"})
+    target, row = found
     await db.delete(target)
+    _mark_changed(row)
     await db.commit()
     service.invalidate_cache()
     return Response(status_code=204)

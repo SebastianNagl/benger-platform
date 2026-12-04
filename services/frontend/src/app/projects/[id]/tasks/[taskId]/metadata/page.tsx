@@ -167,7 +167,9 @@ export default function TaskMetadataPage({ params }: TaskMetadataPageProps) {
                 href: `/projects/${projectId}/data`,
               },
               {
-                label: `${t('navigation.task')} ${shortTaskLabel(task)}`,
+                label: t('tasks.detail.taskLabel', {
+                  id: shortTaskLabel(task),
+                }),
                 href: `/projects/${projectId}/tasks/${task.id}`,
               },
               {
@@ -234,7 +236,7 @@ export default function TaskMetadataPage({ params }: TaskMetadataPageProps) {
                     value={editedMetadata}
                     onChange={(e) => setEditedMetadata(e.target.value)}
                     rows={10}
-                    className="w-full bg-zinc-50 font-mono text-sm text-zinc-900 dark:bg-zinc-800 dark:text-white"
+                    className="font-mono"
                     placeholder={t('tasks.metadata.jsonPlaceholder')}
                   />
                   <p className="mt-2 text-xs text-zinc-500 dark:text-zinc-400">
