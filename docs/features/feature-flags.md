@@ -49,7 +49,8 @@ Covers the leaderboards: the `/leaderboards` page (model, human annotator
 and co-creation rankings), the student leaderboard (`/student/leaderboard`
 and its sidebar entry), a project's cohort leaderboard (the participant
 card on the project page), their entries in navigation and search, the
-leaderboard changelog entry and the routes `/api/leaderboards/statistics`,
+how-to guide on the leaderboards (links to them in other guides turn into
+plain text), the leaderboard changelog entry and the routes `/api/leaderboards/statistics`,
 `/api/leaderboards/llm-models`, `/api/leaderboards/llm-models/{id}`,
 `/api/projects/{id}/cohort-leaderboard` and the extended edition's
 `/api/leaderboards/annotators`, `/co-creation`, `/my-rank` and

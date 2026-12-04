@@ -232,7 +232,7 @@ def _cache():
     try:
         from redis_cache import cache
 
-        return cache
+        return cache if getattr(cache, "is_available", True) else None
     except ImportError:
         pass
     except Exception:  # pragma: no cover - redis_cache failed to initialize
@@ -263,9 +263,18 @@ def _start_generation(cache) -> Optional[str]:
         logger.warning("feature flags: could not start a cache generation", exc_info=True)
         return None
     if stored is False:
-        logger.warning("feature flags: could not start a cache generation")
+        logger.debug("feature flags: could not start a cache generation")
         return None
     return generation
+
+
+def _read_generation(cache) -> Optional[str]:
+    try:
+        value = cache.get(GENERATION_KEY)
+    except Exception:
+        logger.warning("feature flags: could not read the cache generation", exc_info=True)
+        return None
+    return str(value) if value else None
 
 
 def cache_generation() -> Optional[str]:
@@ -282,14 +291,7 @@ def cache_generation() -> Optional[str]:
     cache = _cache()
     if cache is None:
         return None
-    try:
-        value = cache.get(GENERATION_KEY)
-    except Exception:
-        logger.warning("feature flags: could not read the cache generation", exc_info=True)
-        value = None
-    if value:
-        return str(value)
-    return _start_generation(cache)
+    return _read_generation(cache) or _start_generation(cache)
 
 
 def _snapshot_key(generation: str) -> str:
@@ -297,11 +299,16 @@ def _snapshot_key(generation: str) -> str:
 
 
 def cache_get() -> Optional[Dict[str, Dict]]:
-    generation = cache_generation()
+    """The cached snapshot of the current generation. Read-only: a missing
+    generation is a miss, never a write (workers call this)."""
+    cache = _cache()
+    if cache is None:
+        return None
+    generation = _read_generation(cache)
     if generation is None:
         return None
     try:
-        value = _cache().get(_snapshot_key(generation))
+        value = cache.get(_snapshot_key(generation))
     except Exception:
         logger.warning("feature flags: could not read the cached snapshot", exc_info=True)
         return None

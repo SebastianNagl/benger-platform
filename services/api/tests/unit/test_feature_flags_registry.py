@@ -461,3 +461,30 @@ class TestSnapshotCacheRace:
         tables.targets = []
         fresh = service.load_snapshot_sync(_Session(tables), sync=False)
         assert fresh[registry.LEADERBOARDS]["orgs"] == []
+
+    def test_without_redis_reads_and_writes_log_no_warning(self, mock_redis, caplog):
+        import redis_cache
+
+        redis_cache.cache.is_available = False
+        tables = _FlagTables(STATE_EVERYONE_EXCEPT, orgs=["tum"])
+        with caplog.at_level("WARNING"):
+            service.load_snapshot_sync(_Session(tables), sync=False)
+            service.invalidate_cache()
+        assert [r for r in caplog.records if r.levelno >= 30] == []
+
+    def test_a_worker_read_never_writes_to_redis(self, mock_redis):
+        from feature_flags.worker import worker_snapshot
+
+        tables = _FlagTables(STATE_EVERYONE_EXCEPT, orgs=["tum"])
+        snapshot = worker_snapshot(_Session(tables))
+        assert snapshot[registry.LEADERBOARDS]["orgs"] == ["tum"]
+        assert mock_redis.keys("*") == []
+
+    def test_a_worker_reads_the_snapshot_an_api_reader_cached(self, mock_redis):
+        from feature_flags.worker import worker_snapshot
+
+        tables = _FlagTables(STATE_EVERYONE_EXCEPT, orgs=["tum"])
+        service.load_snapshot_sync(_Session(tables), sync=False)
+        tables.targets = []
+        cached = worker_snapshot(_Session(tables))
+        assert cached[registry.LEADERBOARDS]["orgs"] == ["tum"]

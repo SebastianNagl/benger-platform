@@ -9,12 +9,19 @@ import {
 import Link from 'next/link'
 
 import { useI18n } from '@/contexts/I18nContext'
-import { guideText, type HowToGuide } from '@/lib/howto'
+import {
+  guideText,
+  isPageAvailable,
+  type HowToAvailability,
+  type HowToGuide,
+} from '@/lib/howto'
 
 import { InlineText } from './InlineText'
 
 interface Props {
   guide: HowToGuide
+  /** What is on for the viewer: links to switched-off pages are dropped. */
+  availability: HowToAvailability
 }
 
 /**
@@ -22,12 +29,14 @@ interface Props {
  * short answer, numbered steps, "good to know" tips, pitfalls and related
  * links. Pure over the guide object so the page and tests stay simple.
  */
-export function GuideCard({ guide }: Props) {
+export function GuideCard({ guide, availability }: Props) {
   const { t, locale } = useI18n()
   const { title, summary, steps, tips, pitfalls, links } = guideText(
     guide,
     locale,
   )
+  const linkable = (href: string) => isPageAvailable(href, availability)
+  const relatedLinks = links.filter((link) => linkable(link.href))
 
   return (
     <article
@@ -51,7 +60,7 @@ export function GuideCard({ guide }: Props) {
         </a>
       </h3>
       <p className="mt-2 text-base text-zinc-700 dark:text-zinc-300">
-        <InlineText text={summary} />
+        <InlineText text={summary} linkable={linkable} />
       </p>
 
       {steps.length > 0 && (
@@ -65,7 +74,7 @@ export function GuideCard({ guide }: Props) {
                 {i + 1}
               </span>
               <span>
-                <InlineText text={step} />
+                <InlineText text={step} linkable={linkable} />
               </span>
             </li>
           ))}
@@ -81,7 +90,7 @@ export function GuideCard({ guide }: Props) {
           <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-zinc-700 dark:text-zinc-300">
             {tips.map((tip, i) => (
               <li key={i}>
-                <InlineText text={tip} />
+                <InlineText text={tip} linkable={linkable} />
               </li>
             ))}
           </ul>
@@ -97,16 +106,16 @@ export function GuideCard({ guide }: Props) {
           <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-amber-900 dark:text-amber-200">
             {pitfalls.map((p, i) => (
               <li key={i}>
-                <InlineText text={p} />
+                <InlineText text={p} linkable={linkable} />
               </li>
             ))}
           </ul>
         </div>
       )}
 
-      {links.length > 0 && (
+      {relatedLinks.length > 0 && (
         <div className="mt-4 flex flex-wrap gap-2">
-          {links.map((link) => {
+          {relatedLinks.map((link) => {
             const cls =
               'inline-flex h-8 max-w-full items-center gap-1 rounded-full border border-zinc-200 px-3 text-xs font-medium whitespace-nowrap text-zinc-700 transition hover:border-emerald-400 hover:text-emerald-700 dark:border-zinc-700 dark:text-zinc-300 dark:hover:border-emerald-600 dark:hover:text-emerald-400'
             const body = (

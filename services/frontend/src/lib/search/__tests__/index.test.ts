@@ -193,6 +193,38 @@ describe('buildGuideIndex / buildSearchIndex', () => {
     expect(urls(true)).toContain('/how-to#api-zugaenge')
   })
 
+  it('hides the leaderboards guide only when their flag is off', () => {
+    const urls = (leaderboards?: boolean) =>
+      buildGuideIndex({
+        t,
+        locale: 'de',
+        user: {},
+        organizations: [],
+        leaderboards,
+      }).map((e) => e.url)
+    expect(urls(undefined)).toContain('/how-to#leaderboards')
+    expect(urls(true)).toContain('/how-to#leaderboards')
+    expect(urls(false)).not.toContain('/how-to#leaderboards')
+    expect(urls(false)).toContain('/how-to#reports-learning-stats')
+  })
+
+  it('keeps the reports guide free of leaderboard search terms', () => {
+    const entries = buildGuideIndex({
+      t,
+      locale: 'de',
+      user: {},
+      organizations: [],
+      leaderboards: false,
+    })
+    const reports = (query: string) =>
+      rankSearchResults(entries, query, 50).map((r) => r.url)
+    expect(reports('berichte')).toContain('/how-to#reports-learning-stats')
+    expect(reports('bestenliste')).not.toContain(
+      '/how-to#reports-learning-stats',
+    )
+    expect(reports('bestenliste')).not.toContain('/how-to#leaderboards')
+  })
+
   it('combines pages and guides', () => {
     const all = buildSearchIndex({
       t,

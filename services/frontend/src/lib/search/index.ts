@@ -36,7 +36,7 @@ export interface SearchIndexContext {
   publicApi?: boolean
   /**
    * The leaderboards (feature flag `leaderboards`, on by default). Only
-   * `false` hides their page.
+   * `false` hides their page and guide.
    */
   leaderboards?: boolean
   /** Injected for tests; defaults to the registry. */
@@ -350,6 +350,7 @@ export function buildGuideIndex(ctx: SearchIndexContext): SearchEntry[] {
   const { t, locale } = ctx
   const guides = filterAvailableGuides(ctx.guides ?? getHowToGuides(), {
     publicApi: ctx.publicApi === true,
+    leaderboards: ctx.leaderboards !== false,
   })
   const category = t('search.categories.howto')
   return guides.map((g) => {
