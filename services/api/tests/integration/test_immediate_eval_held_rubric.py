@@ -250,6 +250,36 @@ class TestResolveGradingRubric:
         assert resolve_grading_rubric(test_db, task, params).id == newest.id
         assert resolve_grading_rubric_ids(test_db, [task.id], params) == {task.id: newest.id}
 
+    def test_the_check_required_default_skips_a_rejected_sheet(self, test_db, people):
+        owner, _student = people
+        project = _project(test_db, owner, [SHEET], review_required=True)
+        task = _task(test_db, project)
+        now = datetime.now(timezone.utc)
+        _sheet(test_db, task, status="candidate", review_state="unusable", created_at=now)
+        assert resolve_grading_rubric(test_db, task, {}) is None
+        assert resolve_grading_rubric_ids(test_db, [task.id], {}) == {}
+        unreviewed = _sheet(test_db, task, status="candidate",
+                            created_at=now - timedelta(minutes=5))
+        assert resolve_grading_rubric(test_db, task, {}).id == unreviewed.id
+        assert resolve_grading_rubric_ids(test_db, [task.id], {}) == {task.id: unreviewed.id}
+
+    def test_the_check_required_selector_skips_a_rejected_sheet(self, test_db, people):
+        owner, _student = people
+        project = _project(test_db, owner, [SHEET], review_required=True)
+        task = _task(test_db, project)
+        now = datetime.now(timezone.utc)
+        _sheet(test_db, task, status="candidate", generator="gen-a",
+               review_state="unusable", created_at=now)
+        params = {"rubric_selector": {"generator_model_id": "gen-a"}}
+        assert resolve_grading_rubric(test_db, task, params) is None
+        assert resolve_grading_rubric_ids(test_db, [task.id], params) == {}
+        kept, held = split_held_rubric_judges(test_db, task, [SHEET | {"metric_parameters": params}])
+        assert kept == [] and len(held) == 1
+        unreviewed = _sheet(test_db, task, status="candidate", generator="gen-a",
+                            created_at=now - timedelta(minutes=5))
+        assert resolve_grading_rubric(test_db, task, params).id == unreviewed.id
+        assert resolve_grading_rubric_ids(test_db, [task.id], params) == {task.id: unreviewed.id}
+
     def test_split_keeps_other_metrics_and_order(self, test_db, people):
         owner, _student = people
         project = _project(test_db, owner, [SHEET])

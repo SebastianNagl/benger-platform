@@ -2834,12 +2834,19 @@ API change).
     `resolve_grading_rubric` and `resolve_grading_rubric_ids`. On a project
     with `rubric_review_required`, a task without a usable active sheet (or,
     on the selector path, without a confirmed sheet of the generator) now
-    grades with its newest usable unchecked sheet instead of holding the
-    sheet judge (a confirmed sheet comes before an unconfirmed one). The
-    grade records the sheet in `details.rubric_id` as before; a sheet edited
-    in the check later is a new row, so such a grade reads as resting on an
-    older sheet. Projects without the check keep the strict rule.
+    grades with its newest usable sheet nobody reviewed yet (`review_state`
+    null) instead of holding the sheet judge; a confirmed sheet still comes
+    first. A sheet a reviewer rejected (e.g. `review_state='unusable'`) never
+    grades through this fallback, so a task whose only sheets were rejected
+    still holds the judge and graders get `rubric_missing`. The grade
+    records the sheet in `details.rubric_id` as before; a sheet edited in
+    the check later is a new row, so such a grade reads as resting on an
+    older sheet. On the default path projects without the check keep the
+    strict rule. The selector path, with or without the check, now skips
+    sheets without a scored step and takes the newest usable sheet of the
+    generator (before, a newest sheet without a scored step meant no sheet).
   - `task_rubric_resolution.is_unchecked_fallback(row, *, review_required)`
-    says whether a picked sheet grades without a person having confirmed it.
+    says whether a picked sheet grades on such a project without anybody
+    having reviewed it.
   - Project page slot `project-editor-notices` (props `{ project }`), at
     the top of the main column, rendered for the project's editors only.

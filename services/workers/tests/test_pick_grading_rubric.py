@@ -2,8 +2,9 @@
 
 ``task_rubric_resolution.pick_grading_rubric`` is pure: it picks from a
 task's ``task_rubrics`` rows. On a project that requires the check, a task
-whose sheets all still wait for it grades with its newest usable sheet (a
-confirmed one first) instead of holding the sheet judge; a project without
+whose sheets all still wait for it grades with its newest usable sheet
+nobody reviewed yet (a confirmed one first, a rejected one never) instead of
+holding the sheet judge; a project without
 the check keeps the strict rule (the active sheet, or the selector's newest
 sheet of its generator).
 """
@@ -69,6 +70,14 @@ class TestDefaultPath:
         assert _pick(rows) is None
         assert _pick(rows, review_required=True) == "cand"
 
+    def test_a_rejected_sheet_loses_to_an_older_unreviewed_one(self):
+        rows = [_row("unreviewed"), _row("rejected", review_state="unusable", minutes=5)]
+        assert _pick(rows, review_required=True) == "unreviewed"
+
+    def test_a_task_whose_only_sheets_were_rejected_has_no_sheet(self):
+        rows = [_row("r1", review_state="unusable"), _row("r2", review_state="unusable", minutes=1)]
+        assert _pick(rows, review_required=True) is None
+
     def test_no_rows_no_sheet(self):
         assert _pick([], review_required=True) is None
         assert _pick(None) is None
@@ -98,6 +107,20 @@ class TestSelectorPath:
         ]
         assert _pick(rows, generator="gen-a", review_required=True) == "a-new"
 
+    def test_with_the_check_a_rejected_sheet_loses_to_an_older_unreviewed_one(self):
+        rows = [
+            _row("a-unreviewed", generator="gen-a"),
+            _row("a-rejected", review_state="unusable", generator="gen-a", minutes=5),
+        ]
+        assert _pick(rows, generator="gen-a", review_required=True) == "a-unreviewed"
+
+    def test_with_the_check_only_rejected_sheets_of_the_generator_give_none(self):
+        rows = [
+            _row("a-rejected", review_state="unusable", generator="gen-a"),
+            _row("b", "active", review_state="confirmed", generator="gen-b"),
+        ]
+        assert _pick(rows, generator="gen-a", review_required=True) is None
+
     def test_another_generator_never_stands_in(self):
         rows = [_row("b", "active", review_state="confirmed", generator="gen-b")]
         assert _pick(rows, generator="gen-a", review_required=True) is None
@@ -111,3 +134,5 @@ class TestIsUncheckedFallback:
         assert is_unchecked_fallback(confirmed, review_required=True) is False
         assert is_unchecked_fallback(unchecked, review_required=False) is False
         assert is_unchecked_fallback(None, review_required=True) is False
+        rejected = _row("r", "active", review_state="unusable")
+        assert is_unchecked_fallback(rejected, review_required=True) is False

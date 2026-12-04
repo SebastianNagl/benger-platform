@@ -24,13 +24,19 @@ Selection (:func:`pick_grading_rubric`, the one rule for every reader):
 - unchecked fallback: on a project with ``rubric_review_required`` the check
   must not keep an answer from its grade. When neither rule above finds a
   usable sheet (no active one, or none a person confirmed), the task's
-  newest usable sheet grades instead (of the selector's generator on the
-  selector path), a confirmed one before an unconfirmed one. The grade
-  records the sheet it used (``details.rubric_id``), and a sheet edited in
-  the check later is a new row, so such a grade shows up as resting on an
-  older sheet instead of being re-graded silently. A project without the
+  newest usable sheet nobody reviewed yet (``review_state`` None) grades
+  instead (of the selector's generator on the selector path); a confirmed
+  sheet still comes before it. A sheet a reviewer rejected (any other
+  ``review_state``, e.g. ``unusable``) never grades through the fallback, so
+  a task whose only sheets were rejected has no sheet: its judge is held
+  and graders get ``rubric_missing``. The grade records the sheet it used
+  (``details.rubric_id``), and a sheet edited in the check later is a new
+  row, so such a grade shows up as resting on an older sheet instead of
+  being re-graded silently. On the default path a project without the
   check keeps the strict rule: there a sheet that is not active was left
-  inactive on purpose.
+  inactive on purpose. The selector path, with or without the check, skips
+  sheets without a scored step and takes the newest usable sheet of the
+  generator.
 
 Every reader that sizes or runs a sheet judge goes through
 :func:`resolve_grading_rubric`, the cost estimate included, so estimate and
@@ -119,6 +125,18 @@ def _is_confirmed(row) -> bool:
     return getattr(row, "review_state", None) == REVIEW_STATE_CONFIRMED
 
 
+def _is_unreviewed(row) -> bool:
+    return getattr(row, "review_state", None) is None
+
+
+def _checked_or_unreviewed(newest):
+    """The newest confirmed sheet of ``newest``, else its newest sheet nobody
+    reviewed yet; a sheet a reviewer rejected never grades here."""
+    return next((r for r in newest if _is_confirmed(r)), None) or next(
+        (r for r in newest if _is_unreviewed(r)), None
+    )
+
+
 def _newest_first(rows) -> list:
     # created_at can be None on a row that was never flushed (tests); such a
     # row sorts as the oldest.
@@ -149,23 +167,19 @@ def pick_grading_rubric(
         own = _newest_first(r for r in usable if getattr(r, "generator_model_id", None) == generator)
         if not review_required:
             return own[0] if own else None
-        confirmed = [r for r in own if _is_confirmed(r)]
-        if confirmed:
-            return confirmed[0]
-        return own[0] if own else None
+        return _checked_or_unreviewed(own)
     active = next((r for r in usable if r.status == "active"), None)
     if active is not None:
         return active
     if not review_required:
         return None
-    newest = _newest_first(usable)
-    return next((r for r in newest if _is_confirmed(r)), newest[0] if newest else None)
+    return _checked_or_unreviewed(_newest_first(usable))
 
 
 def is_unchecked_fallback(row, *, review_required: bool) -> bool:
     """Whether ``row``, picked by :func:`pick_grading_rubric`, grades on a
-    project that requires the check without a person having confirmed it."""
-    return bool(review_required) and row is not None and not _is_confirmed(row)
+    project that requires the check without anybody having reviewed it."""
+    return bool(review_required) and row is not None and _is_unreviewed(row)
 
 
 def _selector_generator(metric_parameters) -> Optional[str]:
