@@ -2,6 +2,8 @@
 
 import { Breadcrumb } from '@/components/shared/Breadcrumb'
 import { Button } from '@/components/shared/Button'
+import { Card } from '@/components/shared/Card'
+import { ItemGroup } from '@/components/shared/ItemGroup'
 import { ResponsiveContainer } from '@/components/shared/ResponsiveContainer'
 import { useToast } from '@/components/shared/Toast'
 import { useAuth } from '@/contexts/AuthContext'
@@ -298,7 +300,7 @@ export default function TestNotificationsPage() {
       </div>
 
       {/* Bulk Actions */}
-      <div className="mb-8 rounded-lg border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+      <Card className="mb-8 p-6">
         <h2 className="mb-4 text-lg font-semibold text-zinc-900 dark:text-white">
           {t('admin.testNotifications.bulkActions')}
         </h2>
@@ -336,16 +338,13 @@ export default function TestNotificationsPage() {
             )}
           </Button>
         </div>
-      </div>
+      </Card>
 
       {/* Test Notification Types */}
       <div className="space-y-8">
         {Object.entries(groupedNotifications).map(
           ([category, notifications]) => (
-            <div
-              key={category}
-              className="rounded-lg border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-900"
-            >
+            <Card key={category} className="p-6">
               <h2 className="mb-4 text-lg font-semibold text-zinc-900 dark:text-white">
                 {t('admin.testNotifications.categoryHeader', { category })}
               </h2>
@@ -355,9 +354,9 @@ export default function TestNotificationsPage() {
                   const isLoading = loading === notification.type
 
                   return (
-                    <div
+                    <ItemGroup
                       key={notification.type}
-                      className="flex items-start gap-4 rounded-lg border border-zinc-200 p-4 dark:border-zinc-700"
+                      className="flex items-start gap-4"
                     >
                       <div
                         className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${notification.color}`}
@@ -394,11 +393,11 @@ export default function TestNotificationsPage() {
                           t('admin.testNotifications.generate')
                         )}
                       </Button>
-                    </div>
+                    </ItemGroup>
                   )
                 })}
               </div>
-            </div>
+            </Card>
           ),
         )}
       </div>

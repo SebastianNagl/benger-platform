@@ -10,6 +10,7 @@ import {
 } from '@/components/auth/SignupProfileFields'
 import { VertretbarMarkIcon } from '@/components/brand/VertretbarMark'
 import { LanguageSwitcher, ThemeToggle } from '@/components/layout'
+import { Alert } from '@/components/shared/Alert'
 import { Button } from '@/components/shared/Button'
 import { Input } from '@/components/shared/Input'
 import { LikertScale } from '@/components/shared/LikertScale'
@@ -367,13 +368,12 @@ export default function RegisterPage() {
 
   // Shown atop steps 2–5: these pages collect optional research data.
   const OptionalNotice = () => (
-    <div
-      className="rounded-md border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-700 dark:bg-zinc-800/50"
-      data-testid="register-optional-notice"
-    >
-      <p className="text-sm text-zinc-700 dark:text-zinc-300">
-        {t('register.optionalPageNotice')}
-      </p>
+    <div data-testid="register-optional-notice">
+      <Alert variant="info">
+        <p className="text-sm text-zinc-700 dark:text-zinc-300">
+          {t('register.optionalPageNotice')}
+        </p>
+      </Alert>
     </div>
   )
 

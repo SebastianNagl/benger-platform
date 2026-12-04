@@ -10,6 +10,7 @@
 import { TableCheckbox } from '@/components/projects/TableCheckbox'
 import { UserAvatar } from '@/components/projects/UserAvatar'
 import { Button } from '@/components/shared/Button'
+import { Card } from '@/components/shared/Card'
 import { Input } from '@/components/shared/Input'
 import { Label } from '@/components/shared/Label'
 import {
@@ -209,7 +210,7 @@ export function AssignmentFormBody({
           </Button>
         </div>
 
-        <div className="max-h-48 divide-y overflow-y-auto rounded-lg border">
+        <Card className="max-h-48 divide-y divide-zinc-200 overflow-y-auto dark:divide-zinc-800">
           {annotators.length === 0 ? (
             <div className="p-4 text-center text-sm text-zinc-500">
               {t('tasks.assignment.noUsers')}
@@ -237,7 +238,7 @@ export function AssignmentFormBody({
               </div>
             ))
           )}
-        </div>
+        </Card>
       </div>
 
       <div className="grid grid-cols-2 gap-4">

@@ -17,6 +17,7 @@
 
 'use client'
 
+import { Alert } from '@/components/shared/Alert'
 import { Badge } from '@/components/shared/Badge'
 import { Card } from '@/components/shared/Card'
 import { LoadingSpinner } from '@/components/shared/LoadingSpinner'
@@ -293,21 +294,18 @@ export function StatisticalResultsPanel({
     <div className={`space-y-6 ${className}`}>
       {/* Warnings */}
       {data.warnings && data.warnings.length > 0 && (
-        <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 dark:border-amber-800 dark:bg-amber-900/20">
-          <div className="flex items-start gap-3">
-            <InformationCircleIcon className="h-5 w-5 shrink-0 text-amber-600 dark:text-amber-400" />
-            <div className="space-y-1">
-              {data.warnings.map((warning, idx) => (
-                <p
-                  key={idx}
-                  className="text-sm text-amber-700 dark:text-amber-300"
-                >
-                  {warning}
-                </p>
-              ))}
-            </div>
+        <Alert variant="warning">
+          <div className="space-y-1">
+            {data.warnings.map((warning, idx) => (
+              <p
+                key={idx}
+                className="text-sm text-amber-700 dark:text-amber-300"
+              >
+                {warning}
+              </p>
+            ))}
           </div>
-        </div>
+        </Alert>
       )}
 
       {/* Aggregation Level Indicator */}
@@ -559,15 +557,18 @@ export function StatisticalResultsPanel({
 
               {/* Bonferroni Correction Indicator */}
               {showBonferroniInfo && data.bonferroni_correction && (
-                <div
-                  className={`flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs ${
-                    data.bonferroni_correction.applied
-                      ? 'border border-zinc-200 bg-zinc-50 text-zinc-700 dark:border-zinc-700 dark:bg-zinc-800/50 dark:text-zinc-300'
-                      : 'border border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-300'
-                  }`}
+                <Alert
+                  variant={
+                    data.bonferroni_correction.applied ? 'info' : 'warning'
+                  }
                 >
-                  <InformationCircleIcon className="h-4 w-4" />
-                  <div>
+                  <div
+                    className={`text-xs ${
+                      data.bonferroni_correction.applied
+                        ? 'text-zinc-700 dark:text-zinc-300'
+                        : 'text-amber-700 dark:text-amber-300'
+                    }`}
+                  >
                     {data.bonferroni_correction.applied ? (
                       <>
                         <span className="font-medium">
@@ -609,21 +610,20 @@ export function StatisticalResultsPanel({
                       </>
                     )}
                   </div>
-                </div>
+                </Alert>
               )}
 
               {/* Auto-detect multiple comparisons warning if no bonferroni_correction data */}
               {showBonferroniInfo &&
                 !data.bonferroni_correction &&
                 data.pairwise_comparisons.length > 1 && (
-                  <div className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-700 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-300">
-                    <InformationCircleIcon className="h-4 w-4" />
-                    <span>
+                  <Alert variant="warning">
+                    <p className="text-xs text-amber-700 dark:text-amber-300">
                       {t('evaluation.statisticalResults.considerBonferroni', {
                         count: data.pairwise_comparisons.length,
                       })}
-                    </span>
-                  </div>
+                    </p>
+                  </Alert>
                 )}
             </div>
 

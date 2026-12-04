@@ -12,6 +12,7 @@ import {
   ForestPlot,
   type ForestPlotRow,
 } from '@/components/analysis/ForestPlot'
+import { Card } from '@/components/shared/Card'
 import { useI18n } from '@/contexts/I18nContext'
 import {
   formatInterval,
@@ -143,7 +144,7 @@ export function IntervalTable({
   const th =
     'px-3 py-2 text-left text-xs font-medium tracking-wider text-zinc-500 uppercase dark:text-zinc-400'
   return (
-    <div className="overflow-x-auto rounded-lg border border-zinc-200 dark:border-zinc-800">
+    <Card className="overflow-x-auto">
       <table
         className="min-w-full divide-y divide-zinc-200 text-sm dark:divide-zinc-800"
         data-testid="interval-table"
@@ -202,6 +203,6 @@ export function IntervalTable({
           ))}
         </tbody>
       </table>
-    </div>
+    </Card>
   )
 }

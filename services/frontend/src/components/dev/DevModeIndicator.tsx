@@ -1,5 +1,7 @@
 'use client'
 
+import { Badge } from '@/components/shared/Badge'
+import { Card } from '@/components/shared/Card'
 import { useAuth } from '@/contexts/AuthContext'
 import { useHydration } from '@/contexts/HydrationContext'
 import { useI18n } from '@/contexts/I18nContext'
@@ -34,20 +36,21 @@ export function DevModeIndicator() {
     <>
       {/* Small badge indicator */}
       <div className="fixed right-4 bottom-4 z-50">
-        <button
+        <Badge
+          variant="warning"
           onClick={() => setShowDetails(!showDetails)}
-          className="flex items-center gap-2 rounded-full border border-amber-300 bg-amber-100 px-3 py-1.5 text-xs font-medium text-amber-800 shadow-sm transition-colors duration-200 hover:bg-amber-200 dark:border-amber-700 dark:bg-amber-900/80 dark:text-amber-200 dark:hover:bg-amber-800"
+          className="gap-2"
           title={t('dev.modeIndicator.tooltip')}
         >
           <span className="h-2 w-2 animate-pulse rounded-full bg-amber-500 dark:bg-amber-400"></span>
           {t('dev.modeIndicator.badge')}
-        </button>
+        </Badge>
       </div>
 
       {/* Details popup (only when clicked) */}
       {showDetails && (
         <div className="fixed right-4 bottom-16 z-50 transition-opacity duration-200">
-          <div className="max-w-sm rounded-lg border border-zinc-200 bg-white p-4 shadow-lg dark:border-zinc-700 dark:bg-zinc-800">
+          <Card className="max-w-sm p-4 shadow-lg">
             <div className="mb-2 flex items-start justify-between">
               <h3 className="text-sm font-medium text-zinc-900 dark:text-zinc-100">
                 {t('dev.modeIndicator.title')}
@@ -78,7 +81,7 @@ export function DevModeIndicator() {
                 {user?.is_superadmin ? t('common.yes') : t('common.no')}
               </p>
             </div>
-          </div>
+          </Card>
         </div>
       )}
     </>

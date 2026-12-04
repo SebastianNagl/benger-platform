@@ -1,3 +1,4 @@
+import { Card } from '@/components/shared/Card'
 import { sheetNames } from '@/lib/evaluation/gradingSheets'
 import { formatCount, scaleLabel } from '@/lib/reports/format'
 import type {
@@ -34,18 +35,17 @@ export function MethodsList({
       <SubHeading>{t('reports.view.methods')}</SubHeading>
       <ul className="grid gap-2 sm:grid-cols-2">
         {methods.map((m) => (
-          <li
-            key={m.id}
-            className="rounded-md border border-zinc-200 px-3 py-2 text-sm dark:border-zinc-700"
-          >
-            <div className="font-medium text-zinc-900 dark:text-white">
-              {labelFor(m.id)}
-            </div>
-            <div className="text-xs text-zinc-500 dark:text-zinc-400">
-              {t('reports.view.scale')}: {scaleLabel(m.scale, t)}
-              {' · '}
-              {categoryLabel(m.category, t)}
-            </div>
+          <li key={m.id}>
+            <Card className="h-full px-3 py-2 text-sm">
+              <div className="font-medium text-zinc-900 dark:text-white">
+                {labelFor(m.id)}
+              </div>
+              <div className="text-xs text-zinc-500 dark:text-zinc-400">
+                {t('reports.view.scale')}: {scaleLabel(m.scale, t)}
+                {' · '}
+                {categoryLabel(m.category, t)}
+              </div>
+            </Card>
           </li>
         ))}
       </ul>

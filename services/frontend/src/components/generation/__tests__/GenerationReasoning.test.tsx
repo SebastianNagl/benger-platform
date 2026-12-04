@@ -85,15 +85,16 @@ describe('GenerationReasoning', () => {
       />,
     )
     const section = screen.getByTestId('generation-reasoning')
-    expect(section).not.toHaveAttribute('open')
+    expect(section).toHaveAttribute('data-open', 'false')
+    expect(screen.queryByText('Erst § 433 BGB')).toBeNull()
     await userEvent.click(screen.getByText('View Model Reasoning'))
-    expect(section).toHaveAttribute('open')
+    expect(section).toHaveAttribute('data-open', 'true')
     expect(screen.getByText('Erst § 433 BGB')).toBeInTheDocument()
   })
 })
 
 describe('GenerationResultModal reasoning section', () => {
-  it('shows the reasoning beside the answer without mixing it into the answer', () => {
+  it('shows the reasoning beside the answer without mixing it into the answer', async () => {
     render(
       <GenerationResultModal
         isOpen
@@ -114,6 +115,7 @@ describe('GenerationResultModal reasoning section', () => {
     )
     expect(screen.getByText('Der Anspruch besteht.')).toBeInTheDocument()
     const section = screen.getByTestId('generation-reasoning')
+    await userEvent.click(screen.getByText('View Model Reasoning'))
     expect(section).toHaveTextContent('Erst § 433 BGB prüfen.')
     expect(screen.getByText('Der Anspruch besteht.')).not.toHaveTextContent(
       'Erst § 433 BGB',

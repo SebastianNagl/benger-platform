@@ -29,8 +29,10 @@ import {
 } from '@/components/evaluation/ChartTypeSelector'
 import { DynamicChartRenderer } from '@/components/evaluation/DynamicChartRenderer'
 import { StatisticalResultsPanel } from '@/components/evaluation/StatisticalResultsPanel'
+import { Alert } from '@/components/shared/Alert'
 import { Button } from '@/components/shared/Button'
 import { Card } from '@/components/shared/Card'
+import { FloatingPanel } from '@/components/shared/FloatingPanel'
 import { RunStatusBadge } from '@/components/shared/RunStatusBadge'
 import {
   Select,
@@ -190,8 +192,8 @@ function CheckboxDropdown({
         />
       </Button>
       {open && (
-        <div
-          className="absolute z-50 mt-1 max-h-60 w-64 max-w-[calc(100vw-2rem)] overflow-auto rounded-lg border border-zinc-200 bg-white p-2 shadow-lg dark:border-zinc-700 dark:bg-zinc-800"
+        <FloatingPanel
+          className="absolute z-50 mt-1 max-h-60 w-64 max-w-[calc(100vw-2rem)] overflow-auto p-2"
           data-testid={`${testId}-panel`}
         >
           <button
@@ -224,7 +226,7 @@ function CheckboxDropdown({
               </span>
             </label>
           ))}
-        </div>
+        </FloatingPanel>
       )}
     </div>
   )
@@ -656,13 +658,14 @@ export function AnalysisResultsView({
 
       <div className="space-y-6">
         {listError && (
-          <div
-            className="rounded border border-red-300 bg-red-50 p-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-900/20 dark:text-red-300"
-            role="alert"
-          >
-            {listError === 'forbidden'
-              ? t('analysis.list.forbidden')
-              : t('analysis.list.loadFailed')}
+          <div role="alert">
+            <Alert variant="error">
+              <p className="text-sm text-red-700 dark:text-red-300">
+                {listError === 'forbidden'
+                  ? t('analysis.list.forbidden')
+                  : t('analysis.list.loadFailed')}
+              </p>
+            </Alert>
           </div>
         )}
 
@@ -697,13 +700,14 @@ export function AnalysisResultsView({
         )}
 
         {(runState.kind === 'notFound' || runState.kind === 'error') && (
-          <div
-            className="rounded border border-red-300 bg-red-50 p-4 text-sm text-red-700 dark:border-red-800 dark:bg-red-900/20 dark:text-red-300"
-            data-testid="analysis-run-error"
-          >
-            {runState.kind === 'notFound'
-              ? t('analysis.run.notFound')
-              : runState.message}
+          <div data-testid="analysis-run-error">
+            <Alert variant="error">
+              <p className="text-sm text-red-700 dark:text-red-300">
+                {runState.kind === 'notFound'
+                  ? t('analysis.run.notFound')
+                  : runState.message}
+              </p>
+            </Alert>
           </div>
         )}
 
@@ -742,32 +746,35 @@ export function AnalysisResultsView({
         )}
 
         {run && isRunActive(run.status) && (
-          <div
-            className="rounded border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800 dark:border-amber-900/60 dark:bg-amber-900/20 dark:text-amber-300"
-            role="status"
-            data-testid="analysis-run-active"
-          >
-            {t(`analysis.run.${run.status}`)}
+          <div role="status" data-testid="analysis-run-active">
+            <Alert variant="warning">
+              <p className="text-sm text-amber-800 dark:text-amber-300">
+                {t(`analysis.run.${run.status}`)}
+              </p>
+            </Alert>
           </div>
         )}
 
         {run?.status === 'failed' && (
-          <div
-            className="rounded border border-red-300 bg-red-50 p-4 text-sm text-red-700 dark:border-red-800 dark:bg-red-900/20 dark:text-red-300"
-            role="alert"
-            data-testid="analysis-run-failed"
-          >
-            <p className="font-medium">{t('analysis.run.failed')}</p>
-            {run.error_message && <p className="mt-1">{run.error_message}</p>}
+          <div role="alert" data-testid="analysis-run-failed">
+            <Alert variant="error">
+              <div className="text-sm text-red-700 dark:text-red-300">
+                <p className="font-medium">{t('analysis.run.failed')}</p>
+                {run.error_message && (
+                  <p className="mt-1">{run.error_message}</p>
+                )}
+              </div>
+            </Alert>
           </div>
         )}
 
         {run?.status === 'completed' && estimatesError && (
-          <div
-            className="rounded border border-red-300 bg-red-50 p-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-900/20 dark:text-red-300"
-            role="alert"
-          >
-            {estimatesError}
+          <div role="alert">
+            <Alert variant="error">
+              <p className="text-sm text-red-700 dark:text-red-300">
+                {estimatesError}
+              </p>
+            </Alert>
           </div>
         )}
 

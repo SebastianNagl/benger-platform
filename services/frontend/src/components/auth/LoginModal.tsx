@@ -1,5 +1,7 @@
 'use client'
 
+import { Alert } from '@/components/shared/Alert'
+import { Button } from '@/components/shared/Button'
 import { Input } from '@/components/shared/Input'
 import { useAuth } from '@/contexts/AuthContext'
 import { useI18n } from '@/contexts/I18nContext'
@@ -66,9 +68,9 @@ export function LoginModal({ isOpen, onClose }: LoginModalProps) {
           </div>
 
           {error && (
-            <div className="mb-4 rounded-md border border-red-200 bg-red-50 p-3 dark:border-red-800 dark:bg-red-950/50">
+            <Alert variant="error" className="mb-4">
               <p className="text-sm text-red-800 dark:text-red-200">{error}</p>
-            </div>
+            </Alert>
           )}
 
           <form onSubmit={handleSubmit} className="space-y-4">
@@ -124,21 +126,23 @@ export function LoginModal({ isOpen, onClose }: LoginModalProps) {
             </div>
 
             <div className="flex gap-3 pt-4">
-              <button
+              <Button
                 type="button"
+                variant="outline"
                 onClick={handleClose}
                 disabled={isLoading}
-                className="h-8 flex-1 rounded-full border border-zinc-300 px-4 text-sm font-medium text-zinc-700 transition-colors hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-600 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                className="flex-1"
               >
                 {t('loginModal.cancel')}
-              </button>
-              <button
+              </Button>
+              <Button
                 type="submit"
+                variant="filled"
                 disabled={isLoading || !username || !password}
-                className="h-8 flex-1 rounded-full bg-zinc-900 px-4 text-sm font-medium text-white transition-colors hover:bg-zinc-700 disabled:opacity-50 dark:bg-emerald-500 dark:hover:bg-emerald-400"
+                className="flex-1"
               >
                 {isLoading ? t('loginModal.signingIn') : t('loginModal.signIn')}
-              </button>
+              </Button>
             </div>
           </form>
         </DialogPanel>

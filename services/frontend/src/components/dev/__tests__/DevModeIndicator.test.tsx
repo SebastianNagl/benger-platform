@@ -145,14 +145,14 @@ describe('DevModeIndicator', () => {
 
       await waitFor(() => {
         const badge = screen.getByRole('button')
+        // The shared Badge in its warning variant.
         expect(badge).toHaveClass(
-          'flex',
+          'inline-flex',
           'items-center',
           'gap-2',
           'rounded-full',
-          'border',
-          'border-amber-300',
           'bg-amber-100',
+          'text-amber-800',
         )
       })
     })
@@ -162,11 +162,7 @@ describe('DevModeIndicator', () => {
 
       await waitFor(() => {
         const badge = screen.getByRole('button')
-        expect(badge).toHaveClass(
-          'dark:border-amber-700',
-          'dark:bg-amber-900/80',
-          'dark:text-amber-200',
-        )
+        expect(badge).toHaveClass('dark:bg-amber-900/30', 'dark:text-amber-300')
       })
     })
 
@@ -702,15 +698,6 @@ describe('DevModeIndicator', () => {
     beforeEach(() => {
       process.env.NODE_ENV = 'development'
       delete process.env.NEXT_PUBLIC_DISABLE_AUTO_LOGIN
-    })
-
-    it('includes shadow on badge', async () => {
-      render(<DevModeIndicator />)
-
-      await waitFor(() => {
-        const badge = screen.getByRole('button')
-        expect(badge).toHaveClass('shadow-sm')
-      })
     })
 
     it('includes shadow on details popup', async () => {

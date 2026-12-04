@@ -7,6 +7,7 @@ const subscribeNoop = () => () => {}
 import { VertretbarMarkIcon } from '@/components/brand/VertretbarMark'
 import { ReportProblemButton } from '@/components/bugReport/ReportProblemEntries'
 import { Button } from '@/components/shared/Button'
+import { Card } from '@/components/shared/Card'
 import { useI18n } from '@/contexts/I18nContext'
 import { recordError } from '@/lib/bugReport/recorder'
 import { logger } from '@/lib/utils/logger'
@@ -46,7 +47,7 @@ export default function GlobalError({
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-zinc-50 p-4 dark:bg-zinc-900">
-      <div className="w-full max-w-2xl rounded-lg border border-zinc-200 bg-white p-6 shadow-lg dark:border-zinc-700 dark:bg-zinc-800">
+      <Card className="w-full max-w-2xl p-6">
         {isVtr && (
           <div
             className="mb-4 flex items-center gap-2"
@@ -110,7 +111,7 @@ export default function GlobalError({
             </pre>
           </details>
         )}
-      </div>
+      </Card>
     </div>
   )
 }

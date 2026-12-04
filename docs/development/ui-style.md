@@ -25,6 +25,7 @@ the same components through `@/components/shared/...`.
 | On/off setting | `Checkbox`, `ToggleSwitch` | Emerald accent |
 | Modal | `Dialog`, `ConfirmationDialog`, `AlertDialog` | |
 | Search and filters above a list | `FilterToolbar` | One row of pill controls |
+| Dropdown menu, filter panel, chart tooltip | `FloatingPanel` (position via `className`) | White (zinc-800 dark), ring, large shadow, like the `Select` list |
 
 The project page shows the reference look: its cards are `Card`s, and the
 sections inside a card open and close the way `Collapsible` does (the
@@ -57,16 +58,25 @@ the federal state.
 
 ## Automated guard
 
-ESLint (`services/frontend/eslint.config.mjs`, rule `no-restricted-syntax`)
-reports a raw `<input>`, `<textarea>` or `<select>` whose class list gives it
-its own border, rounded corners or ring. Checkboxes, radios and other
-non-text inputs, the shared components and test files are exempt. The same
-configuration lints the extended overlay. A justified exception carries an
-`eslint-disable-next-line no-restricted-syntax` comment with its reason.
-`ItemGroup` lives in the shared components, so the fields inside it are the
-normal shared `Input`, `Textarea` and `Select` and the guard needs no
-exception for it.
+ESLint (`services/frontend/eslint.config.mjs`, rule `no-restricted-syntax`,
+selectors in `services/frontend/eslint-style-guard.cjs`) reports two things:
 
-The guard does not cover bordered boxes used as collapsibles or hand-made
-cards: those are too varied to match without false alarms, so rules 1 and 2
-and the side by side comparison in rule 5 cover them.
+- a raw `<input>`, `<textarea>` or `<select>` whose class list gives it its
+  own border, rounded corners or ring. Checkboxes, radios and other non-text
+  inputs are exempt;
+- a hand-made box: a `className` string with rounded corners and a plain
+  all-round `border`, the look of a notice, a card, a group of fields or a
+  chip. Use `Alert`, `Card`, `ItemGroup`, `Badge` or `Button` instead.
+  Separators (`border-t`, `border-b`) and dashed drop zones (`border-2`) are
+  not boxes.
+
+The shared components and test files are exempt. The same configuration
+lints the extended overlay. A justified exception (an image frame, a `<kbd>`
+key, an editor surface) carries an `eslint-disable-next-line
+no-restricted-syntax` comment with its reason. The guard's test
+(`src/__tests__/eslintStyleGuard.test.ts`) shows what it reports and what it
+leaves alone.
+
+The guard only sees classes written in one string, and it cannot tell a
+collapsible built from a bordered box or a box made of other classes, so
+rules 1 and 2 and the side by side comparison in rule 5 still apply.

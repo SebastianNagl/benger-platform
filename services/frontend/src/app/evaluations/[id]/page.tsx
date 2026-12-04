@@ -27,6 +27,7 @@ import { Badge } from '@/components/shared/Badge'
 import { Breadcrumb } from '@/components/shared/Breadcrumb'
 import { Button } from '@/components/shared/Button'
 import { Card } from '@/components/shared/Card'
+import { ItemGroup } from '@/components/shared/ItemGroup'
 import { LoadingSpinner } from '@/components/shared/LoadingSpinner'
 import {
   Select,
@@ -833,31 +834,33 @@ export default function EvaluationDashboard({
         {activeTab === 'overview' && (
           <div className="space-y-6">
             {evaluation.scope && (
-              <div className="rounded-lg border border-zinc-200 bg-zinc-50 px-4 py-3 text-sm text-zinc-700 dark:border-zinc-800 dark:bg-zinc-800/50 dark:text-zinc-300">
-                <span className="font-medium">
-                  {t('evaluations.detail.scopedTo')}
-                </span>{' '}
-                {[
-                  evaluation.scope.model_ids.length > 0 &&
-                    t('evaluations.detail.scopeModelsCount', {
-                      count: evaluation.scope.model_ids.length,
-                    }),
-                  evaluation.scope.annotators.length > 0 &&
-                    `${
-                      evaluation.scope.annotators.length === 1
-                        ? t('evaluations.detail.scopeOneAnnotator')
-                        : t('evaluations.detail.scopeAnnotatorsCount', {
-                            count: evaluation.scope.annotators.length,
-                          })
-                    } (${evaluation.scope.annotators.map((a) => a.display).join(', ')})`,
-                  evaluation.scope.task_ids.length > 0 &&
-                    t('evaluations.detail.scopeTasksCount', {
-                      count: evaluation.scope.task_ids.length,
-                    }),
-                ]
-                  .filter(Boolean)
-                  .join(' · ')}
-              </div>
+              <Alert variant="info">
+                <p className="text-sm text-zinc-700 dark:text-zinc-300">
+                  <span className="font-medium">
+                    {t('evaluations.detail.scopedTo')}
+                  </span>{' '}
+                  {[
+                    evaluation.scope.model_ids.length > 0 &&
+                      t('evaluations.detail.scopeModelsCount', {
+                        count: evaluation.scope.model_ids.length,
+                      }),
+                    evaluation.scope.annotators.length > 0 &&
+                      `${
+                        evaluation.scope.annotators.length === 1
+                          ? t('evaluations.detail.scopeOneAnnotator')
+                          : t('evaluations.detail.scopeAnnotatorsCount', {
+                              count: evaluation.scope.annotators.length,
+                            })
+                      } (${evaluation.scope.annotators.map((a) => a.display).join(', ')})`,
+                    evaluation.scope.task_ids.length > 0 &&
+                      t('evaluations.detail.scopeTasksCount', {
+                        count: evaluation.scope.task_ids.length,
+                      }),
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </p>
+              </Alert>
             )}
 
             {/* Summary tiles. Green only once something was graded: a 0.0%
@@ -956,10 +959,9 @@ export default function EvaluationDashboard({
                         )
                       : null
                     return (
-                      <div
+                      <ItemGroup
                         key={key}
                         data-testid="evaluation-aggregate-metric"
-                        className="rounded-lg border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-800 dark:bg-zinc-800/50"
                       >
                         <div className="text-sm font-medium text-zinc-700 dark:text-zinc-300">
                           {metricDisplayLabel(bare, undefined, t)}
@@ -972,7 +974,7 @@ export default function EvaluationDashboard({
                         <div className="mt-2 text-2xl font-semibold text-zinc-900 tabular-nums dark:text-white">
                           {display}
                         </div>
-                      </div>
+                      </ItemGroup>
                     )
                   })}
                 </div>

@@ -3197,6 +3197,12 @@ class LLMModel(Base):
     # order users pick models in (see llm_model_display_order). NULL for
     # custom models, which list after the catalog.
     display_order = Column(Integer, nullable=True)
+    # Official row added at runtime by a superadmin through
+    # /api/admin/llm-models/models (migration 179) instead of llm_models.yaml.
+    # The seed neither overwrites nor deactivates such a row; once the YAML
+    # lists the same id, the seed takes the row over and clears the flag.
+    # Always false for YAML rows and for custom (BYOM) rows.
+    added_via_api = Column(Boolean, default=False, server_default=sa.false(), nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
 
@@ -3229,6 +3235,10 @@ class LLMModel(Base):
             "request_timeout_seconds IS NULL OR "
             "request_timeout_seconds BETWEEN 30 AND 1500",
             name="ck_llm_models_request_timeout_seconds_range",
+        ),
+        sa.CheckConstraint(
+            "NOT added_via_api OR is_official",
+            name="ck_llm_models_added_via_api_official",
         ),
         sa.Index(
             "ix_llm_models_is_public",

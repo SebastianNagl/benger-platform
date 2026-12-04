@@ -1467,7 +1467,10 @@
       "cancel": "Abbrechen",
       "saving": "Wird gespeichert...",
       "titlePlaceholder": "Beschreibung hinzufügen...",
-      "addDescription": "Beschreibung hinzufügen"
+      "addDescription": "Beschreibung hinzufügen",
+      "editTitle": "Titel bearbeiten",
+      "editDescription": "Beschreibung bearbeiten",
+      "changeIcon": "Projektsymbol ändern"
     },
     "sharing": {
       "title": "Einzel-Freigabe",
@@ -2896,8 +2899,12 @@
         "message": "{updated_by_username} hat die Labeling-Konfiguration für das Projekt '{project_title}' aktualisiert"
       },
       "evaluation_completed": {
-        "title": "Evaluierung abgeschlossen: {task_name}",
-        "message": "Die Evaluierung des Modells '{model_name}' für die Aufgabe '{task_name}' wurde erfolgreich abgeschlossen."
+        "title": "Evaluierung abgeschlossen: {project_title}",
+        "message": "{samples_evaluated} Antworten evaluiert.",
+        "extras": [
+          ["pass_rate_percent", " Bestehensquote: {pass_rate_percent} %."],
+          ["samples_errored", " {samples_errored} nicht bewertet (Fehler)."]
+        ]
       },
       "evaluation_failed": {
         "title": "Evaluierung fehlgeschlagen: {project_name}",
@@ -2944,16 +2951,26 @@
         "message": "Der Annotations-Batch für die Aufgabe '{task_name}' wurde abgeschlossen"
       },
       "task_assigned": {
-        "title": "Aufgabe zugewiesen: {task_name}",
-        "message": "Dir wurde die Aufgabe '{task_name}' zugewiesen"
+        "title": "Neue Aufgaben: {project_title}",
+        "message": "{assigned_by} hat dir {task_count} Aufgabe(n) im Projekt '{project_title}' zugewiesen.",
+        "extras": [
+          ["priority", " Priorität: {priority}."],
+          ["due_on", " Fällig am {due_on}."],
+          ["notes", "\nNotizen: {notes}"]
+        ]
       },
       "korrektur_assigned": {
         "title": "Korrektur zugewiesen: {project_title}",
-        "message": "{assigned_by} hat dir {count} Korrekturelement(e) im Projekt '{project_title}' zugewiesen"
+        "message": "{assigned_by} hat dir {count} Korrekturelement(e) im Projekt '{project_title}' zugewiesen.",
+        "extras": [
+          ["priority", " Priorität: {priority}."],
+          ["due_on", " Fällig am {due_on}."],
+          ["notes", "\nHinweis: {notes}"]
+        ]
       },
       "task_assignment_removed": {
-        "title": "Aufgabenzuweisung entfernt: {task_name}",
-        "message": "Deine Zuweisung zur Aufgabe '{task_name}' wurde entfernt"
+        "title": "Aufgabenzuweisung entfernt: {project_title}",
+        "message": "Deine Zuweisung zu einer Aufgabe im Projekt '{project_title}' wurde entfernt."
       },
       "task_due_soon": {
         "title": "Aufgabe bald fällig: {task_name}",
@@ -2976,8 +2993,8 @@
         "message": "{new_member_name} ({new_member_email}) ist deiner Organisation beigetreten"
       },
       "llm_generation_completed": {
-        "title": "LLM-Generierung abgeschlossen: {task_name}",
-        "message": "Die LLM-Generierung für die Aufgabe '{task_name}' wurde erfolgreich abgeschlossen."
+        "title": "Generierung abgeschlossen: {project_title}",
+        "message": "{responses_generated} von {total_expected} Antworten erzeugt."
       },
       "llm_generation_failed": {
         "title": "Generierung fehlgeschlagen: {project_name}",
@@ -3018,6 +3035,10 @@
       "profile_confirmation_due": {
         "title": "Profilbestätigung fällig",
         "message": "Bitte bestätige dein Forschungsprofil bis {deadline}. Besuche deine Profilseite, um deine Daten zu überprüfen und zu bestätigen."
+      },
+      "member_added_to_group": {
+        "title": "Zur Gruppe {group_name} hinzugefügt",
+        "message": "{added_by_name} hat dich in {organization_name} der Gruppe {group_name} hinzugefügt (Rolle: {group_role})."
       }
     }
   },
@@ -7324,11 +7345,8 @@
     "tabs": {
       "review": "Review",
       "reference": "Referenz",
-      "falloesungGrade": "Bewertung (Standard Falllösung)",
       "falloesungLlmReference": "LLM-Vorbewertung (Vergleich, nicht übernommen)",
-      "customGrade": "Bewertung (Custom Rubrik)",
       "customLlmReference": "LLM-Vorbewertung (Vergleich, nicht übernommen)",
-      "rubricGrade": "Bewertung (Bewertungsbogen)",
       "rubricLlmReference": "KI-Vorbewertung (Vergleich, nicht übernommen)"
     },
     "comments": {
@@ -7541,7 +7559,8 @@
       "close": "Schließen"
     },
     "breadcrumb": {
-      "ariaLabel": "Brotkrümelnavigation"
+      "ariaLabel": "Brotkrümelnavigation",
+      "home": "Startseite"
     },
     "itemStepper": {
       "previous": "Vorheriger Eintrag",

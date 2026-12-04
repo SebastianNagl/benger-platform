@@ -8,6 +8,7 @@
 'use client'
 
 import { Button } from '@/components/shared/Button'
+import { Card } from '@/components/shared/Card'
 import { useI18n } from '@/contexts/I18nContext'
 import {
   wizardDraftsAPI,
@@ -84,58 +85,57 @@ export function WizardDraftList({
   }
 
   return (
-    <section
-      className="mb-6 rounded-lg border border-zinc-200 bg-white p-4 dark:border-zinc-700 dark:bg-zinc-900"
-      data-testid="wizard-draft-list"
-    >
-      <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-        {t('projects.creation.wizard.draft.listTitle')}
-      </h2>
-      <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
-        {t('projects.creation.wizard.draft.listHint')}
-      </p>
-      <ul className="mt-3 divide-y divide-zinc-100 dark:divide-zinc-800">
-        {drafts.map((draft) => (
-          <li
-            key={draft.project_id}
-            className="flex flex-wrap items-center justify-between gap-3 py-2"
-            data-testid="wizard-draft-item"
-          >
-            <div className="min-w-0">
-              <p className="truncate text-sm text-zinc-900 dark:text-zinc-100">
-                {draft.icon ? `${draft.icon} ` : ''}
-                {draft.title}
-              </p>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                {t('projects.creation.wizard.draft.lastChanged', {
-                  date: formatDate(draft.touched_at),
-                })}
-                {' · '}
-                {t('projects.creation.wizard.draft.expiresOn', {
-                  date: formatDate(draft.expires_at),
-                })}
-              </p>
-            </div>
-            <div className="flex gap-2">
-              <Button
-                variant="outline"
-                onClick={() => void handleDiscard(draft)}
-                disabled={busyId !== null}
-                data-testid="wizard-draft-discard"
-              >
-                {t('projects.creation.wizard.draft.discard')}
-              </Button>
-              <Button
-                onClick={() => onContinue(draft.project_id)}
-                disabled={busyId !== null}
-                data-testid="wizard-draft-continue"
-              >
-                {t('projects.creation.wizard.draft.continue')}
-              </Button>
-            </div>
-          </li>
-        ))}
-      </ul>
+    <section className="mb-6" data-testid="wizard-draft-list">
+      <Card className="p-4">
+        <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+          {t('projects.creation.wizard.draft.listTitle')}
+        </h2>
+        <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+          {t('projects.creation.wizard.draft.listHint')}
+        </p>
+        <ul className="mt-3 divide-y divide-zinc-100 dark:divide-zinc-800">
+          {drafts.map((draft) => (
+            <li
+              key={draft.project_id}
+              className="flex flex-wrap items-center justify-between gap-3 py-2"
+              data-testid="wizard-draft-item"
+            >
+              <div className="min-w-0">
+                <p className="truncate text-sm text-zinc-900 dark:text-zinc-100">
+                  {draft.icon ? `${draft.icon} ` : ''}
+                  {draft.title}
+                </p>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                  {t('projects.creation.wizard.draft.lastChanged', {
+                    date: formatDate(draft.touched_at),
+                  })}
+                  {' · '}
+                  {t('projects.creation.wizard.draft.expiresOn', {
+                    date: formatDate(draft.expires_at),
+                  })}
+                </p>
+              </div>
+              <div className="flex gap-2">
+                <Button
+                  variant="outline"
+                  onClick={() => void handleDiscard(draft)}
+                  disabled={busyId !== null}
+                  data-testid="wizard-draft-discard"
+                >
+                  {t('projects.creation.wizard.draft.discard')}
+                </Button>
+                <Button
+                  onClick={() => onContinue(draft.project_id)}
+                  disabled={busyId !== null}
+                  data-testid="wizard-draft-continue"
+                >
+                  {t('projects.creation.wizard.draft.continue')}
+                </Button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      </Card>
     </section>
   )
 }

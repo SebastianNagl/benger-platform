@@ -1,5 +1,5 @@
+import { Button } from '@/components/shared/Button'
 import { Card } from '@/components/shared/Card'
-import Link from 'next/link'
 import type { TranslateFn } from './chartTheme'
 
 export type StatusKind = 'loading' | 'error' | 'forbidden'
@@ -27,12 +27,9 @@ export function StatusCard({
   t,
 }: StatusCardProps) {
   const backLink = (
-    <Link
-      href="/reports"
-      className="inline-flex h-8 items-center rounded-full border border-zinc-300 px-3 text-sm font-medium text-zinc-700 transition hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
-    >
+    <Button variant="outline" href="/reports">
       {t('reports.view.backToReports')}
-    </Link>
+    </Button>
   )
 
   if (kind === 'loading') {
@@ -60,12 +57,9 @@ export function StatusCard({
           {t('reports.view.notPublicText')}
         </p>
         <div className="mt-5 flex flex-wrap gap-3">
-          <Link
-            href={loginHref}
-            className="inline-flex h-8 items-center rounded-full bg-zinc-900 px-3 text-sm font-medium text-white transition hover:bg-zinc-700 dark:bg-emerald-500 dark:hover:bg-emerald-400"
-          >
+          <Button variant="filled" href={loginHref}>
             {t('reports.view.signIn')}
-          </Link>
+          </Button>
           {backLink}
         </div>
       </Card>

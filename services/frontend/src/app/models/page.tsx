@@ -6,6 +6,7 @@ import { ModelDetailModal } from '@/components/models/ModelDetailModal'
 import { HeroPattern } from '@/components/shared'
 import { Breadcrumb } from '@/components/shared/Breadcrumb'
 import { Button } from '@/components/shared/Button'
+import { Card } from '@/components/shared/Card'
 import { FilterToolbar } from '@/components/shared/FilterToolbar'
 import { ResponsiveContainer } from '@/components/shared/ResponsiveContainer'
 import {
@@ -319,7 +320,7 @@ export default function ModelsPage() {
                     </span>
                   </div>
 
-                  <div className="overflow-hidden rounded-lg border border-zinc-200 dark:border-zinc-700">
+                  <Card className="overflow-hidden p-0">
                     <table className="w-full">
                       <thead className="bg-zinc-50 dark:bg-zinc-800">
                         <tr>
@@ -429,7 +430,7 @@ export default function ModelsPage() {
                         ))}
                       </tbody>
                     </table>
-                  </div>
+                  </Card>
                 </div>
               ))
             )}

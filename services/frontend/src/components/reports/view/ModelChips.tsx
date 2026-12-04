@@ -1,3 +1,4 @@
+import { Badge } from '@/components/shared/Badge'
 import type { ReportSubject } from '@/types/report'
 import type { TranslateFn } from './chartTheme'
 
@@ -9,12 +10,8 @@ interface ModelChipsProps {
 function Chip({ model }: { model: ReportSubject }) {
   const tooltip = [model.id, model.provider].filter(Boolean).join(' · ')
   return (
-    <li
-      className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-sm font-medium text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-900/20 dark:text-emerald-300"
-      title={tooltip}
-      data-testid="model-chip"
-    >
-      {model.label}
+    <li title={tooltip} data-testid="model-chip">
+      <Badge className="text-sm">{model.label}</Badge>
     </li>
   )
 }

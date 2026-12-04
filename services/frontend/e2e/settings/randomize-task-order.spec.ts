@@ -423,12 +423,16 @@ test.describe('Randomize Task Order', () => {
         const project = await projectResp.json()
         const projectId = project.id
 
-        // Set label config
+        // Set label config. Two answers per task: with the default of one,
+        // the admin's answer fills the task, and a full task is closed to
+        // everyone else (checked at the end), which is not what the
+        // per-user filter is about.
         const configResp = await fetch(`/api/projects/${projectId}`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
           body: JSON.stringify({
+            maximum_annotations: 2,
             label_config: `<View>
               <Text name="text" value="$text"/>
               <Choices name="sentiment" toName="text" choice="single" required="true">
@@ -514,21 +518,47 @@ test.describe('Randomize Task Order', () => {
     const annotatorHelpers = new TestHelpers(annotatorPage)
     await annotatorHelpers.login('annotator', 'admin')
 
+    const annotatorQueue = () =>
+      annotatorPage.evaluate(
+        async ({ projectId }) => {
+          const response = await fetch(
+            `/api/projects/${projectId}/tasks?page_size=50&exclude_my_annotations=true`,
+            { credentials: 'include' },
+          )
+          if (!response.ok) return { total: -1, ids: [] as string[] }
+          const data = await response.json()
+          const items = data.items || []
+          return {
+            total: data.total ?? items.length,
+            ids: items.map((t: any) => t.id as string),
+          }
+        },
+        { projectId: testProjectId! },
+      )
+
     // Verify the annotator still sees all 5 tasks (per-user, not global)
-    const annotatorFiltered = await annotatorPage.evaluate(
-      async ({ projectId }) => {
-        const response = await fetch(
-          `/api/projects/${projectId}/tasks?page_size=50&exclude_my_annotations=true`,
-          { credentials: 'include' },
-        )
-        if (!response.ok) return { total: 0 }
-        const data = await response.json()
-        return { total: data.total || (data.items || []).length }
-      },
-      { projectId: testProjectId! },
-    )
+    const annotatorFiltered = await annotatorQueue()
     expect(annotatorFiltered.total).toBe(5)
     console.log('Annotator with filter: still 5 tasks (per-user, not global)')
+
+    // Once a task holds as many answers as the project takes, it would
+    // refuse the annotator's submission, so their queue leaves it out.
+    const limitResp = await adminPage.evaluate(
+      async ({ projectId }) =>
+        (
+          await fetch(`/api/projects/${projectId}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'include',
+            body: JSON.stringify({ maximum_annotations: 1 }),
+          })
+        ).status,
+      { projectId: testProjectId! },
+    )
+    expect(limitResp).toBe(200)
+    const annotatorFull = await annotatorQueue()
+    expect(annotatorFull.total).toBe(4)
+    expect(annotatorFull.ids).not.toContain(taskToAnnotate)
 
     // Cleanup
     await deleteProject(adminPage, testProjectId!)

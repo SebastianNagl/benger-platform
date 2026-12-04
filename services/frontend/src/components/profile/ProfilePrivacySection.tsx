@@ -49,7 +49,7 @@ export function ProfilePrivacySection({
       </button>
 
       {expanded && (
-        <div className="mt-6 space-y-4 rounded-lg border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-700 dark:bg-zinc-800/50">
+        <div className="mt-6 space-y-4">
           <div>
             <label
               htmlFor="pseudonym"

@@ -3,7 +3,7 @@
  */
 
 import { useAuth } from '@/contexts/AuthContext'
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useRouter } from 'next/navigation'
 import { AuthGuard } from '../AuthGuard'
@@ -75,25 +75,6 @@ jest.mock('@/components/shared/Button', () => ({
     >
       {children}
     </button>
-  ),
-}))
-
-// Mock Headless UI components
-jest.mock('@headlessui/react', () => ({
-  Dialog: ({ open, onClose, children, className }: any) =>
-    open ? (
-      <div className={className} data-testid="auth-dialog" role="dialog">
-        <div onClick={onClose} data-testid="dialog-backdrop" />
-        {children}
-      </div>
-    ) : null,
-  DialogBackdrop: ({ className }: any) => (
-    <div className={className} data-testid="dialog-backdrop" />
-  ),
-  DialogPanel: ({ children, className }: any) => (
-    <div className={className} data-testid="dialog-panel">
-      {children}
-    </div>
   ),
 }))
 
@@ -270,22 +251,10 @@ describe('AuthGuard Component', () => {
         </AuthGuard>,
       )
 
-      const dialog = screen.getByTestId('auth-dialog')
-      expect(dialog).toHaveClass('relative', 'z-50')
-
-      const dialogPanel = screen.getByTestId('dialog-panel')
-      expect(dialogPanel).toHaveClass(
-        'mx-auto',
-        'max-w-md',
-        'rounded-2xl',
-        'bg-white',
-        'dark:bg-zinc-800',
-        'p-6',
-        'shadow-xl',
-        'border',
-        'border-zinc-200',
-        'dark:border-zinc-700',
-      )
+      // The content sits in the shared Dialog's panel.
+      const content = screen.getByTestId('auth-dialog')
+      expect(content).toHaveClass('text-center')
+      expect(screen.getByRole('dialog')).toContainElement(content)
     })
 
     it('shows lock icon in dialog', () => {
@@ -341,7 +310,10 @@ describe('AuthGuard Component', () => {
 
       expect(screen.getByTestId('login-modal')).toBeInTheDocument()
       expect(screen.getByText('Login Modal')).toBeInTheDocument()
-      expect(screen.queryByTestId('auth-dialog')).not.toBeInTheDocument()
+      // The shared Dialog closes with a leave transition.
+      await waitFor(() =>
+        expect(screen.queryByTestId('auth-dialog')).not.toBeInTheDocument(),
+      )
     })
 
     it('closes auth dialog when "Go to Sign In" is clicked', async () => {
@@ -357,7 +329,10 @@ describe('AuthGuard Component', () => {
       const signInButton = screen.getByTestId('button-go-to-sign-in')
       await user.click(signInButton)
 
-      expect(screen.queryByTestId('auth-dialog')).not.toBeInTheDocument()
+      // The shared Dialog closes with a leave transition.
+      await waitFor(() =>
+        expect(screen.queryByTestId('auth-dialog')).not.toBeInTheDocument(),
+      )
       expect(screen.getByTestId('login-modal')).toBeInTheDocument()
     })
 
@@ -698,7 +673,7 @@ describe('AuthGuard Component', () => {
 
       const dialog = screen.getByRole('dialog')
       expect(dialog).toBeInTheDocument()
-      expect(dialog).toHaveAttribute('data-testid', 'auth-dialog')
+      expect(dialog).toContainElement(screen.getByTestId('auth-dialog'))
     })
 
     it('has proper heading hierarchy', () => {

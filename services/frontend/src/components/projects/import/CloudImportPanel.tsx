@@ -16,7 +16,9 @@
  *   past cloud imports with a re-run action.
  */
 
+import { Alert } from '@/components/shared/Alert'
 import { Button } from '@/components/shared/Button'
+import { Card } from '@/components/shared/Card'
 import {
   Select,
   SelectContent,
@@ -378,11 +380,11 @@ export function CloudImportPanel({
 
   if (organizations.length === 0) {
     return (
-      <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-6 text-center dark:border-zinc-700 dark:bg-zinc-800/50">
+      <Alert variant="info">
         <p className="text-sm text-zinc-600 dark:text-zinc-400">
           {t('dataImport.cloud.noOrganizations')}
         </p>
-      </div>
+      </Alert>
     )
   }
 
@@ -457,19 +459,18 @@ export function CloudImportPanel({
 
       {/* No connections in the chosen org */}
       {organizationId && !connectionsLoading && connections.length === 0 && (
-        <div
-          className="rounded-lg border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-700 dark:bg-zinc-800/50"
-          data-testid="cloud-import-no-connections"
-        >
-          <p className="text-sm text-zinc-600 dark:text-zinc-400">
-            {t('dataImport.cloud.noConnections')}
-          </p>
+        <div data-testid="cloud-import-no-connections">
+          <Alert variant="info">
+            <p className="text-sm text-zinc-600 dark:text-zinc-400">
+              {t('dataImport.cloud.noConnections')}
+            </p>
+          </Alert>
         </div>
       )}
 
       {/* Object browser */}
       {connection && (
-        <div className="rounded-lg border border-zinc-200 dark:border-zinc-700">
+        <Card className="overflow-hidden">
           {/* Breadcrumbs */}
           <div className="flex flex-wrap items-center gap-1 border-b border-zinc-200 px-3 py-2 text-sm dark:border-zinc-700">
             <button
@@ -600,7 +601,7 @@ export function CloudImportPanel({
               )}
             </div>
           )}
-        </div>
+        </Card>
       )}
 
       {/* Selection summary + cap hint */}
@@ -657,7 +658,7 @@ export function CloudImportPanel({
               {t('dataImport.cloud.historyEmpty')}
             </p>
           ) : (
-            <div className="divide-y divide-zinc-200 rounded-lg border border-zinc-200 dark:divide-zinc-700 dark:border-zinc-700">
+            <Card className="divide-y divide-zinc-200 overflow-hidden dark:divide-zinc-800">
               {history.map((entry) => (
                 <div
                   key={entry.job_id}
@@ -705,7 +706,7 @@ export function CloudImportPanel({
                   </Button>
                 </div>
               ))}
-            </div>
+            </Card>
           )}
         </div>
       )}

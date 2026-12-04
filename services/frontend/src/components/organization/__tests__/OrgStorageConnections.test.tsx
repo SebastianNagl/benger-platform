@@ -28,6 +28,8 @@ jest.mock('@headlessui/react', () => {
 
 // Mock heroicons
 jest.mock('@heroicons/react/24/outline', () => ({
+  // The shared Alert draws its own icons.
+  ...jest.requireActual('@heroicons/react/24/outline'),
   EyeIcon: (props: any) => <svg {...props} data-testid="eye-icon" />,
   EyeSlashIcon: (props: any) => <svg {...props} data-testid="eye-slash-icon" />,
   XMarkIcon: (props: any) => <svg {...props} data-testid="x-mark-icon" />,

@@ -8,9 +8,11 @@
 
 'use client'
 
+import { Badge } from '@/components/shared/Badge'
 import { Button } from '@/components/shared/Button'
 import { Card } from '@/components/shared/Card'
 import { Checkbox } from '@/components/shared/Checkbox'
+import { ItemGroup } from '@/components/shared/ItemGroup'
 import { SearchInput } from '@/components/shared/SearchInput'
 import { useI18n } from '@/contexts/I18nContext'
 import { api } from '@/lib/api'
@@ -233,39 +235,40 @@ export function ModelSelector({
                 const isDisabled = !isSelected && !canSelectMore
 
                 return (
-                  <label
-                    key={model.id}
-                    className={`flex items-center space-x-3 rounded-lg border border-zinc-200 p-3 transition-colors dark:border-zinc-700 ${
-                      isDisabled
-                        ? 'cursor-not-allowed opacity-50'
-                        : 'cursor-pointer hover:bg-zinc-50 dark:hover:bg-zinc-800'
-                    }`}
-                  >
-                    <Checkbox
-                      checked={isSelected}
-                      onChange={() => handleToggleModel(model.id)}
-                      disabled={isDisabled}
-                    />
-                    <div className="flex-1">
-                      <div className="flex items-center gap-2">
-                        <span className="font-medium text-zinc-900 dark:text-zinc-100">
-                          {model.name}
-                        </span>
-                        <span
-                          className="inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium"
-                          style={{
-                            borderColor: getProviderColor(model.provider),
-                            color: getProviderColor(model.provider),
-                          }}
-                        >
-                          {model.provider}
-                        </span>
+                  <ItemGroup key={model.id} className="overflow-hidden p-0">
+                    <label
+                      className={`flex items-center space-x-3 p-3 transition-colors ${
+                        isDisabled
+                          ? 'cursor-not-allowed opacity-50'
+                          : 'cursor-pointer hover:bg-zinc-50 dark:hover:bg-zinc-800'
+                      }`}
+                    >
+                      <Checkbox
+                        checked={isSelected}
+                        onChange={() => handleToggleModel(model.id)}
+                        disabled={isDisabled}
+                      />
+                      <div className="flex-1">
+                        <div className="flex items-center gap-2">
+                          <span className="font-medium text-zinc-900 dark:text-zinc-100">
+                            {model.name}
+                          </span>
+                          <Badge
+                            variant="outline"
+                            style={{
+                              borderColor: getProviderColor(model.provider),
+                              color: getProviderColor(model.provider),
+                            }}
+                          >
+                            {model.provider}
+                          </Badge>
+                        </div>
+                        <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+                          {model.description}
+                        </p>
                       </div>
-                      <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
-                        {model.description}
-                      </p>
-                    </div>
-                  </label>
+                    </label>
+                  </ItemGroup>
                 )
               })
             )}

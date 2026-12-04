@@ -2,6 +2,9 @@
 
 import { EmailVerificationModal } from '@/components/admin/EmailVerificationModal'
 import { RealNameMarker } from '@/components/organization/RealNamesSetting'
+import { Alert } from '@/components/shared/Alert'
+import { Button } from '@/components/shared/Button'
+import { Card } from '@/components/shared/Card'
 import { FilterToolbar } from '@/components/shared/FilterToolbar'
 import {
   Select,
@@ -300,19 +303,19 @@ export function GlobalUsersTab() {
 
   if (!canManageUsers) {
     return (
-      <div className="rounded-lg border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+      <Card className="p-6">
         <p className="text-center text-zinc-500 dark:text-zinc-400">
           {t('admin.users.noPermission')}
         </p>
-      </div>
+      </Card>
     )
   }
 
   if (error) {
     return (
-      <div className="rounded-md border border-red-200 bg-red-50 p-4 dark:border-red-800 dark:bg-red-950">
+      <Alert variant="error">
         <p className="text-sm text-red-700 dark:text-red-300">{error}</p>
-      </div>
+      </Alert>
     )
   }
 
@@ -440,7 +443,7 @@ export function GlobalUsersTab() {
         </FilterToolbar.Field>
       </FilterToolbar>
 
-      <div className="rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+      <Card>
         {/* Bulk actions bar */}
         {selectedUsers.length > 0 && (
           <div className="flex items-center justify-between bg-emerald-50 px-6 py-3 dark:bg-emerald-900/20">
@@ -454,18 +457,12 @@ export function GlobalUsersTab() {
                   })}
             </span>
             <div className="flex gap-2">
-              <button
-                onClick={handleBulkVerifyEmails}
-                className="h-8 rounded-full bg-zinc-900 px-3 text-sm font-medium text-white hover:bg-zinc-700 dark:bg-emerald-500 dark:hover:bg-emerald-400"
-              >
+              <Button variant="filled" onClick={handleBulkVerifyEmails}>
                 {t('admin.users.bulkVerifyEmails')}
-              </button>
-              <button
-                onClick={() => setSelectedUsers([])}
-                className="h-8 rounded-full border border-zinc-300 bg-white px-3 text-sm font-medium text-zinc-700 hover:bg-zinc-50 dark:border-zinc-600 dark:bg-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-600"
-              >
+              </Button>
+              <Button variant="outline" onClick={() => setSelectedUsers([])}>
                 {t('admin.users.clearSelection')}
-              </button>
+              </Button>
             </div>
           </div>
         )}
@@ -669,7 +666,7 @@ export function GlobalUsersTab() {
             </table>
           </div>
         )}
-      </div>
+      </Card>
 
       {/* Email Verification Modal */}
       {emailVerificationModal.isOpen && emailVerificationModal.user && (

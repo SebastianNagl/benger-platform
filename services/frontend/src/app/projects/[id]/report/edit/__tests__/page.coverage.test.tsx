@@ -115,11 +115,17 @@ jest.mock('@/components/shared/Breadcrumb', () => ({
 }))
 
 jest.mock('@/components/shared/Button', () => ({
-  Button: ({ children, onClick, disabled, variant }: any) => (
-    <button onClick={onClick} disabled={disabled} data-variant={variant}>
-      {children}
-    </button>
-  ),
+  // Like the real Button, a link when it has an href.
+  Button: ({ children, onClick, disabled, variant, href, target, rel }: any) =>
+    href ? (
+      <a href={href} target={target} rel={rel} data-variant={variant}>
+        {children}
+      </a>
+    ) : (
+      <button onClick={onClick} disabled={disabled} data-variant={variant}>
+        {children}
+      </button>
+    ),
 }))
 
 jest.mock('@/components/shared/Label', () => ({
@@ -159,6 +165,11 @@ jest.mock('@heroicons/react/24/outline', () => ({
   ArrowLeftIcon: () => <svg data-testid="arrow-left-icon" />,
   ArrowPathIcon: () => <svg data-testid="arrow-path-icon" />,
   ArrowTopRightOnSquareIcon: () => <svg data-testid="external-icon" />,
+  // Icons of the shared Alert.
+  CheckCircleIcon: () => <svg />,
+  ExclamationTriangleIcon: () => <svg />,
+  InformationCircleIcon: () => <svg />,
+  XCircleIcon: () => <svg />,
 }))
 
 const mockRouter = { push: jest.fn(), replace: jest.fn() }

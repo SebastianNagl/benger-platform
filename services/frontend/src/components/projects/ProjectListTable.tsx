@@ -10,6 +10,7 @@ import {
 import { TableCheckbox } from '@/components/projects/TableCheckbox'
 import { WizardDraftHint } from '@/components/projects/wizard/WizardDraftHint'
 import { Button } from '@/components/shared/Button'
+import { Card } from '@/components/shared/Card'
 import { FilterToolbar } from '@/components/shared/FilterToolbar'
 import { Pagination } from '@/components/shared/Pagination'
 import {
@@ -1062,7 +1063,7 @@ export function ProjectListTable({
       </div>
 
       {/* Table */}
-      <div className="mt-6 overflow-hidden rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+      <Card className="mt-6 overflow-hidden p-0">
         <div className="overflow-x-auto">
           <table
             className="min-w-full divide-y divide-zinc-200 dark:divide-zinc-700"
@@ -1509,7 +1510,7 @@ export function ProjectListTable({
             </tbody>
           </table>
         </div>
-      </div>
+      </Card>
 
       {/* Pagination */}
       <div className="mt-6">

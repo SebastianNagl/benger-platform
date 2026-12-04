@@ -25,6 +25,7 @@ jest.mock('@/contexts/I18nContext', () => ({
 }))
 
 jest.mock('@heroicons/react/24/outline', () => ({
+  XCircleIcon: (props: any) => <svg data-testid="x-circle-icon" {...props} />,
   BellIcon: (props: any) => <svg data-testid="bell-icon" {...props} />,
   ChartBarIcon: (props: any) => <svg data-testid="chart-bar-icon" {...props} />,
   CheckCircleIcon: (props: any) => (
@@ -649,7 +650,7 @@ describe('NotificationAnalyticsPage', () => {
       render(<NotificationAnalyticsPage />)
 
       await waitFor(() => {
-        expect(screen.getByTestId('exclamation-icon')).toBeInTheDocument()
+        expect(screen.getByTestId('x-circle-icon')).toBeInTheDocument()
       })
     })
 

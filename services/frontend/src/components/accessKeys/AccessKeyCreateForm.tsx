@@ -474,7 +474,7 @@ export function AccessKeyCreateForm({
           <p className={labelClass}>{t('accessKeys.form.projectsLabel')}</p>
           <p className={hintClass}>{t('accessKeys.form.projectsHint')}</p>
           <div
-            className="mt-2 max-h-40 space-y-1 overflow-y-auto rounded-md border border-zinc-200 p-2 dark:border-zinc-700"
+            className="mt-2 max-h-40 space-y-1 overflow-y-auto"
             data-testid="access-key-projects"
           >
             {projects.length === 0 ? (

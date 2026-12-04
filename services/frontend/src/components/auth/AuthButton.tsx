@@ -6,6 +6,7 @@ import { SignupModal } from '@/components/auth/SignupModal'
 import { ReportProblemMenuEntry } from '@/components/bugReport/ReportProblemEntries'
 import { useIsPublicShell } from '@/components/layout/ShellVariant'
 import { Button } from '@/components/shared/Button'
+import { FloatingPanel } from '@/components/shared/FloatingPanel'
 import { useAuth } from '@/contexts/AuthContext'
 import { useI18n } from '@/contexts/I18nContext'
 import { useViewModeSwitch } from '@/hooks/useViewModeSwitch'
@@ -85,7 +86,7 @@ export function AuthButton() {
         </button>
 
         {dropdownOpen && (
-          <div className="absolute right-0 z-50 mt-2 max-h-[calc(100vh-5rem)] w-60 overflow-y-auto rounded-lg border border-zinc-200 bg-white shadow-lg dark:border-zinc-700 dark:bg-zinc-800">
+          <FloatingPanel className="absolute right-0 z-50 mt-2 max-h-[calc(100vh-5rem)] w-60 overflow-y-auto">
             <div className="py-1">
               {/* Profile Section */}
               <Link
@@ -228,7 +229,7 @@ export function AuthButton() {
                 {t('auth.signOut')}
               </button>
             </div>
-          </div>
+          </FloatingPanel>
         )}
       </div>
     )

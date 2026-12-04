@@ -15,6 +15,8 @@
 'use client'
 
 import { CustomBadge } from '@/components/models/ModelBadges'
+import { Alert } from '@/components/shared/Alert'
+import { Card } from '@/components/shared/Card'
 import { Input } from '@/components/shared/Input'
 import { useI18n } from '@/contexts/I18nContext'
 import type { Model } from '@/hooks/useModels'
@@ -84,7 +86,7 @@ export function JudgeEnsembleControl<S extends BuilderStateWithParameters>({
   }
 
   return (
-    <div className="space-y-4 rounded-md border border-emerald-200 bg-emerald-50/40 p-3 dark:border-emerald-800/40 dark:bg-emerald-900/10">
+    <Card className="space-y-4 p-3">
       <div className="text-xs font-semibold text-emerald-800 dark:text-emerald-200">
         {t('evaluationBuilder.parameters.ensembleAndRuns')}
       </div>
@@ -143,7 +145,7 @@ export function JudgeEnsembleControl<S extends BuilderStateWithParameters>({
                 m.has_credential === false
               return (
                 <div key={m.id}>
-                  <label className="flex items-center gap-2 rounded-md border border-zinc-200 p-2 text-xs dark:border-zinc-700">
+                  <label className="flex items-center gap-2 py-1 text-xs">
                     <input
                       type="checkbox"
                       checked={checked}
@@ -196,29 +198,29 @@ export function JudgeEnsembleControl<S extends BuilderStateWithParameters>({
                 )}
                 {customs.map(renderEntry)}
                 {orphanedJudgeIds.map((id) => (
-                  <div
-                    key={id}
-                    className="flex items-center justify-between gap-2 rounded-md border border-amber-300 bg-amber-50 p-2 text-xs dark:border-amber-700 dark:bg-amber-900/20"
-                    data-testid={`judge-ensemble-orphan-${id}`}
-                  >
-                    <span className="truncate text-amber-800 dark:text-amber-200">
-                      {id}{' '}
-                      <span className="text-amber-600 dark:text-amber-400">
-                        {t('evaluationBuilder.parameters.judgeUnavailable')}
-                      </span>
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        writeJudges(
-                          additionalJudges.filter((jid) => jid !== id),
-                          runsPerJudge,
-                        )
-                      }
-                      className="shrink-0 rounded px-1.5 py-0.5 text-amber-700 underline hover:text-amber-900 dark:text-amber-300"
-                    >
-                      {t('evaluationBuilder.parameters.removeJudge')}
-                    </button>
+                  <div key={id} data-testid={`judge-ensemble-orphan-${id}`}>
+                    <Alert variant="warning">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="truncate text-amber-800 dark:text-amber-200">
+                          {id}{' '}
+                          <span className="text-amber-600 dark:text-amber-400">
+                            {t('evaluationBuilder.parameters.judgeUnavailable')}
+                          </span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            writeJudges(
+                              additionalJudges.filter((jid) => jid !== id),
+                              runsPerJudge,
+                            )
+                          }
+                          className="shrink-0 rounded px-1.5 py-0.5 text-amber-700 underline hover:text-amber-900 dark:text-amber-300"
+                        >
+                          {t('evaluationBuilder.parameters.removeJudge')}
+                        </button>
+                      </div>
+                    </Alert>
                   </div>
                 ))}
               </>
@@ -229,6 +231,6 @@ export function JudgeEnsembleControl<S extends BuilderStateWithParameters>({
           {t('evaluationBuilder.parameters.additionalJudgesHelp')}
         </p>
       </div>
-    </div>
+    </Card>
   )
 }

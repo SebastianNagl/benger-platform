@@ -2,7 +2,9 @@
 
 import { GenerationReasoning } from '@/components/generation/GenerationReasoning'
 import { SeedNotSentNotice } from '@/components/generation/SeedNotSentNotice'
+import { Alert } from '@/components/shared/Alert'
 import { Button } from '@/components/shared/Button'
+import { Collapsible } from '@/components/shared/Collapsible'
 import { RunStatusBadge } from '@/components/shared/RunStatusBadge'
 import { useI18n } from '@/contexts/I18nContext'
 import { apiClient } from '@/lib/api/client'
@@ -207,14 +209,11 @@ export function GenerationResultModal({
   const renderPrompt = (promptUsed: string | undefined) => {
     if (!promptUsed) {
       return (
-        <details className="rounded-lg border p-4">
-          <summary className="cursor-pointer text-sm font-medium text-zinc-700 dark:text-zinc-300">
-            {t('generation.resultModal.viewPrompt')}
-          </summary>
-          <p className="mt-2 text-sm text-zinc-400 italic dark:text-zinc-500">
+        <Collapsible title={t('generation.resultModal.viewPrompt')}>
+          <p className="text-sm text-zinc-400 italic dark:text-zinc-500">
             {t('generation.resultModal.noPromptStored')}
           </p>
-        </details>
+        </Collapsible>
       )
     }
     let parsed: { system_prompt?: string; instruction_prompt?: string } | null =
@@ -225,12 +224,9 @@ export function GenerationResultModal({
       // Not JSON, show as plain text
     }
     return (
-      <details className="rounded-lg border p-4">
-        <summary className="cursor-pointer text-sm font-medium text-zinc-700 dark:text-zinc-300">
-          {t('generation.resultModal.viewPrompt')}
-        </summary>
+      <Collapsible title={t('generation.resultModal.viewPrompt')}>
         {parsed ? (
-          <div className="mt-2 space-y-3">
+          <div className="space-y-3">
             {parsed.system_prompt && (
               <div>
                 <p className="text-xs font-medium text-zinc-500 uppercase dark:text-zinc-400">
@@ -253,11 +249,11 @@ export function GenerationResultModal({
             )}
           </div>
         ) : (
-          <pre className="mt-2 text-sm whitespace-pre-wrap text-zinc-600 dark:text-zinc-400">
+          <pre className="text-sm whitespace-pre-wrap text-zinc-600 dark:text-zinc-400">
             {promptUsed}
           </pre>
         )}
-      </details>
+      </Collapsible>
     )
   }
 
@@ -280,14 +276,14 @@ export function GenerationResultModal({
           <GenerationReasoning result={result.result} />
         </>
       ) : result.status === 'failed' && result.error_message ? (
-        <div className="rounded-lg border border-red-200 bg-red-50 p-4 dark:border-red-800 dark:bg-red-900/20">
+        <Alert variant="error">
           <p className="text-sm font-medium text-red-800 dark:text-red-300">
             {t('generation.resultModal.error')}
           </p>
           <p className="mt-1 text-sm text-red-600 dark:text-red-400">
             {result.error_message}
           </p>
-        </div>
+        </Alert>
       ) : result.status === 'running' ? (
         <div className="rounded-lg bg-amber-50 p-4 dark:bg-amber-900/20">
           <p className="text-sm text-amber-800 dark:text-amber-300">
@@ -301,11 +297,11 @@ export function GenerationResultModal({
           </p>
         </div>
       ) : result.status === 'cancelled' && result.error_message ? (
-        <div className="rounded-lg border border-orange-200 bg-orange-50 p-4 dark:border-orange-800 dark:bg-orange-900/20">
-          <p className="text-sm text-orange-800 dark:text-orange-300">
+        <Alert variant="warning">
+          <p className="text-sm text-amber-800 dark:text-amber-300">
             {result.error_message}
           </p>
-        </div>
+        </Alert>
       ) : (
         <div className="rounded-lg bg-zinc-50 p-4 dark:bg-zinc-800/50">
           <p className="text-sm text-zinc-600 dark:text-zinc-400">
@@ -532,20 +528,19 @@ export function GenerationResultModal({
                               {/* Parameters (if available) */}
                               {result.parameters &&
                                 Object.keys(result.parameters).length > 0 && (
-                                  <details className="rounded-lg border p-4">
-                                    <summary className="cursor-pointer text-sm font-medium text-zinc-700 dark:text-zinc-300">
-                                      {t(
-                                        'generation.resultModal.viewParameters',
-                                      )}
-                                    </summary>
-                                    <pre className="mt-2 text-sm whitespace-pre-wrap text-zinc-600 dark:text-zinc-400">
+                                  <Collapsible
+                                    title={t(
+                                      'generation.resultModal.viewParameters',
+                                    )}
+                                  >
+                                    <pre className="text-sm whitespace-pre-wrap text-zinc-600 dark:text-zinc-400">
                                       {JSON.stringify(
                                         result.parameters,
                                         null,
                                         2,
                                       )}
                                     </pre>
-                                  </details>
+                                  </Collapsible>
                                 )}
                             </div>
                           )
@@ -657,20 +652,19 @@ export function GenerationResultModal({
                                             {entry.parameters &&
                                               Object.keys(entry.parameters)
                                                 .length > 0 && (
-                                                <details className="rounded-lg border p-3">
-                                                  <summary className="cursor-pointer text-sm font-medium text-zinc-700 dark:text-zinc-300">
-                                                    {t(
-                                                      'generation.resultModal.viewParameters',
-                                                    )}
-                                                  </summary>
-                                                  <pre className="mt-2 max-h-48 overflow-y-auto text-sm whitespace-pre-wrap text-zinc-600 dark:text-zinc-400">
+                                                <Collapsible
+                                                  title={t(
+                                                    'generation.resultModal.viewParameters',
+                                                  )}
+                                                >
+                                                  <pre className="max-h-48 overflow-y-auto text-sm whitespace-pre-wrap text-zinc-600 dark:text-zinc-400">
                                                     {JSON.stringify(
                                                       entry.parameters,
                                                       null,
                                                       2,
                                                     )}
                                                   </pre>
-                                                </details>
+                                                </Collapsible>
                                               )}
                                           </div>
                                         </Disclosure.Panel>

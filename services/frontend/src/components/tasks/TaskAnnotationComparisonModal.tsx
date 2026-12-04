@@ -1,6 +1,9 @@
 'use client'
 
 import { AnnotationCreator } from '@/components/labeling/AnnotationCreator'
+import { Alert } from '@/components/shared/Alert'
+import { Button } from '@/components/shared/Button'
+import { Card } from '@/components/shared/Card'
 import { useAuth } from '@/contexts/AuthContext'
 import { useI18n } from '@/contexts/I18nContext'
 import { projectsAPI } from '@/lib/api/projects'
@@ -284,10 +287,7 @@ export function TaskAnnotationComparisonModal({
     return (
       <div className="space-y-4">
         {result.map((item, index) => (
-          <div
-            key={index}
-            className="rounded-lg border border-zinc-200 p-4 dark:border-zinc-700"
-          >
+          <Card key={index} className="p-4">
             <div className="mb-2">
               <label className="font-medium text-zinc-900 dark:text-white">
                 {item.from_name}
@@ -297,7 +297,7 @@ export function TaskAnnotationComparisonModal({
             <div className="text-zinc-700 dark:text-zinc-300">
               {renderAnnotationValue(item.value, item.from_name)}
             </div>
-          </div>
+          </Card>
         ))}
       </div>
     )
@@ -478,7 +478,7 @@ export function TaskAnnotationComparisonModal({
               mode === 'create' && project?.label_config ? (
                 // Show annotation creator interface immediately - LabelStudio pattern
                 <div className="min-h-0 flex-1 overflow-y-auto p-6">
-                  <div className="mb-4 rounded-lg border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-700 dark:bg-zinc-800/50">
+                  <Alert variant="info" className="mb-4">
                     <h3 className="flex items-center gap-2 text-sm font-medium text-zinc-900 dark:text-white">
                       <PencilIcon className="h-4 w-4" />
                       {t('annotation.comparison.tabs.createNew')}
@@ -486,7 +486,7 @@ export function TaskAnnotationComparisonModal({
                     <p className="mt-1 text-xs text-zinc-700 dark:text-zinc-300">
                       {t('annotation.comparison.empty.noAnnotationsYet')}
                     </p>
-                  </div>
+                  </Alert>
                   <AnnotationCreator
                     task={task}
                     projectId={projectId}
@@ -545,7 +545,7 @@ export function TaskAnnotationComparisonModal({
             ) : showAddAnnotation && project?.label_config ? (
               // User is adding a new annotation or editing existing one
               <div className="min-h-0 flex-1 overflow-y-auto p-6">
-                <div className="mb-4 rounded-lg border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-700 dark:bg-zinc-800/50">
+                <Alert variant="info" className="mb-4">
                   <h3 className="flex items-center gap-2 text-sm font-medium text-zinc-900 dark:text-white">
                     {editingAnnotation ? (
                       <>
@@ -564,7 +564,7 @@ export function TaskAnnotationComparisonModal({
                       ? t('annotation.comparison.tabs.updateExisting')
                       : t('annotation.comparison.tabs.addNew')}
                   </p>
-                </div>
+                </Alert>
                 <AnnotationCreator
                   task={task}
                   projectId={projectId}
@@ -859,12 +859,13 @@ export function TaskAnnotationComparisonModal({
                 </div>
 
                 {/* Right side - close button */}
-                <button
+                <Button
+                  variant="outline"
                   onClick={onClose}
-                  className="h-8 w-full rounded-full border border-zinc-300 bg-white px-4 text-sm font-medium text-zinc-700 shadow-sm transition-colors hover:bg-zinc-50 sm:w-auto dark:border-zinc-600 dark:bg-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-600"
+                  className="w-full sm:w-auto"
                 >
                   {t('annotation.comparison.modal.close')}
-                </button>
+                </Button>
               </div>
             </div>
           )}

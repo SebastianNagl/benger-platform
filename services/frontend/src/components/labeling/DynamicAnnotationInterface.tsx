@@ -6,6 +6,7 @@
 
 import { Alert } from '@/components/shared/Alert'
 import { AutoSaveIndicator } from '@/components/shared/AutoSaveIndicator'
+import { Button } from '@/components/shared/Button'
 import { Skeleton } from '@/components/shared/Skeleton'
 import { useI18n } from '@/contexts/I18nContext'
 import { useAutoSave } from '@/hooks/useAutoSave'
@@ -708,17 +709,17 @@ export function DynamicAnnotationInterface({
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-4">
                 {onSkip && (
-                  <button
+                  <Button
                     type="button"
+                    variant="outline"
                     onClick={onSkip}
                     disabled={requireConfirmBeforeSubmit && !confirmedDone}
-                    className="h-8 rounded-full border border-zinc-300 bg-white px-4 text-sm font-medium text-zinc-700 hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700"
                   >
                     {t('annotation.interface.skip')}{' '}
-                    <span className="ml-2 text-xs opacity-60">
+                    <span className="text-xs opacity-60">
                       {t('annotation.interface.skipShortcut')}
                     </span>
-                  </button>
+                  </Button>
                 )}
 
                 {/* Auto-save indicator */}

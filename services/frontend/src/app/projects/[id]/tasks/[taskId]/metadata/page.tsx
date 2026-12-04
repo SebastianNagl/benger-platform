@@ -9,6 +9,7 @@
 import { ExamNotReadyNotice } from '@/components/projects/ExamNotReadyNotice'
 import { ProjectBreadcrumb } from '@/components/projects/ProjectBreadcrumb'
 import { Button } from '@/components/shared/Button'
+import { Card } from '@/components/shared/Card'
 import { Textarea } from '@/components/shared/Textarea'
 import { useToast } from '@/components/shared/Toast'
 import { useAuth } from '@/contexts/AuthContext'
@@ -184,7 +185,7 @@ export default function TaskMetadataPage({ params }: TaskMetadataPageProps) {
       {/* Task Content */}
       <div className="p-6">
         <div className="mx-auto max-w-4xl">
-          <div className="rounded-lg border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+          <Card className="p-6">
             <h2 className="mb-4 text-xl font-semibold text-zinc-900 dark:text-white">
               {t('tasks.metadata.heading', { id: shortTaskLabel(task) })}
             </h2>
@@ -277,7 +278,7 @@ export default function TaskMetadataPage({ params }: TaskMetadataPageProps) {
                 </span>
               </div>
             </div>
-          </div>
+          </Card>
         </div>
       </div>
     </div>

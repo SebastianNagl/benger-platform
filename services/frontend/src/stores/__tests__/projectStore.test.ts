@@ -1472,9 +1472,71 @@ describe('ProjectStore', () => {
       expect(state.taskCycle).toHaveLength(1)
       expect(state.currentTask?.id).toBe('2')
     })
+
+    it('pulls the next task in auto mode and ends the queue when none is left', async () => {
+      mockProjectsAPI.createAnnotation.mockResolvedValue(createMockAnnotation())
+      mockProjectsAPI.getNextTask.mockResolvedValue({ task: null })
+      act(() => {
+        useProjectStore.setState({
+          currentProject: createMockProject({
+            id: 'p1',
+            assignment_mode: 'auto',
+          }),
+          currentTask: createMockTask({ id: '1' }),
+          allTasksCompleted: false,
+        })
+      })
+
+      await act(async () => {
+        await useProjectStore
+          .getState()
+          .createAnnotationInternal('1', {}, false)
+      })
+
+      expect(mockProjectsAPI.getNextTask).toHaveBeenCalledWith('p1')
+      expect(useProjectStore.getState().allTasksCompleted).toBe(true)
+    })
   })
 
   describe('leaveFullTask', () => {
+    it('pulls the next task in auto mode', async () => {
+      const next = createMockTask({ id: '2' })
+      mockProjectsAPI.getNextTask.mockResolvedValue({ task: next })
+      act(() => {
+        useProjectStore.setState({
+          currentProject: createMockProject({
+            id: 'p1',
+            assignment_mode: 'auto',
+          }),
+          currentTask: createMockTask({ id: '1' }),
+          allTasksCompleted: false,
+        })
+      })
+      await act(async () => {
+        await useProjectStore.getState().leaveFullTask()
+      })
+      expect(mockProjectsAPI.getNextTask).toHaveBeenCalledWith('p1')
+      expect(useProjectStore.getState().allTasksCompleted).toBe(false)
+    })
+
+    it('ends an auto-mode queue when no task is left', async () => {
+      mockProjectsAPI.getNextTask.mockResolvedValue({ task: null })
+      act(() => {
+        useProjectStore.setState({
+          currentProject: createMockProject({
+            id: 'p1',
+            assignment_mode: 'auto',
+          }),
+          currentTask: createMockTask({ id: '1' }),
+          allTasksCompleted: false,
+        })
+      })
+      await act(async () => {
+        await useProjectStore.getState().leaveFullTask()
+      })
+      expect(useProjectStore.getState().allTasksCompleted).toBe(true)
+    })
+
     it('drops the current task from an open-mode cycle', async () => {
       const tasks = [createMockTask({ id: '1' }), createMockTask({ id: '2' })]
       act(() => {

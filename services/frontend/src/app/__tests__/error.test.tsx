@@ -186,9 +186,9 @@ describe('GlobalError', () => {
         'border-zinc-200',
         'bg-white',
         'p-6',
-        'shadow-lg',
-        'dark:border-zinc-700',
-        'dark:bg-zinc-800',
+        'shadow-sm',
+        'dark:border-zinc-800',
+        'dark:bg-zinc-900',
       )
     })
 
@@ -357,7 +357,7 @@ describe('GlobalError', () => {
       )
 
       const card = container.querySelector('.rounded-lg.bg-white')
-      expect(card).toHaveClass('dark:border-zinc-700', 'dark:bg-zinc-800')
+      expect(card).toHaveClass('dark:border-zinc-800', 'dark:bg-zinc-900')
     })
 
     it('includes dark mode classes for icon', () => {

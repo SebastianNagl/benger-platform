@@ -7,6 +7,7 @@
 
 'use client'
 
+import { Card } from '@/components/shared/Card'
 import { useI18n } from '@/contexts/I18nContext'
 import { formatDecimal } from '@/lib/i18n/locales'
 import {
@@ -57,7 +58,7 @@ export function MetricDistributionChart({
 
   return (
     <div className="space-y-4">
-      <div className="rounded-lg border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+      <Card className="p-6">
         <h3 className="mb-4 text-lg font-semibold text-zinc-900 dark:text-white">
           {title ||
             t('evaluation.metricDistribution.titleWithMetric', {
@@ -66,7 +67,7 @@ export function MetricDistributionChart({
         </h3>
 
         {/* Statistics Summary */}
-        <div className="mb-6 grid grid-cols-2 gap-4 rounded-lg border border-zinc-200 bg-zinc-50 p-4 md:grid-cols-5 dark:border-zinc-800 dark:bg-zinc-800/50">
+        <Card className="mb-6 grid grid-cols-2 gap-4 p-4 md:grid-cols-5">
           <div>
             <div className="text-xs text-zinc-500 dark:text-zinc-400">
               {t('evaluation.metricDistribution.mean')}
@@ -107,7 +108,7 @@ export function MetricDistributionChart({
               {formatDecimal(data.max, locale, 3)}
             </div>
           </div>
-        </div>
+        </Card>
 
         {/* Histogram */}
         <div>
@@ -207,7 +208,7 @@ export function MetricDistributionChart({
             </span>
           </div>
         </div>
-      </div>
+      </Card>
     </div>
   )
 }

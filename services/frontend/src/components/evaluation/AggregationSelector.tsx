@@ -11,6 +11,7 @@
 'use client'
 
 import { Button } from '@/components/shared/Button'
+import { FloatingPanel } from '@/components/shared/FloatingPanel'
 import { useI18n } from '@/contexts/I18nContext'
 import {
   ChartBarIcon,
@@ -141,7 +142,7 @@ export function AggregationSelector({
 
       {/* Dropdown menu */}
       {isOpen && (
-        <div className="absolute z-50 mt-1 w-full rounded-lg border border-zinc-200 bg-white shadow-lg dark:border-zinc-700 dark:bg-zinc-800">
+        <FloatingPanel className="absolute z-50 mt-1 w-full">
           {/* Select all / Reset options */}
           <div className="flex items-center justify-between border-b border-zinc-100 px-3 py-2 dark:border-zinc-700">
             <button
@@ -177,6 +178,7 @@ export function AggregationSelector({
                 >
                   {/* Checkbox indicator */}
                   <div
+                    // eslint-disable-next-line no-restricted-syntax -- checkbox mark inside the option button; a real checkbox input cannot sit inside a button
                     className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
                       isSelected
                         ? 'border-emerald-500 bg-emerald-500'
@@ -222,7 +224,7 @@ export function AggregationSelector({
               total: options.length,
             })}
           </div>
-        </div>
+        </FloatingPanel>
       )}
     </div>
   )

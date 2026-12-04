@@ -20,6 +20,7 @@ import {
 } from '@/components/profile/types'
 import { Breadcrumb } from '@/components/shared/Breadcrumb'
 import { Button } from '@/components/shared/Button'
+import { Card } from '@/components/shared/Card'
 import { ResponsiveContainer } from '@/components/shared/ResponsiveContainer'
 import { useAuth } from '@/contexts/AuthContext'
 import { useI18n } from '@/contexts/I18nContext'
@@ -404,7 +405,7 @@ export default function ProfilePage() {
           </div>
         </div>
 
-        <div className="rounded-lg border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+        <Card className="p-6">
           {/* Profile Form - Single Column Layout */}
           <form onSubmit={handleProfileSubmit} className="space-y-8">
             {/* Personal Information */}
@@ -501,7 +502,7 @@ export default function ProfilePage() {
             {/* Account Information */}
             <ProfileAccountSection profile={profile} />
           </form>
-        </div>
+        </Card>
 
         {/* Modals */}
         <ChangePasswordModal

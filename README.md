@@ -57,7 +57,7 @@ Key capabilities:
 
 - **Task creation** — legal experts define tasks and reference solutions directly in the platform
 - **Collaborative annotation** — free-text QA, multiple choice, span annotation, with inter-annotator agreement
-- **LLM execution** — batch execution across OpenAI, Anthropic, Google, Mistral, Cohere, DeepInfra and xAI, plus your own OpenAI-compatible endpoints; the model catalog lives in `services/shared/seeds/llm_models.yaml`
+- **LLM execution** — batch execution across OpenAI, Anthropic, Google, Mistral, Cohere, DeepInfra and xAI, plus your own OpenAI-compatible endpoints; the model catalog lives in `services/shared/seeds/llm_models.yaml`, and superadmins can add models at runtime through the API ([docs/llm-model-catalog.md](docs/llm-model-catalog.md))
 - **Evaluation** — 40+ metrics: classification, lexical, semantic, factual, LLM-as-a-judge
 - **Multi-organization** — tenant isolation, role-based access (Admin, Contributor, Annotator), groups, invitation onboarding
 - **Import, export and reports** — project import/export through S3-compatible object storage (MinIO), per-project reports, in-app how-to guides

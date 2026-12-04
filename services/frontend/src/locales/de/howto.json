@@ -737,7 +737,7 @@
         "**Semantisch**: Semantic Similarity, BERTScore, MoverScore. Vergleichen Bedeutung über Embeddings. In der Sofort-Evaluation kommen ihre Ergebnisse etwas nach denen der anderen Verfahren.",
         "**Klassifikation**: Accuracy, Precision, Recall, F1 für Auswahlaufgaben.",
         "**LLM-as-Judge**: *Classic* (vordefinierte Dimensionen), *Custom* (eigener Prompt und eigene Kriterien), *Falllösung* (10 juristische Dimensionen mit Notenpunkten 0 bis 18), *LLM Custom Rubric* (pro Aufgabe automatisch erzeugter Bewertungsbogen).",
-        "**Menschliche Korrektur**: *Korrektur (Classic)* mit Kommentaren und Markierungen, *Korrektur (Falllösung)* und *Korrektur (Custom Rubric)* nach demselben Schema wie der jeweilige Judge. Du schaltest die Seite **Menschliche Korrektur** im Projekt frei.",
+        "**Menschliche Korrektur**: *Korrektur (Classic)* mit Kommentaren und Markierungen, *Korrektur (Falllösung)* und *Korrektur (Bewertungsbogen)* nach demselben Schema wie der jeweilige Judge. Du schaltest die Seite **Menschliche Korrektur** im Projekt frei.",
         "Für jedes Verfahren: **Vorhersagefeld** (z.B. `loesung` oder *Alle Modellausgaben*) und **Referenzfeld** (z.B. `task.musterloesung`). Bei mehreren Referenzen zählt der beste Treffer."
       ],
       "tips": [
@@ -812,7 +812,7 @@
       "title": "Wie korrigieren Menschen Abgaben (menschliche Korrektur) und was ist der Review-Workflow?",
       "summary": "**Menschliche Korrektur** ist die Bewertung von Abgaben durch Menschen nach dem Falllösungsschema, einer eigenen Rubrik oder mit Kommentaren. Sie wird über die Verfahren *Korrektur (…)* aktiviert und über die Schnellaktion **Menschl. Korrektur** bedient. **Review** ist eine Prüfphase, in der Annotationen vor der Finalisierung geprüft werden.",
       "steps": [
-        "Korrektur aktivieren: Verfahren *Korrektur (Falllösung)*, *Korrektur (Custom Rubric)* oder *Korrektur (Classic)* auswählen. Im Verfahren stellst du Warteschlange (wer korrigiert was), blinde Korrektur (fremde Bewertungen verbergen) und Zeitlimit ein.",
+        "Korrektur aktivieren: Verfahren *Korrektur (Falllösung)*, *Korrektur (Bewertungsbogen)* oder *Korrektur (Classic)* auswählen. Im Verfahren stellst du Warteschlange (wer korrigiert was), blinde Korrektur (fremde Bewertungen verbergen) und Zeitlimit ein.",
         "Korrigieren: Projektseite → **Menschl. Korrektur** → nächste Abgabe. Punkte je Dimension, Gesamtwürdigung und Verbesserungstipps, optional Randbemerkungen.",
         "Annotierende sehen ihre Korrektur unter **Meine Aufgaben** bzw. Studierende unter *Feedback* in der Klausur. Eine menschliche Note überschreibt die KI-Note in der Bestenliste und in der Lernplattform.",
         "Review: Projektseite → *Annotationsablauf & -verhalten* → **Überprüfungsphase aktivieren**, Modus *Direkte Korrektur*, *Unabhängige Überprüfung* oder *Beides*. Bedienung über die Schnellaktion **Review-Workflow**."

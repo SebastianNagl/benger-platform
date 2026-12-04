@@ -670,6 +670,11 @@ def initialize_llm_models(db: Session) -> int:
     one-line summary. Models present in the DB but absent from the YAML
     are flipped to is_active=False (kept for historical evaluation rows).
 
+    Precedence with models a superadmin added through the catalog API
+    (``added_via_api``): the seed leaves them alone while the YAML does not
+    list their id; once it does, the YAML entry wins and the row becomes an
+    ordinary YAML row (flag cleared).
+
     Safe to run from several processes at once: the whole upsert holds a
     transaction-scoped advisory lock (see :func:`_lock_llm_seed`).
     """
@@ -695,17 +700,21 @@ def initialize_llm_models(db: Session) -> int:
         # benger_extended overlay). User-registered custom rows never pass
         # through this seeder.
         row["is_official"] = True
+        # A YAML entry takes over a row added through the catalog API.
+        row["added_via_api"] = False
         result = _upsert_llm_model(db, row)
         counts[result] += 1
 
     catalog_ids = {m["id"] for m in catalog.models}
     deactivated = 0
-    # Sweep only OFFICIAL rows: custom (BYOM) models are DB-only and would
-    # otherwise be deactivated on every startup/reseed.
+    # Sweep only OFFICIAL rows from the YAML: custom (BYOM) models and
+    # models added through the catalog API are DB-only and would otherwise
+    # be deactivated on every startup/reseed.
     stale = db.query(DBLLMModel).filter(
         ~DBLLMModel.id.in_(catalog_ids),
         DBLLMModel.is_active.is_(True),
         DBLLMModel.is_official.is_(True),
+        DBLLMModel.added_via_api.is_(False),
     ).all()
     for model in stale:
         model.is_active = False

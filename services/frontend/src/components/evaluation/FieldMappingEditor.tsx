@@ -1,6 +1,8 @@
 'use client'
 
+import { Card } from '@/components/shared/Card'
 import { Input } from '@/components/shared/Input'
+import { ItemGroup } from '@/components/shared/ItemGroup'
 import { LoadingSpinner } from '@/components/shared/LoadingSpinner'
 import {
   TaskFieldInfo,
@@ -170,11 +172,11 @@ export function FieldMappingEditor({
       </p>
 
       {rows.length === 0 ? (
-        <div className="rounded-lg border border-dashed border-zinc-300 p-4 text-center dark:border-zinc-600">
+        <Card className="p-4 text-center">
           <p className="text-sm text-zinc-500 dark:text-zinc-400">
             {t('fieldMapping.noMappings')}
           </p>
-        </div>
+        </Card>
       ) : (
         <div className="space-y-3">
           {/* Header row */}
@@ -189,19 +191,11 @@ export function FieldMappingEditor({
           {rows.map((row) => {
             const hasError =
               row.variableName && isReservedVariable(row.variableName)
-            const hasWarning = row.variableName && !row.fieldPath
 
             return (
-              <div
+              <ItemGroup
                 key={row.id}
-                className={clsx(
-                  'grid grid-cols-[1fr_auto_1fr_auto] items-center gap-2 rounded-lg border p-2',
-                  hasError
-                    ? 'border-red-300 bg-red-50 dark:border-red-700 dark:bg-red-900/20'
-                    : hasWarning
-                      ? 'border-amber-300 bg-amber-50 dark:border-amber-700 dark:bg-amber-900/20'
-                      : 'border-zinc-200 dark:border-zinc-700',
-                )}
+                className="grid grid-cols-[1fr_auto_1fr_auto] items-center gap-2 p-2"
               >
                 {/* Variable name input */}
                 <div className="flex flex-col gap-1">
@@ -261,7 +255,7 @@ export function FieldMappingEditor({
                 >
                   <TrashIcon className="h-4 w-4" />
                 </button>
-              </div>
+              </ItemGroup>
             )
           })}
         </div>

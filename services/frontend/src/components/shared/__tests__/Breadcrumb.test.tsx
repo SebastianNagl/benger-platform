@@ -47,13 +47,14 @@ jest.mock('next/link', () => ({
   default: ({
     children,
     href,
-    className,
+    ...rest
   }: {
     children: React.ReactNode
     href: string
     className?: string
+    'aria-label'?: string
   }) => (
-    <a href={href} className={className}>
+    <a href={href} {...rest}>
       {children}
     </a>
   ),
@@ -132,6 +133,19 @@ describe('Breadcrumb Component', () => {
       const homeIcon = screen.getByTestId('home-icon')
       const homeLink = homeIcon.closest('a')
       expect(homeLink).toHaveAttribute('href', '/')
+    })
+
+    it('gives the icon-only home link an accessible name', () => {
+      render(<Breadcrumb items={defaultItems} />)
+
+      expect(screen.getByRole('link', { name: 'Home' })).toHaveAttribute(
+        'href',
+        '/',
+      )
+      expect(screen.getByTestId('home-icon')).toHaveAttribute(
+        'aria-hidden',
+        'true',
+      )
     })
   })
 

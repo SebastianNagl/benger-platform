@@ -10,6 +10,7 @@ import { ProtectedRoute } from '@/components/auth/ProtectedRoute'
 import { ExamNotReadyNotice } from '@/components/projects/ExamNotReadyNotice'
 import { Breadcrumb } from '@/components/shared/Breadcrumb'
 import { Button } from '@/components/shared/Button'
+import { Card } from '@/components/shared/Card'
 import { Textarea } from '@/components/shared/Textarea'
 import { useToast } from '@/components/shared/Toast'
 import { useAuth } from '@/contexts/AuthContext'
@@ -307,7 +308,7 @@ export default function TaskDetailPage({ params }: TaskDetailPageProps) {
               </div>
             )}
 
-            <div className="rounded-lg border border-zinc-200 bg-white p-4 shadow-sm sm:p-6 dark:border-zinc-800 dark:bg-zinc-900">
+            <Card className="p-4 sm:p-6">
               <div className="mb-4">
                 <h2 className="text-xl font-semibold wrap-anywhere text-zinc-900 dark:text-white">
                   {t('tasks.detail.taskLabel', { id: shortTaskLabel(task) })}
@@ -457,11 +458,11 @@ export default function TaskDetailPage({ params }: TaskDetailPageProps) {
                   )}
                 </div>
               </div>
-            </div>
+            </Card>
 
             {/* Annotations Section (if any) */}
             {task.total_annotations > 0 && (
-              <div className="mt-6 rounded-lg border border-zinc-200 bg-white p-4 shadow-sm sm:p-6 dark:border-zinc-800 dark:bg-zinc-900">
+              <Card className="mt-6 p-4 sm:p-6">
                 <h3 className="mb-4 text-lg font-semibold text-zinc-900 dark:text-white">
                   {t('tasks.detail.existingAnnotations')}
                 </h3>
@@ -471,7 +472,7 @@ export default function TaskDetailPage({ params }: TaskDetailPageProps) {
                   })}
                 </p>
                 {/* TODO: Load and display actual annotations */}
-              </div>
+              </Card>
             )}
           </div>
         </div>

@@ -10,8 +10,10 @@
  */
 
 import { CopyValueButton } from '@/components/analysis/RunProvenance'
+import { Alert } from '@/components/shared/Alert'
 import { Badge } from '@/components/shared/Badge'
 import { Button } from '@/components/shared/Button'
+import { Card } from '@/components/shared/Card'
 import { ConfirmationDialog } from '@/components/shared/ConfirmationDialog'
 import { useI18n } from '@/contexts/I18nContext'
 import { MISSING, shortHash } from '@/lib/analysis/results'
@@ -416,18 +418,21 @@ export function VariantDesignsTable({
         </p>
       )}
       {importState.kind === 'refused' && (
-        <div
-          className="rounded border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-800 dark:bg-red-900/20 dark:text-red-300"
-          role="alert"
-        >
-          <p>{importState.message}</p>
-          {importState.problems.length > 0 && (
-            <ul className="mt-1 list-disc pl-5 font-mono text-xs break-words">
-              {importState.problems.slice(0, MAX_SHOWN_PROBLEMS).map((p, i) => (
-                <li key={i}>{problemText(p)}</li>
-              ))}
-            </ul>
-          )}
+        <div role="alert">
+          <Alert variant="error">
+            <div className="text-sm text-red-700 dark:text-red-300">
+              <p>{importState.message}</p>
+              {importState.problems.length > 0 && (
+                <ul className="mt-1 list-disc pl-5 font-mono text-xs break-words">
+                  {importState.problems
+                    .slice(0, MAX_SHOWN_PROBLEMS)
+                    .map((p, i) => (
+                      <li key={i}>{problemText(p)}</li>
+                    ))}
+                </ul>
+              )}
+            </div>
+          </Alert>
         </div>
       )}
 
@@ -445,10 +450,10 @@ export function VariantDesignsTable({
           {t('analysis.designs.empty')}
         </p>
       ) : designs.length > 0 ? (
-        <div
+        <Card
           // relative: the sr-only header is absolutely positioned and would
           // otherwise widen the page past this scroll container.
-          className="relative overflow-x-auto rounded-md border border-zinc-200 dark:border-zinc-700"
+          className="relative overflow-x-auto"
         >
           <table className="min-w-full divide-y divide-zinc-200 text-sm dark:divide-zinc-700">
             <thead className="bg-zinc-50 dark:bg-zinc-800/60">
@@ -579,7 +584,7 @@ export function VariantDesignsTable({
               })}
             </tbody>
           </table>
-        </div>
+        </Card>
       ) : null}
 
       {/* What the routes answered, below the table so a report stays
@@ -590,13 +595,14 @@ export function VariantDesignsTable({
           <section
             key={design.key}
             aria-label={design.key}
-            className="rounded-md border border-zinc-200 bg-zinc-50/60 px-3 py-3 dark:border-zinc-700 dark:bg-zinc-800/30"
             data-testid={`variant-design-outcome-${design.key}`}
           >
-            <p className="mb-2 font-mono text-xs font-medium text-zinc-900 dark:text-zinc-100">
-              {design.key}
-            </p>
-            <OutcomeView outcome={outcomes[design.key]} />
+            <Card className="p-3">
+              <p className="mb-2 font-mono text-xs font-medium text-zinc-900 dark:text-zinc-100">
+                {design.key}
+              </p>
+              <OutcomeView outcome={outcomes[design.key]} />
+            </Card>
           </section>
         ))}
 

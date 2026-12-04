@@ -13,6 +13,7 @@
 
 'use client'
 
+import { Card } from '@/components/shared/Card'
 import { useI18n } from '@/contexts/I18nContext'
 import type {
   AnnotatorAgreementSummary,
@@ -95,10 +96,7 @@ function ControlBlock({
   )
 
   return (
-    <section
-      className="rounded-lg border border-zinc-200 p-4 dark:border-zinc-700"
-      data-testid={`agreement-control-${control.control}`}
-    >
+    <Card className="p-4" data-testid={`agreement-control-${control.control}`}>
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <h4 className="font-mono text-sm font-semibold break-all text-zinc-900 dark:text-white">
           {control.control}
@@ -209,7 +207,7 @@ function ControlBlock({
           )}
         </details>
       )}
-    </section>
+    </Card>
   )
 }
 

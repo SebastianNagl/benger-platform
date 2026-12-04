@@ -17,6 +17,8 @@
 
 'use client'
 
+import { Alert } from '@/components/shared/Alert'
+import { Card } from '@/components/shared/Card'
 import { useI18n } from '@/contexts/I18nContext'
 import { buildSpanAnnotationResult } from '@/lib/labelConfig/dataBinding'
 import { AnnotationComponentProps } from '@/lib/labelConfig/registry'
@@ -443,7 +445,7 @@ export default function SpanLabelsInput({
 
       {/* Pending selection indicator */}
       {pendingSelection && !readOnly && (
-        <div className="rounded-lg border border-emerald-300 bg-emerald-50 p-3 dark:border-emerald-700 dark:bg-emerald-900/20">
+        <Alert variant="success">
           <div className="text-sm text-emerald-800 dark:text-emerald-200">
             {t('labeling.spanLabels.selected')}: "{pendingSelection.text}"
           </div>
@@ -473,19 +475,21 @@ export default function SpanLabelsInput({
               {t('labeling.spanLabels.cancel')}
             </button>
           </div>
-        </div>
+        </Alert>
       )}
 
       {/* Text content with highlights */}
-      <div
-        ref={textContainerRef}
-        onMouseUp={handleTextSelection}
-        onTouchEnd={handleTextSelection}
-        className="rounded-lg border border-zinc-200 bg-white p-4 leading-relaxed dark:border-zinc-700 dark:bg-zinc-800"
-        style={{ userSelect: 'text' }}
-      >
-        {renderHighlightedText}
-      </div>
+      <Card className="p-4">
+        <div
+          ref={textContainerRef}
+          onMouseUp={handleTextSelection}
+          onTouchEnd={handleTextSelection}
+          className="leading-relaxed"
+          style={{ userSelect: 'text' }}
+        >
+          {renderHighlightedText}
+        </div>
+      </Card>
 
       {/* Span list */}
       {spans.length > 0 && (
@@ -493,7 +497,7 @@ export default function SpanLabelsInput({
           <div className="text-sm font-medium text-zinc-700 dark:text-zinc-300">
             {t('labeling.spanLabels.annotations')} ({spans.length})
           </div>
-          <div className="max-h-40 space-y-1 overflow-y-auto rounded-lg border border-zinc-200 bg-zinc-50 p-2 dark:border-zinc-700 dark:bg-zinc-900">
+          <Card className="max-h-40 space-y-1 overflow-y-auto p-2">
             {spans.map((span) => {
               const labelConfig = labels.find((l) =>
                 span.labels.includes(l.value),
@@ -501,7 +505,7 @@ export default function SpanLabelsInput({
               return (
                 <div
                   key={span.id}
-                  className="flex items-center justify-between rounded bg-white p-2 text-sm dark:bg-zinc-800"
+                  className="flex items-center justify-between rounded bg-zinc-50 p-2 text-sm dark:bg-zinc-800"
                 >
                   <div className="flex items-center gap-2">
                     <span
@@ -539,7 +543,7 @@ export default function SpanLabelsInput({
                 </div>
               )
             })}
-          </div>
+          </Card>
         </div>
       )}
 

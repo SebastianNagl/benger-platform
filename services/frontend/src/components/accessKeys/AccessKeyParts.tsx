@@ -7,6 +7,7 @@
  * usage panel.
  */
 
+import { Alert } from '@/components/shared/Alert'
 import { Button } from '@/components/shared/Button'
 import { Textarea } from '@/components/shared/Textarea'
 import { useI18n } from '@/contexts/I18nContext'
@@ -17,12 +18,7 @@ import type {
   AccessKeyUsagePoint,
   AccessKeyUsageSummary,
 } from '@/lib/api/types'
-import {
-  CheckCircleIcon,
-  ClipboardDocumentIcon,
-  ExclamationTriangleIcon,
-  XCircleIcon,
-} from '@heroicons/react/24/outline'
+import { ClipboardDocumentIcon } from '@heroicons/react/24/outline'
 import { type ReactNode, useEffect, useState } from 'react'
 
 import {
@@ -218,15 +214,16 @@ export function AccessKeySecretPanel({
       <h3 className="text-base font-semibold text-zinc-900 dark:text-white">
         {t('accessKeys.secret.title')}: {accessKey.name}
       </h3>
-      <div
-        className="flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
-        role="alert"
-      >
-        <ExclamationTriangleIcon className="mt-0.5 h-5 w-5 shrink-0" />
-        <span>{t('accessKeys.secret.warning')}</span>
+      <div role="alert">
+        <Alert variant="warning">
+          <p className="text-sm text-amber-800 dark:text-amber-300">
+            {t('accessKeys.secret.warning')}
+          </p>
+        </Alert>
       </div>
       <div className="flex items-center gap-2">
         <code
+          // eslint-disable-next-line no-restricted-syntax -- the secret itself, shown as a selectable code value
           className="min-w-0 flex-1 overflow-x-auto rounded-md border border-zinc-300 bg-zinc-50 px-3 py-2 font-mono text-sm break-all text-zinc-900 select-all dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100"
           data-testid="access-key-secret"
         >
@@ -280,46 +277,47 @@ export function AccessKeySecretPanel({
         />
       </div>
 
-      <div
-        className="space-y-1 rounded-md border border-zinc-200 p-3 text-sm dark:border-zinc-700"
-        data-testid="access-key-reference"
-      >
-        <p className="font-medium text-zinc-900 dark:text-zinc-100">
-          {t('accessKeys.secret.referenceTitle')}
-        </p>
-        <p className="text-zinc-600 dark:text-zinc-400">
-          {t('accessKeys.secret.referenceHint')}
-        </p>
-        <ul className="list-disc space-y-0.5 pl-5">
-          <li>
-            <a
-              href={`${baseUrl}${API_REFERENCE_PATHS.full}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-emerald-600 hover:underline dark:text-emerald-400"
-              data-testid="access-key-reference-full"
-            >
-              {t('accessKeys.secret.referenceFull')}
-            </a>{' '}
-            <code className="font-mono text-xs text-zinc-500">
-              {API_REFERENCE_PATHS.full}
-            </code>
-          </li>
-          <li>
-            <a
-              href={`${baseUrl}${API_REFERENCE_PATHS.v1}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-emerald-600 hover:underline dark:text-emerald-400"
-              data-testid="access-key-reference-v1"
-            >
-              {t('accessKeys.secret.referenceV1')}
-            </a>{' '}
-            <code className="font-mono text-xs text-zinc-500">
-              {API_REFERENCE_PATHS.v1}
-            </code>
-          </li>
-        </ul>
+      <div data-testid="access-key-reference">
+        <Alert variant="info">
+          <div className="space-y-1 text-sm">
+            <p className="font-medium text-zinc-900 dark:text-zinc-100">
+              {t('accessKeys.secret.referenceTitle')}
+            </p>
+            <p className="text-zinc-600 dark:text-zinc-400">
+              {t('accessKeys.secret.referenceHint')}
+            </p>
+            <ul className="list-disc space-y-0.5 pl-5">
+              <li>
+                <a
+                  href={`${baseUrl}${API_REFERENCE_PATHS.full}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-emerald-600 hover:underline dark:text-emerald-400"
+                  data-testid="access-key-reference-full"
+                >
+                  {t('accessKeys.secret.referenceFull')}
+                </a>{' '}
+                <code className="font-mono text-xs text-zinc-500">
+                  {API_REFERENCE_PATHS.full}
+                </code>
+              </li>
+              <li>
+                <a
+                  href={`${baseUrl}${API_REFERENCE_PATHS.v1}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-emerald-600 hover:underline dark:text-emerald-400"
+                  data-testid="access-key-reference-v1"
+                >
+                  {t('accessKeys.secret.referenceV1')}
+                </a>{' '}
+                <code className="font-mono text-xs text-zinc-500">
+                  {API_REFERENCE_PATHS.v1}
+                </code>
+              </li>
+            </ul>
+          </div>
+        </Alert>
       </div>
 
       {footer}
@@ -344,52 +342,49 @@ function TestResult({ result }: { result: AccessKeyTestResult }) {
   if (result.ok) {
     const { principal, user } = result.me
     return (
-      <div
-        className="mt-2 rounded-md border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
-        data-testid="access-key-test-success"
-      >
-        <p className="flex items-center gap-2 font-medium">
-          <CheckCircleIcon className="h-5 w-5" />
-          {t('accessKeys.test.success')}
-        </p>
-        <ul className="mt-1 space-y-0.5 pl-7">
-          {principal.organization && (
+      <div className="mt-2" data-testid="access-key-test-success">
+        <Alert variant="success">
+          <p className="text-sm font-medium text-emerald-800 dark:text-emerald-300">
+            {t('accessKeys.test.success')}
+          </p>
+          <ul className="mt-1 space-y-0.5 text-sm text-emerald-800 dark:text-emerald-300">
+            {principal.organization && (
+              <li>
+                {t('accessKeys.test.organization', {
+                  name: principal.organization.name,
+                })}
+              </li>
+            )}
+            {principal.group && (
+              <li>
+                {t('accessKeys.test.group', { name: principal.group.name })}
+              </li>
+            )}
+            {!principal.organization && user && (
+              <li>
+                {t('accessKeys.test.actsAs', {
+                  name: user.name || user.username || user.id,
+                })}
+              </li>
+            )}
             <li>
-              {t('accessKeys.test.organization', {
-                name: principal.organization.name,
+              {t('accessKeys.test.scopes', {
+                scopes: (principal.scopes ?? []).join(', '),
               })}
             </li>
-          )}
-          {principal.group && (
-            <li>
-              {t('accessKeys.test.group', { name: principal.group.name })}
-            </li>
-          )}
-          {!principal.organization && user && (
-            <li>
-              {t('accessKeys.test.actsAs', {
-                name: user.name || user.username || user.id,
-              })}
-            </li>
-          )}
-          <li>
-            {t('accessKeys.test.scopes', {
-              scopes: (principal.scopes ?? []).join(', '),
-            })}
-          </li>
-        </ul>
+          </ul>
+        </Alert>
       </div>
     )
   }
   const failure = describeTestFailure(result)
   return (
-    <div
-      className="mt-2 flex items-start gap-2 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950/40 dark:text-red-400"
-      data-testid="access-key-test-error"
-      role="alert"
-    >
-      <XCircleIcon className="mt-0.5 h-5 w-5 shrink-0" />
-      <span>{t(failure.key, failure.vars)}</span>
+    <div className="mt-2" data-testid="access-key-test-error" role="alert">
+      <Alert variant="error">
+        <p className="text-sm text-red-700 dark:text-red-400">
+          {t(failure.key, failure.vars)}
+        </p>
+      </Alert>
     </div>
   )
 }

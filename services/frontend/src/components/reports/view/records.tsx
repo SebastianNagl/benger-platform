@@ -6,6 +6,7 @@
  */
 
 import { CopyValueButton } from '@/components/analysis/RunProvenance'
+import { Card } from '@/components/shared/Card'
 import clsx from 'clsx'
 import type { ReactNode } from 'react'
 import type { TranslateFn } from './chartTheme'
@@ -29,8 +30,8 @@ export function RecordTable({
   testId?: string
 }) {
   return (
-    <div
-      className="overflow-x-auto rounded-md border border-zinc-200 dark:border-zinc-800 print:overflow-visible"
+    <Card
+      className="overflow-x-auto p-0 print:overflow-visible"
       data-testid={testId}
     >
       <table className="min-w-full divide-y divide-zinc-200 dark:divide-zinc-800">
@@ -41,7 +42,7 @@ export function RecordTable({
           {children}
         </tbody>
       </table>
-    </div>
+    </Card>
   )
 }
 

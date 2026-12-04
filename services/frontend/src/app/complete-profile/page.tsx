@@ -1,6 +1,8 @@
 'use client'
 
+import { Alert } from '@/components/shared/Alert'
 import { Button } from '@/components/shared/Button'
+import { Card } from '@/components/shared/Card'
 import { Input } from '@/components/shared/Input'
 import { useAuth } from '@/contexts/AuthContext'
 import { useI18n } from '@/contexts/I18nContext'
@@ -9,7 +11,6 @@ import { MIN_PASSWORD_LENGTH } from '@/lib/auth/passwordPolicy'
 import {
   ArrowPathIcon,
   CheckCircleIcon,
-  ExclamationTriangleIcon,
   LockClosedIcon,
   UserIcon,
 } from '@heroicons/react/24/outline'
@@ -149,7 +150,7 @@ export default function CompleteProfilePage() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-zinc-50 dark:bg-zinc-900">
       <div className="mx-auto w-full max-w-md">
-        <div className="overflow-hidden rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+        <Card className="overflow-hidden">
           {/* Header */}
           <div className="border-b border-emerald-200 bg-emerald-50 px-6 py-4 dark:border-emerald-800 dark:bg-emerald-900/20">
             <div className="flex items-center">
@@ -173,12 +174,9 @@ export default function CompleteProfilePage() {
 
             {/* Error Message */}
             {error && (
-              <div className="mb-6 rounded-lg border border-red-200 bg-red-50 p-4 dark:border-red-800 dark:bg-red-900/20">
-                <div className="flex">
-                  <ExclamationTriangleIcon className="mt-0.5 mr-2 h-5 w-5 shrink-0 text-red-400" />
-                  <div className="text-red-800 dark:text-red-200">{error}</div>
-                </div>
-              </div>
+              <Alert variant="error" className="mb-6">
+                <div className="text-red-800 dark:text-red-200">{error}</div>
+              </Alert>
             )}
 
             {/* Form */}
@@ -289,7 +287,7 @@ export default function CompleteProfilePage() {
               <p>{t('completeProfile.notice')}</p>
             </div>
           </div>
-        </div>
+        </Card>
       </div>
     </div>
   )

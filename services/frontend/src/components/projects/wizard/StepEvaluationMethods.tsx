@@ -4,6 +4,7 @@ import { Alert } from '@/components/shared/Alert'
 import { Badge } from '@/components/shared/Badge'
 import { Collapsible } from '@/components/shared/Collapsible'
 import { Input } from '@/components/shared/Input'
+import { ItemGroup } from '@/components/shared/ItemGroup'
 import { Label } from '@/components/shared/Label'
 import { renderProviderGroupedOptions } from '@/components/shared/ProviderGroupedOptions'
 import {
@@ -39,13 +40,14 @@ import {
   customModelNames,
   localizedEvalConfigName,
 } from '@/lib/evaluation/evalName'
+import { isHumanMethod } from '@/lib/evaluation/humanGradedMetrics'
 import { useSlot } from '@/lib/extensions/slots'
 import { getWizardEvaluationEditHook } from '@/lib/extensions/wizardTemplates'
 import { useFeatureFlagMap } from '@/lib/featureFlags'
 import { OutputField } from '@/lib/labelConfig/fieldExtractor'
 import { DEFAULT_MODEL_ID } from '@/lib/modelDefaults'
 import { ChevronDownIcon, ChevronUpIcon } from '@heroicons/react/24/outline'
-import { createElement, Fragment, useMemo, useState } from 'react'
+import { createElement, Fragment, useEffect, useMemo, useState } from 'react'
 
 interface StepEvaluationMethodsProps {
   evaluationConfigs: EvaluationConfig[]
@@ -242,6 +244,21 @@ export function StepEvaluationMethods({
   // and offering a field mapping with nothing to map.
   const hasFieldOptions = annotationFields.length > 0 || dataColumns.length > 0
   const isKorrekturClassicSelected = selectedMetrics.has('korrektur_classic')
+  // Immediate evaluation runs the automatic methods after a submission. With
+  // only human methods chosen (a grading without AI) it has nothing to run,
+  // so the toggle is hidden and switched off rather than left on.
+  const hasAutomaticMethod =
+    evaluationConfigs.length === 0 ||
+    evaluationConfigs.some((c) => !isHumanMethod(c.metric))
+  useEffect(() => {
+    if (!hasAutomaticMethod && immediateEvaluationEnabled) {
+      onImmediateEvaluationChange(false)
+    }
+  }, [
+    hasAutomaticMethod,
+    immediateEvaluationEnabled,
+    onImmediateEvaluationChange,
+  ])
   const korrekturClassicConfig = evaluationConfigs.find(
     (c) => c.metric === 'korrektur_classic',
   )
@@ -290,20 +307,23 @@ export function StepEvaluationMethods({
           })
         : null}
 
-      {/* Immediate evaluation toggle */}
-      <div className="flex items-center justify-between">
-        <Label htmlFor="wizard-immediate-evaluation">
-          {t('projects.creation.wizard.step7.immediateEvaluation')}
-        </Label>
-        <input
-          id="wizard-immediate-evaluation"
-          data-testid="wizard-immediate-evaluation"
-          type="checkbox"
-          checked={immediateEvaluationEnabled}
-          onChange={(e) => onImmediateEvaluationChange(e.target.checked)}
-          className="h-4 w-4 rounded border-zinc-300 text-emerald-600 focus:ring-emerald-500 dark:border-zinc-600"
-        />
-      </div>
+      {/* Immediate evaluation toggle: only while some chosen method runs
+          automatically; under human grading alone it has nothing to run. */}
+      {hasAutomaticMethod && (
+        <div className="flex items-center justify-between">
+          <Label htmlFor="wizard-immediate-evaluation">
+            {t('projects.creation.wizard.step7.immediateEvaluation')}
+          </Label>
+          <input
+            id="wizard-immediate-evaluation"
+            data-testid="wizard-immediate-evaluation"
+            type="checkbox"
+            checked={immediateEvaluationEnabled}
+            onChange={(e) => onImmediateEvaluationChange(e.target.checked)}
+            className="h-4 w-4 rounded border-zinc-300 text-emerald-600 focus:ring-emerald-500 dark:border-zinc-600"
+          />
+        </div>
+      )}
 
       {EvaluationSettings && wizardData && onWizardChange
         ? createElement(EvaluationSettings, {
@@ -434,9 +454,9 @@ export function StepEvaluationMethods({
                         isExpanded &&
                         hasFieldOptions &&
                         metricConfigs.map((config, configIndex) => (
-                          <div
+                          <ItemGroup
                             key={config.id}
-                            className="mt-2 ml-4 space-y-3 rounded-lg border border-zinc-200 p-3 dark:border-zinc-700"
+                            className="mt-2 ml-4 space-y-3 p-3"
                             data-testid={`wizard-metric-config-${metricKey}-${configIndex}`}
                           >
                             {metricConfigs.length > 1 && (
@@ -652,7 +672,7 @@ export function StepEvaluationMethods({
                                   </Select>
                                 </div>
                               )}
-                          </div>
+                          </ItemGroup>
                         ))}
                     </div>
                   )
@@ -665,7 +685,8 @@ export function StepEvaluationMethods({
 
       {/* Korrektur Classic config: editable highlight labels */}
       {isKorrekturClassicSelected && korrekturClassicConfig && (
-        <div className="space-y-3 rounded-lg border border-zinc-200 p-4 dark:border-zinc-700">
+        // A section of the step like the method groups above: no frame.
+        <section className="space-y-3">
           <div>
             <h3 className="text-sm font-semibold text-zinc-900 dark:text-white">
               {t('projects.creation.wizard.korrekturLabels.title')}
@@ -693,6 +714,7 @@ export function StepEvaluationMethods({
                     }
                     setKorrekturLabels(updated)
                   }}
+                  // eslint-disable-next-line no-restricted-syntax -- colour swatch of the native colour picker
                   className="h-8 w-8 cursor-pointer rounded border border-zinc-300 dark:border-zinc-600"
                 />
                 <Input
@@ -753,7 +775,7 @@ export function StepEvaluationMethods({
               {t('projects.creation.wizard.korrekturLabels.add')}
             </button>
           </div>
-        </div>
+        </section>
       )}
 
       {!hasFieldOptions && (

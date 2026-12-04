@@ -306,7 +306,7 @@ export function ImportPreviewWithMapping({
             )}
 
             {/* Data preview */}
-            <div className="overflow-hidden rounded-lg border">
+            <Card className="overflow-hidden p-0">
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -341,7 +341,7 @@ export function ImportPreviewWithMapping({
                   })}
                 </div>
               )}
-            </div>
+            </Card>
           </TabsContent>
 
           <TabsContent value="mapping" className="space-y-4">

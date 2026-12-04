@@ -24,8 +24,10 @@ import {
   useTaskModelData,
 } from '@/components/evaluation/results/useResultsData'
 import { RealNameMarker } from '@/components/organization/RealNamesSetting'
+import { Alert } from '@/components/shared/Alert'
 import { Button } from '@/components/shared/Button'
 import { Card } from '@/components/shared/Card'
+import { FloatingPanel } from '@/components/shared/FloatingPanel'
 import { LoadingSpinner } from '@/components/shared/LoadingSpinner'
 import { RunStatusBadge } from '@/components/shared/RunStatusBadge'
 import {
@@ -1146,7 +1148,7 @@ export function EvaluationResults({
 
   if (error) {
     return (
-      <div className="rounded-lg border border-red-200 bg-red-50 p-4 dark:border-red-800 dark:bg-red-900/20">
+      <Alert variant="error">
         <p className="text-sm text-red-600 dark:text-red-400">{error}</p>
         <button
           onClick={handleRefresh}
@@ -1154,7 +1156,7 @@ export function EvaluationResults({
         >
           {t('evaluation.multiFieldResults.tryAgain')}
         </button>
-      </div>
+      </Alert>
     )
   }
 
@@ -1166,7 +1168,7 @@ export function EvaluationResults({
   // Check if we have no evaluation results at all
   if (!results?.evaluations || results.evaluations.length === 0) {
     return (
-      <div className="rounded-lg border border-dashed border-emerald-300 p-8 text-center dark:border-emerald-700">
+      <Card className="p-8 text-center">
         <PlayIcon className="mx-auto h-12 w-12 text-emerald-500" />
         <h3 className="mt-2 text-sm font-medium text-zinc-900 dark:text-zinc-100">
           {t('evaluation.multiFieldResults.noResultsYet')}
@@ -1193,7 +1195,7 @@ export function EvaluationResults({
             )}
           </button>
         )}
-      </div>
+      </Card>
     )
   }
 
@@ -1476,7 +1478,7 @@ export function EvaluationResults({
                     {t('common.export')}
                   </Button>
                   {exportDropdownOpen && (
-                    <div className="absolute right-0 z-50 mt-1 w-60 rounded-lg border border-zinc-200 bg-white py-1 shadow-lg dark:border-zinc-700 dark:bg-zinc-800">
+                    <FloatingPanel className="absolute right-0 z-50 mt-1 w-60 py-1">
                       <button
                         type="button"
                         onClick={() => doExport('json')}
@@ -1501,7 +1503,7 @@ export function EvaluationResults({
                         <ArrowDownTrayIcon className="h-4 w-4 shrink-0" />
                         {t('evaluation.multiFieldResults.exportBySubmission')}
                       </button>
-                    </div>
+                    </FloatingPanel>
                   )}
                 </div>
               )

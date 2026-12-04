@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Diff seeds/llm_models.yaml against the live llm_models table.
 
+Models a superadmin added through the catalog API (``added_via_api``, see
+routers/llm_models_admin.py) are DB-only until a catalog PR lists them; they
+are reported under ``api_added`` and are not drift.
+
 Exits 0 if catalog matches DB; non-zero if any of:
   - YAML model is missing from DB
   - DB has an active row not in YAML (or vice versa for is_active)
@@ -104,6 +108,13 @@ def diff(db_url: str) -> dict:
     # YAML and must not count as drift. Only official rows are compared.
     official_rows = [r for r in rows if r.is_official]
     custom_count = len(rows) - len(official_rows)
+    # Rows added through the catalog API are DB-only too until the YAML
+    # lists their id (the next seed then takes them over).
+    api_added = sorted(
+        r.id for r in official_rows
+        if getattr(r, "added_via_api", False) and r.id not in yaml_by_id
+    )
+    official_rows = [r for r in official_rows if r.id not in api_added]
 
     db_by_id = {
         r.id: {k: getattr(r, k) for k in COMPARE_FIELDS}
@@ -137,6 +148,7 @@ def diff(db_url: str) -> dict:
         "yaml_count": len(yaml_by_id),
         "db_count": len(db_by_id),
         "custom_rows": custom_count,
+        "api_added": api_added,
         "missing_in_db": missing_in_db,
         "extra_in_db": extra_in_db,
         "field_mismatches": field_mismatches,
@@ -164,7 +176,12 @@ def main() -> int:
         print(
             f"YAML models: {result['yaml_count']} | official DB rows: {result['db_count']}"
             f" | custom rows (ignored): {result['custom_rows']}"
+            f" | added via API (ignored): {len(result['api_added'])}"
         )
+        if result["api_added"]:
+            print("\nAdded through the catalog API, not yet in the YAML:")
+            for mid in result["api_added"]:
+                print(f"    - {mid}")
         if result["missing_in_db"]:
             print(f"\n[!] {len(result['missing_in_db'])} model(s) in YAML but missing from DB:")
             for mid in result["missing_in_db"]:

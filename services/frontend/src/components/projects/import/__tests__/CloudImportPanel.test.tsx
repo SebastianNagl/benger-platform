@@ -38,6 +38,11 @@ jest.mock('@heroicons/react/24/outline', () => ({
   ArrowPathIcon: (props: any) => <svg {...props} />,
   DocumentIcon: (props: any) => <svg {...props} />,
   FolderIcon: (props: any) => <svg {...props} />,
+  // Icons of the shared Alert.
+  CheckCircleIcon: (props: any) => <svg {...props} />,
+  ExclamationTriangleIcon: (props: any) => <svg {...props} />,
+  InformationCircleIcon: (props: any) => <svg {...props} />,
+  XCircleIcon: (props: any) => <svg {...props} />,
 }))
 
 jest.mock('@/contexts/I18nContext', () => ({

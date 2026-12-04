@@ -1,5 +1,7 @@
 import { Button } from '@/components/shared/Button'
+import { Card } from '@/components/shared/Card'
 import { Input } from '@/components/shared/Input'
+import { ItemGroup } from '@/components/shared/ItemGroup'
 import { Textarea } from '@/components/shared/Textarea'
 import { useI18n } from '@/contexts/I18nContext'
 import { useState } from 'react'
@@ -69,7 +71,7 @@ export function QuestionCard({
 
   if (taskType === 'qa') {
     return (
-      <div className="rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-700 dark:bg-zinc-800">
+      <Card>
         <div className="p-4">
           <div className="mb-3 flex items-center justify-between">
             <div className="flex items-center space-x-2">
@@ -201,14 +203,14 @@ export function QuestionCard({
             </div>
           )}
         </div>
-      </div>
+      </Card>
     )
   }
 
   // Multiple Choice type
   if (taskType === 'multiple_choice') {
     return (
-      <div className="rounded-lg border border-orange-200 bg-white shadow-sm dark:border-orange-700 dark:bg-orange-800/20">
+      <Card>
         <div className="p-4">
           <div className="mb-3 flex items-center justify-between">
             <div className="flex items-center space-x-2">
@@ -300,9 +302,9 @@ export function QuestionCard({
                 </div>
 
                 {(['a', 'b', 'c', 'd'] as const).map((option) => (
-                  <div
+                  <ItemGroup
                     key={option}
-                    className="flex items-center space-x-3 rounded-md border border-zinc-200 p-3 dark:border-zinc-600"
+                    className="flex items-center space-x-3 p-3"
                   >
                     <div className="flex items-center">
                       <input
@@ -338,7 +340,7 @@ export function QuestionCard({
                         })}
                       />
                     </div>
-                  </div>
+                  </ItemGroup>
                 ))}
               </div>
 
@@ -421,13 +423,13 @@ export function QuestionCard({
             </div>
           )}
         </div>
-      </div>
+      </Card>
     )
   }
 
   // QA Reasoning type
   return (
-    <div className="rounded-lg border border-emerald-200 bg-white shadow-sm dark:border-emerald-700 dark:bg-emerald-800/20">
+    <Card>
       <div className="p-4">
         <div className="mb-3 flex items-center justify-between">
           <div className="flex items-center space-x-2">
@@ -637,7 +639,7 @@ export function QuestionCard({
           </div>
         )}
       </div>
-    </div>
+    </Card>
   )
 }
 

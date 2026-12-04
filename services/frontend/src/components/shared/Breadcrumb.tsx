@@ -35,9 +35,10 @@ export function Breadcrumb({ items }: BreadcrumbProps) {
             (item.href === '/' || item.href === '/dashboard') ? (
               <Link
                 href={item.href}
+                aria-label={t('shared.breadcrumb.home')}
                 className="text-zinc-600 transition-colors hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white"
               >
-                <HomeIcon className="h-4 w-4" />
+                <HomeIcon className="h-4 w-4" aria-hidden="true" />
               </Link>
             ) : index === allItems.length - 1 ? (
               <span className="font-medium text-zinc-900 dark:text-white">

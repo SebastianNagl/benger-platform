@@ -1,3 +1,4 @@
+import { Card } from '@/components/shared/Card'
 import type { ReactNode } from 'react'
 
 export interface TooltipLine {
@@ -15,10 +16,7 @@ export function ChartTooltipBox({
   lines: TooltipLine[]
 }) {
   return (
-    <div
-      className="rounded-md border border-zinc-200 bg-white px-3 py-2 text-xs shadow-md dark:border-zinc-700 dark:bg-zinc-900"
-      data-testid="chart-tooltip"
-    >
+    <Card className="px-3 py-2 text-xs" data-testid="chart-tooltip">
       <div className="mb-1 font-medium text-zinc-900 dark:text-white">
         {title}
       </div>
@@ -41,7 +39,7 @@ export function ChartTooltipBox({
           </li>
         ))}
       </ul>
-    </div>
+    </Card>
   )
 }
 

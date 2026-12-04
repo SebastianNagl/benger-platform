@@ -1,6 +1,7 @@
 'use client'
 
 import { AnnotationGuidelinesModal } from '@/components/modals/AnnotationGuidelinesModal'
+import { Card } from '@/components/shared/Card'
 import { useToast } from '@/components/shared/Toast'
 import { useAuth } from '@/contexts/AuthContext'
 import { useI18n } from '@/contexts/I18nContext'
@@ -96,11 +97,11 @@ export function EditableAnnotationGuidelines({
           title={canEdit ? t('tasks.guidelines.clickToEdit') : undefined}
         >
           {hasGuidelines ? (
-            <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-700 dark:bg-zinc-800/50">
+            <Card className="p-4">
               <p className="text-sm leading-relaxed whitespace-pre-wrap text-zinc-700 dark:text-zinc-300">
                 {task.annotation_guidelines}
               </p>
-            </div>
+            </Card>
           ) : (
             <div
               className={`rounded-lg border-2 border-dashed border-zinc-300 p-4 text-center dark:border-zinc-600 ${

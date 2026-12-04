@@ -21,6 +21,7 @@
 import { AnnotatorBadges } from '@/components/projects/AnnotatorBadges'
 import { TableCheckbox } from '@/components/projects/TableCheckbox'
 import { UserAvatar } from '@/components/projects/UserAvatar'
+import { Card } from '@/components/shared/Card'
 import { useI18n } from '@/contexts/I18nContext'
 import { dateFnsLocale } from '@/lib/i18n/locales'
 import { Task as LabelStudioTask, TaskRubricSummary } from '@/types/labelStudio'
@@ -121,7 +122,7 @@ export function ProjectDataTable({
   const { t, locale } = useI18n()
 
   return (
-    <div className="overflow-hidden rounded-lg border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
+    <Card className="overflow-hidden p-0">
       <div className="overflow-x-auto">
         <table className="w-full min-w-[800px]">
           <thead className="border-b border-zinc-200 bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-800">
@@ -594,7 +595,7 @@ export function ProjectDataTable({
           </tbody>
         </table>
       </div>
-    </div>
+    </Card>
   )
 }
 

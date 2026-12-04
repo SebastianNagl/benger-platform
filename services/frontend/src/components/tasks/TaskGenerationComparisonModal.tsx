@@ -1,6 +1,8 @@
 'use client'
 
 import { GenerationReasoning } from '@/components/generation/GenerationReasoning'
+import { Alert } from '@/components/shared/Alert'
+import { Card } from '@/components/shared/Card'
 import { RunStatusBadge } from '@/components/shared/RunStatusBadge'
 import { useI18n } from '@/contexts/I18nContext'
 import { apiClient } from '@/lib/api/client'
@@ -138,10 +140,7 @@ export function TaskGenerationComparisonModal({
   }
 
   const renderResult = (result: GenerationResult, index: number) => (
-    <div
-      key={result.generation_id || index}
-      className="rounded-lg border border-zinc-200 p-4 dark:border-zinc-700"
-    >
+    <Card key={result.generation_id || index} className="p-4">
       <div className="mb-3 flex flex-wrap items-center gap-3 text-sm">
         <RunStatusBadge status={result.status} />
         {result.structure_key && (
@@ -177,23 +176,20 @@ export function TaskGenerationComparisonModal({
                 : formatResult(result.result)}
             </pre>
           </div>
-          <GenerationReasoning
-            result={result.result}
-            className="rounded-lg border p-3"
-          />
+          <GenerationReasoning result={result.result} />
         </div>
       ) : result.error_message ? (
-        <div className="rounded-lg border border-red-200 bg-red-50 p-3 dark:border-red-900 dark:bg-red-900/20">
+        <Alert variant="error">
           <p className="text-sm text-red-600 dark:text-red-400">
             {result.error_message}
           </p>
-        </div>
+        </Alert>
       ) : (
         <p className="text-sm text-zinc-500 dark:text-zinc-400">
           {t('generation.comparison.modal.noResult')}
         </p>
       )}
-    </div>
+    </Card>
   )
 
   if (!task) return null

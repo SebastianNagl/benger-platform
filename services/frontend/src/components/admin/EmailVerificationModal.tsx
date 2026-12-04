@@ -1,5 +1,6 @@
 'use client'
 
+import { Button } from '@/components/shared/Button'
 import { Textarea } from '@/components/shared/Textarea'
 import { useI18n } from '@/contexts/I18nContext'
 import { User } from '@/lib/api/types'
@@ -102,24 +103,24 @@ export function EmailVerificationModal({
                 </div>
 
                 <div className="mt-6 flex justify-end gap-3">
-                  <button
+                  <Button
                     type="button"
-                    className="inline-flex h-8 items-center justify-center rounded-full border border-zinc-300 bg-white px-4 text-sm font-medium text-zinc-700 hover:bg-zinc-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 dark:border-zinc-600 dark:bg-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-600 dark:focus-visible:ring-offset-zinc-900"
+                    variant="outline"
                     onClick={onClose}
                     disabled={loading}
                   >
                     {t('admin.emailVerificationModal.cancel')}
-                  </button>
-                  <button
+                  </Button>
+                  <Button
                     type="button"
-                    className={`inline-flex h-8 items-center justify-center rounded-full border border-transparent bg-zinc-900 px-4 text-sm font-medium text-white hover:bg-zinc-700 dark:bg-emerald-500 dark:hover:bg-emerald-400 ${loading ? 'cursor-not-allowed opacity-50' : ''} focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-zinc-900`}
+                    variant="filled"
                     onClick={handleConfirm}
                     disabled={loading}
                   >
                     {loading
                       ? t('admin.emailVerificationModal.processing')
                       : t('admin.emailVerificationModal.verifyEmail')}
-                  </button>
+                  </Button>
                 </div>
               </Dialog.Panel>
             </Transition.Child>

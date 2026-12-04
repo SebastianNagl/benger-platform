@@ -9,6 +9,7 @@
 
 'use client'
 
+import { Card } from '@/components/shared/Card'
 import { useI18n } from '@/contexts/I18nContext'
 import { formatDecimal, intlTag } from '@/lib/i18n/locales'
 import { useMemo } from 'react'
@@ -63,7 +64,7 @@ function CustomTooltip({ active, payload, t, locale }: any) {
     v === null || v === undefined ? undefined : formatDecimal(v, locale, 3)
 
   return (
-    <div className="rounded-lg border border-zinc-200 bg-white p-3 shadow-lg dark:border-zinc-700 dark:bg-zinc-800">
+    <Card className="p-3">
       <p className="mb-2 font-semibold text-zinc-900 dark:text-zinc-100">
         {item.name}
       </p>
@@ -125,7 +126,7 @@ function CustomTooltip({ active, payload, t, locale }: any) {
           </div>
         )}
       </div>
-    </div>
+    </Card>
   )
 }
 

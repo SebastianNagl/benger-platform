@@ -1,9 +1,9 @@
 'use client'
 
+import { Alert } from '@/components/shared/Alert'
+import { Button } from '@/components/shared/Button'
 import { Textarea } from '@/components/shared/Textarea'
 import { useI18n } from '@/contexts/I18nContext'
-import { InformationCircleIcon } from '@heroicons/react/24/outline'
-import clsx from 'clsx'
 import { useCallback, useMemo, useRef } from 'react'
 
 interface PromptTemplateEditorProps {
@@ -102,16 +102,12 @@ export function PromptTemplateEditor({
         {knownVariables.map((name) => {
           const used = detectedVariables.includes(name)
           return (
-            <button
+            <Button
               key={name}
               type="button"
+              variant={used ? 'filled' : 'outline'}
               onClick={() => insertAtCursor(`{{${name}}}`)}
-              className={clsx(
-                'rounded-full border px-2 py-0.5 text-xs transition-colors',
-                used
-                  ? 'border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300'
-                  : 'border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-50 dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-300',
-              )}
+              className="text-xs"
               title={
                 used
                   ? t('evaluationBuilder.parameters.variableInUse')
@@ -120,31 +116,29 @@ export function PromptTemplateEditor({
             >
               {used ? '✓ ' : ''}
               {`{{${name}}}`}
-            </button>
+            </Button>
           )
         })}
       </div>
 
       {unmappedVariables.length > 0 && (
-        <div className="flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800 dark:border-amber-800/40 dark:bg-amber-900/20 dark:text-amber-200">
-          <InformationCircleIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          <div>
+        <Alert variant="warning">
+          <p className="text-xs text-amber-800 dark:text-amber-200">
             {t('evaluationBuilder.parameters.unmappedVariables')}:{' '}
             <code className="font-mono">{unmappedVariables.join(', ')}</code>.{' '}
             {t('evaluationBuilder.parameters.unmappedVariablesHint')}
-          </div>
-        </div>
+          </p>
+        </Alert>
       )}
 
       {missingDimensions.length > 0 && (
-        <div className="flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800 dark:border-amber-800/40 dark:bg-amber-900/20 dark:text-amber-200">
-          <InformationCircleIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          <div>
+        <Alert variant="warning">
+          <p className="text-xs text-amber-800 dark:text-amber-200">
             {t('evaluationBuilder.parameters.missingDimensions')}:{' '}
             <code className="font-mono">{missingDimensions.join(', ')}</code>.{' '}
             {t('evaluationBuilder.parameters.missingDimensionsHint')}
-          </div>
-        </div>
+          </p>
+        </Alert>
       )}
     </div>
   )

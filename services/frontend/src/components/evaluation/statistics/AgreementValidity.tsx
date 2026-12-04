@@ -26,6 +26,7 @@ import {
   validationAgreementFromMetrics,
 } from '@/components/evaluation/CodeValidationAgreement'
 import { Badge } from '@/components/shared/Badge'
+import { Card } from '@/components/shared/Card'
 import { useI18n } from '@/contexts/I18nContext'
 import {
   statusOf,
@@ -112,115 +113,114 @@ function RunCode({
   const accepted = record.validation
   const metrics = detail?.state === 'ready' ? detail.validation.metrics : null
   return (
-    <section
-      className="rounded-lg border border-zinc-200 p-4 dark:border-zinc-800"
-      data-testid="run-code"
-    >
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <h4 className="font-mono text-sm font-semibold [overflow-wrap:anywhere] text-zinc-900 dark:text-white">
-          {record.measure}
-        </h4>
-        <div className="flex flex-wrap gap-1">
-          <Badge variant="secondary">{t(codeKindKey(record.kind))}</Badge>
-          {accepted ? (
-            <Badge variant="success">
-              {t('evaluation.agreementValidity.validated')}
-            </Badge>
-          ) : (
-            <Badge variant="warning">
-              {t('evaluation.agreementValidity.notValidated')}
-            </Badge>
-          )}
+    <section data-testid="run-code">
+      <Card className="p-4">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+          <h4 className="font-mono text-sm font-semibold [overflow-wrap:anywhere] text-zinc-900 dark:text-white">
+            {record.measure}
+          </h4>
+          <div className="flex flex-wrap gap-1">
+            <Badge variant="secondary">{t(codeKindKey(record.kind))}</Badge>
+            {accepted ? (
+              <Badge variant="success">
+                {t('evaluation.agreementValidity.validated')}
+              </Badge>
+            ) : (
+              <Badge variant="warning">
+                {t('evaluation.agreementValidity.notValidated')}
+              </Badge>
+            )}
+          </div>
         </div>
-      </div>
-      <dl className="mt-2 grid grid-cols-1 gap-x-4 gap-y-1 text-xs sm:grid-cols-[auto_minmax(0,1fr)]">
-        <dt className="text-zinc-500 dark:text-zinc-400">
-          {t('evaluation.agreementValidity.code')}
-        </dt>
-        <dd className="font-mono [overflow-wrap:anywhere] text-zinc-800 dark:text-zinc-200">
-          {codeLabel(record.ref, record.version, t)}
-        </dd>
-        <dt className="text-zinc-500 dark:text-zinc-400">
-          {t('evaluation.agreementValidity.hash')}
-        </dt>
-        <dd className="text-zinc-800 dark:text-zinc-200">
-          <HashValue hash={record.hash} />
-        </dd>
-        {typeof record.missing === 'number' && (
-          <>
-            <dt className="text-zinc-500 dark:text-zinc-400">
-              {t('evaluation.agreementValidity.missingRows')}
-            </dt>
-            <dd className="text-zinc-800 tabular-nums dark:text-zinc-200">
-              {typeof record.rows === 'number'
-                ? t('evaluation.agreementValidity.missingOfRows', {
-                    missing: count(record.missing),
-                    rows: count(record.rows),
-                  })
-                : count(record.missing)}
-            </dd>
-          </>
-        )}
-        {(record.confirmatory_estimands?.length ?? 0) > 0 && (
-          <>
-            <dt className="text-zinc-500 dark:text-zinc-400">
-              {t('evaluation.agreementValidity.confirmatory')}
-            </dt>
-            <dd className="font-mono [overflow-wrap:anywhere] text-zinc-800 dark:text-zinc-200">
-              {record.confirmatory_estimands!.join(', ')}
-            </dd>
-          </>
-        )}
-      </dl>
+        <dl className="mt-2 grid grid-cols-1 gap-x-4 gap-y-1 text-xs sm:grid-cols-[auto_minmax(0,1fr)]">
+          <dt className="text-zinc-500 dark:text-zinc-400">
+            {t('evaluation.agreementValidity.code')}
+          </dt>
+          <dd className="font-mono [overflow-wrap:anywhere] text-zinc-800 dark:text-zinc-200">
+            {codeLabel(record.ref, record.version, t)}
+          </dd>
+          <dt className="text-zinc-500 dark:text-zinc-400">
+            {t('evaluation.agreementValidity.hash')}
+          </dt>
+          <dd className="text-zinc-800 dark:text-zinc-200">
+            <HashValue hash={record.hash} />
+          </dd>
+          {typeof record.missing === 'number' && (
+            <>
+              <dt className="text-zinc-500 dark:text-zinc-400">
+                {t('evaluation.agreementValidity.missingRows')}
+              </dt>
+              <dd className="text-zinc-800 tabular-nums dark:text-zinc-200">
+                {typeof record.rows === 'number'
+                  ? t('evaluation.agreementValidity.missingOfRows', {
+                      missing: count(record.missing),
+                      rows: count(record.rows),
+                    })
+                  : count(record.missing)}
+              </dd>
+            </>
+          )}
+          {(record.confirmatory_estimands?.length ?? 0) > 0 && (
+            <>
+              <dt className="text-zinc-500 dark:text-zinc-400">
+                {t('evaluation.agreementValidity.confirmatory')}
+              </dt>
+              <dd className="font-mono [overflow-wrap:anywhere] text-zinc-800 dark:text-zinc-200">
+                {record.confirmatory_estimands!.join(', ')}
+              </dd>
+            </>
+          )}
+        </dl>
 
-      {accepted ? (
-        <div className="mt-3 space-y-2">
-          <p className="text-xs text-zinc-600 dark:text-zinc-300">
-            {t('evaluation.agreementValidity.accepted', {
-              control: accepted.control,
-              kappa: dec(accepted.kappa),
-              agreement: pct(accepted.observed_agreement),
-              compared: count(accepted.compared),
-            })}{' '}
-            <Link
-              href={`/projects/${encodeURIComponent(accepted.coding_project_id)}`}
-              className="text-emerald-700 underline-offset-2 hover:underline dark:text-emerald-400"
-            >
-              {t('evaluation.agreementValidity.openCodingProject')}
-            </Link>
+        {accepted ? (
+          <div className="mt-3 space-y-2">
+            <p className="text-xs text-zinc-600 dark:text-zinc-300">
+              {t('evaluation.agreementValidity.accepted', {
+                control: accepted.control,
+                kappa: dec(accepted.kappa),
+                agreement: pct(accepted.observed_agreement),
+                compared: count(accepted.compared),
+              })}{' '}
+              <Link
+                href={`/projects/${encodeURIComponent(accepted.coding_project_id)}`}
+                className="text-emerald-700 underline-offset-2 hover:underline dark:text-emerald-400"
+              >
+                {t('evaluation.agreementValidity.openCodingProject')}
+              </Link>
+            </p>
+            {detail?.state === 'loading' && (
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                {t('evaluation.agreementValidity.loadingDetail')}
+              </p>
+            )}
+            {detail?.state === 'unavailable' && (
+              <p
+                className="text-xs text-zinc-500 dark:text-zinc-400"
+                data-testid="validation-detail-unavailable"
+              >
+                {t('evaluation.agreementValidity.detailUnavailable')}
+              </p>
+            )}
+            {detail?.state === 'failed' && (
+              <p
+                className="text-xs text-zinc-500 dark:text-zinc-400"
+                data-testid="validation-detail-failed"
+              >
+                {t('evaluation.agreementValidity.detailFailed')}
+              </p>
+            )}
+            {metrics && (
+              <CodeValidationAgreement
+                data={validationAgreementFromMetrics(metrics)}
+              />
+            )}
+          </div>
+        ) : (
+          <p className="mt-3 text-xs text-zinc-500 dark:text-zinc-400">
+            {t('evaluation.agreementValidity.notValidatedHint')}
           </p>
-          {detail?.state === 'loading' && (
-            <p className="text-xs text-zinc-500 dark:text-zinc-400">
-              {t('evaluation.agreementValidity.loadingDetail')}
-            </p>
-          )}
-          {detail?.state === 'unavailable' && (
-            <p
-              className="text-xs text-zinc-500 dark:text-zinc-400"
-              data-testid="validation-detail-unavailable"
-            >
-              {t('evaluation.agreementValidity.detailUnavailable')}
-            </p>
-          )}
-          {detail?.state === 'failed' && (
-            <p
-              className="text-xs text-zinc-500 dark:text-zinc-400"
-              data-testid="validation-detail-failed"
-            >
-              {t('evaluation.agreementValidity.detailFailed')}
-            </p>
-          )}
-          {metrics && (
-            <CodeValidationAgreement
-              data={validationAgreementFromMetrics(metrics)}
-            />
-          )}
-        </div>
-      ) : (
-        <p className="mt-3 text-xs text-zinc-500 dark:text-zinc-400">
-          {t('evaluation.agreementValidity.notValidatedHint')}
-        </p>
-      )}
+        )}
+      </Card>
     </section>
   )
 }
@@ -268,7 +268,7 @@ function ProjectValidations({
       <p className="-mt-1 mb-2 text-xs text-zinc-500 dark:text-zinc-400">
         {t('evaluation.agreementValidity.projectValidationsHint')}
       </p>
-      <div className="rounded-lg border border-zinc-200 dark:border-zinc-800">
+      <Card className="overflow-hidden">
         <div
           className={`hidden gap-3 border-b border-zinc-200 bg-zinc-50 px-3 py-2 sm:grid dark:border-zinc-800 dark:bg-zinc-900/40 ${VALIDATION_COLUMNS}`}
           aria-hidden="true"
@@ -330,7 +330,7 @@ function ProjectValidations({
             </li>
           ))}
         </ul>
-      </div>
+      </Card>
     </div>
   )
 }
@@ -558,7 +558,7 @@ export function JudgeAgreementBlock({
         <h4 className="mb-2 text-sm font-medium text-zinc-700 dark:text-zinc-300">
           {t('evaluation.agreementValidity.judgeTitle')}
         </h4>
-        <div className="rounded-lg border border-zinc-200 dark:border-zinc-800">
+        <Card className="overflow-hidden">
           <div
             className={`hidden gap-3 border-b border-zinc-200 bg-zinc-50 px-3 py-2 sm:grid dark:border-zinc-800 dark:bg-zinc-900/40 ${JUDGE_COLUMNS}`}
             aria-hidden="true"
@@ -646,7 +646,7 @@ export function JudgeAgreementBlock({
               )
             })}
           </ul>
-        </div>
+        </Card>
       </div>
     </Block>
   )

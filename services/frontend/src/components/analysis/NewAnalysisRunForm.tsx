@@ -8,6 +8,7 @@
  * docs/features/analysis-engine.md and returned by GET /api/analysis/engine.
  */
 
+import { Alert } from '@/components/shared/Alert'
 import { Button } from '@/components/shared/Button'
 import { Input } from '@/components/shared/Input'
 import { Textarea } from '@/components/shared/Textarea'
@@ -199,40 +200,42 @@ export function AnalysisSpecForm({
       </div>
 
       {feedback.kind === 'valid' && (
-        <p
-          className="rounded border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-900/20 dark:text-emerald-300"
-          role="status"
-        >
-          {t('analysis.newRun.valid', { hash: shortHash(feedback.hash) })}
-          {planHash &&
-            ` ${
-              planHash === feedback.hash
-                ? t('analysis.plans.matchesPlan')
-                : t('analysis.plans.differsFromPlan')
-            }`}
-        </p>
+        <div role="status">
+          <Alert variant="success">
+            <p className="text-sm text-emerald-800 dark:text-emerald-300">
+              {t('analysis.newRun.valid', { hash: shortHash(feedback.hash) })}
+              {planHash &&
+                ` ${
+                  planHash === feedback.hash
+                    ? t('analysis.plans.matchesPlan')
+                    : t('analysis.plans.differsFromPlan')
+                }`}
+            </p>
+          </Alert>
+        </div>
       )}
       {feedback.kind === 'invalid' && (
-        <div
-          className="rounded border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-800 dark:bg-red-900/20 dark:text-red-300"
-          role="alert"
-          data-testid="new-analysis-run-errors"
-        >
-          <p className="font-medium">{t('analysis.newRun.invalid')}</p>
-          <ul className="mt-1 list-disc space-y-0.5 pl-5 font-mono text-xs break-words">
-            {feedback.errors.map((e, i) => (
-              <li key={i}>{e}</li>
-            ))}
-          </ul>
+        <div role="alert" data-testid="new-analysis-run-errors">
+          <Alert variant="error">
+            <p className="text-sm font-medium text-red-700 dark:text-red-300">
+              {t('analysis.newRun.invalid')}
+            </p>
+            <ul className="mt-1 list-disc space-y-0.5 pl-5 font-mono text-xs break-words text-red-700 dark:text-red-300">
+              {feedback.errors.map((e, i) => (
+                <li key={i}>{e}</li>
+              ))}
+            </ul>
+          </Alert>
         </div>
       )}
       {feedback.kind === 'error' && (
-        <p
-          className="rounded border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-800 dark:bg-red-900/20 dark:text-red-300"
-          role="alert"
-        >
-          {feedback.message}
-        </p>
+        <div role="alert">
+          <Alert variant="error">
+            <p className="text-sm text-red-700 dark:text-red-300">
+              {feedback.message}
+            </p>
+          </Alert>
+        </div>
       )}
 
       <div className="flex flex-wrap gap-2">

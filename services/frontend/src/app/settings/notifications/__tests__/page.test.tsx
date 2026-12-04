@@ -87,6 +87,9 @@ jest.mock('@heroicons/react/24/outline', () => ({
   UserPlusIcon: ({ className }: any) => (
     <div className={className}>UserPlusIcon</div>
   ),
+  XCircleIcon: ({ className }: any) => (
+    <div className={className}>XCircleIcon</div>
+  ),
 }))
 
 const mockUser = {

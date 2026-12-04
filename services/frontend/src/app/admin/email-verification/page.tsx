@@ -10,6 +10,7 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/shared/Card'
+import { ItemGroup } from '@/components/shared/ItemGroup'
 import { useAuth } from '@/contexts/AuthContext'
 import { useI18n } from '@/contexts/I18nContext'
 import { intlTag } from '@/lib/i18n/locales'
@@ -465,9 +466,9 @@ export default function EmailVerificationManagement() {
           ) : (
             <div className="space-y-4">
               {unverifiedUsers.map((user) => (
-                <div
+                <ItemGroup
                   key={user.id}
-                  className="flex items-center justify-between rounded-lg border p-4"
+                  className="flex items-center justify-between"
                 >
                   <div className="flex-1">
                     <div className="flex items-center space-x-2">
@@ -513,7 +514,7 @@ export default function EmailVerificationManagement() {
                       {t('emailVerification.admin.users.resend')}
                     </Button>
                   </div>
-                </div>
+                </ItemGroup>
               ))}
             </div>
           )}
@@ -587,7 +588,7 @@ export default function EmailVerificationManagement() {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="flex items-center justify-between rounded-lg border p-4">
+          <ItemGroup className="flex items-center justify-between">
             <div>
               <h3 className="font-medium">
                 {t('emailVerification.admin.maintenance.cleanupExpired')}
@@ -604,9 +605,9 @@ export default function EmailVerificationManagement() {
               <Trash2 className="mr-2 h-4 w-4" />
               {t('emailVerification.admin.maintenance.runCleanup')}
             </Button>
-          </div>
+          </ItemGroup>
 
-          <div className="flex items-center justify-between rounded-lg border p-4">
+          <ItemGroup className="flex items-center justify-between">
             <div>
               <h3 className="font-medium">
                 {t('emailVerification.admin.maintenance.sendReminders')}
@@ -623,9 +624,9 @@ export default function EmailVerificationManagement() {
               <Send className="mr-2 h-4 w-4" />
               {t('emailVerification.admin.maintenance.sendRemindersBtn')}
             </Button>
-          </div>
+          </ItemGroup>
 
-          <div className="flex items-center justify-between rounded-lg border p-4">
+          <ItemGroup className="flex items-center justify-between">
             <div>
               <h3 className="font-medium">
                 {t('emailVerification.admin.maintenance.refreshData')}
@@ -642,7 +643,7 @@ export default function EmailVerificationManagement() {
               <RefreshCw className="mr-2 h-4 w-4" />
               {t('emailVerification.admin.maintenance.refresh')}
             </Button>
-          </div>
+          </ItemGroup>
         </CardContent>
       </Card>
     </div>

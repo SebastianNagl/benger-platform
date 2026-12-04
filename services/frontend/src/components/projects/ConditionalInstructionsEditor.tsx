@@ -13,6 +13,7 @@
 import { Button } from '@/components/shared/Button'
 import { Checkbox } from '@/components/shared/Checkbox'
 import { Input } from '@/components/shared/Input'
+import { ItemGroup } from '@/components/shared/ItemGroup'
 import { Textarea } from '@/components/shared/Textarea'
 import { TrashIcon } from '@heroicons/react/24/outline'
 import { SettingsGroup } from './SettingsGroup'
@@ -77,9 +78,9 @@ export function ConditionalInstructionsEditor({
       data-testid="conditional-instructions"
     >
       {variants.map((variant, index) => (
-        <div
+        <ItemGroup
           key={index}
-          className="space-y-3 rounded-md border border-zinc-200 p-3 dark:border-zinc-700"
+          className="space-y-3"
           data-testid="conditional-instruction-variant"
         >
           <div className="flex flex-wrap items-end gap-3">
@@ -161,7 +162,7 @@ export function ConditionalInstructionsEditor({
               disabled={disabled}
             />
           </div>
-        </div>
+        </ItemGroup>
       ))}
 
       {variants.length > 0 && (total !== 100 || incomplete) ? (

@@ -41,7 +41,7 @@ export function RadioField({
               key={choice}
               value={choice}
               className={({ active, checked }) =>
-                `${checked ? 'ring-2 ring-emerald-500' : active ? 'ring-2 ring-emerald-500/40' : ''} ${readonly ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'} relative rounded-lg border border-zinc-200 bg-white px-4 py-3 shadow-sm focus:outline-none dark:border-zinc-700 dark:bg-zinc-800`
+                `${active ? 'ring-2 ring-emerald-500/40' : ''} ${readonly ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'} relative rounded-md py-1 focus:outline-none`
               }
             >
               {({ checked }) => (

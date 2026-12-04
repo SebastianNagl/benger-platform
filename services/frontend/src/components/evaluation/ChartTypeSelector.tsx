@@ -11,6 +11,7 @@
 
 'use client'
 
+import { FloatingPanel } from '@/components/shared/FloatingPanel'
 import { useHydration } from '@/contexts/HydrationContext'
 import { useI18n } from '@/contexts/I18nContext'
 import {
@@ -217,7 +218,7 @@ export function ChartTypeSelector({
       </button>
 
       {isOpen && (
-        <div className="absolute left-0 z-50 mt-1 w-56 rounded-lg border border-zinc-200 bg-white shadow-lg dark:border-zinc-700 dark:bg-zinc-800">
+        <FloatingPanel className="absolute left-0 z-50 mt-1 w-56">
           <div className="py-1">
             {filteredTypes.map((chartType) => {
               const Icon = chartType.icon
@@ -258,7 +259,7 @@ export function ChartTypeSelector({
               )
             })}
           </div>
-        </div>
+        </FloatingPanel>
       )}
     </div>
   )
