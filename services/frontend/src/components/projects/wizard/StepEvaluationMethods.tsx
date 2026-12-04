@@ -40,6 +40,7 @@ import {
   localizedEvalConfigName,
 } from '@/lib/evaluation/evalName'
 import { useSlot } from '@/lib/extensions/slots'
+import { getWizardEvaluationEditHook } from '@/lib/extensions/wizardTemplates'
 import { useFeatureFlagMap } from '@/lib/featureFlags'
 import { OutputField } from '@/lib/labelConfig/fieldExtractor'
 import { DEFAULT_MODEL_ID } from '@/lib/modelDefaults'
@@ -152,11 +153,25 @@ export function StepEvaluationMethods({
   const defaultReference =
     referenceOptions.length > 0 ? referenceOptions[0].value : ''
 
+  // A change the user makes in the method list below. A registered edit
+  // hook (extended: an exam's grading becomes "set up by hand") adds its
+  // partial to the same update; without one it is a plain config change.
+  const editConfigs = (next: EvaluationConfig[]) => {
+    const hook = getWizardEvaluationEditHook()
+    const extra =
+      hook && wizardData && onWizardChange
+        ? hook({ ...wizardData, evaluationConfigs: next })
+        : null
+    if (extra && onWizardChange) {
+      onWizardChange({ ...extra, evaluationConfigs: next })
+    } else {
+      onEvaluationConfigsChange(next)
+    }
+  }
+
   const toggleMetric = (metricKey: string) => {
     if (selectedMetrics.has(metricKey)) {
-      onEvaluationConfigsChange(
-        evaluationConfigs.filter((c) => c.metric !== metricKey),
-      )
+      editConfigs(evaluationConfigs.filter((c) => c.metric !== metricKey))
     } else {
       const def = metricDefinitions[metricKey]
       if (!def) return
@@ -177,7 +192,7 @@ export function StepEvaluationMethods({
         defaultParams.judge_model = DEFAULT_MODEL_ID
       }
 
-      onEvaluationConfigsChange([
+      editConfigs([
         ...evaluationConfigs,
         {
           id: generateEvaluationId(metricKey),
@@ -214,7 +229,7 @@ export function StepEvaluationMethods({
     field: keyof EvaluationConfig,
     value: any,
   ) => {
-    onEvaluationConfigsChange(
+    editConfigs(
       evaluationConfigs.map((c) =>
         c.id === configId ? { ...c, [field]: value } : c,
       ),

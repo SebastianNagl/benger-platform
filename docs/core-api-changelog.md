@@ -2813,3 +2813,17 @@ API change).
     anonymous callers reach too, and `feature_flags.deps.require_leaderboards`
     is that gate for `leaderboards`; the extended human leaderboard router
     puts it on its routes.
+2.112 (2026-12-04): the wizard's evaluation-methods edit hook and the wizard
+  state on the Bewertungsbogen entry slot (no migration, additive; frontend
+  only).
+  - `@/lib/extensions`: `registerWizardEvaluationEditHook(hook)`,
+    `getWizardEvaluationEditHook()` and the type `WizardEvaluationEditHook`
+    (`(data) => partial | null`). The evaluation step calls the hook when the
+    user changes the method list by hand (adds or removes a method, renames
+    it, changes its fields or judge model) and merges the partial it returns
+    into the same update; writes by extension slots are not edits. One hook
+    per owner, the newest one whose owner is active counts. The extended
+    edition uses it to mark an exam's grading as set up by hand.
+  - The `ProjectWizardRubricEntry` slot on page 1 also receives `data`, the
+    wizard state, next to `checked` and `onToggle`, so it can step aside
+    where the project type decides the Bewertungsbogen step itself.

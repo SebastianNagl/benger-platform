@@ -23,6 +23,10 @@ import {
   registerMetricGroup,
   type EvaluationConfig,
 } from '@/lib/api/evaluation-types'
+import {
+  _resetWizardEvaluationEditHook,
+  registerWizardEvaluationEditHook,
+} from '@/lib/extensions/wizardTemplates'
 import { openWizardMetricGroups } from '@/test-utils/wizardMetricGroups'
 import { StepEvaluationMethods } from '../StepEvaluationMethods'
 
@@ -362,6 +366,65 @@ describe('evaluation settings slot (ProjectWizardEvaluationSettings)', () => {
     mockSettingsSlotRegistered = true
     setup([])
     expect(screen.queryByTestId('evaluation-settings')).not.toBeInTheDocument()
+  })
+})
+
+describe('evaluation-methods edit hook', () => {
+  afterEach(() => _resetWizardEvaluationEditHook())
+
+  it('adds the hook partial to the same update when the user changes the methods', () => {
+    const hook = jest.fn((data: Record<string, any>) => ({
+      edited: (data.evaluationConfigs as EvaluationConfig[]).length,
+    }))
+    registerWizardEvaluationEditHook(hook)
+    const onWizardChange = jest.fn()
+    const { onEvaluationConfigsChange } = setup(JUDGE_PAIR, {
+      wizardData: { evaluationConfigs: JUDGE_PAIR, other: 1 },
+      onWizardChange,
+    })
+    openWizardMetricGroups()
+    // Unchecking the metric removes its whole group of configs.
+    fireEvent.click(
+      within(
+        screen.getByTestId(`wizard-metric-${JUDGE_PAIR[0].metric}`),
+      ).getByRole('checkbox'),
+    )
+    expect(hook).toHaveBeenCalledWith({ evaluationConfigs: [], other: 1 })
+    expect(onWizardChange).toHaveBeenCalledWith({
+      edited: 0,
+      evaluationConfigs: [],
+    })
+    expect(onEvaluationConfigsChange).not.toHaveBeenCalled()
+  })
+
+  it('stays a plain config change without a hook, or when the hook returns null', () => {
+    const onWizardChange = jest.fn()
+    const first = setup(JUDGE_PAIR, {
+      wizardData: { evaluationConfigs: JUDGE_PAIR },
+      onWizardChange,
+    })
+    openWizardMetricGroups()
+    fireEvent.click(
+      within(
+        screen.getByTestId(`wizard-metric-${JUDGE_PAIR[0].metric}`),
+      ).getByRole('checkbox'),
+    )
+    expect(first.onEvaluationConfigsChange).toHaveBeenCalledWith([])
+    first.unmount()
+
+    registerWizardEvaluationEditHook(() => null)
+    const second = setup(JUDGE_PAIR, {
+      wizardData: { evaluationConfigs: JUDGE_PAIR },
+      onWizardChange,
+    })
+    openWizardMetricGroups()
+    fireEvent.click(
+      within(
+        screen.getByTestId(`wizard-metric-${JUDGE_PAIR[0].metric}`),
+      ).getByRole('checkbox'),
+    )
+    expect(second.onEvaluationConfigsChange).toHaveBeenCalledWith([])
+    expect(onWizardChange).not.toHaveBeenCalled()
   })
 })
 

@@ -121,8 +121,9 @@ export function StepProjectInfo({
   // in the community edition.
   const SyntheticEntry = useSlot('ProjectWizardSyntheticEntry')
   // Extended-edition feature row: the experimental AI-Bewertungsbogen step
-  // (per-task rubric generation as a second evaluation method). Null in the
-  // community edition.
+  // (per-task rubric generation as a second evaluation method). It gets the
+  // wizard state too, so it can step aside where the project type decides
+  // the step itself. Null in the community edition.
   const RubricEntry = useSlot('ProjectWizardRubricEntry')
 
   useEffect(() => {
@@ -410,6 +411,7 @@ export function StepProjectInfo({
             <RubricEntry
               checked={data.features.rubric}
               onToggle={() => toggleFeature('rubric')}
+              data={data}
             />
           )}
         </div>
