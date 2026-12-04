@@ -64,8 +64,8 @@ entries are gone and the routes answer 404 `{"code": "feature_disabled",
 "flag": "leaderboards"}`; everybody else keeps them. Entries that are on by
 default disappear once the viewer's flags answered `off`, so nobody sees
 them appear late while the answer loads. If the flags request fails, the
-browser keeps them (the frontend's `DEFAULT_ON_FLAGS`) and the API still
-decides what it serves. Stored data (scores, rankings,
+browser keeps them (the frontend's `DEFAULT_ON_FLAGS`) unless the viewer's
+last answer had them off, and the API still decides what it serves. Stored data (scores, rankings,
 pseudonyms) is not touched.
 
 ## `variant_experiments`
