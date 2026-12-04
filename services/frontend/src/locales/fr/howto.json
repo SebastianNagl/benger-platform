@@ -173,7 +173,7 @@
         "**Informations du projet** : nom (obligatoire), description, icône et **Type de projet** : *Générique*, *Examen* ou *Paquet de fiches* (voir « Quel type de projet choisir ? »).",
         "Sous **Fonctionnalités du projet**, cochez ce dont vous avez besoin : *Import de données*, *Annotation*, *Génération LLM*, *Évaluation*. Chaque fonctionnalité affiche une étape dédiée.",
         "Choisissez la **Visibilité** : *Privé* (vous seul), *Organisation* (membres d'une ou plusieurs organisations, éventuellement un seul groupe) ou *Public*.",
-        "Avec **Suivant**, parcourez les étapes *Import de données*, *Configurer l'annotation*, *Instructions*, *Modèles*, *Prompts*, *Évaluation* et *Paramètres*.",
+        "Avec **Suivant**, parcourez les étapes *Import de données*, *Configurer l'annotation*, *Instructions* (seulement si vous l'activez sous *Fonctionnalités du projet* sur la première page), *Modèles*, *Prompts*, *Évaluation* et *Paramètres*.",
         "À la dernière étape, cliquez sur **Créer le projet**. Vous arrivez sur la page du projet."
       ],
       "tips": [
@@ -380,7 +380,7 @@
       "summary": "En **JSON, CSV, TSV ou TXT**, soit dans l'assistant de projet (étape *Import de données*), soit plus tard sur la page **Données du projet** via l'icône d'import. Chaque ligne ou chaque objet devient une tâche. Les noms de champ doivent correspondre aux espaces réservés `$feld` du modèle d'annotation.",
       "steps": [
         "Page du projet → action rapide **Données du projet** → icône d'import (info-bulle *Importer*). Dans l'assistant : étape **Import de données**.",
-        "Onglet **Téléverser un fichier** (glisser-déposer) ou **Coller un tableau/JSON** (coller le texte, *Valider les données*). Les organisations disposant d'une connexion de stockage ont en plus **Stockage cloud**.",
+        "Onglet **Téléverser des données brutes (JSON, CSV)** (glisser-déposer) ou **Coller un tableau/JSON** (coller le texte, *Valider les données*). Les organisations disposant d'une connexion de stockage ont en plus **Stockage cloud**.",
         "L'encadré **Exigences relatives aux données** indique les champs attendus par le modèle. Les colonnes reconnues dans votre fichier apparaissent sous forme de puces.",
         "S'il manque un champ, l'import propose **Importer quand même** ou la **Correspondance des champs**, qui vous permet d'associer des colonnes aux champs attendus.",
         "**Importer**. L'import s'exécute en arrière-plan, la progression est affichée."
@@ -542,7 +542,7 @@
     },
     "annotation-instructions": {
       "title": "Comment donner des instructions aux annotateurs et comment fonctionne l'annotation ?",
-      "summary": "Vous rédigez les instructions dans l'assistant (étape *Instructions*) ou sur la page du projet sous **Configuration de l'annotation → Instructions d'annotation**. Les annotateurs commencent via **Commencer la tâche** ou **Mes tâches**, traitent les tâches l'une après l'autre et les remettent avec *Soumettre*.",
+      "summary": "Vous rédigez les instructions dans l'assistant (étape *Instructions*, que vous activez avec **Instructions d'annotation** sous *Fonctionnalités du projet* sur la première page) ou sur la page du projet sous **Configuration de l'annotation → Instructions d'annotation**. Les annotateurs commencent via **Commencer la tâche** ou **Mes tâches**, traitent les tâches l'une après l'autre et les remettent avec *Soumettre*.",
       "steps": [
         "Les **Instructions d'annotation** (Markdown) sont affichées aux annotateurs au-dessus de la tâche.",
         "**Variantes d'instructions conditionnelles** pour les tests A/B : plusieurs variantes avec des pondérations en pourcentage, dont la somme doit faire 100.",

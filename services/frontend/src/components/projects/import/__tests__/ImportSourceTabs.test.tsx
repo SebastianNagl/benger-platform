@@ -184,6 +184,32 @@ describe('ImportSourceTabs — rendering', () => {
     expect(list).toBeInTheDocument()
   })
 
+  it('points from the upload tab to the structured tab for exam documents', async () => {
+    const user = userEvent.setup()
+    setup({
+      projectKind: 'generic',
+      structuredTab: {
+        label: 'Enter exam',
+        content: <div data-testid="structured-content">structured</div>,
+      },
+    })
+    const hint = screen.getByTestId('test-import-upload-structured-hint')
+    expect(hint).toHaveTextContent('dataImport.uploadStructuredHint')
+    await user.click(screen.getByTestId('test-import-upload-structured-link'))
+    expect(screen.getByTestId('structured-content')).toBeInTheDocument()
+    expect(screen.getByTestId('test-import-structured-tab')).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+  })
+
+  it('shows no structured hint without a structured tab', () => {
+    setup()
+    expect(
+      screen.queryByTestId('test-import-upload-structured-hint'),
+    ).not.toBeInTheDocument()
+  })
+
   it('renders an empty cloud tab when no cloud panel is provided', async () => {
     const user = userEvent.setup()
     setup()

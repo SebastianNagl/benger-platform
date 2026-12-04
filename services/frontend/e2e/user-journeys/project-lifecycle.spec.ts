@@ -60,6 +60,14 @@ test.describe('Project Lifecycle', () => {
     const projectName = `E2E Lifecycle ${Date.now()}`
     await nameInput.fill(projectName)
 
+    // The description starts collapsed.
+
+    await page
+
+      .locator('[data-testid="project-create-description-section-toggle"]')
+
+      .click()
+
     await page
       .locator('[data-testid="project-create-description-textarea"]')
       .fill('Test project created by E2E lifecycle test')

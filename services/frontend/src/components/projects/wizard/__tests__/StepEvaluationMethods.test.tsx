@@ -23,6 +23,7 @@ import {
   registerMetricGroup,
   type EvaluationConfig,
 } from '@/lib/api/evaluation-types'
+import { openWizardMetricGroups } from '@/test-utils/wizardMetricGroups'
 import { StepEvaluationMethods } from '../StepEvaluationMethods'
 
 jest.mock('@/contexts/I18nContext', () => ({
@@ -147,6 +148,7 @@ function setup(
       {...extra}
     />,
   )
+  openWizardMetricGroups()
   return { onEvaluationConfigsChange, onImmediateEvaluationChange, ...utils }
 }
 
@@ -326,11 +328,11 @@ describe('evaluation settings slot (ProjectWizardEvaluationSettings)', () => {
     const settings = screen.getByTestId('evaluation-settings')
     expect(settings).toHaveAttribute('data-immediate', 'true')
     expect(settings).toHaveAttribute('data-configs', String(JUDGE_PAIR.length))
-    // The row of the immediate evaluation toggle: its label's section, then
-    // the checkbox beside it. The slot follows that row directly.
+    // The row of the immediate evaluation toggle: its label, then the
+    // checkbox beside it. The slot follows that row directly.
     const toggleRow = screen.getByText(
       'projects.creation.wizard.step7.immediateEvaluation',
-    ).parentElement!.parentElement!
+    ).parentElement!
     expect(toggleRow.querySelector('input[type="checkbox"]')).not.toBeNull()
     expect(toggleRow.nextElementSibling).toBe(settings)
     expect(container.firstChild!.lastChild).not.toBe(settings)
@@ -438,5 +440,65 @@ describe('StepEvaluationMethods - methods of the grading on submit', () => {
     expect(
       screen.queryByTestId('metric-batch-only-teacher_only_judge'),
     ).toBeNull()
+  })
+})
+
+describe('StepEvaluationMethods: collapsed metric groups', () => {
+  it('starts with every group collapsed and counts its chosen metrics', () => {
+    render(
+      <StepEvaluationMethods
+        evaluationConfigs={JUDGE_PAIR}
+        onEvaluationConfigsChange={jest.fn()}
+        immediateEvaluationEnabled={false}
+        onImmediateEvaluationChange={jest.fn()}
+        annotationFields={[{ name: 'loesung', type: 'TextArea' } as any]}
+        dataColumns={['musterloesung']}
+        selectedModelIds={[]}
+      />,
+    )
+    const toggles = screen.getAllByTestId(/^wizard-metric-group-.*-toggle$/)
+    expect(toggles.length).toBeGreaterThan(1)
+    for (const toggle of toggles) {
+      expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    }
+    // No metric row is rendered while its group is closed.
+    expect(screen.queryAllByTestId(/^wizard-metric-(?!group-)/)).toHaveLength(0)
+    // The judge pair's group names its selection in the header.
+    expect(
+      toggles.filter((t) =>
+        t.textContent?.includes('projects.creation.wizard.step7.groupSelected'),
+      ),
+    ).toHaveLength(1)
+  })
+
+  it('shows the metric rows of a group once it is opened', () => {
+    render(
+      <StepEvaluationMethods
+        evaluationConfigs={[]}
+        onEvaluationConfigsChange={jest.fn()}
+        immediateEvaluationEnabled={false}
+        onImmediateEvaluationChange={jest.fn()}
+        annotationFields={[{ name: 'loesung', type: 'TextArea' } as any]}
+        dataColumns={['musterloesung']}
+        selectedModelIds={[]}
+      />,
+    )
+    expect(screen.queryByTestId('wizard-metric-rouge')).not.toBeInTheDocument()
+    openWizardMetricGroups()
+    expect(screen.getByTestId('wizard-metric-rouge')).toBeInTheDocument()
+  })
+
+  it('shows no hint under the immediate evaluation toggle', () => {
+    setup([])
+    expect(
+      screen.queryByText(
+        'projects.creation.wizard.step7.immediateEvaluationHint',
+      ),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByLabelText(
+        'projects.creation.wizard.step7.immediateEvaluation',
+      ),
+    ).toBe(screen.getByTestId('wizard-immediate-evaluation'))
   })
 })

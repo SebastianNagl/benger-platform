@@ -259,6 +259,14 @@ export async function createTestProject(
   const nameInput = page.locator('[data-testid="project-create-name-input"]')
   await nameInput.fill(name)
 
+  // The description starts collapsed.
+
+  await page
+
+    .locator('[data-testid="project-create-description-section-toggle"]')
+
+    .click()
+
   const descriptionTextarea = page.locator(
     '[data-testid="project-create-description-textarea"]',
   )

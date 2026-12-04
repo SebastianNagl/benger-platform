@@ -205,7 +205,7 @@
         "**Projektinformationen**: Name (Pflicht), Beschreibung, Symbol und der **Projekttyp** – *Generisch*, *Klausur* oder *Kartenstapel* (siehe „Welchen Projekttyp wähle ich?“).",
         "Hak unter **Projektfunktionen** an, was du brauchst: *Datenimport*, *Annotation*, *LLM-Generierung*, *Evaluation*. Jede Funktion blendet einen eigenen Schritt ein.",
         "Wähle die **Sichtbarkeit**: *Privat* (nur du), *Organisation* (Mitglieder einer oder mehrerer Organisationen, optional nur eine Gruppe) oder *Öffentlich*.",
-        "Geh mit **Weiter** durch die Schritte *Datenimport*, *Annotation einrichten*, *Anweisungen*, *Modelle*, *Prompts*, *Evaluation* und *Einstellungen*.",
+        "Geh mit **Weiter** durch die Schritte *Datenimport*, *Annotation einrichten*, *Anweisungen* (nur wenn du sie auf der ersten Seite unter *Projektfunktionen* einschaltest), *Modelle*, *Prompts*, *Evaluation* und *Einstellungen*.",
         "Klick im letzten Schritt auf **Projekt erstellen**. Du landest auf der Projektseite."
       ],
       "tips": [
@@ -400,7 +400,7 @@
       "summary": "Als **JSON, CSV, TSV oder TXT**, entweder im Projekt-Assistenten (Schritt *Datenimport*) oder später auf der Seite **Projektdaten** über das Import-Symbol. Jede Zeile bzw. jedes Objekt wird eine Aufgabe. Die Feldnamen müssen zu den `$feld`-Platzhaltern der Annotationsvorlage passen.",
       "steps": [
         "Projektseite → Schnellaktion **Projektdaten** → Import-Symbol (Tooltip *Importieren*). Im Assistenten: Schritt **Datenimport**.",
-        "Tab **Datei hochladen** (Drag & Drop) oder **Tabelle/JSON einfügen** (Text einfügen, *Daten validieren*). Organisationen mit Speicheranbindung haben zusätzlich **Cloud-Speicher**.",
+        "Tab **Rohdaten hochladen (JSON, CSV)** (Drag & Drop) oder **Tabelle/JSON einfügen** (Text einfügen, *Daten validieren*). Organisationen mit Speicheranbindung haben zusätzlich **Cloud-Speicher**.",
         "Die Box **Datenanforderungen** zeigt, welche Felder die Vorlage erwartet. Erkannte Spalten deiner Datei erscheinen als Chips.",
         "Fehlt ein Feld, bietet der Import **Trotzdem importieren** oder die **Feldzuordnung** an, mit der du Spalten auf die erwarteten Felder abbildest.",
         "**Importieren**. Der Import läuft im Hintergrund, der Fortschritt wird angezeigt."
@@ -550,7 +550,7 @@
     },
     "annotation-instructions": {
       "title": "Wie gebe ich Annotierenden Anweisungen und wie funktioniert das Annotieren?",
-      "summary": "Anweisungen schreibst du im Assistenten (Schritt *Anweisungen*) oder auf der Projektseite unter **Annotationskonfiguration → Annotationsanweisungen**. Annotierende starten über **Aufgabe starten** oder **Meine Aufgaben**, bearbeiten Aufgabe für Aufgabe und geben mit *Absenden* ab.",
+      "summary": "Anweisungen schreibst du im Assistenten (Schritt *Anweisungen*, den du auf der ersten Seite unter *Projektfunktionen* mit **Annotationsanweisungen** einschaltest) oder auf der Projektseite unter **Annotationskonfiguration → Annotationsanweisungen**. Annotierende starten über **Aufgabe starten** oder **Meine Aufgaben**, bearbeiten Aufgabe für Aufgabe und geben mit *Absenden* ab.",
       "steps": [
         "**Annotationsanweisungen** (Markdown) werden Annotierenden über der Aufgabe angezeigt.",
         "**Bedingte Anweisungsvarianten** für A/B-Tests: mehrere Varianten mit Gewichten in Prozent, die zusammen 100 ergeben müssen.",

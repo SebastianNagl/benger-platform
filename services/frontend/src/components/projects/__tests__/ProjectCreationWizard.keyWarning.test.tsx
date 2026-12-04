@@ -8,6 +8,7 @@
  */
 
 import { DEFAULT_MODEL_ID } from '@/lib/modelDefaults'
+import { openWizardMetricGroups } from '@/test-utils/wizardMetricGroups'
 import '@testing-library/jest-dom'
 import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -109,6 +110,7 @@ async function reachLastStepWithJudge(
       .querySelector('input[type="checkbox"]')!,
   )
   await user.click(screen.getByTestId('project-create-next-button'))
+  openWizardMetricGroups()
   await user.click(
     screen
       .getByTestId('wizard-metric-llm_judge_classic')

@@ -267,7 +267,9 @@
           "title": "Project Features",
           "editLater": "Can be edited later",
           "annotation": "Annotation",
-          "annotationDescription": "Labeling setup and annotation instructions",
+          "annotationDescription": "Labeling setup",
+          "annotationInstructions": "Annotation instructions",
+          "annotationInstructionsDescription": "Guidance annotators see while they work",
           "dataImport": "Data Import",
           "dataImportDescription": "Upload or paste data into the project",
           "llmGeneration": "LLM Generation",
@@ -464,7 +466,8 @@
           "judgeModel": "Judge Model",
           "selectJudgeModel": "Select judge model...",
           "noFieldsNote": "Import data and configure labeling to enable field mapping for metrics.",
-          "advancedNote": "Advanced evaluation configuration (metric parameters, LLM Judge settings) is available on the project page after creation."
+          "advancedNote": "Advanced evaluation configuration (metric parameters, LLM Judge settings) is available on the project page after creation.",
+          "groupSelected": "{count} selected"
         },
         "stepSettings": {
           "title": "Project Settings",
@@ -9712,11 +9715,12 @@
   },
   "dataImport": {
     "tabs": {
-      "upload": "Upload file",
+      "upload": "Upload raw data (JSON, CSV)",
       "paste": "Paste table/JSON",
       "cloud": "Cloud storage",
       "structured": "Enter exam"
     },
+    "uploadStructuredHint": "Exam documents such as the problem statement or model solution in Word or PDF go in the tab",
     "cloud": {
       "organization": "Organization",
       "selectOrganization": "Select organization…",

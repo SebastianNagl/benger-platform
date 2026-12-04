@@ -12,6 +12,7 @@ import * as fs from 'fs'
 import * as path from 'path'
 
 import { registerMetric, registerMetricGroup } from '@/lib/api/evaluation-types'
+import { openWizardMetricGroups } from '@/test-utils/wizardMetricGroups'
 import { StepEvaluationMethods } from '../StepEvaluationMethods'
 
 const mockDe = JSON.parse(
@@ -76,6 +77,7 @@ function renderStep() {
       selectedModelIds={[]}
     />,
   )
+  openWizardMetricGroups()
 }
 
 describe('StepEvaluationMethods: translated metric catalogue', () => {

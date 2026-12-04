@@ -267,7 +267,9 @@
           "title": "Projektfunktionen",
           "editLater": "Kann später bearbeitet werden",
           "annotation": "Annotation",
-          "annotationDescription": "Annotationseinrichtung und Anweisungen",
+          "annotationDescription": "Annotationsoberfläche einrichten",
+          "annotationInstructions": "Annotationsanweisungen",
+          "annotationInstructionsDescription": "Hinweise, die Annotatoren bei der Bearbeitung sehen",
           "dataImport": "Datenimport",
           "dataImportDescription": "Daten in das Projekt hochladen oder einfügen",
           "llmGeneration": "LLM-Generierung",
@@ -464,7 +466,8 @@
           "judgeModel": "Judge-Modell",
           "selectJudgeModel": "Judge-Modell auswählen...",
           "noFieldsNote": "Importiere Daten und konfiguriere die Annotation, um Feldzuordnungen für Metriken zu aktivieren.",
-          "advancedNote": "Erweiterte Evaluationskonfiguration (Metrikparameter, LLM-Judge-Einstellungen) ist nach der Erstellung auf der Projektseite verfügbar."
+          "advancedNote": "Erweiterte Evaluationskonfiguration (Metrikparameter, LLM-Judge-Einstellungen) ist nach der Erstellung auf der Projektseite verfügbar.",
+          "groupSelected": "{count} ausgewählt"
         },
         "stepSettings": {
           "title": "Projekteinstellungen",
@@ -9712,11 +9715,12 @@
   },
   "dataImport": {
     "tabs": {
-      "upload": "Datei hochladen",
+      "upload": "Rohdaten hochladen (JSON, CSV)",
       "paste": "Tabelle/JSON einfügen",
       "cloud": "Cloud-Speicher",
       "structured": "Klausur erfassen"
     },
+    "uploadStructuredHint": "Angabe, Musterlösung oder andere Word- und PDF-Dokumente einer Klausur erfasst du im Reiter",
     "cloud": {
       "organization": "Organisation",
       "selectOrganization": "Organisation auswählen…",
