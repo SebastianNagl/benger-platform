@@ -351,36 +351,9 @@ describe('BulkActions', () => {
 
       await user.click(screen.getByTestId('close-editor'))
 
-      // The dialog fades out before it unmounts.
-      await waitFor(() => {
-        expect(
-          screen.queryByTestId('bulk-metadata-editor'),
-        ).not.toBeInTheDocument()
-      })
-    })
-
-    it('closes metadata editor on Escape', async () => {
-      const user = userEvent.setup()
-
-      render(
-        <BulkActions
-          {...defaultProps}
-          selectedCount={2}
-          selectedTaskIds={['1', '2']}
-        />,
-      )
-
-      await user.click(screen.getByText('Actions'))
-      await user.click(screen.getByText('Edit Metadata'))
-      expect(screen.getByTestId('bulk-metadata-editor')).toBeInTheDocument()
-
-      await user.keyboard('{Escape}')
-
-      await waitFor(() => {
-        expect(
-          screen.queryByTestId('bulk-metadata-editor'),
-        ).not.toBeInTheDocument()
-      })
+      expect(
+        screen.queryByTestId('bulk-metadata-editor'),
+      ).not.toBeInTheDocument()
     })
 
     it('calls onTagsUpdated when metadata is saved successfully', async () => {

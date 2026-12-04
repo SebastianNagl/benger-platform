@@ -1,6 +1,7 @@
 'use client'
 
 import { useI18n } from '@/contexts/I18nContext'
+import { useEscapeKey } from '@/hooks/useEscapeKey'
 import { useNotifications } from '@/hooks/useNotifications'
 import { BellIcon } from '@heroicons/react/24/outline'
 import { useEffect, useRef, useState } from 'react'
@@ -28,29 +29,23 @@ export function NotificationBell() {
     return () => clearInterval(interval)
   }, [refreshNotifications])
 
-  // Close like the app's other overlays: Escape (focus back on the bell) or
-  // a click anywhere outside the bell and its dropdown.
+  // Close on Escape (focus back on the bell) or on a click anywhere outside
+  // the bell and its dropdown.
+  useEscapeKey(isOpen, () => {
+    setIsOpen(false)
+    buttonRef.current?.focus()
+  })
   useEffect(() => {
     if (!isOpen) return
 
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape' && !event.defaultPrevented) {
-        setIsOpen(false)
-        buttonRef.current?.focus()
-      }
-    }
     function onPointerDown(event: PointerEvent) {
       if (!containerRef.current?.contains(event.target as Node)) {
         setIsOpen(false)
       }
     }
 
-    document.addEventListener('keydown', onKeyDown)
     document.addEventListener('pointerdown', onPointerDown)
-    return () => {
-      document.removeEventListener('keydown', onKeyDown)
-      document.removeEventListener('pointerdown', onPointerDown)
-    }
+    return () => document.removeEventListener('pointerdown', onPointerDown)
   }, [isOpen])
 
   const hasUnread = unreadCount > 0

@@ -5,7 +5,6 @@
  * SelectionActions menu every table with row selection uses.
  */
 
-import { Dialog } from '@/components/shared/Dialog'
 import { BulkMetadataEditor } from '@/components/shared/MetadataField'
 import {
   SelectionActions,
@@ -113,21 +112,18 @@ export function BulkActions({
       />
 
       {/* Metadata Editor Modal */}
-      {/* The editor brings its own card, so the panel adds no padding. */}
-      <Dialog
-        open={showMetadataEditor}
-        onClose={() => setShowMetadataEditor(false)}
-        className="max-w-lg p-0"
-      >
-        <BulkMetadataEditor
-          taskIds={selectedTaskIds.map((id) => parseInt(id))}
-          onClose={() => setShowMetadataEditor(false)}
-          onSuccess={async () => {
-            setShowMetadataEditor(false)
-            await onTagsUpdated?.() // Keep the same callback for now
-          }}
-        />
-      </Dialog>
+      {showMetadataEditor && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 dark:bg-black/50">
+          <BulkMetadataEditor
+            taskIds={selectedTaskIds.map((id) => parseInt(id))}
+            onClose={() => setShowMetadataEditor(false)}
+            onSuccess={async () => {
+              setShowMetadataEditor(false)
+              await onTagsUpdated?.() // Keep the same callback for now
+            }}
+          />
+        </div>
+      )}
     </>
   )
 }

@@ -903,7 +903,7 @@ describe('PromptStructuresManager', () => {
       }
     })
 
-    it('should close the delete confirmation on Escape without deleting', async () => {
+    it('should close the delete confirmation on Escape, not on a backdrop click, without deleting', async () => {
       const user = userEvent.setup()
       render(<PromptStructuresManager projectId={mockProjectId} />)
 
@@ -921,9 +921,13 @@ describe('PromptStructuresManager', () => {
         .find((button) => button.className.includes('text-red-600'))
       expect(deleteButton).toBeDefined()
       await user.click(deleteButton!)
-      expect(
-        await screen.findByText('Delete Prompt Structure'),
-      ).toBeInTheDocument()
+      const title = await screen.findByText('Delete Prompt Structure')
+      const backdrop = title.closest('.fixed') as HTMLElement
+      expect(backdrop).not.toBeNull()
+
+      // A click on the backdrop leaves the confirmation open.
+      await user.click(backdrop)
+      expect(screen.getByText('Delete Prompt Structure')).toBeInTheDocument()
 
       await user.keyboard('{Escape}')
 

@@ -16,13 +16,13 @@ import { QuestionnairePrompt } from '@/components/questionnaires/QuestionnairePr
 import { Badge } from '@/components/shared/Badge'
 import { Button } from '@/components/shared/Button'
 import { Card } from '@/components/shared/Card'
-import { Dialog, DialogTitle } from '@/components/shared/Dialog'
 import { Separator } from '@/components/shared/Separator'
 import { Textarea } from '@/components/shared/Textarea'
 import { useToast } from '@/components/shared/Toast'
 import { useAuth } from '@/contexts/AuthContext'
 import { useI18n } from '@/contexts/I18nContext'
 import { useActivityTracker } from '@/hooks/useActivityTracker'
+import { useEscapeKey } from '@/hooks/useEscapeKey'
 import { useExternalPasteGuard } from '@/hooks/useExternalPasteGuard'
 import { useModernExamLayout } from '@/hooks/useModernExamLayout'
 import { useServerDraftSync } from '@/hooks/useServerDraftSync'
@@ -762,6 +762,11 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
     setDontShowAgain(false)
     setManualInstructionsOpen(false)
   }, [dontShowAgain, INSTRUCTIONS_DISMISSED_KEY])
+  useEscapeKey(
+    showInstructionsModal &&
+      Boolean(currentProject?.instructions || selectedVariantId),
+    handleInstructionsModalClose,
+  )
 
   // Proceed after questionnaire (Issue #1208).
   //
@@ -920,50 +925,47 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
       )?.content
       const isAlwaysVisible = currentProject?.instructions_always_visible
 
-      // Escape or a click outside closes it like its button does.
       return (
-        <Dialog
-          open
-          onClose={handleInstructionsModalClose}
-          className="max-w-2xl"
-        >
-          <DialogTitle className="flex items-center gap-2">
-            <ExclamationTriangleIcon className="h-5 w-5 text-emerald-600" />
-            {t('annotation.instructions.title')}
-          </DialogTitle>
-          <div className="mt-4 max-h-[60vh] overflow-y-auto">
-            <div className="prose prose-sm max-w-none text-zinc-700 dark:text-zinc-300 dark:prose-invert">
-              {variantContent && currentProject?.instructions && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 dark:bg-black/50">
+          <div className="mx-4 max-w-2xl rounded-2xl bg-white p-6 shadow-xl dark:bg-zinc-800">
+            <h3 className="flex items-center gap-2 text-lg font-semibold text-zinc-900 dark:text-white">
+              <ExclamationTriangleIcon className="h-5 w-5 text-emerald-600" />
+              {t('annotation.instructions.title')}
+            </h3>
+            <div className="mt-4 max-h-[60vh] overflow-y-auto">
+              <div className="prose prose-sm max-w-none text-zinc-700 dark:text-zinc-300 dark:prose-invert">
+                {variantContent && currentProject?.instructions && (
+                  <p className="whitespace-pre-wrap">
+                    {currentProject.instructions}
+                  </p>
+                )}
                 <p className="whitespace-pre-wrap">
-                  {currentProject.instructions}
+                  {variantContent || currentProject?.instructions}
                 </p>
-              )}
-              <p className="whitespace-pre-wrap">
-                {variantContent || currentProject?.instructions}
-              </p>
+              </div>
+            </div>
+            {!isAlwaysVisible && !variantContent && !manualInstructionsOpen && (
+              <div className="mt-6 border-t border-zinc-200 pt-4 dark:border-zinc-700">
+                <label className="flex items-center gap-2 text-sm text-zinc-600 dark:text-zinc-400">
+                  <input
+                    type="checkbox"
+                    checked={dontShowAgain}
+                    onChange={(e) => setDontShowAgain(e.target.checked)}
+                    className="h-4 w-4 rounded border-zinc-300 text-emerald-600 focus:ring-emerald-500 dark:border-zinc-600"
+                  />
+                  {t('annotation.instructions.dontShowAgain')}
+                </label>
+              </div>
+            )}
+            <div className="mt-4 flex justify-end">
+              <Button onClick={handleInstructionsModalClose} variant="filled">
+                {manualInstructionsOpen
+                  ? t('annotation.instructions.close')
+                  : t('annotation.instructions.startAnnotating')}
+              </Button>
             </div>
           </div>
-          {!isAlwaysVisible && !variantContent && !manualInstructionsOpen && (
-            <div className="mt-6 border-t border-zinc-200 pt-4 dark:border-zinc-700">
-              <label className="flex items-center gap-2 text-sm text-zinc-600 dark:text-zinc-400">
-                <input
-                  type="checkbox"
-                  checked={dontShowAgain}
-                  onChange={(e) => setDontShowAgain(e.target.checked)}
-                  className="h-4 w-4 rounded border-zinc-300 text-emerald-600 focus:ring-emerald-500 dark:border-zinc-600"
-                />
-                {t('annotation.instructions.dontShowAgain')}
-              </label>
-            </div>
-          )}
-          <div className="mt-4 flex justify-end">
-            <Button onClick={handleInstructionsModalClose} variant="filled">
-              {manualInstructionsOpen
-                ? t('annotation.instructions.close')
-                : t('annotation.instructions.startAnnotating')}
-            </Button>
-          </div>
-        </Dialog>
+        </div>
       )
     })()
 
@@ -1581,43 +1583,43 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
       </div>
 
       {/* Skip Comment Modal */}
-      <Dialog
-        open={showSkipModal}
-        onClose={() => {
-          setShowSkipModal(false)
-          setSkipComment('')
-        }}
-      >
-        <DialogTitle>{t('annotation.interface.skipCommentTitle')}</DialogTitle>
-        <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">
-          {t('annotation.interface.skipCommentMessage')}
-        </p>
-        <Textarea
-          value={skipComment}
-          onChange={(e) => setSkipComment(e.target.value)}
-          placeholder={t('annotation.interface.skipCommentPlaceholder')}
-          className="mt-4"
-          rows={4}
-        />
-        <div className="mt-6 flex justify-end gap-3">
-          <Button
-            onClick={() => {
-              setShowSkipModal(false)
-              setSkipComment('')
-            }}
-            variant="outline"
-          >
-            {t('annotation.interface.cancel')}
-          </Button>
-          <Button
-            onClick={handleSkipWithComment}
-            disabled={!skipComment.trim()}
-            variant="filled"
-          >
-            {t('annotation.interface.skip')}
-          </Button>
+      {showSkipModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 dark:bg-black/50">
+          <div className="mx-4 max-w-md rounded-2xl bg-white p-6 shadow-xl dark:bg-zinc-800">
+            <h3 className="text-lg font-semibold text-zinc-900 dark:text-white">
+              {t('annotation.interface.skipCommentTitle')}
+            </h3>
+            <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">
+              {t('annotation.interface.skipCommentMessage')}
+            </p>
+            <Textarea
+              value={skipComment}
+              onChange={(e) => setSkipComment(e.target.value)}
+              placeholder={t('annotation.interface.skipCommentPlaceholder')}
+              className="mt-4"
+              rows={4}
+            />
+            <div className="mt-6 flex justify-end gap-3">
+              <Button
+                onClick={() => {
+                  setShowSkipModal(false)
+                  setSkipComment('')
+                }}
+                variant="outline"
+              >
+                {t('annotation.interface.cancel')}
+              </Button>
+              <Button
+                onClick={handleSkipWithComment}
+                disabled={!skipComment.trim()}
+                variant="filled"
+              >
+                {t('annotation.interface.skip')}
+              </Button>
+            </div>
+          </div>
         </div>
-      </Dialog>
+      )}
 
       {instructionsModal}
 

@@ -13,12 +13,12 @@ import { SubSection } from '@/components/projects/SubSection'
 import { Alert } from '@/components/shared/Alert'
 import { Button } from '@/components/shared/Button'
 import { Card } from '@/components/shared/Card'
-import { Dialog, DialogTitle } from '@/components/shared/Dialog'
 import { Input } from '@/components/shared/Input'
 import { Label } from '@/components/shared/Label'
 import { TaskFieldReferencePanel } from '@/components/shared/TaskFieldReferencePanel'
 import { Textarea } from '@/components/shared/Textarea'
 import { useI18n } from '@/contexts/I18nContext'
+import { useEscapeKey } from '@/hooks/useEscapeKey'
 import { apiClient } from '@/lib/api/client'
 import { useFeatureFlag } from '@/lib/featureFlags'
 import { VARIANT_EXPERIMENTS } from '@/lib/featureFlags/platformFlags'
@@ -121,6 +121,7 @@ export function PromptStructuresManager({
 
   // Delete confirmation
   const [deletingKey, setDeletingKey] = useState<string | null>(null)
+  useEscapeKey(deletingKey !== null && !saving, () => setDeletingKey(null))
 
   const fetchStructures = useCallback(async () => {
     setLoading(true)
@@ -622,192 +623,193 @@ export function PromptStructuresManager({
       </SubSection>
 
       {/* Add/Edit Modal */}
-      <Dialog
-        open={showModal}
-        onClose={() => setShowModal(false)}
-        className="max-h-[90vh] max-w-4xl overflow-y-auto"
-      >
-        <div className="mb-4 flex items-center justify-between">
-          <DialogTitle>
-            {editingKey
-              ? t('project.promptStructures.editPromptStructure')
-              : t('project.promptStructures.addPromptStructure')}
-          </DialogTitle>
-          <Button
-            onClick={() => setShowModal(false)}
-            variant="outline"
-            className="text-sm"
-          >
-            <XMarkIcon className="h-4 w-4" />
-          </Button>
-        </div>
-
-        <div className="space-y-4">
-          {/* Key input (only for new structures) */}
-          {!editingKey && (
-            <div>
-              <Label htmlFor="structure-key">
-                {t('project.promptStructures.structureKey')}
-              </Label>
-              <Input
-                id="structure-key"
-                value={modalData.key}
-                onChange={(e) =>
-                  setModalData({ ...modalData, key: e.target.value })
-                }
-                placeholder={t(
-                  'project.promptStructures.structureKeyPlaceholder',
-                )}
-                className="mt-1"
-              />
-              <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
-                {t('project.promptStructures.structureKeyHelp')}
-              </p>
+      {showModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4 dark:bg-black/50">
+          <div className="max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded-2xl bg-white p-6 shadow-xl dark:bg-zinc-800">
+            <div className="mb-4 flex items-center justify-between">
+              <h3 className="text-lg font-semibold text-zinc-900 dark:text-white">
+                {editingKey
+                  ? t('project.promptStructures.editPromptStructure')
+                  : t('project.promptStructures.addPromptStructure')}
+              </h3>
+              <Button
+                onClick={() => setShowModal(false)}
+                variant="outline"
+                className="text-sm"
+              >
+                <XMarkIcon className="h-4 w-4" />
+              </Button>
             </div>
-          )}
 
-          {/* Name input */}
-          <div>
-            <Label htmlFor="structure-name">
-              {t('project.promptStructures.name')}
-            </Label>
-            <Input
-              id="structure-name"
-              value={modalData.name}
-              onChange={(e) =>
-                setModalData({ ...modalData, name: e.target.value })
-              }
-              placeholder={t('project.promptStructures.namePlaceholder')}
-              className="mt-1"
-            />
-          </div>
-
-          {/* Description input */}
-          <div>
-            <Label htmlFor="structure-description">
-              {t('project.promptStructures.description')}
-            </Label>
-            <Textarea
-              id="structure-description"
-              value={modalData.description}
-              onChange={(e) =>
-                setModalData({ ...modalData, description: e.target.value })
-              }
-              placeholder={t('project.promptStructures.descriptionPlaceholder')}
-              rows={2}
-              className="mt-1"
-            />
-          </div>
-
-          {/* Available task fields reference */}
-          <TaskFieldReferencePanel
-            projectId={projectId}
-            defaultExpanded={false}
-            description={t('project.promptStructures.fieldReferenceHelp')}
-          />
-
-          {/* Structure configuration */}
-          <div>
-            <Label htmlFor="structure-config">
-              {t('project.promptStructures.structureConfiguration')}
-            </Label>
-            <p className="mb-2 text-xs text-zinc-500 dark:text-zinc-400">
-              {t(
-                answerFormat
-                  ? 'project.promptStructures.structureConfigHelpAnswerFormat'
-                  : 'project.promptStructures.structureConfigHelp',
+            <div className="space-y-4">
+              {/* Key input (only for new structures) */}
+              {!editingKey && (
+                <div>
+                  <Label htmlFor="structure-key">
+                    {t('project.promptStructures.structureKey')}
+                  </Label>
+                  <Input
+                    id="structure-key"
+                    value={modalData.key}
+                    onChange={(e) =>
+                      setModalData({ ...modalData, key: e.target.value })
+                    }
+                    placeholder={t(
+                      'project.promptStructures.structureKeyPlaceholder',
+                    )}
+                    className="mt-1"
+                  />
+                  <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+                    {t('project.promptStructures.structureKeyHelp')}
+                  </p>
+                </div>
               )}
-            </p>
-            <GenerationStructureEditor
-              initialConfig={modalData.config}
-              onChange={(config) => {
-                logger.debug(
-                  'Editor onChange called with config length:',
-                  config.length,
-                )
-                setModalData({ ...modalData, config })
-              }}
-              onSave={(config) => {
-                logger.debug('Editor onSave called with config:', config)
-                setModalData({ ...modalData, config })
-              }}
-              onCancel={() => {
-                // Just update the internal state without closing modal
-              }}
-              showActionButtons={false}
-            />
-          </div>
 
-          {modalError && (
-            <Alert variant="error">
-              <p className="text-sm text-red-800 dark:text-red-200">
-                {modalError}
-              </p>
-            </Alert>
-          )}
+              {/* Name input */}
+              <div>
+                <Label htmlFor="structure-name">
+                  {t('project.promptStructures.name')}
+                </Label>
+                <Input
+                  id="structure-name"
+                  value={modalData.name}
+                  onChange={(e) =>
+                    setModalData({ ...modalData, name: e.target.value })
+                  }
+                  placeholder={t('project.promptStructures.namePlaceholder')}
+                  className="mt-1"
+                />
+              </div>
 
-          <div className="flex justify-end space-x-3 border-t border-zinc-200 pt-4 dark:border-zinc-700">
-            <Button
-              onClick={() => {
-                logger.debug('Cancel button clicked')
-                setShowModal(false)
-              }}
-              variant="outline"
-              disabled={saving}
-            >
-              {t('project.promptStructures.cancel')}
-            </Button>
-            <Button
-              onClick={() => {
-                logger.debug('Create Structure button clicked')
-                handleSaveModal()
-              }}
-              disabled={saving}
-            >
-              {saving
-                ? t('project.promptStructures.saving')
-                : editingKey
-                  ? t('project.promptStructures.updateStructure')
-                  : t('project.promptStructures.createStructure')}
-            </Button>
+              {/* Description input */}
+              <div>
+                <Label htmlFor="structure-description">
+                  {t('project.promptStructures.description')}
+                </Label>
+                <Textarea
+                  id="structure-description"
+                  value={modalData.description}
+                  onChange={(e) =>
+                    setModalData({ ...modalData, description: e.target.value })
+                  }
+                  placeholder={t(
+                    'project.promptStructures.descriptionPlaceholder',
+                  )}
+                  rows={2}
+                  className="mt-1"
+                />
+              </div>
+
+              {/* Available task fields reference */}
+              <TaskFieldReferencePanel
+                projectId={projectId}
+                defaultExpanded={false}
+                description={t('project.promptStructures.fieldReferenceHelp')}
+              />
+
+              {/* Structure configuration */}
+              <div>
+                <Label htmlFor="structure-config">
+                  {t('project.promptStructures.structureConfiguration')}
+                </Label>
+                <p className="mb-2 text-xs text-zinc-500 dark:text-zinc-400">
+                  {t(
+                    answerFormat
+                      ? 'project.promptStructures.structureConfigHelpAnswerFormat'
+                      : 'project.promptStructures.structureConfigHelp',
+                  )}
+                </p>
+                <GenerationStructureEditor
+                  initialConfig={modalData.config}
+                  onChange={(config) => {
+                    logger.debug(
+                      'Editor onChange called with config length:',
+                      config.length,
+                    )
+                    setModalData({ ...modalData, config })
+                  }}
+                  onSave={(config) => {
+                    logger.debug('Editor onSave called with config:', config)
+                    setModalData({ ...modalData, config })
+                  }}
+                  onCancel={() => {
+                    // Just update the internal state without closing modal
+                  }}
+                  showActionButtons={false}
+                />
+              </div>
+
+              {modalError && (
+                <Alert variant="error">
+                  <p className="text-sm text-red-800 dark:text-red-200">
+                    {modalError}
+                  </p>
+                </Alert>
+              )}
+
+              <div className="flex justify-end space-x-3 border-t border-zinc-200 pt-4 dark:border-zinc-700">
+                <Button
+                  onClick={() => {
+                    logger.debug('Cancel button clicked')
+                    setShowModal(false)
+                  }}
+                  variant="outline"
+                  disabled={saving}
+                >
+                  {t('project.promptStructures.cancel')}
+                </Button>
+                <Button
+                  onClick={() => {
+                    logger.debug('Create Structure button clicked')
+                    handleSaveModal()
+                  }}
+                  disabled={saving}
+                >
+                  {saving
+                    ? t('project.promptStructures.saving')
+                    : editingKey
+                      ? t('project.promptStructures.updateStructure')
+                      : t('project.promptStructures.createStructure')}
+                </Button>
+              </div>
+            </div>
           </div>
         </div>
-      </Dialog>
+      )}
 
       {/* Delete Confirmation Modal */}
-      <Dialog
-        open={deletingKey !== null}
-        onClose={() => {
-          if (!saving) setDeletingKey(null)
-        }}
-      >
-        <DialogTitle className="mb-4">
-          {t('project.promptStructures.deletePromptStructure')}
-        </DialogTitle>
-        <p className="mb-6 text-zinc-600 dark:text-zinc-400">
-          {t('project.promptStructures.deleteConfirmMessage', {
-            name: deletingKey ? structures[deletingKey]?.name : '',
-          })}
-        </p>
-        <div className="flex justify-end space-x-3">
-          <Button
-            variant="outline"
-            onClick={() => setDeletingKey(null)}
-            disabled={saving}
-          >
-            {t('project.promptStructures.cancel')}
-          </Button>
-          <Button
-            onClick={() => deletingKey && handleDelete(deletingKey)}
-            className="bg-red-600 text-white hover:bg-red-700"
-            disabled={saving}
-          >
-            {saving
-              ? t('project.promptStructures.deleting')
-              : t('project.promptStructures.delete')}
-          </Button>
+      {deletingKey && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4 dark:bg-black/50">
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl dark:bg-zinc-800">
+            <h3 className="mb-4 text-lg font-semibold text-zinc-900 dark:text-white">
+              {t('project.promptStructures.deletePromptStructure')}
+            </h3>
+            <p className="mb-6 text-zinc-600 dark:text-zinc-400">
+              {t('project.promptStructures.deleteConfirmMessage', {
+                name: structures[deletingKey]?.name,
+              })}
+            </p>
+            <div className="flex justify-end space-x-3">
+              <Button
+                variant="outline"
+                onClick={() => setDeletingKey(null)}
+                disabled={saving}
+              >
+                {t('project.promptStructures.cancel')}
+              </Button>
+              <Button
+                onClick={() => handleDelete(deletingKey)}
+                className="bg-red-600 text-white hover:bg-red-700"
+                disabled={saving}
+              >
+                {saving
+                  ? t('project.promptStructures.deleting')
+                  : t('project.promptStructures.delete')}
+              </Button>
+            </div>
+          </div>
         </div>
-      </Dialog>
+      )}
     </>
   )
 }

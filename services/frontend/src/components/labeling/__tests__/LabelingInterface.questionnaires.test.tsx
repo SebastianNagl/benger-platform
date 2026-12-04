@@ -267,7 +267,7 @@ describe('before-task questionnaire', () => {
     )
   })
 
-  it('closes the instructions on Escape, leaving the questionnaire', async () => {
+  it('closes the instructions on Escape but not on a backdrop click, leaving the questionnaire', async () => {
     mockList = [BEFORE]
     mockDue = { before_task: true }
     setup()
@@ -275,6 +275,14 @@ describe('before-task questionnaire', () => {
     render(<LabelingInterface projectId="proj-1" />)
 
     await screen.findByTestId('before-task-questionnaire')
+    const instructions = screen.getByText('Read carefully.')
+    const backdrop = instructions.closest('.fixed') as HTMLElement
+    expect(backdrop).not.toBeNull()
+
+    // A click on the backdrop leaves the instructions open.
+    fireEvent.pointerDown(backdrop)
+    fireEvent.mouseDown(backdrop)
+    fireEvent.click(backdrop)
     expect(screen.getByText('Read carefully.')).toBeInTheDocument()
 
     fireEvent.keyDown(document.activeElement ?? document.body, {
