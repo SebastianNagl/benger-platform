@@ -6,11 +6,18 @@ import { Fragment } from 'react'
 /**
  * Minimal inline formatting for guide copy: `code`, **bold**, *italic* and
  * [label](href). Internal hrefs render as Next links; anything else as a
- * plain anchor. Deliberately tiny — guides are short, hand-written strings.
+ * plain anchor; a link `linkable` rejects renders as its label only.
+ * Deliberately tiny — guides are short, hand-written strings.
  */
 const TOKEN = /(`[^`]+`|\*\*[^*]+\*\*|\*[^*\s][^*]*\*|\[[^\]]+\]\([^)]+\))/g
 
-export function InlineText({ text }: { text: string }) {
+export function InlineText({
+  text,
+  linkable,
+}: {
+  text: string
+  linkable?: (href: string) => boolean
+}) {
   const parts = text.split(TOKEN)
   return (
     <>
@@ -41,6 +48,9 @@ export function InlineText({ text }: { text: string }) {
         const link = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(part)
         if (link) {
           const [, label, href] = link
+          if (linkable && !linkable(href)) {
+            return <Fragment key={i}>{label}</Fragment>
+          }
           const cls =
             'font-medium text-emerald-600 underline decoration-emerald-300 underline-offset-2 hover:text-emerald-500 dark:text-emerald-400 dark:decoration-emerald-800'
           return href.startsWith('/') ? (

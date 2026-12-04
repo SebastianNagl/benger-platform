@@ -157,16 +157,24 @@ export function StepModels({
                   const isExpanded = expandedModel === model.id
 
                   const config = modelConfigs[model.id] || {}
+                  const checkboxId = `wizard-model-${model.id}-checkbox`
+                  const descriptionId = `wizard-model-${model.id}-description`
 
                   return (
                     <div key={model.id}>
                       <div className="flex items-center justify-between">
                         <div className="flex-1">
-                          <p className="text-sm font-medium text-zinc-900 dark:text-white">
+                          <label
+                            htmlFor={checkboxId}
+                            className="block cursor-pointer text-sm font-medium text-zinc-900 dark:text-white"
+                          >
                             {model.name}
-                          </p>
+                          </label>
                           {model.description && (
-                            <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                            <p
+                              id={descriptionId}
+                              className="text-xs text-zinc-500 dark:text-zinc-400"
+                            >
                               {model.description}
                             </p>
                           )}
@@ -178,6 +186,13 @@ export function StepModels({
                               onClick={() =>
                                 setExpandedModel(isExpanded ? null : model.id)
                               }
+                              aria-expanded={isExpanded}
+                              aria-label={t(
+                                isExpanded
+                                  ? 'projects.creation.wizard.step5.hideParameters'
+                                  : 'projects.creation.wizard.step5.showParameters',
+                                { model: model.name },
+                              )}
                               className="text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-300"
                             >
                               {isExpanded ? (
@@ -188,6 +203,10 @@ export function StepModels({
                             </button>
                           )}
                           <input
+                            id={checkboxId}
+                            aria-describedby={
+                              model.description ? descriptionId : undefined
+                            }
                             type="checkbox"
                             checked={isSelected}
                             onChange={() => toggleModel(model.id)}
@@ -201,12 +220,16 @@ export function StepModels({
                         <div className="mt-2 ml-4 rounded-lg border border-zinc-200 p-3 dark:border-zinc-700">
                           <div className="grid grid-cols-2 gap-3">
                             <div>
-                              <Label className="text-xs">
+                              <Label
+                                className="text-xs"
+                                htmlFor={`${checkboxId}-temperature`}
+                              >
                                 {t(
                                   'projects.creation.wizard.step5.temperature',
                                 )}
                               </Label>
                               <Input
+                                id={`${checkboxId}-temperature`}
                                 type="number"
                                 min={0}
                                 max={
@@ -232,10 +255,14 @@ export function StepModels({
                               />
                             </div>
                             <div>
-                              <Label className="text-xs">
+                              <Label
+                                className="text-xs"
+                                htmlFor={`${checkboxId}-max-tokens`}
+                              >
                                 {t('projects.creation.wizard.step5.maxTokens')}
                               </Label>
                               <Input
+                                id={`${checkboxId}-max-tokens`}
                                 type="number"
                                 min={1}
                                 value={config.max_tokens ?? ''}
@@ -291,11 +318,15 @@ export function StepModels({
           <div className="border-t border-zinc-200 p-3 dark:border-zinc-700">
             <div className="grid gap-4 sm:grid-cols-3">
               <div>
-                <Label className="text-xs">
+                <Label
+                  className="text-xs"
+                  htmlFor="wizard-generation-temperature"
+                >
                   {t('projects.creation.wizard.step5.temperature')}:{' '}
                   {generationParameters.temperature}
                 </Label>
                 <input
+                  id="wizard-generation-temperature"
                   type="range"
                   min="0"
                   max="2"
@@ -311,10 +342,14 @@ export function StepModels({
                 />
               </div>
               <div>
-                <Label className="text-xs">
+                <Label
+                  className="text-xs"
+                  htmlFor="wizard-generation-max-tokens"
+                >
                   {t('projects.creation.wizard.step5.maxTokens')}
                 </Label>
                 <Input
+                  id="wizard-generation-max-tokens"
                   type="number"
                   min={1}
                   max={32768}
@@ -329,10 +364,14 @@ export function StepModels({
                 />
               </div>
               <div>
-                <Label className="text-xs">
+                <Label
+                  className="text-xs"
+                  htmlFor="wizard-generation-batch-size"
+                >
                   {t('projects.creation.wizard.step5.batchSize')}
                 </Label>
                 <Input
+                  id="wizard-generation-batch-size"
                   type="number"
                   min={1}
                   max={50}
@@ -347,10 +386,11 @@ export function StepModels({
                 />
               </div>
               <div>
-                <Label className="text-xs">
+                <Label className="text-xs" htmlFor="wizard-generation-seed">
                   {t('projects.creation.wizard.step5.seed')}
                 </Label>
                 <Input
+                  id="wizard-generation-seed"
                   type="number"
                   min={0}
                   value={generationParameters.seed}

@@ -21,6 +21,7 @@ from ai_services.google_service import GoogleService
 from ai_services.mistral_service import MistralService
 from ai_services.openai_service import OpenAIService
 from openai_stream_fakes import chat_completion
+from sdk_stream_fakes import anthropic_stream, google_stream
 
 JPEG = Attachment("image/jpeg", b"\xff\xd8\xffjpegbytes", "page1.jpg")
 PDF = Attachment("application/pdf", b"%PDF-1.7 bytes", "scan.pdf")
@@ -36,16 +37,16 @@ def test_attachment_rejects_unknown_types_and_empty_data():
 def test_anthropic_sends_image_and_document_blocks_before_the_text():
     svc = AnthropicService(api_key="sk-ant-test")
     svc.client = MagicMock()
-    svc.client.messages.create.return_value = types.SimpleNamespace(
+    svc.client.messages.stream.return_value = anthropic_stream(types.SimpleNamespace(
         content=[types.SimpleNamespace(text="Transkript")],
         stop_reason="end_turn",
         usage=types.SimpleNamespace(input_tokens=10, output_tokens=5),
-    )
+    ))
     result = generate_with_attachments(
         svc, "Bitte transkribieren", [JPEG, PDF], model_name="claude-sonnet-4-6"
     )
     assert result["content"] == "Transkript"
-    content = svc.client.messages.create.call_args.kwargs["messages"][0]["content"]
+    content = svc.client.messages.stream.call_args.kwargs["messages"][0]["content"]
     assert [b["type"] for b in content] == ["image", "document", "text"]
     assert content[0]["source"]["media_type"] == "image/jpeg"
     assert content[1]["source"]["media_type"] == "application/pdf"
@@ -55,13 +56,13 @@ def test_anthropic_sends_image_and_document_blocks_before_the_text():
 def test_anthropic_without_attachments_still_sends_a_plain_string():
     svc = AnthropicService(api_key="sk-ant-test")
     svc.client = MagicMock()
-    svc.client.messages.create.return_value = types.SimpleNamespace(
+    svc.client.messages.stream.return_value = anthropic_stream(types.SimpleNamespace(
         content=[types.SimpleNamespace(text="ok")],
         stop_reason="end_turn",
         usage=types.SimpleNamespace(input_tokens=1, output_tokens=1),
-    )
+    ))
     svc.generate(prompt="hi", model_name="claude-sonnet-4-6")
-    assert svc.client.messages.create.call_args.kwargs["messages"][0]["content"] == "hi"
+    assert svc.client.messages.stream.call_args.kwargs["messages"][0]["content"] == "hi"
 
 
 def test_openai_chat_sends_data_url_parts():
@@ -90,10 +91,17 @@ def test_openai_responses_only_models_are_refused():
 
 
 def test_google_sends_parts_then_text():
+    from google.genai import types as gtypes
+
     svc = GoogleService(api_key="g-test")
     svc.client = MagicMock()
+    svc.client.models.generate_content_stream.return_value = google_stream(
+        gtypes.GenerateContentResponse.model_validate(
+            {"candidates": [{"content": {"parts": [{"text": "ok"}]}, "finishReason": "STOP"}]}
+        )
+    )
     generate_with_attachments(svc, "Bitte transkribieren", [JPEG], model_name="gemini-2.0-flash")
-    contents = svc.client.models.generate_content.call_args.kwargs["contents"]
+    contents = svc.client.models.generate_content_stream.call_args.kwargs["contents"]
     assert contents[-1] == "Bitte transkribieren"
     assert len(contents) == 2
 

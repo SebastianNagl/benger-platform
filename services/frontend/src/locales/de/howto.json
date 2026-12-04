@@ -828,25 +828,29 @@
         "blind"
       ]
     },
-    "reports-leaderboards": {
-      "title": "Was zeigen Berichte, Bestenlisten und die Lernstatistik?",
-      "summary": "**Berichte** fassen ein Projekt zusammen (Daten, Annotationen, Generierung, Evaluationsergebnisse) und lassen sich für die Organisation veröffentlichen. **Bestenlisten** ranken LLMs, menschliche Annotator:innen und KI-Zusammenarbeit. Die **Lernstatistik** zeigt deine eigenen fälligen Karten, offenen Klausuren und den Notenverlauf.",
+    "reports-learning-stats": {
+      "title": "Was zeigen Berichte und die Lernstatistik?",
+      "summary": "**Berichte** fassen ein Projekt zusammen (Daten, Annotationen, Generierung, Evaluationsergebnisse) und lassen sich für die Organisation veröffentlichen. Die **Lernstatistik** zeigt deine eigenen fälligen Karten, offenen Klausuren und den Notenverlauf.",
       "steps": [
         "**Bericht**: Projektseite → Karte *Projektbericht* → **Bericht bearbeiten** (Texte, Interpretation, Metriken, Judge-Konfiguration, Diagramme) → **Veröffentlichen**, wahlweise nur für die Projektorganisationen oder **öffentlich** (auch ohne Anmeldung lesbar). Voraussetzung: Aufgaben, Generierungen und Evaluationen sind vorhanden. Die Zahlen werden beim Veröffentlichen eingefroren; **Daten aktualisieren** im Editor berechnet sie neu. Berichte stehen unter [Berichte](/reports).",
-        "**Bestenlisten** ([Bestenlisten](/leaderboards)): Tabs *Menschliche Annotatoren*, *KI-Zusammenarbeit* und *LLMs*. Metrik und Zeitraum wählbar, Vorgabe sind Notenpunkte. Die LLM-Liste blendet Modelle mit weniger als 50 Generierungen oder Evaluationen aus, bis du *Statistische Relevanz* ausschaltest.",
-        "Eigene Modelle erscheinen in der LLM-Bestenliste nur, wenn sie öffentlich sind.",
         "**Lernstatistik** ([Lernstatistik](/learning-stats)): heute fällige Karteikarten, offene Klausuren mit Frist, Notenverlauf (KI und Mensch) und Behaltensrate."
       ],
       "keywords": [
         "Bericht",
         "Berichte",
         "veröffentlichen",
-        "Bestenliste",
-        "Rangliste",
-        "Leaderboard",
         "Lernstatistik",
         "Notenverlauf"
       ]
+    },
+    "leaderboards": {
+      "title": "Was zeigen die Bestenlisten?",
+      "summary": "**Bestenlisten** ranken LLMs, menschliche Annotator:innen und KI-Zusammenarbeit.",
+      "steps": [
+        "**Bestenlisten** ([Bestenlisten](/leaderboards)): Tabs *Menschliche Annotatoren*, *KI-Zusammenarbeit* und *LLMs*. Metrik und Zeitraum wählbar, Vorgabe sind Notenpunkte. Die LLM-Liste blendet Modelle mit weniger als 50 Generierungen oder Evaluationen aus, bis du *Statistische Relevanz* ausschaltest.",
+        "Eigene Modelle erscheinen in der LLM-Bestenliste nur, wenn sie öffentlich sind."
+      ],
+      "keywords": ["Bestenliste", "Rangliste", "Leaderboard"]
     },
     "lti-setup": {
       "title": "Wie verbinde ich unsere Organisation mit Moodle, ILIAS oder OpenOlat (LTI)?",

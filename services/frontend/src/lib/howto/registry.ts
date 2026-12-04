@@ -69,14 +69,16 @@ export interface HowToGuide {
   /**
    * Feature the guide is about. While it is off for the current user the
    * guide is hidden on /how-to and in the nav search.
-   * `publicApi` = access keys and /api/v1 (feature flag `public_api`).
+   * `publicApi` = access keys and /api/v1 (feature flag `public_api`),
+   * `leaderboards` = the leaderboards (feature flag `leaderboards`).
    */
-  requires?: 'publicApi'
+  requires?: keyof HowToAvailability
 }
 
 /** What is switched on for the current user, for guides with `requires`. */
 export interface HowToAvailability {
   publicApi: boolean
+  leaderboards: boolean
 }
 
 /** The guides the current user may see, given what is switched on. */
@@ -84,9 +86,22 @@ export function filterAvailableGuides(
   guides: HowToGuide[],
   availability: HowToAvailability,
 ): HowToGuide[] {
-  return guides.filter(
-    (g) => g.requires !== 'publicApi' || availability.publicApi,
-  )
+  return guides.filter((g) => !g.requires || availability[g.requires])
+}
+
+/**
+ * Whether an in-app link target is open to the current user. Links to a
+ * page that is switched off render as plain text.
+ */
+export function isPageAvailable(
+  href: string,
+  availability: HowToAvailability,
+): boolean {
+  const path = href.split(/[?#]/)[0]
+  if (path === '/leaderboards' || path === '/student/leaderboard') {
+    return availability.leaderboards
+  }
+  return true
 }
 
 /** A guide's copy in one locale (missing lists come back empty). */

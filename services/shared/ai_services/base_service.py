@@ -9,6 +9,7 @@ import logging
 import random
 import re
 import socket
+import time
 from abc import ABC, abstractmethod
 from datetime import datetime
 from typing import Any, Dict, List, Optional
@@ -525,6 +526,75 @@ class RetryLoop:
         return delay
 
 
+def _sleep(seconds: float) -> None:
+    """The backoff between two attempts of :func:`retry_provider_call`; a
+    seam tests replace."""
+    time.sleep(seconds)
+
+
+def retry_provider_call(
+    transient=is_transient_provider_error,
+    max_retries: int = 5,
+    base_delay: float = 2.0,
+    max_delay: float = 60.0,
+    exponential_base: float = 2.0,
+    jitter: bool = True,
+):
+    """Retry a failed SDK provider call (Anthropic, Google, Mistral) under
+    :class:`RetryLoop`'s rule, the one the OpenAI client follows: a rate
+    limit (HTTP 429) is retried up to ``max_retries`` times, every other
+    transient error (``transient``), a gateway's 504 or a timeout among
+    them, once at most in total; no retry starts that the job's deadline
+    cannot hold, and an exhausted quota fails at once. The SDK clients do
+    not retry on their own, so a call is never retried twice over. The
+    worker's time limit (``SoftTimeLimitExceeded``) is raised on to the job
+    at once.
+
+    Each failed attempt is recorded in :data:`_retry_history_ctx`, so the
+    wrapped attempt's response carries the audit trail and an error
+    response built after the decorator unwound reads it from the exception
+    (:meth:`BaseAIService._error_response_with_history`).
+    """
+
+    def decorator(func):
+        @functools.wraps(func)
+        def wrapper(*args, **kwargs):
+            loop = RetryLoop(
+                transient,
+                max_retries,
+                base_delay,
+                max_delay,
+                exponential_base,
+                jitter,
+                max_other_retries=1,
+            )
+            token = _retry_history_ctx.set(loop.history)
+            try:
+                while True:
+                    attempt_start = time.time()
+                    try:
+                        return func(*args, **kwargs)
+                    except Exception as e:
+                        if is_job_time_limit(e):
+                            raise
+                        delay = loop.next_delay(
+                            e, time.time() - attempt_start, args[0] if args else None
+                        )
+                        if delay is None:
+                            raise
+                        _sleep(delay)
+            finally:
+                try:
+                    _retry_history_ctx.reset(token)
+                except ValueError:
+                    # Reset from another Context: clearing is equivalent.
+                    _retry_history_ctx.set(None)
+
+        return wrapper
+
+    return decorator
+
+
 class BaseAIService(ABC):
     """
     Abstract base class for AI service integrations.
@@ -786,9 +856,10 @@ class BaseAIService(ABC):
 # ----------------------------------------------------------------
 #
 # All provider services use a `retry_with_exponential_backoff` decorator
-# (one duplicated copy each in openai_service / cohere_service /
-# mistral_service / deepinfra_service). Each decorator pushes attempt
-# records into the contextvar below; each generate() reads it back when
+# (one copy each in openai_service / cohere_service / deepinfra_service; the
+# Anthropic, Google and Mistral ones delegate to retry_provider_call). Each
+# decorator pushes attempt records into the contextvar below; each
+# generate() reads it back when
 # building response_metadata so consumers see exactly which rate-limit
 # failures preceded a successful response. Empty when the call succeeded
 # on the first attempt.

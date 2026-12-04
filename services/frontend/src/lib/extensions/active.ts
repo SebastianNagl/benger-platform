@@ -3,7 +3,8 @@
  *
  * Every overlay the build enables is loaded and registers at startup
  * (./index.ts), but whether its registrations count is decided at runtime by
- * the platform master flags `extension.<id>` (off / everyone / allowlist).
+ * the platform master flags `extension.<id>` (off / everyone / allowlist /
+ * everyone_except).
  * The feature flag store (lib/featureFlags) feeds the `extensions` part of
  * `GET /api/feature-flags/me` into this module; the registries (slots,
  * metrics, metric editors, wizard templates and hooks, wizard finish

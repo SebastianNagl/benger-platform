@@ -18,6 +18,10 @@
 import '@testing-library/jest-dom'
 import { render, screen } from '@testing-library/react'
 
+// The flag store answers from a map (leaderboards on, as registered).
+jest.mock('@/lib/featureFlags', () =>
+  jest.requireActual('@/test-utils/featureFlagsMock').featureFlagsMockModule(),
+)
 jest.mock('next/navigation', () => ({
   usePathname: jest.fn(),
   useRouter: jest.fn(),

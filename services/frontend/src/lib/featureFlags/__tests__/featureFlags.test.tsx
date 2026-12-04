@@ -224,6 +224,60 @@ it('fails closed for flags on an error and keeps the active packages', async () 
   expect(text('ready')).toBe('true')
 })
 
+it('keeps a flag registered on for everyone on when the request fails', async () => {
+  function DefaultOnProbe() {
+    return (
+      <div>
+        <span data-testid="leaderboards">
+          {useFeatureFlagStatus('leaderboards')}
+        </span>
+        <span data-testid="billing">{useFeatureFlagStatus('billing_ui')}</span>
+      </div>
+    )
+  }
+  mockAuth = { user: { id: 'u1' }, isLoading: false }
+  mockGet.mockRejectedValueOnce(new Error('503'))
+  render(<DefaultOnProbe />)
+  await flush()
+  expect(text('leaderboards')).toBe('on')
+  expect(text('billing')).toBe('off')
+  expect(getFeatureFlag('leaderboards')).toBe(true)
+
+  mockGet.mockResolvedValueOnce({
+    flags: { leaderboards: false, billing_ui: false },
+    extensions: {},
+  })
+  await act(async () => {
+    await refreshFeatureFlags()
+  })
+  expect(text('leaderboards')).toBe('off')
+})
+
+it('keeps a known off of a default-on flag when a refetch fails', async () => {
+  function LeaderboardsProbe() {
+    return (
+      <span data-testid="leaderboards">
+        {useFeatureFlagStatus('leaderboards')}
+      </span>
+    )
+  }
+  mockAuth = { user: { id: 'u1' }, isLoading: false }
+  mockGet.mockResolvedValueOnce({
+    flags: { leaderboards: false },
+    extensions: {},
+  })
+  render(<LeaderboardsProbe />)
+  await flush()
+  expect(text('leaderboards')).toBe('off')
+
+  mockGet.mockRejectedValueOnce(new Error('503'))
+  await act(async () => {
+    await refreshFeatureFlags()
+  })
+  expect(text('leaderboards')).toBe('off')
+  expect(getFeatureFlag('leaderboards')).toBe(false)
+})
+
 it('refetches for a new user and drops the old answer', async () => {
   mockAuth = { user: { id: 'u1' }, isLoading: false }
   mockGet.mockResolvedValueOnce({
@@ -347,7 +401,7 @@ it("lists the viewer's flags by name, empty while loading and after errors", asy
   await act(async () => {
     await refreshFeatureFlags()
   })
-  expect(text('map')).toBe('{}')
+  expect(JSON.parse(text('map') ?? '')).toEqual({ leaderboards: true })
 })
 
 describe('useFeatureFlagsReady', () => {

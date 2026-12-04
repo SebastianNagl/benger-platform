@@ -248,8 +248,8 @@ export function ImportSourceTabs({
         <div
           className={
             selectedFile
-              ? 'cursor-pointer rounded-lg border border-solid border-emerald-500 bg-emerald-50 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 dark:bg-emerald-950/30'
-              : 'cursor-pointer rounded-lg border border-dashed border-zinc-300 transition-colors hover:border-emerald-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 dark:border-zinc-700'
+              ? 'rounded-lg border border-solid border-emerald-500 bg-emerald-50 transition-colors dark:bg-emerald-950/30'
+              : 'cursor-pointer rounded-lg border border-dashed border-zinc-300 transition-colors hover:border-emerald-500 dark:border-zinc-700'
           }
           onDrop={handleDrop}
           onDragOver={handleDragOver}
@@ -258,19 +258,13 @@ export function ImportSourceTabs({
             !extracting &&
             document.getElementById(fileInputId)?.click()
           }
-          onKeyDown={(e) => {
-            if (
-              (e.key === 'Enter' || e.key === ' ') &&
-              !selectedFile &&
-              !extracting
-            ) {
-              e.preventDefault()
-              document.getElementById(fileInputId)?.click()
-            }
-          }}
-          tabIndex={0}
-          role="button"
+          // A drop target, not a button: a click anywhere opens the file
+          // picker for the mouse, while the keyboard and screen readers use
+          // the one real button inside ("Dateien auswählen"). A focusable
+          // role="button" around that button nested one button in another.
+          role="group"
           aria-label={t('projects.creation.wizard.step2.upload.dropzone')}
+          data-testid={`${p}-dropzone`}
         >
           <div className="p-12 text-center">
             {selectedFile ? (

@@ -8,12 +8,15 @@ import { Button } from '@/components/shared/Button'
 import { ResponsiveContainer } from '@/components/shared/ResponsiveContainer'
 import { useI18n } from '@/contexts/I18nContext'
 import { usePublicApiEnabled } from '@/hooks/usePublicApiEnabled'
+import { useFeatureFlagStatus } from '@/lib/featureFlags'
+import { LEADERBOARDS } from '@/lib/featureFlags/platformFlags'
 import {
   HOWTO_CATEGORIES,
   categoryText,
   filterAvailableGuides,
   guideText,
   useHowToGuides,
+  type HowToAvailability,
   type HowToCategoryId,
 } from '@/lib/howto'
 
@@ -28,8 +31,11 @@ type CategoryFilter = HowToCategoryId | 'all'
 export default function HowToPage() {
   const { t, locale } = useI18n()
   // Guides about features that are off for this user stay hidden.
-  const publicApi = usePublicApiEnabled() === true
-  const guides = filterAvailableGuides(useHowToGuides(), { publicApi })
+  const availability: HowToAvailability = {
+    publicApi: usePublicApiEnabled() === true,
+    leaderboards: useFeatureFlagStatus(LEADERBOARDS) !== 'off',
+  }
+  const guides = filterAvailableGuides(useHowToGuides(), availability)
   const [category, setCategory] = useState<CategoryFilter>('all')
   const scrolledTo = useRef<string | null>(null)
 
@@ -162,7 +168,7 @@ export default function HowToPage() {
               </p>
               <div className="mt-5 space-y-5">
                 {catGuides.map((g) => (
-                  <GuideCard key={g.id} guide={g} />
+                  <GuideCard key={g.id} guide={g} availability={availability} />
                 ))}
               </div>
             </section>

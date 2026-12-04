@@ -958,6 +958,22 @@ describe('Navigation', () => {
     })
   })
 
+  describe('Leaderboards entry', () => {
+    it('shows /leaderboards while the leaderboards flag is on (its default)', () => {
+      const { container } = render(<Navigation />)
+      expect(container.querySelector('a[href="/leaderboards"]')).not.toBeNull()
+    })
+
+    it('hides /leaderboards while the flag is off for the viewer', () => {
+      setMockFeatureFlags({ leaderboards: false })
+      const { container } = render(<Navigation />)
+      expect(container.querySelector('a[href="/leaderboards"]')).toBeNull()
+      expect(screen.queryByText('navigation.leaderboards')).toBeNull()
+      // The rest of the group stays.
+      expect(container.querySelector('a[href="/reports"]')).not.toBeNull()
+    })
+  })
+
   describe('Compliance entry', () => {
     afterEach(() => {
       _resetActiveExtensionsForTests()

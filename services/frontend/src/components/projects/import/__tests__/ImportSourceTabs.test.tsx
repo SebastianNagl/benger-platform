@@ -8,7 +8,13 @@
  */
 
 import '@testing-library/jest-dom'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ImportSourceTabs, getImportTabConfig } from '../ImportSourceTabs'
 
@@ -400,9 +406,20 @@ describe('ImportSourceTabs — upload tab', () => {
     expect(onColumnsDetected).toHaveBeenCalledWith([])
   })
 
+  it('holds one button in its drop zone, never a button in a button', () => {
+    setup()
+    const dropzone = screen.getByRole('group', { name: 'Drop files here' })
+    expect(dropzone).not.toHaveAttribute('tabindex')
+    const buttons = within(dropzone).getAllByRole('button')
+    expect(buttons).toHaveLength(1)
+    expect(buttons[0]).toBe(
+      screen.getByTestId('test-import-choose-files-button'),
+    )
+  })
+
   it('accepts a dropped file', async () => {
     const { onFileChange } = setup()
-    const dropzone = screen.getByRole('button', { name: 'Drop files here' })
+    const dropzone = screen.getByRole('group', { name: 'Drop files here' })
     const file = new File(['a,b\n1,2'], 'dropped.csv', { type: 'text/csv' })
 
     fireEvent.drop(dropzone, { dataTransfer: { files: [file] } })
@@ -459,7 +476,7 @@ describe('ImportSourceTabs — document upload', () => {
       warnings: ['Page 2 skipped'],
     })
     const { onFileChange } = setup()
-    const dropzone = screen.getByRole('button', { name: 'Drop files here' })
+    const dropzone = screen.getByRole('group', { name: 'Drop files here' })
     const doc = new File(['%PDF'], 'scan.pdf', { type: 'application/pdf' })
 
     fireEvent.drop(dropzone, { dataTransfer: { files: [doc] } })

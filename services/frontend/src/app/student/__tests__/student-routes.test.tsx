@@ -10,6 +10,10 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import React from 'react'
 
+// The flag store answers from a map (leaderboards on, as registered).
+jest.mock('@/lib/featureFlags', () =>
+  jest.requireActual('@/test-utils/featureFlagsMock').featureFlagsMockModule(),
+)
 // Stable param mock for the dynamic detail routes (id) and the share route (token).
 jest.mock('next/navigation', () => ({
   useParams: () => ({ id: 'abc-123', token: 'tok-123' }),
@@ -20,6 +24,7 @@ jest.mock('next/navigation', () => ({
 jest.unmock('@/contexts/I18nContext')
 
 import { I18nProvider } from '@/contexts/I18nContext'
+import { setMockFeatureFlags } from '@/test-utils/featureFlagsMock'
 import ShareJoinPage from '../../shares/[token]/page'
 import StudentBuilderPage from '../builder/page'
 import StudentDeckDetailPage from '../decks/[id]/page'
@@ -55,4 +60,13 @@ describe('student host routes (community edition fallback)', () => {
       )
     },
   )
+})
+
+describe('student leaderboard behind the leaderboards flag', () => {
+  it('is not found while the flag is off for the viewer', async () => {
+    setMockFeatureFlags({ leaderboards: false })
+    wrap(<StudentLeaderboardPage />)
+    await waitFor(() => expect(screen.getByText('404')).toBeInTheDocument())
+    expect(screen.queryByText(FALLBACK)).not.toBeInTheDocument()
+  })
 })

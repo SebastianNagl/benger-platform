@@ -15,6 +15,7 @@ import {
 import { useI18n } from '@/contexts/I18nContext'
 import { ProjectSettings } from './types'
 import { WizardCollapsible } from './WizardCollapsible'
+import { WizardToggleRow } from './WizardToggleRow'
 
 interface StepSettingsProps {
   settings: ProjectSettings
@@ -150,117 +151,65 @@ export function StepSettings({
 
         {/* Toggle settings */}
         <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <Label>
-                {t('projects.creation.wizard.stepSettings.requireConfirm')}
-              </Label>
-              <p className="text-sm text-zinc-500 dark:text-zinc-400">
-                {t('projects.creation.wizard.stepSettings.requireConfirmHint')}
-              </p>
-            </div>
-            <input
-              type="checkbox"
-              checked={settings.require_confirm_before_submit}
-              onChange={(e) =>
-                update({ require_confirm_before_submit: e.target.checked })
-              }
-              className="h-4 w-4 rounded border-zinc-300 text-emerald-600 focus:ring-emerald-500 dark:border-zinc-600"
-              data-testid="wizard-setting-require-confirm"
-            />
-          </div>
+          <WizardToggleRow
+            label={t('projects.creation.wizard.stepSettings.requireConfirm')}
+            hint={t('projects.creation.wizard.stepSettings.requireConfirmHint')}
+            checked={settings.require_confirm_before_submit}
+            onChange={(checked) =>
+              update({ require_confirm_before_submit: checked })
+            }
+            data-testid="wizard-setting-require-confirm"
+          />
 
-          <div className="flex items-center justify-between">
-            <div>
-              <Label>
-                {t('projects.creation.wizard.stepSettings.revealSolution')}
-              </Label>
-              <p className="text-sm text-zinc-500 dark:text-zinc-400">
-                {t('projects.creation.wizard.stepSettings.revealSolutionHint')}
-              </p>
-            </div>
-            <input
-              type="checkbox"
-              checked={settings.annotator_full_visibility_after_submit}
-              onChange={(e) =>
-                update({
-                  annotator_full_visibility_after_submit: e.target.checked,
-                })
-              }
-              className="h-4 w-4 rounded border-zinc-300 text-emerald-600 focus:ring-emerald-500 dark:border-zinc-600"
-              data-testid="wizard-setting-reveal-solution"
-            />
-          </div>
+          <WizardToggleRow
+            label={t('projects.creation.wizard.stepSettings.revealSolution')}
+            hint={t('projects.creation.wizard.stepSettings.revealSolutionHint')}
+            checked={settings.annotator_full_visibility_after_submit}
+            onChange={(checked) =>
+              update({
+                annotator_full_visibility_after_submit: checked,
+              })
+            }
+            data-testid="wizard-setting-reveal-solution"
+          />
 
-          <div className="flex items-center justify-between">
-            <div>
-              <Label>
-                {t('projects.creation.wizard.stepSettings.revealStepDetail')}
-              </Label>
-              <p className="text-sm text-zinc-500 dark:text-zinc-400">
-                {t(
-                  'projects.creation.wizard.stepSettings.revealStepDetailHint',
-                )}
-              </p>
-            </div>
-            <input
-              type="checkbox"
-              checked={settings.annotator_step_detail_after_submit ?? true}
-              onChange={(e) =>
-                update({
-                  annotator_step_detail_after_submit: e.target.checked,
-                })
-              }
-              className="h-4 w-4 rounded border-zinc-300 text-emerald-600 focus:ring-emerald-500 dark:border-zinc-600"
-              data-testid="wizard-setting-reveal-step-detail"
-            />
-          </div>
+          <WizardToggleRow
+            label={t('projects.creation.wizard.stepSettings.revealStepDetail')}
+            hint={t(
+              'projects.creation.wizard.stepSettings.revealStepDetailHint',
+            )}
+            checked={settings.annotator_step_detail_after_submit ?? true}
+            onChange={(checked) =>
+              update({
+                annotator_step_detail_after_submit: checked,
+              })
+            }
+            data-testid="wizard-setting-reveal-step-detail"
+          />
 
-          <div className="flex items-center justify-between">
-            <div>
-              <Label>
-                {t('projects.creation.wizard.stepSettings.randomizeOrder')}
-              </Label>
-              <p className="text-sm text-zinc-500 dark:text-zinc-400">
-                {t('projects.creation.wizard.stepSettings.randomizeOrderHint')}
-              </p>
-            </div>
-            <input
-              type="checkbox"
-              checked={settings.randomize_task_order}
-              onChange={(e) =>
-                update({ randomize_task_order: e.target.checked })
-              }
-              className="h-4 w-4 rounded border-zinc-300 text-emerald-600 focus:ring-emerald-500 dark:border-zinc-600"
-              data-testid="wizard-setting-randomize"
-            />
-          </div>
+          <WizardToggleRow
+            label={t('projects.creation.wizard.stepSettings.randomizeOrder')}
+            hint={t('projects.creation.wizard.stepSettings.randomizeOrderHint')}
+            checked={settings.randomize_task_order}
+            onChange={(checked) => update({ randomize_task_order: checked })}
+            data-testid="wizard-setting-randomize"
+          />
         </div>
 
         {/* Timer settings */}
         <div className="space-y-3 border-t border-zinc-200 pt-4 dark:border-zinc-700">
-          <div className="flex items-center justify-between">
-            <div>
-              <Label>
-                {t('projects.creation.wizard.stepSettings.timeLimit')}
-              </Label>
-              <p className="text-sm text-zinc-500 dark:text-zinc-400">
-                {t('projects.creation.wizard.stepSettings.timeLimitHint')}
-              </p>
-            </div>
-            <input
-              type="checkbox"
-              checked={settings.annotation_time_limit_enabled}
-              onChange={(e) =>
-                update({
-                  annotation_time_limit_enabled: e.target.checked,
-                  annotation_time_limit_seconds: e.target.checked ? 1800 : null,
-                  strict_timer_enabled: false,
-                })
-              }
-              className="h-4 w-4 rounded border-zinc-300 text-emerald-600 focus:ring-emerald-500 dark:border-zinc-600"
-            />
-          </div>
+          <WizardToggleRow
+            label={t('projects.creation.wizard.stepSettings.timeLimit')}
+            hint={t('projects.creation.wizard.stepSettings.timeLimitHint')}
+            checked={settings.annotation_time_limit_enabled}
+            onChange={(checked) =>
+              update({
+                annotation_time_limit_enabled: checked,
+                annotation_time_limit_seconds: checked ? 1800 : null,
+                strict_timer_enabled: false,
+              })
+            }
+          />
 
           {settings.annotation_time_limit_enabled && (
             <>
@@ -281,30 +230,24 @@ export function StepSettings({
                     })
                   }
                   className="w-20 text-sm"
+                  aria-label={`${t('projects.creation.wizard.stepSettings.timeLimit')} (${t('projects.creation.wizard.stepSettings.minutes')})`}
                 />
                 <span className="text-sm text-zinc-500">
                   {t('projects.creation.wizard.stepSettings.minutes')}
                 </span>
               </div>
 
-              <div className="ml-4 flex items-center justify-between">
-                <div>
-                  <Label>
-                    {t('projects.creation.wizard.stepSettings.strictTimer')}
-                  </Label>
-                  <p className="text-sm text-zinc-500 dark:text-zinc-400">
-                    {t('projects.creation.wizard.stepSettings.strictTimerHint')}
-                  </p>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={settings.strict_timer_enabled}
-                  onChange={(e) =>
-                    update({ strict_timer_enabled: e.target.checked })
-                  }
-                  className="h-4 w-4 rounded border-zinc-300 text-emerald-600 focus:ring-emerald-500 dark:border-zinc-600"
-                />
-              </div>
+              <WizardToggleRow
+                className="ml-4"
+                label={t('projects.creation.wizard.stepSettings.strictTimer')}
+                hint={t(
+                  'projects.creation.wizard.stepSettings.strictTimerHint',
+                )}
+                checked={settings.strict_timer_enabled}
+                onChange={(checked) =>
+                  update({ strict_timer_enabled: checked })
+                }
+              />
             </>
           )}
         </div>

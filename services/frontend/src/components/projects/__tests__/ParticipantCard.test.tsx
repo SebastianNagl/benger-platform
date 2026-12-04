@@ -2,12 +2,17 @@
  * @jest-environment jsdom
  */
 import { registerSlot } from '@/lib/extensions/slots'
+import { setMockFeatureFlags } from '@/test-utils/featureFlagsMock'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useEffect, useState } from 'react'
 import { ParticipantCard } from '../ParticipantCard'
 
 const mockConfirm = jest.fn()
 const mockAddToast = jest.fn()
+// The flag store answers from a map (leaderboards on, as registered).
+jest.mock('@/lib/featureFlags', () =>
+  jest.requireActual('@/test-utils/featureFlagsMock').featureFlagsMockModule(),
+)
 jest.mock('@/hooks/useDialogs', () => ({ useConfirm: () => mockConfirm }))
 jest.mock('@/components/shared/Toast', () => ({
   useToast: () => ({ addToast: mockAddToast }),
@@ -87,6 +92,45 @@ describe('ParticipantCard', () => {
       expect(mockAddToast).toHaveBeenCalledWith('boom', 'error'),
     )
     expect(onLeft).not.toHaveBeenCalled()
+  })
+
+  it('leaves the cohort leaderboard out while the leaderboards flag is off', async () => {
+    setMockFeatureFlags({ leaderboards: false })
+    const Cohort = ({ projectId }: any) => (
+      <div data-testid="cohort-stub">{projectId}</div>
+    )
+    registerSlot('ProjectCohortLeaderboard', Cohort)
+    // A leavable participation keeps the card for the leave button.
+    participation = { tier: 'participant', via: 'share', can_leave: true }
+    const { unmount } = render(
+      <ParticipantCard
+        projectId="p1"
+        via={null}
+        participation={participation}
+        onLeft={jest.fn()}
+      />,
+    )
+    expect(await screen.findByTestId('participant-leave')).toBeInTheDocument()
+    expect(screen.queryByTestId('participant-cohort')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('cohort-stub')).not.toBeInTheDocument()
+    unmount()
+
+    // Not leavable: with no cohort the card has nothing to show.
+    participation = {
+      tier: 'participant',
+      via: 'org_exam',
+      can_leave: false,
+      cannot_leave_reason: 'org_exam_not_leavable',
+    }
+    render(
+      <ParticipantCard
+        projectId="p1"
+        via={null}
+        participation={participation}
+        onLeft={jest.fn()}
+      />,
+    )
+    expect(screen.queryByTestId('participant-card')).not.toBeInTheDocument()
   })
 
   it('explains why leaving is impossible (purchase / org) and hosts the cohort slot', async () => {

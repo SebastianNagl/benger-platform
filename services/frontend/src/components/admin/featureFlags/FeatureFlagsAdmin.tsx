@@ -6,9 +6,11 @@
  *
  * Flags are grouped by owner (platform first, then each extension package);
  * a package's master flag (`extension.<id>`, `is_master`) leads its group.
- * One card per flag: name, description, a three-way state control
- * (Off / Everyone / Allowlist) and, for `allowlist`, the allowlist editor
- * (user search, organization picker, removable chips). Every change saves at
+ * One card per flag: name, description, a four-way state control
+ * (Off / Everyone / Allowlist / Everyone except) and, for `allowlist` and
+ * `everyone_except`, the target editor (user search, organization picker,
+ * removable chips): the users and organizations that get the feature, or
+ * that are left out of it. Every change saves at
  * once, confirms with a toast and refreshes this browser's flag store so the
  * admin sees the effect without a reload. Switching a master flag off asks
  * first. Rows no loaded package registers any more are marked and can be
@@ -46,7 +48,15 @@ type T = (key: string, vars?: Record<string, unknown>) => string
 
 const K = 'admin.featureFlagsConsole'
 
-const STATES: FeatureFlagState[] = ['off', 'everyone', 'allowlist']
+const STATES: FeatureFlagState[] = [
+  'off',
+  'everyone',
+  'allowlist',
+  'everyone_except',
+]
+
+/** The states whose targets decide who gets the feature. */
+const TARGETED_STATES: FeatureFlagState[] = ['allowlist', 'everyone_except']
 
 const PLATFORM_OWNER = 'platform'
 // Rows no loaded package registers carry no owner; they get their own group
@@ -405,7 +415,9 @@ function FlagCard({
   return (
     <Card className="p-5" data-testid={`ff-row-${row.name}`}>
       <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="min-w-0 flex-1">
+        {/* At least 16rem for the text, so on a phone the state control
+            wraps below it instead of squeezing it. */}
+        <div className="min-w-64 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="font-mono text-sm font-semibold break-all text-zinc-900 dark:text-white">
               {row.name}
@@ -463,7 +475,7 @@ function FlagCard({
           <div
             role="radiogroup"
             aria-label={row.name}
-            className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-zinc-100 p-0.5 dark:bg-zinc-800"
+            className="inline-flex max-w-full flex-wrap items-center gap-0.5 rounded-2xl bg-zinc-100 p-0.5 sm:rounded-full dark:bg-zinc-800"
           >
             {STATES.map((state) => {
               const active = row.state === state
@@ -490,7 +502,7 @@ function FlagCard({
         )}
       </div>
 
-      {!unregistered && row.state === 'allowlist' && (
+      {!unregistered && TARGETED_STATES.includes(row.state) && (
         <AllowlistEditor
           row={row}
           t={t}
@@ -527,6 +539,8 @@ function AllowlistEditor({
     users: [],
   })
   const [orgId, setOrgId] = useState('')
+  // In `everyone_except` the same targets are the ones left out.
+  const except = row.state === 'everyone_except'
   const term = query.trim()
   const results = term.length >= 2 && found.term === term ? found.users : []
 
@@ -562,10 +576,25 @@ function AllowlistEditor({
     <div
       className="mt-4 space-y-3 border-t border-zinc-200 pt-4 dark:border-zinc-700"
       data-testid={`ff-allowlist-${row.name}`}
+      data-state={row.state}
     >
+      {except && (
+        <p
+          className="text-sm text-zinc-600 dark:text-zinc-400"
+          data-testid={`ff-except-hint-${row.name}`}
+        >
+          {t(`${K}.exceptHint`)}
+        </p>
+      )}
       {row.targets.length === 0 ? (
-        <p className="text-sm text-amber-700 dark:text-amber-400">
-          {t(`${K}.allowlistEmpty`)}
+        <p
+          className={
+            except
+              ? 'text-sm text-zinc-500 dark:text-zinc-400'
+              : 'text-sm text-amber-700 dark:text-amber-400'
+          }
+        >
+          {t(except ? `${K}.exceptEmpty` : `${K}.allowlistEmpty`)}
         </p>
       ) : (
         <ul className="flex flex-wrap gap-2">

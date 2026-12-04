@@ -832,25 +832,29 @@
         "à l'aveugle"
       ]
     },
-    "reports-leaderboards": {
-      "title": "Que montrent les rapports, les classements et les statistiques d'apprentissage ?",
-      "summary": "Les **Rapports** résument un projet (données, annotations, génération, résultats d'évaluation) et peuvent être publiés pour l'organisation. Les **Classements** classent les LLM, les annotateurs humains et la collaboration avec l'IA. Les **Statistiques d'apprentissage** montrent vos propres fiches à réviser, vos examens en cours et l'évolution de vos notes.",
+    "reports-learning-stats": {
+      "title": "Que montrent les rapports et les statistiques d'apprentissage ?",
+      "summary": "Les **Rapports** résument un projet (données, annotations, génération, résultats d'évaluation) et peuvent être publiés pour l'organisation. Les **Statistiques d'apprentissage** montrent vos propres fiches à réviser, vos examens en cours et l'évolution de vos notes.",
       "steps": [
         "**Rapport** : page du projet → carte *Rapport de projet* → **Modifier le rapport** (textes, interprétation, métriques, configuration du juge, graphiques) → **Publier**, au choix uniquement pour les organisations du projet ou en **public** (lisible même sans connexion). Prérequis : des tâches, des générations et des évaluations existent. Les chiffres sont figés lors de la publication ; **Actualiser les données** dans l'éditeur les recalcule. Les rapports se trouvent sous [Rapports](/reports).",
-        "**Classements** ([Classements](/leaderboards)) : onglets *Annotateurs humains*, *Collaboration avec l'IA* et *LLM*. La métrique et la période sont au choix ; par défaut, ce sont les points de note. La liste des LLM masque les modèles ayant moins de 50 générations ou évaluations, jusqu'à ce que vous désactiviez *Pertinence statistique*.",
-        "Vos propres modèles n'apparaissent dans le classement des LLM que s'ils sont publics.",
         "**Statistiques d'apprentissage** ([Statistiques d'apprentissage](/learning-stats)) : fiches de révision à réviser aujourd'hui, examens en cours avec échéance, évolution des notes (IA et humaine) et taux de rétention."
       ],
       "keywords": [
         "rapport",
         "rapports",
         "publier",
-        "classement",
-        "palmarès",
-        "leaderboard",
         "statistiques d'apprentissage",
         "évolution des notes"
       ]
+    },
+    "leaderboards": {
+      "title": "Que montrent les classements ?",
+      "summary": "Les **Classements** classent les LLM, les annotateurs humains et la collaboration avec l'IA.",
+      "steps": [
+        "**Classements** ([Classements](/leaderboards)) : onglets *Annotateurs humains*, *Collaboration avec l'IA* et *LLM*. La métrique et la période sont au choix ; par défaut, ce sont les points de note. La liste des LLM masque les modèles ayant moins de 50 générations ou évaluations, jusqu'à ce que vous désactiviez *Pertinence statistique*.",
+        "Vos propres modèles n'apparaissent dans le classement des LLM que s'ils sont publics."
+      ],
+      "keywords": ["classement", "palmarès", "leaderboard"]
     },
     "lti-setup": {
       "title": "Comment connecter notre organisation à Moodle, ILIAS ou OpenOlat (LTI) ?",

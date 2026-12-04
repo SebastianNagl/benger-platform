@@ -501,6 +501,31 @@ describe('ProjectCreationWizard', () => {
     })
   })
 
+  describe('Step change', () => {
+    it('opens the next step at the top of the page, not on mount', async () => {
+      const scrollTo = jest.fn()
+      const original = window.scrollTo
+      window.scrollTo = scrollTo as unknown as typeof window.scrollTo
+      try {
+        const user = userEvent.setup()
+        render(<ProjectCreationWizard />)
+        expect(scrollTo).not.toHaveBeenCalled()
+
+        await user.type(screen.getByTestId('project-create-name-input'), 'Test')
+        await user.click(screen.getByTestId('project-create-next-button'))
+
+        await waitFor(() =>
+          expect(
+            screen.getByTestId('project-create-step-indicator'),
+          ).toHaveAttribute('data-step', '2'),
+        )
+        expect(scrollTo).toHaveBeenCalledWith({ top: 0 })
+      } finally {
+        window.scrollTo = original
+      }
+    })
+  })
+
   describe('Dynamic Steps from Feature Checkboxes', () => {
     it('adds the labeling step when Annotation is checked', async () => {
       const user = userEvent.setup()

@@ -44,11 +44,11 @@ def _isolate(monkeypatch):
 
 
 def _set_master(mock_redis_client, state, users=(), orgs=()):
-    import json
-
-    mock_redis_client.set(
-        service.SNAPSHOT_KEY,
-        json.dumps({MASTER: {"state": state, "users": list(users), "orgs": list(orgs)}}),
+    # A write through the admin console: new generation, then a reader caches.
+    service.invalidate_cache()
+    service.cache_set(
+        {MASTER: {"state": state, "users": list(users), "orgs": list(orgs)}},
+        service.cache_generation(),
     )
 
 

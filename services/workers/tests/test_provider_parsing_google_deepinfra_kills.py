@@ -23,7 +23,7 @@ this file pins the exact contract with mocked SDKs (no network).
 Mocking strategy
 ----------------
 * GOOGLE: construct ``GoogleService(api_key="...")`` then REPLACE ``.client``
-  with a ``MagicMock`` whose ``.models.generate_content(...)`` returns a
+  with a ``MagicMock`` whose ``.models.generate_content_stream(...)`` streams a
   duck-typed ``SimpleNamespace`` matching the attributes the parser reads
   (``candidates[0].finish_reason.name``, ``...content.parts[*].text``,
   ``usage_metadata.*_token_count``). ``is_available()`` returns
@@ -69,6 +69,7 @@ import pytest  # noqa: E402
 # google.genai + aiohttp, both present in the workers image.
 from ai_services import google_service as gs_mod  # noqa: E402
 from ai_services import deepinfra_service as di_mod  # noqa: E402
+from sdk_stream_fakes import google_stream  # noqa: E402
 
 GoogleService = gs_mod.GoogleService
 DeepInfraService = di_mod.DeepInfraService
@@ -146,9 +147,9 @@ def _make_google_service(fake_response=None, generate_side_effect=None):
     svc = GoogleService(api_key="test-google-key")
     client = MagicMock()
     if generate_side_effect is not None:
-        client.models.generate_content.side_effect = generate_side_effect
+        client.models.generate_content_stream.side_effect = generate_side_effect
     else:
-        client.models.generate_content.return_value = fake_response
+        client.models.generate_content_stream.return_value = google_stream(fake_response)
     svc.client = client
     return svc
 
@@ -402,7 +403,7 @@ class TestGoogleThinkingTokens:
         thinking_budget is configured, not netted out of max_output_tokens.
 
         Boundary pinned: max_tokens=4096, thinking_budget=1024 → the config
-        sent to generate_content has max_output_tokens == 4096 (not 3072)
+        sent to generate_content_stream has max_output_tokens == 4096 (not 3072)
         and thinking_config.thinking_budget == 1024. A future refactor that
         starts subtracting (4096-1024=3072) would change this assertion and
         must be a deliberate decision, not a silent drift."""
@@ -418,7 +419,7 @@ class TestGoogleThinkingTokens:
         assert out["success"] is True
 
         # Inspect exactly what was passed to the SDK.
-        call = svc.client.models.generate_content.call_args
+        call = svc.client.models.generate_content_stream.call_args
         config = call.kwargs["config"]
         assert config.max_output_tokens == 4096  # unchanged — no thinking subtraction
         assert config.thinking_config is not None
@@ -433,7 +434,7 @@ class TestGoogleThinkingTokens:
         out = svc.generate(prompt="p", model_name="gemini-2.0-flash", max_tokens=2048)
         assert out["success"] is True
 
-        config = svc.client.models.generate_content.call_args.kwargs["config"]
+        config = svc.client.models.generate_content_stream.call_args.kwargs["config"]
         assert config.thinking_config is None
         assert config.max_output_tokens == 2048
 

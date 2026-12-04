@@ -9,6 +9,8 @@ import { useI18n } from '@/contexts/I18nContext'
 import { useConfirm } from '@/hooks/useDialogs'
 import { sharesAPI, type Participation } from '@/lib/api/shares'
 import { useSlot } from '@/lib/extensions/slots'
+import { useFeatureFlagStatus } from '@/lib/featureFlags'
+import { LEADERBOARDS } from '@/lib/featureFlags/platformFlags'
 
 interface Props {
   projectId: string
@@ -71,7 +73,11 @@ export function ParticipantCard({
   const { t } = useI18n()
   const confirm = useConfirm()
   const { addToast } = useToast()
-  const CohortLeaderboard = useSlot('ProjectCohortLeaderboard')
+  const cohortSlot = useSlot('ProjectCohortLeaderboard')
+  // The cohort leaderboard is a leaderboard: with the flag off for this
+  // viewer the card behaves as if no slot were registered.
+  const leaderboardsOff = useFeatureFlagStatus(LEADERBOARDS) === 'off'
+  const CohortLeaderboard = leaderboardsOff ? null : cohortSlot
   const [leaving, setLeaving] = useState(false)
   // null until the slot reports; see ProjectCohortLeaderboardSlotProps.
   const [cohortEmpty, setCohortEmpty] = useState<boolean | null>(null)

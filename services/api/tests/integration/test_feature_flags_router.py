@@ -200,6 +200,48 @@ async def test_state_and_targets(async_test_client, async_test_db):
 
 
 @pytest.mark.asyncio
+async def test_everyone_except_leaves_out_the_listed_user(async_test_client, async_test_db):
+    admin = await _make_user(async_test_db, superadmin=True)
+    left_out = await _make_user(async_test_db)
+    other = await _make_user(async_test_db)
+    with _as_user(admin):
+        master = await async_test_client.put(
+            "/api/feature-flags/extension.fakerouter", json={"state": "everyone"}
+        )
+        assert master.status_code == 200
+        put = await async_test_client.put(
+            "/api/feature-flags/fake_feature", json={"state": "everyone_except"}
+        )
+        assert put.status_code == 200
+        assert put.json()["state"] == "everyone_except"
+        added = await async_test_client.post(
+            "/api/feature-flags/fake_feature/targets", json={"user_id": left_out.id}
+        )
+        assert added.status_code == 201
+        listed = await async_test_client.get("/api/feature-flags")
+        row = next(f for f in listed.json() if f["name"] == "fake_feature")
+        assert row["state"] == "everyone_except"
+        assert [t["user_id"] for t in row["targets"]] == [left_out.id]
+        bad = await async_test_client.put(
+            "/api/feature-flags/fake_feature", json={"state": "everyone_but"}
+        )
+        assert bad.status_code == 422
+    with _as_user(left_out):
+        assert (await async_test_client.get("/api/feature-flags/me")).json()["flags"][
+            "fake_feature"
+        ] is False
+    with _as_user(other):
+        assert (await async_test_client.get("/api/feature-flags/me")).json()["flags"][
+            "fake_feature"
+        ] is True
+    with _as_user(None):
+        assert (await async_test_client.get("/api/feature-flags/me")).json()["flags"][
+            "fake_feature"
+        ] is True
+    service.invalidate_cache()
+
+
+@pytest.mark.asyncio
 async def test_admin_routes_need_a_superadmin(async_test_client, async_test_db):
     user = await _make_user(async_test_db)
     with _as_user(user):

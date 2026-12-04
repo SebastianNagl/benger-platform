@@ -340,3 +340,42 @@ describe('StepSettings — release mode', () => {
     })
   })
 })
+
+describe('StepSettings: accessible names', () => {
+  it('names every switch after its label and describes it by its hint', () => {
+    renderStep(
+      {
+        annotation_time_limit_enabled: true,
+        annotation_time_limit_seconds: 600,
+      },
+      { openAssignment: false },
+    )
+    const s = 'projects.creation.wizard.stepSettings.'
+    for (const key of [
+      'requireConfirm',
+      'revealSolution',
+      'revealStepDetail',
+      'randomizeOrder',
+      'timeLimit',
+      'strictTimer',
+    ]) {
+      const box = screen.getByRole('checkbox', { name: `${s}${key}` })
+      expect(box).toHaveAccessibleDescription(`${s}${key}Hint`)
+    }
+    expect(
+      screen.getByRole('spinbutton', {
+        name: `${s}timeLimit (${s}minutes)`,
+      }),
+    ).toBeInTheDocument()
+  })
+
+  it('toggles a switch by a click on its label', () => {
+    const { onSettingsChange } = renderStep({}, { openAssignment: false })
+    fireEvent.click(
+      screen.getByText('projects.creation.wizard.stepSettings.randomizeOrder'),
+    )
+    expect(onSettingsChange).toHaveBeenCalledWith(
+      expect.objectContaining({ randomize_task_order: true }),
+    )
+  })
+})

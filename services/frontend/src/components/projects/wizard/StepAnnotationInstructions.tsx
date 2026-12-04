@@ -14,6 +14,7 @@ import {
 } from '@heroicons/react/24/outline'
 import { useState } from 'react'
 import { ConditionalInstruction } from './types'
+import { WizardToggleRow } from './WizardToggleRow'
 
 interface StepAnnotationInstructionsProps {
   instructions: string
@@ -115,6 +116,7 @@ export function StepAnnotationInstructions({
           <button
             type="button"
             onClick={() => setShowVariants(!showVariants)}
+            aria-expanded={showVariants}
             className="flex w-full items-center justify-between p-4 text-left"
             data-testid="wizard-variants-toggle"
           >
@@ -160,10 +162,14 @@ export function StepAnnotationInstructions({
                     <div className="space-y-3">
                       <div className="grid grid-cols-2 gap-3">
                         <div>
-                          <Label className="text-xs">
+                          <Label
+                            className="text-xs"
+                            htmlFor={`wizard-variant-${index}-id`}
+                          >
                             {t('projects.creation.wizard.step4.variantId')}
                           </Label>
                           <Input
+                            id={`wizard-variant-${index}-id`}
                             value={variant.id}
                             onChange={(e) =>
                               updateVariant(index, 'id', e.target.value)
@@ -175,11 +181,15 @@ export function StepAnnotationInstructions({
                           />
                         </div>
                         <div>
-                          <Label className="text-xs">
+                          <Label
+                            className="text-xs"
+                            htmlFor={`wizard-variant-${index}-weight`}
+                          >
                             {t('projects.creation.wizard.step4.variantWeight')}
                           </Label>
                           <div className="flex items-center gap-1">
                             <Input
+                              id={`wizard-variant-${index}-weight`}
                               type="number"
                               min={0}
                               max={100}
@@ -199,10 +209,14 @@ export function StepAnnotationInstructions({
                       </div>
 
                       <div>
-                        <Label className="text-xs">
+                        <Label
+                          className="text-xs"
+                          htmlFor={`wizard-variant-${index}-content`}
+                        >
                           {t('projects.creation.wizard.step4.variantContent')}
                         </Label>
                         <Textarea
+                          id={`wizard-variant-${index}-content`}
                           value={variant.content}
                           onChange={(e) =>
                             updateVariant(index, 'content', e.target.value)
@@ -215,19 +229,13 @@ export function StepAnnotationInstructions({
                         />
                       </div>
 
-                      <div className="flex items-center justify-between">
-                        <Label>
-                          {t('projects.creation.wizard.step4.aiAllowed')}
-                        </Label>
-                        <input
-                          type="checkbox"
-                          checked={variant.ai_allowed ?? false}
-                          onChange={(e) =>
-                            updateVariant(index, 'ai_allowed', e.target.checked)
-                          }
-                          className="h-4 w-4 rounded border-zinc-300 text-emerald-600 focus:ring-emerald-500 dark:border-zinc-600"
-                        />
-                      </div>
+                      <WizardToggleRow
+                        label={t('projects.creation.wizard.step4.aiAllowed')}
+                        checked={variant.ai_allowed ?? false}
+                        onChange={(checked) =>
+                          updateVariant(index, 'ai_allowed', checked)
+                        }
+                      />
                     </div>
                   </div>
                 ))}
@@ -258,58 +266,28 @@ export function StepAnnotationInstructions({
         <div className="space-y-4 border-t border-zinc-200 pt-4 dark:border-zinc-700">
           <Label>{t('projects.creation.wizard.step4.displaySettings')}</Label>
 
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-sm font-medium text-zinc-900 dark:text-white">
-                {t('projects.creation.wizard.step4.showInstructions')}
-              </p>
-              <p className="text-sm text-zinc-500 dark:text-zinc-400">
-                {t('projects.creation.wizard.step4.showInstructionsHint')}
-              </p>
-            </div>
-            <input
-              type="checkbox"
-              checked={showInstruction}
-              onChange={(e) => onShowInstructionChange(e.target.checked)}
-              className="h-4 w-4 rounded border-zinc-300 text-emerald-600 focus:ring-emerald-500 dark:border-zinc-600"
-            />
-          </div>
+          <WizardToggleRow
+            label={t('projects.creation.wizard.step4.showInstructions')}
+            hint={t('projects.creation.wizard.step4.showInstructionsHint')}
+            checked={showInstruction}
+            onChange={(checked) => onShowInstructionChange(checked)}
+          />
 
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-sm font-medium text-zinc-900 dark:text-white">
-                {t('projects.creation.wizard.step4.alwaysShowInstructions')}
-              </p>
-              <p className="text-sm text-zinc-500 dark:text-zinc-400">
-                {t('projects.creation.wizard.step4.alwaysShowInstructionsHint')}
-              </p>
-            </div>
-            <input
-              type="checkbox"
-              checked={instructionsAlwaysVisible}
-              onChange={(e) =>
-                onInstructionsAlwaysVisibleChange(e.target.checked)
-              }
-              className="h-4 w-4 rounded border-zinc-300 text-emerald-600 focus:ring-emerald-500 dark:border-zinc-600"
-            />
-          </div>
+          <WizardToggleRow
+            label={t('projects.creation.wizard.step4.alwaysShowInstructions')}
+            hint={t(
+              'projects.creation.wizard.step4.alwaysShowInstructionsHint',
+            )}
+            checked={instructionsAlwaysVisible}
+            onChange={(checked) => onInstructionsAlwaysVisibleChange(checked)}
+          />
 
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-sm font-medium text-zinc-900 dark:text-white">
-                {t('projects.creation.wizard.step4.showSkipButton')}
-              </p>
-              <p className="text-sm text-zinc-500 dark:text-zinc-400">
-                {t('projects.creation.wizard.step4.showSkipButtonHint')}
-              </p>
-            </div>
-            <input
-              type="checkbox"
-              checked={showSkipButton}
-              onChange={(e) => onShowSkipButtonChange(e.target.checked)}
-              className="h-4 w-4 rounded border-zinc-300 text-emerald-600 focus:ring-emerald-500 dark:border-zinc-600"
-            />
-          </div>
+          <WizardToggleRow
+            label={t('projects.creation.wizard.step4.showSkipButton')}
+            hint={t('projects.creation.wizard.step4.showSkipButtonHint')}
+            checked={showSkipButton}
+            onChange={(checked) => onShowSkipButtonChange(checked)}
+          />
         </div>
       </div>
     </div>

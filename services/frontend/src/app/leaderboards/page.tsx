@@ -3,9 +3,11 @@
 import { AuthGuard } from '@/components/auth/AuthGuard'
 import { LLMLeaderboardTable } from '@/components/leaderboards/LLMLeaderboardTable'
 import { Breadcrumb } from '@/components/shared/Breadcrumb'
+import { FeatureFlagGate } from '@/components/shared/FeatureFlagGate'
 import { ResponsiveContainer } from '@/components/shared/ResponsiveContainer'
 import { useI18n } from '@/contexts/I18nContext'
 import { useSlot } from '@/lib/extensions/slots'
+import { LEADERBOARDS } from '@/lib/featureFlags/platformFlags'
 import { Suspense, useState } from 'react'
 
 type LeaderboardTab = 'human' | 'co-creation' | 'llm'
@@ -115,9 +117,11 @@ function LoadingSkeleton() {
 export default function LeaderboardsPage() {
   return (
     <AuthGuard>
-      <Suspense fallback={<LoadingSkeleton />}>
-        <LeaderboardsContent />
-      </Suspense>
+      <FeatureFlagGate flag={LEADERBOARDS}>
+        <Suspense fallback={<LoadingSkeleton />}>
+          <LeaderboardsContent />
+        </Suspense>
+      </FeatureFlagGate>
     </AuthGuard>
   )
 }

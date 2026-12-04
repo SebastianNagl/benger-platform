@@ -283,7 +283,9 @@ class TestExtensionLoader:
         # 2.110 lets a new project's Falllösung method hold the 40 % key back
         # only once it graded something (task_rubric_service.
         # sheet_default_grade_scale).
-        assert CORE_API_VERSION == "2.110"
+        # 2.111 adds the flag state everyone_except and the platform flag
+        # leaderboards (feature_flags.deps.require_leaderboards).
+        assert CORE_API_VERSION == "2.111"
 
     def test_tasks_with_feedback_for_user_empty_without_package(self):
         """Community edition: no human-feedback workflow -> empty set."""
