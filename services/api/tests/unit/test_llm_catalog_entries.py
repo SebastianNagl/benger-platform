@@ -5,7 +5,7 @@ overlay of ai_services/provider_capabilities.
   loader and by the superadmin catalog API; the real YAML passes it.
 * ``entries_to_yaml``: the export writes entries that load back unchanged,
   in the YAML's style.
-* Provider spellings: the YAML spelling, the key and the registry names.
+* Provider spellings: only the seven YAML spellings, exactly.
 * The runtime overlay: models added through the API answer cost, seed
   support, reasoning knob and provider lookups after the YAML, an id the YAML
   lists always resolves from the YAML, and the copy refreshes after its TTL.
@@ -19,11 +19,9 @@ import yaml
 from ai_services import provider_capabilities as pc
 from seeds.llm_models_loader import (
     CATALOG_PROVIDERS,
-    canonical_provider,
     entries_to_yaml,
     entry_errors,
     load_catalog,
-    provider_key,
     validate_entry,
 )
 
@@ -82,29 +80,22 @@ class TestEntryErrors:
 
 class TestProviders:
     @pytest.mark.parametrize(
-        "spelling,key",
-        [
-            ("DeepInfra", "deepinfra"),
-            ("deepinfra", "deepinfra"),
-            (" OpenAI ", "openai"),
-            ("Grok (xAI)", "grok"),
-            ("xai", "grok"),
-            ("Mistral AI", "mistral"),
-            ("mistralai", "mistral"),
-            ("custom", None),
-            ("openrouter", None),
-            (None, None),
-        ],
+        "spelling", ["OpenAI", "Anthropic", "Google", "Grok", "Mistral", "Cohere", "DeepInfra"]
     )
-    def test_provider_key(self, spelling, key):
-        assert provider_key(spelling) == key
+    def test_the_yaml_spellings_are_valid(self, spelling):
+        assert entry_errors(_entry(provider=spelling)) == []
 
-    def test_canonical_spelling_is_the_yaml_one(self):
+    @pytest.mark.parametrize(
+        "spelling",
+        ["deepinfra", "openai", " OpenAI ", "Grok (xAI)", "xai", "x.ai", "Mistral AI", "mistralai", None],
+    )
+    def test_any_other_spelling_is_refused(self, spelling):
+        errors = entry_errors(_entry(provider=spelling))
+        assert any("unknown provider" in e for e in errors), errors
+
+    def test_the_yaml_uses_only_catalog_spellings(self):
         used = {m["provider"] for m in load_catalog().models}
         assert used <= set(CATALOG_PROVIDERS.values())
-        assert canonical_provider("deepinfra") == "DeepInfra"
-        assert canonical_provider("Grok (xAI)") == "Grok"
-        assert canonical_provider("nope") is None
 
     def test_every_catalog_provider_has_capabilities_and_a_key_service(self):
         assert set(CATALOG_PROVIDERS) <= set(pc.PROVIDER_CAPABILITIES)

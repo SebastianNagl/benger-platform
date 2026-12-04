@@ -49,7 +49,7 @@ ENTRY_FIELDS = (
 
 #: Providers a catalog entry may name: the provider key (the one the API-key
 #: services and ``PROVIDER_CAPABILITIES`` use) and the spelling the YAML
-#: writes. A model's calls spend its organization's or user's key of that
+#: writes, the only one an entry may use. A model's calls spend its organization's or user's key of that
 #: provider, so a provider outside this list could never run.
 CATALOG_PROVIDERS: Dict[str, str] = {
     "openai": "OpenAI",
@@ -61,32 +61,8 @@ CATALOG_PROVIDERS: Dict[str, str] = {
     "deepinfra": "DeepInfra",
 }
 
-#: Further spellings accepted for a provider (registry display names, the
-#: vendors' own short names).
-_PROVIDER_ALIASES: Dict[str, str] = {
-    "grok (xai)": "grok",
-    "xai": "grok",
-    "x.ai": "grok",
-    "mistral ai": "mistral",
-    "mistralai": "mistral",
-}
-
 _DICT_FIELDS = ("default_config", "constraints", "recommended_parameters")
 _COST_FIELDS = ("input_cost_per_million", "output_cost_per_million")
-
-
-def provider_key(name: Any) -> Optional[str]:
-    """The provider key of a catalog provider spelling, or None if unknown."""
-    value = str(name or "").strip().lower()
-    if value in CATALOG_PROVIDERS:
-        return value
-    return _PROVIDER_ALIASES.get(value)
-
-
-def canonical_provider(name: Any) -> Optional[str]:
-    """The YAML spelling of a provider (``deepinfra`` -> ``DeepInfra``)."""
-    key = provider_key(name)
-    return CATALOG_PROVIDERS[key] if key else None
 
 
 @dataclass
@@ -140,7 +116,7 @@ def entry_errors(model: Any) -> List[str]:
             errors.append(f"'{key}' must be a non-empty string")
     if model.get("description") is not None and not isinstance(model["description"], str):
         errors.append("'description' must be a string")
-    if "provider" in model and provider_key(model["provider"]) is None:
+    if "provider" in model and model["provider"] not in CATALOG_PROVIDERS.values():
         errors.append(
             f"unknown provider {model['provider']!r}; one of {sorted(CATALOG_PROVIDERS.values())}"
         )

@@ -1,9 +1,9 @@
-"""Migration 179: ``llm_models.added_via_api`` and ``llm_model_catalog_events``.
+"""Migration 179: ``llm_models.added_via_api``.
 
-The shared test DB already carries both (the models), so the upgrade must be a
-no-op through its guards. The column defaults to false for every existing row,
-the check allows it only on official rows, and ``downgrade()`` removes column,
-check and table; upgrading again restores them.
+The shared test DB already carries the column (the models), so the upgrade
+must be a no-op through its guards. The column defaults to false for every
+existing row, the check allows it only on official rows, and ``downgrade()``
+removes column and check; upgrading again restores them.
 """
 
 from __future__ import annotations
@@ -23,7 +23,6 @@ VERSIONS = os.path.normpath(
 )
 NAME = "179_llm_model_catalog_api"
 CONSTRAINT = "ck_llm_models_added_via_api_official"
-EVENTS = "llm_model_catalog_events"
 
 
 def _load():
@@ -111,7 +110,6 @@ class TestMigration179:
         column = _columns(conn)["added_via_api"]
         assert column["nullable"] is False
         assert _has_constraint(conn)
-        assert EVENTS in inspect(conn).get_table_names()
 
     def test_rows_default_to_false_and_only_official_rows_take_the_flag(
         self, test_db: Session
@@ -133,14 +131,7 @@ class TestMigration179:
         _run(conn, "downgrade")
         assert "added_via_api" not in _columns(conn)
         assert not _has_constraint(conn)
-        assert EVENTS not in inspect(conn).get_table_names()
         _run(conn, "downgrade")
         _run(conn, "upgrade")
         assert _flag(conn, official) is False
         assert _has_constraint(conn)
-        assert EVENTS in inspect(conn).get_table_names()
-        indexes = {i["name"] for i in inspect(conn).get_indexes(EVENTS)}
-        assert {
-            "ix_llm_model_catalog_events_model_id",
-            "ix_llm_model_catalog_events_created",
-        } <= indexes

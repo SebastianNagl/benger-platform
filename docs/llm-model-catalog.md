@@ -32,7 +32,7 @@ the API, and both go through the same validation
 | `id` | yes | the provider's API model id, sent as `model` with every call (for example `Qwen/Qwen4-35B-A3B`); no whitespace; the prefix `custom-` is reserved for user-registered models |
 | `name` | yes | display name in the pickers |
 | `description` | no | one line: release, context window, deprecation notes |
-| `provider` | yes | `OpenAI`, `Anthropic`, `Google`, `Grok`, `Mistral`, `Cohere` or `DeepInfra` (the API also accepts the key, such as `deepinfra`, and stores the YAML spelling); calls spend the key of this provider |
+| `provider` | yes | `OpenAI`, `Anthropic`, `Google`, `Grok`, `Mistral`, `Cohere` or `DeepInfra`, spelled exactly so (`deepinfra` or `xai` is refused); calls spend the key of this provider |
 | `model_type` | yes | `chat` |
 | `capabilities` | yes | list, for example `[text-generation, reasoning, multimodal]` |
 | `is_active` | yes | `false` hides the model and refuses new runs; results keep their model |
@@ -47,16 +47,17 @@ Any other field is refused.
 
 All routes need a superadmin: a browser session or a personal access key of
 a superadmin with the scope `admin:platform` (any other caller gets `403`).
-Every change is logged in `llm_model_catalog_events`.
+Every change is written to the API log: the model, the action (`create`,
+`update`, `deactivate`, `reactivate`), the user, whether it came through a
+session or an access key (key prefix only) and the changed field names.
 
 | Method | Path | What it does |
 |---|---|---|
-| `GET` | `/api/admin/llm-models/models` | every catalog model with its `source`; filters `source=api\|yaml`, `is_active`, `provider` |
+| `GET` | `/api/admin/llm-models/models` | every catalog model with its `source`; filters `source=api\|yaml`, `is_active`, `provider` (one of the spellings above) |
 | `POST` | `/api/admin/llm-models/models` | add a model (body: a catalog entry); `201` |
 | `GET` | `/api/admin/llm-models/models/{model_id}` | one model; ids may contain a slash |
 | `PATCH` | `/api/admin/llm-models/models/{model_id}` | change fields of a model added through the API; `{"is_active": false}` deactivates it, `true` reactivates it; `null` clears an optional field |
 | `GET` | `/api/admin/llm-models/export` | the models added through the API as YAML entries (`model_id=` to pick some) |
-| `GET` | `/api/admin/llm-models/events` | the audit trail, newest first (`model_id=`, `limit`, `offset`): action, user, session or key prefix, changed fields with old and new value |
 
 Errors: `422 invalid_catalog_entry` with the list of `errors`, `409
 model_exists` (with the `source` of the existing row), `409

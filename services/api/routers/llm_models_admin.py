@@ -19,9 +19,9 @@ like any catalog model. Precedence with the YAML:
 * once a catalog PR adds the id to the YAML (``GET /export`` writes the
   entries), the next seed takes the row over and it becomes a YAML row.
 
-Every change is recorded in ``llm_model_catalog_events``
-(``GET /api/admin/llm-models/events``). An access key needs the
-``admin:platform`` scope (``app/core/key_routes.py``).
+Every change is logged (model, action, user, session or key prefix, changed
+fields). An access key needs the ``admin:platform`` scope
+(``app/core/key_routes.py``).
 """
 
 from __future__ import annotations
@@ -29,8 +29,7 @@ from __future__ import annotations
 import glob
 import logging
 import os
-import uuid
-from datetime import date, datetime, timezone
+from datetime import date, datetime
 from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
@@ -47,12 +46,11 @@ from auth_module.dependencies import require_superadmin
 from auth_module.principal import get_principal
 from database import get_async_db, get_db, initialize_llm_models
 from auth_module import User
-from models import LLMModel, LLMModelCatalogEvent, llm_model_display_order
+from models import LLMModel, llm_model_display_order
 from seeds.llm_models_loader import (
     CATALOG_PROVIDERS,
     ENTRY_FIELDS,
     REQUIRED_FIELDS,
-    canonical_provider,
     entries_to_yaml,
     entry_errors,
     entry_from_row,
@@ -64,8 +62,6 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/admin/llm-models", tags=["admin", "llm-models"])
 
 _LLM_SEED_FLAG_GLOB = "/tmp/.benger_llm_seed_*.done"
-
-MAX_LIMIT = 200
 
 _PROVIDER_HELP = ", ".join(sorted(CATALOG_PROVIDERS.values()))
 
@@ -161,9 +157,8 @@ class _EntryFields(BaseModel):
     provider: str = Field(
         ...,
         description=(
-            f"One of {_PROVIDER_HELP} (the provider key, such as `deepinfra`, is "
-            "accepted too). Calls spend the user's or organization's key of this "
-            "provider, like for every catalog model."
+            f"One of {_PROVIDER_HELP}, spelled exactly so. Calls spend the user's "
+            "or organization's key of this provider, like for every catalog model."
         ),
     )
     model_type: str = Field("chat", description="`chat` for every model today")
@@ -243,26 +238,6 @@ class CatalogModelList(BaseModel):
     total: int
 
 
-class CatalogEventOut(BaseModel):
-    model_config = ConfigDict(protected_namespaces=())
-
-    id: str
-    model_id: str
-    action: Literal["create", "update", "deactivate", "reactivate"]
-    actor_user_id: Optional[str] = None
-    actor_kind: Literal["session", "api_key"]
-    key_prefix: Optional[str] = None
-    changes: Dict[str, Any] = Field(
-        default_factory=dict, description="`{field: {old, new}}` of the catalog fields"
-    )
-    created_at: Optional[datetime] = None
-
-
-class CatalogEventList(BaseModel):
-    items: List[CatalogEventOut]
-    total: int
-
-
 def _source(row: LLMModel) -> str:
     return "api" if row.added_via_api else "yaml"
 
@@ -285,15 +260,11 @@ def _invalid(errors: List[str]) -> HTTPException:
     )
 
 
-def _normalized_entry(entry: Dict[str, Any]) -> Dict[str, Any]:
-    """Validate a catalog entry like the YAML loader and normalize its provider
-    to the YAML spelling (``deepinfra`` -> ``DeepInfra``); raises 422."""
+def _validate_entry(entry: Dict[str, Any]) -> None:
+    """Validate a catalog entry like the YAML loader; raises 422."""
     errors = entry_errors(entry)
     if errors:
         raise _invalid(errors)
-    entry = dict(entry)
-    entry["provider"] = canonical_provider(entry["provider"])
-    return entry
 
 
 def _columns(entry: Dict[str, Any]) -> Dict[str, Any]:
@@ -303,39 +274,27 @@ def _columns(entry: Dict[str, Any]) -> Dict[str, Any]:
     return values
 
 
-def _diff(old: Dict[str, Any], new: Dict[str, Any]) -> Dict[str, Any]:
-    return {
-        key: {"old": old.get(key), "new": new.get(key)}
-        for key in ENTRY_FIELDS
-        if old.get(key) != new.get(key)
-    }
+def _changed_fields(old: Dict[str, Any], new: Dict[str, Any]) -> List[str]:
+    return [key for key in ENTRY_FIELDS if old.get(key) != new.get(key)]
 
 
-def _record_event(
-    db: AsyncSession,
+def _log_change(
     request: Request,
     actor: User,
     *,
     model_id: str,
     action: str,
-    changes: Dict[str, Any],
+    changed_fields: List[str],
 ) -> None:
-    """Stage one audit row; the caller commits it with the change itself."""
     principal = get_principal(request)
     is_key = principal is not None and principal.is_api_key
-    db.add(
-        LLMModelCatalogEvent(
-            id=str(uuid.uuid4()),
-            model_id=model_id,
-            actor_user_id=actor.id,
-            actor_kind="api_key" if is_key else "session",
-            key_prefix=principal.key_prefix if is_key else None,
-            action=action,
-            changes=changes,
-            # Wall-clock time (not the transaction's now()), so the events
-            # keep their order.
-            created_at=datetime.now(timezone.utc),
-        )
+    logger.info(
+        "Catalog model %s: %s via the API by user %s (%s) fields=%s",
+        model_id,
+        action,
+        actor.id,
+        f"api_key {principal.key_prefix}" if is_key else "session",
+        ",".join(changed_fields),
     )
 
 
@@ -381,10 +340,9 @@ async def list_catalog_models(
     if is_active is not None:
         query = query.where(LLMModel.is_active.is_(is_active))
     if provider is not None:
-        spelled = canonical_provider(provider)
-        if spelled is None:
+        if provider not in CATALOG_PROVIDERS.values():
             raise _invalid([f"unknown provider {provider!r}; one of {sorted(CATALOG_PROVIDERS.values())}"])
-        query = query.where(func.lower(LLMModel.provider) == spelled.lower())
+        query = query.where(LLMModel.provider == provider)
     rows = (await db.execute(query.order_by(*llm_model_display_order()))).scalars().all()
     return {"items": [_model_out(row) for row in rows], "total": len(rows)}
 
@@ -409,7 +367,8 @@ async def create_catalog_model(
     ``409 model_in_yaml_catalog`` when the YAML lists it but the seed has not
     run yet.
     """
-    entry = _normalized_entry(body.model_dump())
+    entry = body.model_dump()
+    _validate_entry(entry)
     model_id = entry["id"]
 
     existing = await _row(db, model_id)
@@ -439,14 +398,6 @@ async def create_catalog_model(
         **{k: v for k, v in _columns(entry).items() if k != "id"},
     )
     db.add(row)
-    _record_event(
-        db,
-        request,
-        current_user,
-        model_id=model_id,
-        action="create",
-        changes=_diff({}, entry),
-    )
     try:
         await db.commit()
     except IntegrityError:
@@ -457,11 +408,12 @@ async def create_catalog_model(
         ) from None
     await db.refresh(row)
     _changed_caches()
-    logger.info(
-        "Catalog model %s (%s) added via the API by user %s",
-        model_id,
-        entry["provider"],
-        current_user.id,
+    _log_change(
+        request,
+        current_user,
+        model_id=model_id,
+        action="create",
+        changed_fields=_changed_fields({}, entry),
     )
     return _model_out(row)
 
@@ -494,45 +446,6 @@ async def export_api_added_models(
     )
     body = entries_to_yaml([entry_from_row(row) for row in rows]) if rows else "models: []\n"
     return PlainTextResponse(header + body, media_type="application/yaml")
-
-
-@router.get("/events", response_model=CatalogEventList)
-async def list_catalog_events(
-    model_id: Optional[str] = Query(None, description="Only the events of this model"),
-    limit: int = Query(50, ge=1, le=MAX_LIMIT),
-    offset: int = Query(0, ge=0),
-    _admin: User = Depends(require_superadmin),
-    db: AsyncSession = Depends(get_async_db),
-) -> Dict[str, Any]:
-    """Audit trail of the catalog API, newest first: who added, changed,
-    deactivated or reactivated which model, through a session or a key."""
-    conditions = [LLMModelCatalogEvent.model_id == model_id] if model_id else []
-    total = (
-        await db.execute(select(func.count(LLMModelCatalogEvent.id)).where(*conditions))
-    ).scalar_one()
-    rows = (
-        await db.execute(
-            select(LLMModelCatalogEvent)
-            .where(*conditions)
-            .order_by(LLMModelCatalogEvent.created_at.desc(), LLMModelCatalogEvent.id.desc())
-            .limit(limit)
-            .offset(offset)
-        )
-    ).scalars().all()
-    items = [
-        {
-            "id": e.id,
-            "model_id": e.model_id,
-            "action": e.action,
-            "actor_user_id": e.actor_user_id,
-            "actor_kind": e.actor_kind,
-            "key_prefix": e.key_prefix,
-            "changes": e.changes or {},
-            "created_at": e.created_at,
-        }
-        for e in rows
-    ]
-    return {"items": items, "total": total}
 
 
 @router.get("/models/{model_id:path}", response_model=CatalogModelOut)
@@ -578,8 +491,8 @@ async def update_catalog_model(
         entry[key] = getattr(body, key)
     # Required fields stay even when null, so the validation names them.
     entry = {k: v for k, v in entry.items() if v is not None or k in REQUIRED_FIELDS}
-    entry = _normalized_entry(entry)
-    changes = _diff(old, entry)
+    _validate_entry(entry)
+    changes = _changed_fields(old, entry)
     if not changes:
         return _model_out(row)
 
@@ -590,17 +503,10 @@ async def update_catalog_model(
         action = "reactivate" if entry["is_active"] else "deactivate"
     else:
         action = "update"
-    _record_event(
-        db, request, current_user, model_id=model_id, action=action, changes=changes
-    )
     await db.commit()
     await db.refresh(row)
     _changed_caches()
-    logger.info(
-        "Catalog model %s %s via the API by user %s (%s)",
-        model_id,
-        action,
-        current_user.id,
-        ", ".join(sorted(changes)),
+    _log_change(
+        request, current_user, model_id=model_id, action=action, changed_fields=changes
     )
     return _model_out(row)

@@ -9,7 +9,7 @@ async test session:
   superadmin), anonymous callers 401;
 * the same validation as an llm_models.yaml entry, conflicts with existing
   ids and with the YAML, and that YAML models are changed only in the YAML;
-* deactivate and reactivate, the audit trail (session and key), the list,
+* deactivate and reactivate, the change log (session and key), the list,
   the detail of an id with a slash and the YAML export (which loads back
   through the catalog loader);
 * precedence with the seed: a reseed keeps the API-added row, and a YAML
@@ -23,6 +23,7 @@ async test session:
 from __future__ import annotations
 
 import json
+import logging
 import uuid
 from datetime import datetime, timezone
 
@@ -31,11 +32,7 @@ import yaml
 from sqlalchemy import select
 
 from ai_services import provider_capabilities as pc
-from models import (
-    LLMModel,
-    LLMModelCatalogEvent,
-    OrganizationApiKey,
-)
+from models import LLMModel, OrganizationApiKey
 from project_models import Project, ProjectOrganization, Task
 from seeds.llm_models_loader import entry_errors, entry_from_row, load_catalog
 from services import api_key_service as svc
@@ -54,7 +51,7 @@ def _entry(**overrides):
         "id": MODEL_ID,
         "name": "Qwen 4 35B A3B",
         "description": "Qwen 4 open-weight MoE, 35B / 3B active, 1M context",
-        "provider": "deepinfra",
+        "provider": "DeepInfra",
         "model_type": "chat",
         "capabilities": ["text-generation", "reasoning"],
         "is_active": True,
@@ -112,14 +109,12 @@ async def _row(db, model_id=MODEL_ID):
     ).scalar_one_or_none()
 
 
-async def _events(db, model_id=MODEL_ID):
-    return (
-        await db.execute(
-            select(LLMModelCatalogEvent)
-            .where(LLMModelCatalogEvent.model_id == model_id)
-            .order_by(LLMModelCatalogEvent.created_at)
-        )
-    ).scalars().all()
+def _change_logs(caplog, model_id=MODEL_ID):
+    return [
+        r.getMessage()
+        for r in caplog.records
+        if r.getMessage().startswith(f"Catalog model {model_id}: ")
+    ]
 
 
 # --------------------------------------------------------------------------- #
@@ -128,13 +123,14 @@ async def _events(db, model_id=MODEL_ID):
 
 
 async def test_superadmin_key_with_admin_platform_creates_an_official_catalog_row(
-    async_test_client, async_test_db, world
+    async_test_client, async_test_db, world, caplog
 ):
+    caplog.set_level(logging.INFO)
     r = await _create(async_test_client, world["key"])
     assert r.status_code == 201, r.text
     body = r.json()
     assert body["id"] == MODEL_ID
-    assert body["provider"] == "DeepInfra"  # normalized to the YAML spelling
+    assert body["provider"] == "DeepInfra"
     assert body["source"] == "api"
     assert body["constraints"] == {"seed": {"supported": True}, "max_tokens": {"default": 8000}}
 
@@ -143,12 +139,13 @@ async def test_superadmin_key_with_admin_platform_creates_an_official_catalog_ro
     assert row.parameter_constraints["seed"] == {"supported": True}
     assert row.is_private is False and row.is_public is False and row.base_url is None
 
-    (event,) = await _events(async_test_db)
-    assert event.action == "create"
-    assert event.actor_user_id == world["superadmin"].id
-    assert event.actor_kind == "api_key"
-    assert event.key_prefix and world["key"].startswith(event.key_prefix)
-    assert event.changes["provider"] == {"old": None, "new": "DeepInfra"}
+    (message,) = _change_logs(caplog)
+    assert message.startswith(
+        f"Catalog model {MODEL_ID}: create via the API by user {world['superadmin'].id} (api_key "
+    )
+    prefix = message.split("(api_key ", 1)[1].split(")", 1)[0]
+    assert prefix and world["key"].startswith(prefix) and prefix != world["key"]
+    assert "provider" in message.split("fields=", 1)[1].split(",")
 
 
 async def test_keys_without_admin_platform_and_non_superadmins_get_403(
@@ -173,8 +170,9 @@ async def test_keys_without_admin_platform_and_non_superadmins_get_403(
 
 
 async def test_sessions_need_a_superadmin_and_anonymous_callers_get_401(
-    async_test_client, async_test_db, world
+    async_test_client, async_test_db, world, caplog
 ):
+    caplog.set_level(logging.INFO)
     with v1_auth(async_test_db, session_user=world["member"]):
         r = await async_test_client.post(f"{BASE}/models", json=_entry())
         assert r.status_code == 403, r.text
@@ -186,8 +184,8 @@ async def test_sessions_need_a_superadmin_and_anonymous_callers_get_401(
     with v1_auth(async_test_db, session_user=world["superadmin"]):
         r = await async_test_client.post(f"{BASE}/models", json=_entry())
         assert r.status_code == 201, r.text
-    (event,) = await _events(async_test_db)
-    assert event.actor_kind == "session" and event.key_prefix is None
+    (message,) = _change_logs(caplog)
+    assert f"by user {world['superadmin'].id} (session) " in message
 
 
 # --------------------------------------------------------------------------- #
@@ -200,6 +198,8 @@ async def test_sessions_need_a_superadmin_and_anonymous_callers_get_401(
     [
         ({"provider": "openrouter"}, "unknown provider"),
         ({"provider": "custom"}, "unknown provider"),
+        ({"provider": "deepinfra"}, "unknown provider"),
+        ({"provider": "xai"}, "unknown provider"),
         ({"id": "custom-sneaky"}, "custom-"),
         ({"id": "has space"}, "whitespace"),
         ({"name": "  "}, "'name'"),
@@ -291,13 +291,14 @@ async def test_yaml_models_are_changed_only_in_the_yaml(async_test_client, async
 
 
 # --------------------------------------------------------------------------- #
-# Update, deactivate, list, export, events
+# Update, deactivate, list, export
 # --------------------------------------------------------------------------- #
 
 
-async def test_update_deactivate_and_reactivate_with_audit_trail(
-    async_test_client, async_test_db, world
+async def test_update_deactivate_and_reactivate_are_logged(
+    async_test_client, async_test_db, world, caplog
 ):
+    caplog.set_level(logging.INFO)
     key = world["key"]
     assert (await _create(async_test_client, key)).status_code == 201
     url = f"{BASE}/models/{MODEL_ID}"
@@ -318,28 +319,22 @@ async def test_update_deactivate_and_reactivate_with_audit_trail(
     row = await _row(async_test_db)
     assert row.is_active is False and row.output_cost_per_million == 1.5
 
-    # The same value again is no change and writes no event.
+    # The same value again is no change and logs nothing.
     r = await async_test_client.patch(url, json={"is_active": False}, headers=bearer(key))
     assert r.status_code == 200
 
     r = await async_test_client.patch(url, json={"is_active": True}, headers=bearer(key))
     assert r.json()["is_active"] is True
 
-    actions = [e.action for e in await _events(async_test_db)]
+    messages = _change_logs(caplog)
+    actions = [m.split(": ", 1)[1].split(" ", 1)[0] for m in messages]
     assert actions == ["create", "update", "deactivate", "reactivate"]
-
-    r = await async_test_client.get(
-        f"{BASE}/events", params={"model_id": MODEL_ID}, headers=bearer(key)
-    )
-    assert r.status_code == 200
-    body = r.json()
-    assert body["total"] == 4
-    assert [e["action"] for e in body["items"]][0] == "reactivate"
-    update = next(e for e in body["items"] if e["action"] == "update")
-    assert update["changes"] == {
-        "output_cost_per_million": {"old": 1.2, "new": 1.5},
-        "description": {"old": _entry()["description"], "new": None},
-    }
+    fields = [set(m.split("fields=", 1)[1].split(",")) for m in messages[1:]]
+    assert fields == [
+        {"description", "output_cost_per_million"},
+        {"is_active"},
+        {"is_active"},
+    ]
 
 
 async def test_list_detail_and_export(async_test_client, async_test_db, world):
@@ -363,10 +358,12 @@ async def test_list_detail_and_export(async_test_client, async_test_db, world):
     assert [m["id"] for m in r.json()["items"]] == [MODEL_ID]
 
     r = await async_test_client.get(
-        f"{BASE}/models", params={"provider": "openai", "source": "yaml"}, headers=bearer(key)
+        f"{BASE}/models", params={"provider": "OpenAI", "source": "yaml"}, headers=bearer(key)
     )
     ids = [m["id"] for m in r.json()["items"]]
     assert "zz-yaml-row" in ids and MODEL_ID not in ids
+    r = await async_test_client.get(f"{BASE}/models", params={"provider": "openai"}, headers=bearer(key))
+    assert r.status_code == 422 and r.json()["detail"]["code"] == "invalid_catalog_entry"
 
     r = await async_test_client.get(f"{BASE}/models/{MODEL_ID}", headers=bearer(key))
     assert r.status_code == 200 and r.json()["source"] == "api"
@@ -375,7 +372,7 @@ async def test_list_detail_and_export(async_test_client, async_test_db, world):
     assert r.status_code == 200
     assert r.headers["content-type"].startswith("application/yaml")
     exported = yaml.safe_load(r.text)["models"]
-    expected = _entry(provider="DeepInfra")
+    expected = _entry()
     assert exported == [expected]
     # Inline lists of scalars, as in llm_models.yaml.
     assert "capabilities: [text-generation, reasoning]" in r.text
@@ -401,7 +398,7 @@ async def test_reseed_keeps_api_added_rows_and_a_yaml_entry_takes_them_over(
 
     # A catalog PR adds the exported entry, with a corrected price.
     real = loader.load_catalog()
-    promoted = dict(_entry(provider="DeepInfra"), output_cost_per_million=1.1)
+    promoted = dict(_entry(), output_cost_per_million=1.1)
     monkeypatch.setattr(
         loader,
         "load_catalog",

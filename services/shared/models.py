@@ -3268,33 +3268,6 @@ def llm_model_display_order() -> tuple:
     )
 
 
-class LLMModelCatalogEvent(Base):
-    """Audit trail of the superadmin catalog API (migration 179).
-
-    One row per change a superadmin makes through
-    ``/api/admin/llm-models/models``: ``action`` is ``create``, ``update``,
-    ``deactivate`` or ``reactivate``; ``changes`` holds ``{field: {old,
-    new}}`` (catalog fields only, never secrets). ``actor_kind`` is
-    ``session`` or ``api_key``; for a key, ``key_prefix`` names it.
-    ``model_id`` is not a foreign key, so the trail outlives any row.
-    """
-
-    __tablename__ = "llm_model_catalog_events"
-
-    id = Column(String, primary_key=True)
-    model_id = Column(String, nullable=False, index=True)
-    actor_user_id = Column(
-        String, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
-    )
-    actor_kind = Column(String(16), nullable=False)
-    key_prefix = Column(String(64), nullable=True)
-    action = Column(String(16), nullable=False)
-    changes = Column(JSON, nullable=True)
-    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
-
-    __table_args__ = (Index("ix_llm_model_catalog_events_created", "created_at"),)
-
-
 class ModelOrganization(Base):
     """Many-to-many link between custom LLM models and organizations.
 
