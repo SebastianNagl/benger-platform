@@ -1247,6 +1247,9 @@ export function ProjectCreationWizard() {
           <StepSettings
             settings={wizardData.settings}
             onSettingsChange={(settings) => updateWizardData({ settings })}
+            evaluationConfigs={
+              wizardData.features.evaluation ? wizardData.evaluationConfigs : []
+            }
           />
         )
       default:

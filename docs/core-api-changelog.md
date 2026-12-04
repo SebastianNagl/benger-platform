@@ -2885,4 +2885,8 @@ API change).
     `human`), which picks the i18n keys (`project.gradingRelease.*` or
     `project.humanGradeRelease.*`), the radio name and the test ids
     (`grading-release-mode*` or `human-grade-release-mode*`). The project
-    page's release group and the wizard's settings step show both choices.
+    page's release group and the wizard's settings step show the human
+    choice only where `useHumanGradeReleaseAvailable(configs)` holds: the
+    `extended` overlay is active and an enabled config's metric starts with
+    `korrektur_` (`hasHumanGradingMethod`); elsewhere only the automatic
+    choice shows, and the stored field is kept as it is.

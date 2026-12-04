@@ -37,6 +37,7 @@ import { ConfigCard } from '@/components/projects/ConfigCard'
 import { EvaluationDefaultsCard } from '@/components/projects/EvaluationDefaultsCard'
 import { EvaluationPromptsOverview } from '@/components/projects/EvaluationPromptsOverview'
 import { GenerationDefaultsCard } from '@/components/projects/GenerationDefaultsCard'
+import { useHumanGradeReleaseAvailable } from '@/components/projects/GradingReleaseModeChoice'
 import {
   LabelConfigEditor,
   labelConfigError,
@@ -279,6 +280,8 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
   const [evaluationConfigs, setEvaluationConfigs] = useState<
     EvaluationConfig[]
   >([])
+  const humanGradeReleaseAvailable =
+    useHumanGradeReleaseAvailable(evaluationConfigs)
   const [availableEvaluationFields, setAvailableEvaluationFields] =
     useState<AvailableEvaluationFields>({
       model_response_fields: [],
@@ -2592,10 +2595,14 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
                           setGradingReleaseMode(mode)
                         }}
                         humanReleaseMode={humanGradeReleaseMode}
-                        onHumanReleaseModeChange={(mode) => {
-                          markEvaluationDirty()
-                          setHumanGradeReleaseMode(mode)
-                        }}
+                        onHumanReleaseModeChange={
+                          humanGradeReleaseAvailable
+                            ? (mode) => {
+                                markEvaluationDirty()
+                                setHumanGradeReleaseMode(mode)
+                              }
+                            : undefined
+                        }
                       />
 
                       {/* Grading section (extended slot, e.g. Korrektur):

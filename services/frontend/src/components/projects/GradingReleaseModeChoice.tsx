@@ -9,12 +9,38 @@
  *
  * Each kind has its own i18n keys, radio `name` and test ids, so both groups
  * can sit on one page. Used by the evaluation settings of the project page
- * and by the creation wizard's settings step.
+ * and by the creation wizard's settings step. The human choice is shown only
+ * where the Extended overlay, which holds and releases those grades, is
+ * active and a human Korrektur method is configured
+ * (useHumanGradeReleaseAvailable).
  */
 
 'use client'
 
+import type { EvaluationConfig } from '@/lib/api/evaluation-types'
+import { useExtensionActive } from '@/lib/featureFlags'
 import type { GradingReleaseMode } from '@/types/labelStudio'
+
+/** Whether any enabled config is a human Korrektur method (korrektur_*). */
+export function hasHumanGradingMethod(
+  configs: readonly EvaluationConfig[] | null | undefined,
+): boolean {
+  return (configs ?? []).some(
+    (c) =>
+      c?.enabled !== false &&
+      typeof c?.metric === 'string' &&
+      c.metric.startsWith('korrektur_'),
+  )
+}
+
+/** Whether the human release choice can act for these configs: the Extended
+ * overlay is active and a human Korrektur method is configured. */
+export function useHumanGradeReleaseAvailable(
+  configs: readonly EvaluationConfig[] | null | undefined,
+): boolean {
+  const extendedActive = useExtensionActive('extended')
+  return extendedActive && hasHumanGradingMethod(configs)
+}
 
 export type GradingReleaseKind = 'automatic' | 'human'
 

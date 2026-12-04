@@ -980,47 +980,97 @@ describe('ProjectCreationWizard', () => {
       })
     })
 
-    it('sends the release mode of the Korrektur grades chosen in the settings step', async () => {
-      const user = userEvent.setup()
-      mockCreateProject.mockResolvedValue({ id: 'project-held' })
-      mockFetchProject.mockResolvedValue({})
-
-      render(<ProjectCreationWizard />)
-      await user.type(
-        screen.getByTestId('project-create-name-input'),
-        'Held Project',
-      )
-      await user.click(screen.getByTestId('project-create-next-button'))
-      const immediate = within(
-        await screen.findByTestId('human-grade-release-mode-immediate'),
-      ).getByRole('radio')
-      const review = within(
-        screen.getByTestId('human-grade-release-mode-review'),
-      ).getByRole('radio')
-      expect(immediate).toBeChecked()
-      await user.click(review)
-      expect(review).toBeChecked()
-      // The automatic choice is a separate group and stays as it was.
-      expect(
-        within(screen.getByTestId('grading-release-mode-immediate')).getByRole(
-          'radio',
-        ),
-      ).toBeChecked()
-      await user.click(screen.getByTestId('project-create-submit-button'))
-
-      await waitFor(() => {
-        expect(mockCreateProject).toHaveBeenCalledWith(
-          expect.objectContaining({
-            grading_release_mode: 'immediate',
-            human_grade_release_mode: 'review',
-          }),
-        )
+    describe('release of the Korrektur grades', () => {
+      const KORREKTUR = {
+        id: 'korrektur-1',
+        metric: 'korrektur_classic',
+        prediction_fields: ['__all_human__'],
+        reference_fields: [],
+        enabled: true,
+      }
+      let reset: () => void
+      beforeEach(() => {
+        const { registerWizardKindPreset, _resetWizardKindPresets } =
+          jest.requireActual('@/lib/extensions/wizardTemplates')
+        reset = _resetWizardKindPresets
+        reset()
+        registerWizardKindPreset('exam', (data: any) => ({
+          features: { ...data.features, evaluation: true },
+          evaluationConfigs: [KORREKTUR],
+        }))
+        mockFetchProject.mockResolvedValue({})
       })
-      await waitFor(() => {
-        expect(mockUpdate).toHaveBeenCalledWith(
-          'project-held',
-          expect.objectContaining({ human_grade_release_mode: 'review' }),
-        )
+      afterEach(() => {
+        reset()
+        jest
+          .requireActual('@/lib/extensions/active')
+          ._resetActiveExtensionsForTests()
+      })
+
+      async function toSettings(
+        user: ReturnType<typeof userEvent.setup>,
+        name: string,
+      ) {
+        render(<ProjectCreationWizard />)
+        await user.type(screen.getByTestId('project-create-name-input'), name)
+        await user.click(screen.getByTestId('project-kind-exam'))
+        for (
+          let i = 0;
+          i < 10 && !screen.queryByTestId('project-create-submit-button');
+          i++
+        ) {
+          await user.click(screen.getByTestId('project-create-next-button'))
+        }
+        await screen.findByTestId('grading-release-mode-immediate')
+      }
+
+      it('hides the choice without the Extended overlay', async () => {
+        const user = userEvent.setup()
+        await toSettings(user, 'Plain Project')
+        expect(
+          screen.queryByTestId('human-grade-release-mode'),
+        ).not.toBeInTheDocument()
+      })
+
+      it('sends the release mode of the Korrektur grades chosen in the settings step', async () => {
+        jest
+          .requireActual('@/lib/extensions/active')
+          .setActiveExtensions(['extended'])
+        const user = userEvent.setup()
+        mockCreateProject.mockResolvedValue({ id: 'project-held' })
+
+        await toSettings(user, 'Held Project')
+        const immediate = within(
+          await screen.findByTestId('human-grade-release-mode-immediate'),
+        ).getByRole('radio')
+        const review = within(
+          screen.getByTestId('human-grade-release-mode-review'),
+        ).getByRole('radio')
+        expect(immediate).toBeChecked()
+        await user.click(review)
+        expect(review).toBeChecked()
+        // The automatic choice is a separate group and stays as it was.
+        expect(
+          within(
+            screen.getByTestId('grading-release-mode-immediate'),
+          ).getByRole('radio'),
+        ).toBeChecked()
+        await user.click(screen.getByTestId('project-create-submit-button'))
+
+        await waitFor(() => {
+          expect(mockCreateProject).toHaveBeenCalledWith(
+            expect.objectContaining({
+              grading_release_mode: 'immediate',
+              human_grade_release_mode: 'review',
+            }),
+          )
+        })
+        await waitFor(() => {
+          expect(mockUpdate).toHaveBeenCalledWith(
+            'project-held',
+            expect.objectContaining({ human_grade_release_mode: 'review' }),
+          )
+        })
       })
     })
 

@@ -25,6 +25,11 @@ jest.mock('@/contexts/I18nContext', () => ({
   }),
 }))
 
+import type { EvaluationConfig } from '@/lib/api/evaluation-types'
+import {
+  _resetActiveExtensionsForTests,
+  setActiveExtensions,
+} from '@/lib/extensions/active'
 import { StepSettings } from '../StepSettings'
 import type { ProjectSettings } from '../types'
 
@@ -44,12 +49,19 @@ const baseSettings = (
 
 const renderStep = (
   overrides: Partial<ProjectSettings> = {},
-  { openAssignment = true }: { openAssignment?: boolean } = {},
+  {
+    openAssignment = true,
+    evaluationConfigs,
+  }: { openAssignment?: boolean; evaluationConfigs?: EvaluationConfig[] } = {},
 ) => {
   const onSettingsChange = jest.fn()
   const settings = baseSettings(overrides)
   const utils = render(
-    <StepSettings settings={settings} onSettingsChange={onSettingsChange} />,
+    <StepSettings
+      settings={settings}
+      onSettingsChange={onSettingsChange}
+      evaluationConfigs={evaluationConfigs}
+    />,
   )
   // The assignment section starts collapsed; most tests work inside it.
   if (openAssignment) {
@@ -341,9 +353,24 @@ describe('StepSettings — release mode', () => {
   })
 })
 
+const korrekturConfig = (
+  overrides: Partial<EvaluationConfig> = {},
+): EvaluationConfig =>
+  ({
+    id: 'k1',
+    metric: 'korrektur_classic',
+    enabled: true,
+    ...overrides,
+  }) as EvaluationConfig
+
 describe('StepSettings: release of the Korrektur grades', () => {
+  const withKorrektur = { evaluationConfigs: [korrekturConfig()] }
+
+  beforeEach(() => setActiveExtensions(['extended']))
+  afterEach(() => _resetActiveExtensionsForTests())
+
   it('releases human grades immediately unless a mode is set', () => {
-    renderStep({ human_grade_release_mode: undefined })
+    renderStep({ human_grade_release_mode: undefined }, withKorrektur)
     expect(screen.getByTestId('wizard-release-human')).toHaveTextContent(
       'project.humanGradeRelease.title',
     )
@@ -355,9 +382,10 @@ describe('StepSettings: release of the Korrektur grades', () => {
   })
 
   it('reports the chosen mode without touching the automatic one', () => {
-    const { onSettingsChange, settings } = renderStep({
-      grading_release_mode: 'immediate',
-    })
+    const { onSettingsChange, settings } = renderStep(
+      { grading_release_mode: 'immediate' },
+      withKorrektur,
+    )
     fireEvent.click(
       screen.getByRole('radio', {
         name: /project\.humanGradeRelease\.review\b/,
@@ -372,6 +400,44 @@ describe('StepSettings: release of the Korrektur grades', () => {
         name: /project\.gradingRelease\.immediate\b/,
       }),
     ).toBeChecked()
+  })
+})
+
+describe('StepSettings: hiding the Korrektur release choice', () => {
+  afterEach(() => _resetActiveExtensionsForTests())
+
+  const expectHumanHidden = () => {
+    expect(screen.queryByTestId('wizard-release-human')).not.toBeInTheDocument()
+    expect(screen.getByTestId('wizard-release-automatic')).toBeInTheDocument()
+  }
+
+  it('hides it without the Extended overlay', () => {
+    renderStep(
+      {},
+      { openAssignment: false, evaluationConfigs: [korrekturConfig()] },
+    )
+    expectHumanHidden()
+  })
+
+  it('hides it when no enabled method is a human Korrektur', () => {
+    setActiveExtensions(['extended'])
+    renderStep(
+      {},
+      {
+        openAssignment: false,
+        evaluationConfigs: [
+          korrekturConfig({ metric: 'llm_judge_feedback' }),
+          korrekturConfig({ id: 'k2', enabled: false }),
+        ],
+      },
+    )
+    expectHumanHidden()
+  })
+
+  it('hides it when the wizard has no evaluation methods', () => {
+    setActiveExtensions(['extended'])
+    renderStep({}, { openAssignment: false })
+    expectHumanHidden()
   })
 })
 
