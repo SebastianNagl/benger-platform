@@ -1467,7 +1467,10 @@
       "cancel": "Cancel",
       "saving": "Saving...",
       "titlePlaceholder": "Add a description...",
-      "addDescription": "Add a description"
+      "addDescription": "Add a description",
+      "editTitle": "Edit title",
+      "editDescription": "Edit description",
+      "changeIcon": "Change project icon"
     },
     "sharing": {
       "title": "Individual sharing",
@@ -7424,7 +7427,8 @@
       "close": "Close"
     },
     "breadcrumb": {
-      "ariaLabel": "Breadcrumb"
+      "ariaLabel": "Breadcrumb",
+      "home": "Home"
     },
     "itemStepper": {
       "previous": "Previous item",

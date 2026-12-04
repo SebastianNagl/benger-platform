@@ -2081,6 +2081,7 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
                         title={t(
                           'projects.creation.wizard.step1.icon.clickToEdit',
                         )}
+                        aria-label={t('project.editing.changeIcon')}
                         onClick={() => setIconPickerOpen(true)}
                         data-testid="project-header-icon"
                       >
@@ -2124,9 +2125,10 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
                     <Button
                       onClick={handleStartEditTitle}
                       variant="outline"
+                      aria-label={t('project.editing.editTitle')}
                       className="opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
                     >
-                      <PencilIcon className="h-4 w-4" />
+                      <PencilIcon className="h-4 w-4" aria-hidden="true" />
                     </Button>
                   )}
                   {canEditProject() &&
@@ -2191,9 +2193,10 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
                       <Button
                         onClick={handleStartEditDescription}
                         variant="outline"
+                        aria-label={t('project.editing.editDescription')}
                         className="shrink-0 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
                       >
-                        <PencilIcon className="h-4 w-4" />
+                        <PencilIcon className="h-4 w-4" aria-hidden="true" />
                       </Button>
                     )}
                   </div>

@@ -1467,7 +1467,10 @@
       "cancel": "Annuler",
       "saving": "Enregistrement...",
       "titlePlaceholder": "Ajouter une description...",
-      "addDescription": "Ajouter une description"
+      "addDescription": "Ajouter une description",
+      "editTitle": "Modifier le titre",
+      "editDescription": "Modifier la description",
+      "changeIcon": "Modifier l'icône du projet"
     },
     "sharing": {
       "title": "Partage individuel",
@@ -7538,7 +7541,8 @@
       "close": "Fermer"
     },
     "breadcrumb": {
-      "ariaLabel": "Fil d'Ariane"
+      "ariaLabel": "Fil d'Ariane",
+      "home": "Accueil"
     },
     "itemStepper": {
       "previous": "Élément précédent",

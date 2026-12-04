@@ -1467,7 +1467,10 @@
       "cancel": "Abbrechen",
       "saving": "Wird gespeichert...",
       "titlePlaceholder": "Beschreibung hinzufügen...",
-      "addDescription": "Beschreibung hinzufügen"
+      "addDescription": "Beschreibung hinzufügen",
+      "editTitle": "Titel bearbeiten",
+      "editDescription": "Beschreibung bearbeiten",
+      "changeIcon": "Projektsymbol ändern"
     },
     "sharing": {
       "title": "Einzel-Freigabe",
@@ -7538,7 +7541,8 @@
       "close": "Schließen"
     },
     "breadcrumb": {
-      "ariaLabel": "Brotkrümelnavigation"
+      "ariaLabel": "Brotkrümelnavigation",
+      "home": "Startseite"
     },
     "itemStepper": {
       "previous": "Vorheriger Eintrag",
