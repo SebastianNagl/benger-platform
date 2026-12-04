@@ -63,10 +63,19 @@ class TestMigration177:
         engine, _ = _get_engine()
         mig = _load_migration()
         with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
-            with _op_context(conn):
-                mig.upgrade()
-                mig.upgrade()
-            index = _index_def(conn)
+            # The shared test schema already has the index (tests/fixtures/
+            # database.py), so drop it first: the upgrade has to create it.
+            conn.execute(text(f"DROP INDEX IF EXISTS {INDEX}"))
+            try:
+                assert _index_def(conn) is None
+                with _op_context(conn):
+                    mig.upgrade()
+                    mig.upgrade()
+                index = _index_def(conn)
+            finally:
+                # Keep the shared schema intact even when an assert fails.
+                with _op_context(conn):
+                    mig.upgrade()
         assert index is not None
         assert "UNIQUE" in index and "korrektur_frei" in index and "'human'" in index
 
