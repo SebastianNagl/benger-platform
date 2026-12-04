@@ -13,9 +13,11 @@
  *    every write),
  *  - when the API answers 404 `feature_disabled` (./disabled.ts).
  *
- * A flag reads `false` while loading, after an error and for names the server
- * does not know. That way a gated feature never flashes up and then
- * disappears; the server enforces the same rule.
+ * A flag reads `false` while loading and for names the server does not know.
+ * After an error only the flags registered on for everyone
+ * (DEFAULT_ON_FLAGS) read `true`, unless the viewer's last answer had them
+ * off. That way a gated feature never flashes up
+ * and then disappears; the server enforces the same rule.
  *
  * `extensions` says which overlay packages (master flags `extension.<id>`)
  * are active for the viewer; it feeds lib/extensions/active.ts, which the
@@ -35,6 +37,7 @@ import {
 } from '@/lib/extensions/active'
 
 import { setFeatureDisabledHandler } from './disabled'
+import { DEFAULT_ON_FLAGS } from './platformFlags'
 
 /**
  * Any registered flag. The names belong to their owners (platform, extended,
@@ -210,8 +213,20 @@ export async function refreshFeatureFlags(): Promise<void> {
       setState({ subject, flags, status: 'ready', seeded: state.seeded })
     } catch {
       if (mine !== generation) return
-      // Fail closed for flags; the active extensions keep their last value.
-      setState({ subject, flags: null, status: 'error', seeded: state.seeded })
+      // Flags fall back to their registered defaults unless this viewer's
+      // last answer said otherwise; the active extensions keep their last
+      // value.
+      const known = state.subject === subject ? state.flags : null
+      const flags: Record<string, boolean> = {}
+      for (const name of Object.keys(DEFAULT_ON_FLAGS)) {
+        flags[name] = known?.[name] ?? DEFAULT_ON_FLAGS[name]
+      }
+      setState({
+        subject,
+        flags,
+        status: 'error',
+        seeded: state.seeded,
+      })
     }
   })()
   inFlight = run
@@ -261,7 +276,7 @@ export function getFeatureFlag(name: FeatureFlagName): boolean {
 /**
  * Every flag of the viewer the store last loaded, outside React and without
  * auth (the last-resort crash card renders outside every provider). Empty
- * while loading or after an error.
+ * while loading, the default-on flags after an error.
  */
 export function getFeatureFlagMap(): Readonly<Record<string, boolean>> {
   return state.flags ?? NO_FLAGS
@@ -292,7 +307,8 @@ export type FeatureFlagStatus = 'loading' | 'on' | 'off'
 /**
  * Three-way answer for pages that act on "off" (redirect, not-available
  * notice) and must not do so before the answer is in. `loading` while auth
- * has not settled or the request runs; an error reads `off`.
+ * has not settled or the request runs; after an error a flag reads `on` only
+ * if it is registered on for everyone (DEFAULT_ON_FLAGS).
  */
 export function useFeatureFlagStatus(name: FeatureFlagName): FeatureFlagStatus {
   const { user, isLoading } = useAuth()
@@ -308,7 +324,7 @@ export function useFeatureFlagStatus(name: FeatureFlagName): FeatureFlagStatus {
 
 /**
  * Whether the current viewer's flags have answered (or failed, which reads
- * every flag off). A page whose first frame shows flag-gated parts waits
+ * every flag but the default-on ones off). A page whose first frame shows flag-gated parts waits
  * for it, so those parts never appear a moment after the rest.
  */
 export function useFeatureFlagsReady(): boolean {
@@ -326,8 +342,9 @@ export function useFeatureFlag(name: FeatureFlagName): boolean {
 }
 
 /**
- * Every flag of the current viewer by name (empty while loading or after an
- * error), for lists that hide items per flag, e.g. changelog entries.
+ * Every flag of the current viewer by name (empty while loading, the
+ * default-on flags after an error), for lists that hide items per flag,
+ * e.g. changelog entries.
  */
 export function useFeatureFlagMap(): Readonly<Record<string, boolean>> {
   const { user, isLoading } = useAuth()

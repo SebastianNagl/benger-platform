@@ -28,6 +28,8 @@ import { useAuth } from '@/contexts/AuthContext'
 import { useI18n } from '@/contexts/I18nContext'
 import { usePublicApiEnabled } from '@/hooks/usePublicApiEnabled'
 import { projectsAPI } from '@/lib/api/projects'
+import { useFeatureFlagStatus } from '@/lib/featureFlags'
+import { LEADERBOARDS } from '@/lib/featureFlags/platformFlags'
 import { useHowToGuides } from '@/lib/howto'
 import { buildSearchIndex, rankSearchResults } from '@/lib/search'
 import type { Project } from '@/types/labelStudio'
@@ -74,6 +76,7 @@ function useAutocomplete({ onNavigate }: { onNavigate: () => void }) {
   // the extended package registers its guides after initial load.
   const guides = useHowToGuides()
   const publicApi = usePublicApiEnabled() === true
+  const leaderboards = useFeatureFlagStatus(LEADERBOARDS) !== 'off'
 
   // Get localized search results: the static page index (roles applied)
   // plus the how-to guides; see lib/search for the list.
@@ -89,8 +92,9 @@ function useAutocomplete({ onNavigate }: { onNavigate: () => void }) {
       organizations,
       guides,
       publicApi,
+      leaderboards,
     })
-  }, [t, locale, user, organizations, isReady, guides, publicApi])
+  }, [t, locale, user, organizations, isReady, guides, publicApi, leaderboards])
 
   // Memoize the localized results to prevent unnecessary re-translations
   const localizedResults = useMemo(() => {

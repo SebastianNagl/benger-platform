@@ -5,10 +5,16 @@ Persistence is ``models.FeatureFlag`` / ``models.FeatureFlagTarget``.
 Snapshot
     One JSON document holding every registered flag with its state and
     allowlist: ``{name: {"state": ..., "users": [...], "orgs": [...]}}``.
-    It is cached in Redis under :data:`SNAPSHOT_KEY` for
-    :data:`SNAPSHOT_TTL` seconds and dropped on every write
-    (:func:`invalidate_cache`, which also drops the pre-2.42 key
-    :data:`LEGACY_SNAPSHOT_KEY`). Redis being down only costs a DB read. A
+    It is cached in Redis for :data:`SNAPSHOT_TTL` seconds under a key
+    versioned by a cache generation (:data:`GENERATION_KEY`). Every write
+    starts a new generation (:func:`invalidate_cache`, which also drops the
+    unversioned keys of older replicas, :data:`SNAPSHOT_KEY` and the pre-2.42
+    :data:`LEGACY_SNAPSHOT_KEY`). A reader takes the generation before it
+    reads the database and caches under that generation, so a reader that
+    raced a write caches under a generation nobody reads any more instead of
+    serving the pre-write state until the TTL expires. Redis being down only
+    costs a DB read: a load whose generation read fails skips the cache
+    for that load (no writes, no further Redis calls). A
     registered flag without a row (not synced yet) evaluates with its
     registered default, so a missing row never flips a feature.
 
@@ -16,7 +22,10 @@ Evaluation
     ``off`` -> False, ``everyone`` -> True (anonymous callers included),
     ``allowlist`` -> True when the user is listed or any organization the
     user is an active member of is listed (every membership counts, the core
-    2.21 rule). An unknown flag name -> False. A flag owned by a package
+    2.21 rule), ``everyone_except`` -> the opposite of that test: True
+    unless the user is listed or any organization the user is an active
+    member of is listed (anonymous callers pass; core 2.111). An unknown
+    flag name -> False. A flag owned by a package
     with a master flag also needs that master flag on for the same caller
     (owner coupling, ``registry.coupled_master``).
 
@@ -50,7 +59,9 @@ from .registry import (
     PUBLIC_API,
     STATE_ALLOWLIST,
     STATE_EVERYONE,
+    STATE_EVERYONE_EXCEPT,
     STATE_OFF,
+    TARGETED_STATES,
     all_flags,
     coupled_master,
     flag,
@@ -62,6 +73,10 @@ logger = logging.getLogger(__name__)
 SNAPSHOT_KEY = "feature_flags:snapshot"
 LEGACY_SNAPSHOT_KEY = "ext:feature_flags:snapshot"
 SNAPSHOT_TTL = 300
+GENERATION_KEY = "feature_flags:generation"
+# Far longer than SNAPSHOT_TTL. An expired generation is simply missing, and
+# a missing generation makes the next reader start a fresh one.
+GENERATION_TTL = 7 * 24 * 3600
 
 # Set once the registry sync committed in this process.
 _registry_synced = False
@@ -198,9 +213,11 @@ class _RedisUrlCache:
             url, decode_responses=True, socket_connect_timeout=2, socket_timeout=2
         )
 
-    def get(self, key):
+    def get_or_raise(self, key):
         raw = self._client.get(key)
         return json.loads(raw) if raw else None
+
+    get = get_or_raise
 
     def set(self, key, value, ttl=300):
         self._client.setex(key, ttl, json.dumps(value, default=str))
@@ -218,7 +235,7 @@ def _cache():
     try:
         from redis_cache import cache
 
-        return cache
+        return cache if getattr(cache, "is_available", True) else None
     except ImportError:
         pass
     except Exception:  # pragma: no cover - redis_cache failed to initialize
@@ -237,35 +254,128 @@ def _cache():
     return _url_cache
 
 
-def cache_get() -> Optional[Dict[str, Dict]]:
+def _start_generation(cache) -> Optional[str]:
+    """Store a new, never used generation; None when it could not be stored.
+
+    The API's ``redis_cache`` swallows Redis errors and answers ``False``
+    instead of raising, so both a raise and ``False`` count as failure."""
+    generation = uuid.uuid4().hex
+    try:
+        stored = cache.set(GENERATION_KEY, generation, ttl=GENERATION_TTL)
+    except Exception:
+        logger.warning("feature flags: could not start a cache generation", exc_info=True)
+        return None
+    if stored is False:
+        logger.debug("feature flags: could not start a cache generation")
+        return None
+    return generation
+
+
+# _read_generation's answer when Redis could not be read (not a miss).
+_UNREADABLE = object()
+
+
+def _read_generation(cache):
+    """The current generation, None when it is missing, or
+    :data:`_UNREADABLE` when the read failed."""
+    try:
+        value = cache.get_or_raise(GENERATION_KEY)
+    except Exception as exc:
+        logger.warning("feature flags: could not read the cache generation: %s", exc)
+        return _UNREADABLE
+    return str(value) if value else None
+
+
+def _generation_of(cache) -> Optional[str]:
+    """The current generation, a fresh one when it is missing (never set,
+    expired, Redis flushed), or None when Redis cannot be read or written.
+    Only a genuine miss starts a generation: after a read error the reader
+    skips the cache, so an outage costs no write and never falls back to a
+    fixed generation."""
+    generation = _read_generation(cache)
+    if generation is _UNREADABLE:
+        return None
+    return generation or _start_generation(cache)
+
+
+def cache_generation() -> Optional[str]:
+    """The current cache generation, or None when Redis cannot be used.
+
+    Take it before reading the database and pass it to :func:`cache_set`."""
     cache = _cache()
     if cache is None:
         return None
+    return _generation_of(cache)
+
+
+def _snapshot_key(generation: str) -> str:
+    return f"{SNAPSHOT_KEY}:{generation}"
+
+
+def _cached_snapshot(cache, generation: str) -> Optional[Dict[str, Dict]]:
     try:
-        value = cache.get(SNAPSHOT_KEY)
+        value = cache.get(_snapshot_key(generation))
     except Exception:
         logger.warning("feature flags: could not read the cached snapshot", exc_info=True)
         return None
     return value if isinstance(value, dict) else None
 
 
-def cache_set(snapshot: Dict[str, Dict]) -> None:
+def cache_get() -> Optional[Dict[str, Dict]]:
+    """The cached snapshot of the current generation. Read-only: a missing
+    generation is a miss, never a write (workers call this)."""
     cache = _cache()
     if cache is None:
+        return None
+    generation = _read_generation(cache)
+    if generation is None or generation is _UNREADABLE:
+        return None
+    return _cached_snapshot(cache, generation)
+
+
+def _cache_lookup():
+    """``(cache, snapshot)`` for a snapshot load. ``cache`` is None when
+    Redis is not to be used for this load (unavailable, or the generation
+    read failed: an outage costs that one failed read and nothing more)."""
+    cache = _cache()
+    if cache is None:
+        return None, None
+    generation = _read_generation(cache)
+    if generation is _UNREADABLE:
+        return None, None
+    if generation is None:
+        return cache, None
+    return cache, _cached_snapshot(cache, generation)
+
+
+def cache_set(snapshot: Dict[str, Dict], generation: Optional[str]) -> None:
+    """Cache ``snapshot`` under ``generation``, the :func:`cache_generation`
+    taken before the database read (None: Redis was unreadable, skip)."""
+    cache = _cache()
+    if cache is None or generation is None:
         return
     try:
-        cache.set(SNAPSHOT_KEY, snapshot, ttl=SNAPSHOT_TTL)
+        cache.set(_snapshot_key(generation), snapshot, ttl=SNAPSHOT_TTL)
     except Exception:
         logger.warning("feature flags: could not cache the snapshot", exc_info=True)
 
 
 def invalidate_cache() -> None:
-    """Drop the cached snapshot (call after every flag or target write).
-    Also drops the pre-2.42 key so an older replica cannot serve stale state
-    during a rollout."""
+    """Start a new cache generation (call after every flag or target write
+    has committed). Also drops the unversioned keys so an older replica
+    cannot serve stale state during a rollout."""
     cache = _cache()
     if cache is None:
         return
+    if _start_generation(cache) is None:
+        # Redis refuses writes. Readers that still reach it may serve the
+        # current generation's snapshot until its TTL; drop it if we can.
+        try:
+            current = cache.get(GENERATION_KEY)
+            if current:
+                cache.delete(_snapshot_key(str(current)))
+        except Exception:
+            logger.warning("feature flags: could not drop the cached snapshot", exc_info=True)
     for key in (SNAPSHOT_KEY, LEGACY_SNAPSHOT_KEY):
         try:
             cache.delete(key)
@@ -331,17 +441,18 @@ def load_snapshot_sync(db, *, use_cache: bool = True, sync: bool = True) -> Dict
     ``use_cache=False, sync=False`` is the worker read: a direct DB read
     that neither touches Redis nor writes.
     """
+    cache = None
     if use_cache:
-        cached = cache_get()
+        cache, cached = _cache_lookup()
         if cached is not None:
             return cached
     if sync:
         _maybe_sync_sync(db)
+    generation = _generation_of(cache) if cache is not None else None
     snapshot = build_snapshot(
         db.execute(_select_flags()).all(), db.execute(_select_targets()).all()
     )
-    if use_cache:
-        cache_set(snapshot)
+    cache_set(snapshot, generation)
     return snapshot
 
 
@@ -350,15 +461,16 @@ async def load_snapshot(db, *, sync: bool = True) -> Dict[str, Dict]:
 
     ``sync=False`` never writes (the router gates run it before handlers
     that own the session's transaction)."""
-    cached = cache_get()
+    cache, cached = _cache_lookup()
     if cached is not None:
         return cached
     if sync:
         await _maybe_sync(db)
+    generation = _generation_of(cache) if cache is not None else None
     flags = (await db.execute(_select_flags())).all()
     targets = (await db.execute(_select_targets())).all()
     snapshot = build_snapshot(flags, targets)
-    cache_set(snapshot)
+    cache_set(snapshot, generation)
     return snapshot
 
 
@@ -391,16 +503,27 @@ def entry_allows(
     user_id: Optional[str],
     org_ids: Callable[[], Set[str]],
 ) -> bool:
-    """One entry for one caller. Anonymous callers pass only ``everyone``,
-    unless ``org_ids`` (an organization key, a project's organizations)
-    names a listed organization."""
+    """One entry for one caller. Anonymous callers pass ``everyone`` and
+    ``everyone_except``, and ``allowlist`` only when ``org_ids`` (an
+    organization key, a project's organizations) names a listed
+    organization. ``everyone_except`` refuses exactly the callers
+    ``allowlist`` would let through."""
     if not entry:
         return False
     state = entry.get("state")
     if state == STATE_EVERYONE:
         return True
-    if state != STATE_ALLOWLIST:
+    if state not in TARGETED_STATES:
         return False
+    listed = _targets_match(entry, user_id, org_ids)
+    return not listed if state == STATE_EVERYONE_EXCEPT else listed
+
+
+def _targets_match(
+    entry: Dict, user_id: Optional[str], org_ids: Callable[[], Set[str]]
+) -> bool:
+    """Whether the caller is one of the entry's targets: the listed user,
+    or a member of (or a key of) any listed organization."""
     if user_id and user_id in (entry.get("users") or ()):
         return True
     listed_orgs = entry.get("orgs") or ()
@@ -422,7 +545,7 @@ def needs_orgs(snapshot: Dict[str, Dict], names: Iterable[str], user_id: Optiona
     for name in _with_masters(names):
         entry = entry_of(snapshot, name) or {}
         if (
-            entry.get("state") == STATE_ALLOWLIST
+            entry.get("state") in TARGETED_STATES
             and entry.get("orgs")
             and user_id not in (entry.get("users") or ())
         ):
@@ -539,7 +662,8 @@ async def is_enabled_for_caller(db, user, name: str, *, organization_id=None) ->
 
 def on_for_anybody(snapshot: Dict[str, Dict], name: str) -> bool:
     """Whether ``name`` is on for at least one possible caller (state
-    ``everyone``, or ``allowlist`` with a target), the POLICY_GLOBAL reading
+    ``everyone`` or ``everyone_except``, which anonymous callers always
+    pass, or ``allowlist`` with a target), the POLICY_GLOBAL reading
     of :func:`entry_on_globally`. Content that was built while the flag was
     on for its author and is read by others (a published report) is served
     while this holds, and hidden once the flag is ``off`` for everybody."""
@@ -596,19 +720,22 @@ async def public_api_enabled(db, user, *, organization_id=None) -> bool:
     ``everyone`` opens it for every caller, anonymous ones included. With
     ``allowlist``, an organization key passes when its organization is
     listed; any other caller is evaluated like every flag (listed user, or
-    member of a listed organization). ``off`` closes it.
+    member of a listed organization). ``everyone_except`` is the mirror: an
+    organization key of a listed organization is refused, anonymous callers
+    pass, any other caller is evaluated like every flag. ``off`` closes it.
     """
     snapshot = await load_snapshot(db)
     entry = entry_of(snapshot, PUBLIC_API) or {}
     state = entry.get("state")
     if state == STATE_EVERYONE:
         return True
-    if state != STATE_ALLOWLIST:
+    if state not in TARGETED_STATES:
         return False
-    if organization_id and str(organization_id) in {
+    key_org_listed = bool(organization_id) and str(organization_id) in {
         str(org) for org in (entry.get("orgs") or ())
-    }:
-        return True
+    }
+    if key_org_listed:
+        return state == STATE_ALLOWLIST
     if user_id_of(user) is None:
-        return False
+        return state == STATE_EVERYONE_EXCEPT
     return (await evaluate_snapshot(db, snapshot, user, [PUBLIC_API]))[PUBLIC_API]

@@ -29,6 +29,11 @@ States:
 * ``allowlist`` - only the listed users and members of the listed
   organizations get it. There is no implicit superadmin bypass; to try a
   feature, an admin allowlists their own user.
+* ``everyone_except`` - everybody gets it, anonymous callers included,
+  except the listed users and members of the listed organizations (core
+  2.111). The targets are the same rows as an allowlist's, read as a
+  denylist; a user with several memberships is left out as soon as one of
+  them is listed, the mirror of the allowlist rule.
 """
 
 from __future__ import annotations
@@ -41,7 +46,15 @@ from typing import Dict, Iterable, Optional, Tuple
 STATE_OFF = "off"
 STATE_EVERYONE = "everyone"
 STATE_ALLOWLIST = "allowlist"
-STATES: Tuple[str, ...] = (STATE_OFF, STATE_EVERYONE, STATE_ALLOWLIST)
+STATE_EVERYONE_EXCEPT = "everyone_except"
+STATES: Tuple[str, ...] = (
+    STATE_OFF,
+    STATE_EVERYONE,
+    STATE_ALLOWLIST,
+    STATE_EVERYONE_EXCEPT,
+)
+#: The states whose targets decide who gets the feature.
+TARGETED_STATES: Tuple[str, ...] = (STATE_ALLOWLIST, STATE_EVERYONE_EXCEPT)
 
 # Error code for a request or job refused because its flag is off (API 404
 # detail and worker result alike), and the worker result's message.
@@ -89,6 +102,15 @@ REPORT_PAPER = "report_paper"
 #: configured tracker and the superadmin list. Off: the entries are gone and
 #: the routes answer 404 ``feature_disabled``; stored reports stay.
 BUG_REPORTS = "bug_reports"
+
+#: The leaderboards (core 2.111): the /leaderboards page with its model,
+#: annotator and co-creation rankings, the student leaderboard, a project's
+#: cohort leaderboard, their navigation entries and the leaderboard API
+#: routes (not one model's scores by project, which the model list shows).
+#: On for everyone by default; ``everyone_except`` hides them for single
+#: organizations. Off: the pages are not found, the entries are gone
+#: and the routes answer 404 ``feature_disabled``.
+LEADERBOARDS = "leaderboards"
 
 
 # ---------------------------------------------------------------------------
@@ -334,6 +356,18 @@ def platform_flags() -> Tuple[FlagDefinition, ...]:
             "Aus: Einträge fehlen, Routen antworten mit 404; gespeicherte "
             "Meldungen bleiben erhalten.",
             STATE_OFF,
+        ),
+        FlagDefinition(
+            LEADERBOARDS,
+            "Bestenlisten: die Seite /leaderboards (Modelle, menschliche "
+            "Annotatoren, KI-Zusammenarbeit), die Bestenliste der "
+            "Studierenden, die Kohorten-Bestenliste eines Projekts und ihre "
+            "Einträge in der Navigation. Aus: Seiten nicht gefunden, Einträge "
+            "fehlen, Routen antworten mit 404. Mit „Alle außer“ für einzelne "
+            "Organisationen ausblendbar.",
+            # Default on: also listed in DEFAULT_ON_FLAGS of
+            # services/frontend/src/lib/featureFlags/platformFlags.ts.
+            STATE_EVERYONE,
         ),
     )
 

@@ -4167,7 +4167,7 @@
     },
     "featureFlagsConsole": {
       "menu": "Feature flags",
-      "intro": "Chaque modification s'applique immédiatement. « Liste d'autorisation » n'active une fonction que pour les personnes inscrites et pour les membres des organisations inscrites ; les superadministrateurs ne sont pas inclus automatiquement. Un interrupteur de paquet (extension.…) active ou désactive tout un paquet d'extension, sans nouveau déploiement.",
+      "intro": "Chaque modification s'applique immédiatement. « Liste d'autorisation » n'active une fonction que pour les personnes inscrites et pour les membres des organisations inscrites ; les superadministrateurs ne sont pas inclus automatiquement. « Tous sauf » active une fonction pour tout le monde, connecté ou non, sauf pour les personnes inscrites et les membres des organisations inscrites. Un interrupteur de paquet (extension.…) active ou désactive tout un paquet d'extension, sans nouveau déploiement.",
       "loadFailed": "Impossible de charger les feature flags.",
       "saveFailed": "L'enregistrement a échoué.",
       "stateSaved": "{flag} : {state}",
@@ -4177,6 +4177,8 @@
       "default": "Par défaut : {state}",
       "updatedAt": "Dernière modification : {date}",
       "allowlistEmpty": "La liste est vide, la fonction n'est donc activée pour personne.",
+      "exceptEmpty": "La liste est vide, la fonction est donc activée pour tout le monde.",
+      "exceptHint": "Activée pour tout le monde sauf les personnes inscrites et les membres des organisations inscrites. Une personne membre de plusieurs organisations est exclue dès que l'une d'elles est inscrite.",
       "kindUser": "Utilisateur",
       "kindOrg": "Organisation",
       "addUser": "Ajouter un utilisateur",
@@ -4197,7 +4199,8 @@
       "state": {
         "off": "Désactivé",
         "everyone": "Tout le monde",
-        "allowlist": "Liste d'autorisation"
+        "allowlist": "Liste d'autorisation",
+        "everyone_except": "Tous sauf"
       }
     }
   },

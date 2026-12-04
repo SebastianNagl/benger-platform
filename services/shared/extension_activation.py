@@ -178,8 +178,9 @@ def _snapshot(ctx: ExtContext) -> Dict[str, Dict]:
         db = None
         try:
             db = _session()
+            generation = service.cache_generation()
             snapshot = service.load_snapshot_sync(db, use_cache=False, sync=False)
-            service.cache_set(snapshot)
+            service.cache_set(snapshot, generation)
         except Exception:
             logger.warning(
                 "extension activation: flag snapshot unavailable, using the "

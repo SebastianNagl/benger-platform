@@ -3738,14 +3738,15 @@ class FeatureFlag(Base):
     platform's ``feature_flags`` package and ``routers/feature_flags.py``
     (core 2.42; extended owned them from 2.27 to 2.41). A row whose name no
     loaded package registers is kept and listed as unregistered. ``state`` is one of ``off``,
-    ``everyone`` or ``allowlist``; for ``allowlist`` the matching
-    ``FeatureFlagTarget`` rows name the users and organizations it applies to.
+    ``everyone``, ``allowlist`` or ``everyone_except``; for ``allowlist`` the
+    matching ``FeatureFlagTarget`` rows name the users and organizations it
+    applies to, for ``everyone_except`` the ones it leaves out.
     """
 
     __tablename__ = "feature_flags"
     __table_args__ = (
         CheckConstraint(
-            "state IN ('off', 'everyone', 'allowlist')",
+            "state IN ('off', 'everyone', 'allowlist', 'everyone_except')",
             name="ck_feature_flags_state",
         ),
     )
@@ -3772,7 +3773,8 @@ class FeatureFlag(Base):
 
 
 class FeatureFlagTarget(Base):
-    """One allowlist entry of a feature flag: a user or an organization."""
+    """One target of a feature flag, a user or an organization: an allowlist
+    entry in state ``allowlist``, an exclusion in state ``everyone_except``."""
 
     __tablename__ = "feature_flag_targets"
     __table_args__ = (

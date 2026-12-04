@@ -14,16 +14,20 @@ wins over an older overlay's).
                                         ones in registry order, then rows no
                                         loaded package registers
                                         (``registered: false``)
-- PUT    /{name}                     -> ``{"state": "off"|"everyone"|"allowlist"}`` (superadmin)
+- PUT    /{name}                     -> ``{"state": "off"|"everyone"|"allowlist"|"everyone_except"}`` (superadmin)
 - POST   /{name}/targets             -> ``{"user_id"}`` or ``{"organization_id"}`` (superadmin)
-- DELETE /{name}/targets/{target_id} -> remove one allowlist entry (superadmin)
+- DELETE /{name}/targets/{target_id} -> remove one target (superadmin)
+
+The targets are the allowlist in state ``allowlist`` and the users and
+organizations left out in state ``everyone_except``; a state change keeps
+them.
 - DELETE /{name}                     -> delete an unregistered row and its
                                         allowlist (superadmin); 409
                                         ``flag_registered`` for a registered flag
 
 Errors: an unregistered flag name is 404 ``unknown_flag`` (PUT/targets) ;
 an invalid state or a target body that does not name exactly one of
-user/organization is 422; an allowlist entry that already exists is 409
+user/organization is 422; a target that already exists is 409
 ``target_exists``; a target naming a user or organization that does not
 exist is 404 ``user_not_found`` / ``organization_not_found``. Every write
 drops the cached snapshot.
@@ -47,6 +51,7 @@ from auth_module.dependencies import optional_user, require_superadmin
 from database import get_async_db
 from feature_flags import service
 from feature_flags.registry import (
+    STATES,
     FlagDefinition,
     all_flags,
     flag,
@@ -59,7 +64,7 @@ NO_CACHE_HEADERS = {
     "Pragma": "no-cache",
 }
 
-State = Literal["off", "everyone", "allowlist"]
+State = Literal["off", "everyone", "allowlist", "everyone_except"]
 
 
 class FlagTargetOut(BaseModel):
@@ -200,7 +205,7 @@ def _flag_out(definition: FlagDefinition, row, targets: List[FlagTargetOut]) -> 
 
 
 def _unregistered_out(row, targets: List[FlagTargetOut]) -> FlagOut:
-    state = row.state if row.state in ("off", "everyone", "allowlist") else "off"
+    state = row.state if row.state in STATES else "off"
     return FlagOut(
         name=row.name,
         description=row.description or "",

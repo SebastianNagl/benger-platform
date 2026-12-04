@@ -727,23 +727,23 @@
       ],
       "keywords": ["grading", "human evaluation", "review", "feedback", "blind"]
     },
-    "reports-leaderboards": {
-      "title": "What do reports, leaderboards and learning statistics show?",
-      "summary": "**Reports** summarize a project (data, annotations, generation, evaluation results) and can be published to the organization. **Leaderboards** rank LLMs, human annotators and AI co-creation. **Learning statistics** show your own due cards, open exams and score history.",
+    "reports-learning-stats": {
+      "title": "What do reports and learning statistics show?",
+      "summary": "**Reports** summarize a project (data, annotations, generation, evaluation results) and can be published to the organization. **Learning statistics** show your own due cards, open exams and score history.",
       "steps": [
         "**Report**: project page → *Project report* card → **Edit report** (texts, interpretation, metrics, judge configuration, charts) → **Publish**, either for the project organizations only or **publicly** (readable without signing in). Requires tasks, generations and evaluations. Numbers are frozen on publish; **Refresh data** in the editor recomputes them. Reports are listed under [Reports](/reports).",
-        "**Leaderboards** ([Leaderboards](/leaderboards)): tabs *Human annotators*, *AI co-creation* and *LLMs*. Metric and time frame selectable, default is grade points. The LLM list hides models with fewer than 50 generations or evaluations until you switch off *Statistical relevance*.",
-        "Custom models only appear on the LLM leaderboard when they are public.",
         "**Learning statistics** ([Learning statistics](/learning-stats)): flashcards due today, open exams with deadline, score history (AI and human) and retention."
       ],
-      "keywords": [
-        "report",
-        "publish",
-        "leaderboard",
-        "ranking",
-        "learning statistics",
-        "score history"
-      ]
+      "keywords": ["report", "publish", "learning statistics", "score history"]
+    },
+    "leaderboards": {
+      "title": "What do the leaderboards show?",
+      "summary": "**Leaderboards** rank LLMs, human annotators and AI co-creation.",
+      "steps": [
+        "**Leaderboards** ([Leaderboards](/leaderboards)): tabs *Human annotators*, *AI co-creation* and *LLMs*. Metric and time frame selectable, default is grade points. The LLM list hides models with fewer than 50 generations or evaluations until you switch off *Statistical relevance*.",
+        "Custom models only appear on the LLM leaderboard when they are public."
+      ],
+      "keywords": ["leaderboard", "ranking"]
     },
     "lti-setup": {
       "title": "How do I connect our organization to Moodle, ILIAS or OpenOlat (LTI)?",

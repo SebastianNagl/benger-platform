@@ -3,9 +3,11 @@
 The platform's own features that are not released to everybody sit behind
 platform feature flags. They use the same engine as the overlay packages
 (`services/shared/feature_flags`, `/api/feature-flags`, the admin console at
-`/admin/feature-flags`) with the states `off`, `everyone` and `allowlist`
-(listed users, members of listed organizations). Every platform flag is owned
-by the platform and coupled to no overlay's master flag.
+`/admin/feature-flags`) with the states `off`, `everyone`, `allowlist`
+(listed users, members of listed organizations) and `everyone_except`
+(everybody but the listed users and the members of the listed
+organizations, see below). Every platform flag is owned by the platform and
+coupled to no overlay's master flag.
 
 | Flag | Default | Covers |
 |---|---|---|
@@ -14,6 +16,58 @@ by the platform and coupled to no overlay's master flag.
 | `compliance_records` | off | the compliance records API and the `/compliance` pages |
 | `report_paper` | off | the project report as the project's paper, see below |
 | `bug_reports` | off | "Report a problem": in-app problem reports delivered as issues ([bug-reports.md](bug-reports.md)) |
+| `leaderboards` | everyone | the leaderboards, see below |
+
+## The state `everyone_except`
+
+A flag in `everyone_except` is on for everybody, anonymous visitors
+included, except the users and organizations listed as its targets (the
+same `feature_flag_targets` rows an allowlist uses, read as a denylist;
+migration `176_feature_flag_everyone_except` allows the state). The admin
+console offers it as "Everyone except" / "Alle außer" / "Tous sauf" with the
+same user search and organization picker as the allowlist; switching the
+state keeps the targets.
+
+Who is left out follows the allowlist rule exactly, so the two states are
+each other's mirror:
+
+- a listed user;
+- a member of a listed organization. Every active membership counts, not
+  the organization the user is working in right now: someone who belongs
+  to a listed organization and to another one is left out everywhere, just
+  as an allowlist lets them in everywhere;
+- an organization access key of a listed organization (on routes that let
+  the key's organization count, as `public_api` and the leaderboards do).
+
+Anonymous visitors are never left out, since they belong to no
+organization. For content others read (`on_for_anybody`) the state counts
+as on.
+
+## `leaderboards`
+
+Covers the leaderboards: the `/leaderboards` page (model, human annotator
+and co-creation rankings), the student leaderboard (`/student/leaderboard`
+and its sidebar entry), a project's cohort leaderboard (the participant
+card on the project page), their entries in navigation and search, the
+how-to guide on the leaderboards (links to them in other guides turn into
+plain text), the leaderboard changelog entry and the routes `/api/leaderboards/statistics`,
+`/api/leaderboards/llm-models`, `/api/leaderboards/llm-models/{id}`,
+`/api/projects/{id}/cohort-leaderboard` and the extended edition's
+`/api/leaderboards/annotators`, `/co-creation`, `/my-rank` and
+`/annotators/{user_id}/projects`. One model's scores by project
+(`/api/leaderboards/llm-models/{id}/projects`) is not a ranking and stays
+on: the model list on `/models` opens it too.
+
+The flag is registered `everyone`, so a deploy changes nothing. To hide the
+leaderboards for one organization, an admin sets it to `everyone_except`
+and adds that organization. For its members the pages are not found, the
+entries are gone and the routes answer 404 `{"code": "feature_disabled",
+"flag": "leaderboards"}`; everybody else keeps them. Entries that are on by
+default disappear once the viewer's flags answered `off`, so nobody sees
+them appear late while the answer loads. If the flags request fails, the
+browser keeps them (the frontend's `DEFAULT_ON_FLAGS`) unless the viewer's
+last answer had them off, and the API still decides what it serves. Stored
+data (scores, rankings, pseudonyms) is not touched.
 
 ## `variant_experiments`
 

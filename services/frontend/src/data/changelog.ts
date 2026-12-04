@@ -1,6 +1,7 @@
 import type { ChangelogEntry } from '@/lib/extensions/changelog'
 import {
   BUG_REPORTS,
+  LEADERBOARDS,
   REPORT_PAPER,
   VARIANT_EXPERIMENTS,
 } from '@/lib/featureFlags/platformFlags'
@@ -478,6 +479,7 @@ export const PLATFORM_CHANGELOG: ChangelogEntry[] = [
     id: '2026-09-02-leaderboards-exam-cohort-tab',
     date: '2026-09-02',
     audience: 'benger',
+    featureFlag: LEADERBOARDS,
   },
   {
     id: '2026-09-01-organizations-split-members-projects',

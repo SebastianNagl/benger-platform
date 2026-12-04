@@ -17,6 +17,9 @@ keys on the full API) is switched on by the platform feature flag
   documentation (`/api/v1/docs`, `/api/v1/openapi.json`, `/api/v1/reference`).
 * **allowlist**: only the listed users and the members of the listed
   organisations. An organisation key passes when its organisation is listed.
+* **everyone_except**: everybody but the listed users and the members of
+  the listed organisations; an organisation key of a listed organisation is
+  refused ([features/feature-flags.md](features/feature-flags.md)).
 
 A change takes effect at once, without a restart. The setting
 `PUBLIC_API_ENABLED` (default `false`) only sets the state the flag row

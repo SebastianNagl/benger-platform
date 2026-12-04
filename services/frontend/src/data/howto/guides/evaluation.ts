@@ -25,7 +25,12 @@ export const EVALUATION_GUIDES: HowToGuide[] = [
     category: 'evaluation',
   },
   {
-    id: 'reports-leaderboards',
+    id: 'reports-learning-stats',
     category: 'evaluation',
+  },
+  {
+    id: 'leaderboards',
+    category: 'evaluation',
+    requires: 'leaderboards',
   },
 ]

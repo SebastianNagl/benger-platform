@@ -4167,7 +4167,7 @@
     },
     "featureFlagsConsole": {
       "menu": "Feature Flags",
-      "intro": "Jede Änderung gilt sofort. „Freigabeliste“ schaltet etwas nur für die eingetragenen Personen und für Mitglieder der eingetragenen Organisationen ein; Superadmins sind nicht automatisch dabei. Ein Paketschalter (extension.…) schaltet ein ganzes Erweiterungspaket ein oder aus, ohne neues Deployment.",
+      "intro": "Jede Änderung gilt sofort. „Freigabeliste“ schaltet etwas nur für die eingetragenen Personen und für Mitglieder der eingetragenen Organisationen ein; Superadmins sind nicht automatisch dabei. „Alle außer“ schaltet etwas für alle ein, auch ohne Anmeldung, außer für die eingetragenen Personen und die Mitglieder der eingetragenen Organisationen. Ein Paketschalter (extension.…) schaltet ein ganzes Erweiterungspaket ein oder aus, ohne neues Deployment.",
       "loadFailed": "Die Feature-Flags konnten nicht geladen werden.",
       "saveFailed": "Speichern fehlgeschlagen.",
       "stateSaved": "{flag}: {state}",
@@ -4177,6 +4177,8 @@
       "default": "Standard: {state}",
       "updatedAt": "Zuletzt geändert: {date}",
       "allowlistEmpty": "Die Liste ist leer, also ist es für niemanden eingeschaltet.",
+      "exceptEmpty": "Die Liste ist leer, also ist es für alle eingeschaltet.",
+      "exceptHint": "Eingeschaltet für alle außer den eingetragenen Personen und den Mitgliedern der eingetragenen Organisationen. Wer Mitglied mehrerer Organisationen ist, fällt heraus, sobald eine davon eingetragen ist.",
       "kindUser": "Person",
       "kindOrg": "Organisation",
       "addUser": "Person hinzufügen",
@@ -4197,7 +4199,8 @@
       "state": {
         "off": "Aus",
         "everyone": "Alle",
-        "allowlist": "Freigabeliste"
+        "allowlist": "Freigabeliste",
+        "everyone_except": "Alle außer"
       }
     }
   },

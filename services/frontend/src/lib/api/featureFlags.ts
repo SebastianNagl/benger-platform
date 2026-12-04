@@ -6,7 +6,12 @@
 
 import apiClient from '@/lib/api'
 
-export type FeatureFlagState = 'off' | 'everyone' | 'allowlist'
+export type FeatureFlagState =
+  | 'off'
+  | 'everyone'
+  | 'allowlist'
+  /** On for everyone except the targets (users, members of organizations). */
+  | 'everyone_except'
 
 export interface FeatureFlagTarget {
   id: string

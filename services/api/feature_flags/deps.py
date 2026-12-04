@@ -8,6 +8,12 @@
     lets an organization key's organization count (platform flags on routes
     keys reach).
 
+``require_feature_flag_for_caller(name)``
+    The same for routes anonymous callers reach too (the leaderboards): no
+    login needed, an anonymous caller passes only where anonymous callers
+    get the flag (``everyone``, ``everyone_except``), and an organization
+    access key's organization always counts.
+
 ``require_extension_active(package, ungated=())``
     The gate the platform puts on every router of an extension package
     (``extensions.include_extension_routers``): 404 ``feature_disabled``
@@ -35,6 +41,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 import extension_activation as activation
 from auth_module import require_user
+from auth_module.dependencies import get_current_user
 from database import get_async_db
 from feature_flags import registry, service
 from feature_flags.registry import FEATURE_DISABLED
@@ -76,6 +83,28 @@ def require_feature_flag(name: str, *, key_organization: bool = False):
 
     _require_feature_flag.__name__ = f"require_feature_flag_{name}"
     return _require_feature_flag
+
+
+def require_feature_flag_for_caller(name: str):
+    """Dependency factory: 404 ``feature_disabled`` unless ``name`` is on
+    for the caller, who may be anonymous. An organization access key's
+    organization counts like a membership, so leaving an organization out
+    (``everyone_except``) leaves out its keys too. Returns the user, or None
+    for an anonymous caller."""
+
+    async def _require_feature_flag_for_caller(
+        request: Request,
+        current_user=Depends(get_current_user),
+        db: AsyncSession = Depends(get_async_db),
+    ):
+        if not await service.is_enabled_for_caller(
+            db, current_user, name, organization_id=key_organization_of(request)
+        ):
+            raise feature_disabled_error(name)
+        return current_user
+
+    _require_feature_flag_for_caller.__name__ = f"require_feature_flag_for_caller_{name}"
+    return _require_feature_flag_for_caller
 
 
 def route_key(conn: HTTPConnection) -> Optional[Tuple[str, str]]:
@@ -195,6 +224,12 @@ require_variant_experiments = require_feature_flag(
 
 #: Router gate of the compliance records and their routes.
 require_compliance_records = require_feature_flag(registry.COMPLIANCE_RECORDS)
+
+#: Gate of every leaderboard route (core 2.111): the platform's
+#: ``/api/leaderboards`` router and the cohort leaderboard, and the extended
+#: edition's human leaderboards. Anonymous callers reach the public model
+#: leaderboard, so it needs no login.
+require_leaderboards = require_feature_flag_for_caller(registry.LEADERBOARDS)
 
 
 async def context_flag_on(db: AsyncSession, name: str) -> bool:
