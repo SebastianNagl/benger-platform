@@ -154,6 +154,27 @@ def test_healthcheck_script_rejects_a_missing_file(tmp_path):
 
 
 @pytest.mark.unit
+def test_healthcheck_script_rejects_a_file_older_than_the_running_worker(tmp_path):
+    """A crash restart keeps /tmp: the dead process's file must not count.
+
+    PID 1 (the worker in a container, init here) started after the system
+    booted (/proc/stat btime), so a file dated before that boot predates it.
+    A limit wide enough to accept the file's age isolates that check.
+    """
+    with open("/proc/stat") as stat:
+        boot = next(int(line.split()[1]) for line in stat if line.startswith("btime "))
+    path = tmp_path / "hb"
+    path.write_text("")
+    os.utime(path, (boot - 3600, boot - 3600))
+    wide_limit = str(int(time.time()) - boot + 7200)
+
+    result = _run_check(path, wide_limit)
+
+    assert result.returncode == 1
+    assert "predates" in result.stderr
+
+
+@pytest.mark.unit
 def test_script_default_path_matches_the_module_default():
     env = {k: v for k, v in os.environ.items() if k != "CELERY_HEARTBEAT_FILE"}
     module_default = Path(
