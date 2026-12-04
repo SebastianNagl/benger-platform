@@ -2,29 +2,44 @@
 Shared Anthropic service implementation.
 """
 
+import json
 import logging
 import os
-import random
-import time
 from datetime import datetime
-from functools import wraps
 from typing import Any, Dict, Optional
 
 import anthropic
 
 from .attachments import anthropic_content
 from .base_service import (
+    RETRYABLE_PROVIDER_ERROR_TYPES,
     BaseAIService,
-    classify_retryable,
+    RetryableUpstreamError,
+    _provider_error_type,
     continuation_turns,
     derive_truncated,
+    is_transient_provider_error,
     require_model_name,
+    retry_provider_call,
 )
 from .request_capture import record_request
 from .reasoning import thinking_blocks
 from .provider_capabilities import calculate_cost
+from .sdk_stream import CONNECT_TIMEOUT_SECONDS, read_stream
 
 logger = logging.getLogger(__name__)
+
+
+def _is_transient(exc: BaseException) -> bool:
+    """The retry rule of the OpenAI client (:func:`is_transient_provider_error`),
+    plus an error the API sends inside a stream that already answered
+    HTTP 200: the SDK raises it without an error status, and its body's
+    ``error.type`` (``overloaded_error``, ``api_error``, ...) says whether
+    a later attempt can get past it."""
+    return (
+        is_transient_provider_error(exc)
+        or _provider_error_type(exc) in RETRYABLE_PROVIDER_ERROR_TYPES
+    )
 
 
 def retry_with_exponential_backoff(
@@ -32,35 +47,21 @@ def retry_with_exponential_backoff(
     base_delay: float = 2.0,
     max_delay: float = 60.0,
     exponential_base: float = 2.0,
-    jitter: bool = True
+    jitter: bool = True,
 ):
-    """Decorator for exponential backoff retry on rate limit errors."""
-    def decorator(func):
-        @wraps(func)
-        def wrapper(*args, **kwargs):
-            retries = 0
-            while True:
-                try:
-                    return func(*args, **kwargs)
-                except Exception as e:
-                    error_str = str(e).lower()
-                    is_rate_limit = "429" in error_str or "rate limit" in error_str or "overloaded" in error_str
-                    # Back off only on what the shared classifier deems retryable:
-                    # an exhausted quota is a 429 that no wait fixes.
-                    backs_off = is_rate_limit and classify_retryable(e)
+    """Retry a failed Anthropic call under the shared provider rule
+    (:func:`base_service.retry_provider_call`): a rate limit up to
+    ``max_retries`` times, every other transient error (an overloaded API,
+    a 5xx, a gateway's 504, a timeout, a dropped stream) once."""
+    return retry_provider_call(
+        _is_transient, max_retries, base_delay, max_delay, exponential_base, jitter
+    )
 
-                    if not backs_off or retries >= max_retries:
-                        raise
 
-                    delay = min(base_delay * (exponential_base ** retries), max_delay)
-                    if jitter:
-                        delay = delay * (0.5 + random.random())
-
-                    logger.warning(f"⏳ Rate limit hit, retry {retries + 1}/{max_retries} in {delay:.1f}s")
-                    time.sleep(delay)
-                    retries += 1
-        return wrapper
-    return decorator
+def anthropic_client(api_key: str) -> anthropic.Anthropic:
+    """An SDK client for the Anthropic API that does not retry on its own:
+    the service's retry decorator does, under the shared rule."""
+    return anthropic.Anthropic(api_key=api_key, max_retries=0)
 
 
 def _extract_text(content_blocks) -> str:
@@ -98,7 +99,7 @@ class AnthropicService(BaseAIService):
             self.client = None
         else:
             try:
-                self.client = anthropic.Anthropic(api_key=self.api_key)
+                self.client = anthropic_client(self.api_key)
                 logger.info("✅ Anthropic client initialized")
             except Exception as e:
                 logger.error(f"❌ Failed to initialize Anthropic client: {e}")
@@ -108,7 +109,43 @@ class AnthropicService(BaseAIService):
         """Check if Anthropic service is available (API key set)"""
         return self.client != None
 
-    @retry_with_exponential_backoff(max_retries=5, base_delay=2.0)
+    def _message(self, api_params: Dict[str, Any]) -> Any:
+        """A Messages API call: the final ``Message``, the same object the
+        non-streamed call returns.
+
+        The call is streamed (``sdk_stream.read_stream``) and the SDK's
+        ``MessageStream`` accumulates the events into that message: text and
+        thinking blocks, the stop reason, and the usage (input tokens from
+        ``message_start``, output tokens from the last ``message_delta``).
+        A non-streamed call sends nothing until the whole answer is done, so
+        a gateway cuts a long one off; the SDK also refuses it outright for a
+        large ``max_tokens``. A stream that closes before ``message_stop``
+        raises a retryable error, since its answer is incomplete.
+        """
+        record_request("Anthropic", "anthropic.messages", api_params, capture="sdk_kwargs")
+        stopped = []
+
+        def _open(silence_s: float, total_s: float) -> Any:
+            return self.client.messages.stream(
+                **api_params,
+                timeout=anthropic.Timeout(
+                    silence_s, connect=min(CONNECT_TIMEOUT_SECONDS, silence_s)
+                ),
+            )
+
+        def _on_event(event: Any) -> None:
+            if getattr(event, "type", None) == "message_stop":
+                stopped.append(True)
+
+        def _finish(stream: Any) -> Any:
+            if not stopped:
+                raise RetryableUpstreamError(
+                    "Anthropic stream ended before the answer was complete"
+                )
+            return stream.get_final_message()
+
+        return read_stream("Anthropic", _open, _on_event, _finish)
+
     def generate(
         self,
         prompt: str,
@@ -170,116 +207,118 @@ class AnthropicService(BaseAIService):
             )
 
         try:
-            start_time = datetime.now()
-
-            # Build API call parameters
-            api_params = {
-                "model": model_name,
-                "max_tokens": max_tokens,
-                # anthropic>=1.0 dropped `temperature` from the typed
-                # messages.create() signature; it is still accepted by the
-                # API, so send it through extra_body (temperature 0 is what
-                # makes benchmark generations reproducible).
-                "extra_body": {"temperature": temperature},
-                "system": system_prompt,
-                "messages": [{"role": "user", "content": (
-                    anthropic_content(prompt, kwargs["attachments"])
-                    if kwargs.get("attachments") else prompt
-                )}, *continuation_turns(kwargs)],
-            }
-
-            # Check if model supports extended thinking (Claude 3.7+, Claude 4+)
-            model_lower = model_name.lower()
-            supports_thinking = any(prefix in model_lower for prefix in [
-                "claude-3-7", "claude-opus-4", "claude-sonnet-4", "claude-haiku-4"
-            ])
-
-            # Add thinking budget for supported models
-            thinking_budget = kwargs.get("thinking_budget")
-            if supports_thinking and thinking_budget:
-                api_params["thinking"] = {
-                    "type": "enabled",
-                    "budget_tokens": int(thinking_budget)
-                }
-                logger.info(f"🧠 Using thinking_budget={thinking_budget} for {model_name}")
-
-            # Make Anthropic API call. Large-budget requests must stream:
-            # the non-streaming endpoint is bound by a ~10-minute wall and
-            # the SDK refuses big max_tokens outright — long generations
-            # (e.g. 20k+-token Bewertungsbogen documents) hard-fail without
-            # this. Streaming accumulates the same final message, so the
-            # response handling below is identical for both paths.
-            record_request("Anthropic", "anthropic.messages", api_params, capture="sdk_kwargs")
-            if max_tokens >= 16384:
-                with self.client.messages.stream(**api_params) as stream:
-                    for _ in stream.text_stream:
-                        pass
-                    response = stream.get_final_message()
-            else:
-                response = self.client.messages.create(**api_params)
-
-            end_time = datetime.now()
-            response_time_ms = int((end_time - start_time).total_seconds() * 1000)
-
-            # Extract response text
-            response_text = _extract_text(response.content)
-            # Thinking blocks (extended / adaptive thinking) stay out of the
-            # answer and are stored beside it.
-            reasoning = thinking_blocks(response.content)
-
-            # Calculate token usage
-            input_tokens = response.usage.input_tokens if hasattr(response, "usage") else 0
-            output_tokens = response.usage.output_tokens if hasattr(response, "usage") else 0
-            total_tokens = input_tokens + output_tokens
-
-            # Phase 6.6 (#9): cost from llm_models.yaml (single source of
-            # truth) instead of a hardcoded Sonnet-3.5 estimate that
-            # silently misreports for Opus / Haiku / older snapshots.
-            # Falls back to 0.0 if the model isn't in the catalog.
-            cost_usd = calculate_cost("anthropic", model_name, input_tokens, output_tokens) or 0.0
-
-            logger.info(f"🤖 Claude Generation: {model_name}")
-            logger.info(f"📊 Tokens: {input_tokens} input + {output_tokens} output = {total_tokens}")
-            logger.info(f"💰 Cost: ${cost_usd:.4f}")
-            logger.info(f"⏱️ Response time: {response_time_ms}ms")
-
-            # Anthropic stop_reason values: end_turn, max_tokens,
-            # stop_sequence, tool_use, refusal (Claude 3.5+).
-            finish_reason = getattr(response, "stop_reason", None)
-            refusal = finish_reason == "refusal"
-
-            return self._create_response_dict(
-                content=response_text,
-                model=model_name,
-                usage={
-                    "prompt_tokens": input_tokens,
-                    "completion_tokens": output_tokens,
-                    "total_tokens": total_tokens,
-                },
-                metadata={
-                    "temperature": temperature,
-                    "max_tokens": max_tokens,
-                    "response_time_ms": response_time_ms,
-                    "cost_usd": cost_usd,
-                    "provider": "Anthropic",
-                    "finish_reason": finish_reason,
-                    "truncated": derive_truncated(finish_reason),
-                    "refusal": refusal,
-                    "error_type": None,
-                    # Anthropic API does not accept a seed parameter.
-                    "seed": None,
-                    "created_at": end_time.isoformat(),
-                    **self.get_invocation_provenance(),
-                },
-                success=True,
-                error=None,
-                reasoning=reasoning,
+            return self._generate_attempt(
+                prompt, system_prompt, model_name, max_tokens, temperature, **kwargs
             )
-
         except Exception as e:
-            return self._create_error_response(e, model_name, "Anthropic")
+            return self._error_response_with_history(e, model_name, "Anthropic")
 
     @retry_with_exponential_backoff(max_retries=5, base_delay=2.0)
+    def _generate_attempt(
+        self,
+        prompt: str,
+        system_prompt: str,
+        model_name: str,
+        max_tokens: int,
+        temperature: float,
+        **kwargs
+    ) -> Dict[str, Any]:
+        """One attempt of generate(); raises on failure, so the decorator
+        can retry it."""
+        start_time = datetime.now()
+
+        # Build API call parameters
+        api_params = {
+            "model": model_name,
+            "max_tokens": max_tokens,
+            # anthropic>=1.0 dropped `temperature` from the typed
+            # messages.create() signature; it is still accepted by the
+            # API, so send it through extra_body (temperature 0 is what
+            # makes benchmark generations reproducible).
+            "extra_body": {"temperature": temperature},
+            "system": system_prompt,
+            "messages": [{"role": "user", "content": (
+                anthropic_content(prompt, kwargs["attachments"])
+                if kwargs.get("attachments") else prompt
+            )}, *continuation_turns(kwargs)],
+        }
+
+        # Check if model supports extended thinking (Claude 3.7+, Claude 4+)
+        model_lower = model_name.lower()
+        supports_thinking = any(prefix in model_lower for prefix in [
+            "claude-3-7", "claude-opus-4", "claude-sonnet-4", "claude-haiku-4"
+        ])
+
+        # Add thinking budget for supported models
+        thinking_budget = kwargs.get("thinking_budget")
+        if supports_thinking and thinking_budget:
+            api_params["thinking"] = {
+                "type": "enabled",
+                "budget_tokens": int(thinking_budget)
+            }
+            logger.info(f"🧠 Using thinking_budget={thinking_budget} for {model_name}")
+
+        response = self._message(api_params)
+
+        end_time = datetime.now()
+        response_time_ms = int((end_time - start_time).total_seconds() * 1000)
+
+        # Extract response text
+        response_text = _extract_text(response.content)
+        # Thinking blocks (extended / adaptive thinking) stay out of the
+        # answer and are stored beside it.
+        reasoning = thinking_blocks(response.content)
+
+        # Calculate token usage
+        input_tokens = response.usage.input_tokens if hasattr(response, "usage") else 0
+        output_tokens = response.usage.output_tokens if hasattr(response, "usage") else 0
+        total_tokens = input_tokens + output_tokens
+
+        # Phase 6.6 (#9): cost from llm_models.yaml (single source of
+        # truth) instead of a hardcoded Sonnet-3.5 estimate that
+        # silently misreports for Opus / Haiku / older snapshots.
+        # Falls back to 0.0 if the model isn't in the catalog.
+        cost_usd = calculate_cost("anthropic", model_name, input_tokens, output_tokens) or 0.0
+
+        logger.info(f"🤖 Claude Generation: {model_name}")
+        logger.info(f"📊 Tokens: {input_tokens} input + {output_tokens} output = {total_tokens}")
+        logger.info(f"💰 Cost: ${cost_usd:.4f}")
+        logger.info(f"⏱️ Response time: {response_time_ms}ms")
+
+        # Anthropic stop_reason values: end_turn, max_tokens,
+        # stop_sequence, tool_use, refusal (Claude 3.5+).
+        finish_reason = getattr(response, "stop_reason", None)
+        refusal = finish_reason == "refusal"
+
+        return self._create_response_dict(
+            content=response_text,
+            model=model_name,
+            usage={
+                "prompt_tokens": input_tokens,
+                "completion_tokens": output_tokens,
+                "total_tokens": total_tokens,
+            },
+            metadata={
+                "temperature": temperature,
+                "max_tokens": max_tokens,
+                "response_time_ms": response_time_ms,
+                "cost_usd": cost_usd,
+                "provider": "Anthropic",
+                "finish_reason": finish_reason,
+                "truncated": derive_truncated(finish_reason),
+                "refusal": refusal,
+                "error_type": None,
+                # Anthropic API does not accept a seed parameter.
+                "seed": None,
+                "created_at": end_time.isoformat(),
+                "streamed": True,
+                **self.get_invocation_provenance(),
+            },
+            success=True,
+            error=None,
+            reasoning=reasoning,
+        )
+
     def generate_structured(
         self,
         prompt: str,
@@ -316,7 +355,6 @@ class AnthropicService(BaseAIService):
             Dict with response data. The 'content' field is a JSON text string.
         """
         model_name = require_model_name(model_name, "Anthropic")
-        import json
 
         # E2E Test Mode: Return mock structured response
         if os.getenv("E2E_TEST_MODE") == "true":
@@ -355,84 +393,100 @@ class AnthropicService(BaseAIService):
             raise ValueError("Anthropic service is not available - check ANTHROPIC_API_KEY configuration")
 
         try:
-            start_time = datetime.now()
-
-            # Inject the JSON schema as an instruction onto the system prompt,
-            # mirroring google_service.py:_build_json_prompt. Bilingual hint
-            # because the Falllösung judge prompt is in German; the parser is
-            # robust to either-language preamble that the model might emit.
-            schema_text = json.dumps(json_schema, ensure_ascii=False, indent=2)
-            enhanced_system = (
-                system_prompt
-                + "\n\nRespond with ONLY valid JSON (no markdown fences, no "
-                  "preamble or trailing text) matching this schema. "
-                  "Antworte ausschließlich mit validem JSON nach diesem Schema:\n"
-                + schema_text
+            return self._generate_structured_attempt(
+                prompt, system_prompt, json_schema, model_name, max_tokens, temperature, **kwargs
             )
-
-            api_params = {
-                "model": model_name,
-                "max_tokens": max_tokens,
-                # See generate(): temperature rides in extra_body since anthropic 1.0.
-                "extra_body": {"temperature": temperature},
-                "system": enhanced_system,
-                "messages": [
-                    {"role": "user", "content": prompt},
-                    *continuation_turns(kwargs),
-                ],
-            }
-            record_request("Anthropic", "anthropic.messages", api_params, capture="sdk_kwargs")
-            response = self.client.messages.create(**api_params)
-
-            end_time = datetime.now()
-            response_time_ms = int((end_time - start_time).total_seconds() * 1000)
-
-            # Extract response text (same shape as generate() at line 180)
-            content = _extract_text(response.content)
-            reasoning = thinking_blocks(response.content)
-
-            input_tokens = response.usage.input_tokens if hasattr(response, "usage") else 0
-            output_tokens = response.usage.output_tokens if hasattr(response, "usage") else 0
-            total_tokens = input_tokens + output_tokens
-            cost_usd = (input_tokens * 0.000003) + (output_tokens * 0.000015)
-
-            logger.info(f"🤖 Claude Structured Generation: {model_name}")
-            logger.info(f"📊 Tokens: {input_tokens} input + {output_tokens} output = {total_tokens}")
-            logger.info(f"💰 Cost: ${cost_usd:.4f}")
-            logger.info(f"⏱️ Response time: {response_time_ms}ms")
-
-            finish_reason = getattr(response, "stop_reason", None)
-            refusal = finish_reason == "refusal"
-
-            return self._create_response_dict(
-                content=content,
-                model=model_name,
-                usage={
-                    "prompt_tokens": input_tokens,
-                    "completion_tokens": output_tokens,
-                    "total_tokens": total_tokens,
-                },
-                metadata={
-                    "temperature": temperature,
-                    "max_tokens": max_tokens,
-                    "response_time_ms": response_time_ms,
-                    "cost_usd": cost_usd,
-                    "provider": "Anthropic",
-                    "finish_reason": finish_reason,
-                    "truncated": derive_truncated(finish_reason),
-                    "refusal": refusal,
-                    "error_type": None,
-                    "seed": None,
-                    "structured_output": True,
-                    "created_at": end_time.isoformat(),
-                    **self.get_invocation_provenance(),
-                },
-                success=True,
-                reasoning=reasoning,
-            )
-
         except Exception as e:
-            return self._create_error_response(e, model_name, "Anthropic")
+            return self._error_response_with_history(e, model_name, "Anthropic")
+
+    @retry_with_exponential_backoff(max_retries=5, base_delay=2.0)
+    def _generate_structured_attempt(
+        self,
+        prompt: str,
+        system_prompt: str,
+        json_schema: Dict[str, Any],
+        model_name: str,
+        max_tokens: int,
+        temperature: float,
+        **kwargs
+    ) -> Dict[str, Any]:
+        """One attempt of generate_structured(); raises on failure, so the decorator
+        can retry it."""
+        start_time = datetime.now()
+
+        # Inject the JSON schema as an instruction onto the system prompt,
+        # mirroring google_service.py:_build_json_prompt. Bilingual hint
+        # because the Falllösung judge prompt is in German; the parser is
+        # robust to either-language preamble that the model might emit.
+        schema_text = json.dumps(json_schema, ensure_ascii=False, indent=2)
+        enhanced_system = (
+            system_prompt
+            + "\n\nRespond with ONLY valid JSON (no markdown fences, no "
+              "preamble or trailing text) matching this schema. "
+              "Antworte ausschließlich mit validem JSON nach diesem Schema:\n"
+            + schema_text
+        )
+
+        api_params = {
+            "model": model_name,
+            "max_tokens": max_tokens,
+            # See generate(): temperature rides in extra_body since anthropic 1.0.
+            "extra_body": {"temperature": temperature},
+            "system": enhanced_system,
+            "messages": [
+                {"role": "user", "content": prompt},
+                *continuation_turns(kwargs),
+            ],
+        }
+        response = self._message(api_params)
+
+        end_time = datetime.now()
+        response_time_ms = int((end_time - start_time).total_seconds() * 1000)
+
+        # Extract response text (same shape as generate())
+        content = _extract_text(response.content)
+        reasoning = thinking_blocks(response.content)
+
+        input_tokens = response.usage.input_tokens if hasattr(response, "usage") else 0
+        output_tokens = response.usage.output_tokens if hasattr(response, "usage") else 0
+        total_tokens = input_tokens + output_tokens
+        cost_usd = (input_tokens * 0.000003) + (output_tokens * 0.000015)
+
+        logger.info(f"🤖 Claude Structured Generation: {model_name}")
+        logger.info(f"📊 Tokens: {input_tokens} input + {output_tokens} output = {total_tokens}")
+        logger.info(f"💰 Cost: ${cost_usd:.4f}")
+        logger.info(f"⏱️ Response time: {response_time_ms}ms")
+
+        finish_reason = getattr(response, "stop_reason", None)
+        refusal = finish_reason == "refusal"
+
+        return self._create_response_dict(
+            content=content,
+            model=model_name,
+            usage={
+                "prompt_tokens": input_tokens,
+                "completion_tokens": output_tokens,
+                "total_tokens": total_tokens,
+            },
+            metadata={
+                "temperature": temperature,
+                "max_tokens": max_tokens,
+                "response_time_ms": response_time_ms,
+                "cost_usd": cost_usd,
+                "provider": "Anthropic",
+                "finish_reason": finish_reason,
+                "truncated": derive_truncated(finish_reason),
+                "refusal": refusal,
+                "error_type": None,
+                "seed": None,
+                "structured_output": True,
+                "created_at": end_time.isoformat(),
+                "streamed": True,
+                **self.get_invocation_provenance(),
+            },
+            success=True,
+            reasoning=reasoning,
+        )
 
     async def generate_response(
         self,

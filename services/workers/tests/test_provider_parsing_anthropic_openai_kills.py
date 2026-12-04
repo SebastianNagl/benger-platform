@@ -59,6 +59,7 @@ import pytest  # noqa: E402
 from ai_services.anthropic_service import AnthropicService  # noqa: E402
 from ai_services.openai_service import OpenAIService  # noqa: E402
 from openai_stream_fakes import chat_completion  # noqa: E402
+from sdk_stream_fakes import anthropic_stream  # noqa: E402
 
 
 # ---------------------------------------------------------------------------
@@ -73,7 +74,8 @@ def _anthropic_response(
     content_blocks=None,
     omit_usage=False,
 ):
-    """Build a fake ``anthropic.Anthropic().messages.create(...)`` return.
+    """Build the message a ``anthropic.Anthropic().messages.stream(...)``
+    call accumulates (``get_final_message()``).
 
     The code reads: ``response.content[0].text`` (guarded by truthiness of
     ``response.content``), ``response.usage.input_tokens`` /
@@ -124,13 +126,13 @@ def _make_anthropic(fake_response):
 
     ``__init__`` only needs an api_key string; ``_initialize_client`` then
     builds a real ``anthropic.Anthropic`` which we immediately replace with
-    a MagicMock whose ``messages.create`` returns our fake response. The
+    a MagicMock whose ``messages.stream`` streams our fake response. The
     non-placeholder api_key makes ``is_available()`` True so generate()
     proceeds to the real parsing path.
     """
     svc = AnthropicService(api_key="sk-ant-test-key")
     svc.client = MagicMock()
-    svc.client.messages.create.return_value = fake_response
+    svc.client.messages.stream.return_value = anthropic_stream(fake_response)
     return svc
 
 
@@ -241,11 +243,11 @@ class TestAnthropicParsing:
             _anthropic_response(content_blocks=None, stop_reason="end_turn")
         )
         # content_blocks=None means the builder default fires; force None:
-        svc.client.messages.create.return_value = types.SimpleNamespace(
+        svc.client.messages.stream.return_value = anthropic_stream(types.SimpleNamespace(
             content=None,
             usage=types.SimpleNamespace(input_tokens=3, output_tokens=0),
             stop_reason="end_turn",
-        )
+        ))
         out = svc.generate(prompt="frage", model_name="claude-haiku-4-5-20251001")
 
         assert out["content"] == ""
@@ -339,7 +341,7 @@ class TestModelNameRequired:
             args["json_schema"] = {"type": "object"}
         with pytest.raises(ValueError, match="model_name is required"):
             getattr(svc, method)(**args)
-        svc.client.messages.create.assert_not_called()
+        svc.client.messages.stream.assert_not_called()
 
     def test_google_and_grok_without_a_model_name_raise(self):
         from ai_services.google_service import GoogleService

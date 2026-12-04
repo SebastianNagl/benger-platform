@@ -23,6 +23,15 @@ from ai_services.request_capture import (  # noqa: E402
 from mock_chat_server import mock_chat_server  # noqa: E402
 from system_profile import parameters_sent  # noqa: E402
 
+
+@pytest.fixture(autouse=True)
+def _instant_backoff(monkeypatch):
+    """The mock answers in the OpenAI shape, which the Anthropic and Gemini
+    streams cannot read: their retry decorator tries once more, at once."""
+    from ai_services import base_service
+
+    monkeypatch.setattr(base_service, "_sleep", lambda delay: None)
+
 SYSTEM = (
     'Du bist Schlichterin für Mietsachen. Antworte nur mit JSON:\n{"anteil": <Zahl>}'
 )
@@ -340,31 +349,35 @@ def test_filled_coerced_and_dropped_knobs_are_recorded_as_sent():
 
     from ai_services.openai_service import OpenAIService
 
+    def _first_body(server, call):
+        # The mock answers in the OpenAI shape, which the Anthropic and
+        # Gemini streams cannot read: they retry once, with the same body.
+        sent = len(server.bodies)
+        out = call()
+        return out, server.json_bodies()[sent]
+
     with mock_chat_server() as server:
-        server.reply("{}")
-        server.reply("{}")
-        server.reply("{}")
-        _, anthropic = _call(
+        (_, anthropic), wire_anthropic = _first_body(server, lambda: _call(
             _sdk_service("anthropic", server.base_url),
             model_name="claude-sonnet-4-5",
             temperature=0.2,
             max_tokens=300,
             thinking_budget=2048,
-        )
-        _, google = _call(
+        ))
+        (_, google), wire_google = _first_body(server, lambda: _call(
             _sdk_service("google", server.base_url),
             model_name="gemini-2.5-flash",
             temperature=0.2,
             max_tokens=300,
-        )
+        ))
+        server.reply("{}")
         openai_service = OpenAIService(api_key="test-key")
         openai_service.client = OpenAI(
             api_key="test-key", base_url=server.base_url, max_retries=0
         )
-        _, gpt5 = _call(
+        (_, gpt5), wire_gpt5 = _first_body(server, lambda: _call(
             openai_service, model_name="gpt-5", temperature=0.2, max_tokens=300
-        )
-    wire_anthropic, wire_google, wire_gpt5 = server.json_bodies()
+        ))
 
     assert anthropic[0]["body"] == wire_anthropic
     assert wire_anthropic["temperature"] == 0.2 and "extra_body" not in wire_anthropic
@@ -438,13 +451,15 @@ def test_sdk_kwargs_are_kept_when_nothing_reaches_httpx():
     from ai_services.request_capture import _jsonable
 
     service = AnthropicService(api_key="test-key")
-    create = _KeepKwargs()
-    service.client = type("C", (), {"messages": type("M", (), {"create": create})()})()
+    stream = _KeepKwargs()
+    service.client = type("C", (), {"messages": type("M", (), {"stream": stream})()})()
     _, captured = _call(
         service, model_name="claude-x", max_tokens=300, continuation=CONTINUATION
     )
-    [kwargs] = create.calls
+    [kwargs] = stream.calls
     assert captured[0]["capture"] == "sdk_kwargs"
+    # The record is the request; the client's time limits are no part of it.
+    kwargs.pop("timeout")
     assert captured[0]["body"] == _jsonable(kwargs)
     assert build_request_record(captured)["messages"] == EXPECTED_MESSAGES
 
@@ -455,7 +470,7 @@ def test_google_single_prompt_keeps_the_plain_contents():
     service = GoogleService(api_key="test-key")
     keep = _KeepKwargs()
     service.client = type(
-        "C", (), {"models": type("M", (), {"generate_content": keep})()}
+        "C", (), {"models": type("M", (), {"generate_content_stream": keep})()}
     )()
     _call(service, model_name="gemini-x")
     assert keep.calls[-1]["contents"] == USER

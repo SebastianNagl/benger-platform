@@ -165,10 +165,15 @@ ANTHROPIC_CASES = [
     ("exhausted credit 400", lambda: _anthropic_status(anthropic.BadRequestError, 400, "Your credit balance is too low to access the Anthropic API.", "invalid_request_error"), False, "api_error"),
     ("context length 400", lambda: _anthropic_status(anthropic.BadRequestError, 400, "prompt is too long: 250000 tokens > 200000 maximum context length", "invalid_request_error"), False, "context_length"),
     ("rate limit 429", lambda: _anthropic_status(anthropic.RateLimitError, 429, "Number of request tokens has exceeded your rate limit", "rate_limit_error"), True, "rate_limit"),
-    ("server error 500", lambda: _anthropic_status(anthropic.InternalServerError, 500, "Internal server error", "api_error"), True, "api_error"),
-    ("overloaded 529", lambda: _anthropic_status(anthropic.APIStatusError, 529, "Overloaded", "overloaded_error"), True, "api_error"),
-    ("timeout", lambda: anthropic.APITimeoutError(request=_anthropic_request()), True, "timeout"),
-    ("connection error", lambda: anthropic.APIConnectionError(request=_anthropic_request()), True, "api_error"),
+]
+# Like the OpenAI client, the Anthropic, Google and Mistral clients retry a
+# 5xx or a dropped connection once only (a timeout too, see
+# test_timeout_is_retried_once) and then mark the response not retryable
+# (test_sdk_client_transient_error_is_retried_once).
+ANTHROPIC_ONE_RETRY_CASES = [
+    ("server error 500", lambda: _anthropic_status(anthropic.InternalServerError, 500, "Internal server error", "api_error"), "api_error"),
+    ("overloaded 529", lambda: _anthropic_status(anthropic.APIStatusError, 529, "Overloaded", "overloaded_error"), "api_error"),
+    ("connection error", lambda: anthropic.APIConnectionError(request=_anthropic_request()), "api_error"),
 ]
 
 GOOGLE_CASES = [
@@ -176,9 +181,11 @@ GOOGLE_CASES = [
     ("forbidden 403", lambda: _genai(genai_errors.ClientError, 403, "PERMISSION_DENIED", "Permission denied on resource project"), False, "auth"),
     ("unknown model 404", lambda: _genai(genai_errors.ClientError, 404, "NOT_FOUND", "models/gemini-9 is not found for API version v1beta"), False, "api_error"),
     ("resource exhausted 429", lambda: _genai(genai_errors.ClientError, 429, "RESOURCE_EXHAUSTED", "Resource has been exhausted (e.g. check quota)."), True, "rate_limit"),
-    ("server error 500", lambda: _genai(genai_errors.ServerError, 500, "INTERNAL", "An internal error has occurred."), True, "api_error"),
-    ("unavailable 503", lambda: _genai(genai_errors.ServerError, 503, "UNAVAILABLE", "The model is overloaded. Please try again later."), True, "api_error"),
     ("prompt blocked", lambda: ValueError("Google blocked this request due to content policy: PROHIBITED_CONTENT."), False, "content_filter"),
+]
+GOOGLE_ONE_RETRY_CASES = [
+    ("server error 500", lambda: _genai(genai_errors.ServerError, 500, "INTERNAL", "An internal error has occurred."), "api_error"),
+    ("unavailable 503", lambda: _genai(genai_errors.ServerError, 503, "UNAVAILABLE", "The model is overloaded. Please try again later."), "api_error"),
 ]
 
 MISTRAL_CASES = [
@@ -186,7 +193,9 @@ MISTRAL_CASES = [
     ("unknown model 400", lambda: _mistral(400, '{"object":"error","message":"Invalid model: mistral-9","type":"invalid_model","code":"1500"}'), False, "api_error"),
     ("unknown model 404", lambda: _mistral(404, '{"object":"error","message":"Not Found"}'), False, "api_error"),
     ("rate limit 429", lambda: _mistral(429, '{"message":"Requests rate limit exceeded"}'), True, "rate_limit"),
-    ("server error 503", lambda: _mistral(503, '{"message":"Service unavailable"}'), True, "api_error"),
+]
+MISTRAL_ONE_RETRY_CASES = [
+    ("server error 503", lambda: _mistral(503, '{"message":"Service unavailable"}'), "api_error"),
 ]
 
 COHERE_CASES = [
@@ -268,7 +277,6 @@ def _run_anthropic(exc, monkeypatch, calls=None):
     fail = _failing(exc, [] if calls is None else calls)
     svc = anthropic_mod.AnthropicService(api_key="sk-ant-test")
     svc.client = MagicMock()
-    svc.client.messages.create.side_effect = fail
     svc.client.messages.stream.side_effect = fail
     return svc.generate("q", "s", model_name="claude-sonnet-4-5")
 
@@ -277,7 +285,7 @@ def _run_google(exc, monkeypatch, calls=None):
     fail = _failing(exc, [] if calls is None else calls)
     svc = google_mod.GoogleService(api_key="google-test")
     svc.client = MagicMock()
-    svc.client.models.generate_content.side_effect = fail
+    svc.client.models.generate_content_stream.side_effect = fail
     return svc.generate("q", "s", model_name="gemini-2.5-flash")
 
 
@@ -285,7 +293,7 @@ def _run_mistral(exc, monkeypatch, calls=None):
     fail = _failing(exc, [] if calls is None else calls)
     svc = mistral_mod.MistralService(api_key="mistral-test")
     svc.client = MagicMock()
-    svc.client.chat.complete.side_effect = fail
+    svc.client.chat.stream.side_effect = fail
     return svc.generate("q", "s", model_name="mistral-large-latest")
 
 
@@ -534,6 +542,26 @@ def test_http_path_transient_errors_keep_backoff(run, factory, monkeypatch, reco
             lambda: _openai_status(openai.InternalServerError, 504, "Gateway Timeout"),
             id="openai-gateway-504",
         ),
+        pytest.param(
+            _run_anthropic,
+            lambda: anthropic.APITimeoutError(request=_anthropic_request()),
+            id="anthropic-timeout",
+        ),
+        pytest.param(
+            _run_anthropic,
+            lambda: _anthropic_status(anthropic.InternalServerError, 504, "Gateway Timeout"),
+            id="anthropic-gateway-504",
+        ),
+        pytest.param(
+            _run_google,
+            lambda: _genai(genai_errors.ServerError, 504, "DEADLINE_EXCEEDED", "Gateway Timeout"),
+            id="google-gateway-504",
+        ),
+        pytest.param(
+            _run_mistral,
+            lambda: _mistral(504, '{"message":"Gateway Timeout"}'),
+            id="mistral-gateway-504",
+        ),
     ],
 )
 def test_timeout_is_retried_once(run, factory, monkeypatch, recorded_backoff):
@@ -556,17 +584,26 @@ def test_timeout_is_retried_once(run, factory, monkeypatch, recorded_backoff):
 
 
 @pytest.mark.parametrize(
-    "factory, error_type",
-    [pytest.param(f, t, id=label) for label, f, t in OPENAI_ONE_RETRY_CASES],
+    "run, factory, error_type",
+    [
+        pytest.param(run, f, t, id=f"{name}-{label}")
+        for name, run, cases in (
+            ("openai", _run_openai, OPENAI_ONE_RETRY_CASES),
+            ("anthropic", _run_anthropic, ANTHROPIC_ONE_RETRY_CASES),
+            ("google", _run_google, GOOGLE_ONE_RETRY_CASES),
+            ("mistral", _run_mistral, MISTRAL_ONE_RETRY_CASES),
+        )
+        for label, f, t in cases
+    ],
 )
-def test_openai_transient_error_is_retried_once(factory, error_type, monkeypatch, recorded_backoff):
-    # Only a rate limit gets the OpenAI client's full backoff; every other
+def test_sdk_client_transient_error_is_retried_once(run, factory, error_type, monkeypatch, recorded_backoff):
+    # Only a rate limit gets the SDK clients' full backoff; every other
     # transient error gets one retry, and the response then tells a caller
     # with its own retry loop that the retry is spent.
     assert classify_retryable(factory()) is True
     calls: list = []
 
-    result = _run_openai(factory(), monkeypatch, calls)
+    result = run(factory(), monkeypatch, calls)
 
     assert result["success"] is False
     assert result["metadata"]["error_type"] == error_type
@@ -697,7 +734,9 @@ class TestGoogleEmptyResponse:
     def _generate(self, finish_reason):
         svc = google_mod.GoogleService(api_key="google-test")
         svc.client = MagicMock()
-        svc.client.models.generate_content.return_value = self._empty_response(finish_reason)
+        svc.client.models.generate_content_stream.return_value = [
+            self._empty_response(finish_reason)
+        ]
         return svc.generate("q", "s", model_name="gemini-2.5-flash")
 
     def test_safety_block_is_not_retryable(self):
@@ -740,12 +779,14 @@ _MESSAGE_START = (
 
 
 @pytest.mark.parametrize(
-    "error_type, retryable",
+    "error_type, retried",
     [("overloaded_error", True), ("api_error", True), ("invalid_request_error", False)],
 )
-def test_anthropic_midstream_error_after_200(error_type, retryable):
-    # A large max_tokens takes the messages.stream path; the API has already
-    # answered 200 when it sends the error event.
+def test_anthropic_midstream_error_after_200(error_type, retried, recorded_backoff):
+    # The call streams; the API has already answered 200 when it sends the
+    # error event, so only the event's error type says whether a later
+    # attempt can get past it. Such an error gets the one retry of a
+    # transient error; the response then says that retry is spent.
     error_event = '{"type":"error","error":{"type":"%s","message":"Overloaded"}}' % error_type
     svc = anthropic_mod.AnthropicService(api_key="sk-ant-test")
     svc.client = _anthropic_sse_client([("message_start", _MESSAGE_START), ("error", error_event)])
@@ -753,7 +794,9 @@ def test_anthropic_midstream_error_after_200(error_type, retryable):
     result = svc.generate("q", "s", model_name="claude-sonnet-4-5", max_tokens=20000)
 
     assert result["success"] is False
-    assert result["metadata"]["retryable"] is retryable
+    assert result["metadata"]["retryable"] is False
+    assert result["metadata"]["retry_count"] == (2 if retried else 1)
+    assert result["metadata"].get("retry_stop_reason") == ("transient_retried" if retried else None)
 
 
 @pytest.mark.parametrize(
@@ -766,7 +809,7 @@ def test_anthropic_midstream_error_after_200(error_type, retryable):
     ],
     ids=["remote-protocol-error", "read-error"],
 )
-def test_anthropic_stream_dropped_after_200_is_retryable(drop):
+def test_anthropic_stream_dropped_after_200_is_retried_once(drop, recorded_backoff):
     # The SDK wraps only failures of the initial request; a connection that
     # drops while the 200 stream is read surfaces as the raw httpx error.
     import httpx2
@@ -791,4 +834,6 @@ def test_anthropic_stream_dropped_after_200_is_retryable(drop):
     result = svc.generate("q", "s", model_name="claude-sonnet-4-5", max_tokens=20000)
 
     assert result["success"] is False
-    assert result["metadata"]["retryable"] is True
+    assert result["metadata"]["retry_count"] == 2
+    assert result["metadata"]["retryable"] is False
+    assert result["metadata"]["retry_stop_reason"] == "transient_retried"

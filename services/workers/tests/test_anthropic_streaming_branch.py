@@ -1,18 +1,21 @@
-"""AnthropicService.generate() streaming branch (large output budgets).
+"""AnthropicService streams every call, whatever its output budget.
 
-Non-streaming Anthropic requests are bound by a ~10-minute wall and the
-SDK refuses big ``max_tokens`` outright — long generations (v3
-Bewertungsbogen documents run 20k+ output tokens) hard-fail without
-streaming. ``generate()`` therefore streams for ``max_tokens >= 16384``
-and accumulates the identical final message, so response parsing is
-shared between both paths. These tests pin the branch cut-over and the
-streamed-path parsing.
+Non-streamed Anthropic requests used to be sent for ``max_tokens < 16384``
+(and always on the structured path). Such a request sends nothing until the
+whole answer is done, so a gateway on the way cuts a long one off, and the
+SDK refuses big ``max_tokens`` outright. Every call now streams and the SDK
+accumulates the same final message, so the parsing is unchanged. These
+tests pin that no call takes the non-streamed path and that the streamed
+message is parsed as before.
 """
 
 import types
 from unittest.mock import MagicMock
 
+import pytest
+
 from ai_services.anthropic_service import AnthropicService
+from sdk_stream_fakes import anthropic_stream
 
 
 def _final_message(*, text, input_tokens=100, output_tokens=200, stop_reason="end_turn"):
@@ -25,52 +28,41 @@ def _final_message(*, text, input_tokens=100, output_tokens=200, stop_reason="en
     )
 
 
-class _FakeStream:
-    """Duck-type of ``client.messages.stream(...)``: context manager with a
-    ``text_stream`` iterator and ``get_final_message()``."""
-
-    def __init__(self, final):
-        self._final = final
-        self.text_stream = iter(["chunk1", "chunk2"])
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc):
-        return False
-
-    def get_final_message(self):
-        return self._final
-
-
 def _service(final_message):
     svc = AnthropicService(api_key="sk-ant-test-key")
     svc.client = MagicMock()
-    svc.client.messages.stream.return_value = _FakeStream(final_message)
-    svc.client.messages.create.return_value = final_message
+    svc.client.messages.stream.return_value = anthropic_stream(final_message)
     return svc
 
 
-def test_large_budget_uses_streaming_path():
+@pytest.mark.parametrize("max_tokens", [1000, 8000, 32000])
+def test_every_budget_streams(max_tokens):
     svc = _service(_final_message(text="streamed doc"))
     result = svc.generate(
-        prompt="p", system_prompt="s", model_name="claude-sonnet-4-6", max_tokens=32000
+        prompt="p", system_prompt="s", model_name="claude-sonnet-4-6", max_tokens=max_tokens
     )
     assert svc.client.messages.stream.called
     assert not svc.client.messages.create.called
     assert result["success"] is True
     assert result["content"] == "streamed doc"
-    assert result["usage"]["completion_tokens"] == 200
+    assert result["usage"] == {"prompt_tokens": 100, "completion_tokens": 200, "total_tokens": 300}
+    assert result["metadata"]["streamed"] is True
 
 
-def test_small_budget_stays_non_streaming():
-    svc = _service(_final_message(text="direct doc"))
-    result = svc.generate(
-        prompt="p", system_prompt="s", model_name="claude-sonnet-4-6", max_tokens=8000
+def test_structured_path_streams():
+    svc = _service(_final_message(text='{"score": 3}'))
+    result = svc.generate_structured(
+        prompt="p",
+        system_prompt="s",
+        json_schema={"type": "object"},
+        model_name="claude-sonnet-4-6",
+        max_tokens=4000,
     )
-    assert svc.client.messages.create.called
-    assert not svc.client.messages.stream.called
-    assert result["content"] == "direct doc"
+    assert svc.client.messages.stream.called
+    assert not svc.client.messages.create.called
+    assert result["content"] == '{"score": 3}'
+    assert result["metadata"]["structured_output"] is True
+    assert result["metadata"]["streamed"] is True
 
 
 def test_streamed_truncation_flag_survives_parsing():
@@ -82,3 +74,15 @@ def test_streamed_truncation_flag_survives_parsing():
     )
     assert result["metadata"]["finish_reason"] == "max_tokens"
     assert result["metadata"]["truncated"] is True
+
+
+def test_the_sdk_read_timeout_is_the_silence_limit():
+    """The SDK's read timeout bounds silence (before the first event and
+    between two events), not the whole answer."""
+    from ai_services import sdk_stream
+
+    svc = _service(_final_message(text="x"))
+    svc.generate(prompt="p", model_name="claude-sonnet-4-6")
+    timeout = svc.client.messages.stream.call_args.kwargs["timeout"]
+    assert timeout.read == sdk_stream.SILENCE_TIMEOUT_SECONDS
+    assert timeout.connect == sdk_stream.CONNECT_TIMEOUT_SECONDS

@@ -440,9 +440,9 @@ class UserSpecificAnthropicService(AnthropicService):
         self.api_key = api_key
         if self.api_key:
             try:
-                import anthropic
+                from .anthropic_service import anthropic_client
 
-                self.client = anthropic.Anthropic(api_key=self.api_key)
+                self.client = anthropic_client(self.api_key)
                 logger.info("✅ User-specific Anthropic client initialized")
             except Exception as e:
                 logger.error(f"❌ Failed to initialize user-specific Anthropic client: {e}")
