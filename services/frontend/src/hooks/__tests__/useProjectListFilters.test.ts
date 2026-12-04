@@ -1,6 +1,6 @@
 /**
  * Tests for useProjectListFilters: the project list's filters are restored
- * per user and per view, a blocked or corrupt storage falls back to the
+ * per user, a blocked or corrupt storage falls back to the
  * defaults, and a reset forgets the stored entry.
  *
  * @jest-environment jsdom
@@ -10,14 +10,11 @@ import { act, renderHook } from '@testing-library/react'
 import {
   DEFAULT_PROJECT_LIST_FILTERS,
   isDefaultProjectListFilters,
-  LEGACY_INCLUDE_ALL_PRIVATE_KEY,
   projectListFiltersStorageKey,
   useProjectListFilters,
-  type ProjectListView,
 } from '../useProjectListFilters'
 
-const key = (view: ProjectListView = 'active', user = 'user-1') =>
-  projectListFiltersStorageKey(user, view)
+const key = (user = 'user-1') => projectListFiltersStorageKey(user)
 
 describe('useProjectListFilters', () => {
   beforeEach(() => {
@@ -26,9 +23,7 @@ describe('useProjectListFilters', () => {
   })
 
   it('starts from the defaults when nothing is stored', () => {
-    const { result } = renderHook(() =>
-      useProjectListFilters('user-1', 'active'),
-    )
+    const { result } = renderHook(() => useProjectListFilters('user-1'))
 
     expect(result.current.ready).toBe(true)
     expect(result.current.filters).toEqual(DEFAULT_PROJECT_LIST_FILTERS)
@@ -43,38 +38,30 @@ describe('useProjectListFilters', () => {
     }
     window.localStorage.setItem(key(), JSON.stringify(stored))
 
-    const { result } = renderHook(() =>
-      useProjectListFilters('user-1', 'active'),
-    )
+    const { result } = renderHook(() => useProjectListFilters('user-1'))
 
     expect(result.current.ready).toBe(true)
     expect(result.current.filters).toEqual(stored)
   })
 
-  it('keeps users and views apart', () => {
+  it('keeps users apart', () => {
     window.localStorage.setItem(
-      key('active', 'user-1'),
+      key('user-1'),
       JSON.stringify({ search: 'mine' }),
     )
 
-    const otherUser = renderHook(() =>
-      useProjectListFilters('user-2', 'active'),
-    )
-    const otherView = renderHook(() =>
-      useProjectListFilters('user-1', 'archived'),
-    )
+    const { result } = renderHook(() => useProjectListFilters('user-2'))
 
-    expect(otherUser.result.current.filters.search).toBe('')
-    expect(otherView.result.current.filters.search).toBe('')
+    expect(result.current.filters.search).toBe('')
   })
 
   it('switches to the filters of the next user when the user changes', () => {
     window.localStorage.setItem(
-      key('active', 'user-2'),
+      key('user-2'),
       JSON.stringify({ sortField: 'progress' }),
     )
     const { result, rerender } = renderHook(
-      ({ user }) => useProjectListFilters(user, 'active'),
+      ({ user }) => useProjectListFilters(user),
       { initialProps: { user: 'user-1' } },
     )
     expect(result.current.filters.sortField).toBe('created_at')
@@ -96,9 +83,7 @@ describe('useProjectListFilters', () => {
       }),
     )
 
-    const { result } = renderHook(() =>
-      useProjectListFilters('user-1', 'active'),
-    )
+    const { result } = renderHook(() => useProjectListFilters('user-1'))
 
     expect(result.current.filters).toEqual(DEFAULT_PROJECT_LIST_FILTERS)
   })
@@ -106,9 +91,7 @@ describe('useProjectListFilters', () => {
   it('falls back to the defaults on a corrupt entry', () => {
     window.localStorage.setItem(key(), '{not json')
 
-    const { result } = renderHook(() =>
-      useProjectListFilters('user-1', 'active'),
-    )
+    const { result } = renderHook(() => useProjectListFilters('user-1'))
 
     expect(result.current.ready).toBe(true)
     expect(result.current.filters).toEqual(DEFAULT_PROJECT_LIST_FILTERS)
@@ -125,9 +108,7 @@ describe('useProjectListFilters', () => {
       throw new Error('SecurityError')
     })
 
-    const { result } = renderHook(() =>
-      useProjectListFilters('user-1', 'active'),
-    )
+    const { result } = renderHook(() => useProjectListFilters('user-1'))
     expect(result.current.ready).toBe(true)
     expect(result.current.filters).toEqual(DEFAULT_PROJECT_LIST_FILTERS)
 
@@ -137,9 +118,7 @@ describe('useProjectListFilters', () => {
   })
 
   it('persists changes and merges partial updates', () => {
-    const { result } = renderHook(() =>
-      useProjectListFilters('user-1', 'active'),
-    )
+    const { result } = renderHook(() => useProjectListFilters('user-1'))
 
     act(() => result.current.setFilters({ sortField: 'title' }))
     act(() => result.current.setFilters({ sortOrder: 'asc' }))
@@ -159,9 +138,7 @@ describe('useProjectListFilters', () => {
       key(),
       JSON.stringify({ search: 'x', includeAllPrivate: true }),
     )
-    const { result } = renderHook(() =>
-      useProjectListFilters('user-1', 'active'),
-    )
+    const { result } = renderHook(() => useProjectListFilters('user-1'))
 
     act(() => result.current.resetFilters())
 
@@ -169,39 +146,8 @@ describe('useProjectListFilters', () => {
     expect(window.localStorage.getItem(key())).toBeNull()
   })
 
-  it('reads the former browser-wide private toggle, then drops it on the next change', () => {
-    window.localStorage.setItem(LEGACY_INCLUDE_ALL_PRIVATE_KEY, 'true')
-
-    const { result } = renderHook(() =>
-      useProjectListFilters('user-1', 'active'),
-    )
-    expect(result.current.filters.includeAllPrivate).toBe(true)
-
-    act(() => result.current.setFilters({ search: 'x' }))
-
-    expect(
-      window.localStorage.getItem(LEGACY_INCLUDE_ALL_PRIVATE_KEY),
-    ).toBeNull()
-    expect(JSON.parse(window.localStorage.getItem(key())!)).toMatchObject({
-      includeAllPrivate: true,
-      search: 'x',
-    })
-  })
-
-  it('does not apply the former private toggle to the deleted view', () => {
-    window.localStorage.setItem(LEGACY_INCLUDE_ALL_PRIVATE_KEY, 'true')
-
-    const { result } = renderHook(() =>
-      useProjectListFilters('user-1', 'deleted'),
-    )
-
-    expect(result.current.filters.includeAllPrivate).toBe(false)
-  })
-
   it('applies but does not store filters without a signed-in user', () => {
-    const { result } = renderHook(() =>
-      useProjectListFilters(undefined, 'active'),
-    )
+    const { result } = renderHook(() => useProjectListFilters(undefined))
     expect(result.current.ready).toBe(true)
 
     act(() => result.current.setFilters({ search: 'guest' }))

@@ -130,8 +130,7 @@ jest.mock('@/components/shared/ToggleSwitch', () => ({
   ),
 }))
 
-const LEGACY_KEY = 'projects-include-all-private'
-const STORAGE_KEY = 'project-list-filters:user-1:active'
+const STORAGE_KEY = 'project-list-filters:user-1'
 
 describe('ProjectListTable — superadmin private-projects toggle', () => {
   const mockFetchProjects = jest.fn()
@@ -220,23 +219,29 @@ describe('ProjectListTable — superadmin private-projects toggle', () => {
     )
   })
 
-  it('reads the former browser-wide toggle until the next change', () => {
+  it('applies the stored scope to the archived list but not to the deleted list', () => {
     mockUser.current = { id: 'user-1', is_superadmin: true }
-    window.localStorage.setItem(LEGACY_KEY, 'true')
+    storeFilters({ includeAllPrivate: true })
 
-    render(<ProjectListTable />)
-
-    expect(screen.getByTestId('superadmin-private-toggle')).toHaveAttribute(
-      'aria-checked',
-      'true',
-    )
-    expect(mockFetchProjects).toHaveBeenCalledTimes(1)
-    expect(mockFetchProjects).toHaveBeenCalledWith(
+    const { unmount } = render(<ProjectListTable showArchivedOnly />)
+    expect(mockFetchProjects).toHaveBeenLastCalledWith(
       undefined,
       undefined,
-      false,
+      true,
       true,
       false,
+    )
+    unmount()
+    mockFetchProjects.mockClear()
+
+    render(<ProjectListTable showDeletedOnly />)
+    expect(screen.getByTestId('filter-indicator')).toHaveTextContent('inactive')
+    expect(mockFetchProjects).toHaveBeenLastCalledWith(
+      undefined,
+      undefined,
+      false,
+      false,
+      true,
     )
   })
 
@@ -259,7 +264,6 @@ describe('ProjectListTable — superadmin private-projects toggle', () => {
 
   it('flipping the toggle calls fetchProjects(includeAllPrivate=true) and persists it per user', async () => {
     mockUser.current = { id: 'user-1', is_superadmin: true }
-    window.localStorage.setItem(LEGACY_KEY, 'false')
     const user = userEvent.setup()
     render(<ProjectListTable />)
 
@@ -287,7 +291,6 @@ describe('ProjectListTable — superadmin private-projects toggle', () => {
     expect(JSON.parse(window.localStorage.getItem(STORAGE_KEY)!)).toMatchObject(
       { includeAllPrivate: true },
     )
-    expect(window.localStorage.getItem(LEGACY_KEY)).toBeNull()
   })
 
   it('reset returns to the defaults and forgets the stored filters', async () => {

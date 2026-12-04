@@ -110,8 +110,8 @@ export function ProjectListTable({
     setPageSize,
   } = useProjectStore()
 
-  // Search, sort and the private-projects scope, restored per user and view
-  // so they survive opening a project and coming back. Nothing is fetched
+  // Search, sort and the private-projects scope, restored per user and
+  // shared by the active, archived and deleted lists, so they survive opening a project and coming back. Nothing is fetched
   // until they are restored (`filtersReady`): the toolbar, its active-filter
   // dot and the request must all come from these same values.
   const {
@@ -119,10 +119,7 @@ export function ProjectListTable({
     ready: filtersReady,
     setFilters,
     resetFilters,
-  } = useProjectListFilters(
-    user?.id,
-    showDeletedOnly ? 'deleted' : showArchivedOnly ? 'archived' : 'active',
-  )
+  } = useProjectListFilters(user?.id)
   const { sortField, sortOrder, search: localSearchQuery } = filters
   const setSortField = (sortField: SortField) => setFilters({ sortField })
   const setSortOrder = (sortOrder: SortOrder) => setFilters({ sortOrder })
@@ -198,7 +195,7 @@ export function ProjectListTable({
   const searchRestoredRef = useRef(false)
   useEffect(() => {
     if (!filtersReady) {
-      // Another user or view: hand its restored search over at once too.
+      // Another user: hand their restored search over at once too.
       searchRestoredRef.current = false
       return
     }

@@ -387,22 +387,18 @@ describe('ProjectListTable Search Functionality', () => {
       jest.useRealTimers()
     })
 
-    it('keeps a search per view when switching between archived and active projects', () => {
+    it('should preserve search value when switching between archived and active projects', () => {
       const { rerender } = render(<ProjectListTable showArchivedOnly={false} />)
 
-      fireEvent.change(screen.getByTestId('filter-toolbar-search'), {
-        target: { value: 'active test' },
-      })
+      const searchInput = screen.getByTestId('filter-toolbar-search')
+      fireEvent.change(searchInput, { target: { value: 'archived test' } })
 
-      // The archived view has its own filters, none stored yet.
+      // Switch to archived view
       rerender(<ProjectListTable showArchivedOnly={true} />)
-      expect(screen.getByTestId('filter-toolbar-search')).toHaveValue('')
 
-      // Back on the active view, its search is restored.
-      rerender(<ProjectListTable showArchivedOnly={false} />)
-      expect(screen.getByTestId('filter-toolbar-search')).toHaveValue(
-        'active test',
-      )
+      // Search value should still be present
+      const updatedInput = screen.getByTestId('filter-toolbar-search')
+      expect(updatedInput).toHaveValue('archived test')
     })
   })
 

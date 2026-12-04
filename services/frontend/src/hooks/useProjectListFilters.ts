@@ -1,8 +1,8 @@
 /**
  * useProjectListFilters - the filters of a project list (search, sort and
- * the superadmin "show all private projects" scope), kept per user and per
- * list view in localStorage so they survive navigating into a project and
- * back, or a reload.
+ * the superadmin "show all private projects" scope), kept per user in
+ * localStorage so they survive navigating into a project and back, or a
+ * reload. The active, archived and deleted lists share them.
  *
  * The list must not fetch before `ready` is true: until the stored filters
  * are read, `filters` holds the defaults, and a fetch with them would show a
@@ -14,7 +14,6 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 export type ProjectSortField =
   'title' | 'organization' | 'created_at' | 'task_count' | 'progress'
 export type ProjectSortOrder = 'asc' | 'desc'
-export type ProjectListView = 'active' | 'archived' | 'deleted'
 
 export interface ProjectListFilters {
   search: string
@@ -39,16 +38,8 @@ const SORT_FIELDS: readonly ProjectSortField[] = [
 ]
 const SORT_ORDERS: readonly ProjectSortOrder[] = ['asc', 'desc']
 
-// The private-projects toggle was once stored alone, for every user of the
-// browser. It is read as a fallback for the active and archived lists until
-// the first write under the new key removes it.
-export const LEGACY_INCLUDE_ALL_PRIVATE_KEY = 'projects-include-all-private'
-
-export function projectListFiltersStorageKey(
-  userId: string,
-  view: ProjectListView,
-): string {
-  return `project-list-filters:${userId}:${view}`
+export function projectListFiltersStorageKey(userId: string): string {
+  return `project-list-filters:${userId}`
 }
 
 /** Stored value -> valid filters; anything unknown falls back to the default. */
@@ -72,21 +63,12 @@ function sanitize(raw: unknown): ProjectListFilters {
   }
 }
 
-export function readProjectListFilters(
-  userId: string,
-  view: ProjectListView,
-): ProjectListFilters {
+export function readProjectListFilters(userId: string): ProjectListFilters {
   try {
     const stored = window.localStorage.getItem(
-      projectListFiltersStorageKey(userId, view),
+      projectListFiltersStorageKey(userId),
     )
     if (stored !== null) return sanitize(JSON.parse(stored))
-    if (
-      view !== 'deleted' &&
-      window.localStorage.getItem(LEGACY_INCLUDE_ALL_PRIVATE_KEY) === 'true'
-    ) {
-      return { ...DEFAULT_PROJECT_LIST_FILTERS, includeAllPrivate: true }
-    }
   } catch {
     // Storage blocked (private mode, disabled site data) or a corrupt
     // entry: fall back to the defaults.
@@ -94,19 +76,14 @@ export function readProjectListFilters(
   return DEFAULT_PROJECT_LIST_FILTERS
 }
 
-function writeProjectListFilters(
-  userId: string,
-  view: ProjectListView,
-  filters: ProjectListFilters,
-) {
+function writeProjectListFilters(userId: string, filters: ProjectListFilters) {
   try {
-    const key = projectListFiltersStorageKey(userId, view)
+    const key = projectListFiltersStorageKey(userId)
     if (isDefaultProjectListFilters(filters)) {
       window.localStorage.removeItem(key)
     } else {
       window.localStorage.setItem(key, JSON.stringify(filters))
     }
-    window.localStorage.removeItem(LEGACY_INCLUDE_ALL_PRIVATE_KEY)
   } catch {
     // Persistence is a convenience; the filters still apply in this visit.
   }
@@ -123,12 +100,9 @@ export function isDefaultProjectListFilters(
   )
 }
 
-export function useProjectListFilters(
-  userId: string | undefined,
-  view: ProjectListView,
-) {
-  const key = userId ? projectListFiltersStorageKey(userId, view) : null
-  // `restoredFor` names the user/view whose stored filters `filters` holds
+export function useProjectListFilters(userId: string | undefined) {
+  const key = userId ? projectListFiltersStorageKey(userId) : null
+  // `restoredFor` names the user whose stored filters `filters` holds
   // (undefined before the first read), so a user switch is not ready until
   // that user's filters are read.
   const [state, setState] = useState<{
@@ -143,21 +117,21 @@ export function useProjectListFilters(
   // and reading it in the first client render would break hydration.
   useEffect(() => {
     const filters = userId
-      ? readProjectListFilters(userId, view)
+      ? readProjectListFilters(userId)
       : DEFAULT_PROJECT_LIST_FILTERS
     filtersRef.current = filters
     // eslint-disable-next-line react-hooks/set-state-in-effect -- Intentional: hydration-safe restore from localStorage
     setState({ restoredFor: key, filters })
-  }, [key, userId, view])
+  }, [key, userId])
 
   const setFilters = useCallback(
     (update: Partial<ProjectListFilters>) => {
       const filters = { ...filtersRef.current, ...update }
       filtersRef.current = filters
-      if (userId) writeProjectListFilters(userId, view, filters)
+      if (userId) writeProjectListFilters(userId, filters)
       setState((prev) => ({ ...prev, filters }))
     },
-    [userId, view],
+    [userId],
   )
 
   const resetFilters = useCallback(() => {
