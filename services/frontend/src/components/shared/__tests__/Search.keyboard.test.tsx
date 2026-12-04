@@ -158,6 +158,34 @@ describe('Search keyboard handling', () => {
     },
   )
 
+  // No waitFor below: the search must be gone, with focus back, as soon as
+  // the key is handled, not after a closing animation. Until then the
+  // hidden dialog kept focus, so keys typed right after landed in it.
+  it.each([
+    ['Escape', '{Escape}'],
+    ['Meta+K', '{Meta>}k{/Meta}'],
+    ['Control+K', '{Control>}k{/Control}'],
+  ])(
+    'closes at once on %s pressed right after opening',
+    async (_name, closeKeys) => {
+      const user = userEvent.setup()
+      renderWithOutsideButton()
+      const elsewhere = screen.getByRole('button', { name: 'Elsewhere' })
+      elsewhere.focus()
+
+      await user.keyboard('{Meta>}k{/Meta}')
+      expect(screen.getByRole('dialog')).toBeInTheDocument()
+      await user.keyboard(closeKeys)
+
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      expect(elsewhere).toHaveFocus()
+
+      // The next key goes to the page, not to a hidden search input.
+      await user.keyboard('x')
+      expect(screen.queryByRole('searchbox')).not.toBeInTheDocument()
+    },
+  )
+
   it('returns focus to the element that had it before opening', async () => {
     const user = userEvent.setup()
     renderWithOutsideButton()
