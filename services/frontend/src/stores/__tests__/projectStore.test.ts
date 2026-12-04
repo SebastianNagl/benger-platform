@@ -202,7 +202,7 @@ describe('ProjectStore', () => {
       expect(state.pageSize).toBe(50)
     })
 
-    it('should handle search query', async () => {
+    it('sends the search only when the projects list passes it', async () => {
       act(() => {
         useProjectStore.setState({ searchQuery: 'test search' })
       })
@@ -215,13 +215,72 @@ describe('ProjectStore', () => {
         pages: 0,
       })
 
+      // Another caller (leaderboard, project picker) fetches every project,
+      // whatever the projects page searched for.
       await act(async () => {
         await useProjectStore.getState().fetchProjects()
       })
-
-      expect(mockProjectsAPI.list).toHaveBeenCalledWith(
+      expect(mockProjectsAPI.list).toHaveBeenLastCalledWith(
         1,
         50,
+        '',
+        false,
+        false,
+        false,
+      )
+
+      await act(async () => {
+        await useProjectStore
+          .getState()
+          .fetchProjects(
+            undefined,
+            undefined,
+            false,
+            false,
+            false,
+            'test search',
+          )
+      })
+      expect(mockProjectsAPI.list).toHaveBeenLastCalledWith(
+        1,
+        50,
+        'test search',
+        false,
+        false,
+        false,
+      )
+    })
+
+    it('keeps the list search when paging', async () => {
+      act(() => {
+        useProjectStore.setState({ searchQuery: 'test search' })
+      })
+      mockProjectsAPI.list.mockResolvedValue({
+        items: [],
+        total: 0,
+        page: 2,
+        page_size: 50,
+        pages: 2,
+      })
+
+      await act(async () => {
+        await useProjectStore.getState().setCurrentPage(2)
+      })
+      expect(mockProjectsAPI.list).toHaveBeenLastCalledWith(
+        2,
+        50,
+        'test search',
+        false,
+        false,
+        false,
+      )
+
+      await act(async () => {
+        await useProjectStore.getState().setPageSize(25)
+      })
+      expect(mockProjectsAPI.list).toHaveBeenLastCalledWith(
+        1,
+        25,
         'test search',
         false,
         false,

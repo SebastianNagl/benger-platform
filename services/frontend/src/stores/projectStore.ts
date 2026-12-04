@@ -79,6 +79,7 @@ interface ProjectStore {
     isArchived?: boolean,
     includeAllPrivate?: boolean,
     onlyDeleted?: boolean,
+    search?: string,
   ) => Promise<void>
   fetchProject: (
     projectId: string,
@@ -178,6 +179,7 @@ export const useProjectStore = create<ProjectStore>()(
         isArchived?: boolean,
         includeAllPrivate?: boolean,
         onlyDeleted?: boolean,
+        search?: string,
       ) => {
         const currentPageToUse = page ?? get().currentPage
         const pageSizeToUse = pageSize ?? get().pageSize
@@ -194,7 +196,10 @@ export const useProjectStore = create<ProjectStore>()(
         // (dashboard, model pickers, the active list) cannot pull deleted
         // projects into the store.
         const onlyDeletedToUse = onlyDeleted ?? false
-        const search = get().searchQuery
+        // The projects list's search is never inherited either: only the
+        // list and its pagination pass it, so another caller (leaderboard,
+        // project pickers) never gets a list narrowed by it.
+        const searchToUse = search ?? ''
         const requestId = ++latestProjectListRequest
         const isLatest = () => requestId === latestProjectListRequest
 
@@ -209,7 +214,7 @@ export const useProjectStore = create<ProjectStore>()(
           const response = await projectsAPI.list(
             currentPageToUse,
             pageSizeToUse,
-            search,
+            searchToUse,
             // Deleted projects are listed whatever their archive state.
             onlyDeletedToUse ? undefined : isArchivedToUse,
             includeAllPrivateToUse,
@@ -877,6 +882,7 @@ export const useProjectStore = create<ProjectStore>()(
           undefined,
           undefined,
           get().lastOnlyDeleted,
+          get().searchQuery,
         )
       },
 
@@ -888,6 +894,7 @@ export const useProjectStore = create<ProjectStore>()(
           undefined,
           undefined,
           get().lastOnlyDeleted,
+          get().searchQuery,
         )
       },
 

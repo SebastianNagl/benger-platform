@@ -231,6 +231,7 @@ export function ProjectListTable({
       showArchivedOnly,
       includeAllPrivate,
       showDeletedOnly,
+      searchQuery,
     )
   }, [
     fetchProjects,
@@ -249,6 +250,7 @@ export function ProjectListTable({
       showArchivedOnly,
       includeAllPrivate,
       showDeletedOnly,
+      searchQuery,
     )
 
   const [busyId, setBusyId] = useState<string | null>(null)

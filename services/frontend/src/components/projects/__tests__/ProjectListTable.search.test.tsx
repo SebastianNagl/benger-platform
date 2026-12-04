@@ -293,6 +293,29 @@ describe('ProjectListTable Search Functionality', () => {
       jest.useRealTimers()
     })
 
+    it('fetches the list with a restored search', () => {
+      window.localStorage.setItem(
+        'project-list-filters:search-test-user',
+        JSON.stringify({ search: 'Vertrag' }),
+      )
+      ;(useProjectStore as unknown as jest.Mock).mockReturnValue({
+        ...defaultStoreState,
+        searchQuery: 'Vertrag',
+      })
+
+      render(<ProjectListTable />)
+
+      expect(mockFetchProjects).toHaveBeenCalledTimes(1)
+      expect(mockFetchProjects).toHaveBeenCalledWith(
+        undefined,
+        undefined,
+        false,
+        false,
+        false,
+        'Vertrag',
+      )
+    })
+
     it('replaces a stale store search before the first fetch', async () => {
       jest.useFakeTimers()
 
@@ -325,6 +348,7 @@ describe('ProjectListTable Search Functionality', () => {
         false,
         false,
         false,
+        '',
       )
 
       jest.useRealTimers()
@@ -451,6 +475,7 @@ describe('ProjectListTable Search Functionality', () => {
         false,
         false,
         false,
+        '',
       )
     })
 
@@ -462,6 +487,7 @@ describe('ProjectListTable Search Functionality', () => {
         true,
         false,
         false,
+        '',
       )
     })
   })
