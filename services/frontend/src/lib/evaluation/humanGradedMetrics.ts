@@ -16,3 +16,19 @@ export const GRADED_HUMAN_METRICS: ReadonlySet<string> = new Set([
 export function isGradedHumanMetric(metric: unknown): boolean {
   return typeof metric === 'string' && GRADED_HUMAN_METRICS.has(metric)
 }
+
+/**
+ * Methods people carry out, with no model or metric run behind them: the
+ * graded human methods plus classic comments and peer review. A project
+ * whose methods are all of these has nothing for an immediate (automatic)
+ * evaluation to run.
+ */
+const HUMAN_METHODS: ReadonlySet<string> = new Set([
+  ...GRADED_HUMAN_METRICS,
+  'korrektur_classic',
+  'korrektur_peer',
+])
+
+export function isHumanMethod(metric: unknown): boolean {
+  return typeof metric === 'string' && HUMAN_METHODS.has(metric)
+}

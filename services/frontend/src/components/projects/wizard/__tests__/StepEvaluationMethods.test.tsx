@@ -616,4 +616,54 @@ describe('StepEvaluationMethods: collapsed metric groups', () => {
       ),
     ).toBe(screen.getByTestId('wizard-immediate-evaluation'))
   })
+
+  const human = (metric: string) =>
+    ({
+      id: `cfg-${metric}`,
+      metric,
+      display_name: metric,
+      metric_parameters: {},
+      prediction_fields: [],
+      reference_fields: [],
+      enabled: true,
+    }) as any
+
+  it('hides and switches off immediate evaluation under human grading alone', () => {
+    const onImmediate = jest.fn()
+    render(
+      <StepEvaluationMethods
+        evaluationConfigs={[human('korrektur_frei')]}
+        onEvaluationConfigsChange={jest.fn()}
+        immediateEvaluationEnabled
+        onImmediateEvaluationChange={onImmediate}
+        annotationFields={[{ name: 'loesung', type: 'TextArea' } as any]}
+        dataColumns={['musterloesung']}
+        selectedModelIds={[]}
+      />,
+    )
+    expect(
+      screen.queryByTestId('wizard-immediate-evaluation'),
+    ).not.toBeInTheDocument()
+    expect(onImmediate).toHaveBeenCalledWith(false)
+  })
+
+  it('keeps immediate evaluation once an automatic method is chosen', () => {
+    render(
+      <StepEvaluationMethods
+        evaluationConfigs={[
+          human('korrektur_custom'),
+          human('llm_judge_rubric'),
+        ]}
+        onEvaluationConfigsChange={jest.fn()}
+        immediateEvaluationEnabled={false}
+        onImmediateEvaluationChange={jest.fn()}
+        annotationFields={[{ name: 'loesung', type: 'TextArea' } as any]}
+        dataColumns={['musterloesung']}
+        selectedModelIds={[]}
+      />,
+    )
+    expect(
+      screen.getByTestId('wizard-immediate-evaluation'),
+    ).toBeInTheDocument()
+  })
 })
