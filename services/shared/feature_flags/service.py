@@ -5,10 +5,15 @@ Persistence is ``models.FeatureFlag`` / ``models.FeatureFlagTarget``.
 Snapshot
     One JSON document holding every registered flag with its state and
     allowlist: ``{name: {"state": ..., "users": [...], "orgs": [...]}}``.
-    It is cached in Redis under :data:`SNAPSHOT_KEY` for
-    :data:`SNAPSHOT_TTL` seconds and dropped on every write
-    (:func:`invalidate_cache`, which also drops the pre-2.42 key
-    :data:`LEGACY_SNAPSHOT_KEY`). Redis being down only costs a DB read. A
+    It is cached in Redis for :data:`SNAPSHOT_TTL` seconds under a key
+    versioned by a cache generation (:data:`GENERATION_KEY`). Every write
+    starts a new generation (:func:`invalidate_cache`, which also drops the
+    unversioned keys of older replicas, :data:`SNAPSHOT_KEY` and the pre-2.42
+    :data:`LEGACY_SNAPSHOT_KEY`). A reader takes the generation before it
+    reads the database and caches under that generation, so a reader that
+    raced a write caches under a generation nobody reads any more instead of
+    serving the pre-write state until the TTL expires. Redis being down only
+    costs a DB read. A
     registered flag without a row (not synced yet) evaluates with its
     registered default, so a missing row never flips a feature.
 
@@ -67,6 +72,11 @@ logger = logging.getLogger(__name__)
 SNAPSHOT_KEY = "feature_flags:snapshot"
 LEGACY_SNAPSHOT_KEY = "ext:feature_flags:snapshot"
 SNAPSHOT_TTL = 300
+GENERATION_KEY = "feature_flags:generation"
+# Far longer than SNAPSHOT_TTL: when the generation expires, readers fall
+# back to the initial generation, whose snapshots expired long before.
+GENERATION_TTL = 7 * 24 * 3600
+_INITIAL_GENERATION = "0"
 
 # Set once the registry sync committed in this process.
 _registry_synced = False
@@ -242,35 +252,60 @@ def _cache():
     return _url_cache
 
 
-def cache_get() -> Optional[Dict[str, Dict]]:
+def cache_generation() -> Optional[str]:
+    """The current cache generation, or None when Redis cannot be read.
+
+    Take it before reading the database and pass it to :func:`cache_set`."""
     cache = _cache()
     if cache is None:
         return None
     try:
-        value = cache.get(SNAPSHOT_KEY)
+        value = cache.get(GENERATION_KEY)
+    except Exception:
+        logger.warning("feature flags: could not read the cache generation", exc_info=True)
+        return None
+    return str(value) if value else _INITIAL_GENERATION
+
+
+def _snapshot_key(generation: str) -> str:
+    return f"{SNAPSHOT_KEY}:{generation}"
+
+
+def cache_get() -> Optional[Dict[str, Dict]]:
+    generation = cache_generation()
+    if generation is None:
+        return None
+    try:
+        value = _cache().get(_snapshot_key(generation))
     except Exception:
         logger.warning("feature flags: could not read the cached snapshot", exc_info=True)
         return None
     return value if isinstance(value, dict) else None
 
 
-def cache_set(snapshot: Dict[str, Dict]) -> None:
+def cache_set(snapshot: Dict[str, Dict], generation: Optional[str]) -> None:
+    """Cache ``snapshot`` under ``generation``, the :func:`cache_generation`
+    taken before the database read (None: Redis was unreadable, skip)."""
     cache = _cache()
-    if cache is None:
+    if cache is None or generation is None:
         return
     try:
-        cache.set(SNAPSHOT_KEY, snapshot, ttl=SNAPSHOT_TTL)
+        cache.set(_snapshot_key(generation), snapshot, ttl=SNAPSHOT_TTL)
     except Exception:
         logger.warning("feature flags: could not cache the snapshot", exc_info=True)
 
 
 def invalidate_cache() -> None:
-    """Drop the cached snapshot (call after every flag or target write).
-    Also drops the pre-2.42 key so an older replica cannot serve stale state
-    during a rollout."""
+    """Start a new cache generation (call after every flag or target write
+    has committed). Also drops the unversioned keys so an older replica
+    cannot serve stale state during a rollout."""
     cache = _cache()
     if cache is None:
         return
+    try:
+        cache.set(GENERATION_KEY, uuid.uuid4().hex, ttl=GENERATION_TTL)
+    except Exception:
+        logger.warning("feature flags: could not start a cache generation", exc_info=True)
     for key in (SNAPSHOT_KEY, LEGACY_SNAPSHOT_KEY):
         try:
             cache.delete(key)
@@ -342,11 +377,12 @@ def load_snapshot_sync(db, *, use_cache: bool = True, sync: bool = True) -> Dict
             return cached
     if sync:
         _maybe_sync_sync(db)
+    generation = cache_generation() if use_cache else None
     snapshot = build_snapshot(
         db.execute(_select_flags()).all(), db.execute(_select_targets()).all()
     )
     if use_cache:
-        cache_set(snapshot)
+        cache_set(snapshot, generation)
     return snapshot
 
 
@@ -360,10 +396,11 @@ async def load_snapshot(db, *, sync: bool = True) -> Dict[str, Dict]:
         return cached
     if sync:
         await _maybe_sync(db)
+    generation = cache_generation()
     flags = (await db.execute(_select_flags())).all()
     targets = (await db.execute(_select_targets())).all()
     snapshot = build_snapshot(flags, targets)
-    cache_set(snapshot)
+    cache_set(snapshot, generation)
     return snapshot
 
 

@@ -4,6 +4,8 @@ never deletes."""
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 from sqlalchemy.sql.dml import Delete
 
@@ -289,3 +291,123 @@ class TestSync:
         service.invalidate_cache()
         assert mock_redis.get(service.SNAPSHOT_KEY) is None
         assert mock_redis.get(service.LEGACY_SNAPSHOT_KEY) is None
+
+
+class _FlagTables:
+    """The two feature flag tables of a database, as plain rows."""
+
+    def __init__(self, state, orgs=()):
+        self.flags = [SimpleNamespace(id="f1", name=registry.LEADERBOARDS, state=state)]
+        self.targets = [
+            SimpleNamespace(flag_id="f1", user_id=None, organization_id=org) for org in orgs
+        ]
+
+
+class _Result:
+    def __init__(self, rows):
+        self._rows = list(rows)
+
+    def all(self):
+        return self._rows
+
+
+class _RacingSession:
+    """A session whose snapshot read races an admin write: right after the
+    reader has fetched the target rows, the write commits (the tables change)
+    and the router drops the cache, before the reader caches its snapshot."""
+
+    def __init__(self, tables, write):
+        self._tables = tables
+        self._write = write
+        self._calls = 0
+
+    def execute(self, _stmt):
+        self._calls += 1
+        if self._calls == 1:
+            return _Result(self._tables.flags)
+        rows = list(self._tables.targets)
+        self._write()
+        service.invalidate_cache()
+        return _Result(rows)
+
+
+class _Session:
+    def __init__(self, tables):
+        self._tables = tables
+        self._calls = 0
+
+    def execute(self, _stmt):
+        self._calls += 1
+        return _Result(self._tables.flags if self._calls == 1 else self._tables.targets)
+
+
+class _AsyncSession(_Session):
+    async def execute(self, stmt):
+        return _Session.execute(self, stmt)
+
+
+class _AsyncRacingSession(_RacingSession):
+    async def execute(self, stmt):
+        return _RacingSession.execute(self, stmt)
+
+
+class TestSnapshotCacheRace:
+    """A reader that read the database before a write must not publish its
+    snapshot after that write's invalidation: the next read has to see the
+    written state, not the pre-write one for the rest of the cache TTL."""
+
+    def _exclude_tum(self, tables):
+        def write():
+            tables.targets = [
+                SimpleNamespace(flag_id="f1", user_id=None, organization_id="tum")
+            ]
+
+        return write
+
+    def test_sync_reader_cannot_cache_a_pre_write_snapshot(self, mock_redis):
+        tables = _FlagTables(STATE_EVERYONE_EXCEPT)
+        racing = _RacingSession(tables, self._exclude_tum(tables))
+        first = service.load_snapshot_sync(racing, sync=False)
+        assert first[registry.LEADERBOARDS]["orgs"] == []
+
+        after = service.load_snapshot_sync(_Session(tables), sync=False)
+        assert after[registry.LEADERBOARDS] == {
+            "state": STATE_EVERYONE_EXCEPT,
+            "users": [],
+            "orgs": ["tum"],
+        }
+        assert service.evaluate_names(after, [registry.LEADERBOARDS], "u1", lambda: {"tum"}) == {
+            registry.LEADERBOARDS: False
+        }
+
+    async def test_async_reader_cannot_cache_a_pre_write_snapshot(self, mock_redis):
+        tables = _FlagTables(STATE_EVERYONE_EXCEPT, orgs=["tum"])
+
+        def switch_to_allowlist():
+            tables.flags = [
+                SimpleNamespace(id="f1", name=registry.LEADERBOARDS, state=STATE_ALLOWLIST)
+            ]
+
+        await service.load_snapshot(_AsyncRacingSession(tables, switch_to_allowlist), sync=False)
+        after = await service.load_snapshot(_AsyncSession(tables), sync=False)
+        assert after[registry.LEADERBOARDS]["state"] == STATE_ALLOWLIST
+        assert service.evaluate_names(after, [registry.LEADERBOARDS], "u1", lambda: {"tum"}) == {
+            registry.LEADERBOARDS: True
+        }
+
+    def test_an_unraced_read_is_served_from_the_cache(self, mock_redis):
+        tables = _FlagTables(STATE_EVERYONE_EXCEPT, orgs=["tum"])
+        service.load_snapshot_sync(_Session(tables), sync=False)
+        tables.targets = []  # changed without a write through the router
+        cached = service.load_snapshot_sync(_Session(tables), sync=False)
+        assert cached[registry.LEADERBOARDS]["orgs"] == ["tum"]
+
+    def test_without_redis_every_read_goes_to_the_database(self, mock_redis):
+        import redis_cache
+
+        redis_cache.cache.is_available = False
+        tables = _FlagTables(STATE_EVERYONE_EXCEPT, orgs=["tum"])
+        service.load_snapshot_sync(_Session(tables), sync=False)
+        tables.targets = []
+        fresh = service.load_snapshot_sync(_Session(tables), sync=False)
+        assert fresh[registry.LEADERBOARDS]["orgs"] == []
