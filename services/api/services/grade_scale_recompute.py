@@ -23,13 +23,14 @@ are out of scope by the same rule: their note /20 lives in
 Notenschlüssel, so they never carry ``grade_points`` and a key change can
 never rewrite them.
 
-A grade entered directly (``korrektur_frei``, the free human Korrektur:
-one Notenpunkte value, no points) carries ``grade_points`` but no points to
-recompute it from, so the grade itself stays as the grader gave it. Its
-pass flag follows the CURRENT key's pass mark (``pass_grade``): a key
-change that moves the pass mark moves ``details.passed`` (and
-``details.pass_grade``, the sibling ``<metric>_passed`` and the row's
-``passed``) with it.
+A grade entered directly carries ``grade_points`` and the ``pass_grade`` it
+was judged against, but no points total (``total_score`` / ``raw_score``)
+to recompute it from: the free human Korrektur ``korrektur_frei`` writes
+this shape. The grade itself stays as the grader gave it; its pass flag
+follows the CURRENT key's pass mark: a key change that moves the pass mark
+moves ``details.passed`` (and ``details.pass_grade``, the sibling
+``<metric>_passed`` and the row's ``passed``) with it, so the stored
+verdict stays the one every reader takes.
 
 Points and total per blob (the two grading lanes name them differently)::
 
@@ -117,10 +118,6 @@ _ROW_GRADE_PRECEDENCE: Tuple[str, ...] = (
     "korrektur_frei",
 )
 
-# Metrics whose grade is entered directly in Notenpunkte, with no points
-# behind it: the grade is evidence, only its pass flag is derived (from the
-# key's pass mark). String keys only, like the precedence list above.
-_DIRECT_GRADE_METRICS: Tuple[str, ...] = ("korrektur_frei",)
 
 
 # The run-summary keys a grade rewrite can move: the means of the sibling
@@ -182,6 +179,17 @@ def _blob_points_and_total(details: Dict[str, Any]) -> Optional[Tuple[float, flo
     if not _is_number(total) or float(total) <= 0:
         total = DEFAULT_TOTAL_POINTS
     return float(points), float(total)
+
+
+def _is_direct_grade(details: Dict[str, Any]) -> bool:
+    """A grade entered directly in Notenpunkte: ``grade_points`` and the
+    ``pass_grade`` it was judged against, but no points total behind it.
+    The grade is evidence; only its pass flag is derived."""
+    return (
+        _is_number(details.get("pass_grade"))
+        and not _is_number(details.get("total_score"))
+        and not _is_number(details.get("raw_score"))
+    )
 
 
 def _pass_grade(project_config: Any) -> int:
@@ -254,7 +262,7 @@ def _plan_row(
         # From here on the blob IS a grade: it counts toward `graded` even
         # when it cannot be recomputed.
         in_scope = True
-        if key in _DIRECT_GRADE_METRICS:
+        if _is_direct_grade(details):
             passed = int(stored_grade) >= _pass_grade(project_config)
             graded_keys.append(key)
             passed_by_key[key] = passed

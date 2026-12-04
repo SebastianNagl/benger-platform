@@ -304,8 +304,29 @@ def _with_pass_grade(config, pass_grade):
 
 
 class TestDirectGrade:
-    """``korrektur_frei``: Notenpunkte entered directly, no points behind
-    them. The grade stays; its pass flag follows the key's pass mark."""
+    """A grade entered directly (``korrektur_frei``): ``grade_points`` and
+    ``pass_grade`` but no points total. The grade stays; its pass flag
+    follows the key's pass mark."""
+
+    def test_the_rule_reads_the_blob_shape_not_the_metric_name(self):
+        metrics = _frei_lane(5)
+        metrics["some_direct_grade"] = metrics.pop("korrektur_frei")
+        metrics["some_direct_grade_passed"] = metrics.pop("korrektur_frei_passed")
+        _, updated, row_passed, _ = _plan_row(
+            metrics, True, _with_pass_grade(UEBUNGSKLAUSUR, 6), {}
+        )
+        assert row_passed is False
+        assert updated["some_direct_grade"]["details"]["passed"] is False
+        assert updated["some_direct_grade_passed"] == 0.0
+
+    def test_a_grade_without_its_pass_mark_still_cannot_move(self):
+        """A blob with grade_points but neither points nor pass_grade (an
+        older or foreign shape) stays out of the rewrite, as before."""
+        metrics = _frei_lane(5)
+        del metrics["korrektur_frei"]["details"]["pass_grade"]
+        assert _plan_row(metrics, True, _with_pass_grade(UEBUNGSKLAUSUR, 6), {}) == (
+            True, None, None, set()
+        )
 
     def test_a_steady_pass_mark_is_not_stale(self):
         in_scope, updated, row_passed, sources = _plan_row(_frei_lane(5), True, UEBUNGSKLAUSUR, {})

@@ -2858,12 +2858,13 @@ API change).
     177 adds its partial unique index
     `uq_human_eval_run_per_project_metric_frei`. `runs` counts its run as
     one that graded submissions.
-  - Its blob carries `details.grade_points` and `details.passed` but no
-    points (`total_score` / `raw_score`): the grade is entered, not
-    computed. The Notenschlüssel recompute keeps the grade and moves only
-    its pass flag (`details.passed`, `details.pass_grade`, the sibling
-    `korrektur_frei_passed` and the row's `passed`) to the current key's
-    pass mark.
+  - Its blob carries `details.grade_points`, `details.passed` and
+    `details.pass_grade` but no points (`total_score` / `raw_score`): the
+    grade is entered, not computed. The Notenschlüssel recompute treats
+    every blob of that shape as a directly entered grade: it keeps the grade
+    and moves only its pass flag (`details.passed`, `details.pass_grade`,
+    the sibling `<metric>_passed` and the row's `passed`) to the current
+    key's pass mark, so the stored verdict stays the one every reader takes.
   - `report_snapshot` names it ("Korrektur (frei)") and ranks it after the
     barème Korrektur as a headline metric; `_extract_primary_score` reads
     it after `korrektur_falloesung`; the Korrektur page's tab label is
