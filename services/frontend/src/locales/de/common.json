@@ -9715,7 +9715,7 @@
   },
   "dataImport": {
     "tabs": {
-      "upload": "Rohdaten hochladen (JSON, CSV, TSV, TXT)",
+      "upload": "Rohdaten hochladen",
       "paste": "Tabelle/JSON einfügen",
       "cloud": "Cloud-Speicher",
       "structured": "Klausur erfassen"

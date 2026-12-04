@@ -164,7 +164,7 @@ describe('ImportDataModal', () => {
     it('renders all three tabs', () => {
       render(<ImportDataModal {...defaultProps} />)
 
-      expect(screen.getByText('Upload raw data (JSON, CSV, TSV, TXT)')).toBeInTheDocument()
+      expect(screen.getByText('Upload raw data')).toBeInTheDocument()
       expect(screen.getByText('Paste table/JSON')).toBeInTheDocument()
       expect(screen.getByText('Cloud storage')).toBeInTheDocument()
     })
@@ -289,7 +289,7 @@ describe('ImportDataModal', () => {
       )
       await user.type(textarea, 'some pasted data')
 
-      await user.click(screen.getByText('Upload raw data (JSON, CSV, TSV, TXT)'))
+      await user.click(screen.getByText('Upload raw data'))
 
       const file = new File(['test'], 'test.txt', { type: 'text/plain' })
       const input = document.querySelector(
@@ -341,7 +341,7 @@ describe('ImportDataModal', () => {
       await user.type(textarea, 'some text')
 
       // File should be cleared
-      await user.click(screen.getByText('Upload raw data (JSON, CSV, TSV, TXT)'))
+      await user.click(screen.getByText('Upload raw data'))
       expect(screen.queryByText('Selected: test.txt')).not.toBeInTheDocument()
     })
   })

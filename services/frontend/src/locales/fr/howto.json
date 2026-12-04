@@ -380,7 +380,7 @@
       "summary": "En **JSON, CSV, TSV ou TXT**, soit dans l'assistant de projet (étape *Import de données*), soit plus tard sur la page **Données du projet** via l'icône d'import. Chaque ligne ou chaque objet devient une tâche. Les noms de champ doivent correspondre aux espaces réservés `$feld` du modèle d'annotation.",
       "steps": [
         "Page du projet → action rapide **Données du projet** → icône d'import (info-bulle *Importer*). Dans l'assistant : étape **Import de données**.",
-        "Onglet **Téléverser des données brutes (JSON, CSV, TSV, TXT)** (glisser-déposer) ou **Coller un tableau/JSON** (coller le texte, *Valider les données*). Les organisations disposant d'une connexion de stockage ont en plus **Stockage cloud**.",
+        "Onglet **Téléverser des données brutes** (glisser-déposer) ou **Coller un tableau/JSON** (coller le texte, *Valider les données*). Les organisations disposant d'une connexion de stockage ont en plus **Stockage cloud**.",
         "L'encadré **Exigences relatives aux données** indique les champs attendus par le modèle. Les colonnes reconnues dans votre fichier apparaissent sous forme de puces.",
         "S'il manque un champ, l'import propose **Importer quand même** ou la **Correspondance des champs**, qui vous permet d'associer des colonnes aux champs attendus.",
         "**Importer**. L'import s'exécute en arrière-plan, la progression est affichée."
