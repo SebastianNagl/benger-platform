@@ -350,12 +350,14 @@ services:
     networks:
       - benger-test-network
     healthcheck:
-      # The ping imports the whole tasks module first: about 4 s on a dev
-      # machine, more on a GitHub runner, so a 5 s timeout made test-worker
-      # unhealthy in every nightly and test-scheduler never started.
-      test: ["CMD", "celery", "-A", "tasks", "inspect", "ping"]
+      # Heartbeat-file age, as for the dev workers (see infra/docker-compose.yml
+      # and services/workers/worker_liveness.py). The file appears once the
+      # worker is connected and consuming, which is what test-scheduler waits
+      # for; the former `celery inspect ping` imported all of tasks.py on every
+      # probe.
+      test: ["CMD", "sh", "/app/scripts/worker_healthcheck.sh"]
       interval: 10s
-      timeout: 30s
+      timeout: 5s
       retries: 5
       start_period: 60s
     deploy:

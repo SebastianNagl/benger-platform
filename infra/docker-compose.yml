@@ -334,20 +334,16 @@ services:
     networks:
       - benger-network
     healthcheck:
-      # celery inspect ping has to spin a child process and re-import all
-      # tasks (heavy: AI services, registries, etc.) which routinely runs
-      # 15-20s in dev. The prior 10s timeout reported every healthy worker
-      # as "unhealthy", which in turn caused `make dev` to exit non-zero
-      # because the api service waits on worker being healthy. Bumped to
-      # 30s timeout + 60s start_period so the boot grace covers the
-      # first-import cost. Verified live: ping completes in ~3-5s once
-      # the module cache is warm.
-      # -d scopes the ping to THIS worker. A bare `inspect ping` broadcasts to
-      # every worker on the broker and succeeds if any of them replies, so with
-      # worker + worker-fast both running, a wedged pod would report healthy.
-      test: ["CMD-SHELL", "celery -A tasks inspect ping -d bulk@$$HOSTNAME"]
+      # Reads the age of the heartbeat file the worker touches every 10 s from
+      # its main event loop (services/workers/worker_liveness.py), so a hung
+      # loop or a lost broker connection turns it stale. This replaced
+      # `celery inspect ping`, which imported all of tasks.py in a fresh
+      # process on every probe: about 5 CPU-seconds per check, per worker,
+      # every 30 s. The file appears only once the worker is connected and
+      # consuming, so the 60 s start_period covers the first import.
+      test: ["CMD", "sh", "/app/scripts/worker_healthcheck.sh"]
       interval: 30s
-      timeout: 30s
+      timeout: 5s
       retries: 3
       start_period: 60s
     deploy:
@@ -403,9 +399,9 @@ services:
     networks:
       - benger-network
     healthcheck:
-      test: ["CMD-SHELL", "celery -A tasks inspect ping -d fast@$$HOSTNAME"]
+      test: ["CMD", "sh", "/app/scripts/worker_healthcheck.sh"]
       interval: 30s
-      timeout: 30s
+      timeout: 5s
       retries: 3
       start_period: 60s
     deploy:
@@ -455,9 +451,9 @@ services:
     networks:
       - benger-network
     healthcheck:
-      test: ["CMD-SHELL", "celery -A tasks inspect ping -d ocr@$$HOSTNAME"]
+      test: ["CMD", "sh", "/app/scripts/worker_healthcheck.sh"]
       interval: 30s
-      timeout: 30s
+      timeout: 5s
       retries: 3
       start_period: 60s
     deploy:
