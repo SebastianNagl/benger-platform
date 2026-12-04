@@ -3,6 +3,7 @@
 import { AccessWindowFields } from '@/components/projects/AccessWindowFields'
 import { GradingReleaseModeChoice } from '@/components/projects/GradingReleaseModeChoice'
 import { Alert } from '@/components/shared/Alert'
+import { Collapsible } from '@/components/shared/Collapsible'
 import { Input } from '@/components/shared/Input'
 import { Label } from '@/components/shared/Label'
 import {
@@ -14,7 +15,6 @@ import {
 } from '@/components/shared/Select'
 import { useI18n } from '@/contexts/I18nContext'
 import { ProjectSettings } from './types'
-import { WizardCollapsible } from './WizardCollapsible'
 import { WizardToggleRow } from './WizardToggleRow'
 
 interface StepSettingsProps {
@@ -46,7 +46,7 @@ export function StepSettings({
       <div className="space-y-4">
         {/* Assignment mode and annotation counts, collapsed: most projects
             keep the defaults. The header shows the current mode. */}
-        <WizardCollapsible
+        <Collapsible
           title={t('projects.creation.wizard.stepSettings.assignmentMode')}
           badge={t(
             `projects.creation.wizard.stepSettings.modes.${settings.assignment_mode}`,
@@ -147,7 +147,7 @@ export function StepSettings({
               </div>
             </div>
           </div>
-        </WizardCollapsible>
+        </Collapsible>
 
         {/* Toggle settings */}
         <div className="space-y-4">

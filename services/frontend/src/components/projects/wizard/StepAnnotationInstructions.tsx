@@ -1,18 +1,14 @@
 'use client'
 
 import { Button } from '@/components/shared/Button'
+import { Collapsible } from '@/components/shared/Collapsible'
 import { Input } from '@/components/shared/Input'
+import { ItemGroup } from '@/components/shared/ItemGroup'
 import { Label } from '@/components/shared/Label'
 import { Textarea } from '@/components/shared/Textarea'
 import { useI18n } from '@/contexts/I18nContext'
 import { cn } from '@/lib/utils'
-import {
-  ChevronDownIcon,
-  ChevronUpIcon,
-  PlusIcon,
-  TrashIcon,
-} from '@heroicons/react/24/outline'
-import { useState } from 'react'
+import { PlusIcon, TrashIcon } from '@heroicons/react/24/outline'
 import { ConditionalInstruction } from './types'
 import { WizardToggleRow } from './WizardToggleRow'
 
@@ -44,10 +40,6 @@ export function StepAnnotationInstructions({
   onShowSkipButtonChange,
 }: StepAnnotationInstructionsProps) {
   const { t } = useI18n()
-  const [showVariants, setShowVariants] = useState(
-    conditionalInstructions.length > 0,
-  )
-
   const weightSum = conditionalInstructions.reduce(
     (sum, v) => sum + v.weight,
     0,
@@ -112,155 +104,129 @@ export function StepAnnotationInstructions({
         </div>
 
         {/* Conditional Variants */}
-        <div className="rounded-lg border border-zinc-200 dark:border-zinc-700">
-          <button
-            type="button"
-            onClick={() => setShowVariants(!showVariants)}
-            aria-expanded={showVariants}
-            className="flex w-full items-center justify-between p-4 text-left"
-            data-testid="wizard-variants-toggle"
-          >
-            <div>
-              <p className="text-sm font-medium text-zinc-900 dark:text-white">
-                {t('projects.creation.wizard.step4.variantsTitle')}
-              </p>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                {t('projects.creation.wizard.step4.variantsDescription')}
-              </p>
-            </div>
-            {showVariants ? (
-              <ChevronUpIcon className="h-5 w-5 text-zinc-400" />
-            ) : (
-              <ChevronDownIcon className="h-5 w-5 text-zinc-400" />
-            )}
-          </button>
-
-          {showVariants && (
-            <div className="border-t border-zinc-200 p-4 dark:border-zinc-700">
-              <div className="space-y-4">
-                {conditionalInstructions.map((variant, index) => (
-                  <div
-                    key={index}
-                    className="rounded-lg border border-zinc-200 p-4 dark:border-zinc-700"
-                    data-testid={`wizard-variant-${index}`}
+        <Collapsible
+          title={t('projects.creation.wizard.step4.variantsTitle')}
+          description={t('projects.creation.wizard.step4.variantsDescription')}
+          defaultOpen={conditionalInstructions.length > 0}
+          data-testid="wizard-variants"
+        >
+          <div className="space-y-4">
+            {conditionalInstructions.map((variant, index) => (
+              <ItemGroup key={index} data-testid={`wizard-variant-${index}`}>
+                <div className="mb-3 flex items-center justify-between">
+                  <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">
+                    {t('projects.creation.wizard.step4.variant')} {index + 1}
+                  </span>
+                  <Button
+                    variant="outline"
+                    onClick={() => removeVariant(index)}
+                    className="h-8 w-8 p-0"
+                    data-testid={`wizard-variant-remove-${index}`}
                   >
-                    <div className="mb-3 flex items-center justify-between">
-                      <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">
-                        {t('projects.creation.wizard.step4.variant')}{' '}
-                        {index + 1}
-                      </span>
-                      <Button
-                        variant="outline"
-                        onClick={() => removeVariant(index)}
-                        className="h-8 w-8 p-0"
-                        data-testid={`wizard-variant-remove-${index}`}
+                    <TrashIcon className="h-4 w-4 text-red-500" />
+                  </Button>
+                </div>
+
+                <div className="space-y-3">
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <Label
+                        className="text-xs"
+                        htmlFor={`wizard-variant-${index}-id`}
                       >
-                        <TrashIcon className="h-4 w-4 text-red-500" />
-                      </Button>
-                    </div>
-
-                    <div className="space-y-3">
-                      <div className="grid grid-cols-2 gap-3">
-                        <div>
-                          <Label
-                            className="text-xs"
-                            htmlFor={`wizard-variant-${index}-id`}
-                          >
-                            {t('projects.creation.wizard.step4.variantId')}
-                          </Label>
-                          <Input
-                            id={`wizard-variant-${index}-id`}
-                            value={variant.id}
-                            onChange={(e) =>
-                              updateVariant(index, 'id', e.target.value)
-                            }
-                            placeholder={t(
-                              'projects.creation.wizard.variantIdPlaceholder',
-                            )}
-                            className="text-sm"
-                          />
-                        </div>
-                        <div>
-                          <Label
-                            className="text-xs"
-                            htmlFor={`wizard-variant-${index}-weight`}
-                          >
-                            {t('projects.creation.wizard.step4.variantWeight')}
-                          </Label>
-                          <div className="flex items-center gap-1">
-                            <Input
-                              id={`wizard-variant-${index}-weight`}
-                              type="number"
-                              min={0}
-                              max={100}
-                              value={variant.weight}
-                              onChange={(e) =>
-                                updateVariant(
-                                  index,
-                                  'weight',
-                                  Number(e.target.value),
-                                )
-                              }
-                              className="text-sm"
-                            />
-                            <span className="text-sm text-zinc-500">%</span>
-                          </div>
-                        </div>
-                      </div>
-
-                      <div>
-                        <Label
-                          className="text-xs"
-                          htmlFor={`wizard-variant-${index}-content`}
-                        >
-                          {t('projects.creation.wizard.step4.variantContent')}
-                        </Label>
-                        <Textarea
-                          id={`wizard-variant-${index}-content`}
-                          value={variant.content}
-                          onChange={(e) =>
-                            updateVariant(index, 'content', e.target.value)
-                          }
-                          rows={3}
-                          className="text-sm"
-                          placeholder={t(
-                            'projects.creation.wizard.step4.variantContentPlaceholder',
-                          )}
-                        />
-                      </div>
-
-                      <WizardToggleRow
-                        label={t('projects.creation.wizard.step4.aiAllowed')}
-                        checked={variant.ai_allowed ?? false}
-                        onChange={(checked) =>
-                          updateVariant(index, 'ai_allowed', checked)
+                        {t('projects.creation.wizard.step4.variantId')}
+                      </Label>
+                      <Input
+                        id={`wizard-variant-${index}-id`}
+                        value={variant.id}
+                        onChange={(e) =>
+                          updateVariant(index, 'id', e.target.value)
                         }
+                        placeholder={t(
+                          'projects.creation.wizard.variantIdPlaceholder',
+                        )}
+                        className="text-sm"
                       />
                     </div>
+                    <div>
+                      <Label
+                        className="text-xs"
+                        htmlFor={`wizard-variant-${index}-weight`}
+                      >
+                        {t('projects.creation.wizard.step4.variantWeight')}
+                      </Label>
+                      <div className="flex items-center gap-1">
+                        <Input
+                          id={`wizard-variant-${index}-weight`}
+                          type="number"
+                          min={0}
+                          max={100}
+                          value={variant.weight}
+                          onChange={(e) =>
+                            updateVariant(
+                              index,
+                              'weight',
+                              Number(e.target.value),
+                            )
+                          }
+                          className="text-sm"
+                        />
+                        <span className="text-sm text-zinc-500">%</span>
+                      </div>
+                    </div>
                   </div>
-                ))}
 
-                {hasWeightError && (
-                  <p className="text-sm text-red-600 dark:text-red-400">
-                    {t('projects.creation.wizard.step4.weightError', {
-                      sum: weightSum,
-                    })}
-                  </p>
-                )}
+                  <div>
+                    <Label
+                      className="text-xs"
+                      htmlFor={`wizard-variant-${index}-content`}
+                    >
+                      {t('projects.creation.wizard.step4.variantContent')}
+                    </Label>
+                    <Textarea
+                      id={`wizard-variant-${index}-content`}
+                      value={variant.content}
+                      onChange={(e) =>
+                        updateVariant(index, 'content', e.target.value)
+                      }
+                      rows={3}
+                      className="text-sm"
+                      placeholder={t(
+                        'projects.creation.wizard.step4.variantContentPlaceholder',
+                      )}
+                    />
+                  </div>
 
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={addVariant}
-                  data-testid="wizard-add-variant"
-                >
-                  <PlusIcon className="mr-1 h-4 w-4" />
-                  {t('projects.creation.wizard.step4.addVariant')}
-                </Button>
-              </div>
-            </div>
-          )}
-        </div>
+                  <WizardToggleRow
+                    label={t('projects.creation.wizard.step4.aiAllowed')}
+                    checked={variant.ai_allowed ?? false}
+                    onChange={(checked) =>
+                      updateVariant(index, 'ai_allowed', checked)
+                    }
+                  />
+                </div>
+              </ItemGroup>
+            ))}
+
+            {hasWeightError && (
+              <p className="text-sm text-red-600 dark:text-red-400">
+                {t('projects.creation.wizard.step4.weightError', {
+                  sum: weightSum,
+                })}
+              </p>
+            )}
+
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={addVariant}
+              data-testid="wizard-add-variant"
+            >
+              <PlusIcon className="mr-1 h-4 w-4" />
+              {t('projects.creation.wizard.step4.addVariant')}
+            </Button>
+          </div>
+        </Collapsible>
 
         {/* Annotation display settings */}
         <div className="space-y-4 border-t border-zinc-200 pt-4 dark:border-zinc-700">

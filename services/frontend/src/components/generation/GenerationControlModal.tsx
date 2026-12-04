@@ -4,8 +4,10 @@ import { Alert } from '@/components/shared/Alert'
 import { Badge } from '@/components/shared/Badge'
 import { BillingOrgSelect } from '@/components/shared/BillingOrgSelect'
 import { Button } from '@/components/shared/Button'
+import { Collapsible } from '@/components/shared/Collapsible'
 import { CostEstimatePanel } from '@/components/shared/CostEstimatePanel'
 import { Input } from '@/components/shared/Input'
+import { ItemGroup } from '@/components/shared/ItemGroup'
 import {
   RUN_DIALOG as R,
   SelectionFooter,
@@ -23,12 +25,7 @@ import {
   hasRecommendations,
 } from '@/lib/modelConstraints'
 import { Dialog, Transition } from '@headlessui/react'
-import {
-  ChevronDownIcon,
-  ChevronUpIcon,
-  ExclamationTriangleIcon,
-  XMarkIcon,
-} from '@heroicons/react/24/outline'
+import { ExclamationTriangleIcon, XMarkIcon } from '@heroicons/react/24/outline'
 import Link from 'next/link'
 import { Fragment, useEffect, useMemo, useState } from 'react'
 
@@ -652,303 +649,267 @@ function GenerationControlModalBody({
                   )}
 
                   {/* Advanced Settings (Collapsible) */}
-                  <div className="rounded-lg border border-zinc-200 dark:border-zinc-700">
-                    <button
-                      type="button"
-                      onClick={() => setShowAdvanced(!showAdvanced)}
-                      aria-expanded={showAdvanced}
-                      className="flex w-full items-center justify-between p-3 text-left text-sm font-medium text-zinc-900 dark:text-white"
-                    >
-                      <span>
-                        {t('generation.controlModal.advancedSettings')}
-                      </span>
-                      {showAdvanced ? (
-                        <ChevronUpIcon
-                          className="h-4 w-4 text-zinc-400"
-                          aria-hidden="true"
+                  <Collapsible
+                    title={t('generation.controlModal.advancedSettings')}
+                    open={showAdvanced}
+                    onOpenChange={setShowAdvanced}
+                    bodyClassName="space-y-4"
+                  >
+                    <div>
+                      <label className={R.fieldLabel}>
+                        {t('generation.controlModal.runsPerTask')}
+                      </label>
+                      <div className="mt-1 w-32">
+                        <Input
+                          type="number"
+                          min={1}
+                          max={maxRunsPerTask}
+                          value={runsPerTask}
+                          onChange={(e) =>
+                            setRunsPerTask(
+                              Math.max(
+                                1,
+                                Math.min(
+                                  maxRunsPerTask,
+                                  parseInt(e.target.value) || 1,
+                                ),
+                              ),
+                            )
+                          }
                         />
-                      ) : (
-                        <ChevronDownIcon
-                          className="h-4 w-4 text-zinc-400"
-                          aria-hidden="true"
+                      </div>
+                      <p className={`mt-1 ${R.hint}`}>
+                        {t('generation.controlModal.runsPerTaskDesc')}
+                      </p>
+                    </div>
+                    <div className="grid grid-cols-2 gap-4">
+                      <div>
+                        <label className={R.fieldLabel}>
+                          {t('generation.controlModal.temperature')}:{' '}
+                          {formatDecimal(temperature, locale, 1)}
+                        </label>
+                        <input
+                          type="range"
+                          min={temperatureConstraints.min}
+                          max={temperatureConstraints.max}
+                          step="0.1"
+                          value={temperature}
+                          disabled={
+                            temperatureConstraints.fixed &&
+                            temperatureConstraints.fixedModels.length ===
+                              selectedModels.length
+                          }
+                          onChange={(e) =>
+                            setTemperature(parseFloat(e.target.value))
+                          }
+                          className={`mt-1 w-full accent-emerald-600 dark:accent-emerald-500 ${temperatureConstraints.fixed && temperatureConstraints.fixedModels.length === selectedModels.length ? 'cursor-not-allowed opacity-50' : ''}`}
                         />
-                      )}
-                    </button>
-
-                    {showAdvanced && (
-                      <div className="space-y-4 border-t border-zinc-200 p-3 dark:border-zinc-700">
-                        <div>
-                          <label className={R.fieldLabel}>
-                            {t('generation.controlModal.runsPerTask')}
-                          </label>
-                          <div className="mt-1 w-32">
-                            <Input
-                              type="number"
-                              min={1}
-                              max={maxRunsPerTask}
-                              value={runsPerTask}
-                              onChange={(e) =>
-                                setRunsPerTask(
-                                  Math.max(
-                                    1,
-                                    Math.min(
-                                      maxRunsPerTask,
-                                      parseInt(e.target.value) || 1,
+                        {temperatureConstraints.fixedModels.length > 0 && (
+                          <div
+                            className={`mt-1 flex items-start gap-1 ${R.warningText}`}
+                          >
+                            <ExclamationTriangleIcon className="mt-0.5 h-3 w-3 shrink-0" />
+                            <span>
+                              {t(
+                                temperatureConstraints.fixedModels.length === 1
+                                  ? 'generation.controlModal.fixedTemperatureOne'
+                                  : 'generation.controlModal.fixedTemperatureOther',
+                                {
+                                  models:
+                                    temperatureConstraints.fixedModels.join(
+                                      ', ',
                                     ),
-                                  ),
-                                )
-                              }
-                            />
-                          </div>
-                          <p className={`mt-1 ${R.hint}`}>
-                            {t('generation.controlModal.runsPerTaskDesc')}
-                          </p>
-                        </div>
-                        <div className="grid grid-cols-2 gap-4">
-                          <div>
-                            <label className={R.fieldLabel}>
-                              {t('generation.controlModal.temperature')}:{' '}
-                              {formatDecimal(temperature, locale, 1)}
-                            </label>
-                            <input
-                              type="range"
-                              min={temperatureConstraints.min}
-                              max={temperatureConstraints.max}
-                              step="0.1"
-                              value={temperature}
-                              disabled={
-                                temperatureConstraints.fixed &&
-                                temperatureConstraints.fixedModels.length ===
-                                  selectedModels.length
-                              }
-                              onChange={(e) =>
-                                setTemperature(parseFloat(e.target.value))
-                              }
-                              className={`mt-1 w-full accent-emerald-600 dark:accent-emerald-500 ${temperatureConstraints.fixed && temperatureConstraints.fixedModels.length === selectedModels.length ? 'cursor-not-allowed opacity-50' : ''}`}
-                            />
-                            {temperatureConstraints.fixedModels.length > 0 && (
-                              <div
-                                className={`mt-1 flex items-start gap-1 ${R.warningText}`}
-                              >
-                                <ExclamationTriangleIcon className="mt-0.5 h-3 w-3 shrink-0" />
-                                <span>
-                                  {t(
-                                    temperatureConstraints.fixedModels
-                                      .length === 1
-                                      ? 'generation.controlModal.fixedTemperatureOne'
-                                      : 'generation.controlModal.fixedTemperatureOther',
-                                    {
-                                      models:
-                                        temperatureConstraints.fixedModels.join(
-                                          ', ',
-                                        ),
-                                    },
-                                  )}
-                                </span>
-                              </div>
-                            )}
-                            {/* Provider-recommended badge (migration 046).
-                                Shows the consensus recommendation across
-                                selected models, divergence warning when
-                                they differ, or "Keine Empfehlung" when
-                                none of the selected models carries one.
-                                A "Zurücksetzen" link sets the input back
-                                to the recommendation when the user has
-                                deviated from a uniform recommendation. */}
-                            {selectedModels.length > 0 && (
-                              <div className="mt-1 text-xs">
-                                {recommendedConsensus.temperature.uniform &&
-                                recommendedConsensus.temperature.value !==
-                                  undefined ? (
-                                  <span className="text-zinc-600 dark:text-zinc-400">
-                                    {t('generation.controlModal.recommended')}:{' '}
-                                    {recommendedConsensus.temperature.value}
-                                    {temperature !==
-                                      recommendedConsensus.temperature
-                                        .value && (
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          setTemperature(
-                                            recommendedConsensus.temperature
-                                              .value as number,
-                                          )
-                                        }
-                                        className={`ml-2 ${R.inlineLink}`}
-                                      >
-                                        {t(
-                                          'generation.controlModal.resetToRecommended',
-                                        )}
-                                      </button>
-                                    )}
-                                  </span>
-                                ) : recommendedConsensus.temperature.anyRec ? (
-                                  <span
-                                    className="text-amber-700 dark:text-amber-400"
-                                    title={recommendedConsensus.temperature.perModel
-                                      .map(
-                                        (m) => `${m.model}: ${m.value ?? '—'}`,
-                                      )
-                                      .join('\n')}
-                                  >
-                                    {t(
-                                      'generation.controlModal.divergentRecommendations',
-                                    )}
-                                  </span>
-                                ) : (
-                                  <span className="text-zinc-400 dark:text-zinc-500">
-                                    {t(
-                                      'generation.controlModal.noRecommendation',
-                                    )}
-                                  </span>
-                                )}
-                              </div>
-                            )}
-                            <p className={`mt-1 ${R.hint}`}>
-                              {t('generation.controlModal.temperatureDesc')}
-                            </p>
-                          </div>
-                          <div>
-                            <label className={R.fieldLabel}>
-                              {t('generation.controlModal.defaultMaxTokens')}
-                            </label>
-                            <Input
-                              type="number"
-                              min="100"
-                              max="16000"
-                              value={maxTokens}
-                              onChange={(e) =>
-                                setMaxTokens(parseInt(e.target.value) || 4000)
-                              }
-                              className="mt-1"
-                            />
-                            {/* Same recommended-badge pattern for max_tokens. */}
-                            {selectedModels.length > 0 && (
-                              <div className="mt-1 text-xs">
-                                {recommendedConsensus.max_tokens.uniform &&
-                                recommendedConsensus.max_tokens.value !==
-                                  undefined ? (
-                                  <span className="text-zinc-600 dark:text-zinc-400">
-                                    {t('generation.controlModal.recommended')}:{' '}
-                                    {recommendedConsensus.max_tokens.value}
-                                    {maxTokens !==
-                                      recommendedConsensus.max_tokens.value && (
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          setMaxTokens(
-                                            recommendedConsensus.max_tokens
-                                              .value as number,
-                                          )
-                                        }
-                                        className={`ml-2 ${R.inlineLink}`}
-                                      >
-                                        {t(
-                                          'generation.controlModal.resetToRecommended',
-                                        )}
-                                      </button>
-                                    )}
-                                  </span>
-                                ) : recommendedConsensus.max_tokens.anyRec ? (
-                                  <span
-                                    className="text-amber-700 dark:text-amber-400"
-                                    title={recommendedConsensus.max_tokens.perModel
-                                      .map(
-                                        (m) => `${m.model}: ${m.value ?? '—'}`,
-                                      )
-                                      .join('\n')}
-                                  >
-                                    {t(
-                                      'generation.controlModal.divergentRecommendations',
-                                    )}
-                                  </span>
-                                ) : (
-                                  <span className="text-zinc-400 dark:text-zinc-500">
-                                    {t(
-                                      'generation.controlModal.noRecommendation',
-                                    )}
-                                  </span>
-                                )}
-                              </div>
-                            )}
-                            <p className={`mt-1 ${R.hint}`}>
-                              {t(
-                                'generation.controlModal.defaultMaxTokensDesc',
+                                },
                               )}
-                            </p>
-                          </div>
-                        </div>
-                        {/* Phase 6.6 (#6): per-run seed input */}
-                        <div>
-                          <label className={R.fieldLabel}>
-                            {t('generation.controlModal.seed')}
-                          </label>
-                          <div className="mt-1 w-32">
-                            <Input
-                              type="number"
-                              min={0}
-                              value={seed}
-                              onChange={(e) =>
-                                setSeed(parseInt(e.target.value) || 42)
-                              }
-                            />
-                          </div>
-                          <p className={`mt-1 ${R.hint}`}>
-                            {t('generation.controlModal.seedDesc')}
-                          </p>
-                        </div>
-
-                        {/* Per-Model Token Limits */}
-                        {selectedModels.length > 0 && (
-                          <div>
-                            <label className={R.fieldLabel}>
-                              {t('generation.controlModal.perModelTokenLimits')}
-                            </label>
-                            <p className={`mb-2 ${R.hint}`}>
-                              {t(
-                                'generation.controlModal.perModelTokenLimitsDesc',
-                              )}
-                            </p>
-                            <div className="max-h-40 divide-y divide-zinc-100 overflow-y-auto rounded-lg border border-zinc-200 dark:divide-zinc-700/60 dark:border-zinc-700">
-                              {selectedModels.map((modelId) => (
-                                <div
-                                  key={modelId}
-                                  className="flex items-center gap-2 px-3 py-1.5"
-                                >
-                                  <span className="min-w-0 flex-1 truncate text-sm text-zinc-700 dark:text-zinc-300">
-                                    {modelId}
-                                  </span>
-                                  <div className="w-28 shrink-0">
-                                    <Input
-                                      type="number"
-                                      min="100"
-                                      max="16000"
-                                      placeholder={maxTokens.toString()}
-                                      value={modelTokenLimits[modelId] || ''}
-                                      onChange={(e) => {
-                                        const value = e.target.value
-                                        setModelTokenLimits((prev) => {
-                                          if (value === '') {
-                                            const { [modelId]: _, ...rest } =
-                                              prev
-                                            return rest
-                                          }
-                                          return {
-                                            ...prev,
-                                            [modelId]: parseInt(value) || 0,
-                                          }
-                                        })
-                                      }}
-                                    />
-                                  </div>
-                                </div>
-                              ))}
-                            </div>
+                            </span>
                           </div>
                         )}
+                        {/* Provider-recommended badge (migration 046).
+                            Shows the consensus recommendation across
+                            selected models, divergence warning when
+                            they differ, or "Keine Empfehlung" when
+                            none of the selected models carries one.
+                            A "Zurücksetzen" link sets the input back
+                            to the recommendation when the user has
+                            deviated from a uniform recommendation. */}
+                        {selectedModels.length > 0 && (
+                          <div className="mt-1 text-xs">
+                            {recommendedConsensus.temperature.uniform &&
+                            recommendedConsensus.temperature.value !==
+                              undefined ? (
+                              <span className="text-zinc-600 dark:text-zinc-400">
+                                {t('generation.controlModal.recommended')}:{' '}
+                                {recommendedConsensus.temperature.value}
+                                {temperature !==
+                                  recommendedConsensus.temperature.value && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setTemperature(
+                                        recommendedConsensus.temperature
+                                          .value as number,
+                                      )
+                                    }
+                                    className={`ml-2 ${R.inlineLink}`}
+                                  >
+                                    {t(
+                                      'generation.controlModal.resetToRecommended',
+                                    )}
+                                  </button>
+                                )}
+                              </span>
+                            ) : recommendedConsensus.temperature.anyRec ? (
+                              <span
+                                className="text-amber-700 dark:text-amber-400"
+                                title={recommendedConsensus.temperature.perModel
+                                  .map((m) => `${m.model}: ${m.value ?? '—'}`)
+                                  .join('\n')}
+                              >
+                                {t(
+                                  'generation.controlModal.divergentRecommendations',
+                                )}
+                              </span>
+                            ) : (
+                              <span className="text-zinc-400 dark:text-zinc-500">
+                                {t('generation.controlModal.noRecommendation')}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                        <p className={`mt-1 ${R.hint}`}>
+                          {t('generation.controlModal.temperatureDesc')}
+                        </p>
+                      </div>
+                      <div>
+                        <label className={R.fieldLabel}>
+                          {t('generation.controlModal.defaultMaxTokens')}
+                        </label>
+                        <Input
+                          type="number"
+                          min="100"
+                          max="16000"
+                          value={maxTokens}
+                          onChange={(e) =>
+                            setMaxTokens(parseInt(e.target.value) || 4000)
+                          }
+                          className="mt-1"
+                        />
+                        {/* Same recommended-badge pattern for max_tokens. */}
+                        {selectedModels.length > 0 && (
+                          <div className="mt-1 text-xs">
+                            {recommendedConsensus.max_tokens.uniform &&
+                            recommendedConsensus.max_tokens.value !==
+                              undefined ? (
+                              <span className="text-zinc-600 dark:text-zinc-400">
+                                {t('generation.controlModal.recommended')}:{' '}
+                                {recommendedConsensus.max_tokens.value}
+                                {maxTokens !==
+                                  recommendedConsensus.max_tokens.value && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setMaxTokens(
+                                        recommendedConsensus.max_tokens
+                                          .value as number,
+                                      )
+                                    }
+                                    className={`ml-2 ${R.inlineLink}`}
+                                  >
+                                    {t(
+                                      'generation.controlModal.resetToRecommended',
+                                    )}
+                                  </button>
+                                )}
+                              </span>
+                            ) : recommendedConsensus.max_tokens.anyRec ? (
+                              <span
+                                className="text-amber-700 dark:text-amber-400"
+                                title={recommendedConsensus.max_tokens.perModel
+                                  .map((m) => `${m.model}: ${m.value ?? '—'}`)
+                                  .join('\n')}
+                              >
+                                {t(
+                                  'generation.controlModal.divergentRecommendations',
+                                )}
+                              </span>
+                            ) : (
+                              <span className="text-zinc-400 dark:text-zinc-500">
+                                {t('generation.controlModal.noRecommendation')}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                        <p className={`mt-1 ${R.hint}`}>
+                          {t('generation.controlModal.defaultMaxTokensDesc')}
+                        </p>
+                      </div>
+                    </div>
+                    {/* Phase 6.6 (#6): per-run seed input */}
+                    <div>
+                      <label className={R.fieldLabel}>
+                        {t('generation.controlModal.seed')}
+                      </label>
+                      <div className="mt-1 w-32">
+                        <Input
+                          type="number"
+                          min={0}
+                          value={seed}
+                          onChange={(e) =>
+                            setSeed(parseInt(e.target.value) || 42)
+                          }
+                        />
+                      </div>
+                      <p className={`mt-1 ${R.hint}`}>
+                        {t('generation.controlModal.seedDesc')}
+                      </p>
+                    </div>
+
+                    {/* Per-Model Token Limits */}
+                    {selectedModels.length > 0 && (
+                      <div>
+                        <label className={R.fieldLabel}>
+                          {t('generation.controlModal.perModelTokenLimits')}
+                        </label>
+                        <p className={`mb-2 ${R.hint}`}>
+                          {t('generation.controlModal.perModelTokenLimitsDesc')}
+                        </p>
+                        <ItemGroup className="max-h-40 space-y-2 overflow-y-auto">
+                          {selectedModels.map((modelId) => (
+                            <div
+                              key={modelId}
+                              className="flex items-center gap-2"
+                            >
+                              <span className="min-w-0 flex-1 truncate text-sm text-zinc-700 dark:text-zinc-300">
+                                {modelId}
+                              </span>
+                              <div className="w-28 shrink-0">
+                                <Input
+                                  type="number"
+                                  min="100"
+                                  max="16000"
+                                  placeholder={maxTokens.toString()}
+                                  value={modelTokenLimits[modelId] || ''}
+                                  onChange={(e) => {
+                                    const value = e.target.value
+                                    setModelTokenLimits((prev) => {
+                                      if (value === '') {
+                                        const { [modelId]: _, ...rest } = prev
+                                        return rest
+                                      }
+                                      return {
+                                        ...prev,
+                                        [modelId]: parseInt(value) || 0,
+                                      }
+                                    })
+                                  }}
+                                />
+                              </div>
+                            </div>
+                          ))}
+                        </ItemGroup>
                       </div>
                     )}
-                  </div>
+                  </Collapsible>
 
                   {/* Generation Count Info */}
                   {selectedModels.length > 0 &&

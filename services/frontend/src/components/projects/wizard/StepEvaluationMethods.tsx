@@ -2,6 +2,7 @@
 
 import { Alert } from '@/components/shared/Alert'
 import { Badge } from '@/components/shared/Badge'
+import { Collapsible } from '@/components/shared/Collapsible'
 import { Input } from '@/components/shared/Input'
 import { Label } from '@/components/shared/Label'
 import { renderProviderGroupedOptions } from '@/components/shared/ProviderGroupedOptions'
@@ -44,7 +45,6 @@ import { OutputField } from '@/lib/labelConfig/fieldExtractor'
 import { DEFAULT_MODEL_ID } from '@/lib/modelDefaults'
 import { ChevronDownIcon, ChevronUpIcon } from '@heroicons/react/24/outline'
 import { createElement, Fragment, useMemo, useState } from 'react'
-import { WizardCollapsible } from './WizardCollapsible'
 
 interface StepEvaluationMethodsProps {
   evaluationConfigs: EvaluationConfig[]
@@ -318,7 +318,7 @@ export function StepEvaluationMethods({
             selectedMetrics.has(m),
           ).length
           return (
-            <WizardCollapsible
+            <Collapsible
               key={group.name}
               title={metricGroupLabel(group, t)}
               badge={
@@ -623,7 +623,7 @@ export function StepEvaluationMethods({
                   )
                 })}
               </div>
-            </WizardCollapsible>
+            </Collapsible>
           )
         })}
       </div>

@@ -381,7 +381,7 @@ export default function TaskDetailPage({ params }: TaskDetailPageProps) {
                       value={editedData}
                       onChange={(e) => setEditedData(e.target.value)}
                       rows={10}
-                      className="w-full bg-zinc-50 font-mono text-sm text-zinc-900 dark:bg-zinc-800 dark:text-white"
+                      className="font-mono"
                       placeholder={t('tasks.detail.editDataPlaceholder')}
                     />
                     <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
