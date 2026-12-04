@@ -59,6 +59,25 @@ class TestLocalizedNotification:
     def test_a_placeholder_the_data_cannot_fill_keeps_the_callers_text(self, data):
         assert localized_notification("project_deleted", data, "de") is None
 
+    @pytest.mark.parametrize(
+        "language,title",
+        [
+            ("de", "Evaluierung abgeschlossen"),
+            ("en", "Evaluation completed"),
+            ("fr", "Évaluation terminée"),
+        ],
+    )
+    def test_fallback_title_when_the_data_has_no_project_title(self, language, title):
+        data = {"samples_evaluated": 1, "samples_errored": 0, "pass_rate": 1.0}
+        assert localized_notification("evaluation_completed", data, language)[0] == title
+
+    def test_the_full_title_wins_over_the_fallback(self):
+        data = {"project_title": "Akte A", "samples_evaluated": 1}
+        assert localized_notification("evaluation_completed", data, "de") == (
+            "Evaluierung abgeschlossen: Akte A",
+            "1 Antworten evaluiert.",
+        )
+
     @pytest.mark.parametrize("notification_type", sorted(FREE_TEXT_TYPES))
     def test_free_text_types_keep_the_callers_text(self, notification_type):
         assert localized_notification(notification_type, {"alert_type": "x"}, "de") is None
@@ -109,13 +128,15 @@ class TestLocalizedNotification:
         import re
 
         def names(texts):
-            parts = [texts["title"], texts["message"]]
+            parts = [texts["title"], texts["message"], texts.get("fallbackTitle", "")]
             parts += [sentence for _, sentence in texts.get("extras", [])]
             return set(re.findall(r"\{(\w+)\}", "".join(parts)))
 
         for key, entry in TEXTS.items():
             assert set(entry) == {"de", "en", "fr"}, key
             assert names(entry["de"]) == names(entry["en"]) == names(entry["fr"]), key
+            if "fallbackTitle" in entry["de"]:
+                assert all("fallbackTitle" in entry[lang] for lang in ("en", "fr")), key
 
 
 class TestStoredText:

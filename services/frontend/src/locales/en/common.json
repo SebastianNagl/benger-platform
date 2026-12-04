@@ -2900,6 +2900,7 @@
       },
       "evaluation_completed": {
         "title": "Evaluation completed: {project_title}",
+        "fallbackTitle": "Evaluation completed",
         "message": "{samples_evaluated} responses evaluated.",
         "extras": [
           ["pass_rate_percent", " Pass rate: {pass_rate_percent}%."],

@@ -2900,6 +2900,7 @@
       },
       "evaluation_completed": {
         "title": "Évaluation terminée : {project_title}",
+        "fallbackTitle": "Évaluation terminée",
         "message": "{samples_evaluated} réponses évaluées.",
         "extras": [
           ["pass_rate_percent", " Taux de réussite : {pass_rate_percent} %."],
