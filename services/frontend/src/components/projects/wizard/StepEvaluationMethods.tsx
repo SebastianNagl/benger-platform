@@ -418,6 +418,7 @@ export function StepEvaluationMethods({
                           )}
                           <input
                             type="checkbox"
+                            id={`wizard-metric-${metricKey}-checkbox`}
                             checked={isSelected}
                             onChange={() => toggleMetric(metricKey)}
                             aria-label={metricDisplayName(def, t)}
@@ -456,10 +457,14 @@ export function StepEvaluationMethods({
                               </p>
                             )}
                             <div>
-                              <Label className="text-xs">
+                              <Label
+                                className="text-xs"
+                                htmlFor={`wizard-metric-${config.id}-name`}
+                              >
                                 {t('projects.creation.wizard.step7.name')}
                               </Label>
                               <Input
+                                id={`wizard-metric-${config.id}-name`}
                                 type="text"
                                 value={config.display_name || ''}
                                 placeholder={
@@ -491,7 +496,10 @@ export function StepEvaluationMethods({
 
                             {predictionOptions.length > 0 && (
                               <div>
-                                <Label className="text-xs">
+                                <Label
+                                  className="text-xs"
+                                  htmlFor={`wizard-metric-${config.id}-prediction`}
+                                >
                                   {t(
                                     'projects.creation.wizard.step7.predictionField',
                                   )}
@@ -512,7 +520,9 @@ export function StepEvaluationMethods({
                                     )
                                   }
                                 >
-                                  <SelectTrigger>
+                                  <SelectTrigger
+                                    id={`wizard-metric-${config.id}-prediction`}
+                                  >
                                     <SelectValue />
                                   </SelectTrigger>
                                   <SelectContent>
@@ -541,7 +551,10 @@ export function StepEvaluationMethods({
 
                             {referenceOptions.length > 0 && (
                               <div>
-                                <Label className="text-xs">
+                                <Label
+                                  className="text-xs"
+                                  htmlFor={`wizard-metric-${config.id}-reference`}
+                                >
                                   {t(
                                     'projects.creation.wizard.step7.referenceField',
                                   )}
@@ -561,7 +574,9 @@ export function StepEvaluationMethods({
                                     )
                                   }
                                 >
-                                  <SelectTrigger>
+                                  <SelectTrigger
+                                    id={`wizard-metric-${config.id}-reference`}
+                                  >
                                     <SelectValue />
                                   </SelectTrigger>
                                   <SelectContent>
@@ -581,7 +596,10 @@ export function StepEvaluationMethods({
                             {def.category === LLM_JUDGE_CATEGORY &&
                               models.length > 0 && (
                                 <div>
-                                  <Label className="text-xs">
+                                  <Label
+                                    className="text-xs"
+                                    htmlFor={`wizard-metric-${config.id}-judge-model`}
+                                  >
                                     {t(
                                       'projects.creation.wizard.step7.judgeModel',
                                     )}
@@ -612,7 +630,9 @@ export function StepEvaluationMethods({
                                       )
                                     }
                                   >
-                                    <SelectTrigger>
+                                    <SelectTrigger
+                                      id={`wizard-metric-${config.id}-judge-model`}
+                                    >
                                       <SelectValue
                                         placeholder={t(
                                           'projects.creation.wizard.step7.selectJudgeModel',
@@ -659,6 +679,11 @@ export function StepEvaluationMethods({
               <div key={index} className="flex items-center gap-2">
                 <input
                   type="color"
+                  id={`wizard-korrektur-label-${index}-color`}
+                  aria-label={t(
+                    'projects.creation.wizard.korrekturLabels.colorLabel',
+                    { number: index + 1 },
+                  )}
                   value={label.background}
                   onChange={(e) => {
                     const updated = [...getKorrekturLabels()]
@@ -672,6 +697,11 @@ export function StepEvaluationMethods({
                 />
                 <Input
                   type="text"
+                  id={`wizard-korrektur-label-${index}-name`}
+                  aria-label={t(
+                    'projects.creation.wizard.korrekturLabels.nameLabel',
+                    { number: index + 1 },
+                  )}
                   value={label.value}
                   onChange={(e) => {
                     const updated = [...getKorrekturLabels()]

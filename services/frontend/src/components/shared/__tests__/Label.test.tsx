@@ -559,4 +559,22 @@ describe('Label Component', () => {
       expect(screen.getByText('Custom Field')).toBeInTheDocument()
     })
   })
+
+  describe('Group caption', () => {
+    it('renders a caption over a group as a span, not a label', () => {
+      const { container } = render(
+        <div role="group" aria-labelledby="caption">
+          <Label as="span" id="caption">
+            Visibility
+          </Label>
+          <input type="radio" aria-label="Private" />
+        </div>,
+      )
+      expect(container.querySelector('label')).toBeNull()
+      expect(screen.getByText('Visibility').tagName).toBe('SPAN')
+      expect(
+        screen.getByRole('group', { name: 'Visibility' }),
+      ).toBeInTheDocument()
+    })
+  })
 })

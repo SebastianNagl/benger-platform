@@ -193,7 +193,9 @@
       "organization": "Organisation",
       "tasks": "Aufgaben",
       "annotations": "ANNOTATIONEN",
-      "progress": "Fortschritt"
+      "progress": "Fortschritt",
+      "selectAll": "Alle Projekte auswählen",
+      "selectProject": "Projekt „{title}“ auswählen"
     },
     "noProjects": "Keine Projekte gefunden",
     "noArchivedProjects": "Keine archivierten Projekte.",
@@ -331,6 +333,7 @@
           "icon": {
             "title": "Symbol",
             "help": "Wird in Listen, im Projektkopf und unter „Entdecken“ angezeigt. Ohne Auswahl gilt das Typ-Symbol.",
+            "customLabel": "Eigenes Symbol",
             "clickToEdit": "Klicken zum Bearbeiten"
           },
           "groupScopeNoRights": "Du kannst in dieser Organisation keine Projekte anlegen: Deine Rolle in der Organisation und in deinen Gruppen ist Annotator."
@@ -405,7 +408,8 @@
           "showSkipButton": "Überspringen-Button anzeigen",
           "showSkipButtonHint": "Annotatoren erlauben, Aufgaben zu überspringen",
           "weightError": "Gewichte müssen 100% ergeben (aktuell {sum}%)",
-          "addVariant": "Variante hinzufügen"
+          "addVariant": "Variante hinzufügen",
+          "removeVariant": "Variante {number} entfernen"
         },
         "step5": {
           "title": "LLM-Modelle auswählen",
@@ -590,6 +594,8 @@
           "description": "Farben und Bezeichnungen für Markierungen, die Korrektoren beim Kommentieren verwenden können.",
           "namePlaceholder": "Label-Name",
           "remove": "Label entfernen",
+          "colorLabel": "Farbe von Label {number}",
+          "nameLabel": "Name von Label {number}",
           "add": "+ Label hinzufügen"
         },
         "variantIdPlaceholder": "z. B. variant_a",
@@ -1666,8 +1672,7 @@
       "invalidJson": "Ungültiges JSON-Format",
       "confirmSkip": "Möchtest du diese Aufgabe wirklich überspringen?",
       "taskSkipped": "Aufgabe erfolgreich übersprungen",
-      "taskBreadcrumb": "Aufgabe {id}",
-      "taskHeading": "Aufgabe #{id}",
+      "taskLabel": "Aufgabe {id}",
       "annotationCount": "Diese Aufgabe hat {count} Annotation(en).",
       "loadFailed": "Aufgabe konnte nicht geladen werden",
       "noAnnotationsAvailable": "Keine Annotationen für diese Aufgabe verfügbar",
@@ -1681,7 +1686,7 @@
       "notFound": "Aufgabe nicht gefunden",
       "notFoundDescription": "Die gesuchte Aufgabe existiert nicht.",
       "backToDataManager": "Zurück zum Datenmanager",
-      "heading": "Aufgabe #{id} - Metadaten",
+      "heading": "Aufgabe {id} - Metadaten",
       "title": "Aufgaben-Metadaten",
       "edit": "Bearbeiten",
       "saving": "Wird gespeichert...",

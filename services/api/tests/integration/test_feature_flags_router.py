@@ -249,3 +249,59 @@ async def test_admin_routes_need_a_superadmin(async_test_client, async_test_db):
         assert (
             await async_test_client.delete("/api/feature-flags/retired_flag")
         ).status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_updated_at_is_the_last_admin_change(async_test_client, async_test_db):
+    """A flag no admin has changed has no change time, also after the sync
+    refreshed its description; a state change and each target change set it."""
+    admin = await _make_user(async_test_db, superadmin=True)
+    user = await _make_user(async_test_db)
+
+    def updated_at(listed, name):
+        return {f["name"]: f for f in listed.json()}[name]["updated_at"]
+
+    with _as_user(admin):
+        listed = await async_test_client.get("/api/feature-flags")
+        assert updated_at(listed, "fake_feature") is None
+
+        # A new registry description is a sync update, not an admin change.
+        registry.unregister_flags(PKG)
+        registry.register_flags(
+            PKG, [FlagDefinition("fake_feature", "A reworded feature", "everyone")]
+        )
+        service.reset_registry_sync_state()
+        listed = await async_test_client.get("/api/feature-flags")
+        by_name = {f["name"]: f for f in listed.json()}
+        assert by_name["fake_feature"]["description"] == "A reworded feature"
+        assert by_name["fake_feature"]["updated_at"] is None
+
+        put = await async_test_client.put(
+            "/api/feature-flags/fake_feature", json={"state": "allowlist"}
+        )
+        assert put.status_code == 200
+        assert put.json()["updated_at"] is not None
+
+        row = (
+            await async_test_db.execute(select(FeatureFlag).where(FeatureFlag.name == "fake_feature"))
+        ).scalar_one()
+        row.updated_at = None
+        await async_test_db.commit()
+
+        added = await async_test_client.post(
+            "/api/feature-flags/fake_feature/targets", json={"user_id": user.id}
+        )
+        assert added.status_code == 201
+        listed = await async_test_client.get("/api/feature-flags")
+        assert updated_at(listed, "fake_feature") is not None
+
+        await async_test_db.refresh(row)
+        row.updated_at = None
+        await async_test_db.commit()
+
+        removed = await async_test_client.delete(
+            f"/api/feature-flags/fake_feature/targets/{added.json()['id']}"
+        )
+        assert removed.status_code == 204
+        listed = await async_test_client.get("/api/feature-flags")
+        assert updated_at(listed, "fake_feature") is not None

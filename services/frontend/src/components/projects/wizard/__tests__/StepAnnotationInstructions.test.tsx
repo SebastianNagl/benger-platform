@@ -11,7 +11,7 @@
  */
 
 import '@testing-library/jest-dom'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { StepAnnotationInstructions } from '../StepAnnotationInstructions'
 import { ConditionalInstruction } from '../types'
 
@@ -295,5 +295,24 @@ describe('StepAnnotationInstructions: accessible names', () => {
         screen.getByLabelText(`projects.creation.wizard.step4.${key}`),
       ).toBeInTheDocument()
     }
+  })
+
+  it('captions the display switches as a group', () => {
+    renderStep()
+    const group = screen.getByRole('group', {
+      name: 'projects.creation.wizard.step4.displaySettings',
+    })
+    expect(within(group).getAllByRole('checkbox').length).toBe(3)
+  })
+
+  it('names the remove button of each variant after its number', () => {
+    const { onConditionalInstructionsChange } = renderStep({
+      conditionalInstructions: oneVariant,
+    })
+    const remove = screen.getByRole('button', {
+      name: 'projects.creation.wizard.step4.removeVariant {"number":1}',
+    })
+    fireEvent.click(remove)
+    expect(onConditionalInstructionsChange).toHaveBeenCalledWith([])
   })
 })

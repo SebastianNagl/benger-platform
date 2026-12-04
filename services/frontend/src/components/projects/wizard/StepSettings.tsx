@@ -91,7 +91,7 @@ export function StepSettings({
             {/* Max / Min Annotations */}
             <div className="grid grid-cols-2 gap-4">
               <div>
-                <Label>
+                <Label htmlFor="wizard-setting-max-annotations">
                   {t('projects.creation.wizard.stepSettings.maxAnnotations')}
                 </Label>
                 <Select
@@ -105,7 +105,10 @@ export function StepSettings({
                       : undefined
                   }
                 >
-                  <SelectTrigger data-testid="wizard-setting-max-annotations">
+                  <SelectTrigger
+                    id="wizard-setting-max-annotations"
+                    data-testid="wizard-setting-max-annotations"
+                  >
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -122,7 +125,7 @@ export function StepSettings({
               </div>
 
               <div>
-                <Label>
+                <Label htmlFor="wizard-setting-min-annotations">
                   {t('projects.creation.wizard.stepSettings.minAnnotations')}
                 </Label>
                 <Select
@@ -133,7 +136,10 @@ export function StepSettings({
                     })
                   }
                 >
-                  <SelectTrigger data-testid="wizard-setting-min-annotations">
+                  <SelectTrigger
+                    id="wizard-setting-min-annotations"
+                    data-testid="wizard-setting-min-annotations"
+                  >
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -215,6 +221,7 @@ export function StepSettings({
             <>
               <div className="ml-4 flex items-center gap-2">
                 <Input
+                  id="wizard-setting-time-limit-minutes"
                   type="number"
                   min={1}
                   max={360}
@@ -254,7 +261,7 @@ export function StepSettings({
 
         {/* Release of automatic gradings */}
         <div className="border-t border-zinc-200 pt-4 dark:border-zinc-700">
-          <Label>{t('project.settings.groups.release')}</Label>
+          <Label as="span">{t('project.settings.groups.release')}</Label>
           <p className="mb-2 text-sm text-zinc-500 dark:text-zinc-400">
             {t('project.gradingRelease.description')}
           </p>

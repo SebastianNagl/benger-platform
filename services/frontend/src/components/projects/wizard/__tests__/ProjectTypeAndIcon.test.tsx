@@ -209,3 +209,30 @@ describe('IconPickerModal', () => {
     expect(onPick).toHaveBeenLastCalledWith('🗃️')
   })
 })
+
+describe('accessible names', () => {
+  it('names the type radiogroup after its visible caption', () => {
+    const { container } = render(
+      <ProjectTypeSelector projectKind="generic" onChange={jest.fn()} />,
+    )
+    const group = screen.getByRole('radiogroup', { name: /Projekttyp/ })
+    expect(group).toHaveAttribute('aria-labelledby', 'project-kind-title')
+    // The caption names the group; a <label> bound to no field would not.
+    expect(container.querySelector('label')).toBeNull()
+  })
+
+  it('names the free icon field and describes it with the hint', () => {
+    render(
+      <IconPickerModal
+        isOpen
+        icon=""
+        projectKind="exam"
+        onPick={jest.fn()}
+        onClose={jest.fn()}
+      />,
+    )
+    const input = screen.getByRole('textbox', { name: 'Eigenes Symbol' })
+    expect(input).toHaveAttribute('id', 'project-icon-input')
+    expect(input).toHaveAccessibleDescription(/Wird in Listen/)
+  })
+})

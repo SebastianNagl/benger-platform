@@ -3758,7 +3758,10 @@ class FeatureFlag(Base):
 
     created_by = Column(String, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
-    updated_at = Column(DateTime(timezone=True), onupdate=func.now())
+    #: When an admin last changed the state or the targets; NULL until then.
+    #: Set by the admin API only, so the registry sync (insert, description
+    #: refresh) never makes a flag look changed by someone.
+    updated_at = Column(DateTime(timezone=True), nullable=True)
 
     creator = relationship("User", back_populates="created_feature_flags")
     targets = relationship(

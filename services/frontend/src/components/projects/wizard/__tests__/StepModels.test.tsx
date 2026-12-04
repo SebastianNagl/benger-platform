@@ -404,4 +404,13 @@ describe('StepModels: accessible names', () => {
       }),
     ).toHaveAttribute('aria-expanded', 'true')
   })
+  it('says whether the default generation parameters are open', () => {
+    renderStep()
+    const toggle = screen.getByRole('button', {
+      name: 'projects.creation.wizard.step5.defaultParams',
+    })
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  })
 })

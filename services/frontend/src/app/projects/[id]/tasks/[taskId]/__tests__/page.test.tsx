@@ -196,8 +196,7 @@ const translations: Record<string, string> = {
   'tasks.detail.dataUpdated': 'Task data updated successfully',
   'tasks.detail.invalidJson': 'Invalid JSON format. Please check your syntax.',
   'tasks.detail.dataUpdateFailed': 'Failed to update task data',
-  'tasks.detail.taskBreadcrumb': 'Task {id}',
-  'tasks.detail.taskHeading': 'Task #{id}',
+  'tasks.detail.taskLabel': 'Task {id}',
   'tasks.detail.taskId': 'ID: {id}',
   'navigation.projectData': 'Data',
   'tasks.detail.generations': 'Generations',
@@ -255,7 +254,9 @@ describe('TaskDetailPage', () => {
       render(<TaskDetailPage params={params} />)
 
       await waitFor(() => {
-        expect(screen.getByText(/Task #task-456/)).toBeInTheDocument()
+        expect(
+          screen.getByRole('heading', { name: 'Task task-456' }),
+        ).toBeInTheDocument()
       })
     })
 
@@ -297,7 +298,7 @@ describe('TaskDetailPage', () => {
         expect(breadcrumb).not.toHaveTextContent(uuid)
       })
       expect(
-        screen.getByRole('heading', { name: 'Task #7' }),
+        screen.getByRole('heading', { name: 'Task 7' }),
       ).toBeInTheDocument()
       expect(screen.getByTestId('task-detail-id')).toHaveTextContent(
         `ID: ${uuid}`,
@@ -1091,7 +1092,7 @@ describe('TaskDetailPage', () => {
       await waitFor(
         () => {
           const heading = screen.getByRole('heading', {
-            name: /Task #task-456/,
+            name: /Task task-456/,
           })
           expect(heading).toBeInTheDocument()
         },

@@ -163,7 +163,8 @@ describe('TaskMetadataPage', () => {
     // Mock i18n
     const metadataTranslations: Record<string, string> = {
       'tasks.metadata.loading': 'Loading task...',
-      'tasks.metadata.heading': 'Task #{id} - Metadata',
+      'tasks.metadata.heading': 'Task {id} - Metadata',
+      'tasks.detail.taskLabel': 'Task {id}',
       'tasks.metadata.title': 'Metadata',
       'tasks.metadata.edit': 'Edit',
       'tasks.metadata.save': 'Save',
@@ -221,9 +222,7 @@ describe('TaskMetadataPage', () => {
       render(<TaskMetadataPage params={Promise.resolve(params)} />)
 
       await waitFor(() => {
-        expect(
-          screen.getByText(/Task #task-456 - Metadata/),
-        ).toBeInTheDocument()
+        expect(screen.getByText(/Task task-456 - Metadata/)).toBeInTheDocument()
       })
     })
 
@@ -244,7 +243,7 @@ describe('TaskMetadataPage', () => {
         expect(breadcrumb).toHaveTextContent('navigation.projects')
         expect(breadcrumb).toHaveTextContent('Test Project')
         expect(breadcrumb).toHaveTextContent('navigation.projectData')
-        expect(breadcrumb).toHaveTextContent('task-456')
+        expect(breadcrumb).toHaveTextContent('Task task-456')
         expect(breadcrumb).toHaveTextContent('navigation.metadata')
       })
     })
@@ -348,9 +347,7 @@ describe('TaskMetadataPage', () => {
       render(<TaskMetadataPage params={Promise.resolve(params)} />)
 
       await waitFor(() => {
-        expect(
-          screen.getByText(/Task #task-456 - Metadata/),
-        ).toBeInTheDocument()
+        expect(screen.getByText(/Task task-456 - Metadata/)).toBeInTheDocument()
       })
     })
 
@@ -364,9 +361,7 @@ describe('TaskMetadataPage', () => {
       render(<TaskMetadataPage params={Promise.resolve(params)} />)
 
       await waitFor(() => {
-        expect(
-          screen.getByText(/Task #task-456 - Metadata/),
-        ).toBeInTheDocument()
+        expect(screen.getByText(/Task task-456 - Metadata/)).toBeInTheDocument()
       })
     })
   })

@@ -297,6 +297,14 @@ describe('ImportSourceTabs — paste tab', () => {
     return screen.findByTestId('test-import-paste-data-textarea')
   }
 
+  it('labels the paste area with its visible caption', async () => {
+    const user = userEvent.setup()
+    setup()
+    const textarea = await openPasteTab(user)
+    expect(screen.getByLabelText('Paste data')).toBe(textarea)
+    expect(textarea).toHaveAttribute('id', 'test-import-paste-data')
+  })
+
   it('reports pasted data and detected columns', async () => {
     const user = userEvent.setup()
     const { onPastedDataChange, onColumnsDetected } = setup()

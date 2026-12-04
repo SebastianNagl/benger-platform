@@ -362,6 +362,71 @@ describe('StepProjectInfo', () => {
     })
   })
 
+  describe('accessible names', () => {
+    const s1 = 'projects.creation.wizard.step1.'
+
+    it('names each visibility radio by its title and describes it by its hint', () => {
+      renderStep({ visibility: 'private' })
+      const group = screen.getByRole('radiogroup', {
+        name: `${s1}visibilityLabel`,
+      })
+      expect(group).toHaveAccessibleDescription(`${s1}visibilityDescription`)
+      const radio = screen.getByRole('radio', {
+        name: `${s1}visibility.organization`,
+      })
+      expect(radio).toHaveAccessibleDescription(
+        `${s1}visibility.organizationDescription`,
+      )
+      expect(radio).toHaveAttribute(
+        'id',
+        'wizard-visibility-organization-radio',
+      )
+    })
+
+    it('selects a visibility option when its hint text is clicked', () => {
+      const { onChange } = renderStep({ visibility: 'private' })
+      fireEvent.click(
+        screen.getByText(`${s1}visibility.organizationDescription`),
+      )
+      expect(onChange).toHaveBeenCalledWith({ visibility: 'organization' })
+    })
+
+    it('captions the feature list and the organization list as groups', async () => {
+      mockGetOrganizations.mockResolvedValue([{ id: 'org-1', name: 'Org One' }])
+      const { container } = renderStep({
+        visibility: 'organization',
+        organizationIds: ['org-1'],
+      })
+      expect(
+        screen.getByRole('group', {
+          name: /projects\.creation\.wizard\.features\.title/,
+        }),
+      ).toBeInTheDocument()
+      const orgs = await screen.findByRole('group', {
+        name: /step1\.assignedOrganizations/,
+      })
+      expect(orgs).toHaveAccessibleDescription(`${s1}assignedOrganizationsHelp`)
+      expect(screen.getByRole('checkbox', { name: 'Org One' })).toHaveAttribute(
+        'id',
+        'wizard-organization-org-1-checkbox',
+      )
+      // Every <label> on the step is bound to a field.
+      for (const label of container.querySelectorAll('label')) {
+        expect((label as HTMLLabelElement).control).toBeInstanceOf(HTMLElement)
+      }
+    })
+
+    it('names the public role radios by their titles', () => {
+      renderStep({ visibility: 'public' })
+      expect(
+        screen.getByRole('radiogroup', { name: `${s1}publicRoleLabel` }),
+      ).toBeInTheDocument()
+      expect(
+        screen.getByRole('radio', { name: `${s1}publicRole.annotator` }),
+      ).toHaveAccessibleDescription(`${s1}publicRole.annotatorDescription`)
+    })
+  })
+
   describe('organization visibility section', () => {
     it('loads organizations and lets the user toggle them', async () => {
       mockGetOrganizations.mockResolvedValue([
