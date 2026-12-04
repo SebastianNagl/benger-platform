@@ -23,6 +23,7 @@ async def compute_project_statistics(
     try:
         import numpy as np
 
+        import current_scores
         from models import TaskEvaluation, Generation, LLMModel
         from routers.leaderboards import (
             STATS_AVAILABLE,
@@ -166,6 +167,14 @@ async def compute_project_statistics(
                 TaskEvaluation.evaluation_id.in_(evaluation_ids),
                 TaskEvaluation.generation_id == None,  # noqa: E711
                 TaskEvaluation.annotation_id != None,  # noqa: E711
+                # A grade of a participant's answer that still waits for its
+                # release (a held automatic grading or a held Korrektur
+                # grade) is no result yet: annotators of the project can
+                # call this endpoint and would see it per person.
+                ~current_scores.sql_awaits_release(
+                    current_scores.sql_review_status(TaskEvaluation.metrics),
+                    TaskEvaluation.metrics,
+                ),
             )
         )
         if request.evaluation_config_ids:

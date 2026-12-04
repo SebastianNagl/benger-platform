@@ -64,8 +64,15 @@ async def get_metric_distribution(
         # rows. _coerce_metric_value tries .value first, then .total_score
         # / .score (legacy korrektur), then bare float fallback, so it
         # handles all shapes uniformly.
+        # A grade of a participant's answer that still waits for its release
+        # (a held automatic grading or a held Korrektur grade) is no result
+        # yet: annotators of the project can read this distribution.
+        from current_scores import row_awaits_release
+
         values = []
         for sample in samples:
+            if sample.annotation_id is not None and row_awaits_release(sample):
+                continue
             if sample.metrics and metric_name in sample.metrics:
                 coerced = _coerce_metric_value(sample.metrics[metric_name])
                 if coerced is not None:
