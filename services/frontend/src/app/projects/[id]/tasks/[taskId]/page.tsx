@@ -19,6 +19,7 @@ import { isExamNotReadyError } from '@/lib/api/errors'
 import { projectsAPI } from '@/lib/api/projects'
 import { useSlot } from '@/lib/extensions/slots'
 import { logger } from '@/lib/utils/logger'
+import { shortTaskLabel } from '@/lib/utils/taskLabel'
 import { Task } from '@/types/labelStudio'
 import { CheckIcon, PencilIcon, XMarkIcon } from '@heroicons/react/24/outline'
 import { useRouter } from 'next/navigation'
@@ -278,11 +279,13 @@ export default function TaskDetailPage({ params }: TaskDetailPageProps) {
                   href: `/projects/${projectId}`,
                 },
                 {
-                  label: t('tasks.detail.backToDataManager'),
+                  label: t('navigation.projectData'),
                   href: `/projects/${projectId}/data`,
                 },
                 {
-                  label: t('tasks.detail.taskBreadcrumb', { id: task.id }),
+                  label: t('tasks.detail.taskBreadcrumb', {
+                    id: shortTaskLabel(task),
+                  }),
                   href: `/projects/${projectId}/tasks/${task.id}`,
                 },
               ]}
@@ -305,9 +308,17 @@ export default function TaskDetailPage({ params }: TaskDetailPageProps) {
             )}
 
             <div className="rounded-lg border border-zinc-200 bg-white p-4 shadow-sm sm:p-6 dark:border-zinc-800 dark:bg-zinc-900">
-              <h2 className="mb-4 text-xl font-semibold wrap-anywhere text-zinc-900 dark:text-white">
-                {t('tasks.detail.taskHeading', { id: task.id })}
-              </h2>
+              <div className="mb-4">
+                <h2 className="text-xl font-semibold wrap-anywhere text-zinc-900 dark:text-white">
+                  {t('tasks.detail.taskHeading', { id: shortTaskLabel(task) })}
+                </h2>
+                <p
+                  className="mt-0.5 font-mono text-xs wrap-anywhere text-zinc-500 dark:text-zinc-400"
+                  data-testid="task-detail-id"
+                >
+                  {t('tasks.detail.taskId', { id: task.id })}
+                </p>
+              </div>
 
               {/* Task Data Display */}
               <div className="mb-6">

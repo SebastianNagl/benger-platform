@@ -198,6 +198,8 @@ const translations: Record<string, string> = {
   'tasks.detail.dataUpdateFailed': 'Failed to update task data',
   'tasks.detail.taskBreadcrumb': 'Task {id}',
   'tasks.detail.taskHeading': 'Task #{id}',
+  'tasks.detail.taskId': 'ID: {id}',
+  'navigation.projectData': 'Data',
   'tasks.detail.generations': 'Generations',
   'tasks.detail.annotationCount': 'This task has {count} annotations',
   'tasks.detail.loadFailed': 'Failed to load task',
@@ -272,9 +274,34 @@ describe('TaskDetailPage', () => {
         const breadcrumb = screen.getByTestId('breadcrumb')
         expect(breadcrumb).toBeInTheDocument()
         expect(breadcrumb).toHaveTextContent('Projects')
-        expect(breadcrumb).toHaveTextContent('Data Manager')
+        expect(breadcrumb).toHaveTextContent('Data')
+        expect(breadcrumb).not.toHaveTextContent('Data Manager')
+        // A task without a number: the first eight characters of its id.
         expect(breadcrumb).toHaveTextContent('Task task-456')
       })
+    })
+
+    it('labels the task by its number and keeps the full id below the heading', async () => {
+      const uuid = '881ad5d8-6489-45f5-b3f4-d237e1786912'
+      ;(projectsAPI.getTask as jest.Mock).mockResolvedValue({
+        ...mockTask,
+        id: uuid,
+        inner_id: 7,
+      })
+      const params = Promise.resolve({ id: 'project-123', taskId: uuid })
+      render(<TaskDetailPage params={params} />)
+
+      await waitFor(() => {
+        const breadcrumb = screen.getByTestId('breadcrumb')
+        expect(breadcrumb).toHaveTextContent('Task 7')
+        expect(breadcrumb).not.toHaveTextContent(uuid)
+      })
+      expect(
+        screen.getByRole('heading', { name: 'Task #7' }),
+      ).toBeInTheDocument()
+      expect(screen.getByTestId('task-detail-id')).toHaveTextContent(
+        `ID: ${uuid}`,
+      )
     })
 
     it('displays task data in JSON format', async () => {

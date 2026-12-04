@@ -419,7 +419,9 @@
           "batchSize": "Taille de lot",
           "seed": "Seed",
           "seedHint": "Seed aléatoire pour la reproductibilité (par défaut : 42). Les fournisseurs qui ne prennent pas en charge le seed (Anthropic, Google) ignorent cette valeur.",
-          "defaultParams": "Paramètres de génération par défaut"
+          "defaultParams": "Paramètres de génération par défaut",
+          "showParameters": "Afficher les paramètres de {model}",
+          "hideParameters": "Masquer les paramètres de {model}"
         },
         "step6": {
           "title": "Configurer les prompts",
@@ -467,7 +469,9 @@
           "selectJudgeModel": "Choisir le modèle juge...",
           "noFieldsNote": "Importez des données et configurez l'annotation pour activer l'association des champs aux métriques.",
           "advancedNote": "La configuration avancée de l'évaluation (paramètres des métriques, réglages du juge LLM) est disponible sur la page du projet après sa création.",
-          "groupSelected": "{count} sélectionné(s)"
+          "groupSelected": "{count} sélectionné(s)",
+          "showFieldMapping": "Afficher l'association des champs pour {metric}",
+          "hideFieldMapping": "Masquer l'association des champs pour {metric}"
         },
         "stepSettings": {
           "title": "Paramètres du projet",
@@ -629,7 +633,9 @@
           "taskChangeNote": "Les tâches que vous n'avez pas modifiées conservent leurs grilles d'évaluation.",
           "taskChangeConfirm": "Appliquer les modifications",
           "importedNotice": "{count} tâches issues de {name} se trouvent dans le brouillon. Choisissez à nouveau un fichier uniquement si vous voulez les remplacer.",
-          "targetFailed": "L'organisation ou le groupe de ce brouillon n'a pas pu être modifié : {error}"
+          "targetFailed": "L'organisation ou le groupe de ce brouillon n'a pas pu être modifié : {error}",
+          "notADraft": "Ce projet n'est plus un brouillon ; il a déjà été créé.",
+          "notYours": "Seule la personne qui a créé ce brouillon peut l'ouvrir."
         }
       },
       "structuredExam": {
@@ -1667,7 +1673,8 @@
       "noAnnotationsAvailable": "Aucune annotation disponible pour cette tâche",
       "taskIdNotAvailable": "ID de tâche non disponible",
       "loadAnnotationsFailed": "Impossible de charger les annotations",
-      "projectOrTaskIdNotAvailable": "ID de projet ou de tâche non disponible"
+      "projectOrTaskIdNotAvailable": "ID de projet ou de tâche non disponible",
+      "taskId": "ID : {id}"
     },
     "metadata": {
       "loading": "Chargement de la tâche...",

@@ -398,6 +398,17 @@ export function ProjectCreationWizard() {
   const currentStep = activeSteps[currentStepIndex]
   const isLastStep = currentStepIndex === activeSteps.length - 1
 
+  // A new step opens at its top: "Weiter" sits below a long step (Prompts,
+  // Settings), and without this the next step opened scrolled down with its
+  // heading out of view. The first render keeps the browser's position.
+  const shownStepId = currentStep?.id
+  const previousStepIdRef = useRef(shownStepId)
+  useEffect(() => {
+    if (previousStepIdRef.current === shownStepId) return
+    previousStepIdRef.current = shownStepId
+    if (typeof window !== 'undefined') window.scrollTo({ top: 0 })
+  }, [shownStepId])
+
   // A <Repeater> config lists its indexed fields only against the imported
   // tasks, so the selected file is read when the config has one.
   const configHasRepeater =

@@ -360,7 +360,10 @@ export function StepEvaluationMethods({
                                 </span>
                               )}
                           </p>
-                          <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                          <p
+                            id={`wizard-metric-${metricKey}-description`}
+                            className="text-xs text-zinc-500 dark:text-zinc-400"
+                          >
                             {metricDescription(def, t)}
                           </p>
                         </div>
@@ -371,6 +374,13 @@ export function StepEvaluationMethods({
                               onClick={() =>
                                 setExpandedMetric(isExpanded ? null : metricKey)
                               }
+                              aria-expanded={isExpanded}
+                              aria-label={t(
+                                isExpanded
+                                  ? 'projects.creation.wizard.step7.hideFieldMapping'
+                                  : 'projects.creation.wizard.step7.showFieldMapping',
+                                { metric: metricDisplayName(def, t) },
+                              )}
                               className="text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-300"
                             >
                               {isExpanded ? (
@@ -384,6 +394,8 @@ export function StepEvaluationMethods({
                             type="checkbox"
                             checked={isSelected}
                             onChange={() => toggleMetric(metricKey)}
+                            aria-label={metricDisplayName(def, t)}
+                            aria-describedby={`wizard-metric-${metricKey}-description`}
                             className="h-4 w-4 rounded border-zinc-300 text-emerald-600 focus:ring-emerald-500 dark:border-zinc-600"
                           />
                         </div>

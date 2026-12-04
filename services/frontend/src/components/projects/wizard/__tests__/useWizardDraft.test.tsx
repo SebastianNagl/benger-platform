@@ -570,8 +570,10 @@ describe('useWizardDraft', () => {
     })
     expect(draftsAPI().get).toHaveBeenCalledWith('gone')
     expect(window.location.search).toBe('')
+    // A gone draft gets the catalog's own text, not the server's English
+    // detail.
     expect(addToast).toHaveBeenCalledWith(
-      expect.stringContaining('draft_expired text'),
+      'projects.creation.wizard.draft.expired',
       'error',
     )
     draftsAPI().get.mockRejectedValueOnce({
@@ -582,6 +584,53 @@ describe('useWizardDraft', () => {
     })
     expect(addToast).toHaveBeenLastCalledWith(
       expect.stringContaining('plain'),
+      'error',
+    )
+  })
+
+  it('names a missing, finished or foreign draft in the catalog language', async () => {
+    const { result, addToast } = setup()
+    const cases: Array<[unknown, string]> = [
+      [
+        Object.assign(new Error('Project not found'), {
+          response: { status: 404, data: { detail: 'Project not found' } },
+        }),
+        'projects.creation.wizard.draft.expired',
+      ],
+      [coded('not_wizard_draft'), 'projects.creation.wizard.draft.notADraft'],
+      [
+        Object.assign(new Error('Only the creator can use this draft'), {
+          response: {
+            status: 403,
+            data: { detail: 'Only the creator can use this draft' },
+          },
+        }),
+        'projects.creation.wizard.draft.notYours',
+      ],
+    ]
+    for (const [error, text] of cases) {
+      draftsAPI().get.mockRejectedValueOnce(error)
+      await act(async () => {
+        expect(await result.current.resume('x')).toBe(false)
+      })
+      expect(addToast).toHaveBeenLastCalledWith(text, 'error')
+    }
+  })
+
+  it('drops a draft that is not found from the URL', async () => {
+    window.history.replaceState(null, '', '/projects/create?draft=deleted')
+    draftsAPI().get.mockRejectedValueOnce(
+      Object.assign(new Error('Project not found'), {
+        response: { status: 404, data: { detail: 'Project not found' } },
+      }),
+    )
+    const { addToast } = setup()
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(window.location.search).toBe('')
+    expect(addToast).toHaveBeenCalledWith(
+      'projects.creation.wizard.draft.expired',
       'error',
     )
   })
