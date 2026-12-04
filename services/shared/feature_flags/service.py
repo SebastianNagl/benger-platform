@@ -73,10 +73,9 @@ SNAPSHOT_KEY = "feature_flags:snapshot"
 LEGACY_SNAPSHOT_KEY = "ext:feature_flags:snapshot"
 SNAPSHOT_TTL = 300
 GENERATION_KEY = "feature_flags:generation"
-# Far longer than SNAPSHOT_TTL: when the generation expires, readers fall
-# back to the initial generation, whose snapshots expired long before.
+# Far longer than SNAPSHOT_TTL. An expired generation is simply missing, and
+# a missing generation makes the next reader start a fresh one.
 GENERATION_TTL = 7 * 24 * 3600
-_INITIAL_GENERATION = "0"
 
 # Set once the registry sync committed in this process.
 _registry_synced = False
@@ -252,10 +251,34 @@ def _cache():
     return _url_cache
 
 
-def cache_generation() -> Optional[str]:
-    """The current cache generation, or None when Redis cannot be read.
+def _start_generation(cache) -> Optional[str]:
+    """Store a new, never used generation; None when it could not be stored.
 
-    Take it before reading the database and pass it to :func:`cache_set`."""
+    The API's ``redis_cache`` swallows Redis errors and answers ``False``
+    instead of raising, so both a raise and ``False`` count as failure."""
+    generation = uuid.uuid4().hex
+    try:
+        stored = cache.set(GENERATION_KEY, generation, ttl=GENERATION_TTL)
+    except Exception:
+        logger.warning("feature flags: could not start a cache generation", exc_info=True)
+        return None
+    if stored is False:
+        logger.warning("feature flags: could not start a cache generation")
+        return None
+    return generation
+
+
+def cache_generation() -> Optional[str]:
+    """The current cache generation, or None when Redis cannot be used.
+
+    Take it before reading the database and pass it to :func:`cache_set`.
+
+    A missing generation (never set, expired, Redis flushed) and a read
+    error look the same here, because the API's ``redis_cache`` answers
+    ``None`` for both. Either way the reader starts a fresh generation
+    instead of falling back to a fixed one, so a snapshot cached under an
+    older generation is never served again. A read error therefore costs
+    one extra invalidation, never a stale answer."""
     cache = _cache()
     if cache is None:
         return None
@@ -263,8 +286,10 @@ def cache_generation() -> Optional[str]:
         value = cache.get(GENERATION_KEY)
     except Exception:
         logger.warning("feature flags: could not read the cache generation", exc_info=True)
-        return None
-    return str(value) if value else _INITIAL_GENERATION
+        value = None
+    if value:
+        return str(value)
+    return _start_generation(cache)
 
 
 def _snapshot_key(generation: str) -> str:
@@ -302,10 +327,15 @@ def invalidate_cache() -> None:
     cache = _cache()
     if cache is None:
         return
-    try:
-        cache.set(GENERATION_KEY, uuid.uuid4().hex, ttl=GENERATION_TTL)
-    except Exception:
-        logger.warning("feature flags: could not start a cache generation", exc_info=True)
+    if _start_generation(cache) is None:
+        # Redis refuses writes. Readers that still reach it may serve the
+        # current generation's snapshot until its TTL; drop it if we can.
+        try:
+            current = cache.get(GENERATION_KEY)
+            if current:
+                cache.delete(_snapshot_key(str(current)))
+        except Exception:
+            logger.warning("feature flags: could not drop the cached snapshot", exc_info=True)
     for key in (SNAPSHOT_KEY, LEGACY_SNAPSHOT_KEY):
         try:
             cache.delete(key)

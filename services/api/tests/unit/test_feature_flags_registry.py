@@ -402,6 +402,56 @@ class TestSnapshotCacheRace:
         cached = service.load_snapshot_sync(_Session(tables), sync=False)
         assert cached[registry.LEADERBOARDS]["orgs"] == ["tum"]
 
+    @staticmethod
+    def _fail_generation_reads(fake_redis, monkeypatch):
+        """Make every read of the generation key fail. The API's
+        redis_cache catches the error and answers None, exactly as for a
+        missing key."""
+        real_get = fake_redis.get
+
+        def get(key):
+            if key == service.GENERATION_KEY:
+                raise ConnectionError("blip")
+            return real_get(key)
+
+        monkeypatch.setattr(fake_redis, "get", get)
+        return lambda: monkeypatch.setattr(fake_redis, "get", real_get)
+
+    def test_a_swallowed_generation_read_error_never_serves_a_pre_write_snapshot(
+        self, mock_redis, monkeypatch
+    ):
+        tables = _FlagTables(STATE_EVERYONE_EXCEPT)
+        restore = self._fail_generation_reads(mock_redis, monkeypatch)
+        # Reader A misses the generation and caches the pre-write state.
+        service.load_snapshot_sync(_Session(tables), sync=False)
+        restore()
+        # The admin leaves TUM out; the write starts a new generation.
+        tables.targets = [SimpleNamespace(flag_id="f1", user_id=None, organization_id="tum")]
+        service.invalidate_cache()
+        # Reader B misses the generation too and must still see the write.
+        self._fail_generation_reads(mock_redis, monkeypatch)
+        after = service.load_snapshot_sync(_Session(tables), sync=False)
+        assert after[registry.LEADERBOARDS]["orgs"] == ["tum"]
+        assert service.evaluate_names(after, [registry.LEADERBOARDS], "u1", lambda: {"tum"}) == {
+            registry.LEADERBOARDS: False
+        }
+
+    def test_a_failed_generation_write_drops_the_current_snapshot(self, mock_redis, monkeypatch):
+        tables = _FlagTables(STATE_EVERYONE_EXCEPT)
+        service.load_snapshot_sync(_Session(tables), sync=False)
+        real_setex = mock_redis.setex
+
+        def setex(key, ttl, value):
+            if key == service.GENERATION_KEY:
+                raise ConnectionError("read-only replica")
+            return real_setex(key, ttl, value)
+
+        monkeypatch.setattr(mock_redis, "setex", setex)
+        tables.targets = [SimpleNamespace(flag_id="f1", user_id=None, organization_id="tum")]
+        service.invalidate_cache()
+        after = service.load_snapshot_sync(_Session(tables), sync=False)
+        assert after[registry.LEADERBOARDS]["orgs"] == ["tum"]
+
     def test_without_redis_every_read_goes_to_the_database(self, mock_redis):
         import redis_cache
 

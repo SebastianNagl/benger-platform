@@ -28,6 +28,8 @@ jest.mock('@/contexts/I18nContext', () => ({
         'leaderboards.coCreation': 'Co-Creation',
         'leaderboards.llms': 'LLMs',
         'leaderboards.refreshHint': 'Updated daily',
+        'errors.404.code': '404',
+        'errors.404.title': 'Page not found',
       }
       return map[key] || ''
     },
@@ -181,5 +183,11 @@ describe('LeaderboardsPage behind the leaderboards flag', () => {
     expect(
       screen.queryByRole('heading', { name: 'Leaderboards' }),
     ).not.toBeInTheDocument()
+    // FeatureFlagGate renders the app's not-found page for 'off', not an
+    // empty frame.
+    expect(screen.getByText('404')).toBeInTheDocument()
+    expect(
+      screen.getByRole('heading', { name: 'Page not found' }),
+    ).toBeInTheDocument()
   })
 })
