@@ -10,6 +10,7 @@ from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
 import pytest
+
 from services.text_extraction import extract_text
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
