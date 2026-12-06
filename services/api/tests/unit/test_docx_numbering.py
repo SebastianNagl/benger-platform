@@ -59,8 +59,13 @@ def _variant(
                 num = ET.SubElement(ppr, W + "numPr")
                 ET.SubElement(num, W + "ilvl", {W + "val": str(level)})
                 ET.SubElement(num, W + "numId", {W + "val": str(num_id)})
-            run = ET.SubElement(paragraph, W + "r")
-            ET.SubElement(run, W + "t").text = text
+            for part_index, part in enumerate(
+                (text,) if isinstance(text, str) else text
+            ):
+                if part_index:
+                    ET.SubElement(paragraph, W + "proofErr", {W + "type": "spellStart"})
+                run = ET.SubElement(paragraph, W + "r")
+                ET.SubElement(run, W + "t").text = part
         output = io.BytesIO()
         with ZipFile(output, "w") as target:
             for entry in source.infolist():
@@ -202,6 +207,22 @@ def test_text_that_looks_like_html_and_entities_is_literal():
     )
     assert extract_text("quotes.docx", data)["text"] == (
         "<&lt;bonjour>> << salut >> &lt;em>texte&lt;/em> &amp;lt; GmbH & Co. > 2"
+    )
+
+
+def test_markup_split_across_word_runs_stays_literal():
+    # Spell-check marks split French words into separate runs; the rendered
+    # text must still read "<<bonjour>> fin" and "GmbH &amp; Co" verbatim.
+    data = _variant(
+        [
+            (0, 0, ("<<", "bonjour", ">> fin")),
+            (0, 0, ("<", "/b>")),
+            (0, 0, ("GmbH &am", "p; Co")),
+            (0, 0, ("&", "#", "x41; & fin")),
+        ]
+    )
+    assert extract_text("quotes.docx", data)["text"] == (
+        "<&lt;bonjour>> fin\n\n&lt;/b>\n\nGmbH &amp;amp; Co\n\n&amp;#x41; & fin"
     )
 
 

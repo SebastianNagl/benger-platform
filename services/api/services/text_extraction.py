@@ -75,7 +75,9 @@ _INERT_ESCAPE_RE = re.compile(r"(?<!\\)((?:\\\\)*)\\([({}!])")
 _LINE_ESCAPE_RE = re.compile(r"(?<!\\)((?:\\\\)*)\\([-+#.)])")
 # CommonMark raw HTML starts with "<" before a letter, "/", "!" or "?"; an
 # entity reference starts with "&" before a name or "#" and ends with ";".
-_MARKUP_START_RE = re.compile(r"<(?=[A-Za-z/!?])|&(?=#?[A-Za-z0-9]+;)")
+# Word splits text into runs anywhere, so a tag or entity that reaches the end
+# of one text node may continue in the next and is escaped as well.
+_MARKUP_START_RE = re.compile(r"<(?=[A-Za-z/!?]|$)|&(?=#?[A-Za-z0-9]*(?:;|$))")
 _BLANK_PREFIX_RE = re.compile(r"^\s*$")
 _NUMBER_PREFIX_RE = re.compile(r"^\s*\d+$")
 

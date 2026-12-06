@@ -123,6 +123,27 @@ describe.each([false, true])(
       expect(element.querySelector('em')).toBeNull()
     })
 
+    it('keeps markup split across Word runs literal after a save', () => {
+      // The API pins this Markdown for runs '<<' | 'bonjour' | '>> fin' and so on.
+      const markdown =
+        '<&lt;bonjour>> fin\n\n&lt;/b>\n\nGmbH &amp;amp; Co\n\n&amp;#x41; & fin'
+      const expected = ['<<bonjour>> fin', '</b>', 'GmbH &amp; Co', '&#x41; & fin']
+      const element = render(markdown, raw)
+      expect(
+        Array.from(element.querySelectorAll('p'), (p) => p.textContent),
+      ).toEqual(expected)
+      expect(element.querySelector('bonjour')).toBeNull()
+
+      const saved = editRoundTrip(markdown)
+      expect(saved.paragraphs).toEqual(expected)
+      expect(
+        Array.from(
+          render(saved.markdown, raw).querySelectorAll('p'),
+          (p) => p.textContent,
+        ),
+      ).toEqual(expected)
+    })
+
     it('does not renumber decimal parenthesis labels', () => {
       const element = render('7\\) First\n\n8\\) Second', raw)
       expect(
