@@ -11,11 +11,13 @@ import { Skeleton } from '@/components/shared/Skeleton'
 import { useI18n } from '@/contexts/I18nContext'
 import { useAutoSave } from '@/hooks/useAutoSave'
 import { useModernExamLayout } from '@/hooks/useModernExamLayout'
+import { projectsAPI } from '@/lib/api/projects'
 import {
   AnnotationResult,
   resolvePropsDataBindings,
   validateTaskDataFields,
 } from '@/lib/labelConfig/dataBinding'
+import { draftSnapshot } from '@/lib/labelConfig/draftSnapshot'
 import type { HostExamChrome } from '@/lib/labelConfig/examLayout'
 import {
   extractRequiredDataFields,
@@ -406,12 +408,25 @@ export function DynamicAnnotationInterface({
     })
   }, [])
 
-  // Wrapper for saveNow that passes field info directly to avoid race conditions
+  // The promise is the persistence contract used by modal and sheet toasts.
+  // Retain a local copy before any network operation and reject on failure.
   const handleSaveToDb = useCallback(
     async (fieldName: string, value: unknown): Promise<void> => {
-      await autoSave.saveNow({ fieldName, value })
+      if (!taskId || !parsedConfig) throw new Error('No task to save')
+      const values = new Map(componentValues).set(fieldName, value)
+      const results = draftSnapshot(parsedConfig, annotations, values)
+      await autoSave.saveNow({ fieldName, value, annotations: results })
+      setComponentValues(values)
+      setAnnotations(
+        new Map(results.map((result) => [result.from_name, result])),
+      )
+      // Resolve the task's project from its authoritative ID. Both classic
+      // labeling and student exam hosts provide taskId, including hosts that
+      // do not populate the project store.
+      const task = await projectsAPI.getTask(String(taskId))
+      await projectsAPI.saveDraft(task.project_id, String(taskId), results)
     },
-    [autoSave],
+    [taskId, parsedConfig, componentValues, annotations, autoSave],
   )
 
   // Handle submit - simplified to prevent stack overflow

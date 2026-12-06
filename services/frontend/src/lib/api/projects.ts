@@ -19,6 +19,10 @@ import {
   TaskAssignment,
 } from '@/types/labelStudio'
 
+// Manual and background saves share an ordered stream per task. Otherwise an
+// older timer request could finish after Save confirms and overwrite its text.
+const draftWrites = new Map<string, Promise<unknown>>()
+
 export type ExportJobState = 'pending' | 'running' | 'completed' | 'failed'
 
 export interface ExportJobStatus {
@@ -1412,16 +1416,24 @@ export const projectsAPI = {
 
   /**
    * Save draft annotation data to the server.
-   * Called periodically (every 30s) for all projects when annotations change.
+   * Called by explicit Save and by the periodic background sync.
    */
   saveDraft: async (
     projectId: string,
     taskId: string,
     result: any[],
   ): Promise<void> => {
-    await apiClient.put(`/projects/${projectId}/tasks/${taskId}/draft`, {
-      result,
-    })
+    const path = `/projects/${projectId}/tasks/${taskId}/draft`
+    const previous = draftWrites.get(path) ?? Promise.resolve()
+    const write = previous
+      .catch(() => {})
+      .then(() => apiClient.put(path, { result }))
+    draftWrites.set(path, write)
+    try {
+      await write
+    } finally {
+      if (draftWrites.get(path) === write) draftWrites.delete(path)
+    }
   },
 
   /**
