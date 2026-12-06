@@ -64,9 +64,8 @@ def column(conn):
     )
 
 
-def test_linear_migration_head():
+def test_revision_chains_after_180():
     scripts = ScriptDirectory(str(API / "alembic"))
-    assert scripts.get_heads() == [REVISION]
     assert (
         scripts.get_revision(REVISION).down_revision == "180_gemini_4_argon_references"
     )

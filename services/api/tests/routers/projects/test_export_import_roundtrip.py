@@ -897,6 +897,7 @@ class TestRoundtripExtensions:
             id=str(uuid.uuid4()), project_id=project.id, task_id=ann.task_id,
             target_type="annotation", target_id=ann.id, parent_id=None,
             text="Parent comment", created_by=user.id,
+            edited_at=datetime(2026, 12, 6, 10, 30, tzinfo=timezone.utc),
         )
         db_session.add(parent)
         db_session.flush()
@@ -940,6 +941,8 @@ class TestRoundtripExtensions:
         replies = [c for c in imported if c.parent_id != None]  # noqa: E711
         assert len(parents) == 1 and len(replies) == 1
         assert replies[0].parent_id == parents[0].id, "reply.parent_id must point to the new parent id"
+        assert parents[0].edited_at == datetime(2026, 12, 6, 10, 30, tzinfo=timezone.utc)
+        assert replies[0].edited_at is None
 
     def _seed_grading_feedback(self, db_session, data, user, *, author_id=None):
         """Two feedback rows on the first submission: a rated LLM grading and a
