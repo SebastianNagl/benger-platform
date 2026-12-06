@@ -88,6 +88,27 @@ class TestSeederCustomRowSafety:
         assert len(rows) == len(catalog_ids)
         assert all(r.is_official for r in rows)
 
+    @pytest.mark.parametrize(
+        "model_id", ["moonshotai/Kimi-K3.1-Pro", "moonshotai/Kimi-K3"]
+    )
+    def test_reseed_updates_existing_kimi_reasoning_config(self, test_db, model_id):
+        """Existing production rows gain the same knob as a fresh catalog seed."""
+        initialize_llm_models(test_db)
+        row = test_db.get(LLMModel, model_id)
+        row.default_config = {}
+        test_db.commit()
+
+        assert initialize_llm_models(test_db) >= 1
+        test_db.expire_all()
+        assert test_db.get(LLMModel, model_id).default_config["reasoning_config"] == {
+            "parameter": "reasoning_effort",
+            "type": "select",
+            "values": ["low", "high", "max"],
+            "default": "high",
+            "label": "Thinking/Reasoning Level",
+        }
+        assert initialize_llm_models(test_db) == 0
+
     def test_departed_official_row_is_deactivated(self, test_db):
         """The official-only filter must not break the sweep itself: an
         official row whose id vanished from the YAML still gets flipped to

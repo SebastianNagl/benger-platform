@@ -179,6 +179,16 @@ export function EvaluationBuilder({
   const [newEvaluation, setNewEvaluation] = useState<NewEvaluationState>(
     INITIAL_EVALUATION_STATE,
   )
+  const thinkingConfig = getThinkingConfig(
+    newEvaluation.metric_parameters.judge_model || DEFAULT_MODEL_ID,
+  )
+  const hasEffortConfig = thinkingConfig?.type === 'effort'
+  const effortValues = thinkingConfig?.values ?? ['low', 'medium', 'high']
+  const selectedEffort = effortValues.includes(
+    newEvaluation.metric_parameters.reasoning_effort,
+  )
+    ? newEvaluation.metric_parameters.reasoning_effort
+    : String(thinkingConfig?.default ?? 'medium')
   const [editingId, setEditingId] = useState<string | null>(null)
   // The draft as the dialog opened it (plus the defaults a metric editor
   // writes as it mounts): closing with a different draft asks before the
@@ -412,12 +422,23 @@ export function EvaluationBuilder({
     // saved config names it too. A judge config without a model used to be
     // graded by a different model than the one on screen.
     const judges = newEvaluation.metric_parameters.judges
-    const metricParameters =
+    let metricParameters =
       newEvaluation.metric.startsWith('llm_judge_') &&
       !newEvaluation.metric_parameters.judge_model &&
       !(Array.isArray(judges) && judges.length > 0)
         ? { ...newEvaluation.metric_parameters, judge_model: DEFAULT_MODEL_ID }
         : newEvaluation.metric_parameters
+    if (
+      newEvaluation.metric.startsWith('llm_judge_') &&
+      !getMetricEditor(newEvaluation.metric) &&
+      !(Array.isArray(judges) && judges.length > 0) &&
+      hasEffortConfig
+    ) {
+      metricParameters = {
+        ...metricParameters,
+        reasoning_effort: selectedEffort,
+      }
+    }
     const newConfig: EvaluationConfig = {
       id: editingId || generateEvaluationId(newEvaluation.metric),
       metric: newEvaluation.metric,
@@ -469,6 +490,8 @@ export function EvaluationBuilder({
     )
   }, [
     newEvaluation,
+    selectedEffort,
+    hasEffortConfig,
     editingId,
     evaluations,
     onEvaluationsChange,
@@ -1005,6 +1028,13 @@ export function EvaluationBuilder({
                         metric_parameters: {
                           ...prev.metric_parameters,
                           judge_model: modelId,
+                          reasoning_effort:
+                            getThinkingConfig(modelId)?.type === 'effort'
+                              ? String(
+                                  getThinkingConfig(modelId)?.default ??
+                                    'medium',
+                                )
+                              : undefined,
                           // Pre-fill defaults for model-specific requirements
                           temperature: defaults.temperature,
                           max_tokens: clampJudgeMaxTokens(
@@ -1092,7 +1122,7 @@ export function EvaluationBuilder({
                   </div>
                 )}
 
-                {/* Reasoning Effort - for OpenAI o-series */}
+                {/* Reasoning Effort - from the model catalog */}
                 {getThinkingConfig(
                   newEvaluation.metric_parameters.judge_model ||
                     DEFAULT_MODEL_ID,
@@ -1105,10 +1135,7 @@ export function EvaluationBuilder({
                       </span>
                     </label>
                     <Select
-                      value={
-                        newEvaluation.metric_parameters.reasoning_effort ||
-                        'medium'
-                      }
+                      value={selectedEffort}
                       onValueChange={(v) =>
                         setNewEvaluation((prev) => ({
                           ...prev,
@@ -1127,15 +1154,15 @@ export function EvaluationBuilder({
                         />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="low">
-                          {t('evaluationBuilder.parameters.reasoningLow')}
-                        </SelectItem>
-                        <SelectItem value="medium">
-                          {t('evaluationBuilder.parameters.reasoningMedium')}
-                        </SelectItem>
-                        <SelectItem value="high">
-                          {t('evaluationBuilder.parameters.reasoningHigh')}
-                        </SelectItem>
+                        {effortValues.map((value) => (
+                          <SelectItem key={value} value={value}>
+                            {['low', 'medium', 'high'].includes(value)
+                              ? t(
+                                  `evaluationBuilder.parameters.reasoning${value[0].toUpperCase()}${value.slice(1)}`,
+                                )
+                              : value}
+                          </SelectItem>
+                        ))}
                       </SelectContent>
                     </Select>
                     <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
@@ -1208,6 +1235,13 @@ export function EvaluationBuilder({
                         metric_parameters: {
                           ...prev.metric_parameters,
                           judge_model: modelId,
+                          reasoning_effort:
+                            getThinkingConfig(modelId)?.type === 'effort'
+                              ? String(
+                                  getThinkingConfig(modelId)?.default ??
+                                    'medium',
+                                )
+                              : undefined,
                           // Pre-fill defaults for model-specific requirements
                           temperature: defaults.temperature,
                           max_tokens: clampJudgeMaxTokens(
@@ -1295,7 +1329,7 @@ export function EvaluationBuilder({
                   </div>
                 )}
 
-                {/* Reasoning Effort - for OpenAI o-series */}
+                {/* Reasoning Effort - from the model catalog */}
                 {getThinkingConfig(
                   newEvaluation.metric_parameters.judge_model ||
                     DEFAULT_MODEL_ID,
@@ -1308,10 +1342,7 @@ export function EvaluationBuilder({
                       </span>
                     </label>
                     <Select
-                      value={
-                        newEvaluation.metric_parameters.reasoning_effort ||
-                        'medium'
-                      }
+                      value={selectedEffort}
                       onValueChange={(v) =>
                         setNewEvaluation((prev) => ({
                           ...prev,
@@ -1330,15 +1361,15 @@ export function EvaluationBuilder({
                         />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="low">
-                          {t('evaluationBuilder.parameters.reasoningLow')}
-                        </SelectItem>
-                        <SelectItem value="medium">
-                          {t('evaluationBuilder.parameters.reasoningMedium')}
-                        </SelectItem>
-                        <SelectItem value="high">
-                          {t('evaluationBuilder.parameters.reasoningHigh')}
-                        </SelectItem>
+                        {effortValues.map((value) => (
+                          <SelectItem key={value} value={value}>
+                            {['low', 'medium', 'high'].includes(value)
+                              ? t(
+                                  `evaluationBuilder.parameters.reasoning${value[0].toUpperCase()}${value.slice(1)}`,
+                                )
+                              : value}
+                          </SelectItem>
+                        ))}
                       </SelectContent>
                     </Select>
                     <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
