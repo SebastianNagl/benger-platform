@@ -119,6 +119,32 @@ def test_explicit_never_restart_and_independent_numbering_instances():
     )
 
 
+def test_instances_without_overrides_continue_their_abstract_sequence():
+    # Word counts per abstract definition: a later w:num that only points at
+    # the same abstractNum continues the list ("Continue numbering").
+    data = _variant(
+        [(0, 1, "A"), (0, 1, "B"), (0, 0, "Plain"), (0, 3, "C")],
+        overrides='<w:num w:numId="3"><w:abstractNumId w:val="0"/></w:num>',
+    )
+    assert extract_text("outline.docx", data)["text"] == (
+        "I. A\n\nII. B\n\nPlain\n\nIII. C"
+    )
+
+
+def test_each_explicit_restart_starts_its_own_sequence():
+    # Word's "Restart numbering" writes a new w:num with a startOverride.
+    restart = """
+        <w:num w:numId="{}"><w:abstractNumId w:val="0"/>
+        <w:lvlOverride w:ilvl="0"><w:startOverride w:val="1"/></w:lvlOverride></w:num>"""
+    data = _variant(
+        [(0, 1, "A"), (0, 1, "B"), (0, 2, "C"), (0, 2, "D"), (0, 3, "E")],
+        overrides=restart.format(2) + restart.format(3),
+    )
+    assert extract_text("outline.docx", data)["text"] == (
+        "I. A\n\nII. B\n\nI. C\n\nII. D\n\nI. E"
+    )
+
+
 def test_level_override_replaces_format_and_start():
     data = _variant(
         [(0, 2, "First"), (0, 2, "Second")],
@@ -171,9 +197,11 @@ def test_ordinary_bullets_still_use_markdown_lists():
 
 
 def test_text_that_looks_like_html_and_entities_is_literal():
-    data = _variant([(0, 0, "<<bonjour>> « salut » <em>texte</em> &lt; & merci")])
+    data = _variant(
+        [(0, 0, "<<bonjour>> << salut >> <em>texte</em> &lt; GmbH & Co. > 2")]
+    )
     assert extract_text("quotes.docx", data)["text"] == (
-        "&lt;&lt;bonjour&gt;&gt; « salut » &lt;em&gt;texte&lt;/em&gt; &amp;lt; &amp; merci"
+        "<&lt;bonjour>> << salut >> &lt;em>texte&lt;/em> &amp;lt; GmbH & Co. > 2"
     )
 
 

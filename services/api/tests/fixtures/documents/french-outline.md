@@ -1,4 +1,4 @@
-&lt;&lt;bonjour&gt;&gt; « salut »
+<&lt;bonjour>> « salut »
 
 I. Roman one
 

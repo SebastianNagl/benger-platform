@@ -84,7 +84,7 @@ describe.each([false, true])(
     it('displays the exact Word labels and French quotation marks', () => {
       // The API regression pins this Markdown output for french-outline.docx.
       const markdown =
-        '&lt;&lt;bonjour&gt;&gt; « salut »\n\nI. Roman one\n\nII. Roman two\n\nA) Upper A\n\nB) Upper B\n\n1\\. Decimal one\n\na) Lower a'
+        '<&lt;bonjour>> « salut »\n\nI. Roman one\n\nII. Roman two\n\nA) Upper A\n\nB) Upper B\n\n1\\. Decimal one\n\na) Lower a'
       const element = render(markdown, raw)
       expect(
         Array.from(element.querySelectorAll('p'), (p) => p.textContent),
@@ -114,10 +114,12 @@ describe.each([false, true])(
 
     it('keeps literal tags and entity-looking text visible', () => {
       const element = render(
-        '&lt;em&gt;texte&lt;/em&gt; &amp;lt; &amp; merci',
+        '<< salut >> &lt;em>texte&lt;/em> &amp;lt; GmbH & Co. > 2',
         raw,
       )
-      expect(element.textContent).toBe('<em>texte</em> &lt; & merci')
+      expect(element.textContent).toBe(
+        '<< salut >> <em>texte</em> &lt; GmbH & Co. > 2',
+      )
       expect(element.querySelector('em')).toBeNull()
     })
 

@@ -19,7 +19,6 @@ Pure functions over bytes — no DB, no HTTP — so they unit-test against fixtu
 files directly.
 """
 
-import html
 import io
 import os
 import re
@@ -74,6 +73,9 @@ _INERT_ESCAPE_RE = re.compile(r"(?<!\\)((?:\\\\)*)\\([({}!])")
 # ``-``, ``+`` and ``#`` start a list or heading only as a line's first
 # character; ``.`` and ``)`` start an ordered list after a leading number.
 _LINE_ESCAPE_RE = re.compile(r"(?<!\\)((?:\\\\)*)\\([-+#.)])")
+# CommonMark raw HTML starts with "<" before a letter, "/", "!" or "?"; an
+# entity reference starts with "&" before a name or "#" and ends with ";".
+_MARKUP_START_RE = re.compile(r"<(?=[A-Za-z/!?])|&(?=#?[A-Za-z0-9]+;)")
 _BLANK_PREFIX_RE = re.compile(r"^\s*$")
 _NUMBER_PREFIX_RE = re.compile(r"^\s*\d+$")
 
@@ -131,18 +133,20 @@ def _extract_docx(data: bytes) -> str:
 
     from services.docx_numbering import materialize_numbering
 
-    # Mammoth does not escape angle brackets: <<bonjour>> otherwise becomes
-    # an HTML tag in Markdown renderers. Escape text nodes before conversion,
-    # leaving generated anchors and external link targets alone.
-    def escape_angles(element):
-        if isinstance(element, mammoth.documents.Text):
-            return element.copy(value=html.escape(element.value, quote=False))
-        return element
+    # Mammoth does not escape markup in text: <<bonjour>> otherwise becomes
+    # an HTML tag in Markdown renderers. Only a "<" that can open a tag and an
+    # "&" that can start an entity are escaped, so other text stays literal.
+    def escape_markup(element):
+        return element.copy(
+            value=_MARKUP_START_RE.sub(
+                lambda m: "&lt;" if m.group() == "<" else "&amp;", element.value
+            )
+        )
 
     result = mammoth.convert_to_markdown(
         io.BytesIO(materialize_numbering(data)),
         transform_document=mammoth.transforms.element_of_type(
-            mammoth.documents.Text, escape_angles
+            mammoth.documents.Text, escape_markup
         ),
     )
     return _clean_docx_markdown(result.value or "").strip()

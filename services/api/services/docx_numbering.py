@@ -123,6 +123,14 @@ def materialize_numbering(data: bytes) -> bytes:
             None,
         )
         definitions = {num_id: levels(num_id) for num_id in instances}
+        # Instances of one abstract definition continue a single sequence
+        # unless they override a level, which starts their own sequence.
+        sequences = {
+            num_id: num_id
+            if instance.find(W + "lvlOverride") is not None
+            else ("abstract", _val(instance, W + "abstractNumId"))
+            for num_id, instance in instances.items()
+        }
         counters = {}
         for paragraph in document.iter(W + "p"):
             ppr = paragraph.find(W + "pPr")
@@ -160,7 +168,7 @@ def materialize_numbering(data: bytes) -> bytes:
             if num_id == "0" or index not in definition:
                 continue
             current = definition[index]
-            counts = counters.setdefault(num_id, {})
+            counts = counters.setdefault(sequences[num_id], {})
             counts[index] = (
                 counts[index] + 1
                 if index in counts
