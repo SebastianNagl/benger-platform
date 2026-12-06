@@ -935,6 +935,7 @@ class KorrekturCommentResponse(BaseModel):
     is_resolved: bool = False
     resolved_at: Optional[datetime] = None
     resolved_by: Optional[str] = None
+    edited_at: Optional[datetime] = None
     created_by: str
     created_by_name: Optional[str] = None
     created_at: datetime

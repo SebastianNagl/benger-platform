@@ -21,6 +21,7 @@ import io
 import json
 import uuid
 import zlib
+from datetime import datetime, timezone
 
 import pytest
 
@@ -221,6 +222,7 @@ def full_project(test_db, test_users, test_org):
         highlight_end=4,
         highlight_text="Ante",
         highlight_field="loesung",
+        edited_at=datetime(2026, 12, 6, 10, 30, tzinfo=timezone.utc),
         created_by=admin.id,
     )
     test_db.add(parent)
@@ -360,6 +362,9 @@ class TestNDJSONRoundtrip:
         # The field a highlight was marked in travels with it.
         assert parents[0].highlight_field == "loesung"
         assert replies[0].highlight_field is None
+        # The edit marker travels with the edited comment only.
+        assert parents[0].edited_at == datetime(2026, 12, 6, 10, 30, tzinfo=timezone.utc)
+        assert replies[0].edited_at is None
 
         # Generation content survives byte-for-byte.
         new_task_ids = [

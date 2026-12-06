@@ -1551,6 +1551,7 @@ def run_nested_import(
             is_resolved=c.get("is_resolved", False),
             resolved_at=_parse_iso(c.get("resolved_at")),
             resolved_by=c.get("resolved_by"),
+            edited_at=_parse_iso(c.get("edited_at")),
             created_by=c.get("created_by", user_id),
         ))
 
@@ -3011,6 +3012,7 @@ def _insert_korrektur_comment(ctx: _FullImportContext, c: dict) -> None:
         resolved_by=ctx.id_mappings["users"].get(
             c.get("resolved_by"), c.get("resolved_by")
         ),
+        edited_at=_parse_iso(c.get("edited_at")),
         created_by=ctx.id_mappings["users"].get(
             c.get("created_by"), ctx.user_id
         ),

@@ -237,3 +237,27 @@ class TestAnnotationResponse:
         fields = AnnotationResponse.model_fields
         assert "id" in fields
         assert "result" in fields
+
+
+class TestKorrekturCommentResponse:
+    def test_edit_marker_is_read_from_the_comment_row(self):
+        from datetime import timezone
+
+        from project_models import KorrekturComment
+        from project_schemas import KorrekturCommentResponse
+
+        stamp = datetime(2026, 12, 6, 10, 30, tzinfo=timezone.utc)
+        created = datetime(2026, 12, 5, 9, 0, tzinfo=timezone.utc)
+        common = dict(
+            project_id="p", task_id="t", target_type="annotation",
+            target_id="a", created_by="u", created_at=created,
+            is_resolved=False,
+        )
+        edited = KorrekturComment(id="c1", text="edited", edited_at=stamp, **common)
+        untouched = KorrekturComment(id="c2", text="original", **common)
+
+        assert KorrekturCommentResponse.model_validate(edited).edited_at == stamp
+        assert KorrekturCommentResponse.model_validate(untouched).edited_at is None
+        assert KorrekturCommentResponse.model_validate(edited).model_dump(
+            mode="json"
+        )["edited_at"] == "2026-12-06T10:30:00Z"
