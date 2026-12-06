@@ -2914,5 +2914,6 @@ instead of counting each missing step as 0 points.
 181), a nullable timezone-aware timestamp shared by comments and replies.
 The extended comment editor sets and reads it for the "bearbeitet" marker.
 `project_schemas.KorrekturCommentResponse` returns it as `edited_at`, and
-project export and import (JSON and NDJSON) carry it. There is no default, automatic update or backfill, so existing comments and
-resolution-only changes do not acquire an edit marker.
+project export and import (JSON and NDJSON) carry it. There is no default,
+automatic update or backfill, so existing comments and resolution-only
+changes do not acquire an edit marker.
