@@ -2,8 +2,8 @@
  * useAutoSave Hook
  *
  * Provides automatic draft saving functionality for annotation interfaces.
- * Saves to localStorage only (local-only drafts for privacy).
- * Server saves only occur on final submission.
+ * Maintains the localStorage recovery copy.
+ * Server persistence is owned by the host, separately from this local copy.
  *
  * Issue #1041: Auto-save for annotation fields
  * Issue #1110: Draft persistence on page refresh
@@ -149,18 +149,20 @@ export function useAutoSave(
   }, [taskId, annotations, componentValues, startTime])
 
   // Save to localStorage (debounced)
-  const saveToLocal = useCallback(() => {
-    const data = serializeData()
-    if (data && data.annotations.length > 0) {
-      saveDraftToLocal(data)
-      setState((prev) => ({
-        ...prev,
-        lastSaved: new Date(),
-        hasDraft: true,
-      }))
-      hasChangesRef.current = false
-    }
-  }, [serializeData])
+  const saveToLocal = useCallback(
+    (data = serializeData()) => {
+      if (data && data.annotations.length > 0) {
+        saveDraftToLocal(data)
+        setState((prev) => ({
+          ...prev,
+          lastSaved: new Date(),
+          hasDraft: true,
+        }))
+        hasChangesRef.current = false
+      }
+    },
+    [serializeData],
+  )
 
   // Trigger local save with debounce
   const triggerSave = useCallback(() => {
@@ -235,16 +237,17 @@ export function useAutoSave(
     async (directValues?: {
       fieldName: string
       value: unknown
+      annotations?: AnnotationResult[]
     }): Promise<void> => {
-      // If direct values provided, update componentValues immediately before saving
-      // This avoids the race condition where React state hasn't propagated yet
-      if (directValues) {
-        componentValues.set(directValues.fieldName, directValues.value)
+      const data = serializeData()
+      if (data && directValues) {
+        data.componentValues[directValues.fieldName] = directValues.value
+        if (directValues.annotations)
+          data.annotations = directValues.annotations
       }
-
-      saveToLocal()
+      saveToLocal(data)
     },
-    [saveToLocal, componentValues],
+    [saveToLocal, serializeData],
   )
 
   return {

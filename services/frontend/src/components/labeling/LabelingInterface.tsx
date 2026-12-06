@@ -1422,6 +1422,7 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
                   labelConfig={currentProject.label_config}
                   taskData={currentTask.data || {}}
                   taskId={currentTask.id} // Pass task ID for proper state clearing
+                  projectId={projectId}
                   initialValues={loadedAnnotations} // Load existing annotations (Issue #1082)
                   // Closed window or attempted tier: view-only, no submit, no
                   // local draft (owner exempt from the window).
@@ -1443,7 +1444,10 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
                     title: currentProject?.title,
                     renderTools,
                   }}
-                  onChange={(results) => setAnnotations(results)}
+                  onChange={(results) => {
+                    serverDraftSync.track(results)
+                    setAnnotations(results)
+                  }}
                   onSubmit={async (results) => {
                     try {
                       if (hasSubmittedRef.current) {

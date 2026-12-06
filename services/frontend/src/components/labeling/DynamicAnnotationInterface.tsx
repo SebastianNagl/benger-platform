@@ -11,11 +11,13 @@ import { Skeleton } from '@/components/shared/Skeleton'
 import { useI18n } from '@/contexts/I18nContext'
 import { useAutoSave } from '@/hooks/useAutoSave'
 import { useModernExamLayout } from '@/hooks/useModernExamLayout'
+import { projectsAPI } from '@/lib/api/projects'
 import {
   AnnotationResult,
   resolvePropsDataBindings,
   validateTaskDataFields,
 } from '@/lib/labelConfig/dataBinding'
+import { draftSnapshot } from '@/lib/labelConfig/draftSnapshot'
 import type { HostExamChrome } from '@/lib/labelConfig/examLayout'
 import {
   extractRequiredDataFields,
@@ -72,6 +74,8 @@ interface DynamicAnnotationInterfaceProps {
   onSkip?: () => void
   onChange?: (annotations: AnnotationResult[]) => void // Notify parent of changes
   taskId?: string | number // Add taskId to properly track task changes
+  // Project of taskId. Hosts without it resolve the project from the task.
+  projectId?: string
   showSubmitButton?: boolean // Control submit button visibility (defaults to true)
   // A host that submits through its own controls: no field submit buttons,
   // no Ctrl/Cmd+Enter submit, no shortcut tip and no empty action bar.
@@ -104,6 +108,7 @@ export function DynamicAnnotationInterface({
   onSkip,
   onChange,
   taskId,
+  projectId,
   showSubmitButton = true, // Default to true for backwards compatibility
   hostOwnsSubmit = false,
   requireConfirmBeforeSubmit = false,
@@ -406,12 +411,32 @@ export function DynamicAnnotationInterface({
     })
   }, [])
 
-  // Wrapper for saveNow that passes field info directly to avoid race conditions
+  // The promise is the persistence contract used by modal and sheet toasts.
+  // Retain a local copy before any network operation and reject on failure.
   const handleSaveToDb = useCallback(
     async (fieldName: string, value: unknown): Promise<void> => {
-      await autoSave.saveNow({ fieldName, value })
+      if (!taskId || !parsedConfig) throw new Error('No task to save')
+      const values = new Map(componentValues).set(fieldName, value)
+      const results = draftSnapshot(parsedConfig, annotations, values)
+      await autoSave.saveNow({ fieldName, value, annotations: results })
+      setComponentValues(values)
+      setAnnotations(
+        new Map(results.map((result) => [result.from_name, result])),
+      )
+      onChange?.(results)
+      const project =
+        projectId ?? (await projectsAPI.getTask(String(taskId))).project_id
+      await projectsAPI.saveDraft(project, String(taskId), results)
     },
-    [autoSave],
+    [
+      taskId,
+      projectId,
+      parsedConfig,
+      componentValues,
+      annotations,
+      autoSave,
+      onChange,
+    ],
   )
 
   // Handle submit - simplified to prevent stack overflow
