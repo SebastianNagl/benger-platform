@@ -8,6 +8,7 @@ const VALUE_ENVELOPES: Record<string, string> = {
   Likert: 'likert',
   Number: 'number',
 }
+const MARKDOWN_TYPES = ['Loesung', 'Gliederung', 'Notizen']
 
 /** Snapshot live field values, including edits whose onAnnotation is pending. */
 export function draftSnapshot(
@@ -21,13 +22,16 @@ export function draftSnapshot(
     if (name && values.has(name)) {
       const raw = values.get(name)
       const previous = annotations.get(name)
+      const known =
+        field.type in VALUE_ENVELOPES || MARKDOWN_TYPES.includes(field.type)
+      if (!known && previous) {
+        field.children.forEach(visit)
+        return
+      }
       let value = raw
       // These are persisted value shapes, shared with the overlay editors.
       // Keep auxiliary metadata (for example outline headings) when present.
-      if (
-        ['Loesung', 'Gliederung', 'Notizen'].includes(field.type) &&
-        typeof raw === 'string'
-      ) {
+      if (MARKDOWN_TYPES.includes(field.type) && typeof raw === 'string') {
         value = {
           ...(previous?.value && typeof previous.value === 'object'
             ? previous.value

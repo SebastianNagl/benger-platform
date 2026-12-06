@@ -107,3 +107,37 @@ it('keeps restored fields already in their persisted envelopes when saving anoth
     },
   ])
 })
+
+// SpanLabelsInput reports bare Span[] through onChange but persists
+// { spans } through onAnnotation (the shape parseSpanAnnotations reads).
+it('keeps the span annotation of a Labels field when saving a markdown answer beside it', () => {
+  const tree = config(
+    '<View><Text name="case" value="$text"/><Labels name="marks" toName="case"><Label value="Anspruch"/></Labels><Loesung name="answer" toName="case"/></View>',
+  )
+  const span = {
+    id: 's1',
+    start: 0,
+    end: 4,
+    text: 'Fall',
+    labels: ['Anspruch'],
+  }
+  const marks = {
+    from_name: 'marks',
+    to_name: 'case',
+    type: 'labels',
+    value: { spans: [span] },
+  }
+  const values = new Map<string, unknown>([
+    ['marks', [span]],
+    ['answer', 'latest'],
+  ])
+  expect(draftSnapshot(tree, new Map([['marks', marks]]), values)).toEqual([
+    marks,
+    {
+      from_name: 'answer',
+      to_name: 'case',
+      type: 'loesung',
+      value: { markdown: 'latest' },
+    },
+  ])
+})

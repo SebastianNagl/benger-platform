@@ -126,3 +126,36 @@ it('retains the local copy if resolving the task fails', async () => {
       .componentValues.answer,
   ).toBe(latest)
 })
+
+describe('with a project supplied by the host', () => {
+  it('saves to that project without loading the task', async () => {
+    mount({ projectId: 'project-direct' })
+    fireEvent.click(await screen.findByText('Save answer'))
+    await expect(savePromise).resolves.toBeUndefined()
+    expect(projectsAPI.getTask).not.toHaveBeenCalled()
+    expect(projectsAPI.saveDraft).toHaveBeenCalledWith(
+      'project-direct',
+      'task-1',
+      [{ ...initialValues[0], value: { markdown: latest } }, initialValues[1]],
+    )
+  })
+
+  it('still saves when loading the task would fail', async () => {
+    jest.mocked(projectsAPI.getTask).mockRejectedValue(new Error('no access'))
+    mount({ projectId: 'project-direct' })
+    fireEvent.click(await screen.findByText('Save answer'))
+    await expect(savePromise).resolves.toBeUndefined()
+    expect(projectsAPI.saveDraft).toHaveBeenCalledTimes(1)
+  })
+
+  it('rejects a failed server save and retains the local draft', async () => {
+    jest.mocked(projectsAPI.saveDraft).mockRejectedValue(new Error('offline'))
+    mount({ projectId: 'project-direct' })
+    fireEvent.click(await screen.findByText('Save answer'))
+    await expect(savePromise).rejects.toThrow('offline')
+    expect(
+      JSON.parse(localStorage.getItem('benger_draft_anon_task-1')!)
+        .componentValues.answer,
+    ).toBe(latest)
+  })
+})

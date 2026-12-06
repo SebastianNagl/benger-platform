@@ -74,6 +74,8 @@ interface DynamicAnnotationInterfaceProps {
   onSkip?: () => void
   onChange?: (annotations: AnnotationResult[]) => void // Notify parent of changes
   taskId?: string | number // Add taskId to properly track task changes
+  // Project of taskId. Hosts without it resolve the project from the task.
+  projectId?: string
   showSubmitButton?: boolean // Control submit button visibility (defaults to true)
   // A host that submits through its own controls: no field submit buttons,
   // no Ctrl/Cmd+Enter submit, no shortcut tip and no empty action bar.
@@ -106,6 +108,7 @@ export function DynamicAnnotationInterface({
   onSkip,
   onChange,
   taskId,
+  projectId,
   showSubmitButton = true, // Default to true for backwards compatibility
   hostOwnsSubmit = false,
   requireConfirmBeforeSubmit = false,
@@ -420,13 +423,11 @@ export function DynamicAnnotationInterface({
       setAnnotations(
         new Map(results.map((result) => [result.from_name, result])),
       )
-      // Resolve the task's project from its authoritative ID. Both classic
-      // labeling and student exam hosts provide taskId, including hosts that
-      // do not populate the project store.
-      const task = await projectsAPI.getTask(String(taskId))
-      await projectsAPI.saveDraft(task.project_id, String(taskId), results)
+      const project =
+        projectId ?? (await projectsAPI.getTask(String(taskId))).project_id
+      await projectsAPI.saveDraft(project, String(taskId), results)
     },
-    [taskId, parsedConfig, componentValues, annotations, autoSave],
+    [taskId, projectId, parsedConfig, componentValues, annotations, autoSave],
   )
 
   // Handle submit - simplified to prevent stack overflow
