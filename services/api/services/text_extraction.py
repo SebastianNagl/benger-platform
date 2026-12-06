@@ -138,18 +138,32 @@ def _extract_docx(data: bytes) -> str:
     # Mammoth does not escape markup in text: <<bonjour>> otherwise becomes
     # an HTML tag in Markdown renderers. Only a "<" that can open a tag and an
     # "&" that can start an entity are escaped, so other text stays literal.
-    def escape_markup(element):
-        return element.copy(
+    escape_markup = mammoth.transforms.element_of_type(
+        mammoth.documents.Text,
+        lambda element: element.copy(
             value=_MARKUP_START_RE.sub(
                 lambda m: "&lt;" if m.group() == "<" else "&amp;", element.value
+            )
+        ),
+    )
+
+    # Mammoth's transforms skip footnotes and endnotes, which it renders too.
+    def escape_document(document):
+        document = escape_markup(document)
+        references = mammoth.transforms.get_descendants_of_type(
+            document, mammoth.documents.NoteReference
+        )
+        return document.copy(
+            notes=mammoth.documents.notes(
+                [
+                    note.copy(body=[escape_markup(child) for child in note.body])
+                    for note in map(document.notes.resolve, references)
+                ]
             )
         )
 
     result = mammoth.convert_to_markdown(
-        io.BytesIO(materialize_numbering(data)),
-        transform_document=mammoth.transforms.element_of_type(
-            mammoth.documents.Text, escape_markup
-        ),
+        io.BytesIO(materialize_numbering(data)), transform_document=escape_document
     )
     return _clean_docx_markdown(result.value or "").strip()
 

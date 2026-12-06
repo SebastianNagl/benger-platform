@@ -10,6 +10,7 @@ import zipfile
 from xml.etree import ElementTree as ET
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+_PARTS = ("word/document.xml", "word/footnotes.xml", "word/endnotes.xml")
 
 
 def _val(element, path, default=None):
@@ -56,7 +57,12 @@ def materialize_numbering(data: bytes) -> bytes:
         if "word/numbering.xml" not in archive.namelist():
             return data
         numbering = ET.fromstring(archive.read("word/numbering.xml"))
-        document = ET.fromstring(archive.read("word/document.xml"))
+        # Footnotes and endnotes are separate stories with their own lists.
+        parts = {
+            name: ET.fromstring(archive.read(name))
+            for name in _PARTS
+            if name in archive.namelist()
+        }
         styles = {}
         if "word/styles.xml" in archive.namelist():
             styles = {
@@ -126,100 +132,111 @@ def materialize_numbering(data: bytes) -> bytes:
         # Instances of one abstract definition continue a single sequence
         # unless they override a level, which starts their own sequence.
         sequences = {
-            num_id: num_id
-            if instance.find(W + "lvlOverride") is not None
-            else ("abstract", _val(instance, W + "abstractNumId"))
+            num_id: (
+                num_id
+                if instance.find(W + "lvlOverride") is not None
+                else ("abstract", _val(instance, W + "abstractNumId"))
+            )
             for num_id, instance in instances.items()
         }
-        counters = {}
-        for paragraph in document.iter(W + "p"):
-            ppr = paragraph.find(W + "pPr")
-            style_id = _val(ppr, W + "pStyle", default_style)
-            props = properties(style_id)
-            num = ppr.find(W + "numPr") if ppr is not None else None
-            if num is not None:
-                props.update(
-                    {
-                        key: _val(num, W + key)
-                        for key in ("numId", "ilvl")
-                        if num.find(W + key) is not None
-                    }
+        for root in parts.values():
+            counters = {}
+            for paragraph in root.iter(W + "p"):
+                ppr = paragraph.find(W + "pPr")
+                style_id = _val(ppr, W + "pStyle", default_style)
+                props = properties(style_id)
+                num = ppr.find(W + "numPr") if ppr is not None else None
+                if num is not None:
+                    props.update(
+                        {
+                            key: _val(num, W + key)
+                            for key in ("numId", "ilvl")
+                            if num.find(W + key) is not None
+                        }
+                    )
+                num_id = props.get("numId")
+                index = int(props.get("ilvl", "0"))
+                definition = definitions.get(num_id, {})
+                # A level linked to a paragraph style determines that style's level,
+                # including paragraphs using a style derived from the linked one.
+                seen_styles = set()
+                while style_id in styles and style_id not in seen_styles:
+                    seen_styles.add(style_id)
+                    linked_level = next(
+                        (
+                            level
+                            for level, values in definition.items()
+                            if values.get(W + "pStyle") == style_id
+                        ),
+                        None,
+                    )
+                    if linked_level is not None:
+                        index = linked_level
+                        break
+                    style_id = _val(styles[style_id], W + "basedOn")
+                if num_id == "0" or index not in definition:
+                    continue
+                current = definition[index]
+                counts = counters.setdefault(sequences[num_id], {})
+                counts[index] = (
+                    counts[index] + 1
+                    if index in counts
+                    else int(current.get(W + "start", "1"))
                 )
-            num_id = props.get("numId")
-            index = int(props.get("ilvl", "0"))
-            definition = definitions.get(num_id, {})
-            # A level linked to a paragraph style determines that style's level,
-            # including paragraphs using a style derived from the linked one.
-            seen_styles = set()
-            while style_id in styles and style_id not in seen_styles:
-                seen_styles.add(style_id)
-                linked_level = next(
-                    (
-                        level
-                        for level, values in definition.items()
-                        if values.get(W + "pStyle") == style_id
-                    ),
-                    None,
-                )
-                if linked_level is not None:
-                    index = linked_level
-                    break
-                style_id = _val(styles[style_id], W + "basedOn")
-            if num_id == "0" or index not in definition:
-                continue
-            current = definition[index]
-            counts = counters.setdefault(sequences[num_id], {})
-            counts[index] = (
-                counts[index] + 1
-                if index in counts
-                else int(current.get(W + "start", "1"))
-            )
-            # lvlRestart is one-based; omitted means the immediately higher level.
-            for deeper in list(counts):
-                restart = int(definition[deeper].get(W + "lvlRestart", str(deeper)))
-                if deeper > index and restart and index < restart:
-                    del counts[deeper]
+                # lvlRestart is one-based; omitted means the immediately higher level.
+                for deeper in list(counts):
+                    restart = int(definition[deeper].get(W + "lvlRestart", str(deeper)))
+                    if deeper > index and restart and index < restart:
+                        del counts[deeper]
 
-            def substitute(
-                match, definition=definition, counts=counts, current=current
-            ):
-                level = int(match.group(1)) - 1
-                referenced = definition.get(level, {})
-                value = counts.get(level, int(referenced.get(W + "start", "1")))
-                fmt = (
-                    "decimal"
-                    if W + "isLgl" in current
-                    and current[W + "isLgl"] not in {"0", "false", "off"}
-                    else referenced.get(W + "numFmt", "decimal")
-                )
-                return _format(value, fmt)
+                def substitute(
+                    match, definition=definition, counts=counts, current=current
+                ):
+                    level = int(match.group(1)) - 1
+                    referenced = definition.get(level, {})
+                    value = counts.get(level, int(referenced.get(W + "start", "1")))
+                    fmt = (
+                        "decimal"
+                        if W + "isLgl" in current
+                        and current[W + "isLgl"] not in {"0", "false", "off"}
+                        else referenced.get(W + "numFmt", "decimal")
+                    )
+                    return _format(value, fmt)
 
-            # Leave ordinary bullet lists to Mammoth to preserve existing Markdown.
-            if current.get(W + "numFmt") == "bullet":
-                continue
-            label = re.sub(r"%([1-9])", substitute, current.get(W + "lvlText", ""))
-            if ppr is None:
-                ppr = ET.Element(W + "pPr")
-                paragraph.insert(0, ppr)
-            if num is not None:
-                ppr.remove(num)
-            num = ET.SubElement(ppr, W + "numPr")
-            ET.SubElement(num, W + "numId", {W + "val": "0"})
-            run = ET.Element(W + "r")
-            text = ET.SubElement(
-                run,
-                W + "t",
-                {"{http://www.w3.org/XML/1998/namespace}space": "preserve"},
-            )
-            text.text = label + ("" if current.get(W + "suff") == "nothing" else " ")
-            paragraph.insert(list(paragraph).index(ppr) + 1, run)
+                # Leave ordinary bullet lists to Mammoth to preserve existing Markdown.
+                if current.get(W + "numFmt") == "bullet":
+                    continue
+                label = re.sub(r"%([1-9])", substitute, current.get(W + "lvlText", ""))
+                if ppr is None:
+                    ppr = ET.Element(W + "pPr")
+                    paragraph.insert(0, ppr)
+                if num is not None:
+                    ppr.remove(num)
+                num = ET.SubElement(ppr, W + "numPr")
+                ET.SubElement(num, W + "numId", {W + "val": "0"})
+                run = ET.Element(W + "r")
+                text = ET.SubElement(
+                    run,
+                    W + "t",
+                    {"{http://www.w3.org/XML/1998/namespace}space": "preserve"},
+                )
+                text.text = label + (
+                    "" if current.get(W + "suff") == "nothing" else " "
+                )
+                paragraph.insert(list(paragraph).index(ppr) + 1, run)
         output = io.BytesIO()
         with zipfile.ZipFile(output, "w") as rewritten:
             for entry in archive.infolist():
                 rewritten.writestr(
                     entry,
-                    ET.tostring(document, encoding="utf-8", xml_declaration=True)
-                    if entry.filename == "word/document.xml"
-                    else archive.read(entry.filename),
+                    (
+                        ET.tostring(
+                            parts[entry.filename],
+                            encoding="utf-8",
+                            xml_declaration=True,
+                        )
+                        if entry.filename in parts
+                        else archive.read(entry.filename)
+                    ),
                 )
         return output.getvalue()

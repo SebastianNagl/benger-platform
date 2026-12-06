@@ -164,12 +164,12 @@ def test_level_override_replaces_format_and_start():
 
 @pytest.mark.parametrize("linked_style_level", [None, 1])
 def test_numbering_inherited_from_based_on_style(linked_style_level):
-    styles = f'''<w:styles xmlns:w="{W[1:-1]}">
+    styles = f"""<w:styles xmlns:w="{W[1:-1]}">
       <w:style w:type="paragraph" w:styleId="Parent"><w:pPr><w:numPr>
         <w:numId w:val="1"/><w:ilvl w:val="{0 if linked_style_level else 1}"/>
       </w:numPr></w:pPr></w:style>
       <w:style w:type="paragraph" w:styleId="Child"><w:basedOn w:val="Parent"/></w:style>
-    </w:styles>'''
+    </w:styles>"""
     data = _variant(
         [(1, 1, "First"), (1, 1, "Second")],
         styles=styles,
@@ -259,4 +259,74 @@ def test_custom_restart_level_ignores_intermediate_parent():
     assert extract_text("outline.docx", data)["text"] == (
         "I. Top\n\nA) Parent\n\n1\\. First\n\nB) Next parent\n\n"
         "2\\. Continue\n\nII. Next top\n\n1\\. Restart"
+    )
+
+
+def _paragraph(num_id, level, *runs):
+    parts = "".join(
+        ('<w:proofErr w:type="spellStart"/>' if index else "")
+        + f'<w:r><w:t xml:space="preserve">{run}</w:t></w:r>'
+        for index, run in enumerate(runs)
+    )
+    return (
+        f'<w:p><w:pPr><w:numPr><w:ilvl w:val="{level}"/><w:numId w:val="{num_id}"/>'
+        f"</w:numPr></w:pPr>{parts}</w:p>"
+    )
+
+
+def _with_notes(footnote, endnote):
+    namespace = f'xmlns:w="{W[1:-1]}"'
+    relationship = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    content_type = "application/vnd.openxmlformats-officedocument.wordprocessingml"
+    document = (
+        f"<w:document {namespace}><w:body><w:p><w:r><w:t>Body</w:t></w:r>"
+        '<w:r><w:footnoteReference w:id="1"/></w:r>'
+        '<w:r><w:endnoteReference w:id="1"/></w:r></w:p></w:body></w:document>'
+    )
+    replacements = {
+        "word/document.xml": document,
+        "word/_rels/document.xml.rels": (
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/'
+            f'relationships"><Relationship Id="rId1" Type="{relationship}/numbering" '
+            f'Target="numbering.xml"/><Relationship Id="rId2" Type="{relationship}/'
+            f'footnotes" Target="footnotes.xml"/><Relationship Id="rId3" '
+            f'Type="{relationship}/endnotes" Target="endnotes.xml"/></Relationships>'
+        ),
+    }
+    output = io.BytesIO()
+    with ZipFile(FIXTURE) as source, ZipFile(output, "w") as target:
+        for entry in source.infolist():
+            value = replacements.get(entry.filename) or source.read(entry.filename)
+            if entry.filename == "[Content_Types].xml":
+                value = value.replace(
+                    b"</Types>",
+                    f'<Override PartName="/word/footnotes.xml" ContentType="'
+                    f'{content_type}.footnotes+xml"/><Override PartName="/word/'
+                    f'endnotes.xml" ContentType="{content_type}.endnotes+xml"/>'
+                    "</Types>".encode(),
+                )
+            target.writestr(entry, value)
+        for name, tag, body in (
+            ("word/footnotes.xml", "footnote", footnote),
+            ("word/endnotes.xml", "endnote", endnote),
+        ):
+            target.writestr(
+                name,
+                f'<w:{tag}s {namespace}><w:{tag} w:id="1">{body}</w:{tag}></w:{tag}s>',
+            )
+    return output.getvalue()
+
+
+def test_footnotes_and_endnotes_keep_labels_and_quotation_marks():
+    # Word shows the note lists with their own labels ("I.", "II.", "a)") and
+    # the quotation marks as typed, here split by spell-check marks.
+    data = _with_notes(
+        _paragraph(1, 0, "Voir &lt;&lt;bonjour&gt;&gt;")
+        + _paragraph(1, 0, "&lt;&lt;", "salut", "&gt;&gt; ici"),
+        _paragraph(1, 3, "Fin &lt;", "/b&gt; &amp;am", "p;"),
+    )
+    assert extract_text("notes.docx", data)["text"] == (
+        "Body\\[1\\]\\[2\\]\n\n"
+        "1. I. Voir <&lt;bonjour>>\n\nII. <&lt;salut>> ici ↑\n\n\n"
+        "2. a) Fin &lt;/b> &amp;amp; ↑"
     )

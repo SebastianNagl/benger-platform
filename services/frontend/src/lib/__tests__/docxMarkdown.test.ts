@@ -127,7 +127,12 @@ describe.each([false, true])(
       // The API pins this Markdown for runs '<<' | 'bonjour' | '>> fin' and so on.
       const markdown =
         '<&lt;bonjour>> fin\n\n&lt;/b>\n\nGmbH &amp;amp; Co\n\n&amp;#x41; & fin'
-      const expected = ['<<bonjour>> fin', '</b>', 'GmbH &amp; Co', '&#x41; & fin']
+      const expected = [
+        '<<bonjour>> fin',
+        '</b>',
+        'GmbH &amp; Co',
+        '&#x41; & fin',
+      ]
       const element = render(markdown, raw)
       expect(
         Array.from(element.querySelectorAll('p'), (p) => p.textContent),
@@ -142,6 +147,23 @@ describe.each([false, true])(
           (p) => p.textContent,
         ),
       ).toEqual(expected)
+    })
+
+    it('keeps labels and quotation marks in footnotes and endnotes', () => {
+      // The API pins this Markdown for a footnote and an endnote with Word lists.
+      const markdown =
+        'Body\\[1\\]\\[2\\]\n\n1. I. Voir <&lt;bonjour>>\n\nII. <&lt;salut>> ici ↑\n\n\n2. a) Fin &lt;/b> &amp;amp; ↑'
+      const element = render(markdown, raw)
+      for (const text of [
+        'Body[1][2]',
+        'I. Voir <<bonjour>>',
+        'II. <<salut>> ici ↑',
+        'a) Fin </b> &amp; ↑',
+      ]) {
+        expect(element.textContent).toContain(text)
+      }
+      expect(element.querySelector('bonjour')).toBeNull()
+      expect(element.querySelector('b')).toBeNull()
     })
 
     it('does not renumber decimal parenthesis labels', () => {
