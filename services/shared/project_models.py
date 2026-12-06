@@ -1388,6 +1388,8 @@ class KorrekturComment(Base):
     # Audit
     created_by = Column(String, ForeignKey("users.id"), nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    # Set by the comment editor only; resolution changes do not mark an edit.
+    edited_at = Column(DateTime(timezone=True), nullable=True)
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
 
     # Relationships
