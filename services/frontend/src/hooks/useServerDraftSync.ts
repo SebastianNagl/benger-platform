@@ -33,7 +33,7 @@
 
 import { projectsAPI } from '@/lib/api/projects'
 import { getWritingPresenceReporter } from '@/lib/extensions/writingPresence'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 const SERVER_DRAFT_SYNC_MS = 30_000
 const RETRY_BASE_MS = 5_000
@@ -45,6 +45,11 @@ export type ServerDraftSyncState = {
   lastSavedAt: Date | null
   /** Failed attempts since the last success (0 while healthy). */
   failures: number
+}
+
+export type ServerDraftSync = ServerDraftSyncState & {
+  /** Hand the latest annotations to the next tick before React commits them. */
+  track: (annotations: any[]) => void
 }
 
 const INITIAL_STATE: ServerDraftSyncState = {
@@ -60,7 +65,7 @@ export function useServerDraftSync(
   // `enabled: false` (read-only views: closed window, attempted tier) never
   // writes a draft: the server would 403 and there is nothing to recover.
   options: { enabled?: boolean } = {},
-): ServerDraftSyncState {
+): ServerDraftSync {
   const enabled = options.enabled ?? true
   // Keep the latest annotations in a ref so the periodic timer below does NOT
   // list `annotations` in its effect deps: the parent's array reference can
@@ -73,6 +78,9 @@ export function useServerDraftSync(
   useEffect(() => {
     annotationsRef.current = annotations
   })
+  const track = useCallback((latest: any[]) => {
+    annotationsRef.current = latest
+  }, [])
   const lastSyncedRef = useRef<string>('[]')
   const [state, setState] = useState<ServerDraftSyncState>(INITIAL_STATE)
 
@@ -190,7 +198,7 @@ export function useServerDraftSync(
 
   // A read-only view (or a just-submitted attempt) has nothing left to sync,
   // so it never reports a stale error from before it was disabled.
-  return enabled ? state : INITIAL_STATE
+  return { ...(enabled ? state : INITIAL_STATE), track }
 }
 
 export default useServerDraftSync

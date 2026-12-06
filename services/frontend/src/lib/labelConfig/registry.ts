@@ -19,7 +19,9 @@ export interface AnnotationComponentProps {
   onChange: (value: any) => void
   onAnnotation: (result: AnnotationResult) => void
   hideSubmitButton?: boolean // Hide individual submit buttons when used within larger interfaces
-  onSaveToDb?: (fieldName: string, value: unknown) => Promise<void> // Trigger immediate DB save (Ctrl+S in modal)
+  // Resolves only after the server accepts the complete draft. Rejects on
+  // failure, retaining the local copy; callers must await before showing success.
+  onSaveToDb?: (fieldName: string, value: unknown) => Promise<void>
   taskId?: string // Optional task ID for draft persistence
   readOnly?: boolean // When true, components display content but disable all editing
 }
