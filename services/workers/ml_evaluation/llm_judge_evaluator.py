@@ -21,6 +21,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from .base_evaluator import BaseEvaluator, EvaluationConfig, EvaluationResult
 from .evidence_check import EvidenceIndex, verify_evidence
+from .grading_provenance import grading_code
 from .judge_notes import resolve_judge_notes
 from .llm_judge_prompts import (
     TYPE_SPECIFIC_CRITERIA,
@@ -557,6 +558,29 @@ def _task_korrekturhinweise(task_data: Optional[Dict[str, Any]]) -> str:
     return str(value or "").strip()
 
 
+def _unscored_criteria(
+    scores_in: Dict[str, Any], custom_criteria: Dict[str, Dict[str, Any]]
+) -> List[str]:
+    """The scored criteria (those with ``max_score``) a judge body leaves
+    without a score: absent, or neither a number nor an object with a
+    ``score``. :func:`_finalize_multidim_scores` would count each as 0."""
+
+    def scored(raw: Any) -> bool:
+        if isinstance(raw, bool):
+            return False
+        if isinstance(raw, (int, float)):
+            return True
+        return isinstance(raw, dict) and raw.get("score") is not None
+
+    return [
+        key
+        for key, definition in (custom_criteria or {}).items()
+        if isinstance(definition, dict)
+        and definition.get("max_score") is not None
+        and not scored(scores_in.get(key))
+    ]
+
+
 def _finalize_multidim_scores(
     parsed: Dict[str, Any],
     custom_criteria: Dict[str, Dict[str, Any]],
@@ -913,6 +937,10 @@ class LLMJudgeEvaluator(BaseEvaluator):
         self.rubric_placement: Optional[str] = None
         # Checklist scoring (research lane): set by configure_checklist().
         self.checklist: Optional[Dict[str, Any]] = None
+        # How bind_task_rubric() bound the sheet: the lane it chose and why.
+        # Kept in every row's provenance, so a sheet graded per step although
+        # it lists requirements shows why.
+        self.rubric_binding: Optional[Dict[str, Any]] = None
 
         # Merge all criteria: defaults + type-specific + custom
         self.all_criteria = {**DEFAULT_CRITERIA, **TYPE_SPECIFIC_CRITERIA, **self.custom_criteria}
@@ -969,6 +997,11 @@ class LLMJudgeEvaluator(BaseEvaluator):
         taken (the outline's spec, then one number per step), so broken data
         never blocks a grading. :meth:`rubric_text_alternatives` says which
         text of the sheet fits the lane chosen here.
+
+        The choice is kept in :attr:`rubric_binding` (``unit`` asked for,
+        ``lane`` ``"requirement"`` or ``"step"``, ``spec_source`` and, for the
+        step lane, ``reason`` and the ``problems`` of scoring data that could
+        not be used); every row the judge writes records it.
         """
         from rubric_structure import (
             checklist_spec_from_structure,
@@ -987,15 +1020,26 @@ class LLMJudgeEvaluator(BaseEvaluator):
         self.rubric_placement = sheet_placement(getattr(rubric, "structure", None))
 
         unit = score_unit or RUBRIC_REQUIREMENT_UNIT
+        problems: List[str] = []
+
+        def per_step(reason: str) -> None:
+            self.rubric_binding = {"unit": unit, "lane": "step", "spec_source": None, "reason": reason}
+            if problems:
+                self.rubric_binding["problems"] = problems
+
         if unit == "step":
+            per_step("unit_step")
             return
         rubric_id = getattr(rubric, "id", None)
         try:
             from_outline = checklist_spec_from_structure(getattr(rubric, "structure", None))
         except Exception as exc:  # an odd stored outline: never a reason to fail the grading
             logger.warning("Bewertungsbogen %s: the outline's requirements cannot be read (%s)", rubric_id, exc)
-            from_outline = None
+            problems.append(f"the outline: {type(exc).__name__}: {exc}")
+            per_step("outline_unreadable")
+            return
         if from_outline is None:
+            per_step("no_requirements")
             return
         if unit not in RUBRIC_REQUIREMENT_UNITS:
             logger.warning(
@@ -1003,8 +1047,12 @@ class LLMJudgeEvaluator(BaseEvaluator):
                 "of %s, got %r); grading per step",
                 rubric_id, RUBRIC_REQUIREMENT_UNITS + ("step",), unit,
             )
+            per_step("unit_unknown")
             return
-        for origin, spec in (("the stored scoring data", stored_checklist_spec(rubric)), ("the outline", from_outline)):
+        for source, origin, spec in (
+            ("stored", "the stored scoring data", stored_checklist_spec(rubric)),
+            ("outline", "the outline", from_outline),
+        ):
             if spec is None:
                 continue
             try:
@@ -1013,6 +1061,9 @@ class LLMJudgeEvaluator(BaseEvaluator):
                     # does not describe this row (any more).
                     raise ValueError("the scoring data and the sheet's steps differ")
                 self.configure_checklist(spec, score_unit=unit, alternatives="branch", total_mode="declared")
+                self.rubric_binding = {"unit": unit, "lane": "requirement", "spec_source": source}
+                if problems:
+                    self.rubric_binding["problems"] = problems
                 return
             except Exception as exc:
                 # ValueError for a spec the scoring refuses, anything else
@@ -1022,8 +1073,10 @@ class LLMJudgeEvaluator(BaseEvaluator):
                     "Bewertungsbogen %s: %s cannot be used for requirement-level grading (%s: %s)",
                     rubric_id, origin, type(exc).__name__, exc,
                 )
+                problems.append(f"{origin}: {type(exc).__name__}: {exc}")
                 self.checklist = None
         logger.warning("Bewertungsbogen %s: requirement-level grading is not possible; grading per step", rubric_id)
+        per_step("spec_unusable")
 
     def rubric_text_alternatives(self) -> str:
         """How the sheet's text must present alternative solution paths for
@@ -2005,6 +2058,11 @@ class LLMJudgeEvaluator(BaseEvaluator):
         # graded at the provider's default is not mistaken for one whose
         # value went unrecorded.
         provenance["reasoning_effort"] = reasoning_effort or "api_default"
+        # The code that sets the points after the judge answered (verifier,
+        # scoring, this module) and the deployed version.
+        provenance["grading_code"] = grading_code()
+        if self.rubric_binding is not None:
+            provenance["rubric_binding"] = dict(self.rubric_binding)
 
         # E2E test mode: a deterministic filled sheet without a provider call.
         # The per-criterion mock in _evaluate_single_criterion never covered
@@ -2358,6 +2416,35 @@ class LLMJudgeEvaluator(BaseEvaluator):
                     continue
 
                 if parsed and isinstance(parsed.get("scores"), dict):
+                    unscored = _unscored_criteria(parsed["scores"], self.custom_criteria)
+                    if unscored:
+                        # A judgment that skips steps is not a judgment: a
+                        # missing step would count 0 points without anyone
+                        # seeing why. Retry, and say which keys were missing.
+                        from . import checklist_scoring
+
+                        last_failure = {
+                            "error": True,
+                            "error_message": "judge response lacks scored items: "
+                            + ", ".join(unscored[:20]),
+                            "_call_metadata": call_meta(
+                                _extract_call_metadata(response), error_type="parse_error"
+                            ),
+                            "_raw_output": content,
+                            "_raw_reasoning": response.get("reasoning"),
+                            "_judge_prompts_used": provenance,
+                        }
+                        if attempt < self.max_retries - 1:
+                            retry_note = checklist_scoring.missing_keys_note(unscored)
+                            judge_retries.append(
+                                {
+                                    "attempt": attempt + 1,
+                                    "error_type": "missing_keys",
+                                    "missing": len(unscored),
+                                }
+                            )
+                            time.sleep(1)
+                        continue
                     clamped, total, zeroed = _finalize_multidim_scores(
                         parsed, self.custom_criteria, evidence_index
                     )

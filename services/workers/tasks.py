@@ -3579,6 +3579,7 @@ def run_single_sample_evaluation(
 
     db = SessionLocal()
     try:
+        from app_version import app_version
         from models import EvaluationRun
         from project_models import Project
 
@@ -3608,7 +3609,11 @@ def run_single_sample_evaluation(
                     project_for_snapshot, "label_config_version", None
                 ),
                 "evaluation_config_snapshot": project_for_snapshot.evaluation_config,
-                "worker_image_tag": os.environ.get("WORKER_IMAGE_TAG", "unknown"),
+                # The deployed image tag (shared/app_version.py); None in
+                # tests and bare local runs. WORKER_IMAGE_TAG, read here
+                # before, was set by no deployment, so every run said
+                # "unknown".
+                "app_version": app_version(),
                 "spacy_de_model_version": "de_core_news_md@3.7.0",
             }
 

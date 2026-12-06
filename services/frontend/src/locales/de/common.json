@@ -2900,6 +2900,7 @@
       },
       "evaluation_completed": {
         "title": "Evaluierung abgeschlossen: {project_title}",
+        "fallbackTitle": "Evaluierung abgeschlossen",
         "message": "{samples_evaluated} Antworten evaluiert.",
         "extras": [
           ["pass_rate_percent", " Bestehensquote: {pass_rate_percent} %."],
@@ -7225,7 +7226,7 @@
     "blindBannerPeers": "Bewertungen anderer Korrektoren",
     "blindTooltip": "Blinde Korrektur: {what} verborgen, bis du eingereicht hast",
     "blindTooltipPersistent": "Blinde Korrektur (dauerhaft): {what} verborgen, auch nach deiner Einreichung",
-    "blindTooltipLifted": "Blinde Korrektur für dieses Item aufgehoben: Du hast bereits eingereicht, {what} sind jetzt sichtbar",
+    "blindTooltipLifted": "Blinde Korrektur für dieses Element aufgehoben: Du hast bereits eingereicht, {what} sind jetzt sichtbar",
     "blindTooltipInactive": "Alle Bewertungen sichtbar",
     "bewertung": {
       "bewertungsanleitung": {
@@ -7271,12 +7272,12 @@
     "filters": "Filter",
     "start": {
       "cta": "Korrektur starten",
-      "empty": "Keine offenen Items zum Korrigieren",
-      "allDone": "Du hast alle Items bereits bewertet",
+      "empty": "Keine offenen Elemente zum Korrigieren",
+      "allDone": "Du hast alle Elemente bereits bewertet",
       "error": "Konnte Korrektur nicht starten"
     },
     "queueProgress": "{done} / {total} von dir bewertet",
-    "queueProgressTooltip": "Items, die du in diesem Projekt bewertet hast (über alle Filter hinweg)",
+    "queueProgressTooltip": "Elemente, die du in diesem Projekt bewertet hast (über alle Filter hinweg)",
     "itemStatus": {
       "unassigned": "Offen",
       "assigned_to_me": "Mir zugewiesen",
@@ -7332,7 +7333,7 @@
       "annotation": "Annotation",
       "generation": "Generierung",
       "evaluation": "Evaluierung",
-      "queuePosition": "Item {index} von {total}",
+      "queuePosition": "Element {index} von {total}",
       "evaluationUnknownField": "unbekanntes Feld"
     },
     "table": {

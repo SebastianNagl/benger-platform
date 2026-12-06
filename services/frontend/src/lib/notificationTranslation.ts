@@ -10,8 +10,10 @@ type TFunction = (key: string, variables?: Record<string, any>) => any
  * notification's type unless `data.text_key` names another entry (one type
  * covering two events). An entry's optional `extras`, ordered
  * `[dataKey, sentence]` pairs, append each sentence whose data value is
- * set. The backend writes the stored text from the same catalog
- * (`services/shared/notification_texts.py`).
+ * set. An entry's optional `fallbackTitle`, a title without placeholders,
+ * stands in when the data cannot fill the title (rows written before the
+ * caller sent `project_title`). The backend writes the stored text from the
+ * same catalog (`services/shared/notification_texts.py`).
  */
 export function getTranslatedNotification(
   t: TFunction,
@@ -38,10 +40,16 @@ export function getTranslatedNotification(
   const hasUnresolved = (s: string) =>
     /\{\w+\}/.test(s) || s === titleKey || s === messageKey
 
+  const fallbackKey = `${entry}.fallbackTitle`
+  const fallbackTitle = t(fallbackKey, d)
+  const resolved = (s: unknown): s is string =>
+    typeof s === 'string' && !hasUnresolved(s) && s !== fallbackKey
+
   return {
-    title:
-      typeof translatedTitle === 'string' && !hasUnresolved(translatedTitle)
-        ? translatedTitle
+    title: resolved(translatedTitle)
+      ? translatedTitle
+      : resolved(fallbackTitle)
+        ? fallbackTitle
         : rawTitle,
     message:
       typeof translatedMessage === 'string' && !hasUnresolved(translatedMessage)

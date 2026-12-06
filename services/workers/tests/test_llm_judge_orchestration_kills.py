@@ -34,7 +34,7 @@ Every numeric expectation is hand-computed in the test's docstring.
 
 import os
 import sys
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -502,23 +502,24 @@ class TestMultidimClampAndTotal:
         out = self._run(_multidim_content(10, 10, 10, 5, 35.6))
         assert out["total_score"] == pytest.approx(35.0)
 
-    def test_missing_dimension_defaults_to_zero(self):
-        """When a dimension is absent from the judge's ``scores`` object it
-        defaults to score 0 (``scores_in.get(key) or {}`` -> ``{}`` ->
-        ``float({}.get('score', 0))`` = 0). Here only result_correctness is
-        present (38); the other three default to 0.
-          summed = 38 + 0 + 0 + 0 = 38 ; model total 38 -> trusted."""
+    def test_missing_dimension_is_an_error_not_zero(self):
+        """A dimension absent from the judge's ``scores`` object would count 0
+        points without anyone seeing why, so the answer is not a judgment:
+        the call is retried with a note naming the missing keys, and when
+        every attempt lacks them the row is a parse_error naming them."""
         content = (
             '{"scores": {'
             '"result_correctness": {"score": 38, "max": 40, "reason": ""}'
             '}, "total_score": 38, "overall_assessment": ""}'
         )
-        out = self._run(content)
-        assert out["scores"]["result_correctness"]["score"] == 38.0
-        assert out["scores"]["legal_knowledge"]["score"] == 0.0
-        assert out["scores"]["subsumption"]["score"] == 0.0
-        assert out["scores"]["clarity"]["score"] == 0.0
-        assert out["total_score"] == pytest.approx(38.0)
+        with patch("ml_evaluation.llm_judge_evaluator.time.sleep"):
+            out = self._run(content)
+        assert out["error"] is True
+        assert out["_call_metadata"]["error_type"] == "parse_error"
+        assert "legal_knowledge" in out["error_message"]
+        assert "result_correctness" not in out["error_message"]
+        retries = out["_call_metadata"]["judge_retries"]
+        assert retries and all(r["error_type"] == "missing_keys" and r["missing"] == 3 for r in retries)
 
     def test_bare_numeric_dim_score_coerced_and_clamped(self):
         """A dimension given as a bare number (not an object) is wrapped:

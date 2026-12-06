@@ -294,7 +294,9 @@ class TestExtensionLoader:
         # 2.114 adds the korrektur_frei human metric (migration 177).
         # 2.115 adds projects.human_grade_release_mode (migration 178), the
         # release mode of the grades saved in the Korrektur.
-        assert CORE_API_VERSION == "2.115"
+        # 2.116 adds ml_evaluation.grading_provenance.grading_code (the code
+        # that graded a judge row).
+        assert CORE_API_VERSION == "2.116"
 
     def test_tasks_with_feedback_for_user_empty_without_package(self):
         """Community edition: no human-feedback workflow -> empty set."""
