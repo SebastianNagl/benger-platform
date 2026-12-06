@@ -500,6 +500,7 @@ def serialize_korrektur_comment(comment) -> dict:
         "is_resolved": comment.is_resolved,
         "resolved_at": _isoformat(comment.resolved_at),
         "resolved_by": comment.resolved_by,
+        "edited_at": _isoformat(comment.edited_at),
         "created_by": comment.created_by,
         "created_at": _isoformat(comment.created_at),
         "updated_at": _isoformat(comment.updated_at),

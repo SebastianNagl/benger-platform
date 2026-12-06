@@ -296,7 +296,8 @@ class TestExtensionLoader:
         # release mode of the grades saved in the Korrektur.
         # 2.116 adds ml_evaluation.grading_provenance.grading_code (the code
         # that graded a judge row).
-        assert CORE_API_VERSION == "2.116"
+        # 2.117 adds the explicit Korrektur comment/reply edited_at timestamp.
+        assert CORE_API_VERSION == "2.117"
 
     def test_tasks_with_feedback_for_user_empty_without_package(self):
         """Community edition: no human-feedback workflow -> empty set."""
