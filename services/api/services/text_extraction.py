@@ -19,6 +19,7 @@ Pure functions over bytes — no DB, no HTTP — so they unit-test against fixtu
 files directly.
 """
 
+import html
 import io
 import os
 import re
@@ -50,7 +51,9 @@ class UnsupportedDocumentError(Exception):
 # mammoth as empty HTML anchors; the TOC itself as links to those anchors.
 # Neither means anything outside the Word file, and both end up verbatim in the
 # Musterlösung the judge and the students read.
-_EMPTY_ANCHOR_RE = re.compile(r"<a\s+(?:name|id)\s*=\s*(?:\"[^\"]*\"|'[^']*')\s*>\s*</a>", re.IGNORECASE)
+_EMPTY_ANCHOR_RE = re.compile(
+    r"<a\s+(?:name|id)\s*=\s*(?:\"[^\"]*\"|'[^']*')\s*>\s*</a>", re.IGNORECASE
+)
 # mammoth 1.13 escapes the target ("(\\#\\_Toc…)"), older versions do not.
 _INTERNAL_LINK_RE = re.compile(r"\[((?:[^\[\]\\]|\\.)*)\]\(\\?#[^()\s]*\)")
 # mammoth 1.13 also escapes external link targets ("(https://www\.x\-y\.de/)").
@@ -67,10 +70,10 @@ _TARGET_ESCAPE_RE = re.compile(r"\\([!-'*-/:-@\[\]^_`{|}~])")
 # can never start Markdown syntax in mid-line, so their escape is dropped;
 # ``[ ] * _ `` and backslashes stay escaped. A backslash only escapes when an
 # even number of backslashes precedes it (mammoth doubles literal ones).
-_INERT_ESCAPE_RE = re.compile(r"(?<!\\)((?:\\\\)*)\\([(){}!])")
+_INERT_ESCAPE_RE = re.compile(r"(?<!\\)((?:\\\\)*)\\([({}!])")
 # ``-``, ``+`` and ``#`` start a list or heading only as a line's first
-# character; ``.`` starts an ordered list only right after a leading number.
-_LINE_ESCAPE_RE = re.compile(r"(?<!\\)((?:\\\\)*)\\([-+#.])")
+# character; ``.`` and ``)`` start an ordered list after a leading number.
+_LINE_ESCAPE_RE = re.compile(r"(?<!\\)((?:\\\\)*)\\([-+#.)])")
 _BLANK_PREFIX_RE = re.compile(r"^\s*$")
 _NUMBER_PREFIX_RE = re.compile(r"^\s*\d+$")
 
@@ -84,7 +87,7 @@ def _unescape_line(line: str, at_line_start: bool = True) -> str:
         prefix = line[: m.start() + len(m.group(1))]
         starts_syntax = at_line_start and (
             _NUMBER_PREFIX_RE.match(prefix)
-            if m.group(2) == "."
+            if m.group(2) in {".", ")"}
             else _BLANK_PREFIX_RE.match(prefix)
         )
         return m.group(0) if starts_syntax else m.group(1) + m.group(2)
@@ -126,7 +129,22 @@ def _unescape_prose(line: str) -> str:
 def _extract_docx(data: bytes) -> str:
     import mammoth
 
-    result = mammoth.convert_to_markdown(io.BytesIO(data))
+    from services.docx_numbering import materialize_numbering
+
+    # Mammoth does not escape angle brackets: <<bonjour>> otherwise becomes
+    # an HTML tag in Markdown renderers. Escape text nodes before conversion,
+    # leaving generated anchors and external link targets alone.
+    def escape_angles(element):
+        if isinstance(element, mammoth.documents.Text):
+            return element.copy(value=html.escape(element.value, quote=False))
+        return element
+
+    result = mammoth.convert_to_markdown(
+        io.BytesIO(materialize_numbering(data)),
+        transform_document=mammoth.transforms.element_of_type(
+            mammoth.documents.Text, escape_angles
+        ),
+    )
     return _clean_docx_markdown(result.value or "").strip()
 
 
