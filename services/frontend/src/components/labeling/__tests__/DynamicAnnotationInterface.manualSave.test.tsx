@@ -1,6 +1,9 @@
+import { useServerDraftSync } from '@/hooks/useServerDraftSync'
 import { projectsAPI } from '@/lib/api/projects'
+import type { AnnotationResult } from '@/lib/labelConfig/dataBinding'
 import { registerComponent } from '@/lib/labelConfig/registry'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { useState } from 'react'
 import { DynamicAnnotationInterface } from '../DynamicAnnotationInterface'
 
 jest.mock('@/lib/api/projects', () => ({
@@ -158,4 +161,51 @@ describe('with a project supplied by the host', () => {
         .componentValues.answer,
     ).toBe(latest)
   })
+})
+
+// The classic labeling host's wiring: its periodic sync reads the annotations
+// the interface reports through onChange.
+function SyncedHost() {
+  const [annotations, setAnnotations] =
+    useState<AnnotationResult[]>(initialValues)
+  const sync = useServerDraftSync('project-1', 'task-1', annotations)
+  return (
+    <DynamicAnnotationInterface
+      labelConfig={config}
+      taskData={{ text: 'Case' }}
+      taskId="task-1"
+      projectId="project-1"
+      initialValues={initialValues}
+      onSubmit={jest.fn()}
+      onChange={(results) => {
+        sync.track(results)
+        setAnnotations(results)
+      }}
+    />
+  )
+}
+
+it('a background sync firing right after Save is queued does not send the older text last', async () => {
+  jest.spyOn(Math, 'random').mockReturnValue(0.99)
+  let tickFired = false
+  jest.mocked(projectsAPI.saveDraft).mockImplementation(async () => {
+    // The tab is hidden right after the manual write is queued, before React
+    // commits the save: the hook's immediate flush reads its snapshot now.
+    if (!tickFired) {
+      tickFired = true
+      document.dispatchEvent(new Event('visibilitychange'))
+    }
+  })
+  render(<SyncedHost />)
+  fireEvent.click(await screen.findByText('Save answer'))
+  await expect(savePromise).resolves.toBeUndefined()
+  expect(tickFired).toBe(true)
+  const calls = jest.mocked(projectsAPI.saveDraft).mock.calls
+  expect(calls.length).toBeGreaterThanOrEqual(1)
+  for (const [, , result] of calls) {
+    expect(result.find((r: any) => r.from_name === 'answer').value).toEqual({
+      markdown: latest,
+    })
+  }
+  jest.mocked(Math.random).mockRestore()
 })

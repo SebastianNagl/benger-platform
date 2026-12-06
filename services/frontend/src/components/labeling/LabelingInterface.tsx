@@ -1444,7 +1444,10 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
                     title: currentProject?.title,
                     renderTools,
                   }}
-                  onChange={(results) => setAnnotations(results)}
+                  onChange={(results) => {
+                    serverDraftSync.track(results)
+                    setAnnotations(results)
+                  }}
                   onSubmit={async (results) => {
                     try {
                       if (hasSubmittedRef.current) {

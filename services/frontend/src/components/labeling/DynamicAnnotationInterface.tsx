@@ -423,11 +423,20 @@ export function DynamicAnnotationInterface({
       setAnnotations(
         new Map(results.map((result) => [result.from_name, result])),
       )
+      onChange?.(results)
       const project =
         projectId ?? (await projectsAPI.getTask(String(taskId))).project_id
       await projectsAPI.saveDraft(project, String(taskId), results)
     },
-    [taskId, projectId, parsedConfig, componentValues, annotations, autoSave],
+    [
+      taskId,
+      projectId,
+      parsedConfig,
+      componentValues,
+      annotations,
+      autoSave,
+      onChange,
+    ],
   )
 
   // Handle submit - simplified to prevent stack overflow
