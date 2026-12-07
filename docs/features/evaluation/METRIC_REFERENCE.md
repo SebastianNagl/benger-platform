@@ -214,14 +214,14 @@ Complete reference for all 44 evaluation metrics implemented in BenGER.
 **Description:** Contextual embedding similarity using BERT.
 **Citation:** Zhang et al. (2020). BERTScore: Evaluating Text Generation with BERT. ICLR.
 **Output:** 0.0 - 1.0 (precision, recall, F1)
-**Parameters:** `lang`: "en", "de", etc.
+**Parameters:** see [semantic metric parameters by backend](../../evaluation-metric-parameters.md#semantic-metric-parameters-by-backend)
 **When to use:** Semantic similarity, paraphrase detection
 
 ### moverscore
 **Description:** Earth Mover's Distance on contextualized embeddings.
 **Citation:** Zhao et al. (2019). MoverScore: Text Generation Evaluating with Contextualized Embeddings. EMNLP.
 **Output:** 0.0 - 1.0
-**Parameters:** `lang`: "en", "de", `n_gram`: 1-2, `remove_subwords`: bool
+**Parameters:** see [semantic metric parameters by backend](../../evaluation-metric-parameters.md#semantic-metric-parameters-by-backend)
 **When to use:** Semantic similarity (word alignment aware)
 
 ### semantic_similarity
