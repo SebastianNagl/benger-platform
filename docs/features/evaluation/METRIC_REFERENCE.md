@@ -221,7 +221,8 @@ Complete reference for all 44 evaluation metrics implemented in BenGER.
 
 Complete Zhao et al. (2019) MoverScore, using contextual multilingual BERT,
 last-five-layer aggregation, corpus IDF and squared-distance transport. The
-score is `1 - EMD` and can be negative. Model, n-gram and corpus settings are
+score is `1 - EMD` and can be negative. It runs in batch evaluations only,
+because IDF is fitted over the run's pooled answers. Model, n-gram and corpus settings are
 specified in the [MoverScore contract](../../development/moverscore.md).
 Historical whitespace-word scores use `word_mover_legacy`, displayed as
 "Word-level mover distance (legacy)".

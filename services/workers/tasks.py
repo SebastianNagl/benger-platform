@@ -2468,9 +2468,12 @@ def run_evaluation(
                     )
                 _attach_subject_counts(match_records, subject_counts)
 
-            # Fit IDF over the complete scoped corpus, including cells a
-            # missing-only run skips. Resume reuses the same frozen weights.
-            moverscore_corpora = (evaluation.eval_metadata or {}).get("moverscore_corpora")
+            # Fit IDF over the complete scoped corpus, pooled across systems,
+            # including cells a missing-only run skips. Resume reuses the
+            # same frozen weights. A config whose corpus fails fails alone.
+            from evaluation_run_models import MOVERSCORE_CORPORA_KEY
+
+            moverscore_corpora = (evaluation.eval_metadata or {}).get(MOVERSCORE_CORPORA_KEY)
             if moverscore_corpora is None and any(c.get("metric") == "moverscore" for c in enabled_configs):
                 from evaluation.moverscore_corpus import prepare_run_corpora
 
@@ -2485,7 +2488,7 @@ def run_evaluation(
             evaluation.eval_metadata = {
                 **(evaluation.eval_metadata or {}),
                 "dispatched_at": dispatched_at,
-                "moverscore_corpora": moverscore_corpora or {},
+                MOVERSCORE_CORPORA_KEY: moverscore_corpora or {},
                 "cells_dispatched": cells_dispatched,
                 "cells_graded_before_dispatch": cells_graded_before_dispatch,
                 "judge_run_ids_by_config": judge_run_ids_by_config_serializable,

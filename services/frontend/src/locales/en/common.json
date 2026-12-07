@@ -4751,7 +4751,7 @@
         "meteor": "METEOR with stemming and synonym matching (configurable)",
         "chrf": "Character n-gram F-score for morphologically rich languages (configurable)",
         "bertscore": "BERT-based semantic similarity",
-        "moverscore": "Contextualized embedding similarity with Earth Mover's Distance",
+        "moverscore": "Contextual BERT embeddings with IDF over the run's pooled answers (Zhao et al., 2019). Batch evaluation only, because one submission has no corpus.",
         "word_mover_legacy": "Historical whitespace-word embedding transport",
         "factcc": "Factual consistency checking for summaries",
         "qags": "Question answering-based summarization quality",

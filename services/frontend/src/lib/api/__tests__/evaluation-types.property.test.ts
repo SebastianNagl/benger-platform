@@ -329,12 +329,11 @@ describe('display-scale resolution — properties', () => {
       },
     )
 
-    // Every core metric runs in the grading on submit; the six that load a
-    // transformer model run on the evaluation lane, so their result arrives
-    // after the others (metric_filters.HEAVY_METRICS on the backend).
+    // Every core metric but MoverScore runs in the grading on submit; those
+    // that load a transformer model run on the evaluation lane, so their
+    // result arrives after the others (metric_filters.HEAVY_METRICS).
     const EXPECTED_DELAYED: Record<string, boolean> = {
       bertscore: true,
-      moverscore: true,
       word_mover_legacy: true,
       semantic_similarity: true,
       factcc: true,
@@ -354,11 +353,14 @@ describe('display-scale resolution — properties', () => {
       },
     )
 
-    it('no core metric opts out of the grading on submit', () => {
+    it('only corpus-based MoverScore opts out of the grading on submit', () => {
+      // metric_filters.BATCH_ONLY_METRICS: IDF needs a whole run's answers.
       const optedOut = Object.entries(METRIC_DEFINITIONS)
         .filter(([, d]) => d.immediate_eligible === false)
         .map(([k]) => k)
-      expect(optedOut).toEqual([])
+      expect(optedOut).toEqual(['moverscore'])
+      expect(isMetricImmediateEligible('moverscore')).toBe(false)
+      expect(isMetricImmediateDelayed('moverscore')).toBe(false)
     })
 
     it('the heavy metrics arrive later on submit', () => {
@@ -372,7 +374,6 @@ describe('display-scale resolution — properties', () => {
           'bertscore',
           'coherence',
           'factcc',
-          'moverscore',
           'word_mover_legacy',
           'qags',
           'semantic_similarity',
@@ -681,10 +682,14 @@ describe('static metric tables — structural invariants', () => {
     const grouped = GROUPED_METRICS.flatMap((g) => g.metrics)
     // No metric appears in two groups.
     expect(new Set(grouped).size).toBe(grouped.length)
-    // Every defined metric is grouped (no orphan that would vanish from the UI).
+    // Every defined metric is grouped (no orphan that would vanish from the
+    // UI), except the legacy word-level metric: it only labels historical
+    // results (migration 182), so new configs cannot select it.
+    const historicalOnly = new Set(['word_mover_legacy'])
     for (const key of Object.keys(METRIC_DEFINITIONS)) {
-      expect(grouped).toContain(key)
+      if (!historicalOnly.has(key)) expect(grouped).toContain(key)
     }
+    expect(grouped).not.toContain('word_mover_legacy')
   })
 
   it("every core metric's declared display_scale is a valid token", () => {

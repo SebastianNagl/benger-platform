@@ -67,6 +67,11 @@ def check_upgrade(test_db, *, with_mirror):
     connection.execute(sa.text("CREATE TABLE evaluation_runs (id text PRIMARY KEY, metrics json, eval_metadata json, evaluation_type_ids json)"))
     connection.execute(sa.text("""INSERT INTO evaluation_runs VALUES
         ('run','{"answer|moverscore": 0.71}','{"config":{"id":"stable","metric":"moverscore","display_name":"MoverScore"}}','["moverscore"]')"""))
+    connection.execute(sa.text("CREATE TABLE llm_leaderboard_scores (id text PRIMARY KEY, metric text, score float)"))
+    connection.execute(sa.text("INSERT INTO llm_leaderboard_scores VALUES ('lb','moverscore',0.71),('bleu','bleu',0.2)"))
+    connection.execute(sa.text("CREATE TABLE project_reports (id text PRIMARY KEY, content jsonb)"))
+    connection.execute(sa.text("""INSERT INTO project_reports VALUES
+        ('report','{"methods":[{"id":"moverscore","name":"MoverScore","scale":"0-1"}],"title":"Report"}')"""))
     with patch.object(migration.op, "get_bind", return_value=connection):
         migration.upgrade()
     assert connection.execute(sa.text("SELECT metrics FROM task_evaluations")).scalar() == {
@@ -76,4 +81,10 @@ def check_upgrade(test_db, *, with_mirror):
     assert connection.execute(sa.text("SELECT evaluation_type_id, value FROM evaluation_run_metrics")).one() == ("word_mover_legacy", .71)
     assert connection.execute(sa.text("SELECT name FROM evaluation_types WHERE id='word_mover_legacy'")).scalar() == migration.LEGACY_NAME
     assert connection.execute(sa.text("SELECT value_range FROM evaluation_types WHERE id='moverscore'")).scalar() is None
+    # Published numbers keep their value but no longer claim the new metric.
+    assert dict(connection.execute(sa.text("SELECT id, metric FROM llm_leaderboard_scores")).all()) == {
+        "lb": "word_mover_legacy", "bleu": "bleu"}
+    assert connection.execute(sa.text("SELECT score FROM llm_leaderboard_scores WHERE id='lb'")).scalar() == .71
+    assert connection.execute(sa.text("SELECT content FROM project_reports")).scalar() == {
+        "methods": [{"id": "word_mover_legacy", "name": migration.LEGACY_NAME, "scale": "0-1"}], "title": "Report"}
     connection.execute(sa.text("SET LOCAL search_path TO public"))

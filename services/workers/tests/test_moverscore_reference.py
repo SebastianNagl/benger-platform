@@ -55,14 +55,26 @@ def test_original_reference_scores(dataset, case_index):
     assert actual == pytest.approx(case["expected"], abs=ORACLE["tolerance"])
 
 
+def frozen_context(dataset, computer, monkeypatch, config_id="legal-text"):
+    """The run's frozen corpus, built by the production freezer."""
+    from evaluation.moverscore_corpus import corpus_key, freeze_corpora
+
+    monkeypatch.setattr(se, "_get_backend_selector",
+                        lambda: SimpleNamespace(get_moverscore_computer=lambda *a: computer))
+    config = {"id": config_id, "metric": "moverscore",
+              "metric_parameters": {"model_name": dataset["model_name"], "revision": dataset["revision"]}}
+    key = corpus_key(config_id, "task.solution")
+    corpus = {"references": dataset["references"], "hypotheses": dataset["hypotheses"]}
+    return config, json.loads(json.dumps(freeze_corpora({key: corpus}, [config])))
+
+
 @pytest.mark.parametrize("dataset", ORACLE["datasets"], ids=lambda dataset: dataset["name"])
 def test_cell_score_uses_complete_corpus_and_exposes_provenance(dataset, monkeypatch):
     computer = frozen_computer(dataset)
     monkeypatch.setattr(se, "_load_heavy", lambda: None)
-    monkeypatch.setattr(se, "_get_backend_selector", lambda: SimpleNamespace(get_moverscore_computer=lambda *a: computer))
+    config, corpora = frozen_context(dataset, computer, monkeypatch)
+    parameters = {**config["metric_parameters"], "idf_context": next(iter(corpora.values()))}
     evaluator = se.SampleEvaluator("reference-run", {})
-    parameters = {"model_name": dataset["model_name"], "revision": dataset["revision"],
-                  "idf_reference_texts": dataset["references"], "idf_hypothesis_texts": dataset["hypotheses"]}
     ref, hyp = dataset["references"][0], dataset["hypotheses"][0]
     scalar = evaluator._compute_semantic_metric("moverscore", ref, hyp, parameters)
     detail = evaluator._compute_metric_with_details("moverscore", ref, hyp, "text", parameters)
@@ -70,6 +82,7 @@ def test_cell_score_uses_complete_corpus_and_exposes_provenance(dataset, monkeyp
     assert detail["value"] == scalar
     assert detail["details"]["model_name"] == dataset["model_name"]
     assert detail["details"]["reference_commit"] == ORACLE["reference_commit"]
+    assert detail["details"]["idf_corpus"]["scope"] == ["legal-text", "task.solution"]
     assert detail["method"] == "moverscore"
 
 
@@ -99,35 +112,31 @@ def test_empty_and_mismatched_corpora():
 
 
 def test_frozen_corpus_controls_serialized_cell_scores(monkeypatch):
-    from evaluation.moverscore_corpus import (
-        corpus_key,
-        freeze_groups,
-        install_cell_corpus,
-    )
+    """Every cell of a run, of any system, scores against the run's pooled
+    corpus and so reproduces the original batch call's scores."""
+    from evaluation.moverscore_corpus import install_cell_corpus
+
     dataset = ORACLE["datasets"][1]
     computer = frozen_computer(dataset)
-    monkeypatch.setattr(se, "_get_backend_selector", lambda: SimpleNamespace(get_moverscore_computer=lambda: computer))
-    config = {"id": "legal-text", "metric": "moverscore"}
-    key = corpus_key(config["id"], "model:answer", "task.solution", "model:system")
-    context = json.loads(json.dumps(freeze_groups({key: list(zip(dataset["references"], dataset["hypotheses"]))}, [config])))
+    config, corpora = frozen_context(dataset, computer, monkeypatch)
     evaluator = SimpleNamespace(metric_parameters={})
-    field = "legal-text|model:answer|task.solution"
-    install_cell_corpus(evaluator, config, field, "model:system", context)
-    params = evaluator.metric_parameters[field]["moverscore"]
-    actual = computer.compute_moverscore(dataset["references"][:1], dataset["hypotheses"][:1], **params)
-    assert actual[0] == pytest.approx(dataset["cases"][0]["expected"][0], abs=ORACLE["tolerance"])
+    for index, system_field in enumerate(["model:answer", "human:answer", "model:answer"]):
+        field = f"legal-text|{system_field}|task.solution"
+        reference, hypothesis = dataset["references"][index], dataset["hypotheses"][index]
+        install_cell_corpus(evaluator, config, field, corpora, reference, hypothesis)
+        params = evaluator.metric_parameters[field]["moverscore"]
+        assert params["model_name"] == dataset["model_name"]
+        actual = computer.compute_moverscore([reference], [hypothesis], idf_context=params["idf_context"])
+        assert actual[0] == pytest.approx(dataset["cases"][0]["expected"][index], abs=ORACLE["tolerance"])
     with pytest.raises(ValueError, match="frozen batch IDF corpus"):
-        install_cell_corpus(evaluator, config, field, "model:another-system", context)
+        install_cell_corpus(evaluator, config, "legal-text|model:answer|task.other", corpora, "a", "b")
 
 
 def test_frozen_corpus_from_another_model_is_rejected(monkeypatch):
-    from evaluation.moverscore_corpus import corpus_key, freeze_groups
     dataset = ORACLE["datasets"][1]
     computer = frozen_computer(dataset)
-    monkeypatch.setattr(se, "_get_backend_selector", lambda: SimpleNamespace(get_moverscore_computer=lambda: computer))
-    config = {"id": "legal-text", "metric": "moverscore"}
-    key = corpus_key(config["id"], "model:answer", "task.solution", "model:system")
-    context = freeze_groups({key: list(zip(dataset["references"], dataset["hypotheses"]))}, [config])[key]
+    _config, corpora = frozen_context(dataset, computer, monkeypatch)
+    context = next(iter(corpora.values()))
     context["model_name"] = "authors-mnli-bert"
     with pytest.raises(ValueError, match="IDF corpus model does not match"):
         computer.compute_moverscore(dataset["references"][:1], dataset["hypotheses"][:1], idf_context=context)

@@ -515,6 +515,18 @@ describe('StepEvaluationMethods - methods of the grading on submit', () => {
     expect(screen.queryByTestId('metric-batch-only-bertscore')).toBeNull()
   })
 
+  it('marks corpus-based MoverScore as batch only and says why', () => {
+    // Zhao et al. (2019) weight tokens by IDF over many answers, which a
+    // single submission cannot provide (metric_filters.BATCH_ONLY_METRICS).
+    setup([], { immediateEvaluationEnabled: true })
+    expect(
+      screen.getByTestId('metric-batch-only-moverscore'),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByTestId('wizard-metric-moverscore').parentElement,
+    ).toHaveTextContent(/batch evaluation only/i)
+  })
+
   it('still marks a metric registered as never graded on submit', () => {
     registerMetric('teacher_only_judge', {
       name: 'teacher_only_judge',

@@ -333,6 +333,25 @@ class TestRelabelEvaluationRuns:
         restored = _reload(test_db, answers_only)
         assert (restored.model_id, restored.eval_metadata) == original
 
+    def test_frozen_moverscore_corpus_stays_live_and_out_of_the_history(
+        self, client, test_db, auth_headers, world
+    ):
+        """The frozen IDF weights can be megabytes: a relabel must not copy them
+        into its history, and a revert must keep the run's own weights."""
+        corpora = {'["c", "task.solution"]': {"reference": {"documents": 2, "weights": {"7": 0.4}}}}
+        meta = {"model_ids": ["model-a", "model-b"], "moverscore_corpora": corpora}
+        run = world["make_run"]("unknown", {"model-a": 1}, eval_metadata=meta)
+
+        _post(client, auth_headers, run_ids=[run.id], dry_run=False)
+        stored = _reload(test_db, run)
+        assert stored.eval_metadata["moverscore_corpora"] == corpora
+        (entry,) = stored.eval_metadata["relabel_history"]
+        assert entry["superseded"]["eval_metadata"] == {"model_ids": ["model-a", "model-b"]}
+
+        _post(client, auth_headers, run_ids=[run.id], revert=True, dry_run=False)
+        restored = _reload(test_db, run)
+        assert (restored.model_id, restored.eval_metadata) == ("unknown", meta)
+
     def test_run_ids_outside_the_project_are_not_found(
         self, client, test_db, auth_headers, world
     ):

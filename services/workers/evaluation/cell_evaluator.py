@@ -1158,8 +1158,8 @@ def evaluate_generation_cell_impl(
                             continue
 
                         # Deterministic metric (BLEU/ROUGE/METEOR/etc.) — SampleEvaluator path.
-                        install_cell_corpus(sample_evaluator, config, field_key,
-                                            f"model:{gen.model_id}", moverscore_corpora)
+                        install_cell_corpus(sample_evaluator, config, field_key, moverscore_corpora,
+                                            ground_truth, prediction)
                         sample_result = sample_evaluator.evaluate_sample(
                             task_id=task.id,
                             field_name=field_key,
@@ -1918,8 +1918,8 @@ def evaluate_annotation_cell_impl(
                                 continue
 
                             # Deterministic annotation metric.
-                            install_cell_corpus(sample_evaluator, config, field_key,
-                                                f"human:{annotation.completed_by}", moverscore_corpora)
+                            install_cell_corpus(sample_evaluator, config, field_key, moverscore_corpora,
+                                                ground_truth, prediction)
                             annotation_result = sample_evaluator.evaluate_sample(
                                 task_id=task.id,
                                 field_name=field_key,

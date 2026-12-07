@@ -68,8 +68,11 @@ class TestMoverScoreBackendAware:
         similar = "The attorney presented legal arguments."
         different = "The weather forecast predicts rain."
 
-        options = {"idf_reference_texts": [reference, "A different legal case."],
-                   "idf_hypothesis_texts": [similar, different]}
+        from evaluation.moverscore_corpus import corpus_key, freeze_corpora
+
+        key = corpus_key("paraphrase", "task.reference")
+        corpus = {"references": [reference, "A different legal case."], "hypotheses": [similar, different]}
+        options = {"idf_context": freeze_corpora({key: corpus}, [{"id": "paraphrase"}])[key]}
         score_similar = computer.compute_moverscore([reference], [similar], **options)[0]
         score_different = computer.compute_moverscore([reference], [different], **options)[0]
 

@@ -11,7 +11,11 @@ from ._common import *  # noqa: F401,F403  (binds _common.__all__ — the shared
 # does NOT export the score-coercion helper. Import it explicitly from the
 # results package (same source `models_methods` uses) so the aggregate-score
 # calc below can coerce both bare-float and {value,…} metric shapes.
-from evaluation_run_models import run_evaluated_model_ids, run_judge_model_ids  # noqa: E402
+from evaluation_run_models import (  # noqa: E402
+    run_evaluated_model_ids,
+    run_judge_model_ids,
+    without_moverscore_corpora,
+)
 from routers.evaluations.helpers import run_cells_completed, run_cells_total  # noqa: E402
 from routers.evaluations.results._common import _coerce_metric_value  # noqa: E402,F401
 from services.evaluation.human_eval_runs import (  # noqa: E402
@@ -505,7 +509,7 @@ async def get_evaluation_run_results(
         # query entirely when there's no judges_by_config to enrich — keeps
         # this branch out of the path for non-judge evals (and keeps mock-
         # heavy unit tests from having to wire a third query chain).
-        eval_metadata = dict(evaluation.eval_metadata or {})
+        eval_metadata = dict(without_moverscore_corpora(evaluation.eval_metadata) or {})
         judges_by_cfg = eval_metadata.get("judges_by_config")
         per_judge_counts: Dict[str, int] = {}
         if isinstance(judges_by_cfg, dict) and judges_by_cfg:

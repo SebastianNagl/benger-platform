@@ -40,7 +40,7 @@ def moverscore_options(parameters, *, legacy=False):
     options = {"n_gram": parameters.get("n_gram", 1),
                "remove_subwords": parameters.get("remove_subwords", True)}
     if not legacy:
-        for key in ("stop_words", "idf_reference_texts", "idf_hypothesis_texts", "idf_context"):
+        for key in ("stop_words", "idf_context"):
             if key in parameters:
                 options[key] = parameters[key]
     return options

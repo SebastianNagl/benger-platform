@@ -1,6 +1,7 @@
 """Give historical word-level transport its own metric identity.
 
-Only labels/keys and saved metric selections change. Numeric scores, inputs,
+Only labels/keys, saved metric selections, precomputed leaderboard rows and
+stored report snapshots change. Numeric scores, inputs,
 config ids and the association between a result and its config stay intact.
 Newly created MoverScore configs use the contextual paper implementation.
 
@@ -47,6 +48,9 @@ def relabel(value):
         result[new_key] = relabel(item)
     if value.get("metric") == "moverscore" or value.get("name") == "moverscore":
         result["display_name"] = LEGACY_NAME
+    if value.get("id") == "moverscore" and "scale" in value:
+        # Report snapshot method entry: {"id", "name", "category", "scale"}.
+        result["name"] = LEGACY_NAME
     return result
 
 
@@ -101,6 +105,7 @@ def upgrade():
         "projects": {"evaluation_config"},
         "organizations": None,
         "project_wizard_drafts": None,
+        "project_reports": {"content"},
     }
     for table, wanted in columns.items():
         if table not in tables:
@@ -112,6 +117,10 @@ def upgrade():
             if isinstance(column["type"], sa.JSON) and (wanted is None or column["name"] in wanted):
                 _rewrite_column(bind, table, column["name"], keys[0])
     # task_evaluation_metric_keys is refreshed by its metrics UPDATE trigger.
+    # Precomputed leaderboard rows are only upserted by later recomputes.
+    if "llm_leaderboard_scores" in tables:
+        bind.execute(sa.text("UPDATE llm_leaderboard_scores SET metric = :legacy "
+                             "WHERE metric = 'moverscore'"), {"legacy": LEGACY_ID})
 
 
 def downgrade():

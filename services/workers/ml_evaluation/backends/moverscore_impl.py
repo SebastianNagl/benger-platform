@@ -14,8 +14,8 @@ from pathlib import Path
 
 import numpy as np
 
-DEFAULT_MODEL = "bert-base-multilingual-cased"
-DEFAULT_REVISION = "3f076fdb1ab68d5b2880cb87a0886f315b8146f8"
+DEFAULT_MODEL = "bert-base-multilingual-uncased"
+DEFAULT_REVISION = "7cbf9a625e29989f6b9c6c2fa68234c304f7e38f"
 REFERENCE_COMMIT = "0459a3b3b3bd73baa0cc515a355228ee5a2887e0"
 IS_ARM64 = platform.machine().lower() in ("arm64", "aarch64")
 
@@ -80,7 +80,8 @@ class MoverScoreComputer:
                         self.checkpoint_sha256 = file_digest(stream, "sha256").hexdigest()
                     break
         self._model_path, self._model_options = path, options
-        # Preserve the complete reference's explicit lowercasing.
+        # The reference lowercases and, through BERT's basic tokenizer, strips
+        # accents ("gemäß" -> "gemaß"); the uncased default was trained so.
         self._tokenizer = BertTokenizer.from_pretrained(path, do_lower_case=True, **options)
 
     def _tokens(self, text):
@@ -153,8 +154,8 @@ class MoverScoreComputer:
         b = hypothesis / (hypothesis.sum() + 0.00001)
         if not a.any() or not b.any():
             raise ValueError(
-                "MoverScore IDF corpus has no positive token mass. Supply a "
-                "diverse reference and hypothesis corpus (at least two documents per side)."
+                "MoverScore IDF corpus has no positive token mass. Score a "
+                "batch with at least two diverse documents per side."
             )
         difference = a.sum() - b.sum()
         if difference != 0:
@@ -167,12 +168,10 @@ class MoverScoreComputer:
         return float(ot.emd2(a, b, np.ascontiguousarray(costs), numItermax=1000000))
 
     def compute_moverscore(self, references, hypotheses, n_gram=1, remove_subwords=True,
-                          stop_words=(), *, idf_reference_texts=None, idf_hypothesis_texts=None,
-                          batch_size=16, idf_context=None):
-        """Score paired texts, with IDF fitted to the supplied complete corpora.
+                          stop_words=(), *, batch_size=16, idf_context=None):
+        """Score paired texts, with IDF fitted to the complete paired lists.
 
-        When no corpus is supplied, use all input pairs as the corpus. Callers
-        scoring a single cell must supply its evaluation corpus explicitly.
+        A cell scored alone must pass its run's frozen ``idf_context``.
         """
         if len(references) != len(hypotheses):
             raise ValueError("References and hypotheses must have same length")
@@ -198,8 +197,7 @@ class MoverScoreComputer:
                 return result
             ref_idf, hyp_idf = restore("reference"), restore("hypothesis")
         else:
-            ref_idf = self.get_idf_dict(references if idf_reference_texts is None else idf_reference_texts)
-            hyp_idf = self.get_idf_dict(hypotheses if idf_hypothesis_texts is None else idf_hypothesis_texts)
+            ref_idf, hyp_idf = self.get_idf_dict(references), self.get_idf_dict(hypotheses)
         import torch
 
         scores = []

@@ -55,9 +55,12 @@ def main():
         ("english_mnli_bert", "authors-mnli-bert",
          ["The court dismissed the claim.", "The tenant paid the rent.", "The unconstitutionality of the statute was established."],
          ["The judge rejected the lawsuit.", "The landlord received no payment.", "The statute is constitutional."]),
-        ("german_multilingual_bert", "bert-base-multilingual-cased",
-         ["Das Gericht wies die Klage ab.", "Der Mieter zahlte die Miete.", "Die Polizei durchsucht die Wohnung."],
-         ["Der Richter lehnte die Klage ab.", "Der Vermieter erhielt kein Geld.", "Die Polizei darf die Wohnung nicht durchsuchen."]),
+        # Umlauts exercise the reference's lowercasing and accent stripping.
+        ("german_multilingual_bert", "bert-base-multilingual-uncased",
+         ["Das Gericht wies die Klage ab.", "Der Mieter zahlte die Miete.", "Die Polizei durchsucht die Wohnung.",
+          "Der Käufer schuldet gemäß § 433 BGB den Kaufpreis."],
+         ["Der Richter lehnte die Klage ab.", "Der Vermieter erhielt kein Geld.", "Die Polizei darf die Wohnung nicht durchsuchen.",
+          "Nach § 433 BGB muss der Käufer zahlen."]),
     ]
     args.output_dir.mkdir(parents=True, exist_ok=True)
     report = {"reference_commit": REFERENCE_COMMIT,
