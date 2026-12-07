@@ -287,6 +287,9 @@ class SampleEvaluator:
             # Compute metrics for this sample
             sample_metrics = {}
             passed = True if has_pass_rule else None
+            # A metric without a pass rule cannot signal failure through
+            # passed, so its failure becomes an error row with the cause.
+            no_rule_errors = []
 
             for metric_name in metrics_to_compute:
                 try:
@@ -333,6 +336,8 @@ class SampleEvaluator:
                         f"Failed to compute metric {metric_name} for sample {task_id}: {e}"
                     )
                     sample_metrics[metric_name] = None
+                    if metric_name in NO_PASS_RULE_METRICS:
+                        no_rule_errors.append(f"{metric_name}: {e}")
 
             processing_time_ms = int((time.time() - start_time) * 1000)
 
@@ -349,9 +354,9 @@ class SampleEvaluator:
                 "ground_truth": self._serialize_value(ground_truth),
                 "prediction": self._serialize_value(prediction),
                 "metrics": sample_metrics,
-                "passed": passed,
+                "passed": False if no_rule_errors else passed,
                 "confidence_score": confidence_score,
-                "error_message": None,
+                "error_message": "; ".join(no_rule_errors) or None,
                 "processing_time_ms": processing_time_ms,
             }
 

@@ -68,9 +68,12 @@ stored MoverScore of that config rests on, for example because a missing-only
 run adds a model, the run re-scores that config for every model and answer of
 the project field that has no score under the new version. The current
 MoverScores of a project field therefore always share one IDF. Older rows of
-earlier runs keep their version as history. Leaderboards rank MoverScore only
-when every MoverScore row in their scope carries the same version; otherwise
-they leave the metric out, which is always the case across projects.
+earlier runs keep their version as history. Leaderboards count only the current
+MoverScore row of each generation, config and field, the newest one, and rank
+MoverScore only when all current rows in their scope carry the same version;
+otherwise they leave the metric out, which is the case for any scope spanning
+several projects, configs or reference fields. Superseded history never blocks
+a ranking. A MoverScore that fails is stored as an error row with its cause.
 Weights, document counts and the version are stored under
 `eval_metadata.moverscore_corpora`; resumes reuse them, and API responses and
 relabel snapshots omit them. Each cell receives those frozen weights, rather

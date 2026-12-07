@@ -636,3 +636,14 @@ def test_resolution_is_idempotent_and_non_mutating():
         assert first == second
         # Resolving must not mutate the source-of-truth table.
         assert ANSWER_TYPE_TO_METRICS[at] == snapshot
+
+
+def test_legacy_word_mover_is_kept_for_saved_configs_but_not_offered():
+    """Migration 182 relabelled the old word-level MoverScore to
+    word_mover_legacy: configs that carry it stay valid, while new configs are
+    offered only the contextual Zhao et al. (2019) metric."""
+    for answer_type in ("short_text", "long_text"):
+        offered = get_metrics_for_answer_type(AnswerType(answer_type))
+        assert "moverscore" in offered
+        assert "word_mover_legacy" not in offered
+        assert validate_metric_selection(answer_type, "word_mover_legacy") is True

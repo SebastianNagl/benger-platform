@@ -26,6 +26,7 @@ from services.analysis_plans import (
 )
 from services.eval_subject_pools import count_eval_subject_pools
 from services.evaluation.config import (
+    HISTORICAL_METRICS,
     derive_evaluation_configs_from_selected_methods,
     metric_flag_on,
 )
@@ -835,7 +836,10 @@ def _validate_selected_methods(config: Dict[str, Any]) -> None:
         # Validate automated metrics
         for metric in selections.get("automated", []):
             metric_name = extract_metric_name(metric)
-            if metric_name not in available.get("available_metrics", []):
+            if (
+                metric_name not in available.get("available_metrics", [])
+                and metric_name not in HISTORICAL_METRICS
+            ):
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail=f"Metric '{metric_name}' not available for field '{field_name}'",
