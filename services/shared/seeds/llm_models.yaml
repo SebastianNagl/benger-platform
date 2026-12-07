@@ -2720,6 +2720,15 @@ models:
     is_active: true
     input_cost_per_million: 2.0
     output_cost_per_million: 10.0
+    default_config:
+      # https://huggingface.co/moonshotai/Kimi-K3.1-Pro#5-model-usage
+      # Explicit high avoids the provider default of max reasoning.
+      reasoning_config:
+        parameter: reasoning_effort
+        type: select
+        values: [low, high, max]
+        default: high
+        label: Thinking/Reasoning Level
     constraints:
       seed:
         supported: false  # Kimi backend (Phase 6.6 #7).
@@ -2743,6 +2752,15 @@ models:
     is_active: true
     input_cost_per_million: 2.85
     output_cost_per_million: 14.25
+    default_config:
+      # https://huggingface.co/moonshotai/Kimi-K3#6-model-usage
+      # Explicit high avoids the provider default of max reasoning.
+      reasoning_config:
+        parameter: reasoning_effort
+        type: select
+        values: [low, high, max]
+        default: high
+        label: Thinking/Reasoning Level
     constraints:
       seed:
         supported: false  # Kimi backend (Phase 6.6 #7).

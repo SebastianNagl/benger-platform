@@ -73,7 +73,32 @@ describe('useJudgeModelHelpers', () => {
           },
         }),
       ])
-      expect(current.getThinkingConfig('gpt-5')).toEqual({ type: 'effort' })
+      expect(current.getThinkingConfig('gpt-5')).toEqual({
+        type: 'effort',
+        default: 'medium',
+        values: ['low', 'medium', 'high'],
+      })
+    })
+
+    it('keeps Kimi effort choices and high default from the catalog', () => {
+      const { current } = setup([
+        baseModel({
+          id: 'moonshotai/Kimi-K3.1-Pro',
+          default_config: {
+            reasoning_config: {
+              parameter: 'reasoning_effort',
+              type: 'select',
+              values: ['low', 'high', 'max'],
+              default: 'high',
+            },
+          },
+        }),
+      ])
+      expect(current.getThinkingConfig('moonshotai/Kimi-K3.1-Pro')).toEqual({
+        type: 'effort',
+        default: 'high',
+        values: ['low', 'high', 'max'],
+      })
     })
 
     it('detects thinking_budget models as budget type with default', () => {

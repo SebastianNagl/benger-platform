@@ -442,6 +442,58 @@ class TestGoogleThinkingTokens:
 # ===========================================================================
 # DEEPINFRA — OpenAI-compatible parsing
 # ===========================================================================
+class TestKimiReasoningPayload:
+    """K3 model cards specify low/high/max; the catalog chooses high.
+
+    Capture the real HTTP boundary to reject an omitted knob (provider max)
+    and defaults that overwrite an explicit caller choice.
+    """
+
+    @pytest.mark.parametrize(
+        "model", ["moonshotai/Kimi-K3.1-Pro", "moonshotai/Kimi-K3"]
+    )
+    @pytest.mark.parametrize("effort", [None, "low", "max"])
+    @pytest.mark.parametrize("structured", [False, True])
+    def test_catalog_default_and_override(
+        self, patch_aiohttp, model, effort, structured
+    ):
+        http = patch_aiohttp(
+            lambda: _FakeAioResponse(
+                json_body={
+                    "choices": [
+                        {
+                            "message": {"content": '{"answer": "ok"}'},
+                            "finish_reason": "stop",
+                        }
+                    ],
+                    "usage": {
+                        "prompt_tokens": 10,
+                        "completion_tokens": 10,
+                        "total_tokens": 20,
+                    },
+                }
+            )
+        )
+        service = _make_deepinfra_service()
+        kwargs = {} if effort is None else {"reasoning_effort": effort}
+        if structured:
+            out = service.generate_structured(
+                prompt="question",
+                system_prompt="answer as JSON",
+                model_name=model,
+                json_schema={
+                    "type": "object",
+                    "properties": {"answer": {"type": "string"}},
+                    "required": ["answer"],
+                },
+                **kwargs,
+            )
+        else:
+            out = service.generate(prompt="question", model_name=model, **kwargs)
+        assert out["success"] is True
+        assert http.last_payload["reasoning_effort"] == (effort or "high")
+
+
 class TestDeepInfraNormal:
     def test_content_from_choices0_message_content(self, patch_aiohttp):
         """NORMAL: content = choices[0].message.content, verbatim."""

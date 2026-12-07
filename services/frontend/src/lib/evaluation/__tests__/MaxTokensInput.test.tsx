@@ -94,6 +94,63 @@ describe('MaxTokensInput', () => {
     expect(onChange).toHaveBeenCalledWith(4000)
   })
 
+  it('accepts the Kimi 8000-token recommendation after reset', () => {
+    mockModels = [
+      {
+        ...modelWithRec,
+        id: 'moonshotai/Kimi-K3.1-Pro',
+        recommended_parameters: { default: { max_tokens: 8000 } },
+      },
+    ]
+    const onChange = jest.fn()
+    const { rerender } = render(
+      <MaxTokensInput
+        judgeModelId="moonshotai/Kimi-K3.1-Pro"
+        value={500}
+        onChange={onChange}
+      />,
+    )
+    fireEvent.click(screen.getByText(/Zurücksetzen/))
+    expect(onChange).toHaveBeenCalledWith(8000)
+    rerender(
+      <MaxTokensInput
+        judgeModelId="moonshotai/Kimi-K3.1-Pro"
+        value={8000}
+        onChange={onChange}
+      />,
+    )
+    expect(
+      (screen.getByRole('spinbutton') as HTMLInputElement).validity
+        .rangeOverflow,
+    ).toBe(false)
+  })
+
+  it('uses the declared model cap and honors an explicit caller cap', () => {
+    mockModels = [
+      {
+        ...modelWithRec,
+        parameter_constraints: { max_tokens: { max: 32000 } },
+      },
+    ]
+    const { rerender } = render(
+      <MaxTokensInput
+        judgeModelId="gpt-4o"
+        value={8000}
+        onChange={jest.fn()}
+      />,
+    )
+    expect(screen.getByRole('spinbutton')).toHaveAttribute('max', '32000')
+    rerender(
+      <MaxTokensInput
+        judgeModelId="gpt-4o"
+        value={8000}
+        max={64000}
+        onChange={jest.fn()}
+      />,
+    )
+    expect(screen.getByRole('spinbutton')).toHaveAttribute('max', '64000')
+  })
+
   it('falls back to the fallback value when value is undefined', () => {
     mockModels = [modelWithRec]
     render(

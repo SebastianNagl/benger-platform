@@ -396,6 +396,7 @@ provider:
 | Knob | Values | Sent as | Models |
 |---|---|---|---|
 | `reasoning_effort` | `low`, `medium`, `high` | `reasoning_effort` | gpt-oss-20b (reasoning cannot be switched off; `low` is the lightest setting) |
+| `reasoning_effort` | `low`, `high`, `max` | `reasoning_effort` | Kimi K3 and Kimi K3.1 Pro (default `high`; without the knob the provider runs `max`, whose reasoning tokens count against `max_tokens`) |
 | `enable_thinking` | `off`, `on` | `chat_template_kwargs: {"enable_thinking": false \| true}` | Qwen 3.8 27B (default `on`), Gemma 4 26B A4B and Nemotron 3.5 Lightning (default `off`) |
 
 The `enable_thinking` defaults are what DeepInfra does when no switch is
