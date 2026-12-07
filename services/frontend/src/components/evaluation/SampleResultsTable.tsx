@@ -43,6 +43,7 @@ import {
   ChevronDownIcon,
   ChevronUpIcon,
   ExclamationTriangleIcon,
+  MinusCircleIcon,
   XCircleIcon,
 } from '@heroicons/react/24/outline'
 import {
@@ -127,7 +128,8 @@ interface SampleResult {
   ground_truth: Record<string, any> | string | null
   prediction: Record<string, any> | string | null
   metrics: Record<string, unknown>
-  passed: boolean
+  /** null for a metric without a pass threshold (MoverScore). */
+  passed: boolean | null
   confidence_score: number | null
   /** Set on a row that holds no grade (with or without a message). */
   error_type?: string | null
@@ -140,12 +142,13 @@ interface SampleResult {
  * was cut off or the call failed): it is neither passed nor failed, so a
  * crashed judge never looks like a failed student.
  */
-export type SampleStatus = 'passed' | 'failed' | 'errored'
+export type SampleStatus = 'passed' | 'failed' | 'errored' | 'scored'
 
 export function sampleStatus(
   sample: Pick<SampleResult, 'passed' | 'error_type' | 'error_message'>,
 ): SampleStatus {
   if (sample.error_type || sample.error_message) return 'errored'
+  if (sample.passed === null) return 'scored'
   return sample.passed ? 'passed' : 'failed'
 }
 
@@ -295,9 +298,11 @@ export function SampleResultsTable({
           const statusText = t(
             status === 'errored'
               ? 'evaluation.sampleResultsTable.statusErrored'
-              : status === 'passed'
-                ? 'evaluation.sampleResultsTable.statusPassed'
-                : 'evaluation.sampleResultsTable.statusFailed',
+              : status === 'scored'
+                ? 'evaluation.sampleResultsTable.statusScored'
+                : status === 'passed'
+                  ? 'evaluation.sampleResultsTable.statusPassed'
+                  : 'evaluation.sampleResultsTable.statusFailed',
           )
           const reason =
             status === 'errored' ? row.original.error_message?.trim() : ''
@@ -314,6 +319,8 @@ export function SampleResultsTable({
             >
               {status === 'errored' ? (
                 <ExclamationTriangleIcon className="h-5 w-5 text-amber-500" />
+              ) : status === 'scored' ? (
+                <MinusCircleIcon className="h-5 w-5 text-zinc-400" />
               ) : status === 'passed' ? (
                 <CheckCircleIcon className="h-5 w-5 text-emerald-500" />
               ) : (

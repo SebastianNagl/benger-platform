@@ -4751,7 +4751,7 @@
         "meteor": "METEOR avec racinisation et appariement des synonymes (configurable)",
         "chrf": "Score F sur les n-grammes de caractères pour les langues morphologiquement riches (configurable)",
         "bertscore": "Similarité sémantique fondée sur BERT",
-        "moverscore": "Embeddings BERT contextuels avec IDF sur l'ensemble des réponses de l'exécution (Zhao et al., 2019). Évaluation par lot uniquement, car une seule soumission ne forme pas de corpus.",
+        "moverscore": "Embeddings BERT contextuels avec IDF sur l'ensemble des réponses du projet (Zhao et al., 2019). Évaluation par lot uniquement, car une seule soumission ne forme pas de corpus.",
         "word_mover_legacy": "Transport historique d'embeddings de mots séparés par des espaces",
         "factcc": "Vérification de la cohérence factuelle des résumés",
         "qags": "Qualité des résumés évaluée par questions-réponses",
@@ -5001,7 +5001,8 @@
       "erroredOnly": "Erreurs uniquement",
       "statusPassed": "Réussi",
       "statusFailed": "Non réussi",
-      "statusErrored": "Erreur : non évalué"
+      "statusErrored": "Erreur : non évalué",
+      "statusScored": "Noté, sans seuil de réussite"
     },
     "metricSelector": {
       "selectMetrics": "Sélectionner les métriques",

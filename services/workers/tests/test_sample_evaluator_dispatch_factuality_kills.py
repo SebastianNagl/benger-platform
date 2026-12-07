@@ -557,6 +557,28 @@ class TestEvaluateSampleOrchestration:
         # All three pass their thresholds -> sample passed.
         assert result["passed"] is True
 
+    @pytest.mark.parametrize("metrics, expected", [
+        (["moverscore"], None),
+        (["moverscore", "bleu"], False),
+    ])
+    def test_moverscore_has_no_pass_rule(self, metrics, expected):
+        """Zhao et al. (2019) define no pass threshold for 1 - EMD, which can
+        be negative: a MoverScore-only row carries no passed flag, however low,
+        and does not change the verdict of a metric graded beside it."""
+        ev = self._ev()
+        returns = {
+            "moverscore": {"value": -0.2, "method": "moverscore", "details": {}, "error": None},
+            "bleu": {"value": 0.1, "method": "bleu", "details": {}, "error": None},
+        }
+        with patch.object(
+            ev, "_compute_metric_with_details", side_effect=lambda m, *a: returns[m]
+        ):
+            result = ev.evaluate_sample(
+                task_id="t1", field_name="f", ground_truth="a", prediction="b",
+                metrics_to_compute=metrics,
+            )
+        assert result["passed"] is expected
+
     def test_one_failing_metric_flips_passed_false_others_unaffected(self):
         """exact_match value 0.0 is below its 0.5 threshold -> passed False, but
         the other metrics still appear with their values (the loop continues)."""

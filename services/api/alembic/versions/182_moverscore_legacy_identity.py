@@ -1,7 +1,8 @@
 """Give historical word-level transport its own metric identity.
 
 Only labels/keys, saved metric selections, precomputed leaderboard rows and
-stored report snapshots change. Numeric scores, inputs,
+stored report snapshots change. ``task_evaluations.passed`` becomes nullable
+for metrics without a pass rule. Numeric scores, inputs,
 config ids and the association between a result and its config stay intact.
 Newly created MoverScore configs use the contextual paper implementation.
 
@@ -117,6 +118,11 @@ def upgrade():
             if isinstance(column["type"], sa.JSON) and (wanted is None or column["name"] in wanted):
                 _rewrite_column(bind, table, column["name"], keys[0])
     # task_evaluation_metric_keys is refreshed by its metrics UPDATE trigger.
+    # Contextual MoverScore has no pass threshold: its rows store passed NULL.
+    if "task_evaluations" in tables and any(
+        c["name"] == "passed" for c in inspector.get_columns("task_evaluations")
+    ):
+        bind.execute(sa.text("ALTER TABLE task_evaluations ALTER COLUMN passed DROP NOT NULL"))
     # Precomputed leaderboard rows are only upserted by later recomputes.
     if "llm_leaderboard_scores" in tables:
         bind.execute(sa.text("UPDATE llm_leaderboard_scores SET metric = :legacy "

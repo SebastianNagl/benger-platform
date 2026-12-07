@@ -2343,6 +2343,25 @@ def run_evaluation(
             has_human_config = any(s["human_fields"] for s in config_sides)
             has_llm_config = any(s["llm_fields"] for s in config_sides)
 
+            # Fit IDF over the project field's whole corpus, pooled across
+            # systems, then add the cells whose stored MoverScore rests on
+            # another IDF, so the field's current scores share one IDF.
+            # Resume reuses the frozen weights. A failing config fails alone.
+            from evaluation_run_models import MOVERSCORE_CORPORA_KEY
+
+            moverscore_corpora = (evaluation.eval_metadata or {}).get(MOVERSCORE_CORPORA_KEY)
+            if any(c.get("metric") == "moverscore" for c in enabled_configs):
+                from evaluation.moverscore_corpus import (
+                    corpus_plan,
+                    plan_rescoring,
+                    prepare_run_corpora,
+                )
+
+                corpus_scope = corpus_plan(db, project_id, enabled_configs)
+                if moverscore_corpora is None:
+                    moverscore_corpora = prepare_run_corpora(db, corpus_scope, enabled_configs)
+                plan_rescoring(db, project_id, plan, corpus_scope, moverscore_corpora, enabled_configs)
+
             # ── Build serialized judge_run_ids_by_config for Celery kwargs ────
             # The full `judge_runs_by_config` dict (built upstream during judge
             # setup, lines 2516-2724) carries non-serializable `evaluator`
@@ -2467,23 +2486,6 @@ def run_evaluation(
                         f"answers={subject_counts['answers']})"
                     )
                 _attach_subject_counts(match_records, subject_counts)
-
-            # Fit IDF over the complete scoped corpus, pooled across systems,
-            # including cells a missing-only run skips. Resume reuses the
-            # same frozen weights. A config whose corpus fails fails alone.
-            from evaluation_run_models import MOVERSCORE_CORPORA_KEY
-
-            moverscore_corpora = (evaluation.eval_metadata or {}).get(MOVERSCORE_CORPORA_KEY)
-            if moverscore_corpora is None and any(c.get("metric") == "moverscore" for c in enabled_configs):
-                from evaluation.moverscore_corpus import prepare_run_corpora
-
-                corpus_plan = plan_evaluation(
-                    db, project_id, enabled_configs, task_ids=task_ids,
-                    model_ids=model_ids, annotator_user_ids=annotator_user_ids,
-                    structure_keys=structure_keys, label_config_version=label_config_version,
-                    missing_only=False,
-                )
-                moverscore_corpora = prepare_run_corpora(db, corpus_plan, enabled_configs)
 
             evaluation.eval_metadata = {
                 **(evaluation.eval_metadata or {}),
@@ -5087,7 +5089,7 @@ def _bulk_upsert_task_evaluations(
     ]
     replaceable = and_(
         table.c.error_message.isnot(None),
-        not_(table.c.passed),
+        not_(func.coalesce(table.c.passed, False)),
         not_(literal_column(_SCORED_METRICS_SQL)),
         not_(literal_column(_TERMINAL_ERROR_SQL)),
     )
@@ -5150,13 +5152,13 @@ def _bulk_upsert_task_evaluations(
         )
         for r in db.execute(stmt).fetchall():
             n_written += 1
-            if r.inserted:
-                n_added += 1
-                n_passed += 1 if r.passed else 0
-                n_failed += 0 if r.passed else 1
-            elif r.passed:
-                n_passed += 1
+            if not r.inserted:
+                # The replaced row was a failed error row.
                 n_failed -= 1
+            else:
+                n_added += 1
+            n_passed += 1 if r.passed is True else 0
+            n_failed += 1 if r.passed is False else 0
     return (n_added, n_passed, n_failed, n_written)
 
 

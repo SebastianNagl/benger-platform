@@ -1,12 +1,14 @@
 """Freeze one reference/hypothesis IDF pair per config and reference field.
 
-As in the original batch call, the corpus pools the whole run: every task
-reference on the reference side, and every hypothesis of every evaluated
-model and annotator on the hypothesis side. Scores therefore stay comparable
-across systems, and a single answer never leaves an empty IDF. The snapshot
-lives on the run so Celery cell boundaries, missing-only retries and later
-project edits cannot change the corpus midway through a run. Only IDF weights,
-document counts and a content hash travel to the scorer.
+As in the original batch call, the corpus pools the project field: every task
+reference on the reference side, and every hypothesis of every model and
+annotator on the hypothesis side. Scores therefore stay comparable across
+systems, and a single answer never leaves an empty IDF. When the corpus
+changes, the run re-scores the project's stored MoverScores of that config
+(``plan_rescoring``). The snapshot lives on the run so Celery cell
+boundaries, missing-only retries and later project edits cannot change the
+corpus midway through a run. Only IDF weights, document counts and the IDF
+version travel to the scorer.
 """
 
 import json
@@ -72,7 +74,11 @@ def collect_corpora(configs, subjects, task_data, reference_annotations):
 
 
 def freeze_corpora(corpora, configs):
-    """Fit IDF per config; a config whose model cannot load fails alone."""
+    """Fit IDF per config; a config whose model cannot load fails alone.
+
+    ``idf_version`` hashes the model identity and the corpus, so two scores
+    rest on the same IDF exactly when they carry the same version.
+    """
     from ml_evaluation.metrics.semantic import moverscore_computer
 
     by_config = defaultdict(list)
@@ -85,22 +91,32 @@ def freeze_corpora(corpora, configs):
             computer = moverscore_computer(parameters[config_id])
             for key in keys:
                 corpus = corpora[key]
+                sides = {side: {"documents": len(texts), "weights": dict(computer.get_idf_dict(texts))}
+                         for side, texts in (("reference", corpus["references"]),
+                                             ("hypothesis", corpus["hypotheses"]))}
+                # Read after fitting: loading resolves the revision and hash.
+                identity = {"model_name": computer.model_name, "revision": computer.revision,
+                            "checkpoint_sha256": computer.checkpoint_sha256}
+                version = sha256(json.dumps([identity, corpus], ensure_ascii=False).encode()).hexdigest()
                 frozen[key] = {
-                    "model_name": computer.model_name, "revision": computer.revision,
-                    "checkpoint_sha256": computer.checkpoint_sha256,
-                    **{side: {"documents": len(texts), "weights": dict(computer.get_idf_dict(texts))}
-                       for side, texts in (("reference", corpus["references"]),
-                                           ("hypothesis", corpus["hypotheses"]))},
+                    **identity, **sides, "idf_version": version,
                     "provenance": {
-                        "scope": json.loads(key),
-                        "sha256": sha256(json.dumps(corpus, ensure_ascii=False).encode()).hexdigest(),
-                        "weighting": "run-pooled-reference-and-hypothesis-document-idf",
+                        "scope": json.loads(key), "idf_version": version,
+                        "weighting": "project-pooled-reference-and-hypothesis-document-idf",
                     },
                 }
         except Exception as error:
             logger.warning("MoverScore IDF corpus for config %s failed: %s", config_id, error)
             frozen.update({key: {"error": str(error)} for key in keys})
     return frozen
+
+
+def corpus_plan(db, project_id, configs):
+    """Every subject of the project the MoverScore configs grade, unfiltered."""
+    from evaluation_planning import plan_evaluation
+
+    return plan_evaluation(db, project_id, [c for c in configs if c.get("metric") == "moverscore"],
+                           missing_only=False)
 
 
 def prepare_run_corpora(db, plan, configs):
@@ -122,6 +138,75 @@ def prepare_run_corpora(db, plan, configs):
     subjects = [("model", tid, generations[gid]) for tid, gid, _done in plan.gen_cells]
     subjects += [("human", tid, annotations[aid]) for tid, aid, _done in plan.ann_cells]
     return freeze_corpora(collect_corpora(configs, subjects, data, refs), configs)
+
+
+def stale_configs_by_subject(rows, corpora):
+    """Configs per subject whose stored MoverScore rests on another IDF.
+
+    ``rows`` are (subject id, config id, field name, metrics) of stored rows.
+    A subject is stale for a config when it has a MoverScore there but none
+    under the run's frozen version, so a resumed run does not repeat it.
+    """
+    versions = defaultdict(set)
+    for subject_id, config_id, field_name, metrics in rows:
+        result = (metrics or {}).get("moverscore")
+        if not isinstance(result, dict) or not isinstance(field_name, str) or field_name.count("|") != 2:
+            continue
+        context = corpora.get(corpus_key(config_id, field_name.split("|")[2]))
+        if not context or "error" in context:
+            continue
+        version = (result.get("details") or {}).get("idf_version")
+        versions[(subject_id, config_id)].add(version == context["idf_version"])
+    stale = defaultdict(set)
+    for (subject_id, config_id), current in versions.items():
+        if True not in current:
+            stale[subject_id].add(config_id)
+    return stale
+
+
+def plan_rescoring(db, project_id, plan, corpus_scope, corpora, configs):
+    """Re-score every stored MoverScore of the project's fields whose IDF
+    differs from the run's, so all current MoverScores of a project field
+    rest on one IDF. Only the stale configs run in the added cells."""
+    from evaluation_planning import _COUNTED_RUN_STATUSES
+    from models import EvaluationRun, TaskEvaluation
+    from project_models import Task
+
+    config_ids = [c["id"] for c in configs if c.get("metric") == "moverscore"]
+    if not config_ids:
+        return
+    query = (
+        db.query(TaskEvaluation.generation_id, TaskEvaluation.annotation_id,
+                 TaskEvaluation.evaluation_config_id, TaskEvaluation.field_name, TaskEvaluation.metrics)
+        .join(EvaluationRun, TaskEvaluation.evaluation_id == EvaluationRun.id)
+        .join(Task, Task.id == TaskEvaluation.task_id)
+        .filter(Task.project_id == project_id, TaskEvaluation.evaluation_config_id.in_(config_ids),
+                EvaluationRun.status.in_(_COUNTED_RUN_STATUSES))
+    )
+    stale = stale_configs_by_subject(
+        [(g or a, c, f, m) for g, a, c, f, m in query.all()], corpora)
+    add_rescoring_cells(plan, corpus_scope, stale, configs)
+
+
+def add_rescoring_cells(plan, corpus_scope, stale, configs):
+    if not stale:
+        return
+    if plan.cell_config_ids is None:
+        every = [c.get("id", "unknown") for c in configs]
+        plan.cell_config_ids = {sid: every for _t, sid, _d in plan.gen_cells + plan.ann_cells}
+    for cells, scope_cells in ((plan.gen_cells, corpus_scope.gen_cells),
+                               (plan.ann_cells, corpus_scope.ann_cells)):
+        index = {sid: i for i, (_t, sid, _d) in enumerate(cells)}
+        for task_id, sid, _done in scope_cells:
+            config_ids = stale.get(sid)
+            if not config_ids:
+                continue
+            if sid in index:
+                _t, _s, done = cells[index[sid]]
+                cells[index[sid]] = (task_id, sid, [k for k in done if k.split("|", 1)[0] not in config_ids])
+            else:
+                cells.append((task_id, sid, []))
+            plan.cell_config_ids[sid] = sorted(set(plan.cell_config_ids.get(sid, ())) | config_ids)
 
 
 def load_run_corpora(db, evaluation_id, configs):

@@ -4751,7 +4751,7 @@
         "meteor": "METEOR mit Stemming und Synonymabgleich (konfigurierbar)",
         "chrf": "Zeichen-N-Gramm-F-Score für morphologisch reiche Sprachen (konfigurierbar)",
         "bertscore": "BERT-basierte semantische Ähnlichkeit",
-        "moverscore": "Kontextuelle BERT-Embeddings mit IDF über alle Antworten des Laufs (Zhao et al., 2019). Nur in der Batch-Evaluation, da eine einzelne Abgabe keinen Korpus bildet.",
+        "moverscore": "Kontextuelle BERT-Embeddings mit IDF über alle Antworten des Projekts (Zhao et al., 2019). Nur in der Batch-Evaluation, da eine einzelne Abgabe keinen Korpus bildet.",
         "word_mover_legacy": "Historischer Embedding-Transport über Leerzeichen-Wörter",
         "factcc": "Faktuelle Konsistenzprüfung für Zusammenfassungen",
         "qags": "Frage-Antwort-basierte Zusammenfassungsqualität",
@@ -5001,7 +5001,8 @@
       "erroredOnly": "Nur Fehler",
       "statusPassed": "Bestanden",
       "statusFailed": "Nicht bestanden",
-      "statusErrored": "Fehler: nicht bewertet"
+      "statusErrored": "Fehler: nicht bewertet",
+      "statusScored": "Bewertet, ohne Bestehensgrenze"
     },
     "metricSelector": {
       "selectMetrics": "Metriken auswählen",

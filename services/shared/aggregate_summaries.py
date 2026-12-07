@@ -558,6 +558,13 @@ def recompute_llm_leaderboard_scores(db: Session) -> int:
             for row in rows:
                 _upsert_leaderboard_score(db, row)
                 upserts += 1
+            if not any(row["metric"] == "moverscore" for row in rows):
+                # Left out for mixed IDF versions: drop the earlier ranking.
+                db.query(LLMLeaderboardScore).filter(
+                    LLMLeaderboardScore.project_scope_key == scope,
+                    LLMLeaderboardScore.period == period,
+                    LLMLeaderboardScore.metric == "moverscore",
+                ).delete(synchronize_session=False)
     db.commit()
     return upserts
 
@@ -587,6 +594,22 @@ def _eval_run_ids_for_scope(
     if cutoff is not None:
         stmt = stmt.where(EvaluationRun.created_at >= cutoff)
     return [row[0] for row in db.execute(stmt).all()]
+
+
+# MoverScore IDF is fitted per project field (``moverscore_corpus`` in the
+# worker), so scores fitted on different corpora are not comparable. The
+# leaderboard ranks MoverScore only when every MoverScore row of the scope
+# carries one ``details.idf_version``; otherwise the metric is left out.
+# Uncorrelated, so Postgres evaluates it once and only when a MoverScore row
+# is present.
+_SINGLE_MOVERSCORE_IDF_SQL = """(
+                SELECT COUNT(DISTINCT COALESCE(
+                           ms.metrics::jsonb->'moverscore'->'details'->>'idf_version', ''))
+                FROM task_evaluations ms
+                WHERE ms.evaluation_id = ANY(:run_ids)
+                  AND ms.generation_id IS NOT NULL
+                  AND jsonb_typeof(ms.metrics::jsonb->'moverscore') = 'object'
+              ) = 1"""
 
 
 def _leaderboard_src_sql(bucket_expr: str, *, model_filter: bool = False) -> str:
@@ -646,6 +669,7 @@ def _leaderboard_src_sql(bucket_expr: str, *, model_filter: bool = False) -> str
               AND jsonb_typeof(te.metrics::jsonb) = 'object'
               {model_clause}
               AND (CAST(:eval_types AS text[]) IS NULL OR kv.key = ANY(:eval_types))
+              AND (kv.key <> 'moverscore' OR {_SINGLE_MOVERSCORE_IDF_SQL})
 
             UNION ALL
 

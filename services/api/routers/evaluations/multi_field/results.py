@@ -64,7 +64,7 @@ async def _sample_outcomes(db: AsyncSession, evaluation) -> Dict[str, Any]:
         TaskEvaluation.error_type.isnot(None),
         TaskEvaluation.error_message.isnot(None),
     )
-    total, errored, passed = (
+    total, errored, passed, failed = (
         await db.execute(
             select(
                 func.count(TaskEvaluation.id),
@@ -72,12 +72,14 @@ async def _sample_outcomes(db: AsyncSession, evaluation) -> Dict[str, Any]:
                 func.count(TaskEvaluation.id).filter(
                     and_(~errored_row, TaskEvaluation.passed.is_(True))
                 ),
+                # A row without a pass rule (passed NULL) is neither.
+                func.count(TaskEvaluation.id).filter(
+                    and_(~errored_row, TaskEvaluation.passed.is_(False))
+                ),
             ).where(TaskEvaluation.evaluation_id == evaluation.id)
         )
     ).one()
-    if total > 0:
-        failed = total - errored - passed
-    else:
+    if total == 0:
         meta = evaluation.eval_metadata or {}
         passed = int(meta.get("samples_passed") or 0)
         errored = int(meta.get("samples_errored") or 0)

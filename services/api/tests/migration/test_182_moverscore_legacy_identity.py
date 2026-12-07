@@ -58,9 +58,9 @@ def check_upgrade(test_db, *, with_mirror):
     connection.execute(sa.text("INSERT INTO evaluation_types VALUES ('moverscore','MoverScore','old','semantic',true,'[0,1]','[]',true)"))
     connection.execute(sa.text("CREATE TABLE evaluation_run_metrics (id text PRIMARY KEY, evaluation_type_id text REFERENCES evaluation_types(id), value float)"))
     connection.execute(sa.text("INSERT INTO evaluation_run_metrics VALUES ('r','moverscore',0.71)"))
-    connection.execute(sa.text("CREATE TABLE task_evaluations (id text PRIMARY KEY, metrics jsonb, ground_truth json)"))
+    connection.execute(sa.text("CREATE TABLE task_evaluations (id text PRIMARY KEY, metrics jsonb, ground_truth json, passed boolean NOT NULL)"))
     connection.execute(sa.text("""INSERT INTO task_evaluations VALUES
-        ('cell','{"moverscore":{"value": 0.71,"method":"moverscore"}}','"moverscore"')"""))
+        ('cell','{"moverscore":{"value": 0.71,"method":"moverscore"}}','"moverscore"', true)"""))
     if with_mirror:
         connection.execute(sa.text("CREATE TABLE task_evaluation_metric_keys (task_evaluation_id text PRIMARY KEY, metric_keys jsonb)"))
         connection.execute(sa.text("INSERT INTO task_evaluation_metric_keys VALUES ('cell','[\"moverscore\"]')"))
@@ -81,6 +81,8 @@ def check_upgrade(test_db, *, with_mirror):
     assert connection.execute(sa.text("SELECT evaluation_type_id, value FROM evaluation_run_metrics")).one() == ("word_mover_legacy", .71)
     assert connection.execute(sa.text("SELECT name FROM evaluation_types WHERE id='word_mover_legacy'")).scalar() == migration.LEGACY_NAME
     assert connection.execute(sa.text("SELECT value_range FROM evaluation_types WHERE id='moverscore'")).scalar() is None
+    # Contextual MoverScore rows have no pass rule and store passed NULL.
+    connection.execute(sa.text("INSERT INTO task_evaluations (id, metrics, passed) VALUES ('new', '{}', NULL)"))
     # Published numbers keep their value but no longer claim the new metric.
     assert dict(connection.execute(sa.text("SELECT id, metric FROM llm_leaderboard_scores")).all()) == {
         "lb": "word_mover_legacy", "bleu": "bleu"}

@@ -130,6 +130,12 @@ class MoverScoreComputer:
         ids = [i for i, token in enumerate(tokens)
                if token not in string.punctuation and token not in stop_words
                and not (remove_subwords and "##" in token)]
+        # [CLS]/[SEP] occur in every document, so their IDF is zero.
+        if all(tokens[i] in ("[CLS]", "[SEP]") for i in ids):
+            raise ValueError(
+                "MoverScore text has no tokens left after removing punctuation, "
+                "stop words and subwords"
+            )
         n = min(n_gram, len(ids))
         vectors, masses = [], []
         for start in range(len(ids) - n + 1):

@@ -154,6 +154,11 @@ _factcc_tokenizer = None  # Lazy-loaded FactCC tokenizer
 
 logger = logging.getLogger(__name__)
 
+#: Metrics without a pass rule: their rows carry ``passed = None`` and count
+#: toward neither passed nor failed samples. MoverScore (1 - EMD, can be
+#: negative) has no defined pass threshold.
+NO_PASS_RULE_METRICS = frozenset({"moverscore"})
+
 
 def _get_sentence_transformer():
     """Lazy load sentence transformer model for GPU efficiency"""
@@ -260,6 +265,8 @@ class SampleEvaluator:
             ValueError: If attempting to evaluate unparsed generation without allow_unparsed=True
         """
         start_time = time.time()
+        # A metric without a pass rule leaves ``passed`` unset (None).
+        has_pass_rule = any(m not in NO_PASS_RULE_METRICS for m in metrics_to_compute)
 
         # Verify that generation has been successfully parsed (unless allow_unparsed is set)
         # Skip check for annotation-based evaluation (annotations are always valid)
@@ -279,7 +286,7 @@ class SampleEvaluator:
 
             # Compute metrics for this sample
             sample_metrics = {}
-            passed = True  # Assume pass unless a metric fails threshold
+            passed = True if has_pass_rule else None
 
             for metric_name in metrics_to_compute:
                 try:
@@ -317,7 +324,8 @@ class SampleEvaluator:
                             if primary_key
                             else None
                         )
-                    if self._is_failure_metric(metric_name, primary_value):
+                    if (metric_name not in NO_PASS_RULE_METRICS
+                            and self._is_failure_metric(metric_name, primary_value)):
                         passed = False
 
                 except Exception as e:
@@ -361,7 +369,7 @@ class SampleEvaluator:
                 "ground_truth": self._serialize_value(ground_truth),
                 "prediction": self._serialize_value(prediction),
                 "metrics": {},
-                "passed": False,
+                "passed": False if has_pass_rule else None,
                 "confidence_score": 0.0,
                 "error_message": str(e),
                 "processing_time_ms": processing_time_ms,
@@ -832,6 +840,7 @@ class SampleEvaluator:
                 "distance": "squared-euclidean",
                 "stop_words": parameters.get("stop_words", []),
                 "idf_corpus": parameters.get("idf_context", {}).get("provenance"),
+                "idf_version": parameters.get("idf_context", {}).get("idf_version"),
             })
         return {
             "value": float(scores[0]) if scores else 0.0,
@@ -1234,7 +1243,6 @@ class SampleEvaluator:
             "chrf",
             "semantic_similarity",
             "bertscore",
-            "moverscore",
             "word_mover_legacy",
             "jaccard",
             "token_f1",

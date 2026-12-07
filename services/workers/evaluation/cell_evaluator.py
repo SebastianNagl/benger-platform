@@ -1180,7 +1180,7 @@ def evaluate_generation_cell_impl(
                         local_samples_evaluated += 1
                         if sample_result.get("passed"):
                             local_samples_passed += 1
-                        else:
+                        elif sample_result.get("passed") is False:
                             local_samples_failed += 1
 
                     except ValueError as e:
@@ -1940,7 +1940,7 @@ def evaluate_annotation_cell_impl(
                             local_samples_evaluated += 1
                             if annotation_result.get("passed"):
                                 local_samples_passed += 1
-                            else:
+                            elif annotation_result.get("passed") is False:
                                 local_samples_failed += 1
 
                         except ValueError as e:

@@ -2455,7 +2455,7 @@ class TaskEvaluation(Base):
     # (issue #280).
     metrics = Column(JSONB, nullable=False)
     # Pass/fail status
-    passed = Column(Boolean, nullable=False, index=True)
+    passed = Column(Boolean, nullable=True, index=True)  # None: no pass rule (MoverScore)
     confidence_score = Column(Float, nullable=True)
 
     # Metadata

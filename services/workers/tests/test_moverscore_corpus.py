@@ -120,3 +120,70 @@ def test_other_metrics_load_no_corpus():
     evaluator = SimpleNamespace(metric_parameters={})
     install_cell_corpus(evaluator, {"id": "b", "metric": "bleu"}, "b|model:a|task.r", {}, "", "")
     assert evaluator.metric_parameters == {}
+
+
+class LazyComputer(WordTokenizer):
+    """Like MoverScoreComputer: revision and checkpoint hash are resolved
+    only when the tokenizer loads, which fitting IDF triggers."""
+    revision = None
+
+    def get_idf_dict(self, texts):
+        self.revision, self.checkpoint_sha256 = "resolved-commit", "checkpoint-hash"
+        return super().get_idf_dict(texts)
+
+
+def test_frozen_identity_is_read_after_the_model_resolves(monkeypatch):
+    """Regression: the identity was read before loading, so authors-mnli-bert
+    froze checkpoint_sha256=None and every cell then failed the model check
+    against the loaded scorer."""
+    computer = LazyComputer()
+    monkeypatch.setattr(se, "_get_backend_selector", lambda: SimpleNamespace(get_moverscore_computer=lambda: computer))
+    key = corpus_key("c", "task.r")
+    context = freeze_corpora({key: {"references": ["a b", "c d"], "hypotheses": ["a c", "b d"]}},
+                             [{"id": "c"}])[key]
+    assert (context["revision"], context["checkpoint_sha256"]) == ("resolved-commit", "checkpoint-hash")
+
+
+def test_idf_version_changes_exactly_when_the_corpus_changes(monkeypatch):
+    computer = WordTokenizer()
+    monkeypatch.setattr(se, "_get_backend_selector", lambda: SimpleNamespace(get_moverscore_computer=lambda: computer))
+    key = corpus_key("c", "task.r")
+    two = {"references": ["a b", "c d"], "hypotheses": ["a c", "b d"]}
+    three = {"references": ["a b", "c d"], "hypotheses": ["a c", "b d", "c c"]}
+    version = lambda corpus: freeze_corpora({key: corpus}, [{"id": "c"}])[key]["idf_version"]  # noqa: E731
+    assert version(two) == version(dict(two))
+    assert version(two) != version(three)
+
+
+def score(version, ref="task.r"):
+    return ("c|model:a|" + ref, {"moverscore": {"value": 0.3, "details": {"idf_version": version}}})
+
+
+def test_only_subjects_without_a_score_under_the_new_idf_are_stale():
+    from evaluation.moverscore_corpus import stale_configs_by_subject
+
+    corpora = {corpus_key("c", "task.r"): {"idf_version": "new"}}
+    rows = [
+        ("old-only", "c", *score("old")),
+        ("rescored", "c", *score("old")), ("rescored", "c", *score("new")),
+        ("legacy", "c", "c|model:a|task.r", {"word_mover_legacy": {"value": 0.9}}),
+        ("failed", "c", "c|model:a|task.r", {"moverscore": None}),
+        ("other-field", "c", *score("old", "task.other")),
+    ]
+    assert stale_configs_by_subject(rows, corpora) == {"old-only": {"c"}}
+
+
+def test_rescoring_adds_cells_that_run_only_the_stale_configs():
+    """A missing-only run over model C: A is fully graded and absent from the
+    plan, B is planned with its MoverScore marked done. Both re-score only
+    the MoverScore config; C's cell keeps every config."""
+    from evaluation.moverscore_corpus import add_rescoring_cells
+
+    configs = [{"id": "mover", "metric": "moverscore"}, {"id": "bleu", "metric": "bleu"}]
+    plan = SimpleNamespace(
+        gen_cells=[("t", "gen-b", ["mover|model:x|task.r", "bleu|model:x|task.r"]), ("t", "gen-c", [])],
+        ann_cells=[], cell_config_ids=None)
+    scope = SimpleNamespace(gen_cells=[("t", "gen-a", []), ("t", "gen-b", []), ("t", "gen-c", [])], ann_cells=[])
+    add_rescoring_cells(plan, scope, {"gen-a": {"mover"}, "gen-b": {"mover"}}, configs)
+    assert plan.gen_cells == [("t", "gen-b", ["bleu|model:x|task.r"]), ("t", "gen-c", []), ("t", "gen-a", [])]
+    assert plan.cell_config_ids == {"gen-a": ["mover"], "gen-b": ["bleu", "mover"], "gen-c": ["mover", "bleu"]}

@@ -26,8 +26,11 @@ mean and maximum are concatenated. After filtering, each overlapping n-gram
 is pooled with IDF weights, normalized, and compared using squared Euclidean
 distance. POT solves transport with the reference implementation's epsilon
 normalization and maximum-ground-distance penalty for unequal mass.
-The score is `1 - EMD`, which can be negative. The UI displays it as a raw
-score, so it is neither clamped nor converted to a percentage.
+The score is `1 - EMD`, which can be negative. The UI, report snapshots and
+leaderboards treat it as a raw score, so it is neither clamped nor converted
+to a percentage, and report histograms bin the observed range. It has no pass
+threshold: its rows store `passed` as empty and count toward neither passed
+nor failed samples or the pass rate.
 
 Saved `metric_parameters` accept:
 
@@ -53,13 +56,22 @@ an explanatory error; they never select a pooled substitute.
 IDF is `log((N + 1) / (document_frequency + 1))`. A token is counted at most
 once per document, including the reference's special tokens and truncation.
 Reference and hypothesis dictionaries are fitted separately. As in the
-original batch call, each evaluation run pools its corpus: for each evaluation
-config and reference field, the reference side holds every task reference once
-and the hypothesis side holds every answer of every evaluated model and
-annotator. All systems are therefore scored with the same weights, and an
-annotator who answered a single task still gets the run's IDF. The corpus
-covers the run's whole scope, including pairs a missing-only dispatch skips.
-Weights, document counts and a content hash are stored under
+original batch call, the corpus is pooled per project field: for each
+evaluation config and reference field, the reference side holds every task
+reference of the project once and the hypothesis side holds every answer of
+every model and annotator in the project, whatever the run's own filters. All
+systems are therefore scored with the same weights, and an annotator who
+answered a single task still gets the field's IDF. Each corpus has an
+`idf_version`, a hash of the model identity and the corpus, which every score
+records in `details.idf_version`. When a run's corpus differs from the one a
+stored MoverScore of that config rests on, for example because a missing-only
+run adds a model, the run re-scores that config for every model and answer of
+the project field that has no score under the new version. The current
+MoverScores of a project field therefore always share one IDF. Older rows of
+earlier runs keep their version as history. Leaderboards rank MoverScore only
+when every MoverScore row in their scope carries the same version; otherwise
+they leave the metric out, which is always the case across projects.
+Weights, document counts and the version are stored under
 `eval_metadata.moverscore_corpora`; resumes reuse them, and API responses and
 relabel snapshots omit them. Each cell receives those frozen weights, rather
 than fitting IDF to itself. Other metrics do not load this context. If a
@@ -68,7 +80,8 @@ with the cause; the run's other metrics still run.
 
 A single document per side gives every observed token zero IDF. BenGER reports
 this as an error instead of returning the reference code's misleading perfect
-score. MoverScore is therefore batch only: the grading on submit has no corpus,
+score. A text whose tokens are all punctuation, stop words or subwords fails
+with its own message. MoverScore is therefore batch only: the grading on submit has no corpus,
 so the method selector marks it as batch only and on-submit dispatch leaves it
 out. The Python scorer fits IDF to its complete paired lists, or receives a
 frozen `idf_context`, whose model must match the scoring model.
@@ -133,7 +146,7 @@ reference scores and live comparison errors. Fixtures are generator output.
 A read-only local copy of Benchathon supplied all 15 tasks for three systems.
 The newest successfully parsed response per task and system was scored against
 the complete task reference. Faithful scoring used uncased multilingual BERT, unigrams,
-subword removal, no stopwords and one run-pooled IDF: the 15 task references
+subword removal, no stopwords and one pooled IDF: the 15 task references
 and all 45 answers of the three systems.
 Legacy scoring used its unchanged multilingual MiniLM and POT implementation.
 

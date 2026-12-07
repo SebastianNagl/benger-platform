@@ -1453,7 +1453,7 @@ export const METRIC_DEFINITIONS: Record<string, AvailableMetric> = {
     descriptionKey: 'evaluation.methodSelector.metricDesc.moverscore',
     display_name: 'MoverScore (Zhao et al., 2019)',
     description:
-      "Contextual multilingual BERT with IDF over the run's pooled answers. Batch evaluation only.",
+      "Contextual multilingual BERT with IDF over the project's pooled answers. Batch evaluation only.",
     category: 'Semantic Metrics',
     status: 'stable',
     supports_parameters: false,

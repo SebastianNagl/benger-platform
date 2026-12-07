@@ -92,6 +92,13 @@ def test_single_document_idf_is_an_error_not_a_perfect_score():
         frozen_computer(dataset).compute_moverscore(dataset["references"][:1], dataset["hypotheses"][:1])
 
 
+def test_text_without_content_tokens_is_not_blamed_on_the_corpus():
+    """'...' keeps only [CLS]/[SEP], whose IDF is zero in every corpus."""
+    tokens = ["[CLS]", ".", ".", ".", "[SEP]"]
+    with pytest.raises(ValueError, match="no tokens left after removing punctuation"):
+        MoverScoreComputer._ngrams(tokens, torch.zeros(5, 4), torch.ones(5), 1, True, ())
+
+
 @pytest.mark.parametrize("controls", [{"n_gram": 0}, {"n_gram": True}, {"remove_subwords": "false"}])
 def test_invalid_controls_fail_before_loading(controls):
     with pytest.raises((ValueError, TypeError)):

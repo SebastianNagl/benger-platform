@@ -399,7 +399,6 @@ _SIM_FAIL = [  # bucket threshold 0.7; value 0.5 fails real bucket, passes defau
     ("chrf", 0.5, True),
     ("semantic_similarity", 0.5, True),
     ("bertscore", 0.5, True),
-    ("moverscore", 0.5, True),
     ("token_f1", 0.5, True),
     ("json_accuracy", 0.5, True),
     ("iou", 0.5, True),
