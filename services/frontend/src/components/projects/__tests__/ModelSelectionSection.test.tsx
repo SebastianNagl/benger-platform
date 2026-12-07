@@ -597,6 +597,37 @@ describe('ModelSelectionSection', () => {
     })
   })
 
+  it('shows the Kimi high default and forwards an explicit max choice', async () => {
+    const user = userEvent.setup()
+    const updateModelConfig = jest.fn()
+    const model = makeModel({
+      id: 'moonshotai/Kimi-K3.1-Pro',
+      name: 'Kimi K3.1 Pro',
+    })
+    renderSection({
+      sortedModels: [model],
+      availableModels: [model],
+      selectedModelIds: [model.id],
+      modelConfigs: { [model.id]: {} },
+      updateModelConfig,
+      getReasoningConfig: () => ({
+        parameter: 'reasoning_effort',
+        type: 'select',
+        values: ['low', 'high', 'max'],
+        default: 'high',
+        label: 'Thinking/Reasoning Level',
+      }),
+    })
+    expect(screen.getByTestId('select-display')).toHaveTextContent('High')
+    expect(screen.queryByTestId('select-item-medium')).not.toBeInTheDocument()
+    await user.click(screen.getByTestId('select-item-max'))
+    expect(updateModelConfig).toHaveBeenCalledWith(
+      model.id,
+      'reasoning_effort',
+      'max',
+    )
+  })
+
   describe("reasoning config — 'budget' type", () => {
     const budgetReasoning: ReasoningConfig = {
       parameter: 'thinking_budget',

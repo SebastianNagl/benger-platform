@@ -25,7 +25,7 @@ export function MaxTokensInput({
   value,
   onChange,
   min = 100,
-  max = 4000,
+  max: maxOverride,
   fallback = 500,
 }: Props) {
   const { t } = useI18n()
@@ -33,6 +33,12 @@ export function MaxTokensInput({
   const model = models.find((m) => m.id === judgeModelId)
   const recommended = getRecommendedParam(model, 'max_tokens', 'evaluation')
   const recNumber = typeof recommended === 'number' ? recommended : undefined
+  // The reset action must produce a value the input accepts. Use a declared
+  // model limit when present; otherwise allow its catalog recommendation.
+  const max =
+    maxOverride ??
+    model?.parameter_constraints?.max_tokens?.max ??
+    Math.max(4000, recNumber ?? 0)
   const modelHasRec = hasRecommendations(model)
   const current = value ?? fallback
 

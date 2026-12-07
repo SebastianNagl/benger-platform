@@ -39,7 +39,8 @@ export interface ModelConstraints {
 }
 
 export type ThinkingConfig =
-  { type: 'budget' | 'effort'; default?: number } | undefined
+  | { type: 'budget' | 'effort'; default?: number | string; values?: string[] }
+  | undefined
 
 export type TemperatureValidation = {
   type: 'error' | 'warning' | null
@@ -99,7 +100,13 @@ export function useJudgeModelHelpers(): JudgeModelHelpers {
       const model = judgeModels.find((m) => m.id === modelId)
       const rc = model?.default_config?.reasoning_config
       if (rc) {
-        if (rc.parameter === 'reasoning_effort') return { type: 'effort' }
+        if (rc.parameter === 'reasoning_effort') {
+          return {
+            type: 'effort',
+            default: String(rc.default ?? 'medium'),
+            values: rc.values?.map(String) ?? ['low', 'medium', 'high'],
+          }
+        }
         if (
           rc.parameter === 'thinking_budget' ||
           rc.parameter === 'thinking_token_budget'

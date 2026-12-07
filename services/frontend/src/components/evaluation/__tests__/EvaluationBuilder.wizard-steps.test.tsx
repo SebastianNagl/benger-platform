@@ -44,6 +44,19 @@ jest.mock('@/hooks/useModels', () => ({
         default_config: { temperature: 0 },
       },
       {
+        id: 'moonshotai/Kimi-K3.1-Pro',
+        name: 'Kimi K3.1 Pro',
+        provider: 'deepinfra',
+        default_config: {
+          reasoning_config: {
+            parameter: 'reasoning_effort',
+            type: 'select',
+            values: ['low', 'high', 'max'],
+            default: 'high',
+          },
+        },
+      },
+      {
         id: 'o3',
         name: 'o3',
         provider: 'openai',
@@ -221,6 +234,68 @@ describe('EvaluationBuilder wizard step rendering', () => {
   beforeEach(() => {
     jest.clearAllMocks()
   })
+
+  it.each([
+    ['llm_judge_classic', 'high'],
+    ['llm_judge_classic', 'max'],
+    ['llm_judge_custom', 'high'],
+    ['llm_judge_custom', 'max'],
+  ])(
+    '%s displays and saves Kimi reasoning choice %s',
+    async (metric, chosenEffort) => {
+      const user = userEvent.setup()
+      const onChange = jest.fn()
+      await openWizardToStep(user, metric, 'parameters', {
+        ...defaultProps,
+        onEvaluationsChange: onChange,
+      })
+      const modelSelect = screen
+        .getAllByRole('combobox')
+        .find((select) =>
+          select.querySelector('option[value="moonshotai/Kimi-K3.1-Pro"]'),
+        )!
+      fireEvent.change(modelSelect, { target: { value: 'o3' } })
+      const oldEffort = screen
+        .getAllByRole('combobox')
+        .find((select) => select.querySelector('option[value="medium"]'))!
+      fireEvent.change(oldEffort, { target: { value: 'medium' } })
+      fireEvent.change(modelSelect, {
+        target: { value: 'moonshotai/Kimi-K3.1-Pro' },
+      })
+      const effort = screen
+        .getAllByRole('combobox')
+        .find((select) =>
+          select.querySelector('option[value="max"]'),
+        )! as HTMLSelectElement
+      expect(effort).toHaveValue('high')
+      expect(
+        Array.from(effort.options, (option) => option.value).filter(Boolean),
+      ).toEqual(['low', 'high', 'max'])
+      if (chosenEffort !== 'high') {
+        fireEvent.change(effort, { target: { value: chosenEffort } })
+      }
+      if (metric === 'llm_judge_custom') {
+        const prompt = screen
+          .getAllByRole('textbox')
+          .find((field) => field.tagName === 'TEXTAREA')!
+        fireEvent.change(prompt, {
+          target: { value: 'Grade {prediction} against {ground_truth}.' },
+        })
+      }
+      await user.click(screen.getByTestId('wizard-next-button'))
+      await user.click(screen.getByTestId('wizard-save-button'))
+      expect(onChange).toHaveBeenCalledWith(
+        expect.arrayContaining([
+          expect.objectContaining({
+            metric_parameters: expect.objectContaining({
+              judge_model: 'moonshotai/Kimi-K3.1-Pro',
+              reasoning_effort: chosenEffort,
+            }),
+          }),
+        ]),
+      )
+    },
+  )
 
   // ==================== METRIC STEP ====================
 
