@@ -10,8 +10,8 @@ Revision ID: 182_moverscore_legacy_identity
 Revises: 181_korrektur_comment_edited_at
 """
 
-
 import sqlalchemy as sa
+
 from alembic import op
 
 revision = "182_moverscore_legacy_identity"
@@ -64,18 +64,25 @@ def _rewrite_column(bind, table, column, primary_key):
         # Avoid de-TOASTing every large judge result just to find the small
         # MoverScore rows. The narrow, trigger-kept mirror owns those keys.
         if sa.inspect(bind).has_table("task_evaluation_metric_keys"):
-            predicate = (f"{k} IN (SELECT task_evaluation_id FROM task_evaluation_metric_keys "
-                         "WHERE metric_keys ? :metric)")
+            predicate = (
+                f"{k} IN (SELECT task_evaluation_id FROM task_evaluation_metric_keys "
+                "WHERE metric_keys ? :metric)"
+            )
         else:
             predicate = f"{c} ? :metric"
         params = {"metric": "moverscore"}
-    rows = bind.execute(sa.text(f"SELECT {k}, {c} FROM {t} WHERE {predicate}"), params).fetchall()
+    rows = bind.execute(
+        sa.text(f"SELECT {k}, {c} FROM {t} WHERE {predicate}"), params
+    ).fetchall()
     for row_id, value in rows:
         replacement = relabel(value)
         if replacement != value:
-            bind.execute(sa.text(f"UPDATE {t} SET {c} = :value WHERE {k} = :key").bindparams(
-                sa.bindparam("value", type_=sa.JSON)
-            ), {"value": replacement, "key": row_id})
+            bind.execute(
+                sa.text(f"UPDATE {t} SET {c} = :value WHERE {k} = :key").bindparams(
+                    sa.bindparam("value", type_=sa.JSON)
+                ),
+                {"value": replacement, "key": row_id},
+            )
 
 
 def upgrade():
@@ -84,7 +91,8 @@ def upgrade():
     tables = set(inspector.get_table_names())
     # Move the old catalog row first, while preserving foreign-key users.
     if "evaluation_types" in tables:
-        bind.execute(sa.text("""
+        bind.execute(
+            sa.text("""
             INSERT INTO evaluation_types
                 (id, name, description, category, higher_is_better, value_range,
                  applicable_project_types, is_active)
@@ -92,12 +100,23 @@ def upgrade():
                    value_range, applicable_project_types, is_active
             FROM evaluation_types WHERE id = 'moverscore'
             ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name
-        """), {"legacy": LEGACY_ID, "name": LEGACY_NAME})
+        """),
+            {"legacy": LEGACY_ID, "name": LEGACY_NAME},
+        )
         if "evaluation_run_metrics" in tables:
-            bind.execute(sa.text("UPDATE evaluation_run_metrics SET evaluation_type_id = :legacy "
-                                 "WHERE evaluation_type_id = 'moverscore'"), {"legacy": LEGACY_ID})
-        bind.execute(sa.text("UPDATE evaluation_types SET name = 'MoverScore (Zhao et al., 2019)', "
-                             "value_range = NULL WHERE id = 'moverscore'"))
+            bind.execute(
+                sa.text(
+                    "UPDATE evaluation_run_metrics SET evaluation_type_id = :legacy "
+                    "WHERE evaluation_type_id = 'moverscore'"
+                ),
+                {"legacy": LEGACY_ID},
+            )
+        bind.execute(
+            sa.text(
+                "UPDATE evaluation_types SET name = 'MoverScore (Zhao et al., 2019)', "
+                "value_range = NULL WHERE id = 'moverscore'"
+            )
+        )
 
     columns = {
         "task_evaluations": {"metrics"},
@@ -115,19 +134,25 @@ def upgrade():
         if len(keys) != 1:
             raise ValueError(f"Expected a single primary key for {table}")
         for column in inspector.get_columns(table):
-            if isinstance(column["type"], sa.JSON) and (wanted is None or column["name"] in wanted):
+            if isinstance(column["type"], sa.JSON) and (
+                wanted is None or column["name"] in wanted
+            ):
                 _rewrite_column(bind, table, column["name"], keys[0])
     # task_evaluation_metric_keys is refreshed by its metrics UPDATE trigger.
     # Contextual MoverScore has no pass threshold: its rows store passed NULL.
     if "task_evaluations" in tables and any(
         c["name"] == "passed" for c in inspector.get_columns("task_evaluations")
     ):
-        bind.execute(sa.text("ALTER TABLE task_evaluations ALTER COLUMN passed DROP NOT NULL"))
+        bind.execute(
+            sa.text("ALTER TABLE task_evaluations ALTER COLUMN passed DROP NOT NULL")
+        )
     # Contextual MoverScore is corpus-dependent and never ranked across
     # projects, so no precomputed row may stay under its id. The next
     # recompute rebuilds the legacy rows from the relabelled results.
     if "llm_leaderboard_scores" in tables:
-        bind.execute(sa.text("DELETE FROM llm_leaderboard_scores WHERE metric = 'moverscore'"))
+        bind.execute(
+            sa.text("DELETE FROM llm_leaderboard_scores WHERE metric = 'moverscore'")
+        )
 
 
 def downgrade():

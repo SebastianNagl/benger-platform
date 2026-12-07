@@ -15,7 +15,7 @@ from .emd_backend import get_emd_backend
 
 logger = logging.getLogger(__name__)
 
-IS_ARM64 = platform.machine().lower() in ('arm64', 'aarch64')
+IS_ARM64 = platform.machine().lower() in ("arm64", "aarch64")
 
 
 class LegacyWordMoverComputer:
@@ -25,7 +25,9 @@ class LegacyWordMoverComputer:
     """
 
     def __init__(
-        self, model_name: str = "paraphrase-multilingual-MiniLM-L12-v2", use_onnx: bool = False
+        self,
+        model_name: str = "paraphrase-multilingual-MiniLM-L12-v2",
+        use_onnx: bool = False,
     ):
         self.model_name = model_name
         self.use_onnx = use_onnx or IS_ARM64
@@ -87,7 +89,9 @@ class LegacyWordMoverComputer:
         scores = []
         for ref, hyp in zip(references, hypotheses):
             try:
-                score = self._compute_single_moverscore(ref, hyp, embedding_backend, emd_backend)
+                score = self._compute_single_moverscore(
+                    ref, hyp, embedding_backend, emd_backend
+                )
                 scores.append(score)
             except Exception as e:
                 logger.error(f"MoverScore computation failed: {e}")
@@ -96,7 +100,11 @@ class LegacyWordMoverComputer:
         return scores
 
     def _compute_single_moverscore(
-        self, reference: str, hypothesis: str, embedding_backend: EmbeddingBackend, emd_backend
+        self,
+        reference: str,
+        hypothesis: str,
+        embedding_backend: EmbeddingBackend,
+        emd_backend,
     ) -> float:
         """Compute MoverScore for a single pair."""
         # Validate inputs
@@ -117,8 +125,12 @@ class LegacyWordMoverComputer:
         hyp_embeddings = embedding_backend.encode(hyp_tokens)
 
         # Compute distance matrix (cosine distance)
-        ref_norm = ref_embeddings / (np.linalg.norm(ref_embeddings, axis=1, keepdims=True) + 1e-9)
-        hyp_norm = hyp_embeddings / (np.linalg.norm(hyp_embeddings, axis=1, keepdims=True) + 1e-9)
+        ref_norm = ref_embeddings / (
+            np.linalg.norm(ref_embeddings, axis=1, keepdims=True) + 1e-9
+        )
+        hyp_norm = hyp_embeddings / (
+            np.linalg.norm(hyp_embeddings, axis=1, keepdims=True) + 1e-9
+        )
 
         # Cosine similarity -> distance
         similarity = np.dot(ref_norm, hyp_norm.T)
@@ -142,7 +154,9 @@ class LegacyWordMoverComputer:
         hyp_weights[:n_hyp] = 1.0 / n_hyp
 
         # Compute EMD
-        emd_distance = emd_backend.compute_emd(ref_weights, hyp_weights, distance_matrix)
+        emd_distance = emd_backend.compute_emd(
+            ref_weights, hyp_weights, distance_matrix
+        )
 
         # Convert distance to similarity score [0, 1]
         # Sentence transformer embeddings have non-negative cosine similarity,
