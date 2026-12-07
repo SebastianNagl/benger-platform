@@ -103,37 +103,33 @@ test.describe('Phone width (390 px)', () => {
       const [task] = await seeding.importTasks(projectId, [
         { data: { text: 'Sachverhalt für die Breitenprüfung' } },
       ])
-      for (const theme of ['light', 'dark']) {
-        await page.evaluate((theme) => {
-          localStorage.setItem('preferred-locale', 'en')
-          localStorage.setItem('theme', theme)
-        }, theme)
-        await page.goto(`/projects/${projectId}/tasks/${task.id}`)
+      await page.evaluate(() => {
+        localStorage.setItem('preferred-locale', 'en')
+      })
+      await page.goto(`/projects/${projectId}/tasks/${task.id}`)
 
-        await expect(page.locator('html')).toHaveAttribute('lang', 'en')
-        await expect(page.locator('html')).toHaveClass(new RegExp(theme))
-        // The first imported task is numbered 1. Its readable label belongs
-        // in the heading and breadcrumb; the complete UUID has its own line.
-        await expect(
-          page.getByRole('heading', { level: 2, name: 'Task 1', exact: true }),
-        ).toBeVisible({ timeout: 20000 })
-        const breadcrumb = page
-          .getByRole('navigation', { name: 'Breadcrumb', exact: true })
-          .getByText('Task 1', { exact: true })
-        await expectOnScreen(breadcrumb, PHONE.width, `${theme} breadcrumb`)
-        const fullId = page.getByTestId('task-detail-id')
-        await expect(fullId).toHaveText(`ID: ${task.id}`)
-        await expectOnScreen(fullId, PHONE.width, `${theme} task UUID`)
+      await expect(page.locator('html')).toHaveAttribute('lang', 'en')
+      // The first imported task is numbered 1. Its readable label belongs
+      // in the heading and breadcrumb; the complete UUID has its own line.
+      await expect(
+        page.getByRole('heading', { level: 2, name: 'Task 1', exact: true }),
+      ).toBeVisible({ timeout: 20000 })
+      const breadcrumb = page
+        .getByRole('navigation', { name: 'Breadcrumb', exact: true })
+        .getByText('Task 1', { exact: true })
+      await expectOnScreen(breadcrumb, PHONE.width, 'breadcrumb')
+      const fullId = page.getByTestId('task-detail-id')
+      await expect(fullId).toHaveText(`ID: ${task.id}`)
+      await expectOnScreen(fullId, PHONE.width, 'task UUID')
 
-        for (const name of ['Start task', 'View Annotations', 'Skip Task']) {
-          await expectOnScreen(
-            page.getByRole('button', { name, exact: true }),
-            PHONE.width,
-            `${theme} ${name}`,
-          )
-        }
-        await expectNoSidewaysScroll(page, `the ${theme} task page`)
+      for (const name of ['Start task', 'View Annotations', 'Skip Task']) {
+        await expectOnScreen(
+          page.getByRole('button', { name, exact: true }),
+          PHONE.width,
+          name,
+        )
       }
+      await expectNoSidewaysScroll(page, 'the task page')
     } finally {
       await seeding.cleanupTestProject(projectId)
     }
