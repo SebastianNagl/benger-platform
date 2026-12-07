@@ -918,11 +918,12 @@ class SampleEvaluator:
         gt_str = str(gt)
         pred_str = str(pred)
         lang = parameters.get("lang", "de")
+        options = _m_semantic.bertscore_options(parameters)
 
         if IS_ARM64:
             selector = _get_backend_selector()
             backend = selector.get_bertscore_backend()
-            P, R, F1 = backend.compute([pred_str], [gt_str], lang=lang)
+            P, R, F1 = backend.compute([pred_str], [gt_str], lang=lang, **options)
             f1_value = float(F1)
             backend_id = "onnx"
         else:
@@ -932,6 +933,7 @@ class SampleEvaluator:
                 lang=lang,
                 rescale_with_baseline=True,
                 verbose=False,
+                **options,
             )
             f1_value = float(F1.mean().item())
             backend_id = "pytorch"
@@ -944,6 +946,7 @@ class SampleEvaluator:
                 "host_arch": _platform.machine(),
                 "lang": lang,
                 "rescale_with_baseline": backend_id == "pytorch",
+                **options,
             },
             "error": None,
         }
@@ -1072,7 +1075,9 @@ class SampleEvaluator:
             pred: Predicted text
             parameters: Optional metric-specific parameters
                 - lang: Language code for BERTScore (default: 'de')
-                - method: For FactCC, one of 'summac' or 'factcc' (default: 'summac')
+                - model_type / num_layers: Native BERTScore model controls;
+                  rejected by the pooled ONNX backend.
+                - n_gram / remove_subwords: MoverScore supports only 1 / True.
 
         Returns:
             Similarity score (0.0-1.0)

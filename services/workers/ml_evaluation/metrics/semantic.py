@@ -10,13 +10,22 @@ which patch them on ``ml_evaluation.sample_evaluator`` take effect and so we
 read the same module-level singletons the orchestrator uses.
 """
 
-from typing import Any, Dict, Optional
+from typing import Any
 
 import numpy as np
 
 
+def bertscore_options(parameters: dict[str, Any]) -> dict[str, Any]:
+    """Pass explicit model controls through without changing library defaults."""
+    return {
+        key: parameters[key]
+        for key in ("model_type", "num_layers")
+        if key in parameters
+    }
+
+
 def compute_semantic_metric(
-    ev, metric_name: str, gt: Any, pred: Any, parameters: Optional[Dict[str, Any]] = None
+    ev, metric_name: str, gt: Any, pred: Any, parameters: dict[str, Any] | None = None
 ) -> float:
     """
     Compute semantic similarity metrics using neural models.
@@ -28,7 +37,9 @@ def compute_semantic_metric(
         pred: Predicted text
         parameters: Optional metric-specific parameters
             - lang: Language code for BERTScore (default: 'de')
-            - method: For FactCC, one of 'summac' or 'factcc' (default: 'summac')
+            - model_type / num_layers: Native BERTScore model controls;
+              rejected by the pooled ONNX backend.
+            - n_gram / remove_subwords: MoverScore supports only 1 / True.
 
     Returns:
         Similarity score (0.0-1.0)
@@ -52,17 +63,19 @@ def compute_semantic_metric(
     if metric_name == "bertscore":
         # BERTScore - Use backend selector for platform compatibility
         lang = parameters.get("lang", "de")  # Default to German
+        options = bertscore_options(parameters)
 
         if IS_ARM64:
             # Use ONNX backend on ARM64
             selector = _get_backend_selector()
             backend = selector.get_bertscore_backend()
-            P, R, F1 = backend.compute([pred_str], [gt_str], lang=lang)
+            _precision, _recall, F1 = backend.compute([pred_str], [gt_str], lang=lang, **options)
             return float(F1)
         else:
             # Use original bert-score library on x86_64 for best accuracy
-            P, R, F1 = bert_score_compute(
-                [pred_str], [gt_str], lang=lang, rescale_with_baseline=True, verbose=False
+            _precision, _recall, F1 = bert_score_compute(
+                [pred_str], [gt_str], lang=lang, rescale_with_baseline=True,
+                verbose=False, **options
             )
             return float(F1.mean().item())
 

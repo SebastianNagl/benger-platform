@@ -109,21 +109,46 @@ Edit the `evaluation_config` JSON field in the database to customize parameters:
 
 ```python
 {
-  "alpha": 0.9,    # Precision weight
-  "beta": 3.0,     # Recall preference
-  "gamma": 0.5     # Fragmentation penalty
+  "alpha": 0.9,    # Precision/recall balance (higher favors recall)
+  "beta": 3.0,     # Fragmentation penalty exponent
+  "gamma": 0.5     # Fragmentation penalty multiplier
 }
 ```
 
 **Why These Defaults:**
-- alpha=0.9 balances precision and recall
-- beta=3.0 slightly favors recall (typical for generation tasks)
+- alpha=0.9 favors recall in the precision/recall harmonic mean
+- beta=3.0 controls how the fragmentation penalty grows with chunks per match
 - gamma=0.5 penalizes fragmented matches
 
 **When to Customize:**
 - Rarely needed - METEOR's defaults work well for most cases
-- Higher alpha for precision-critical tasks
+- Lower alpha for precision-critical tasks
 - Lower gamma to be more lenient with non-contiguous matches
+
+Saved alpha, beta and gamma values are passed to NLTK's METEOR computation.
+Omitted values use the defaults above, preserving existing evaluation scores.
+
+### Semantic metric parameters by backend
+
+These settings can be saved in the metric's `parameters` object. The current
+frontend does not provide semantic parameter editors.
+
+| Metric and backend | Supported controls | Default behavior |
+| --- | --- | --- |
+| Native PyTorch BERTScore | `lang`, `model_type`, `num_layers` | German (`lang="de"`), library-selected model and layer; the evaluator rescales with the baseline. |
+| Pooled ONNX BERTScore | No explicit model or layer controls | Fixed `paraphrase-multilingual-MiniLM-L12-v2` pooled sentence embeddings; no baseline rescaling. `lang` is accepted for API compatibility but does not select a model. |
+| MoverScore (all platforms) | Only `n_gram=1`, `remove_subwords=true` | Existing whitespace-token embeddings and transport computation; omitted parameters use these values. |
+
+Native BERTScore receives explicit `model_type` and `num_layers` values directly.
+The requested model must be available to bert-score, including a matching
+baseline when the evaluator rescales. Invalid or unavailable settings surface
+the library's error rather than falling back to another model.
+
+The pooled ONNX backend raises an error for explicit model or layer controls.
+It does not implement native token-level BERTScore's model and layer selection.
+MoverScore raises an error before loading models for non-default `n_gram` or
+`remove_subwords` values, which this backend does not implement. Previously these
+values were silently ignored. Default configurations keep their existing scores.
 
 ### chrF (Character n-gram F-score)
 

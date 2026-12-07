@@ -67,12 +67,20 @@ class MoverScoreComputer:
         Args:
             references: List of reference texts
             hypotheses: List of hypothesis texts
-            n_gram: N-gram size for word mover (default: 1)
-            remove_subwords: Whether to remove subword tokens
+            n_gram: Only the existing unigram computation (1) is supported.
+            remove_subwords: Only the existing default (True) is supported;
+                this backend uses whitespace tokens, not contextual subwords.
 
         Returns:
             List of MoverScore values [0, 1]
         """
+        if n_gram != 1 or remove_subwords is not True:
+            raise ValueError(
+                "This MoverScore backend supports only n_gram=1 and "
+                "remove_subwords=True (whitespace token embeddings); "
+                f"received n_gram={n_gram!r}, remove_subwords={remove_subwords!r}."
+            )
+
         if len(references) != len(hypotheses):
             raise ValueError("References and hypotheses must have same length")
 

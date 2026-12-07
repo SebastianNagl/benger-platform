@@ -1355,7 +1355,7 @@ export const METRIC_DEFINITIONS: Record<string, AvailableMetric> = {
         max: 1,
         step: 0.1,
         default: 0.9,
-        description: 'Weight for precision',
+        description: 'Precision/recall balance (higher favors recall)',
       },
       beta: {
         type: 'number',
@@ -1363,7 +1363,7 @@ export const METRIC_DEFINITIONS: Record<string, AvailableMetric> = {
         max: 10,
         step: 0.5,
         default: 3.0,
-        description: 'Weight for recall',
+        description: 'Fragmentation penalty exponent',
       },
       gamma: {
         type: 'number',
@@ -1371,7 +1371,7 @@ export const METRIC_DEFINITIONS: Record<string, AvailableMetric> = {
         max: 1,
         step: 0.1,
         default: 0.5,
-        description: 'Fragmentation penalty',
+        description: 'Fragmentation penalty multiplier',
       },
     },
   },

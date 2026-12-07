@@ -4622,10 +4622,10 @@
         "enableStemmingHelp": "Stemming aktivieren, um Wortvariationen abzugleichen (z.B. \"laufen\" passt zu \"lief\")."
       },
       "meteor": {
-        "alpha": "Alpha (Präzisionsgewicht)",
-        "alphaHelp": "Präzisionsgewicht (0,0-1,0). Höhere Werte bevorzugen Präzision gegenüber Recall.",
-        "beta": "Beta (Recall-Präferenz)",
-        "betaHelp": "Recall-Präferenz (positiv). Höhere Werte bevorzugen Recall gegenüber Präzision.",
+        "alpha": "Alpha (Präzision/Recall-Gewichtung)",
+        "alphaHelp": "Präzision/Recall-Gewichtung (0,0-1,0). Höhere Werte bevorzugen Recall gegenüber Präzision.",
+        "beta": "Beta (Exponent der Fragmentierungsstrafe)",
+        "betaHelp": "Exponent der Fragmentierungsstrafe (positiv). Steuert, wie schnell die Strafe mit der Zahl der Blöcke pro Übereinstimmung wächst.",
         "gamma": "Gamma (Fragmentierungsstrafe)",
         "gammaHelp": "Fragmentierungsstrafe (positiv). Höhere Werte bestrafen nicht zusammenhängende Übereinstimmungen."
       },
