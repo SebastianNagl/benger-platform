@@ -218,11 +218,14 @@ Complete reference for all 44 evaluation metrics implemented in BenGER.
 **When to use:** Semantic similarity, paraphrase detection
 
 ### moverscore
-**Description:** Earth Mover's Distance on contextualized embeddings.
-**Citation:** Zhao et al. (2019). MoverScore: Text Generation Evaluating with Contextualized Embeddings. EMNLP.
-**Output:** 0.0 - 1.0
-**Parameters:** see [semantic metric parameters by backend](../../evaluation-metric-parameters.md#semantic-metric-parameters-by-backend)
-**When to use:** Semantic similarity (word alignment aware)
+
+Complete Zhao et al. (2019) MoverScore, using contextual multilingual BERT,
+last-five-layer aggregation, corpus IDF and squared-distance transport. The
+score is `1 - EMD` and can be negative. It runs in batch evaluations only,
+because IDF is fitted over the project's pooled answers. Model, n-gram and corpus settings are
+specified in the [MoverScore contract](../../development/moverscore.md).
+Historical whitespace-word scores use `word_mover_legacy`, displayed as
+"Word-level mover distance (legacy)".
 
 ### semantic_similarity
 **Description:** Cosine similarity of sentence embeddings.
@@ -368,7 +371,7 @@ Complete reference for all 44 evaluation metrics implemented in BenGER.
 
 All metrics support German text. For best results:
 
-- **bertscore/moverscore**: Use `lang="de"` parameter
+- BERTScore accepts `lang="de"`; MoverScore defaults to multilingual BERT and records its model explicitly.
 - **coherence**: Entity extraction uses NLTK (English-trained, works reasonably for German)
 - **factcc/summac**: Models trained on English; results may vary for German
 - **bleu/rouge**: Language-agnostic, work well with German
@@ -378,8 +381,9 @@ Example German legal text metrics:
 # BERTScore with German
 bertscore(candidate, reference, lang="de")
 
-# MoverScore with German
-moverscore(candidate, reference, lang="de")
+# MoverScore with German corpora
+# references and hypotheses must each contain multiple diverse documents.
+computer.compute_moverscore(references, hypotheses)
 ```
 
 ---
@@ -397,7 +401,7 @@ rouge-score>=0.1.2
 # Semantic
 bert-score>=0.3.13
 sentence-transformers>=2.2.2
-moverscore>=1.0.3
+POT>=0.9.6.post1  # MoverScore transport; original moverscore is test-only
 
 # Factuality
 summac>=0.0.4

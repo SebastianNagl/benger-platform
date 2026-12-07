@@ -96,7 +96,7 @@ def metric_key_counts_as_evaluation(key: Optional[str]) -> bool:
 HEAVY_METRICS = frozenset(
     {
         "bertscore",
-        "moverscore",
+        "word_mover_legacy",
         "semantic_similarity",
         "factcc",
         "qags",
@@ -220,17 +220,28 @@ def is_heavy_metric(metric_name: Optional[str]) -> bool:
     return bool(metric_name) and metric_name in HEAVY_METRICS
 
 
+#: Automatic metrics that need a whole batch run. MoverScore weights tokens by
+#: IDF over the run's pooled answers; a single submission has no such corpus.
+#: Mirrored on the frontend as ``immediate_eligible: false``.
+BATCH_ONLY_METRICS = frozenset({"moverscore"})
+
+
 def is_immediate_eligible(metric_name: Optional[str]) -> bool:
     """Whether a metric may run in immediate (post-submit) evaluation.
 
     Every automatic metric may: deterministic, semantic
-    (:data:`HEAVY_METRICS`, on the evaluation lane) and LLM judges. Only
-    human-graded Korrektur metrics (``korrektur_*``, scored by a person,
-    never computed by the worker) are left out. Which configs one grading
-    runs also depends on the submitter's feature flags
+    (:data:`HEAVY_METRICS`, on the evaluation lane) and LLM judges, except
+    the corpus-based :data:`BATCH_ONLY_METRICS`. Human-graded Korrektur
+    metrics (``korrektur_*``, scored by a person, never computed by the
+    worker) are left out too. Which configs one grading runs also depends
+    on the submitter's feature flags
     (``immediate_eval_dispatch.immediate_configs``).
     """
-    return bool(metric_name) and not metric_name.startswith("korrektur_")
+    return (
+        bool(metric_name)
+        and not metric_name.startswith("korrektur_")
+        and metric_name not in BATCH_ONLY_METRICS
+    )
 
 
 #: Metric families a student's grade comes from: the LLM judges and the human

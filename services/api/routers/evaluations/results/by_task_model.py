@@ -10,6 +10,7 @@ reaches both the handler's direct call and the helper's internal call.
 """
 from ._common import *  # noqa: F401,F403  (binds _common.__all__ — the shared surface)
 import current_scores
+from evaluation_run_models import without_moverscore_corpora
 from human_graded_metrics import sql_scored_run
 from services.member_privacy import real_name_access
 from user_display import display_name, masked_name
@@ -1681,7 +1682,7 @@ async def get_sample_result_by_task_model(
                 result_data["evaluation_context"] = {
                     "evaluation_type": (evaluation.eval_metadata or {}).get("evaluation_type"),
                     "status": evaluation.status,
-                    "eval_metadata": evaluation.eval_metadata,
+                    "eval_metadata": without_moverscore_corpora(evaluation.eval_metadata),
                 }
 
             results.append(result_data)

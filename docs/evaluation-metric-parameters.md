@@ -137,7 +137,8 @@ frontend does not provide semantic parameter editors.
 | --- | --- | --- |
 | Native PyTorch BERTScore | `lang`, `model_type`, `num_layers` | German (`lang="de"`), library-selected model and layer; the evaluator rescales with the baseline. |
 | Pooled ONNX BERTScore | No explicit model or layer controls | Fixed `paraphrase-multilingual-MiniLM-L12-v2` pooled sentence embeddings; no baseline rescaling. `lang` is accepted for API compatibility but does not select a model. |
-| MoverScore (all platforms) | Only `n_gram=1`, `remove_subwords=true` | Existing whitespace-token embeddings and transport computation; omitted parameters use these values. |
+| MoverScore (native x86 PyTorch) | `model_name`, `revision`, `n_gram`, `remove_subwords`, `stop_words` | Complete Zhao et al. algorithm; uncased multilingual BERT and frozen IDF pooled per project field. See [model and corpus contract](development/moverscore.md). |
+| Word-level mover distance (legacy) | Only `n_gram=1`, `remove_subwords=true` | Historical whitespace-word embeddings and uniform transport, retained under `word_mover_legacy`. |
 
 Native BERTScore receives explicit `model_type` and `num_layers` values directly.
 The requested model must be available to bert-score, including a matching
@@ -146,9 +147,10 @@ the library's error rather than falling back to another model.
 
 The pooled ONNX backend raises an error for explicit model or layer controls.
 It does not implement native token-level BERTScore's model and layer selection.
-MoverScore raises an error before loading models for non-default `n_gram` or
-`remove_subwords` values, which this backend does not implement. Previously these
-values were silently ignored. Default configurations keep their existing scores.
+The legacy word-level metric rejects non-default n-gram/subword controls.
+Faithful MoverScore implements these controls and fits IDF over the pooled
+answers of each project field, so it runs in batch evaluations only. ARM/ONNX execution fails explicitly. Migration 182 labels old
+scores as legacy without recomputing them.
 
 ### chrF (Character n-gram F-score)
 

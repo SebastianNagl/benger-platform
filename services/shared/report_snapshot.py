@@ -135,7 +135,8 @@ _METRIC_NAMES = {
     "chrf": "chrF",
     "exact_match": "Exact Match",
     "bertscore": "BERTScore",
-    "moverscore": "MoverScore",
+    "moverscore": "MoverScore (Zhao et al., 2019)",
+    "word_mover_legacy": "Word-level mover distance (legacy)",
     "semantic_similarity": "Semantic Similarity",
     "accuracy": "Accuracy",
     "precision": "Precision",
@@ -165,7 +166,7 @@ def _category(metric: str) -> str:
         return "human"
     if metric.startswith("llm_judge_"):
         return "llm_judge"
-    if metric in {"bertscore", "moverscore", "semantic_similarity"}:
+    if metric in {"bertscore", "moverscore", "word_mover_legacy", "semantic_similarity"}:
         return "semantic"
     if metric in {"accuracy", "precision", "recall", "f1"}:
         return "classification"
@@ -174,7 +175,13 @@ def _category(metric: str) -> str:
     return "lexical"
 
 
+# Unbounded scores shown as they are: MoverScore is 1 - EMD and can be negative.
+_RAW_METRICS = {"moverscore"}
+
+
 def _scale(metric: str) -> str:
+    if metric in _RAW_METRICS:
+        return "raw"
     return "0-100" if metric in _HUNDRED_POINT_METRICS else "0-1"
 
 
@@ -284,14 +291,23 @@ WHERE s.subject_id IS NOT NULL
 GROUP BY 1, 2, 3, 4, 5
 """
 
+# Raw-scale metrics (:raw_metrics) are binned over the observed range of
+# their (config, metric) distribution, returned as lo/hi; the others use
+# fixed tenths of 0..1.
 _HIST_SQL = _VALUES_CTE + """
 SELECT kind, subject_id, config_id, metric, 'value' AS series,
-       LEAST(9, GREATEST(0, FLOOR(value * 10)))::int AS bin, COUNT(*) AS n
-FROM subjects WHERE subject_id IS NOT NULL
+       (CASE WHEN metric = ANY(CAST(:raw_metrics AS text[]))
+             THEN LEAST(9, GREATEST(0, COALESCE(FLOOR((value - lo) / NULLIF(hi - lo, 0) * 10), 0)))
+             ELSE LEAST(9, GREATEST(0, FLOOR(value * 10))) END)::int AS bin,
+       MIN(lo) AS lo, MAX(hi) AS hi, COUNT(*) AS n
+FROM (SELECT s.*, MIN(value) OVER w AS lo, MAX(value) OVER w AS hi
+      FROM subjects s WHERE subject_id IS NOT NULL
+      WINDOW w AS (PARTITION BY config_id, metric)) ranged
 GROUP BY kind, subject_id, config_id, metric, bin
 UNION ALL
 SELECT kind, subject_id, config_id, metric, 'grade' AS series,
-       LEAST(18, GREATEST(0, FLOOR(grade_points)))::int AS bin, COUNT(*) AS n
+       LEAST(18, GREATEST(0, FLOOR(grade_points)))::int AS bin,
+       NULL::float AS lo, NULL::float AS hi, COUNT(*) AS n
 FROM subjects WHERE subject_id IS NOT NULL AND grade_points IS NOT NULL
 GROUP BY kind, subject_id, config_id, metric, bin
 """
@@ -1858,7 +1874,9 @@ def build_report_snapshot(
     model_rows = db.execute(text(_MODELS_SQL), params).mappings().all()
     participant_rows = db.execute(text(_PARTICIPANTS_SQL), params).mappings().all()
     stat_rows = db.execute(text(_STATS_SQL), params).mappings().all()
-    hist_rows = db.execute(text(_HIST_SQL), params).mappings().all()
+    hist_rows = db.execute(
+        text(_HIST_SQL), {**params, "raw_metrics": sorted(_RAW_METRICS)}
+    ).mappings().all()
 
     # ---- subjects -------------------------------------------------------
     model_info: Dict[str, Dict[str, Any]] = {}
@@ -2064,7 +2082,11 @@ def build_report_snapshot(
         else:
             scale = _scale(metric)
             key = (metric, r["config_id"], scale)
-            bins = HUNDRED_BINS if scale == "0-100" else UNIT_BINS
+            if scale == "raw":
+                lo, hi = float(r["lo"]), float(r["hi"])
+                bins = [round(lo + i * (hi - lo) / 10, 6) for i in range(10)]
+            else:
+                bins = HUNDRED_BINS if scale == "0-100" else UNIT_BINS
         d = dist_map.setdefault(key, {
             "metric": key[0], "config_id": r["config_id"], "scale": key[2], "bins": list(bins),
             "by_kind": {"model": _empty_bins(len(bins)), "human": _empty_bins(len(bins))},

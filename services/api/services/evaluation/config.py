@@ -199,6 +199,11 @@ from metric_filters import (  # noqa: E402
     is_immediate_eligible,
 )
 
+# Metrics only historical results carry (migration 182 relabelled the old
+# word-level MoverScore). New configs cannot select them, but a saved config
+# that already uses one stays valid.
+HISTORICAL_METRICS = frozenset({"word_mover_legacy"})
+
 # Extension point: extended package can register additional metrics per answer type
 _extended_metrics: dict[str, list[str]] = {}
 # (answer_type, metric) -> the package that registered it (None: unknown,
@@ -587,7 +592,7 @@ def validate_metric_selection(answer_type: str, metric_name: str) -> bool:
         answer_type_enum = AnswerType.CUSTOM
 
     available_metrics = get_metrics_for_answer_type(answer_type_enum)
-    return metric_name in available_metrics
+    return metric_name in available_metrics or metric_name in HISTORICAL_METRICS
 
 
 def get_available_methods_for_project(label_config: str) -> Dict[str, Any]:

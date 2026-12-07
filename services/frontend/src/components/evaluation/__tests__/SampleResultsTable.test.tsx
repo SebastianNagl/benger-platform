@@ -153,6 +153,20 @@ describe('SampleResultsTable Component', () => {
     })
   })
 
+  it('shows a MoverScore row without a pass threshold as scored, not failed', () => {
+    // MoverScore (1 - EMD, can be negative) has no pass rule: passed is null.
+    render(
+      <SampleResultsTable
+        data={[{ ...mockSampleResults[1], id: 'mover', passed: null }]}
+      />,
+    )
+    expect(screen.getByTestId('sample-status-scored')).toHaveAttribute(
+      'title',
+      'Scored, no pass threshold',
+    )
+    expect(screen.queryByTestId('sample-status-failed')).toBeNull()
+  })
+
   describe('error rows', () => {
     // A row whose judge call was cut off or failed holds no grade: it gets
     // its own status, not the red X of a failed grade.

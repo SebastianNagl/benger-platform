@@ -646,6 +646,9 @@ def _leaderboard_src_sql(bucket_expr: str, *, model_filter: bool = False) -> str
               AND jsonb_typeof(te.metrics::jsonb) = 'object'
               {model_clause}
               AND (CAST(:eval_types AS text[]) IS NULL OR kv.key = ANY(:eval_types))
+              -- MoverScore's IDF is fitted per project field, so its raw
+              -- scores are not comparable across projects: never ranked here.
+              AND kv.key <> 'moverscore'
 
             UNION ALL
 

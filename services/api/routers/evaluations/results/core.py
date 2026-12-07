@@ -2,6 +2,7 @@
 Evaluation results listing, export, and per-sample listing endpoints.
 """
 from ._common import *  # noqa: F401,F403  (binds _common.__all__ — the shared surface)
+from evaluation_run_models import without_moverscore_corpora  # noqa: E402
 
 
 @router.get("/results/{project_id}", response_model=List[EvaluationResultsResponse])
@@ -53,7 +54,7 @@ async def get_evaluation_results(
                             "status": eval.status,
                             "samples_evaluated": eval.samples_evaluated,
                         },
-                        metadata=eval.eval_metadata or {},
+                        metadata=without_moverscore_corpora(eval.eval_metadata) or {},
                         created_at=eval.created_at,
                     )
                 )

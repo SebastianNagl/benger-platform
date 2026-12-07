@@ -209,6 +209,7 @@ targeted_fix.py
 !services/workers/tests/fixtures/provider_reasoning/*.json
 !services/workers/tests/fixtures/meteor_parameters.json
 !services/workers/tests/fixtures/semantic_parameters.json
+!services/workers/tests/moverscore_reference/scores.json
 # Unignore the label-config fixtures (existing-config corpus, Repeater cases)
 !services/api/tests/fixtures/label_config/*.json
 

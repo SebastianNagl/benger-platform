@@ -4726,7 +4726,8 @@
         "chrf": "chrF",
         "exactMatch": "Exact Match",
         "bertscore": "BERTScore",
-        "moverscore": "MoverScore",
+        "moverscore": "MoverScore (Zhao et al., 2019)",
+        "word_mover_legacy": "Word-level mover distance (legacy)",
         "semanticSimilarity": "Semantic Similarity",
         "factcc": "FactCC",
         "qags": "QAGS",
@@ -4750,7 +4751,8 @@
         "meteor": "METEOR with stemming and synonym matching (configurable)",
         "chrf": "Character n-gram F-score for morphologically rich languages (configurable)",
         "bertscore": "BERT-based semantic similarity",
-        "moverscore": "Contextualized embedding similarity with Earth Mover's Distance",
+        "moverscore": "Contextual BERT embeddings with IDF over the project's pooled answers (Zhao et al., 2019). Batch evaluation only, because one submission has no corpus.",
+        "word_mover_legacy": "Historical whitespace-word embedding transport",
         "factcc": "Factual consistency checking for summaries",
         "qags": "Question answering-based summarization quality",
         "semanticSimilarity": "Cosine similarity of embeddings",
@@ -4999,7 +5001,8 @@
       "erroredOnly": "Errors only",
       "statusPassed": "Passed",
       "statusFailed": "Not passed",
-      "statusErrored": "Error: not graded"
+      "statusErrored": "Error: not graded",
+      "statusScored": "Scored, no pass threshold"
     },
     "metricSelector": {
       "selectMetrics": "Select Metrics",
