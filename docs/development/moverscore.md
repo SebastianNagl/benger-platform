@@ -26,8 +26,8 @@ mean and maximum are concatenated. After filtering, each overlapping n-gram
 is pooled with IDF weights, normalized, and compared using squared Euclidean
 distance. POT solves transport with the reference implementation's epsilon
 normalization and maximum-ground-distance penalty for unequal mass.
-The score is `1 - EMD`, which can be negative. The UI, report snapshots and
-leaderboards treat it as a raw score, so it is neither clamped nor converted
+The score is `1 - EMD`, which can be negative. The UI and report snapshots
+treat it as a raw score, so it is neither clamped nor converted
 to a percentage, and report histograms bin the observed range. It has no pass
 threshold: its rows store `passed` as empty and count toward neither passed
 nor failed samples or the pass rate.
@@ -68,12 +68,13 @@ stored MoverScore of that config rests on, for example because a missing-only
 run adds a model, the run re-scores that config for every model and answer of
 the project field that has no score under the new version. The current
 MoverScores of a project field therefore always share one IDF. Older rows of
-earlier runs keep their version as history. Leaderboards count only the current
-MoverScore row of each generation, config and field, the newest one, and rank
-MoverScore only when all current rows in their scope carry the same version;
-otherwise they leave the metric out, which is the case for any scope spanning
-several projects, configs or reference fields. Superseded history never blocks
-a ranking. A MoverScore that fails is stored as an error row with its cause.
+earlier runs keep their version as history. Because the IDF belongs to one
+project field, MoverScores of different projects are not comparable: the
+cross-project LLM leaderboards (every scope, and the per-model view across
+projects) never rank MoverScore, and migration 182 deletes any precomputed
+MoverScore leaderboard row. Compare systems on MoverScore within a project,
+in its results and reports. A MoverScore that fails is stored as an error row
+with its cause.
 Weights, document counts and the version are stored under
 `eval_metadata.moverscore_corpora`; resumes reuse them, and API responses and
 relabel snapshots omit them. Each cell receives those frozen weights, rather
@@ -96,8 +97,8 @@ The previous algorithm is retained as `word_mover_legacy`, displayed as
 uses uniform mass and cosine distance, and retains its previous scores and
 platform backends. Existing configs keep working, but the method selectors do
 not offer it for new configs. Migration 182 changes historical metric keys, aggregate keys,
-config selections, snapshots, precomputed leaderboard rows, stored report
-content and display names to that identity. Config ids,
+config selections, snapshots, stored report content and display names to
+that identity; the next leaderboard recompute rebuilds the legacy rows. Config ids,
 score values and input texts remain intact, and no score is recomputed.
 The narrow metric-key mirror limits the result backfill to MoverScore rows,
 and its existing metrics trigger keeps it current. New MoverScore

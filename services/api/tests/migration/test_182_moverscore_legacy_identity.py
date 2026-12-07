@@ -83,10 +83,10 @@ def check_upgrade(test_db, *, with_mirror):
     assert connection.execute(sa.text("SELECT value_range FROM evaluation_types WHERE id='moverscore'")).scalar() is None
     # Contextual MoverScore rows have no pass rule and store passed NULL.
     connection.execute(sa.text("INSERT INTO task_evaluations (id, metrics, passed) VALUES ('new', '{}', NULL)"))
-    # Published numbers keep their value but no longer claim the new metric.
+    # Precomputed MoverScore leaderboard rows go; the next recompute rebuilds
+    # the legacy rows. Report numbers keep their value under the legacy id.
     assert dict(connection.execute(sa.text("SELECT id, metric FROM llm_leaderboard_scores")).all()) == {
-        "lb": "word_mover_legacy", "bleu": "bleu"}
-    assert connection.execute(sa.text("SELECT score FROM llm_leaderboard_scores WHERE id='lb'")).scalar() == .71
+        "bleu": "bleu"}
     assert connection.execute(sa.text("SELECT content FROM project_reports")).scalar() == {
         "methods": [{"id": "word_mover_legacy", "name": migration.LEGACY_NAME, "scale": "0-1"}], "title": "Report"}
     connection.execute(sa.text("SET LOCAL search_path TO public"))

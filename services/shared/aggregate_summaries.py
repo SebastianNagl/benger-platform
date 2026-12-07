@@ -589,29 +589,6 @@ def _eval_run_ids_for_scope(
     return [row[0] for row in db.execute(stmt).all()]
 
 
-# MoverScore IDF is fitted per project field (``moverscore_corpus`` in the
-# worker), so scores fitted on different corpora are not comparable. Only the
-# current MoverScore row of each generation, config and field counts (the
-# newest; a rescoring run supersedes the rows of earlier runs), and the
-# leaderboard ranks MoverScore only when all current rows of the scope carry
-# one ``details.idf_version``; otherwise the metric is left out.
-_CURRENT_MOVERSCORE_SQL = """(
-                SELECT DISTINCT ON (ms.generation_id, ms.evaluation_config_id, ms.field_name)
-                       ms.id, ms.metrics::jsonb->'moverscore'->'details'->>'idf_version' AS idf_version
-                FROM task_evaluations ms
-                WHERE ms.evaluation_id = ANY(:run_ids)
-                  AND ms.generation_id IS NOT NULL
-                  AND jsonb_typeof(ms.metrics::jsonb->'moverscore') = 'object'
-                ORDER BY ms.generation_id, ms.evaluation_config_id, ms.field_name,
-                         ms.created_at DESC, ms.id DESC
-              )"""
-_CURRENT_SINGLE_IDF_MOVERSCORE_SQL = f"""(
-                te.id IN (SELECT cur.id FROM {_CURRENT_MOVERSCORE_SQL} cur)
-                AND (SELECT COUNT(DISTINCT COALESCE(cur.idf_version, ''))
-                     FROM {_CURRENT_MOVERSCORE_SQL} cur) = 1
-              )"""
-
-
 def _leaderboard_src_sql(bucket_expr: str, *, model_filter: bool = False) -> str:
     """Inner `src` subquery of the leaderboard aggregation: one row per
     (bucket, metric_key, raw jsonb value).
@@ -669,7 +646,9 @@ def _leaderboard_src_sql(bucket_expr: str, *, model_filter: bool = False) -> str
               AND jsonb_typeof(te.metrics::jsonb) = 'object'
               {model_clause}
               AND (CAST(:eval_types AS text[]) IS NULL OR kv.key = ANY(:eval_types))
-              AND (kv.key <> 'moverscore' OR {_CURRENT_SINGLE_IDF_MOVERSCORE_SQL})
+              -- MoverScore's IDF is fitted per project field, so its raw
+              -- scores are not comparable across projects: never ranked here.
+              AND kv.key <> 'moverscore'
 
             UNION ALL
 
