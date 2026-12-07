@@ -181,7 +181,8 @@ class TestReleasePredicates:
 
 def test_every_automatic_metric_is_immediate_eligible():
     """The grading on submit runs semantic metrics too (on the evaluation
-    lane); only a person's Korrektur is never computed on submit."""
+    lane); a person's Korrektur and corpus-based MoverScore never run on
+    submit."""
     from metric_filters import HEAVY_METRICS, is_heavy_metric, is_immediate_eligible
 
     for metric in sorted(HEAVY_METRICS):
@@ -193,6 +194,17 @@ def test_every_automatic_metric_is_immediate_eligible():
     assert not is_immediate_eligible("korrektur_falloesung")
     assert not is_immediate_eligible("")
     assert not is_immediate_eligible(None)
+
+
+def test_moverscore_needs_a_batch_corpus():
+    """Zhao et al. (2019) weight tokens by IDF over a corpus of answers, so a
+    single submission cannot be scored on submit; the historical
+    word-level metric needs no corpus and still runs on the evaluation lane."""
+    from metric_filters import is_heavy_metric, is_immediate_eligible
+
+    assert not is_immediate_eligible("moverscore")
+    assert is_immediate_eligible("word_mover_legacy")
+    assert is_heavy_metric("word_mover_legacy")
 
 
 def test_grade_bearing_rows_are_judges_korrektur_and_human_runs():

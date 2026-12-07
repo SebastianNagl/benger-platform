@@ -146,6 +146,18 @@ def run_judge_model_ids(eval_metadata) -> list[str]:
 RELABEL_HISTORY_KEY = "relabel_history"
 
 
+#: ``eval_metadata`` key of a run's frozen MoverScore IDF weights
+#: (``evaluation.moverscore_corpus`` in the worker). Only workers read them;
+#: they can be megabytes, so API responses and relabel snapshots omit them.
+MOVERSCORE_CORPORA_KEY = "moverscore_corpora"
+
+
+def without_moverscore_corpora(eval_metadata):
+    if not isinstance(eval_metadata, dict) or MOVERSCORE_CORPORA_KEY not in eval_metadata:
+        return eval_metadata
+    return {k: v for k, v in eval_metadata.items() if k != MOVERSCORE_CORPORA_KEY}
+
+
 def relabel_history(eval_metadata) -> list[dict]:
     if not isinstance(eval_metadata, dict):
         return []

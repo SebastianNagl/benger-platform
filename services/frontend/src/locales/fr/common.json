@@ -4622,10 +4622,10 @@
         "enableStemmingHelp": "Activer la racinisation pour faire correspondre les variantes d'un mot (p. ex. « courait » correspond à « courir »)."
       },
       "meteor": {
-        "alpha": "Alpha (poids de la précision)",
-        "alphaHelp": "Poids de la précision (0,0-1,0). Des valeurs plus élevées privilégient la précision par rapport au rappel.",
-        "beta": "Bêta (préférence pour le rappel)",
-        "betaHelp": "Préférence pour le rappel (positive). Des valeurs plus élevées privilégient le rappel par rapport à la précision.",
+        "alpha": "Alpha (équilibre précision/rappel)",
+        "alphaHelp": "Équilibre précision/rappel (0,0-1,0). Des valeurs plus élevées privilégient le rappel par rapport à la précision.",
+        "beta": "Bêta (exposant de la pénalité de fragmentation)",
+        "betaHelp": "Exposant de la pénalité de fragmentation (positif). Détermine la vitesse à laquelle la pénalité augmente avec le nombre de segments par correspondance.",
         "gamma": "Gamma (pénalité de fragmentation)",
         "gammaHelp": "Pénalité de fragmentation (positive). Des valeurs plus élevées pénalisent les correspondances non contiguës."
       },
@@ -4726,7 +4726,8 @@
         "chrf": "chrF",
         "exactMatch": "Correspondance exacte",
         "bertscore": "BERTScore",
-        "moverscore": "MoverScore",
+        "moverscore": "MoverScore (Zhao et al., 2019)",
+        "word_mover_legacy": "Distance de transport par mots (ancienne méthode)",
         "semanticSimilarity": "Similarité sémantique",
         "factcc": "FactCC",
         "qags": "QAGS",
@@ -4750,7 +4751,8 @@
         "meteor": "METEOR avec racinisation et appariement des synonymes (configurable)",
         "chrf": "Score F sur les n-grammes de caractères pour les langues morphologiquement riches (configurable)",
         "bertscore": "Similarité sémantique fondée sur BERT",
-        "moverscore": "Similarité d'embeddings contextualisés avec la distance Earth Mover's",
+        "moverscore": "Embeddings BERT contextuels avec IDF sur l'ensemble des réponses du projet (Zhao et al., 2019). Évaluation par lot uniquement, car une seule soumission ne forme pas de corpus.",
+        "word_mover_legacy": "Transport historique d'embeddings de mots séparés par des espaces",
         "factcc": "Vérification de la cohérence factuelle des résumés",
         "qags": "Qualité des résumés évaluée par questions-réponses",
         "semanticSimilarity": "Similarité cosinus des embeddings",
@@ -4999,7 +5001,8 @@
       "erroredOnly": "Erreurs uniquement",
       "statusPassed": "Réussi",
       "statusFailed": "Non réussi",
-      "statusErrored": "Erreur : non évalué"
+      "statusErrored": "Erreur : non évalué",
+      "statusScored": "Noté, sans seuil de réussite"
     },
     "metricSelector": {
       "selectMetrics": "Sélectionner les métriques",

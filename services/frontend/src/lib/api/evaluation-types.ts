@@ -140,6 +140,13 @@ export interface MetricParameters {
   // For FactCC
   method?: 'summac' | 'factcc'
 
+  // For faithful MoverScore (corpus IDF is frozen by a batch run)
+  model_name?: string
+  revision?: string
+  n_gram?: number
+  remove_subwords?: boolean
+  stop_words?: string[]
+
   // For semantic similarity
   model?: string
 
@@ -1355,7 +1362,7 @@ export const METRIC_DEFINITIONS: Record<string, AvailableMetric> = {
         max: 1,
         step: 0.1,
         default: 0.9,
-        description: 'Weight for precision',
+        description: 'Precision/recall balance (higher favors recall)',
       },
       beta: {
         type: 'number',
@@ -1363,7 +1370,7 @@ export const METRIC_DEFINITIONS: Record<string, AvailableMetric> = {
         max: 10,
         step: 0.5,
         default: 3.0,
-        description: 'Weight for recall',
+        description: 'Fragmentation penalty exponent',
       },
       gamma: {
         type: 'number',
@@ -1371,7 +1378,7 @@ export const METRIC_DEFINITIONS: Record<string, AvailableMetric> = {
         max: 1,
         step: 0.1,
         default: 0.5,
-        description: 'Fragmentation penalty',
+        description: 'Fragmentation penalty multiplier',
       },
     },
   },
@@ -1444,8 +1451,24 @@ export const METRIC_DEFINITIONS: Record<string, AvailableMetric> = {
     name: 'moverscore',
     displayNameKey: 'evaluation.methodSelector.metricName.moverscore',
     descriptionKey: 'evaluation.methodSelector.metricDesc.moverscore',
-    display_name: 'MoverScore',
-    description: "Earth Mover's Distance on embeddings",
+    display_name: 'MoverScore (Zhao et al., 2019)',
+    description:
+      "Contextual multilingual BERT with IDF over the project's pooled answers. Batch evaluation only.",
+    category: 'Semantic Metrics',
+    status: 'stable',
+    supports_parameters: false,
+    display_scale: 'raw',
+    summable: false,
+    // IDF needs the whole run's answers; one submission has no corpus.
+    // Mirrors metric_filters.BATCH_ONLY_METRICS.
+    immediate_eligible: false,
+  },
+  word_mover_legacy: {
+    name: 'word_mover_legacy',
+    displayNameKey: 'evaluation.methodSelector.metricName.word_mover_legacy',
+    descriptionKey: 'evaluation.methodSelector.metricDesc.word_mover_legacy',
+    display_name: 'Word-level mover distance (legacy)',
+    description: 'Historical whitespace-word embedding transport',
     category: 'Semantic Metrics',
     status: 'stable',
     supports_parameters: false,

@@ -25,11 +25,13 @@ from typing import Literal
 from auth_module.dependencies import require_superadmin
 from database import get_db
 from evaluation_run_models import (
+    MOVERSCORE_CORPORA_KEY,
     RELABEL_HISTORY_KEY,
     graded_model_counts_by_run,
     label_run_from_rows,
     relabel_history,
     run_model_label,
+    without_moverscore_corpora,
 )
 from fastapi import APIRouter, Depends, HTTPException
 from models import EvaluationRun, User
@@ -160,7 +162,9 @@ def _relabel(
         return item
 
     previous_meta = (
-        copy.deepcopy(run.eval_metadata) if isinstance(run.eval_metadata, dict) else {}
+        copy.deepcopy(without_moverscore_corpora(run.eval_metadata))
+        if isinstance(run.eval_metadata, dict)
+        else {}
     )
     history = relabel_history(previous_meta)
     previous_meta.pop(RELABEL_HISTORY_KEY, None)
@@ -201,6 +205,8 @@ def _revert(run: EvaluationRun, dry_run: bool) -> RelabelItem:
     restored_meta = restored_meta if isinstance(restored_meta, dict) else {}
     if history[:-1]:
         restored_meta[RELABEL_HISTORY_KEY] = history[:-1]
+    if MOVERSCORE_CORPORA_KEY in (run.eval_metadata or {}):
+        restored_meta[MOVERSCORE_CORPORA_KEY] = run.eval_metadata[MOVERSCORE_CORPORA_KEY]
     after = _label(superseded.get("model_id"), restored_meta)
     item = RelabelItem(run_id=run.id, outcome="changed", before=before, after=after)
     if dry_run:

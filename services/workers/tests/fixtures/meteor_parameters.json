@@ -1,0 +1,38 @@
+{
+  "oracle": "Hand-worked NLTK METEOR equation: F = P*R / (alpha*P + (1-alpha)*R); score = F*(1-gamma*(chunks/matches)^beta). All candidate tokens match exactly, so no WordNet data is needed.",
+  "cases": [
+    {
+      "name": "contiguous_partial_solution",
+      "reference": "Eins zwei drei vier",
+      "prediction": "eins ZWEI",
+      "default_score": 0.4934210526315789,
+      "overrides": [
+        {"parameters": {"alpha": 0.5}, "score": 0.625},
+        {"parameters": {"beta": 1}, "score": 0.39473684210526316},
+        {"parameters": {"gamma": 0}, "score": 0.5263157894736842},
+        {"parameters": {"alpha": 0.5, "beta": 1, "gamma": 0.2}, "score": 0.6}
+      ]
+    },
+    {
+      "name": "fragmented_partial_solution",
+      "reference": "eins zwei drei vier",
+      "prediction": "eins drei",
+      "default_score": 0.2631578947368421,
+      "overrides": [{"parameters": {"gamma": 0}, "score": 0.5263157894736842}]
+    },
+    {
+      "name": "identical_solution",
+      "reference": "eins zwei drei vier",
+      "prediction": "eins zwei drei vier",
+      "default_score": 0.9921875,
+      "overrides": [{"parameters": {"gamma": 0}, "score": 1.0}]
+    },
+    {
+      "name": "empty_solution",
+      "reference": "eins zwei drei vier",
+      "prediction": "",
+      "default_score": 0.0,
+      "overrides": [{"parameters": {"gamma": 0}, "score": 0.0}]
+    }
+  ]
+}

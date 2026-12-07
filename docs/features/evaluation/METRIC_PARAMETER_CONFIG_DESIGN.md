@@ -151,23 +151,9 @@
 
 ### METEOR - Metric for Evaluation of Translation with Explicit ORdering
 
-**Defaults:**
-```python
-{
-  "alpha": 0.9,     # Precision weight
-  "beta": 3.0,      # Recall preference
-  "gamma": 0.5      # Chunk penalty
-}
-```
-
-**Configurable Parameters:**
-- `alpha` (float, 0-1): Weight for precision vs recall
-  - 0.9 (default) - balanced
-  - Higher = more precision-focused
-- `beta` (float): Recall preference strength
-  - 3.0 (default) - prefer recall
-- `gamma` (float): Fragmentation penalty
-  - 0.5 (default) - penalize non-contiguous matches
+Defaults `alpha=0.9`, `beta=3.0`, `gamma=0.5`. Parameter meanings and how saved
+values are applied are documented in
+[evaluation-metric-parameters.md](../../evaluation-metric-parameters.md#meteor-metric-for-evaluation-of-translation-with-explicit-ordering).
 
 **Note:** METEOR's core strength (synonyms/stemming) is not configurable
 

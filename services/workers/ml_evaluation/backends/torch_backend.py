@@ -78,7 +78,7 @@ class TorchBERTScoreBackend(BERTScoreBackend):
         return self._bert_score_available
 
     def compute(
-        self, candidates: List[str], references: List[str], lang: str = "en"
+        self, candidates: List[str], references: List[str], lang: str = "en", **options
     ) -> Tuple[float, float, float]:
         """
         Compute BERTScore using bert-score library.
@@ -93,7 +93,9 @@ class TorchBERTScoreBackend(BERTScoreBackend):
         """
         from bert_score import score as bert_score_compute
 
-        P, R, F1 = bert_score_compute(candidates, references, lang=lang, verbose=False)
+        P, R, F1 = bert_score_compute(
+            candidates, references, lang=lang, verbose=False, **options
+        )
 
         return (float(P.mean().item()), float(R.mean().item()), float(F1.mean().item()))
 

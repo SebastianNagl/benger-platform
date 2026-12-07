@@ -15,6 +15,7 @@ from sse_starlette.sse import EventSourceResponse
 
 from auth_module import User, require_user
 from database import get_async_db, get_db
+from evaluation_run_models import without_moverscore_corpora
 from models import EvaluationRun as DBEvaluationRun
 from models import EvaluationType as DBEvaluationType
 from routers.evaluations.helpers import (
@@ -222,7 +223,7 @@ def get_evaluations(
             metrics=_metrics_as_dict(run.metrics),
             created_at=run.created_at,
             status=run.status,
-            metadata=run.eval_metadata,
+            metadata=without_moverscore_corpora(run.eval_metadata),
             samples_evaluated=run.samples_evaluated,
         )
         for run in query.all()

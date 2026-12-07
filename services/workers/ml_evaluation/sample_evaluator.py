@@ -154,6 +154,11 @@ _factcc_tokenizer = None  # Lazy-loaded FactCC tokenizer
 
 logger = logging.getLogger(__name__)
 
+#: Metrics without a pass rule: their rows carry ``passed = None`` and count
+#: toward neither passed nor failed samples. MoverScore (1 - EMD, can be
+#: negative) has no defined pass threshold.
+NO_PASS_RULE_METRICS = frozenset({"moverscore"})
+
 
 def _get_sentence_transformer():
     """Lazy load sentence transformer model for GPU efficiency"""
@@ -260,6 +265,8 @@ class SampleEvaluator:
             ValueError: If attempting to evaluate unparsed generation without allow_unparsed=True
         """
         start_time = time.time()
+        # A metric without a pass rule leaves ``passed`` unset (None).
+        has_pass_rule = any(m not in NO_PASS_RULE_METRICS for m in metrics_to_compute)
 
         # Verify that generation has been successfully parsed (unless allow_unparsed is set)
         # Skip check for annotation-based evaluation (annotations are always valid)
@@ -279,7 +286,10 @@ class SampleEvaluator:
 
             # Compute metrics for this sample
             sample_metrics = {}
-            passed = True  # Assume pass unless a metric fails threshold
+            passed = True if has_pass_rule else None
+            # A metric without a pass rule cannot signal failure through
+            # passed, so its failure becomes an error row with the cause.
+            no_rule_errors = []
 
             for metric_name in metrics_to_compute:
                 try:
@@ -317,7 +327,8 @@ class SampleEvaluator:
                             if primary_key
                             else None
                         )
-                    if self._is_failure_metric(metric_name, primary_value):
+                    if (metric_name not in NO_PASS_RULE_METRICS
+                            and self._is_failure_metric(metric_name, primary_value)):
                         passed = False
 
                 except Exception as e:
@@ -325,6 +336,8 @@ class SampleEvaluator:
                         f"Failed to compute metric {metric_name} for sample {task_id}: {e}"
                     )
                     sample_metrics[metric_name] = None
+                    if metric_name in NO_PASS_RULE_METRICS:
+                        no_rule_errors.append(f"{metric_name}: {e}")
 
             processing_time_ms = int((time.time() - start_time) * 1000)
 
@@ -341,9 +354,9 @@ class SampleEvaluator:
                 "ground_truth": self._serialize_value(ground_truth),
                 "prediction": self._serialize_value(prediction),
                 "metrics": sample_metrics,
-                "passed": passed,
+                "passed": False if no_rule_errors else passed,
                 "confidence_score": confidence_score,
-                "error_message": None,
+                "error_message": "; ".join(no_rule_errors) or None,
                 "processing_time_ms": processing_time_ms,
             }
 
@@ -361,7 +374,7 @@ class SampleEvaluator:
                 "ground_truth": self._serialize_value(ground_truth),
                 "prediction": self._serialize_value(prediction),
                 "metrics": {},
-                "passed": False,
+                "passed": False if has_pass_rule else None,
                 "confidence_score": 0.0,
                 "error_message": str(e),
                 "processing_time_ms": processing_time_ms,
@@ -518,8 +531,8 @@ class SampleEvaluator:
         elif metric_name == "bertscore":
             return self._compute_semantic_metric("bertscore", gt, pred, parameters)
 
-        elif metric_name == "moverscore":
-            return self._compute_semantic_metric("moverscore", gt, pred, parameters)
+        elif metric_name in ("moverscore", "word_mover_legacy"):
+            return self._compute_semantic_metric(metric_name, gt, pred, parameters)
 
         elif metric_name == "semantic_similarity":
             return self._compute_semantic_metric("semantic_similarity", gt, pred, parameters)
@@ -667,8 +680,10 @@ class SampleEvaluator:
         # 3. Targeted provenance helpers for known silent-fallback metrics.
         if metric_name == "coherence":
             return self._coherence_with_details(pred, parameters)
-        if metric_name == "moverscore":
-            return self._moverscore_with_details(gt, pred, parameters)
+        if metric_name in ("moverscore", "word_mover_legacy"):
+            return self._moverscore_with_details(
+                gt, pred, parameters, legacy=metric_name == "word_mover_legacy"
+            )
         if metric_name == "qags":
             return self._qags_with_details(gt, pred, parameters)
         if metric_name == "bertscore":
@@ -791,7 +806,7 @@ class SampleEvaluator:
         }
 
     def _moverscore_with_details(
-        self, gt: Any, pred: Any, parameters: Dict[str, Any]
+        self, gt: Any, pred: Any, parameters: Dict[str, Any], *, legacy: bool = False
     ) -> Dict[str, Any]:
         """MoverScore with audit trail. The prior code returned 0.0 silently
         when the backend produced an empty result, indistinguishable from
@@ -808,32 +823,35 @@ class SampleEvaluator:
         n_gram = parameters.get("n_gram", 1)
         remove_subwords = parameters.get("remove_subwords", True)
 
-        selector = _get_backend_selector()
-        computer = selector.get_moverscore_computer()
-        scores = computer.compute_moverscore(
-            [gt_str], [pred_str], n_gram=n_gram, remove_subwords=remove_subwords
-        )
+        from .backends.moverscore_impl import DEFAULT_MODEL, REFERENCE_COMMIT
+        from .metrics.semantic import moverscore_computer, moverscore_options
 
-        if not scores:
-            return {
-                "value": 0.0,
-                "method": "moverscore",
-                "details": {
-                    "n_gram": n_gram,
-                    "remove_subwords": remove_subwords,
-                    "backend_returned_scores": False,
-                },
-                "error": "MoverScore backend returned no scores",
-            }
+        computer = moverscore_computer(parameters, legacy=legacy)
+        scores = computer.compute_moverscore(
+            [gt_str], [pred_str], **moverscore_options(parameters, legacy=legacy)
+        )
+        method = "word_mover_legacy" if legacy else "moverscore"
+        details = {
+            "n_gram": n_gram, "remove_subwords": remove_subwords,
+            "backend_returned_scores": bool(scores),
+        }
+        if not legacy:
+            details.update({
+                "model_name": parameters.get("model_name", DEFAULT_MODEL),
+                "model_revision": getattr(computer, "revision", None),
+                "checkpoint_sha256": getattr(computer, "checkpoint_sha256", None),
+                "reference_commit": REFERENCE_COMMIT,
+                "layers": "last-five-normalized-min-mean-max",
+                "distance": "squared-euclidean",
+                "stop_words": parameters.get("stop_words", []),
+                "idf_corpus": parameters.get("idf_context", {}).get("provenance"),
+                "idf_version": parameters.get("idf_context", {}).get("idf_version"),
+            })
         return {
-            "value": float(scores[0]),
-            "method": "moverscore",
-            "details": {
-                "n_gram": n_gram,
-                "remove_subwords": remove_subwords,
-                "backend_returned_scores": True,
-            },
-            "error": None,
+            "value": float(scores[0]) if scores else 0.0,
+            "method": method,
+            "details": details,
+            "error": None if scores else "MoverScore backend returned no scores",
         }
 
     def _qags_with_details(
@@ -918,11 +936,12 @@ class SampleEvaluator:
         gt_str = str(gt)
         pred_str = str(pred)
         lang = parameters.get("lang", "de")
+        options = _m_semantic.bertscore_options(parameters)
 
         if IS_ARM64:
             selector = _get_backend_selector()
             backend = selector.get_bertscore_backend()
-            P, R, F1 = backend.compute([pred_str], [gt_str], lang=lang)
+            P, R, F1 = backend.compute([pred_str], [gt_str], lang=lang, **options)
             f1_value = float(F1)
             backend_id = "onnx"
         else:
@@ -932,6 +951,7 @@ class SampleEvaluator:
                 lang=lang,
                 rescale_with_baseline=True,
                 verbose=False,
+                **options,
             )
             f1_value = float(F1.mean().item())
             backend_id = "pytorch"
@@ -944,6 +964,7 @@ class SampleEvaluator:
                 "host_arch": _platform.machine(),
                 "lang": lang,
                 "rescale_with_baseline": backend_id == "pytorch",
+                **options,
             },
             "error": None,
         }
@@ -1072,7 +1093,9 @@ class SampleEvaluator:
             pred: Predicted text
             parameters: Optional metric-specific parameters
                 - lang: Language code for BERTScore (default: 'de')
-                - method: For FactCC, one of 'summac' or 'factcc' (default: 'summac')
+                - model_type / num_layers: Native BERTScore model controls;
+                  rejected by the pooled ONNX backend.
+                - n_gram / remove_subwords: MoverScore n-gram and WordPiece controls.
 
         Returns:
             Similarity score (0.0-1.0)
@@ -1225,7 +1248,7 @@ class SampleEvaluator:
             "chrf",
             "semantic_similarity",
             "bertscore",
-            "moverscore",
+            "word_mover_legacy",
             "jaccard",
             "token_f1",
             "json_accuracy",
@@ -1324,6 +1347,7 @@ class SampleEvaluator:
             # Semantic
             "bertscore",
             "moverscore",
+            "word_mover_legacy",
             "semantic_similarity",
             # Factuality
             "factcc",
