@@ -4622,10 +4622,10 @@
         "enableStemmingHelp": "Activer la racinisation pour faire correspondre les variantes d'un mot (p. ex. « courait » correspond à « courir »)."
       },
       "meteor": {
-        "alpha": "Alpha (poids de la précision)",
-        "alphaHelp": "Poids de la précision (0,0-1,0). Des valeurs plus élevées privilégient la précision par rapport au rappel.",
-        "beta": "Bêta (préférence pour le rappel)",
-        "betaHelp": "Préférence pour le rappel (positive). Des valeurs plus élevées privilégient le rappel par rapport à la précision.",
+        "alpha": "Alpha (équilibre précision/rappel)",
+        "alphaHelp": "Équilibre précision/rappel (0,0-1,0). Des valeurs plus élevées privilégient le rappel par rapport à la précision.",
+        "beta": "Bêta (exposant de la pénalité de fragmentation)",
+        "betaHelp": "Exposant de la pénalité de fragmentation (positif). Détermine la vitesse à laquelle la pénalité augmente avec le nombre de segments par correspondance.",
         "gamma": "Gamma (pénalité de fragmentation)",
         "gammaHelp": "Pénalité de fragmentation (positive). Des valeurs plus élevées pénalisent les correspondances non contiguës."
       },

@@ -4622,10 +4622,10 @@
         "enableStemmingHelp": "Enable stemming to match word variations (e.g., \"running\" matches \"run\")."
       },
       "meteor": {
-        "alpha": "Alpha (Precision Weight)",
-        "alphaHelp": "Precision weight (0.0-1.0). Higher values favor precision over recall.",
-        "beta": "Beta (Recall Preference)",
-        "betaHelp": "Recall preference (positive). Higher values favor recall over precision.",
+        "alpha": "Alpha (Precision/Recall Balance)",
+        "alphaHelp": "Precision/recall balance (0.0-1.0). Higher values favor recall over precision.",
+        "beta": "Beta (Fragmentation Penalty Exponent)",
+        "betaHelp": "Fragmentation penalty exponent (positive). Controls how fast the penalty grows with the number of chunks per match.",
         "gamma": "Gamma (Fragmentation Penalty)",
         "gammaHelp": "Fragmentation penalty (positive). Higher values penalize non-contiguous matches."
       },

@@ -1681,14 +1681,14 @@ export function EvaluationBuilder({
                 <div>
                   <label className="mb-2 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
                     {t('evaluation.metricParams.meteor.alpha')}:{' '}
-                    {newEvaluation.metric_parameters.alpha || 0.9}
+                    {newEvaluation.metric_parameters.alpha ?? 0.9}
                   </label>
                   <input
                     type="range"
                     min="0"
                     max="1"
                     step="0.1"
-                    value={newEvaluation.metric_parameters.alpha || 0.9}
+                    value={newEvaluation.metric_parameters.alpha ?? 0.9}
                     onChange={(e) =>
                       setNewEvaluation((prev) => ({
                         ...prev,
@@ -1704,14 +1704,14 @@ export function EvaluationBuilder({
                 <div>
                   <label className="mb-2 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
                     {t('evaluation.metricParams.meteor.beta')}:{' '}
-                    {newEvaluation.metric_parameters.beta || 3.0}
+                    {newEvaluation.metric_parameters.beta ?? 3.0}
                   </label>
                   <input
                     type="range"
                     min="0"
                     max="10"
                     step="0.5"
-                    value={newEvaluation.metric_parameters.beta || 3.0}
+                    value={newEvaluation.metric_parameters.beta ?? 3.0}
                     onChange={(e) =>
                       setNewEvaluation((prev) => ({
                         ...prev,
@@ -1727,14 +1727,14 @@ export function EvaluationBuilder({
                 <div>
                   <label className="mb-2 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
                     {t('evaluation.metricParams.meteor.gamma')}:{' '}
-                    {newEvaluation.metric_parameters.gamma || 0.5}
+                    {newEvaluation.metric_parameters.gamma ?? 0.5}
                   </label>
                   <input
                     type="range"
                     min="0"
                     max="1"
                     step="0.1"
-                    value={newEvaluation.metric_parameters.gamma || 0.5}
+                    value={newEvaluation.metric_parameters.gamma ?? 0.5}
                     onChange={(e) =>
                       setNewEvaluation((prev) => ({
                         ...prev,
