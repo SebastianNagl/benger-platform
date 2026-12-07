@@ -101,7 +101,13 @@ def compute_text_similarity(
         if not candidate:
             return 0.0
 
-        score = meteor_score([reference], candidate)
+        score = meteor_score(
+            [reference],
+            candidate,
+            alpha=parameters.get("alpha", 0.9),
+            beta=parameters.get("beta", 3),
+            gamma=parameters.get("gamma", 0.5),
+        )
         return score
 
     elif metric_name == "chrf":
