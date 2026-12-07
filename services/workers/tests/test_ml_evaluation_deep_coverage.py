@@ -2095,7 +2095,7 @@ class TestBackendSelector:
                 result = selector.get_summac_backend()
                 assert result is mock_backend
 
-    def test_get_moverscore_creates_with_onnx_flag(self):
+    def test_get_moverscore_requires_native_contextual_model(self):
         selector = self._fresh_selector()
         mock_computer = MagicMock()
         with patch.object(selector, "_should_use_onnx", return_value=True):
@@ -2104,7 +2104,7 @@ class TestBackendSelector:
                 return_value=mock_computer,
             ) as MockMS:
                 result = selector.get_moverscore_computer()
-                MockMS.assert_called_with(use_onnx=True)
+                MockMS.assert_called_once_with()
                 assert result is mock_computer
 
 

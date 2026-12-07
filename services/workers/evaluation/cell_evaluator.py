@@ -599,6 +599,8 @@ def evaluate_generation_cell_impl(
             project_id=project_id,
         )
         sample_evaluator = _build_sample_evaluator_for_cell(evaluation_id, configs_for_cell)
+        from evaluation.moverscore_corpus import install_cell_corpus, load_run_corpora
+        moverscore_corpora = load_run_corpora(db, evaluation_id, configs_for_cell)
         # All inputs are loaded: release the connection before the judge calls.
         _end_read_transaction(db)
 
@@ -1156,6 +1158,8 @@ def evaluate_generation_cell_impl(
                             continue
 
                         # Deterministic metric (BLEU/ROUGE/METEOR/etc.) — SampleEvaluator path.
+                        install_cell_corpus(sample_evaluator, config, field_key,
+                                            f"model:{gen.model_id}", moverscore_corpora)
                         sample_result = sample_evaluator.evaluate_sample(
                             task_id=task.id,
                             field_name=field_key,
@@ -1404,6 +1408,8 @@ def evaluate_annotation_cell_impl(
             project_id=project_id,
         )
         sample_evaluator = _build_sample_evaluator_for_cell(evaluation_id, configs_for_cell)
+        from evaluation.moverscore_corpus import install_cell_corpus, load_run_corpora
+        moverscore_corpora = load_run_corpora(db, evaluation_id, configs_for_cell)
         # All inputs are loaded: release the connection before the judge calls.
         _end_read_transaction(db)
 
@@ -1912,6 +1918,8 @@ def evaluate_annotation_cell_impl(
                                 continue
 
                             # Deterministic annotation metric.
+                            install_cell_corpus(sample_evaluator, config, field_key,
+                                                f"human:{annotation.completed_by}", moverscore_corpora)
                             annotation_result = sample_evaluator.evaluate_sample(
                                 task_id=task.id,
                                 field_name=field_key,

@@ -119,13 +119,28 @@ class BackendSelector:
 
         raise RuntimeError("No embedding backend available. Install sentence-transformers.")
 
-    def get_moverscore_computer(self):
-        """Get MoverScore computer with appropriate backend."""
-        if self._moverscore_computer == None:
-            from .moverscore_impl import MoverScoreComputer
+    def get_moverscore_computer(self, model_name=None, revision=None):
+        """Faithful MoverScore always uses native contextual PyTorch."""
+        from .moverscore_impl import DEFAULT_MODEL, DEFAULT_REVISION, MoverScoreComputer
 
-            self._moverscore_computer = MoverScoreComputer(use_onnx=self._should_use_onnx())
-        return self._moverscore_computer
+        if model_name in (None, DEFAULT_MODEL) and revision in (None, DEFAULT_REVISION):
+            if self._moverscore_computer is None:
+                self._moverscore_computer = MoverScoreComputer()
+            return self._moverscore_computer
+        if not hasattr(self, "_moverscore_models"):
+            self._moverscore_models = {}
+        key = (model_name, revision)
+        if key not in self._moverscore_models:
+            self._moverscore_models[key] = MoverScoreComputer(model_name or DEFAULT_MODEL, revision=revision)
+        return self._moverscore_models[key]
+
+    def get_legacy_word_mover_computer(self):
+        """Historical word embeddings retain their original platform backend."""
+        from .word_mover_legacy import LegacyWordMoverComputer
+
+        if not hasattr(self, "_legacy_word_mover"):
+            self._legacy_word_mover = LegacyWordMoverComputer(use_onnx=self._should_use_onnx())
+        return self._legacy_word_mover
 
     def get_qags_backend(self) -> QAGSBackend:
         """

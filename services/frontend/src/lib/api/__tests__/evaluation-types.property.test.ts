@@ -291,7 +291,8 @@ describe('display-scale resolution — properties', () => {
       chrf: '0-1',
       exact_match: '0-1',
       bertscore: '0-1',
-      moverscore: '0-1',
+      moverscore: 'raw',
+      word_mover_legacy: '0-1',
       semantic_similarity: '0-1',
       factcc: '0-1',
       qags: '0-1',
@@ -334,6 +335,7 @@ describe('display-scale resolution — properties', () => {
     const EXPECTED_DELAYED: Record<string, boolean> = {
       bertscore: true,
       moverscore: true,
+      word_mover_legacy: true,
       semantic_similarity: true,
       factcc: true,
       qags: true,
@@ -359,7 +361,7 @@ describe('display-scale resolution — properties', () => {
       expect(optedOut).toEqual([])
     })
 
-    it('exactly the six heavy metrics arrive later on submit', () => {
+    it('the heavy metrics arrive later on submit', () => {
       // A drift guard against metric_filters.HEAVY_METRICS.
       const heavy = Object.entries(METRIC_DEFINITIONS)
         .filter(([, d]) => d.immediate_delayed === true)
@@ -371,6 +373,7 @@ describe('display-scale resolution — properties', () => {
           'coherence',
           'factcc',
           'moverscore',
+          'word_mover_legacy',
           'qags',
           'semantic_similarity',
         ].sort(),

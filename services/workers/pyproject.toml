@@ -79,7 +79,7 @@ dependencies = [
     # Neural metrics (GPU on-demand)
     "bert-score>=0.3.13",
     "sentence-transformers>=5.7.0,<6",  # v6 needs transformers 5 (blocked, see above)
-    "moverscore>=1.0.3",
+    # Original moverscore is used only in the independent oracle environment.
     # pyemd - removed: metadata version mismatch with uv, POT is preferred on all platforms
     # summac removed - conflicts with transformers>=4.57.6 (requires huggingface-hub<=0.17.0)
     # Factuality checks use SummaC or manual NLI approaches

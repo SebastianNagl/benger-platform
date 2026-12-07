@@ -84,6 +84,20 @@ describe('MetricStep: translated metric catalogue', () => {
     expect(screen.getByText('Overlay literal')).toBeInTheDocument()
   })
 
+  it.each(['de', 'en'])('distinguishes contextual and legacy metric ids in %s', (locale) => {
+    mockLang = locale
+    const onSelectMetric = jest.fn()
+    render(<MetricStep selectedMetric="moverscore" onSelectMetric={onSelectMetric} />)
+    const faithful = screen.getByTestId('metric-button-moverscore')
+    const legacy = screen.getByTestId('metric-button-word_mover_legacy')
+    expect(faithful).toHaveTextContent('MoverScore (Zhao et al., 2019)')
+    expect(legacy).toHaveTextContent('Word-level mover distance (legacy)')
+    fireEvent.click(legacy)
+    expect(onSelectMetric).toHaveBeenLastCalledWith('word_mover_legacy')
+    fireEvent.click(faithful)
+    expect(onSelectMetric).toHaveBeenLastCalledWith('moverscore')
+  })
+
   it('still selects a metric by its id', () => {
     const onSelectMetric = jest.fn()
     render(<MetricStep selectedMetric="" onSelectMetric={onSelectMetric} />)

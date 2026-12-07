@@ -2468,9 +2468,24 @@ def run_evaluation(
                     )
                 _attach_subject_counts(match_records, subject_counts)
 
+            # Fit IDF over the complete scoped corpus, including cells a
+            # missing-only run skips. Resume reuses the same frozen weights.
+            moverscore_corpora = (evaluation.eval_metadata or {}).get("moverscore_corpora")
+            if moverscore_corpora is None and any(c.get("metric") == "moverscore" for c in enabled_configs):
+                from evaluation.moverscore_corpus import prepare_run_corpora
+
+                corpus_plan = plan_evaluation(
+                    db, project_id, enabled_configs, task_ids=task_ids,
+                    model_ids=model_ids, annotator_user_ids=annotator_user_ids,
+                    structure_keys=structure_keys, label_config_version=label_config_version,
+                    missing_only=False,
+                )
+                moverscore_corpora = prepare_run_corpora(db, corpus_plan, enabled_configs)
+
             evaluation.eval_metadata = {
                 **(evaluation.eval_metadata or {}),
                 "dispatched_at": dispatched_at,
+                "moverscore_corpora": moverscore_corpora or {},
                 "cells_dispatched": cells_dispatched,
                 "cells_graded_before_dispatch": cells_graded_before_dispatch,
                 "judge_run_ids_by_config": judge_run_ids_by_config_serializable,

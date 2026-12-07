@@ -91,7 +91,7 @@ const METRIC_CATEGORIES: MetricCategory[] = [
     nameKey: 'evaluation.methodSelector.category.semanticSimilarity',
     descriptionKey: 'evaluation.methodSelector.categoryDesc.semanticSimilarity',
     description: 'Embedding-based semantic comparison',
-    metrics: ['semantic_similarity', 'bertscore', 'moverscore'],
+    metrics: ['semantic_similarity', 'bertscore', 'moverscore', 'word_mover_legacy'],
   },
   {
     name: 'Factuality & Coherence',

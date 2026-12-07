@@ -97,6 +97,7 @@ HEAVY_METRICS = frozenset(
     {
         "bertscore",
         "moverscore",
+        "word_mover_legacy",
         "semantic_similarity",
         "factcc",
         "qags",

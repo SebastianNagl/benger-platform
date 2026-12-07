@@ -37,7 +37,10 @@ class TestMoverScoreBackendAware:
         reference = "The contract is legally binding."
         candidate = "The contract is legally binding."
 
-        scores = computer.compute_moverscore([reference], [candidate])
+        scores = computer.compute_moverscore(
+            [reference, "Ein anderer rechtlicher Sachverhalt."],
+            [candidate, "Eine unabhängige Antwort."]
+        )
         assert scores[0] > 0.9, f"Perfect match should be > 0.9, got {scores[0]}"
 
     def test_moverscore_different_text(self):
@@ -49,7 +52,10 @@ class TestMoverScoreBackendAware:
         reference = "Legal proceedings require documentation."
         candidate = "The weather is sunny today."
 
-        scores = computer.compute_moverscore([reference], [candidate])
+        scores = computer.compute_moverscore(
+            [reference, "Ein anderer rechtlicher Sachverhalt."],
+            [candidate, "Eine unabhängige Antwort."]
+        )
         assert scores[0] < 0.8, f"Different text should be < 0.8, got {scores[0]}"
 
     def test_moverscore_semantic_similarity(self):
@@ -62,8 +68,10 @@ class TestMoverScoreBackendAware:
         similar = "The attorney presented legal arguments."
         different = "The weather forecast predicts rain."
 
-        score_similar = computer.compute_moverscore([reference], [similar])[0]
-        score_different = computer.compute_moverscore([reference], [different])[0]
+        options = {"idf_reference_texts": [reference, "A different legal case."],
+                   "idf_hypothesis_texts": [similar, different]}
+        score_similar = computer.compute_moverscore([reference], [similar], **options)[0]
+        score_different = computer.compute_moverscore([reference], [different], **options)[0]
 
         assert (
             score_similar > score_different
@@ -78,7 +86,10 @@ class TestMoverScoreBackendAware:
         reference = "Der Vertrag ist gemäß § 433 BGB rechtlich bindend."
         candidate = "Der Vertrag ist gemäß § 433 BGB rechtlich bindend."
 
-        scores = computer.compute_moverscore([reference], [candidate])
+        scores = computer.compute_moverscore(
+            [reference, "Ein anderer rechtlicher Sachverhalt."],
+            [candidate, "Eine unabhängige Antwort."]
+        )
         assert scores[0] > 0.9, f"Perfect German match should be > 0.9, got {scores[0]}"
 
 

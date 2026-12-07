@@ -14,7 +14,7 @@ import numpy as np
 import pytest
 from ml_evaluation import sample_evaluator as se
 from ml_evaluation.backends.emd_backend import POTEMDBackend
-from ml_evaluation.backends.moverscore_impl import MoverScoreComputer
+from ml_evaluation.backends.word_mover_legacy import LegacyWordMoverComputer
 from ml_evaluation.backends.onnx_backend import ONNXBERTScoreBackend
 from ml_evaluation.backends.torch_backend import TorchBERTScoreBackend
 
@@ -140,11 +140,11 @@ def test_onnx_rejects_saved_controls_before_loading(
 
 @pytest.fixture
 def moverscore_selector(monkeypatch):
-    computer = MoverScoreComputer()
+    computer = LegacyWordMoverComputer()
     computer._embedding_backend = FixtureEmbeddings()
     computer._emd_backend = POTEMDBackend()
     monkeypatch.setattr(
-        se, "_get_backend_selector", lambda: SimpleNamespace(get_moverscore_computer=lambda: computer)
+        se, "_get_backend_selector", lambda: SimpleNamespace(get_legacy_word_mover_computer=lambda: computer)
     )
     return computer
 
@@ -154,7 +154,7 @@ def moverscore_selector(monkeypatch):
 @pytest.mark.parametrize("case", FIXTURE["moverscore"])
 def test_moverscore_defaults(evaluator, moverscore_selector, route, parameters, case):
     assert compute(
-        evaluator, route, "moverscore", case["reference"], case["prediction"], parameters
+        evaluator, route, "word_mover_legacy", case["reference"], case["prediction"], parameters
     ) == pytest.approx(case["score"], abs=1e-8)
 
 
@@ -168,4 +168,4 @@ def test_moverscore_rejects_saved_controls_before_loading(
 
     monkeypatch.setattr(moverscore_selector, "_get_embedding_backend", unexpected_load)
     with pytest.raises(ValueError, match="supports only n_gram=1 and remove_subwords=True"):
-        compute(evaluator, route, "moverscore", "reference", "candidate", parameters)
+        compute(evaluator, route, "word_mover_legacy", "reference", "candidate", parameters)

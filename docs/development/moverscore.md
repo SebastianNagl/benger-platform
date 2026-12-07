@@ -1,0 +1,144 @@
+# MoverScore
+
+`moverscore` implements the complete algorithm in Zhao et al. (2019), using
+[`moverscore.py` at upstream commit 0459a3b3](https://github.com/AIPHES/emnlp19-moverscore/blob/0459a3b3b3bd73baa0cc515a355228ee5a2887e0/moverscore.py)
+as its numerical reference. The simplified `moverscore_v2.py` is a different
+variant with final-layer DistilBERT and a different score formula.
+
+## Model and score
+
+BenGER defaults to `bert-base-multilingual-cased`, revision
+`3f076fdb1ab68d5b2880cb87a0886f315b8146f8`, because the evaluations contain
+German legal text. The authors' default checkpoint is English MNLI-finetuned
+BERT. Their [README](https://github.com/AIPHES/emnlp19-moverscore/blob/0459a3b3b3bd73baa0cc515a355228ee5a2887e0/README.md)
+calls for multilingual BERT for other languages. Changing the model changes
+the condition being measured and must be reported with the results.
+
+Each sentence is tokenized with BERT WordPiece and truncated to 510 content
+tokens. The complete reference explicitly enables lowercasing; BenGER retains
+that behavior even with the multilingual cased checkpoint. Each of the final
+five transformer layers is normalized per token. Their elementwise minimum,
+mean and maximum are concatenated. After filtering, each overlapping n-gram
+is pooled with IDF weights, normalized, and compared using squared Euclidean
+distance. POT solves transport with the reference implementation's epsilon
+normalization and maximum-ground-distance penalty for unequal mass.
+The score is `1 - EMD`, which can be negative. The UI displays it as a raw
+score, so it is neither clamped nor converted to a percentage.
+
+Saved `metric_parameters` accept:
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `model_name` | `bert-base-multilingual-cased` | BERT model id, local BERT directory, or `authors-mnli-bert` |
+| `revision` | Pinned multilingual revision above | Hugging Face model revision |
+| `n_gram` | `1` | Positive integer; overlapping windows, shortened when the sentence has fewer retained tokens |
+| `remove_subwords` | `true` | Remove WordPiece continuation tokens containing `##` |
+| `stop_words` | `[]` | Exact token strings to exclude; ASCII punctuation is always excluded |
+
+For `authors-mnli-bert`, extract the authors'
+[MNLI_BERT.zip release asset](https://github.com/AIPHES/emnlp19-moverscore/releases/tag/0.6)
+and set `BENGER_MOVERSCORE_MNLI_PATH` to its directory. The checkpoint SHA-256
+is `4d4c649edd9ada5d88e898eae818a4a25374b639957834ca61809e08de7c0b6c`.
+The metric details record model, revision or local checkpoint hash, layer
+aggregation, transport cost, controls, reference commit and IDF corpus identity.
+Native PyTorch on x86 is supported. ARM and explicit ONNX requests fail with
+an explanatory error; they never select a pooled substitute.
+
+## Corpus IDF and evaluation runs
+
+IDF is `log((N + 1) / (document_frequency + 1))`. A token is counted at most
+once per document, including the reference's special tokens and truncation.
+Reference and hypothesis dictionaries are fitted separately. Batch runs freeze
+one corpus for each evaluation config, prediction/reference field pair, and
+model or annotator. The corpus contains all eligible pairs within the run's
+scope, including pairs a missing-only dispatch skips. Weights, document counts
+and a content hash are stored under `eval_metadata.moverscore_corpora`; resumes
+reuse them. Each cell receives those frozen weights, rather than fitting IDF
+to itself. Other metrics do not load this context.
+
+A single document per side gives every observed token zero IDF. BenGER reports
+this as an error instead of returning the reference code's misleading perfect
+score. On-submit evaluation has no batch corpus and therefore fails explicitly
+unless the caller supplies a corpus. Run MoverScore as a batch evaluation with
+multiple diverse documents. The Python scorer can receive complete paired lists,
+explicit `idf_reference_texts`/`idf_hypothesis_texts`, or a frozen `idf_context`.
+The model must match the one used to fit that context.
+
+## Historical identity
+
+The previous algorithm is retained as `word_mover_legacy`, displayed as
+`Word-level mover distance (legacy)`. It embeds whitespace words separately,
+uses uniform mass and cosine distance, and retains its previous scores and
+platform backends. Migration 182 changes historical metric keys, aggregate keys,
+config selections, snapshots and display names to that identity. Config ids,
+score values and input texts remain intact, and no score is recomputed.
+The narrow metric-key mirror limits the result backfill to MoverScore rows,
+and its existing metrics trigger keeps it current. New MoverScore
+configs select the contextual algorithm. Drain old evaluation workers before
+applying the migration and starting the new workers, so an old worker cannot
+write its legacy score under the reused `moverscore` id. Old publication exports that still
+contain `moverscore` predate this migration and represent the legacy algorithm;
+they must not be interpreted as the new metric.
+
+## Independent reference verification
+
+The regression manifest and frozen contextual states are in
+`services/workers/tests/moverscore_reference/`. English pairs use the authors'
+MNLI checkpoint, and German pairs use the multilingual checkpoint. The original
+code runs with `pytorch-pretrained-bert==0.6.2` and `pyemd==1.1.0` in a separate
+test environment. The multilingual checkpoint also runs through that old BERT
+engine, independently of the new Transformers encoder. CPU placement and the
+removed NumPy `float` alias are adapted at runtime; scoring source is unchanged.
+Across both languages and four n-gram/subword/stopword settings, the largest
+observed absolute score difference was `2.79e-7`, below the `2e-6` tolerance.
+
+Offline CI replays frozen tokenization and contextual states at the external
+model boundary, then executes IDF, layer aggregation, filtering, n-grams,
+normalization and POT against the stored upstream scores. The development
+oracle also checks both live encoders. No model download or optional skip is
+needed for these regression tests.
+
+To regenerate, provision a Python 3.13 test environment with CPU PyTorch 2.14.1,
+Transformers 4.57.6, NumPy 2.5.5, POT 0.9.7.post1, original `moverscore==1.0.3`,
+`pytorch-pretrained-bert==0.6.2` and `pyemd==1.1.0`. Download the pinned upstream
+source and authors' checkpoint outside the checkout:
+
+```sh
+gh-axi api 'repos/AIPHES/emnlp19-moverscore/contents/moverscore.py?ref=0459a3b3b3bd73baa0cc515a355228ee5a2887e0' --jq .content --full | base64 -d > /tmp/original_moverscore.py
+gh-axi release download 0.6 -R AIPHES/emnlp19-moverscore --pattern MNLI_BERT.zip --dir /tmp/moverscore-assets
+unzip /tmp/moverscore-assets/MNLI_BERT.zip -d /tmp/moverscore-assets/mnli
+```
+
+Run `services/workers/tests/moverscore_reference/generate.py` with
+`--reference-source /tmp/original_moverscore.py`,
+`--mnli-dir /tmp/moverscore-assets/mnli` and
+`--output-dir services/workers/tests/moverscore_reference` from the repository
+root. The manifest records the source and checkpoint hashes, inputs, settings,
+reference scores and live comparison errors. Fixtures are generator output.
+
+## Benchathon comparison
+
+A read-only local copy of Benchathon supplied all 15 tasks for three systems.
+The newest successfully parsed response per task and system was scored against
+the complete task reference. Faithful scoring used multilingual BERT, unigrams,
+subword removal, no stopwords and separate corpus IDF per system over 15 pairs.
+Legacy scoring used its unchanged multilingual MiniLM and POT implementation.
+
+| System id | Pairs | Legacy mean | Faithful mean | Mean change |
+| --- | ---: | ---: | ---: | ---: |
+| `wm-gemma-none` | 15 | 0.904326 | 0.352089 | -0.552237 |
+| `gpt-5.4-mini` | 15 | 0.892193 | 0.337121 | -0.555072 |
+| `wm-gpt-oss-none` | 15 | 0.885716 | 0.321179 | -0.564537 |
+
+The ranking of these three systems is unchanged. Across 45 pairs, scores fell
+by 0.557282 on average, with changes from -0.669797 to -0.443300. These are
+different metrics, so the scale shift is expected and cannot be treated as a
+quality decline. The complete algorithm's 510-token limit also differs from
+the legacy algorithm's full whitespace-word input. This small comparison does
+not establish ranking stability for other systems or studies.
+
+The source project was `3dd112dc-e20e-4dc7-9ab5-a183f00b7486`. The task and
+generation ids, per-pair scores and raw input snapshot remain in the task's
+external evidence directory under `moverscore-faithful/`; the input JSONL SHA-256
+is `1dd7b1a2df5e8e7d0e3fdd2fdb21853f3ed460308e865093d7b2971a30989010`.
+Historical database scores and publication exports were not recomputed.

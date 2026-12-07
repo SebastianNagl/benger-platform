@@ -1,0 +1,501 @@
+{
+  "reference_commit": "0459a3b3b3bd73baa0cc515a355228ee5a2887e0",
+  "reference_source_sha256": "ec61385a57b4aceb7106dca304c05b002ade0cc7690ee3557cd46338a4b649a5",
+  "tolerance": 2e-06,
+  "datasets": [
+    {
+      "name": "english_mnli_bert",
+      "model_name": "authors-mnli-bert",
+      "revision": null,
+      "references": [
+        "The court dismissed the claim.",
+        "The tenant paid the rent.",
+        "The unconstitutionality of the statute was established."
+      ],
+      "hypotheses": [
+        "The judge rejected the lawsuit.",
+        "The landlord received no payment.",
+        "The statute is constitutional."
+      ],
+      "texts": [
+        {
+          "text": "The court dismissed the claim.",
+          "tokens": [
+            "[CLS]",
+            "the",
+            "court",
+            "dismissed",
+            "the",
+            "claim",
+            ".",
+            "[SEP]"
+          ],
+          "ids": [
+            101,
+            1996,
+            2457,
+            7219,
+            1996,
+            4366,
+            1012,
+            102
+          ]
+        },
+        {
+          "text": "The tenant paid the rent.",
+          "tokens": [
+            "[CLS]",
+            "the",
+            "tenant",
+            "paid",
+            "the",
+            "rent",
+            ".",
+            "[SEP]"
+          ],
+          "ids": [
+            101,
+            1996,
+            16713,
+            3825,
+            1996,
+            9278,
+            1012,
+            102
+          ]
+        },
+        {
+          "text": "The unconstitutionality of the statute was established.",
+          "tokens": [
+            "[CLS]",
+            "the",
+            "unconstitutional",
+            "##ity",
+            "of",
+            "the",
+            "statute",
+            "was",
+            "established",
+            ".",
+            "[SEP]"
+          ],
+          "ids": [
+            101,
+            1996,
+            20454,
+            3012,
+            1997,
+            1996,
+            11671,
+            2001,
+            2511,
+            1012,
+            102
+          ]
+        },
+        {
+          "text": "The judge rejected the lawsuit.",
+          "tokens": [
+            "[CLS]",
+            "the",
+            "judge",
+            "rejected",
+            "the",
+            "lawsuit",
+            ".",
+            "[SEP]"
+          ],
+          "ids": [
+            101,
+            1996,
+            3648,
+            5837,
+            1996,
+            9870,
+            1012,
+            102
+          ]
+        },
+        {
+          "text": "The landlord received no payment.",
+          "tokens": [
+            "[CLS]",
+            "the",
+            "landlord",
+            "received",
+            "no",
+            "payment",
+            ".",
+            "[SEP]"
+          ],
+          "ids": [
+            101,
+            1996,
+            18196,
+            2363,
+            2053,
+            7909,
+            1012,
+            102
+          ]
+        },
+        {
+          "text": "The statute is constitutional.",
+          "tokens": [
+            "[CLS]",
+            "the",
+            "statute",
+            "is",
+            "constitutional",
+            ".",
+            "[SEP]"
+          ],
+          "ids": [
+            101,
+            1996,
+            11671,
+            2003,
+            6543,
+            1012,
+            102
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "n_gram": 1,
+          "remove_subwords": true,
+          "stop_words": [],
+          "expected": [
+            0.5679974667956069,
+            0.09896479522484203,
+            0.23393414578598548
+          ],
+          "live_implementation": [
+            0.5679973078506518,
+            0.09896451707117071,
+            0.23393415373263693
+          ],
+          "max_abs_error": 2.781536713181154e-07
+        },
+        {
+          "n_gram": 2,
+          "remove_subwords": true,
+          "stop_words": [],
+          "expected": [
+            0.6050940114721636,
+            0.21654226145303967,
+            0.3513229279288824
+          ],
+          "live_implementation": [
+            0.6050938922631606,
+            0.2165420727054338,
+            0.3513229080606578
+          ],
+          "max_abs_error": 1.8874760587817008e-07
+        },
+        {
+          "n_gram": 1,
+          "remove_subwords": false,
+          "stop_words": [],
+          "expected": [
+            0.5679974667956069,
+            0.09896479522484203,
+            0.1992852681652153
+          ],
+          "live_implementation": [
+            0.5679973078506518,
+            0.09896451707117071,
+            0.1992851886935023
+          ],
+          "max_abs_error": 2.781536713181154e-07
+        },
+        {
+          "n_gram": 2,
+          "remove_subwords": false,
+          "stop_words": [
+            "the",
+            "die"
+          ],
+          "expected": [
+            0.646147943017775,
+            0.2591511460772603,
+            0.34133342286704416
+          ],
+          "live_implementation": [
+            0.6461478238087721,
+            0.2591509871319948,
+            0.3413333731966621
+          ],
+          "max_abs_error": 1.5894526550486177e-07
+        }
+      ],
+      "checkpoint_sha256": "4d4c649edd9ada5d88e898eae818a4a25374b639957834ca61809e08de7c0b6c"
+    },
+    {
+      "name": "german_multilingual_bert",
+      "model_name": "bert-base-multilingual-cased",
+      "revision": "3f076fdb1ab68d5b2880cb87a0886f315b8146f8",
+      "references": [
+        "Das Gericht wies die Klage ab.",
+        "Der Mieter zahlte die Miete.",
+        "Die Polizei durchsucht die Wohnung."
+      ],
+      "hypotheses": [
+        "Der Richter lehnte die Klage ab.",
+        "Der Vermieter erhielt kein Geld.",
+        "Die Polizei darf die Wohnung nicht durchsuchen."
+      ],
+      "texts": [
+        {
+          "text": "Das Gericht wies die Klage ab.",
+          "tokens": [
+            "[CLS]",
+            "das",
+            "geri",
+            "##cht",
+            "wies",
+            "die",
+            "kl",
+            "##age",
+            "ab",
+            ".",
+            "[SEP]"
+          ],
+          "ids": [
+            101,
+            10242,
+            31644,
+            11640,
+            98287,
+            10128,
+            83617,
+            12276,
+            11357,
+            119,
+            102
+          ]
+        },
+        {
+          "text": "Der Mieter zahlte die Miete.",
+          "tokens": [
+            "[CLS]",
+            "der",
+            "mi",
+            "##eter",
+            "za",
+            "##hlt",
+            "##e",
+            "die",
+            "mi",
+            "##ete",
+            ".",
+            "[SEP]"
+          ],
+          "ids": [
+            101,
+            10118,
+            12132,
+            28647,
+            10339,
+            59926,
+            10112,
+            10128,
+            12132,
+            14766,
+            119,
+            102
+          ]
+        },
+        {
+          "text": "Die Polizei durchsucht die Wohnung.",
+          "tokens": [
+            "[CLS]",
+            "die",
+            "poli",
+            "##zei",
+            "durch",
+            "##sucht",
+            "die",
+            "wo",
+            "##hnung",
+            ".",
+            "[SEP]"
+          ],
+          "ids": [
+            101,
+            10128,
+            91929,
+            53228,
+            10714,
+            79024,
+            10128,
+            12796,
+            42680,
+            119,
+            102
+          ]
+        },
+        {
+          "text": "Der Richter lehnte die Klage ab.",
+          "tokens": [
+            "[CLS]",
+            "der",
+            "rich",
+            "##ter",
+            "lehnte",
+            "die",
+            "kl",
+            "##age",
+            "ab",
+            ".",
+            "[SEP]"
+          ],
+          "ids": [
+            101,
+            10118,
+            33250,
+            10877,
+            104770,
+            10128,
+            83617,
+            12276,
+            11357,
+            119,
+            102
+          ]
+        },
+        {
+          "text": "Der Vermieter erhielt kein Geld.",
+          "tokens": [
+            "[CLS]",
+            "der",
+            "ver",
+            "##mie",
+            "##ter",
+            "erhielt",
+            "kein",
+            "geld",
+            ".",
+            "[SEP]"
+          ],
+          "ids": [
+            101,
+            10118,
+            16719,
+            18485,
+            10877,
+            13946,
+            23378,
+            56228,
+            119,
+            102
+          ]
+        },
+        {
+          "text": "Die Polizei darf die Wohnung nicht durchsuchen.",
+          "tokens": [
+            "[CLS]",
+            "die",
+            "poli",
+            "##zei",
+            "darf",
+            "die",
+            "wo",
+            "##hnung",
+            "nicht",
+            "durch",
+            "##suchen",
+            ".",
+            "[SEP]"
+          ],
+          "ids": [
+            101,
+            10128,
+            91929,
+            53228,
+            57977,
+            10128,
+            12796,
+            42680,
+            10726,
+            10714,
+            80522,
+            119,
+            102
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "n_gram": 1,
+          "remove_subwords": true,
+          "stop_words": [],
+          "expected": [
+            0.648847810213768,
+            0.40372819413887495,
+            0.5801566017120745
+          ],
+          "live_implementation": [
+            0.6488476680018297,
+            0.4037282247126176,
+            0.5801564149921714
+          ],
+          "max_abs_error": 1.8671990309471198e-07
+        },
+        {
+          "n_gram": 2,
+          "remove_subwords": true,
+          "stop_words": [],
+          "expected": [
+            0.7041457567616864,
+            0.51314276694526,
+            0.6842239557625116
+          ],
+          "live_implementation": [
+            0.7041456273092179,
+            0.5131427487349906,
+            0.6842238263298023
+          ],
+          "max_abs_error": 1.2945246852247294e-07
+        },
+        {
+          "n_gram": 1,
+          "remove_subwords": false,
+          "stop_words": [],
+          "expected": [
+            0.6402137702766579,
+            0.41773575452455924,
+            0.6397034912495501
+          ],
+          "live_implementation": [
+            0.6402137156933534,
+            0.41773567273564416,
+            0.6397034688371743
+          ],
+          "max_abs_error": 8.178891508503483e-08
+        },
+        {
+          "n_gram": 2,
+          "remove_subwords": false,
+          "stop_words": [
+            "the",
+            "die"
+          ],
+          "expected": [
+            0.710615839998515,
+            0.5514727890902758,
+            0.7292105176168702
+          ],
+          "live_implementation": [
+            0.7106156279794937,
+            0.5514727437853183,
+            0.7292102618139442
+          ],
+          "max_abs_error": 2.5580292595250853e-07
+        }
+      ],
+      "checkpoint_sha256": null
+    }
+  ]
+}

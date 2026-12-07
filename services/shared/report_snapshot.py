@@ -135,7 +135,8 @@ _METRIC_NAMES = {
     "chrf": "chrF",
     "exact_match": "Exact Match",
     "bertscore": "BERTScore",
-    "moverscore": "MoverScore",
+    "moverscore": "MoverScore (Zhao et al., 2019)",
+    "word_mover_legacy": "Word-level mover distance (legacy)",
     "semantic_similarity": "Semantic Similarity",
     "accuracy": "Accuracy",
     "precision": "Precision",
@@ -165,7 +166,7 @@ def _category(metric: str) -> str:
         return "human"
     if metric.startswith("llm_judge_"):
         return "llm_judge"
-    if metric in {"bertscore", "moverscore", "semantic_similarity"}:
+    if metric in {"bertscore", "moverscore", "word_mover_legacy", "semantic_similarity"}:
         return "semantic"
     if metric in {"accuracy", "precision", "recall", "f1"}:
         return "classification"

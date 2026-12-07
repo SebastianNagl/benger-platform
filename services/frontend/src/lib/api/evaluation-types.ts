@@ -140,6 +140,13 @@ export interface MetricParameters {
   // For FactCC
   method?: 'summac' | 'factcc'
 
+  // For faithful MoverScore (corpus IDF is frozen by a batch run)
+  model_name?: string
+  revision?: string
+  n_gram?: number
+  remove_subwords?: boolean
+  stop_words?: string[]
+
   // For semantic similarity
   model?: string
 
@@ -1444,8 +1451,21 @@ export const METRIC_DEFINITIONS: Record<string, AvailableMetric> = {
     name: 'moverscore',
     displayNameKey: 'evaluation.methodSelector.metricName.moverscore',
     descriptionKey: 'evaluation.methodSelector.metricDesc.moverscore',
-    display_name: 'MoverScore',
-    description: "Earth Mover's Distance on embeddings",
+    display_name: 'MoverScore (Zhao et al., 2019)',
+    description: "Zhao et al. (2019): contextual multilingual BERT with corpus IDF",
+    category: 'Semantic Metrics',
+    status: 'stable',
+    supports_parameters: false,
+    display_scale: 'raw',
+    summable: false,
+    immediate_delayed: true,
+  },
+  word_mover_legacy: {
+    name: 'word_mover_legacy',
+    displayNameKey: 'evaluation.methodSelector.metricName.word_mover_legacy',
+    descriptionKey: 'evaluation.methodSelector.metricDesc.word_mover_legacy',
+    display_name: 'Word-level mover distance (legacy)',
+    description: "Historical whitespace-word embedding transport",
     category: 'Semantic Metrics',
     status: 'stable',
     supports_parameters: false,
@@ -1625,7 +1645,7 @@ export const GROUPED_METRICS: MetricCategory[] = [
     description: 'Embedding-based semantic comparison',
     nameKey: 'evaluation.methodSelector.category.semantic',
     descriptionKey: 'evaluation.methodSelector.categoryDesc.semanticSimilarity',
-    metrics: ['semantic_similarity', 'bertscore', 'moverscore'],
+    metrics: ['semantic_similarity', 'bertscore', 'moverscore', 'word_mover_legacy'],
   },
   {
     name: 'Factuality Metrics',
