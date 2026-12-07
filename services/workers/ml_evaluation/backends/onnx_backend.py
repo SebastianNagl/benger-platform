@@ -84,7 +84,7 @@ class ONNXBERTScoreBackend(BERTScoreBackend):
         return self._embedding_backend
 
     def compute(
-        self, candidates: List[str], references: List[str], lang: str = "en"
+        self, candidates: List[str], references: List[str], lang: str = "en", **options
     ) -> Tuple[float, float, float]:
         """
         Compute BERTScore using ONNX model.
@@ -97,6 +97,12 @@ class ONNXBERTScoreBackend(BERTScoreBackend):
         Returns:
             Tuple of (precision, recall, f1)
         """
+        if options:
+            raise ValueError(
+                "The pooled ONNX BERTScore backend does not support explicit "
+                f"model or layer controls ({', '.join(sorted(options))}). "
+                "Use native PyTorch BERTScore for model_type or num_layers."
+            )
         backend = self._get_embedding_backend()
 
         # Get embeddings

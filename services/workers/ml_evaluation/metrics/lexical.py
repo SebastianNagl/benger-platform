@@ -5,7 +5,7 @@ Covers bleu / rouge / meteor / chrf / edit_distance. Extracted from
 (canonical home is the hierarchical family); the class shim re-routes.
 """
 
-from typing import Any, Dict, Optional
+from typing import Any
 
 import sacrebleu
 from nltk.translate.bleu_score import SmoothingFunction, sentence_bleu
@@ -14,7 +14,7 @@ from rouge_score import rouge_scorer
 
 
 def compute_text_similarity(
-    ev, metric_name: str, gt: str, pred: str, parameters: Optional[Dict[str, Any]] = None
+    ev, metric_name: str, gt: str, pred: str, parameters: dict[str, Any] | None = None
 ) -> float:
     """
     Compute text similarity metrics with configurable parameters.

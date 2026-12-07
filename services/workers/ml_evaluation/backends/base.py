@@ -35,7 +35,7 @@ class BERTScoreBackend(ABC):
 
     @abstractmethod
     def compute(
-        self, candidates: List[str], references: List[str], lang: str = "en"
+        self, candidates: List[str], references: List[str], lang: str = "en", **options
     ) -> Tuple[float, float, float]:
         """
         Compute BERTScore precision, recall, F1.
@@ -44,6 +44,8 @@ class BERTScoreBackend(ABC):
             candidates: List of candidate texts
             references: List of reference texts
             lang: Language code (e.g., "en", "de")
+            options: Explicit model_type / num_layers controls. Backends must
+                apply these controls or raise instead of silently ignoring them.
 
         Returns:
             Tuple of (precision, recall, f1) as floats

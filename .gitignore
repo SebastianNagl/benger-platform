@@ -208,6 +208,7 @@ targeted_fix.py
 # Unignore the recorded provider response fixtures (reasoning capture tests)
 !services/workers/tests/fixtures/provider_reasoning/*.json
 !services/workers/tests/fixtures/meteor_parameters.json
+!services/workers/tests/fixtures/semantic_parameters.json
 # Unignore the label-config fixtures (existing-config corpus, Repeater cases)
 !services/api/tests/fixtures/label_config/*.json
 

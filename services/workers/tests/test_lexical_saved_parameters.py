@@ -9,10 +9,8 @@ import json
 from pathlib import Path
 
 import pytest
-from nltk.translate.meteor_score import meteor_score
-
 from ml_evaluation.sample_evaluator import SampleEvaluator
-
+from nltk.translate.meteor_score import meteor_score
 
 METEOR_CASES = json.loads(
     (Path(__file__).parent / "fixtures" / "meteor_parameters.json").read_text()
@@ -29,13 +27,12 @@ def test_meteor_defaults_preserve_stored_scores(evaluator, case):
     reference, prediction = case["reference"], case["prediction"]
     # Pin both old NLTK behavior and the app's implicit and saved defaults to
     # the independently calculated stored score.
-    assert meteor_score([reference.lower().split()], prediction.lower().split()) == pytest.approx(
-        case["default_score"]
-    )
+    legacy_score = meteor_score([reference.lower().split()], prediction.lower().split())
+    assert legacy_score == pytest.approx(case["default_score"])
     for parameters in (None, {}, {"alpha": 0.9, "beta": 3, "gamma": 0.5}):
         assert evaluator._compute_metric(
             "meteor", reference, prediction, "text", parameters
-        ) == pytest.approx(case["default_score"])
+        ) == legacy_score
 
 
 @pytest.mark.parametrize(
