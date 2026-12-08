@@ -107,12 +107,7 @@ describe('MetricStep: translated metric catalogue', () => {
         immediateEvaluation
       />,
     )
-    for (const metric of [
-      'bertscore',
-      'semantic_similarity',
-      'moverscore',
-      'factcc',
-    ]) {
+    for (const metric of ['bertscore', 'semantic_similarity', 'moverscore']) {
       expect(screen.getByTestId(`metric-button-${metric}`)).toHaveTextContent(
         'Batch only',
       )
@@ -122,6 +117,8 @@ describe('MetricStep: translated metric catalogue', () => {
     )
     // Still offered: batch evaluation runs them.
     expect(screen.getByTestId('metric-button-bertscore')).toBeEnabled()
+    // A withdrawn metric is offered nowhere.
+    expect(screen.queryByTestId('metric-button-factcc')).toBeNull()
     unmount()
     render(<MetricStep selectedMetric="" onSelectMetric={jest.fn()} />)
     expect(screen.queryByText('Batch only')).not.toBeInTheDocument()

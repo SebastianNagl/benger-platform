@@ -58,9 +58,9 @@ FIXED_NAMES = {
 WITHDRAWN = ("factcc", "qags", "coherence")
 CONFIG_ID_SUFFIX = "-cased"
 
-# What was computed: every metric id here moves to its legacy id.
+# What was computed: every metric id here moves to its legacy id. Task
+# results move in bulk SQL (_relabel_task_results).
 RECORD_COLUMNS = {
-    "task_evaluations": {"metrics"},
     "evaluation_runs": {"metrics", "eval_metadata", "evaluation_type_ids"},
     "evaluation_judge_runs": {"metric_parameters_snapshot"},
     "project_reports": {"content"},
@@ -143,24 +143,52 @@ def _rows(bind, table, column, primary_key):
     # Identifiers come from the fixed table lists and the inspected schema.
     quote = bind.dialect.identifier_preparer.quote
     t, c, k = map(quote, (table, column, primary_key))
-    if table == "task_evaluations":
-        # Avoid de-TOASTing every large judge result: the narrow,
-        # trigger-kept mirror owns the metric keys.
-        if sa.inspect(bind).has_table("task_evaluation_metric_keys"):
-            predicate = (
-                f"{k} IN (SELECT task_evaluation_id FROM task_evaluation_metric_keys "
-                "WHERE metric_keys ?| :metrics)"
-            )
-        else:
-            predicate = f"{c} ?| :metrics"
-        params = {"metrics": list(LEGACY_IDS)}
+    rows = bind.execute(
+        sa.text(f"SELECT {k}, {c} FROM {t} WHERE CAST({c} AS text) ~ :pattern"),
+        {"pattern": '"([^"|]*\\|)?(bertscore|semantic_similarity)"'},
+    ).fetchall()
+    return t, c, k, rows
+
+
+def _relabel_task_results(bind):
+    """Move each metric's task results to its legacy id in one statement per
+    metric: the key, and the ``method`` its result dict names. Scores and
+    every other key of the row stay. Tens of thousands of rows would take
+    minutes one by one, past the migration job's deadline."""
+    if "task_evaluations" not in set(sa.inspect(bind).get_table_names()):
+        return
+    if sa.inspect(bind).has_table("task_evaluation_metric_keys"):
+        # The narrow, trigger-kept mirror owns the metric keys; reading it
+        # avoids de-TOASTing every large judge result.
+        where = (
+            "id IN (SELECT task_evaluation_id FROM task_evaluation_metric_keys "
+            "WHERE metric_keys ? :old) AND metrics ? :old"
+        )
     else:
-        predicate = f"CAST({c} AS text) ~ :pattern"
-        params = {"pattern": '"([^"|]*\\|)?(bertscore|semantic_similarity)"'}
-    sql = sa.text(f"SELECT {k}, {c} FROM {t} WHERE {predicate}")
-    if "metrics" in params:
-        sql = sql.bindparams(sa.bindparam("metrics", type_=sa.ARRAY(sa.Text)))
-    return t, c, k, bind.execute(sql, params).fetchall()
+        where = "metrics ? :old"
+    for old, new in LEGACY_IDS.items():
+        params = {"old": old, "new": new}
+        collisions = bind.execute(
+            sa.text(f"SELECT count(*) FROM task_evaluations WHERE {where} AND metrics ? :new"),
+            params,
+        ).scalar()
+        if collisions:
+            raise ValueError(f"Metric key collision at {new} in {collisions} task result(s)")
+        moved = bind.execute(
+            sa.text(f"""
+            UPDATE task_evaluations
+            SET metrics = (metrics - CAST(:old AS text)) || jsonb_build_object(
+                CAST(:new AS text),
+                CASE WHEN jsonb_typeof(metrics -> CAST(:old AS text)) = 'object'
+                      AND metrics -> CAST(:old AS text) ? 'method'
+                     THEN jsonb_set(metrics -> CAST(:old AS text), '{{method}}',
+                                    to_jsonb(CAST(:new AS text)))
+                     ELSE metrics -> CAST(:old AS text) END)
+            WHERE {where}
+        """),
+            params,
+        ).rowcount
+        logger.info("184: task_evaluations.metrics: %d %s result(s) moved to %s", moved, old, new)
 
 
 def _rewrite(bind, table, column, primary_key, transform, describe=None):
@@ -245,12 +273,13 @@ def upgrade():
             {"ids": list(WITHDRAWN)},
         )
 
+    _relabel_task_results(bind)
+    # task_evaluation_metric_keys is refreshed by its metrics UPDATE trigger.
     _each_column(
         bind,
         RECORD_COLUMNS,
         lambda table, column, key: _rewrite(bind, table, column, key, relabel_record),
     )
-    # task_evaluation_metric_keys is refreshed by its metrics UPDATE trigger.
 
     def log_moved(table, column):
         def describe(row_id, value):

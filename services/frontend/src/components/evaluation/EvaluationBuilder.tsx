@@ -49,6 +49,7 @@ import {
   getMetricDefinitions,
   HUMAN_FIELD_PREFIX,
   isMetricImmediateEligible,
+  isMetricWithdrawn,
   LLM_JUDGE_TEMPLATES,
   metricDisplayName,
   MODEL_FIELD_PREFIX,
@@ -1874,40 +1875,6 @@ export function EvaluationBuilder({
                   }))
                 }
               />
-            ) : newEvaluation.metric === 'factcc' ? (
-              <div>
-                <label className="mb-2 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
-                  {t('evaluationBuilder.parameters.factcc.method')}
-                </label>
-                <Select
-                  value={newEvaluation.metric_parameters.method || 'summac'}
-                  onValueChange={(v) =>
-                    setNewEvaluation((prev) => ({
-                      ...prev,
-                      metric_parameters: {
-                        ...prev.metric_parameters,
-                        method: v,
-                      },
-                    }))
-                  }
-                >
-                  <SelectTrigger>
-                    <SelectValue
-                      placeholder={t(
-                        'evaluationBuilder.placeholders.factccMethod',
-                      )}
-                    />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="summac">
-                      {t('evaluationBuilder.parameters.factcc.summac')}
-                    </SelectItem>
-                    <SelectItem value="factcc">
-                      {t('evaluationBuilder.parameters.factcc.original')}
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
             ) : (
               (() => {
                 // Last-resort: extended packages may register a per-metric editor
@@ -2096,6 +2063,9 @@ export function EvaluationBuilder({
               const references = metricDef?.reference_free
                 ? t('evaluationBuilder.review.noReferenceNeeded')
                 : (evaluation.reference_fields ?? []).join(', ')
+              // A withdrawn metric's config stays but never runs (the run
+              // endpoint and the worker skip it): say so, like disabled.
+              const withdrawn = isMetricWithdrawn(evaluation.metric)
               return (
                 <li
                   key={evaluation.id}
@@ -2103,7 +2073,7 @@ export function EvaluationBuilder({
                   data-testid="evaluation-method-row"
                 >
                   <div
-                    className={`min-w-0 flex-1 ${!evaluation.enabled ? 'opacity-50' : ''}`}
+                    className={`min-w-0 flex-1 ${!evaluation.enabled || withdrawn ? 'opacity-50' : ''}`}
                   >
                     <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                       <span className="truncate font-medium text-zinc-900 dark:text-zinc-100">
@@ -2121,9 +2091,20 @@ export function EvaluationBuilder({
                       )}
                       {immediateEvaluation &&
                         evaluation.enabled &&
+                        !withdrawn &&
                         !isMetricImmediateEligible(evaluation.metric) && (
                           <BatchOnlyBadge metric={evaluation.metric} />
                         )}
+                      {withdrawn && (
+                        <Badge
+                          variant="warning"
+                          className="text-[10px]"
+                          title={t('evaluationBuilder.list.withdrawnHint')}
+                          data-testid={`metric-withdrawn-${evaluation.metric}`}
+                        >
+                          {t('evaluationBuilder.list.withdrawn')}
+                        </Badge>
+                      )}
                     </div>
                     <p
                       className="mt-0.5 truncate text-xs text-zinc-500 dark:text-zinc-400"
@@ -2156,16 +2137,20 @@ export function EvaluationBuilder({
                         onChange={() => {}}
                       />
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => handleEditEvaluation(evaluation)}
-                      className="rounded-md p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-emerald-600 focus:ring-2 focus:ring-emerald-500 focus:outline-none dark:hover:bg-zinc-800 dark:hover:text-emerald-400"
-                      title={t('common.edit')}
-                      aria-label={`${t('common.edit')}: ${name}`}
-                      data-testid="evaluation-method-edit"
-                    >
-                      <PencilIcon className="h-4 w-4" />
-                    </button>
+                    {/* A withdrawn metric is offered nowhere, so its config
+                        cannot be edited; it can only be removed. */}
+                    {!withdrawn && (
+                      <button
+                        type="button"
+                        onClick={() => handleEditEvaluation(evaluation)}
+                        className="rounded-md p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-emerald-600 focus:ring-2 focus:ring-emerald-500 focus:outline-none dark:hover:bg-zinc-800 dark:hover:text-emerald-400"
+                        title={t('common.edit')}
+                        aria-label={`${t('common.edit')}: ${name}`}
+                        data-testid="evaluation-method-edit"
+                      >
+                        <PencilIcon className="h-4 w-4" />
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => handleRemoveEvaluation(evaluation.id)}

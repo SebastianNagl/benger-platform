@@ -4682,7 +4682,8 @@
       "runDisabledNoStructures": "Sélectionner au moins une structure de prompt",
       "selectStructures": "Structures de prompt",
       "oneStructureSelected": "1 structure de prompt sélectionnée",
-      "structuresSelected": "{count} structures de prompt sélectionnées"
+      "structuresSelected": "{count} structures de prompt sélectionnées",
+      "withdrawnNotRun": "Non exécuté, retiré : {names}"
     },
     "methodSelector": {
       "category": {
@@ -4725,13 +4726,15 @@
         "meteor": "METEOR",
         "chrf": "chrF",
         "exactMatch": "Correspondance exacte",
-        "bertscore": "BERTScore",
+        "bertscore": "BERTScore (Zhang et al., 2020)",
+        "bertscore_lowercased_legacy": "BERTScore sur texte en minuscules (ancienne méthode)",
         "moverscore": "MoverScore (Zhao et al., 2019)",
         "word_mover_legacy": "Distance de transport par mots (ancienne méthode)",
         "semanticSimilarity": "Similarité sémantique",
-        "factcc": "FactCC",
-        "qags": "QAGS",
-        "coherence": "Cohérence",
+        "semantic_similarity_lowercased_legacy": "Similarité sémantique sur texte en minuscules (ancienne méthode)",
+        "factcc": "FactCC (retiré)",
+        "qags": "QAGS (retiré)",
+        "coherence": "Cohérence (retirée)",
         "accuracy": "Exactitude",
         "precision": "Précision",
         "recall": "Rappel",
@@ -4750,13 +4753,15 @@
         "rouge": "ROUGE-L avec plus longue sous-séquence commune (configurable)",
         "meteor": "METEOR avec racinisation et appariement des synonymes (configurable)",
         "chrf": "Score F sur les n-grammes de caractères pour les langues morphologiquement riches (configurable)",
-        "bertscore": "Similarité sémantique fondée sur BERT",
+        "bertscore": "Similarité BERT au niveau des tokens avec le paquet bert_score : BERT multilingue sensible à la casse, couche 9, F1 recalibré sur la référence allemande (peut être négatif). Lit les 512 premiers tokens de chaque texte.",
+        "bertscore_lowercased_legacy": "Résultats historiques de BERTScore calculés sur du texte en minuscules ; non comparables avec BERTScore.",
         "moverscore": "Embeddings BERT contextuels avec IDF sur l'ensemble des réponses du projet (Zhao et al., 2019). Évaluation par lot uniquement, car une seule soumission ne forme pas de corpus.",
         "word_mover_legacy": "Transport historique d'embeddings de mots séparés par des espaces",
-        "factcc": "Vérification de la cohérence factuelle des résumés",
-        "qags": "Qualité des résumés évaluée par questions-réponses",
-        "semanticSimilarity": "Similarité cosinus des embeddings",
-        "coherence": "Cohérence et fluidité du texte",
+        "factcc": "Retiré : il calculait une variante de SummaC au lieu de FactCC. Résultats historiques uniquement, n'est plus calculé.",
+        "qags": "Retiré : il utilisait un générateur de questions non entraîné. Résultats historiques uniquement, n'est plus calculé.",
+        "semanticSimilarity": "Similarité cosinus des embeddings de phrases (paraphrase-multilingual-MiniLM-L12-v2). Lit les 128 premiers tokens de chaque texte.",
+        "semantic_similarity_lowercased_legacy": "Résultats historiques de similarité sémantique calculés sur du texte en minuscules ; non comparables avec la similarité sémantique.",
+        "coherence": "Retirée : ce n'est pas la méthode de grille d'entités citée. Résultats historiques uniquement, n'est plus calculée.",
         "llmJudgeClassic": "Évaluation selon des dimensions prédéfinies (utilité, exactitude, fluidité, etc.)",
         "llmJudgeCustom": "Créez une évaluation entièrement personnalisée avec votre propre prompt et vos propres critères",
         "llmJudgeFalloesung": "Évaluation d'examens juridiques allemands avec une grille de 10 dimensions et des points de note",
@@ -5606,11 +5611,6 @@
         "wordOrder3": "3 (avec trigrammes)",
         "wordOrder4": "4 (avec 4-grammes)"
       },
-      "factcc": {
-        "method": "Méthode de factualité",
-        "summac": "SummaC (recommandé)",
-        "original": "FactCC d'origine"
-      },
       "dimensions": "Dimensions d'évaluation",
       "totalMax": "Maximum total",
       "dimensionsHint": "Définissez des dimensions pondérées pour passer le juge LLM en mode multidimensionnel à appel unique. Le juge renvoie alors un JSON avec un score par dimension (chacun plafonné à son max_score) et un total_score. Laissez max_score vide pour toutes les dimensions afin de conserver l'ancienne notation de 1 à 5 par critère.",
@@ -5655,13 +5655,14 @@
       "bleuSmoothing": "Choisir la méthode de lissage...",
       "rougeVariant": "Choisir la variante ROUGE...",
       "chrfCharOrder": "Choisir l'ordre des n-grammes de caractères...",
-      "chrfWordOrder": "Choisir l'ordre des n-grammes de mots...",
-      "factccMethod": "Choisir la méthode de factualité..."
+      "chrfWordOrder": "Choisir l'ordre des n-grammes de mots..."
     },
     "list": {
       "predictions": "Prédictions :",
       "references": "Références :",
-      "disabled": "désactivée"
+      "disabled": "désactivée",
+      "withdrawn": "Retiré : ne s'exécute plus",
+      "withdrawnHint": "Cette métrique ne calculait pas ce que son nom indique et a été retirée. Les résultats antérieurs restent lisibles ; supprimez la méthode ou gardez-la pour référence."
     },
     "emptyState": {
       "title": "Aucune évaluation configurée pour l'instant.",

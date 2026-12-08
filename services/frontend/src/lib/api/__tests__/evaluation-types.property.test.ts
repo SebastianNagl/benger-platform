@@ -50,6 +50,7 @@ import {
   isHumanField,
   isMetricImmediateDelayed,
   isMetricImmediateEligible,
+  isMetricWithdrawn,
   isModelField,
   isSpecialFieldValue,
   METRIC_DEFINITIONS,
@@ -298,10 +299,13 @@ describe('display-scale resolution — properties', () => {
       meteor: '0-1',
       chrf: '0-1',
       exact_match: '0-1',
-      bertscore: '0-1',
+      // Baseline-rescaled F1 can be negative.
+      bertscore: 'raw',
+      bertscore_lowercased_legacy: 'raw',
       moverscore: 'raw',
       word_mover_legacy: '0-1',
       semantic_similarity: '0-1',
+      semantic_similarity_lowercased_legacy: '0-1',
       factcc: '0-1',
       qags: '0-1',
       coherence: '0-1',
@@ -337,8 +341,9 @@ describe('display-scale resolution — properties', () => {
       },
     )
 
-    // The semantic and factuality metrics never run in the grading on
-    // submit; every other core metric does, and none arrives later.
+    // The semantic metrics (with their historical labels) and the withdrawn
+    // factuality metrics never run in the grading on submit; every other
+    // core metric does, and none arrives later.
     it('exactly the shared batch-only metrics opt out of the grading on submit', () => {
       const { metrics } = JSON.parse(
         fs.readFileSync(BATCH_ONLY_CONTRACT, 'utf-8'),
@@ -666,13 +671,29 @@ describe('static metric tables — structural invariants', () => {
     // No metric appears in two groups.
     expect(new Set(grouped).size).toBe(grouped.length)
     // Every defined metric is grouped (no orphan that would vanish from the
-    // UI), except the legacy word-level metric: it only labels historical
-    // results (migration 182), so new configs cannot select it.
-    const historicalOnly = new Set(['word_mover_legacy'])
+    // UI), except the labels of historical results (migrations 182 and 184)
+    // and the withdrawn metrics: new configs cannot select them.
+    const notOffered = new Set([
+      'word_mover_legacy',
+      'bertscore_lowercased_legacy',
+      'semantic_similarity_lowercased_legacy',
+      'factcc',
+      'qags',
+      'coherence',
+    ])
     for (const key of Object.keys(METRIC_DEFINITIONS)) {
-      if (!historicalOnly.has(key)) expect(grouped).toContain(key)
+      if (notOffered.has(key)) expect(grouped).not.toContain(key)
+      else expect(grouped).toContain(key)
     }
-    expect(grouped).not.toContain('word_mover_legacy')
+  })
+
+  it('exactly FactCC, QAGS and Coherence are withdrawn (metric_filters.WITHDRAWN_METRICS)', () => {
+    const withdrawn = Object.keys(METRIC_DEFINITIONS)
+      .filter((key) => isMetricWithdrawn(key))
+      .sort()
+    expect(withdrawn).toEqual(['coherence', 'factcc', 'qags'])
+    expect(isMetricWithdrawn('bertscore')).toBe(false)
+    expect(isMetricWithdrawn('not_a_metric')).toBe(false)
   })
 
   it("every core metric's declared display_scale is a valid token", () => {

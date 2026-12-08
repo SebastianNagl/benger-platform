@@ -4682,7 +4682,8 @@
       "runDisabledNoStructures": "Mindestens eine Prompt-Struktur auswählen",
       "selectStructures": "Prompt-Strukturen",
       "oneStructureSelected": "1 Prompt-Struktur ausgewählt",
-      "structuresSelected": "{count} Prompt-Strukturen ausgewählt"
+      "structuresSelected": "{count} Prompt-Strukturen ausgewählt",
+      "withdrawnNotRun": "Läuft nicht, zurückgezogen: {names}"
     },
     "methodSelector": {
       "category": {
@@ -4725,13 +4726,15 @@
         "meteor": "METEOR",
         "chrf": "chrF",
         "exactMatch": "Exakte Übereinstimmung",
-        "bertscore": "BERTScore",
+        "bertscore": "BERTScore (Zhang et al., 2020)",
+        "bertscore_lowercased_legacy": "BERTScore auf kleingeschriebenem Text (Altverfahren)",
         "moverscore": "MoverScore (Zhao et al., 2019)",
         "word_mover_legacy": "Wortbasierte Mover-Distanz (Altverfahren)",
         "semanticSimilarity": "Semantische Ähnlichkeit",
-        "factcc": "FactCC",
-        "qags": "QAGS",
-        "coherence": "Kohärenz",
+        "semantic_similarity_lowercased_legacy": "Semantische Ähnlichkeit auf kleingeschriebenem Text (Altverfahren)",
+        "factcc": "FactCC (zurückgezogen)",
+        "qags": "QAGS (zurückgezogen)",
+        "coherence": "Kohärenz (zurückgezogen)",
         "accuracy": "Genauigkeit",
         "precision": "Präzision",
         "recall": "Recall",
@@ -4750,13 +4753,15 @@
         "rouge": "ROUGE-L mit längster gemeinsamer Teilfolge (konfigurierbar)",
         "meteor": "METEOR mit Stemming und Synonymabgleich (konfigurierbar)",
         "chrf": "Zeichen-N-Gramm-F-Score für morphologisch reiche Sprachen (konfigurierbar)",
-        "bertscore": "BERT-basierte semantische Ähnlichkeit",
+        "bertscore": "Token-basierte BERT-Ähnlichkeit mit dem Paket bert_score: mehrsprachiges BERT mit Groß- und Kleinschreibung, Schicht 9, F1 mit der deutschen Baseline reskaliert (kann negativ sein). Liest die ersten 512 Tokens jedes Textes.",
+        "bertscore_lowercased_legacy": "Historische BERTScore-Ergebnisse, berechnet auf kleingeschriebenem Text; nicht mit BERTScore vergleichbar.",
         "moverscore": "Kontextuelle BERT-Embeddings mit IDF über alle Antworten des Projekts (Zhao et al., 2019). Nur in der Batch-Evaluation, da eine einzelne Abgabe keinen Korpus bildet.",
         "word_mover_legacy": "Historischer Embedding-Transport über Leerzeichen-Wörter",
-        "factcc": "Faktuelle Konsistenzprüfung für Zusammenfassungen",
-        "qags": "Frage-Antwort-basierte Zusammenfassungsqualität",
-        "semanticSimilarity": "Kosinus-Ähnlichkeit von Embeddings",
-        "coherence": "Textkohärenz und -fluss",
+        "factcc": "Zurückgezogen: Es berechnete eine SummaC-Variante statt FactCC. Nur historische Ergebnisse, wird nicht mehr berechnet.",
+        "qags": "Zurückgezogen: Es nutzte einen untrainierten Fragengenerator. Nur historische Ergebnisse, wird nicht mehr berechnet.",
+        "semanticSimilarity": "Kosinus-Ähnlichkeit von Satz-Embeddings (paraphrase-multilingual-MiniLM-L12-v2). Liest die ersten 128 Tokens jedes Textes.",
+        "semantic_similarity_lowercased_legacy": "Historische Ergebnisse der semantischen Ähnlichkeit, berechnet auf kleingeschriebenem Text; nicht mit der semantischen Ähnlichkeit vergleichbar.",
+        "coherence": "Zurückgezogen: Es ist nicht das zitierte Entity-Grid-Verfahren. Nur historische Ergebnisse, wird nicht mehr berechnet.",
         "llmJudgeClassic": "Evaluierung anhand vordefinierter Dimensionen (Hilfsbereitschaft, Korrektheit, Fluss usw.)",
         "llmJudgeCustom": "Erstelle eine vollständig benutzerdefinierte Evaluierung mit eigenem Prompt und Kriterien",
         "llmJudgeFalloesung": "Bewertung juristischer Klausuren mit einem Schema aus 10 Dimensionen und Notenpunkten",
@@ -5606,11 +5611,6 @@
         "wordOrder3": "3 (mit Trigrammen)",
         "wordOrder4": "4 (mit 4-Grammen)"
       },
-      "factcc": {
-        "method": "Faktizitätsmethode",
-        "summac": "SummaC (empfohlen)",
-        "original": "Ursprüngliches FactCC"
-      },
       "dimensions": "Bewertungsdimensionen",
       "totalMax": "Gesamtmaximum",
       "dimensionsHint": "Definiere gewichtete Dimensionen, um den Judge in den Mehrdimensionen-Modus mit einem einzigen Aufruf zu schalten. Der Judge liefert dann ein JSON mit Punkten pro Dimension (jeweils auf max_score begrenzt) und einem total_score. Lass max_score bei allen Dimensionen leer, um die bisherige 1-5-Bewertung pro Kriterium beizubehalten.",
@@ -5655,13 +5655,14 @@
       "bleuSmoothing": "Glättungsmethode auswählen...",
       "rougeVariant": "ROUGE-Variante auswählen...",
       "chrfCharOrder": "Zeichen-N-Gramm-Ordnung auswählen...",
-      "chrfWordOrder": "Wort-N-Gramm-Ordnung auswählen...",
-      "factccMethod": "Faktizitätsmethode auswählen..."
+      "chrfWordOrder": "Wort-N-Gramm-Ordnung auswählen..."
     },
     "list": {
       "predictions": "Vorhersagen:",
       "references": "Referenzen:",
-      "disabled": "deaktiviert"
+      "disabled": "deaktiviert",
+      "withdrawn": "Zurückgezogen: läuft nicht mehr",
+      "withdrawnHint": "Diese Metrik berechnete nicht, was ihr Name angibt, und wurde zurückgezogen. Frühere Ergebnisse bleiben lesbar; entfernen Sie die Methode oder behalten Sie sie als Hinweis."
     },
     "emptyState": {
       "title": "Noch keine Evaluierungen konfiguriert.",

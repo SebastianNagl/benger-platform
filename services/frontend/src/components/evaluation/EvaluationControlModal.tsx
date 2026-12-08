@@ -13,6 +13,7 @@ import { useI18n } from '@/contexts/I18nContext'
 import { useBillingOrganization } from '@/hooks/useBillingOrganization'
 import { apiClient } from '@/lib/api/client'
 import { apiErrorMessage } from '@/lib/api/errors'
+import { isMetricWithdrawn } from '@/lib/api/evaluation-types'
 import {
   localizedEvalConfigName,
   type ModelNameLookup,
@@ -163,8 +164,20 @@ export function EvaluationControlModal({
   const scopeErrorLoggedRef = useRef(false)
 
   const allConfigs = useMemo(() => evaluationConfigs ?? [], [evaluationConfigs])
+  // A withdrawn metric's config never runs (the run endpoint skips it), so
+  // it is not offered here; the dialog names it below the list instead.
   const enabledConfigs = useMemo(
-    () => allConfigs.filter((c) => c.enabled !== false),
+    () =>
+      allConfigs.filter(
+        (c) => c.enabled !== false && !isMetricWithdrawn(c.metric),
+      ),
+    [allConfigs],
+  )
+  const withdrawnConfigs = useMemo(
+    () =>
+      allConfigs.filter(
+        (c) => c.enabled !== false && isMetricWithdrawn(c.metric),
+      ),
     [allConfigs],
   )
 
@@ -628,6 +641,20 @@ export function EvaluationControlModal({
                         onClearAll={() => setSelectedMetrics([])}
                       />
                     </div>
+                  )}
+                  {withdrawnConfigs.length > 0 && (
+                    <p
+                      className="text-sm text-zinc-600 dark:text-zinc-400"
+                      data-testid="evaluation-withdrawn-not-run"
+                    >
+                      {t('evaluation.controlModal.withdrawnNotRun', {
+                        names: withdrawnConfigs
+                          .map((cfg) =>
+                            configOptionLabel(cfg, allConfigs, t, modelName),
+                          )
+                          .join(', '),
+                      })}
+                    </p>
                   )}
 
                   {/* Model scope (issue #69) */}

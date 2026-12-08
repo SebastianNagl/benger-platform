@@ -94,13 +94,6 @@ const METRIC_CATEGORIES: MetricCategory[] = [
     metrics: ['semantic_similarity', 'bertscore', 'moverscore'],
   },
   {
-    name: 'Factuality & Coherence',
-    nameKey: 'evaluation.methodSelector.category.factuality',
-    descriptionKey: 'evaluation.methodSelector.categoryDesc.factuality',
-    description: 'Content quality evaluation',
-    metrics: ['factcc', 'qags', 'coherence'],
-  },
-  {
     name: 'Structured Data',
     nameKey: 'evaluation.methodSelector.category.structuredData',
     descriptionKey: 'evaluation.methodSelector.categoryDesc.structuredData',

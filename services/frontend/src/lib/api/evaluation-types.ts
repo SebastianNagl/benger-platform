@@ -137,9 +137,6 @@ export interface MetricParameters {
   /** Custom field mappings - maps template variables to task data fields (e.g., {"domain": "$context.jurisdiction"}) */
   field_mappings?: Record<string, string>
 
-  // For FactCC
-  method?: 'summac' | 'factcc'
-
   // For faithful MoverScore (corpus IDF is frozen by a batch run)
   model_name?: string
   revision?: string
@@ -147,8 +144,16 @@ export interface MetricParameters {
   remove_subwords?: boolean
   stop_words?: string[]
 
-  // For semantic similarity
+  // For semantic similarity: the sentence-transformers model
+  // (default paraphrase-multilingual-MiniLM-L12-v2)
   model?: string
+
+  // For BERTScore (defaults: bert-base-multilingual-cased, layer 9, lang de,
+  // rescaled with the German baseline)
+  model_type?: string
+  num_layers?: number
+  lang?: string
+  rescale_with_baseline?: boolean
 
   // Generic parameters
   [key: string]: any
@@ -400,7 +405,10 @@ export interface AvailableMetric {
   /** Optional i18n key for the description, tried before `description`. */
   descriptionKey?: string
   category: string
-  status: 'stable' | 'beta' | 'coming-soon'
+  /** `withdrawn`: the metric did not compute what its name claims; it is
+   * offered nowhere and never runs, and its historical results stay
+   * readable (mirrors `metric_filters.WITHDRAWN_METRICS`). */
+  status: 'stable' | 'beta' | 'coming-soon' | 'withdrawn'
   supports_parameters: boolean
   /** The metric grades the prediction alone (a code such as text_pattern):
    * the wizard skips the reference step and the config saves no reference
@@ -1431,14 +1439,34 @@ export const METRIC_DEFINITIONS: Record<string, AvailableMetric> = {
     name: 'bertscore',
     displayNameKey: 'evaluation.methodSelector.metricName.bertscore',
     descriptionKey: 'evaluation.methodSelector.metricDesc.bertscore',
-    display_name: 'BERTScore',
-    description: 'BERT-based semantic similarity',
+    display_name: 'BERTScore (Zhang et al., 2020)',
+    description:
+      'bert_score F1: multilingual cased BERT, layer 9, rescaled with the German baseline (can be negative). First 512 tokens.',
     category: 'Semantic Metrics',
     status: 'stable',
     supports_parameters: false,
-    display_scale: '0-1',
+    // Baseline-rescaled F1 can be negative: shown as computed, no pass rule.
+    display_scale: 'raw',
     summable: false,
     // Semantic metrics never run on submit (metric_filters.BATCH_ONLY_METRICS).
+    immediate_eligible: false,
+  },
+  // Label of historical results only (migration 184): BERTScore computed on
+  // lowercased text. In no metric group, so never offered, and never
+  // computed (metric_filters.HISTORICAL_METRICS).
+  bertscore_lowercased_legacy: {
+    name: 'bertscore_lowercased_legacy',
+    displayNameKey:
+      'evaluation.methodSelector.metricName.bertscore_lowercased_legacy',
+    descriptionKey:
+      'evaluation.methodSelector.metricDesc.bertscore_lowercased_legacy',
+    display_name: 'BERTScore on lowercased text (legacy)',
+    description: 'Historical BERTScore results computed on lowercased text',
+    category: 'Semantic Metrics',
+    status: 'stable',
+    supports_parameters: false,
+    display_scale: 'raw',
+    summable: false,
     immediate_eligible: false,
   },
   moverscore: {
@@ -1477,7 +1505,26 @@ export const METRIC_DEFINITIONS: Record<string, AvailableMetric> = {
     displayNameKey: 'evaluation.methodSelector.metricName.semanticSimilarity',
     descriptionKey: 'evaluation.methodSelector.metricDesc.semanticSimilarity',
     display_name: 'Semantic Similarity',
-    description: 'Cosine similarity of sentence embeddings',
+    description:
+      'Cosine similarity of sentence embeddings (paraphrase-multilingual-MiniLM-L12-v2). First 128 tokens.',
+    category: 'Semantic Metrics',
+    status: 'stable',
+    supports_parameters: false,
+    display_scale: '0-1',
+    summable: false,
+    immediate_eligible: false,
+  },
+  // Label of historical results only (migration 184): Semantic Similarity
+  // computed on lowercased text. Never offered, never computed.
+  semantic_similarity_lowercased_legacy: {
+    name: 'semantic_similarity_lowercased_legacy',
+    displayNameKey:
+      'evaluation.methodSelector.metricName.semantic_similarity_lowercased_legacy',
+    descriptionKey:
+      'evaluation.methodSelector.metricDesc.semantic_similarity_lowercased_legacy',
+    display_name: 'Semantic Similarity on lowercased text (legacy)',
+    description:
+      'Historical Semantic Similarity results computed on lowercased text',
     category: 'Semantic Metrics',
     status: 'stable',
     supports_parameters: false,
@@ -1486,23 +1533,19 @@ export const METRIC_DEFINITIONS: Record<string, AvailableMetric> = {
     immediate_eligible: false,
   },
 
-  // Factuality Metrics
+  // Withdrawn (metric_filters.WITHDRAWN_METRICS): they did not compute what
+  // their names and citations claim. In no metric group, so never offered,
+  // and never run; kept so their historical results and saved configs stay
+  // readable and labelled.
   factcc: {
     name: 'factcc',
     displayNameKey: 'evaluation.methodSelector.metricName.factcc',
     descriptionKey: 'evaluation.methodSelector.metricDesc.factcc',
-    display_name: 'FactCC',
-    description: 'Factual consistency checking',
+    display_name: 'FactCC (withdrawn)',
+    description: 'Withdrawn: ran a SummaC variant instead of FactCC',
     category: 'Factuality Metrics',
-    status: 'stable',
-    supports_parameters: true,
-    parameter_schema: {
-      method: {
-        type: 'select',
-        options: ['summac', 'factcc'],
-        default: 'summac',
-      },
-    },
+    status: 'withdrawn',
+    supports_parameters: false,
     display_scale: '0-1',
     summable: false,
     // Factuality metrics never run on submit (metric_filters.BATCH_ONLY_METRICS).
@@ -1512,10 +1555,10 @@ export const METRIC_DEFINITIONS: Record<string, AvailableMetric> = {
     name: 'qags',
     displayNameKey: 'evaluation.methodSelector.metricName.qags',
     descriptionKey: 'evaluation.methodSelector.metricDesc.qags',
-    display_name: 'QAGS',
-    description: 'Question Answering-based summarization quality',
+    display_name: 'QAGS (withdrawn)',
+    description: 'Withdrawn: used an untrained question generator',
     category: 'Factuality Metrics',
-    status: 'stable',
+    status: 'withdrawn',
     supports_parameters: false,
     display_scale: '0-1',
     summable: false,
@@ -1526,10 +1569,10 @@ export const METRIC_DEFINITIONS: Record<string, AvailableMetric> = {
     name: 'coherence',
     displayNameKey: 'evaluation.methodSelector.metricName.coherence',
     descriptionKey: 'evaluation.methodSelector.metricDesc.coherence',
-    display_name: 'Coherence',
-    description: 'Text coherence and logical flow',
+    display_name: 'Coherence (withdrawn)',
+    description: 'Withdrawn: not the entity-grid method it cited',
     category: 'Factuality Metrics',
-    status: 'stable',
+    status: 'withdrawn',
     supports_parameters: false,
     display_scale: '0-1',
     summable: false,
@@ -1648,13 +1691,6 @@ export const GROUPED_METRICS: MetricCategory[] = [
     nameKey: 'evaluation.methodSelector.category.semantic',
     descriptionKey: 'evaluation.methodSelector.categoryDesc.semanticSimilarity',
     metrics: ['semantic_similarity', 'bertscore', 'moverscore'],
-  },
-  {
-    name: 'Factuality Metrics',
-    description: 'Content quality and factual accuracy',
-    nameKey: 'evaluation.methodSelector.category.factualityMetrics',
-    descriptionKey: 'evaluation.methodSelector.categoryDesc.factualityMetrics',
-    metrics: ['factcc', 'qags', 'coherence'],
   },
   {
     name: 'Codes',
@@ -1814,6 +1850,15 @@ export function formatValueForScale(
 export function getMetricSummable(key: string): boolean {
   const def = getMetricDefinitions()[key]
   return def?.summable ?? false
+}
+
+/**
+ * Whether a metric was withdrawn (`status: 'withdrawn'`, mirrors
+ * `metric_filters.WITHDRAWN_METRICS`): a saved config of one stays but never
+ * runs, so the setup and the run dialog say so.
+ */
+export function isMetricWithdrawn(key: string): boolean {
+  return getMetricDefinitions()[key]?.status === 'withdrawn'
 }
 
 /**

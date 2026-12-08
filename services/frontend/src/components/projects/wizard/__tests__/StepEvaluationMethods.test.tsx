@@ -509,16 +509,25 @@ describe('StepEvaluationMethods — stored fields spelled unlike the options', (
 })
 
 describe('StepEvaluationMethods - methods of the grading on submit', () => {
-  it.each(['bertscore', 'semantic_similarity', 'factcc', 'qags', 'coherence'])(
+  it.each(['bertscore', 'semantic_similarity'])(
     'marks %s as batch only: it never runs on submit',
     (metric) => {
-      // metric_filters.BATCH_ONLY_METRICS: the semantic and factuality
-      // metrics run in batch evaluation only.
+      // metric_filters.BATCH_ONLY_METRICS: the semantic metrics run in batch
+      // evaluation only.
       setup([], { immediateEvaluationEnabled: true })
       expect(screen.getByTestId(`metric-batch-only-${metric}`)).toHaveAttribute(
         'title',
         'projects.creation.wizard.step7.batchOnlyHint',
       )
+    },
+  )
+
+  it.each(['factcc', 'qags', 'coherence'])(
+    'does not offer the withdrawn %s at all',
+    (metric) => {
+      setup([], { immediateEvaluationEnabled: true })
+      expect(screen.queryByTestId(`wizard-metric-${metric}`)).toBeNull()
+      expect(screen.queryByTestId(`metric-batch-only-${metric}`)).toBeNull()
     },
   )
 

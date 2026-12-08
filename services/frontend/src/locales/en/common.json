@@ -4682,7 +4682,8 @@
       "runDisabledNoStructures": "Select at least one prompt structure",
       "selectStructures": "Prompt structures",
       "oneStructureSelected": "1 prompt structure selected",
-      "structuresSelected": "{count} prompt structures selected"
+      "structuresSelected": "{count} prompt structures selected",
+      "withdrawnNotRun": "Not run, withdrawn: {names}"
     },
     "methodSelector": {
       "category": {
@@ -4725,13 +4726,15 @@
         "meteor": "METEOR",
         "chrf": "chrF",
         "exactMatch": "Exact Match",
-        "bertscore": "BERTScore",
+        "bertscore": "BERTScore (Zhang et al., 2020)",
+        "bertscore_lowercased_legacy": "BERTScore on lowercased text (legacy)",
         "moverscore": "MoverScore (Zhao et al., 2019)",
         "word_mover_legacy": "Word-level mover distance (legacy)",
         "semanticSimilarity": "Semantic Similarity",
-        "factcc": "FactCC",
-        "qags": "QAGS",
-        "coherence": "Coherence",
+        "semantic_similarity_lowercased_legacy": "Semantic Similarity on lowercased text (legacy)",
+        "factcc": "FactCC (withdrawn)",
+        "qags": "QAGS (withdrawn)",
+        "coherence": "Coherence (withdrawn)",
         "accuracy": "Accuracy",
         "precision": "Precision",
         "recall": "Recall",
@@ -4750,13 +4753,15 @@
         "rouge": "ROUGE-L with Longest Common Subsequence (configurable)",
         "meteor": "METEOR with stemming and synonym matching (configurable)",
         "chrf": "Character n-gram F-score for morphologically rich languages (configurable)",
-        "bertscore": "BERT-based semantic similarity",
+        "bertscore": "Token-level BERT similarity by the bert_score package: multilingual cased BERT, layer 9, F1 rescaled with the German baseline (can be negative). Reads the first 512 tokens of each text.",
+        "bertscore_lowercased_legacy": "Historical BERTScore results computed on lowercased text; not comparable with BERTScore.",
         "moverscore": "Contextual BERT embeddings with IDF over the project's pooled answers (Zhao et al., 2019). Batch evaluation only, because one submission has no corpus.",
         "word_mover_legacy": "Historical whitespace-word embedding transport",
-        "factcc": "Factual consistency checking for summaries",
-        "qags": "Question answering-based summarization quality",
-        "semanticSimilarity": "Cosine similarity of embeddings",
-        "coherence": "Text coherence and flow",
+        "factcc": "Withdrawn: it ran a SummaC variant instead of FactCC. Historical results only, no longer computed.",
+        "qags": "Withdrawn: it used an untrained question generator. Historical results only, no longer computed.",
+        "semanticSimilarity": "Cosine similarity of sentence embeddings (paraphrase-multilingual-MiniLM-L12-v2). Reads the first 128 tokens of each text.",
+        "semantic_similarity_lowercased_legacy": "Historical Semantic Similarity results computed on lowercased text; not comparable with Semantic Similarity.",
+        "coherence": "Withdrawn: it is not the entity-grid method it cited. Historical results only, no longer computed.",
         "llmJudgeClassic": "Evaluate using predefined dimensions (Helpfulness, Correctness, Fluency, etc.)",
         "llmJudgeCustom": "Create a fully custom evaluation with your own prompt and criteria",
         "llmJudgeFalloesung": "German legal exam evaluation with a 10-dimension rubric and grade points",
@@ -5606,11 +5611,6 @@
         "wordOrder3": "3 (include trigrams)",
         "wordOrder4": "4 (include 4-grams)"
       },
-      "factcc": {
-        "method": "Factuality Method",
-        "summac": "SummaC (recommended)",
-        "original": "Original FactCC"
-      },
       "dimensions": "Scoring dimensions",
       "totalMax": "Total max",
       "dimensionsHint": "Define weighted dimensions to switch the judge into single-call multi-dimension mode. The judge will return one JSON with per-dimension scores (each clamped to its max_score) plus a total_score. Leave max_score empty on every dimension to keep the legacy per-criterion 1-5 scoring.",
@@ -5655,13 +5655,14 @@
       "bleuSmoothing": "Select smoothing method...",
       "rougeVariant": "Select ROUGE variant...",
       "chrfCharOrder": "Select char order...",
-      "chrfWordOrder": "Select word order...",
-      "factccMethod": "Select factuality method..."
+      "chrfWordOrder": "Select word order..."
     },
     "list": {
       "predictions": "Predictions:",
       "references": "References:",
-      "disabled": "disabled"
+      "disabled": "disabled",
+      "withdrawn": "Withdrawn: no longer runs",
+      "withdrawnHint": "This metric did not compute what its name claims and was withdrawn. Its earlier results stay readable; remove the method or keep it for reference."
     },
     "emptyState": {
       "title": "No evaluations configured yet.",

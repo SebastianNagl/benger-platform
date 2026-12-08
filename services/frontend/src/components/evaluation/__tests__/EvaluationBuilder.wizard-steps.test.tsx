@@ -3,7 +3,7 @@
  *
  * Exercises the uncovered renderWizardStep() branches (lines ~859-2048)
  * by navigating through each wizard step for every metric type that has
- * unique parameter UI: bleu, rouge, meteor, chrf, factcc, llm_judge_classic,
+ * unique parameter UI: bleu, rouge, meteor, chrf, llm_judge_classic,
  * llm_judge_custom, and metrics without parameters.
  *
  * Also covers: AdvancedPromptConfiguration, temperature validation,
@@ -493,19 +493,6 @@ describe('EvaluationBuilder wizard step rendering', () => {
     })
   })
 
-  // ==================== PARAMETERS STEP - FactCC ====================
-
-  describe('Step 4 - Parameters: FactCC', () => {
-    it('renders factCC method select', async () => {
-      const user = userEvent.setup()
-      await openWizardToStep(user, 'factcc', 'parameters')
-
-      const selects = screen.getAllByRole('combobox')
-      expect(selects.length).toBeGreaterThanOrEqual(1)
-      fireEvent.change(selects[0], { target: { value: 'factcc' } })
-    })
-  })
-
   // ==================== PARAMETERS STEP - exact_match (no params) ====================
 
   describe('Step 4 - Skip for metrics without parameters', () => {
@@ -733,7 +720,7 @@ describe('EvaluationBuilder wizard step rendering', () => {
       // but no custom UI branch. Looking at the code: all metrics with
       // supports_parameters: true have a UI branch. The else clause at line 1986-1989
       // handles the fallback case. We can trigger it by selecting a metric that
-      // has supports_parameters but is not bleu/rouge/meteor/chrf/factcc/llm_judge_*.
+      // has supports_parameters but is not bleu/rouge/meteor/chrf/llm_judge_*.
       // Let's try 'human_evaluation' or similar - but those might not exist.
       // The default clause renders "evaluationBuilder.parameters.defaultParameters".
       // For now, this is covered if none of the metric-specific branches match.

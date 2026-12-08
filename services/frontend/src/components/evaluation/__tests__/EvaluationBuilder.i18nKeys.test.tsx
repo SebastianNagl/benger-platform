@@ -75,7 +75,7 @@ const METRICS = [
   'rouge',
   'meteor',
   'chrf',
-  'factcc',
+  'bertscore',
   'llm_judge_classic',
   'llm_judge_custom',
 ]
