@@ -2949,9 +2949,12 @@ the historical word-level MoverScore is never computed again.
     the worker fails such a config with an error. The legacy computer
     (`backends/word_mover_legacy.py`), its handler and the unused
     `backends/emd_backend.py` / `EMDBackend` are removed. Migration 183 moves
-    every saved selection to `moverscore` (config id `<old id>-zhao2019`) and
-    sets the legacy `evaluation_types` row inactive; stored results keep
-    their legacy label.
+    every saved selection to `moverscore` (config id `<old id>-zhao2019`),
+    dropping a legacy config whose prediction and reference fields a
+    `moverscore` config already covers, and sets the legacy
+    `evaluation_types` row inactive; stored results keep their legacy label.
+    New `metric_filters.move_legacy_selection` applies the same move to a
+    project's `evaluation_config` on project import.
   - Frontend: every semantic and factuality metric is
     `immediate_eligible: false`; `immediate_delayed` and
     `isMetricImmediateDelayed` stay for overlays but no platform metric sets

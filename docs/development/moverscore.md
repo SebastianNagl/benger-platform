@@ -99,9 +99,12 @@ readable under that label, but it is never computed again: its implementation
 is removed, the API refuses a config or run that names it (422), and the
 worker fails such a config with an error. Migration 183 moved every saved
 selection of it (project evaluation configs and their cached metric lists,
-organization settings, wizard drafts) to `moverscore`. A moved config gets
-the id `<old id>-zhao2019`, so the legacy rows under the old id are not taken
-for paper MoverScore results, and keeps every other setting. Migration 182 changes historical metric keys, aggregate keys,
+organization settings, wizard drafts) to `moverscore`, and project import
+applies the same move (`metric_filters.move_legacy_selection`). A moved config
+gets the id `<old id>-zhao2019`, so the legacy rows under the old id are not
+taken for paper MoverScore results, and keeps every other setting. A legacy
+config whose prediction and reference fields a `moverscore` config already
+covers is dropped, so a project offers one MoverScore. Migration 182 changes historical metric keys, aggregate keys,
 config selections, snapshots, stored report content and display names to
 that identity; the next leaderboard recompute rebuilds the legacy rows. Config ids,
 score values and input texts remain intact, and no score is recomputed.
