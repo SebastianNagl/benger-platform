@@ -18,6 +18,7 @@
 
 'use client'
 
+import { BatchOnlyBadge } from '@/components/evaluation/BatchOnlyBadge'
 import { Badge } from '@/components/shared/Badge'
 import { Button } from '@/components/shared/Button'
 import { Card } from '@/components/shared/Card'
@@ -47,7 +48,9 @@ import {
   getFieldLabel,
   getMetricDefinitions,
   HUMAN_FIELD_PREFIX,
+  isMetricImmediateEligible,
   LLM_JUDGE_TEMPLATES,
+  metricDisplayName,
   MODEL_FIELD_PREFIX,
   shownFieldSelection,
   toggleFieldSelection,
@@ -98,6 +101,10 @@ interface EvaluationBuilderProps {
   defaultsMode?: 'recommended' | 'minimum' | 'custom'
   customTemp?: number
   customMaxTokens?: number
+  /** The project grades on submit (`immediate_evaluation_enabled`): methods
+   * that never run then (`isMetricImmediateEligible` false) are marked
+   * "batch only" in the list and the metric picker. */
+  immediateEvaluation?: boolean
 }
 
 type WizardStep =
@@ -147,6 +154,7 @@ export function EvaluationBuilder({
   defaultsMode = 'recommended',
   customTemp,
   customMaxTokens,
+  immediateEvaluation = false,
 }: EvaluationBuilderProps) {
   const { t } = useI18n()
   const {
@@ -868,6 +876,7 @@ export function EvaluationBuilder({
           <MetricStep
             selectedMetric={newEvaluation.metric}
             onSelectMetric={handleMetricSelect}
+            immediateEvaluation={immediateEvaluation}
           />
         )
 
@@ -2072,9 +2081,13 @@ export function EvaluationBuilder({
                     undefined,
                     modelName,
                   )) ||
-                metricDef?.display_name ||
+                (metricDef && metricDisplayName(metricDef, t)) ||
                 evaluation.metric
-              const metricName = metricDef?.display_name || evaluation.metric
+              // In the UI language, like the name: an English registry name
+              // never matches a translated config name and was shown twice.
+              const metricName =
+                (metricDef && metricDisplayName(metricDef, t)) ||
+                evaluation.metric
               // Scripted/imported configs may omit the field arrays — never
               // crash the whole builder on it.
               const predictions = (evaluation.prediction_fields ?? [])
@@ -2106,6 +2119,11 @@ export function EvaluationBuilder({
                           {t('evaluationBuilder.list.disabled')}
                         </Badge>
                       )}
+                      {immediateEvaluation &&
+                        evaluation.enabled &&
+                        !isMetricImmediateEligible(evaluation.metric) && (
+                          <BatchOnlyBadge metric={evaluation.metric} />
+                        )}
                     </div>
                     <p
                       className="mt-0.5 truncate text-xs text-zinc-500 dark:text-zinc-400"

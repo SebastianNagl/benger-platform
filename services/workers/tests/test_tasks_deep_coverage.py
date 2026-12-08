@@ -1216,8 +1216,8 @@ class TestRunSingleSampleEvaluation:
 
 
 class TestRunSingleSampleEvaluationParallel:
-    """Parallel fan-out, heavy-metric gating, and the judge_run_id NOT NULL
-    crash fix on the Falllösung error path."""
+    """Parallel fan-out, batch-only metric gating, and the judge_run_id NOT
+    NULL crash fix on the Falllösung error path."""
 
     def _install_fake_extended(self, monkeypatch, *, compute_fn, persist_spy):
         """Register fake benger_extended worker modules so the platform worker
@@ -1350,17 +1350,14 @@ class TestRunSingleSampleEvaluationParallel:
         assert by_metric.get("chrf") == "completed"
         assert by_metric.get("llm_judge_falloesung") == "error"
 
-    def test_heavy_metric_goes_to_the_evaluation_lane(self, monkeypatch):
-        """A semantic metric is part of the grading on submit, but the
-        interactive lane never computes it (its pool holds no embedding
-        model): it is queued for the evaluation lane after the other
-        methods, and the run stays open for it."""
+    def test_a_semantic_metric_never_runs_on_submit(self):
+        """A semantic metric is batch only (metric_filters.BATCH_ONLY_METRICS):
+        handed one, the grading on submit runs the other methods, computes
+        nothing for it and completes at once."""
         mock_evaluator = MagicMock()
         mock_evaluator._compute_metric_with_details.return_value = {
             "value": 0.4, "method": "chrf", "details": {}, "error": None,
         }
-        sent = []
-        monkeypatch.setattr(tasks_module, "_send_heavy_lane", sent.append)
         with patch(
             "ml_evaluation.sample_evaluator.SampleEvaluator",
             return_value=mock_evaluator,
@@ -1380,13 +1377,15 @@ class TestRunSingleSampleEvaluationParallel:
                 annotation_results={"loesung": "Meine Lösung"},
                 task_data={"musterloesung": "Muster"},
             )
-        assert result["status"] == "running"
-        assert result["heavy_lane"] == ["bertscore"]
+        assert result["status"] == "completed"
+        assert "heavy_lane" not in result
         metrics = {r.get("metric") for r in result["results"]}
-        assert metrics == {"chrf"}  # bertscore is not computed on this lane
-        (kwargs,) = sent
-        assert [j["metric_type"] for j in kwargs["jobs"]] == ["bertscore"]
-        assert kwargs["settled"] is True
+        assert metrics == {"chrf"}
+        computed = [
+            c.kwargs["metric_name"]
+            for c in mock_evaluator._compute_metric_with_details.call_args_list
+        ]
+        assert "bertscore" not in computed
 
 
 # ===========================================================================

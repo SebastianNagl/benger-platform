@@ -3412,10 +3412,9 @@ def _complete_immediate_run(
     ``EvaluationRun.metrics``.
 
     ``graded`` False: no config found an answer, the run stays completed and
-    records ``nothing_to_grade`` with ``skipped_configs``. Called by the lane that
-    finishes the grading: ``run_single_sample_evaluation``, or
-    ``run_single_sample_heavy_metrics`` when the grading has semantic
-    metrics.
+    records ``nothing_to_grade`` with ``skipped_configs``. Called by
+    ``run_single_sample_evaluation``, and by :func:`close_retired_heavy_lane`
+    for a run of an older release.
     """
     from models import EvaluationRun, TaskEvaluation
     from task_rubric_resolution import RUBRIC_MISSING
@@ -3551,16 +3550,6 @@ def _settle_immediate_grading(
 
 
 from celery_queues import HEAVY_LANE_TASK  # noqa: E402
-
-
-def _send_heavy_lane(kwargs: Dict[str, Any]) -> None:
-    """Queue the semantic metrics of a grading on submit on the evaluation
-    lane (``celery_queues``: the pool that holds the embedding models)."""
-    import celery_queues
-
-    app.send_task(
-        HEAVY_LANE_TASK, kwargs=kwargs, queue=celery_queues.queue_for(HEAVY_LANE_TASK)
-    )
 
 
 @app.task(name="tasks.run_single_sample_evaluation", bind=True)
@@ -4007,14 +3996,9 @@ def run_single_sample_evaluation(
         # ---- Fan out: each job computes + persists in its OWN session on a
         # worker thread. LLM judges are I/O-bound, so wall-clock ≈ slowest
         # job, not the sum — which keeps a multi-method submit inside the
-        # frontend's poll budget. Semantic metrics (HEAVY_METRICS) load
-        # embedding models, which this pool does not hold: they go to the
-        # evaluation lane once the other methods are graded, and the run
-        # stays open (the modal lists them as pending) until they are in. ----
-        from metric_filters import is_heavy_metric
-
-        heavy_jobs = [j for j in jobs if is_heavy_metric(j["metric_type"])]
-        jobs = [j for j in jobs if not is_heavy_metric(j["metric_type"])]
+        # frontend's poll budget. No job loads an embedding model: the
+        # semantic and factuality metrics are batch only
+        # (metric_filters.BATCH_ONLY_METRICS, left out by immediate_configs). ----
         results = []
         if jobs:
             from concurrent.futures import ThreadPoolExecutor
@@ -4042,51 +4026,6 @@ def run_single_sample_evaluation(
                     except Exception as e:  # defensive — the job fn catches its own
                         logger.error(f"[SingleSampleEval] config job crashed: {e}")
                         results.append({"status": "error", "error": str(e)})
-
-        if heavy_jobs:
-            # This lane's rows are the student's results already: give them
-            # their grading basis and origin now (the evaluation lane's
-            # completion stamps its own rows; a stamped row keeps its stamp).
-            _hold_committed_gradings(db, dispatch_eval_id, eligible_configs)
-            # What the evaluation lane needs to close the run without its
-            # results (immediate_eval_dispatch.write_heavy_lane_error_rows).
-            from immediate_eval_dispatch import HEAVY_LANE_KEY, heavy_lane_metadata
-
-            eval_run.eval_metadata = {
-                **(eval_run.eval_metadata or {}),
-                HEAVY_LANE_KEY: heavy_lane_metadata(
-                    task_id, annotation_id, heavy_jobs, settled=bool(jobs)
-                ),
-            }
-            flag_modified(eval_run, "eval_metadata")
-            db.commit()
-            # Queued before this lane settles: a failed send fails the run
-            # through the handlers below, with one settlement.
-            _send_heavy_lane(
-                {
-                    "evaluation_record_id": dispatch_eval_id,
-                    "project_id": project_id,
-                    "task_id": task_id,
-                    "annotation_id": annotation_id,
-                    "jobs": heavy_jobs,
-                    "evaluation_configs": eligible_configs,
-                    "task_data": task_data,
-                    "organization_id": organization_id,
-                    "user_id": user_id,
-                    "settled": bool(jobs),
-                }
-            )
-            if jobs:
-                _settle_immediate_grading(
-                    db, dispatch_eval_id, results, project_id, task_id, annotation_id,
-                    graded=True,
-                )
-            return {
-                "status": "running",
-                "evaluation_record_id": evaluation_record_id,
-                "results": results,
-                "heavy_lane": [j["metric_type"] for j in heavy_jobs],
-            }
 
         _complete_immediate_run(
             db,
@@ -4133,166 +4072,53 @@ def run_single_sample_evaluation(
         db.close()
 
 
-@app.task(name=HEAVY_LANE_TASK, bind=True, acks_late=True, reject_on_worker_lost=True)
-def run_single_sample_heavy_metrics(
+@app.task(name=HEAVY_LANE_TASK, bind=True)
+def close_retired_heavy_lane(
     self,
     evaluation_record_id: str,
-    project_id: str,
-    task_id: str,
-    annotation_id: Optional[str],
-    jobs: List[Dict[str, Any]],
     evaluation_configs: List[Dict[str, Any]],
-    task_data: Dict[str, Any],
-    organization_id: Optional[str] = None,
-    user_id: Optional[str] = None,
+    annotation_id: Optional[str] = None,
     settled: bool = False,
+    **_: Any,
 ) -> Dict[str, Any]:
-    """The semantic metrics of a grading on submit, on the evaluation lane.
+    """Close a grading on submit whose semantic metrics an older release
+    handed to the evaluation lane (``eval_metadata["heavy_lane"]``).
 
-    ``run_single_sample_evaluation`` (interactive lane) grades every other
-    method of the grading, prepares one job per semantic metric
-    (``metric_filters.HEAVY_METRICS``: they load embedding models, which
-    only this lane's pool holds) and queues them here under the same run.
-    Each job writes its row as on the interactive lane (a failing one writes
-    an error row); then the run is completed with every method's row in.
-    ``settled``: the interactive lane already settled the grading and told
-    the student, because it graded other methods; otherwise this lane does.
-
-    Redelivered when its worker is lost (``acks_late``,
-    ``reject_on_worker_lost``). Each delivery is counted on the run
-    (``immediate_eval_dispatch.start_heavy_lane``); a job that already wrote
-    its row is not run again, and a run no longer in flight is left alone.
-    A delivery past ``HEAVY_LANE_MAX_DELIVERIES`` computes nothing: the
-    semantic metrics without a row get error rows and the run is closed
-    (:func:`_close_heavy_lane`), so a message that kills its worker every
-    time stops. The run is completed under its lock (``lock_in_flight_run``),
-    so no delivery completes or settles it twice.
+    Until core 2.118 the on-submit worker queued the semantic and factuality
+    metrics of a grading here, and the run stayed open until they were in.
+    They are batch only now (``metric_filters.BATCH_ONLY_METRICS``), so a
+    message still queued when 2.118 is deployed computes nothing: each of
+    its metrics without a row gets an error row saying so, and the run is
+    completed with the rows it has. ``settled``: the interactive lane already
+    settled the grading and told the student; otherwise it is settled as
+    failed. A run no longer in flight is left alone. Remove this task once
+    no deployment can hold such a message.
     """
     from immediate_eval_dispatch import (
-        HEAVY_LANE_GAVE_UP,
-        HEAVY_LANE_MAX_DELIVERIES,
-        heavy_lane_job_has_row,
+        HEAVY_LANE_RETIRED,
         lock_in_flight_run,
-        start_heavy_lane,
+        write_heavy_lane_error_rows,
     )
 
-    skipped = {"status": "skipped", "evaluation_record_id": evaluation_record_id}
     db = SessionLocal()
     try:
-        delivery = start_heavy_lane(db, evaluation_record_id)
-        if delivery is None:
-            return skipped
-        if delivery > HEAVY_LANE_MAX_DELIVERIES:
-            logger.error(
-                "[SingleSampleEval] heavy lane: delivery %d of run %s, giving up",
-                delivery,
-                evaluation_record_id,
-            )
-            run = lock_in_flight_run(db, evaluation_record_id)
-            if run is None:
-                return skipped
-            _close_heavy_lane(
-                db, run, evaluation_configs, annotation_id, settled, HEAVY_LANE_GAVE_UP
-            )
-            return {"status": "error", "message": HEAVY_LANE_GAVE_UP}
-        results = []
-        for job in jobs:
-            if heavy_lane_job_has_row(db, evaluation_record_id, job["judge_run_id"]):
-                continue
-            results.append(
-                _run_immediate_config_job(
-                    job=job,
-                    dispatch_eval_id=evaluation_record_id,
-                    project_id=project_id,
-                    task_id=task_id,
-                    annotation_id=annotation_id,
-                    organization_id=organization_id,
-                    user_id=user_id,
-                    task_data=task_data,
-                )
-            )
-        if lock_in_flight_run(db, evaluation_record_id) is None:
-            return skipped
+        run = lock_in_flight_run(db, evaluation_record_id)
+        if run is None:
+            return {"status": "skipped", "evaluation_record_id": evaluation_record_id}
+        write_heavy_lane_error_rows(db, run, HEAVY_LANE_RETIRED)
         _complete_immediate_run(
             db,
-            evaluation_record_id,
+            run.id,
             evaluation_configs,
             graded=True,
             skipped_configs=[],
             annotation_id=annotation_id,
         )
         if not settled:
-            _settle_immediate_grading(
-                db, evaluation_record_id, results, project_id, task_id, annotation_id,
-                graded=True,
-            )
-        return {
-            "status": "completed",
-            "evaluation_record_id": evaluation_record_id,
-            "results": results,
-        }
-    except SoftTimeLimitExceeded:
-        logger.error(
-            "[SingleSampleEval] heavy lane: soft time limit exceeded for run %s",
-            evaluation_record_id,
-        )
-        return _fail_heavy_lane(
-            db, evaluation_record_id, evaluation_configs, annotation_id, settled,
-            "Evaluation timed out",
-        )
-    except Exception as e:
-        logger.error(f"[SingleSampleEval] heavy lane failed: {e}")
-        return _fail_heavy_lane(
-            db, evaluation_record_id, evaluation_configs, annotation_id, settled, str(e)
-        )
+            _run_grading_finalize_hook(run.id, False)
+        return {"status": "closed", "evaluation_record_id": evaluation_record_id}
     finally:
         db.close()
-
-
-def _close_heavy_lane(db, run, evaluation_configs, annotation_id, settled, message):
-    """Complete ``run`` (locked by the caller) without the semantic metrics
-    that have no row: each gets an error row with ``message``, written in
-    the same transaction. Unless the interactive lane settled the grading,
-    it is settled as failed."""
-    from immediate_eval_dispatch import write_heavy_lane_error_rows
-
-    write_heavy_lane_error_rows(db, run, message)
-    _complete_immediate_run(
-        db,
-        run.id,
-        evaluation_configs,
-        graded=True,
-        skipped_configs=[],
-        annotation_id=annotation_id,
-    )
-    if not settled:
-        _run_grading_finalize_hook(run.id, False)
-
-
-def _fail_heavy_lane(
-    db, evaluation_record_id, evaluation_configs, annotation_id, settled, message
-):
-    """The evaluation lane's failure handling, on a run still in flight
-    (``immediate_eval_dispatch.lock_in_flight_run``).
-
-    ``settled``: the run already holds the student's grading (settled and
-    announced by the interactive lane), so it is not failed: it is closed
-    with error rows (:func:`_close_heavy_lane`). Otherwise as on the
-    interactive lane: keep held rows drafts, fail the run and settle it.
-    """
-    from immediate_eval_dispatch import lock_in_flight_run
-
-    db.rollback()
-    run = lock_in_flight_run(db, evaluation_record_id)
-    if run is None:
-        return {"status": "skipped", "evaluation_record_id": evaluation_record_id}
-    if settled:
-        _close_heavy_lane(db, run, evaluation_configs, annotation_id, settled, message)
-        return {"status": "error", "message": message}
-    _hold_committed_gradings(db, evaluation_record_id, evaluation_configs)
-    _mark_immediate_run_failed(db, evaluation_record_id, message)
-    _run_grading_finalize_hook(evaluation_record_id, False)
-    return {"status": "error", "message": message}
 
 
 # Phase 5: _evaluate_falloesung_single moved to

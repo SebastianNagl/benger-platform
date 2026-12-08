@@ -397,18 +397,6 @@ class TestBackendSelection:
                 f"force_pytorch={force_pytorch}), got {type(backend).__name__}"
             )
 
-    def test_pot_emd_backend_selected_on_all_platforms(self):
-        """POT is the EMD backend on every platform — runs everywhere, no skip.
-        ``get_emd_backend`` prefers POT unconditionally (pyemd >= 1.1.0 returns
-        incorrect EMD values and is no longer a dependency), falling back to
-        pyemd only if POT is unavailable. The old ``skipif(not IS_ARM64)``
-        masked the fact that the x86_64 container also selects POT.
-        """
-        from ml_evaluation.backends.emd_backend import POTEMDBackend, get_emd_backend
-
-        backend = get_emd_backend()
-        assert isinstance(backend, POTEMDBackend)
-
 
 class TestSampleEvaluatorIntegration:
     """Integration tests for SampleEvaluator with semantic/factuality metrics."""

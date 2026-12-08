@@ -98,6 +98,35 @@ describe('MetricStep: translated metric catalogue', () => {
     },
   )
 
+  it('marks the methods that never run on submit while immediate evaluation is on', () => {
+    mockLang = 'en'
+    const { unmount } = render(
+      <MetricStep
+        selectedMetric=""
+        onSelectMetric={jest.fn()}
+        immediateEvaluation
+      />,
+    )
+    for (const metric of [
+      'bertscore',
+      'semantic_similarity',
+      'moverscore',
+      'factcc',
+    ]) {
+      expect(screen.getByTestId(`metric-button-${metric}`)).toHaveTextContent(
+        'Batch only',
+      )
+    }
+    expect(screen.getByTestId('metric-button-bleu')).not.toHaveTextContent(
+      'Batch only',
+    )
+    // Still offered: batch evaluation runs them.
+    expect(screen.getByTestId('metric-button-bertscore')).toBeEnabled()
+    unmount()
+    render(<MetricStep selectedMetric="" onSelectMetric={jest.fn()} />)
+    expect(screen.queryByText('Batch only')).not.toBeInTheDocument()
+  })
+
   it('still selects a metric by its id', () => {
     const onSelectMetric = jest.fn()
     render(<MetricStep selectedMetric="" onSelectMetric={onSelectMetric} />)

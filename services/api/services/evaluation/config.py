@@ -188,21 +188,16 @@ ANSWER_TYPE_TO_METRICS = {
     ],
 }
 
-# Immediate-evaluation eligibility lives in the shared metric_filters module
-# (importable by both the API and the worker). Re-exported here because this
-# module is the documented home for metric/answer-type configuration. Heavy /
-# semantic metrics run on submit on the evaluation lane, after the other
-# methods; see `metric_filters.HEAVY_METRICS`.
+# Immediate-evaluation eligibility and the historical-only metrics live in the
+# shared metric_filters module (importable by both the API and the worker).
+# Re-exported here because this module is the documented home for
+# metric/answer-type configuration. The semantic and factuality metrics never
+# run on submit; see `metric_filters.BATCH_ONLY_METRICS`.
 from metric_filters import (  # noqa: E402
-    HEAVY_METRICS,
-    is_heavy_metric,
+    BATCH_ONLY_METRICS,
+    HISTORICAL_METRICS,
     is_immediate_eligible,
 )
-
-# Metrics only historical results carry (migration 182 relabelled the old
-# word-level MoverScore). New configs cannot select them, but a saved config
-# that already uses one stays valid.
-HISTORICAL_METRICS = frozenset({"word_mover_legacy"})
 
 # Extension point: extended package can register additional metrics per answer type
 _extended_metrics: dict[str, list[str]] = {}
@@ -592,7 +587,7 @@ def validate_metric_selection(answer_type: str, metric_name: str) -> bool:
         answer_type_enum = AnswerType.CUSTOM
 
     available_metrics = get_metrics_for_answer_type(answer_type_enum)
-    return metric_name in available_metrics or metric_name in HISTORICAL_METRICS
+    return metric_name in available_metrics
 
 
 def get_available_methods_for_project(label_config: str) -> Dict[str, Any]:

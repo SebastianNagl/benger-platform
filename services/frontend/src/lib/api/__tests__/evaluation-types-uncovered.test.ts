@@ -178,11 +178,12 @@ describe('metric scale / summable / immediate-eligible accessors', () => {
     expect(getMetricSummable('totally_unknown_metric')).toBe(false)
   })
 
-  it('heavy metrics run on submit and arrive later', () => {
-    // bertscore loads a transformer model: the evaluation lane grades it
-    // after the other methods (immediate_delayed), it is not batch only.
-    expect(isMetricImmediateEligible('bertscore')).toBe(true)
-    expect(isMetricImmediateDelayed('bertscore')).toBe(true)
+  it('semantic and factuality metrics are batch only', () => {
+    // metric_filters.BATCH_ONLY_METRICS: never run on submit, and nothing
+    // arrives later any more.
+    expect(isMetricImmediateEligible('bertscore')).toBe(false)
+    expect(isMetricImmediateEligible('factcc')).toBe(false)
+    expect(isMetricImmediateDelayed('bertscore')).toBe(false)
     expect(isMetricImmediateDelayed('bleu')).toBe(false)
     expect(isMetricImmediateDelayed('totally_unknown_metric')).toBe(false)
   })

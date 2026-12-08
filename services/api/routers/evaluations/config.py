@@ -516,6 +516,20 @@ def _validate_text_pattern_parameters(mp: dict) -> None:
         )
 
 
+def reject_historical_metric(metric: Any) -> None:
+    """422 for a metric that only labels historical results
+    (``metric_filters.HISTORICAL_METRICS``): it is never computed again, so
+    no config may select it (migration 183 moved the saved ones)."""
+    if metric in HISTORICAL_METRICS:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"Metric '{metric}' only labels historical results and is no "
+                "longer computed; select 'moverscore' instead"
+            ),
+        )
+
+
 def validate_evaluation_config_entries(eval_configs_list) -> None:
     """Per-entry validation of ``evaluation_configs`` (raises HTTPException 422).
 
@@ -529,6 +543,7 @@ def validate_evaluation_config_entries(eval_configs_list) -> None:
     for cfg in eval_configs_list:
         if not isinstance(cfg, dict):
             continue
+        reject_historical_metric(cfg.get("metric"))
         # Field shape first: a config that can never match must not save,
         # whatever its metric parameters look like.
         _validate_config_fields(cfg)
@@ -836,10 +851,8 @@ def _validate_selected_methods(config: Dict[str, Any]) -> None:
         # Validate automated metrics
         for metric in selections.get("automated", []):
             metric_name = extract_metric_name(metric)
-            if (
-                metric_name not in available.get("available_metrics", [])
-                and metric_name not in HISTORICAL_METRICS
-            ):
+            reject_historical_metric(metric_name)
+            if metric_name not in available.get("available_metrics", []):
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail=f"Metric '{metric_name}' not available for field '{field_name}'",

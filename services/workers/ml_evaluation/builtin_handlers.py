@@ -128,17 +128,6 @@ class _MoverScoreHandler(MetricHandler):
         )
 
 
-class _LegacyWordMoverHandler(_MoverScoreHandler):
-    name = "word_mover_legacy"
-    wants_raw_values = False
-
-    def compute(self, ground_truth, prediction, answer_type, parameters=None):
-        from .sample_evaluator import SampleEvaluator
-
-        evaluator = SampleEvaluator("<handler-call>", {"f": {"type": "text"}}, {})
-        return evaluator._moverscore_with_details(ground_truth, prediction, parameters or {}, legacy=True)
-
-
 class _QAGSHandler(MetricHandler):
     name = "qags"
 
@@ -351,7 +340,6 @@ def register_builtin_metric_handlers(registry) -> None:
     # Provenance-rich handlers (Phase 2 audit trail flows through).
     registry.register(_CoherenceHandler())
     registry.register(_MoverScoreHandler())
-    registry.register(_LegacyWordMoverHandler())
     registry.register(_QAGSHandler())
     registry.register(_BERTScoreHandler())
     registry.register(_SemanticSimilarityHandler())

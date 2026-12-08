@@ -2917,3 +2917,49 @@ The extended comment editor sets and reads it for the "bearbeitet" marker.
 project export and import (JSON and NDJSON) carry it. There is no default,
 automatic update or backfill, so existing comments and resolution-only
 changes do not acquire an edit marker.
+
+2.118 (2026-12-08): the semantic and factuality metrics are batch only, and
+the historical word-level MoverScore is never computed again.
+  - `metric_filters.BATCH_ONLY_METRICS` is now `SEMANTIC_METRICS`
+    (bertscore, moverscore, semantic_similarity, word_mover_legacy) plus
+    `FACTUALITY_METRICS` (factcc, qags, coherence), and
+    `is_immediate_eligible` refuses all of them, so the dispatcher, the
+    on-submit worker and an overlay's `/immediate` endpoint (through
+    `immediate_eval_dispatch.immediate_configs`) neither list nor run them.
+    The shared contract `contracts/batch_only_metrics/metrics.json` pins the
+    frontend registry (`immediate_eligible: false`) to that set.
+  - REMOVES `metric_filters.HEAVY_METRICS` and `is_heavy_metric`, the
+    evaluation lane of a grading on submit (`tasks._send_heavy_lane`, the
+    split in `run_single_sample_evaluation`, which never returns
+    `status: "running"` or `heavy_lane` any more), and
+    `immediate_eval_dispatch.heavy_lane_metadata`, `start_heavy_lane`,
+    `HEAVY_LANE_MAX_DELIVERIES`, `HEAVY_LANE_GAVE_UP` and `sweep_configs`.
+    `graded_metrics` is the grade-bearing metrics when there are any, else
+    all of the configs' metrics. The task name
+    `tasks.run_single_sample_heavy_metrics` now runs
+    `tasks.close_retired_heavy_lane`, which closes a hand-off an older
+    release queued: error rows with `immediate_eval_dispatch.HEAVY_LANE_RETIRED`
+    for its metrics, the run completed, the grading settled as failed only
+    when the older lane had not settled it.
+  - `metric_filters.HISTORICAL_METRICS` (`word_mover_legacy`) and
+    `is_historical_metric`: labels of historical results only. The eval-config
+    write, `PATCH /projects/{id}` and `POST /evaluations/run` refuse a config
+    naming one (422, `routers.evaluations.config.reject_historical_metric`),
+    `services.evaluation.config.validate_metric_selection` answers False, and
+    the worker fails such a config with an error. The legacy computer
+    (`backends/word_mover_legacy.py`), its handler and the unused
+    `backends/emd_backend.py` / `EMDBackend` are removed. Migration 183 moves
+    every saved selection to `moverscore` (config id `<old id>-zhao2019`),
+    dropping a legacy config whose prediction and reference fields a
+    `moverscore` config already covers, and sets the legacy
+    `evaluation_types` row inactive; stored results keep their legacy label.
+    New `metric_filters.move_legacy_selection` applies the same move to a
+    project's `evaluation_config` on project import.
+  - Frontend: every semantic and factuality metric is
+    `immediate_eligible: false`; `immediate_delayed` and
+    `isMetricImmediateDelayed` stay for overlays but no platform metric sets
+    it. `pollImmediateEvaluation` no longer returns `still_computing_metrics`
+    (and `ImmediateEvaluationData` no longer declares it).
+    `EvaluationBuilder` takes `immediateEvaluation` and, like the creation
+    wizard and the metric picker, marks a batch-only method with the new
+    `components/evaluation/BatchOnlyBadge`.

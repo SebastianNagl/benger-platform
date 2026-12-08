@@ -1,5 +1,6 @@
 'use client'
 
+import { BatchOnlyBadge } from '@/components/evaluation/BatchOnlyBadge'
 import { Alert } from '@/components/shared/Alert'
 import { Badge } from '@/components/shared/Badge'
 import { Collapsible } from '@/components/shared/Collapsible'
@@ -393,17 +394,7 @@ export function StepEvaluationMethods({
                             {metricDisplayName(def, t)}
                             {immediateEvaluationEnabled &&
                               !isMetricImmediateEligible(metricKey) && (
-                                <span
-                                  title={t(
-                                    'projects.creation.wizard.step7.batchOnlyHint',
-                                  )}
-                                  className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-700 dark:bg-amber-900/30 dark:text-amber-400"
-                                  data-testid={`metric-batch-only-${metricKey}`}
-                                >
-                                  {t(
-                                    'projects.creation.wizard.step7.batchOnly',
-                                  )}
-                                </span>
+                                <BatchOnlyBadge metric={metricKey} />
                               )}
                           </p>
                           <p
