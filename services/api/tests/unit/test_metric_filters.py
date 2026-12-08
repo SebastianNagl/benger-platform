@@ -216,6 +216,8 @@ def test_semantic_and_factuality_metrics_are_batch_only():
         "moverscore",
         "semantic_similarity",
         "word_mover_legacy",
+        "bertscore_lowercased_legacy",
+        "semantic_similarity_lowercased_legacy",
     }
     assert FACTUALITY_METRICS == {"factcc", "qags", "coherence"}
     for metric in sorted(BATCH_ONLY_METRICS):
@@ -234,13 +236,34 @@ def test_other_automatic_metrics_are_immediate_eligible():
     assert not is_immediate_eligible(None)
 
 
-def test_word_mover_legacy_only_labels_historical_results():
-    from metric_filters import HISTORICAL_METRICS, is_historical_metric
+def test_historical_labels_only_label_historical_results():
+    from metric_filters import (
+        HISTORICAL_METRICS,
+        historical_metric_message,
+        is_computed_metric,
+        is_historical_metric,
+    )
 
-    assert HISTORICAL_METRICS == {"word_mover_legacy"}
-    assert is_historical_metric("word_mover_legacy")
-    assert not is_historical_metric("moverscore")
-    assert not is_historical_metric(None)
+    assert HISTORICAL_METRICS == {
+        "word_mover_legacy",
+        "bertscore_lowercased_legacy",
+        "semantic_similarity_lowercased_legacy",
+    }
+    for metric in HISTORICAL_METRICS:
+        assert is_historical_metric(metric)
+        assert not is_computed_metric(metric)
+    for metric in ("moverscore", "bertscore", "semantic_similarity", None):
+        assert not is_historical_metric(metric)
+    # Each refusal names the metric the label stands for.
+    assert historical_metric_message("word_mover_legacy").endswith(
+        "select 'moverscore' instead"
+    )
+    assert historical_metric_message("bertscore_lowercased_legacy").endswith(
+        "select 'bertscore' instead"
+    )
+    assert historical_metric_message(
+        "semantic_similarity_lowercased_legacy"
+    ).endswith("select 'semantic_similarity' instead")
 
 
 def test_grade_bearing_rows_are_judges_korrektur_and_human_runs():
@@ -265,3 +288,40 @@ def test_grade_bearing_rows_are_judges_korrektur_and_human_runs():
     assert config_has_grade_bearing_metric({"multi_field_evaluations": [bert, judge]})
     assert not config_has_grade_bearing_metric({"multi_field_evaluations": [bert]})
     assert not config_has_grade_bearing_metric(None)
+
+
+def test_withdrawn_and_legacy_metrics_never_run():
+    """FactCC, QAGS and Coherence were withdrawn, and the lowercased BERTScore
+    and Semantic Similarity ids only label historical results: no run
+    dispatches them, in batch or on submit, and no cross-project leaderboard
+    ranks them. A saved config of one stays; dispatch drops it."""
+    from metric_filters import (
+        CROSS_PROJECT_EXCLUDED_METRICS,
+        HISTORICAL_METRICS,
+        LOWERCASED_LEGACY_METRICS,
+        WITHDRAWN_METRICS,
+        is_computed_metric,
+        is_immediate_eligible,
+        without_uncomputed_metrics,
+    )
+
+    assert WITHDRAWN_METRICS == {"factcc", "qags", "coherence"}
+    assert LOWERCASED_LEGACY_METRICS == {
+        "bertscore": "bertscore_lowercased_legacy",
+        "semantic_similarity": "semantic_similarity_lowercased_legacy",
+    }
+    for metric in WITHDRAWN_METRICS | HISTORICAL_METRICS:
+        assert not is_computed_metric(metric)
+        assert not is_immediate_eligible(metric)
+        assert metric in CROSS_PROJECT_EXCLUDED_METRICS
+    for metric in ("bertscore", "semantic_similarity", "bleu", "llm_judge_custom"):
+        assert is_computed_metric(metric)
+        assert metric not in CROSS_PROJECT_EXCLUDED_METRICS
+    configs = [
+        {"id": "a", "metric": "bleu"},
+        {"id": "b", "metric": "factcc"},
+        {"id": "c", "metric": "bertscore_lowercased_legacy"},
+        {"id": "d", "metric": "bertscore"},
+    ]
+    assert [c["id"] for c in without_uncomputed_metrics(configs)] == ["a", "d"]
+

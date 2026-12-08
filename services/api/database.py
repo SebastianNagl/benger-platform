@@ -459,7 +459,6 @@ def initialize_task_types_and_evaluation_types(db: Session) -> None:
                 "bleu",
                 "rouge_l",
                 "semantic_similarity",
-                "coherence",
                 "length_appropriateness",
             ],
             "model_config_schema": {
@@ -551,10 +550,10 @@ def initialize_task_types_and_evaluation_types(db: Session) -> None:
         {
             "id": "semantic_similarity",
             "name": "Semantic Similarity",
-            "description": "Semantic similarity between prediction and ground truth",
+            "description": "Cosine similarity of sentence embeddings of prediction and ground truth",
             "category": "similarity",
             "higher_is_better": True,
-            "value_range": {"min": 0, "max": 1},
+            "value_range": {"min": -1, "max": 1},
             "applicable_project_types": ["qa_reasoning", "generation"],
         },
         {

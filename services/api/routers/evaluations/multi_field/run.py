@@ -268,8 +268,8 @@ def run_evaluation(
                 detail="No evaluation configurations provided",
             )
 
-        # A metric that only labels historical results (word_mover_legacy) is
-        # never computed again, so a run naming one is refused (422).
+        # A metric that only labels historical results is never computed
+        # again, so a run naming one is refused (422).
         from routers.evaluations.config import reject_historical_metric
 
         for config in request.evaluation_configs:
@@ -277,15 +277,35 @@ def run_evaluation(
 
         # A metric of a feature flag that is off for the caller (text_pattern,
         # variant_experiments, core 2.75) does not run; its stored config stays.
+        # Neither does a withdrawn metric (FactCC, QAGS, Coherence:
+        # metric_filters.WITHDRAWN_METRICS), whose stored config stays too and
+        # is shown as no longer running.
+        from metric_filters import is_computed_metric
         from services.evaluation.config import metric_flag_on
 
         enabled_configs = [
-            c for c in request.evaluation_configs if c.enabled and metric_flag_on(c.metric)
+            c
+            for c in request.evaluation_configs
+            if c.enabled and metric_flag_on(c.metric) and is_computed_metric(c.metric)
         ]
         if not enabled_configs:
+            withdrawn = sorted(
+                {
+                    c.metric
+                    for c in request.evaluation_configs
+                    if c.enabled and not is_computed_metric(c.metric)
+                }
+            )
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="No enabled evaluation configurations",
+                detail=(
+                    "No enabled evaluation configurations"
+                    + (
+                        f": {', '.join(withdrawn)} no longer run (withdrawn metrics)"
+                        if withdrawn
+                        else ""
+                    )
+                ),
             )
 
         # The results grid forwards synthetic `annotator:<display>` model ids from

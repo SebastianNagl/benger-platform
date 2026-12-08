@@ -637,6 +637,77 @@ class TestRunEvaluation:
         assert run.eval_metadata["outdated_only"] is True
         assert run.eval_metadata["regrade"] is True
 
+    def test_withdrawn_metric_configs_are_skipped(
+        self, client, test_db, test_users, auth_headers, test_org
+    ):
+        """A saved config of a withdrawn metric (FactCC, QAGS, Coherence) stays
+        but never runs: the run dispatches only the other configs."""
+        p, _ = _setup_project(test_db, test_users[0], test_org)
+        test_db.commit()
+
+        stub_task = type("T", (), {"id": "celery-task-withdrawn"})()
+        with patch(CELERY_TARGET, return_value=stub_task) as send_task:
+            resp = client.post(
+                f"{BASE}/run",
+                json={
+                    "project_id": p.id,
+                    "evaluation_configs": [
+                        _config(metric="coherence", cfg_id="coh"),
+                        _config(metric="bleu", cfg_id="b"),
+                    ],
+                },
+                headers=_h(auth_headers, test_org),
+            )
+        assert resp.status_code == 200, resp.text
+        dispatched = send_task.call_args.kwargs["kwargs"]["evaluation_configs"]
+        assert [c["metric"] for c in dispatched] == ["bleu"]
+        run = test_db.query(EvaluationRun).filter_by(id=resp.json()["evaluation_id"]).one()
+        assert [c["metric"] for c in run.eval_metadata["evaluation_configs"]] == ["bleu"]
+
+    def test_only_withdrawn_metric_configs_400(
+        self, client, test_db, test_users, auth_headers, test_org
+    ):
+        p, _ = _setup_project(test_db, test_users[0], test_org)
+        test_db.commit()
+        with patch(CELERY_TARGET) as send_task:
+            resp = client.post(
+                f"{BASE}/run",
+                json={
+                    "project_id": p.id,
+                    "evaluation_configs": [
+                        _config(metric="factcc", cfg_id="f"),
+                        _config(metric="qags", cfg_id="q"),
+                    ],
+                },
+                headers=_h(auth_headers, test_org),
+            )
+        assert resp.status_code == 400, resp.text
+        assert resp.json()["detail"] == (
+            "No enabled evaluation configurations: factcc, qags no longer run "
+            "(withdrawn metrics)"
+        )
+        send_task.assert_not_called()
+
+    @pytest.mark.parametrize(
+        "metric", ["bertscore_lowercased_legacy", "semantic_similarity_lowercased_legacy"]
+    )
+    def test_lowercased_legacy_label_is_refused(
+        self, client, test_db, test_users, auth_headers, test_org, metric
+    ):
+        """The legacy ids only label historical results: a run naming one is
+        refused rather than computing anything under that name."""
+        p, _ = _setup_project(test_db, test_users[0], test_org)
+        test_db.commit()
+        with patch(CELERY_TARGET) as send_task:
+            resp = client.post(
+                f"{BASE}/run",
+                json={"project_id": p.id, "evaluation_configs": [_config(metric=metric)]},
+                headers=_h(auth_headers, test_org),
+            )
+        assert resp.status_code == 422, resp.text
+        assert "only labels historical results" in resp.json()["detail"]
+        send_task.assert_not_called()
+
     def test_regrade_and_force_rerun_exclude_each_other(
         self, client, test_db, test_users, auth_headers, test_org
     ):

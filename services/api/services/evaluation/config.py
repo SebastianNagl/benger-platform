@@ -112,10 +112,7 @@ ANSWER_TYPE_TO_METRICS = {
         "chrf",
         "bertscore",
         "moverscore",
-        "factcc",
-        "qags",
         "semantic_similarity",
-        "coherence",
         "text_pattern",
         "llm_judge_classic",
         "llm_judge_custom",
@@ -170,11 +167,8 @@ ANSWER_TYPE_TO_METRICS = {
         "chrf",
         "bertscore",
         "moverscore",
-        "factcc",
-        "qags",
         "semantic_similarity",
         "edit_distance",
-        "coherence",
         "json_accuracy",
         "schema_validation",
         "token_f1",
@@ -198,6 +192,11 @@ from metric_filters import (  # noqa: E402
     HISTORICAL_METRICS,
     is_immediate_eligible,
 )
+
+# FactCC, QAGS and Coherence were withdrawn (metric_filters.WITHDRAWN_METRICS):
+# no answer type offers them and no run computes them, but a saved selection
+# of one stays valid (the evaluation setup shows it as no longer running).
+from metric_filters import WITHDRAWN_METRICS  # noqa: E402
 
 # Extension point: extended package can register additional metrics per answer type
 _extended_metrics: dict[str, list[str]] = {}

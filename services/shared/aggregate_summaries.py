@@ -89,9 +89,16 @@ _TUM_SCOPE_ORG_IDS: Tuple[str, ...] = parse_org_id_list(
 # module is importable by both the API and the worker. Routers re-export
 # the name for backwards compatibility with existing call sites.
 from metric_filters import (  # noqa: E402
+    CROSS_PROJECT_EXCLUDED_METRICS,
     GRADE_POINT_LIFT_BASES,
     _metric_key_is_real,
     metric_key_counts_as_evaluation,
+)
+
+# SQL literal list of CROSS_PROJECT_EXCLUDED_METRICS (fixed identifiers from
+# metric_filters, never user input).
+_EXCLUDED_METRICS_SQL = ", ".join(
+    f"'{metric}'" for metric in sorted(CROSS_PROJECT_EXCLUDED_METRICS)
 )
 
 
@@ -646,9 +653,10 @@ def _leaderboard_src_sql(bucket_expr: str, *, model_filter: bool = False) -> str
               AND jsonb_typeof(te.metrics::jsonb) = 'object'
               {model_clause}
               AND (CAST(:eval_types AS text[]) IS NULL OR kv.key = ANY(:eval_types))
-              -- MoverScore's IDF is fitted per project field, so its raw
-              -- scores are not comparable across projects: never ranked here.
-              AND kv.key <> 'moverscore'
+              -- Never ranked across projects (CROSS_PROJECT_EXCLUDED_METRICS):
+              -- MoverScore's IDF is fitted per project field, and the
+              -- historical and withdrawn metrics are not what their names claim.
+              AND kv.key NOT IN ({_EXCLUDED_METRICS_SQL})
 
             UNION ALL
 
