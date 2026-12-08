@@ -130,7 +130,7 @@ export default function DataProtectionPage() {
 
       <h2>{t('legal.dataProtection.contact')}</h2>
       <p className="text-zinc-700 dark:text-zinc-200">
-        {t('legal.dataProtection.contactText')}
+        {formatText(t('legal.dataProtection.contactText'))}
       </p>
     </LegalPageWrapper>
   )
