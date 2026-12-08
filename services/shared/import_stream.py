@@ -128,6 +128,7 @@ from evaluation_run_models import (
 )
 from exam_tools import portable_exam_tools
 from human_graded_metrics import is_human_graded_metric, run_metric
+from metric_filters import move_legacy_selection
 from questionnaires import (
     AFTER_SUBMIT,
     ALLOWED_FREQUENCIES,
@@ -3708,7 +3709,9 @@ def _create_imported_project(
         generation_config=_reconcile_generation_config_models(
             ctx, project_data.get("generation_config"), user_with_memberships
         ),
-        evaluation_config=project_data.get("evaluation_config"),
+        evaluation_config=move_legacy_selection(
+            project_data.get("evaluation_config")
+        ),
         label_config_version=project_data.get("label_config_version"),
         label_config_history=project_data.get("label_config_history"),
         maximum_annotations=project_data.get("maximum_annotations", 1),

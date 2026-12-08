@@ -4,6 +4,7 @@ import importlib.util
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
 import sqlalchemy as sa
 
 
@@ -18,6 +19,16 @@ def load_migration():
     migration = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(migration)
     return migration
+
+
+def _shared_move(value):
+    from metric_filters import move_legacy_selection
+
+    return move_legacy_selection(value)
+
+
+def _migration_move(value):
+    return load_migration().move_selection(value)
 
 
 # A project evaluation_config as migration 182 left it (shape of a real
@@ -54,9 +65,9 @@ LEGACY_PROJECT_CONFIG = {
 }
 
 
-def test_move_selection_moves_configs_and_lists():
-    migration = load_migration()
-    new = migration.move_selection(LEGACY_PROJECT_CONFIG)
+@pytest.mark.parametrize("move", [_migration_move, _shared_move])
+def test_move_selection_moves_configs_and_lists(move):
+    new = move(LEGACY_PROJECT_CONFIG)
     moved = new["evaluation_configs"][1]
     # A new id, so the legacy rows under the old id are not its results.
     assert moved == {
@@ -80,7 +91,8 @@ def test_move_selection_moves_configs_and_lists():
     ]
     assert new["available_methods"]["loesung"]["enabled_metrics"] == ["moverscore"]
     assert new["label_config_version"] == "v3"
-    assert migration.move_selection(new) == new
+    assert move(new) == new
+    migration = load_migration()
     assert migration.moved_config_count(LEGACY_PROJECT_CONFIG) == 1
     assert migration.moved_config_count(new) == 0
 
@@ -192,3 +204,77 @@ def test_upgrade_moves_selections_and_leaves_results(test_db):
         connection.execute(sa.text("SELECT id, is_active FROM evaluation_types")).all()
     ) == {"word_mover_legacy": False, "moverscore": True}
     connection.execute(sa.text("SET LOCAL search_path TO public"))
+
+
+# A project that kept its legacy config and, after the 2026-12-07 release,
+# also added a paper MoverScore on the same fields.
+DUPLICATE_PROJECT_CONFIG = {
+    "selected_methods": {
+        "loesung": {"automated": ["bleu", "moverscore", "word_mover_legacy"]}
+    },
+    "available_methods": {
+        "loesung": {
+            "available_metrics": ["bleu", "moverscore", "word_mover_legacy"],
+            "enabled_metrics": ["word_mover_legacy", "moverscore"],
+        }
+    },
+    "evaluation_configs": [
+        {
+            "id": "legacy",
+            "metric": "word_mover_legacy",
+            "display_name": "Word-level mover distance (legacy)",
+            "prediction_fields": ["__all_model__"],
+            "reference_fields": ["musterlösung"],
+        },
+        {
+            "id": "paper",
+            "metric": "moverscore",
+            "prediction_fields": ["__all_model__"],
+            "reference_fields": ["musterlösung"],
+        },
+        {
+            "id": "legacy-other-fields",
+            "metric": "word_mover_legacy",
+            "prediction_fields": ["human:loesung"],
+            "reference_fields": ["musterlösung"],
+        },
+    ],
+}
+
+
+@pytest.mark.parametrize("move", [_migration_move, _shared_move])
+def test_move_selection_keeps_one_moverscore_per_fields(move):
+    new = move(DUPLICATE_PROJECT_CONFIG)
+    assert new == {
+        "selected_methods": {"loesung": {"automated": ["bleu", "moverscore"]}},
+        "available_methods": {
+            "loesung": {
+                "available_metrics": ["bleu", "moverscore"],
+                "enabled_metrics": ["moverscore"],
+            }
+        },
+        "evaluation_configs": [
+            {
+                "id": "paper",
+                "metric": "moverscore",
+                "prediction_fields": ["__all_model__"],
+                "reference_fields": ["musterlösung"],
+            },
+            {
+                "id": "legacy-other-fields-zhao2019",
+                "metric": "moverscore",
+                "prediction_fields": ["human:loesung"],
+                "reference_fields": ["musterlösung"],
+            },
+        ],
+    }
+    assert move(new) == new
+
+
+@pytest.mark.parametrize("move", [_migration_move, _shared_move])
+def test_move_selection_leaves_a_document_without_legacy(move):
+    config = {"evaluation_configs": [], "x": ["moverscore", "moverscore"]}
+    assert move(config) == {
+        "evaluation_configs": [],
+        "x": ["moverscore", "moverscore"],
+    }

@@ -10,6 +10,12 @@ label: task results, run metrics and metadata, judge-run snapshots, report
 snapshots and the ``evaluation_types`` row, which only stops being listed
 as an available type.
 
+A legacy config whose prediction and reference fields a ``moverscore``
+config next to it already covers is dropped instead, so a project offers
+one MoverScore, and the cached metric lists name ``moverscore`` once.
+``services/shared/metric_filters.move_legacy_selection`` applies the same
+rule to imported projects; this copy stays frozen.
+
 A moved config gets a new id (``<old id>-zhao2019``). A result belongs to a
 config through its id, so under the old id the legacy rows would count as
 the paper metric's results: a "missing only" run would skip them and the
@@ -20,6 +26,7 @@ Revision ID: 183_moverscore_selections_paper
 Revises: 182_moverscore_legacy_identity
 """
 
+import json
 import logging
 
 import sqlalchemy as sa
@@ -47,11 +54,38 @@ SELECTION_COLUMNS = {
 }
 
 
+def _fields_key(config):
+    return json.dumps(
+        [config.get("prediction_fields"), config.get("reference_fields")],
+        sort_keys=True,
+    )
+
+
 def move_selection(value):
     """``value`` with every selection of the legacy metric moved to the paper
-    one. Returns the same structure otherwise; idempotent."""
+    one. A legacy config whose prediction and reference fields a
+    ``moverscore`` config of the same list already covers is dropped, and a
+    metric-name list names ``moverscore`` once. Returns the same structure
+    otherwise; idempotent."""
     if isinstance(value, list):
-        return [move_selection(item) for item in value]
+        had_legacy_name = LEGACY_ID in value
+        covered = {
+            _fields_key(item)
+            for item in value
+            if isinstance(item, dict) and item.get("metric") == PAPER_ID
+        }
+        result = []
+        for item in value:
+            if isinstance(item, dict) and item.get("metric") == LEGACY_ID:
+                key = _fields_key(item)
+                if key in covered:
+                    continue
+                covered.add(key)
+            moved = move_selection(item)
+            if had_legacy_name and moved == PAPER_ID and moved in result:
+                continue
+            result.append(moved)
+        return result
     if isinstance(value, str):
         return PAPER_ID if value == LEGACY_ID else value
     if not isinstance(value, dict):

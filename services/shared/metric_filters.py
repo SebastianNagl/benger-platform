@@ -8,6 +8,7 @@ here lets both the API (which has /shared on sys.path) and the worker
 package surface.
 """
 
+import json
 import re
 from typing import Any, Optional, Tuple
 
@@ -104,6 +105,62 @@ def is_historical_metric(metric_name: Any) -> bool:
     """Whether ``metric_name`` only labels historical results
     (:data:`HISTORICAL_METRICS`)."""
     return isinstance(metric_name, str) and metric_name in HISTORICAL_METRICS
+
+
+_LEGACY_MOVERSCORE = "word_mover_legacy"
+_LEGACY_MOVERSCORE_NAME = "Word-level mover distance (legacy)"
+_PAPER_MOVERSCORE = "moverscore"
+_PAPER_MOVERSCORE_NAME = "MoverScore (Zhao et al., 2019)"
+_MOVED_CONFIG_ID_SUFFIX = "-zhao2019"
+
+
+def _mover_fields_key(config: dict) -> str:
+    return json.dumps(
+        [config.get("prediction_fields"), config.get("reference_fields")],
+        sort_keys=True,
+    )
+
+
+def move_legacy_selection(value: Any) -> Any:
+    """``value`` (a saved selection document such as a project
+    ``evaluation_config``) with every selection of the legacy word-level
+    MoverScore moved to the paper ``moverscore``, as migration 183 moved the
+    stored ones. A moved config gets the id ``<old id>-zhao2019``; a legacy
+    config whose prediction and reference fields a ``moverscore`` config of
+    the same list already covers is dropped, and a metric-name list names
+    ``moverscore`` once. Idempotent; a document without a legacy selection
+    comes back equal."""
+    if isinstance(value, list):
+        had_legacy_name = _LEGACY_MOVERSCORE in value
+        covered = {
+            _mover_fields_key(item)
+            for item in value
+            if isinstance(item, dict) and item.get("metric") == _PAPER_MOVERSCORE
+        }
+        result = []
+        for item in value:
+            if isinstance(item, dict) and item.get("metric") == _LEGACY_MOVERSCORE:
+                key = _mover_fields_key(item)
+                if key in covered:
+                    continue
+                covered.add(key)
+            moved = move_legacy_selection(item)
+            if had_legacy_name and moved == _PAPER_MOVERSCORE and moved in result:
+                continue
+            result.append(moved)
+        return result
+    if isinstance(value, str):
+        return _PAPER_MOVERSCORE if value == _LEGACY_MOVERSCORE else value
+    if not isinstance(value, dict):
+        return value
+    result = {key: move_legacy_selection(item) for key, item in value.items()}
+    if value.get("metric") == _LEGACY_MOVERSCORE and isinstance(value.get("id"), str):
+        result["id"] = value["id"] + _MOVED_CONFIG_ID_SUFFIX
+    if _LEGACY_MOVERSCORE in (value.get("metric"), value.get("name")) and (
+        value.get("display_name") == _LEGACY_MOVERSCORE_NAME
+    ):
+        result["display_name"] = _PAPER_MOVERSCORE_NAME
+    return result
 
 
 def details_await_release(details: Any) -> bool:
