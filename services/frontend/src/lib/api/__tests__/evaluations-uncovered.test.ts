@@ -251,7 +251,9 @@ describe('EvaluationsClient - uncovered methods', () => {
       return promise
     }
 
-    it('reports the grade as done when only semantic metrics are still computing at the ceiling', async () => {
+    it('keeps the soft failure when a semantic method is still pending at the ceiling', async () => {
+      // Semantic metrics never run on submit (core 2.118): a pending one is
+      // no method that arrives later, so the ceiling is a soft failure.
       const judgeResult = {
         field_name: 'loesung',
         display_name: 'Lösung',
@@ -274,22 +276,17 @@ describe('EvaluationsClient - uncovered methods', () => {
             display_name: 'BERTScore',
             status: 'pending',
           },
-          {
-            metric_name: 'semantic_similarity',
-            display_name: 'Sim',
-            status: 'pending',
-          },
         ],
       })
 
       expect(result).toMatchObject({
-        success: true,
-        status: 'completed',
-        message: 'evaluation.api.stillComputing',
+        success: false,
+        status: 'failed',
+        message: 'evaluation.api.takingLonger',
         results: [judgeResult],
-        still_computing_metrics: ['bertscore', 'semantic_similarity'],
+        error: 'evaluation.api.partialResults',
       })
-      expect(result.error).toBeNull()
+      expect(result).not.toHaveProperty('still_computing_metrics')
     })
 
     it('keeps the soft failure when a non-semantic method is still pending at the ceiling', async () => {
@@ -320,7 +317,7 @@ describe('EvaluationsClient - uncovered methods', () => {
         message: 'evaluation.api.takingLonger',
         error: 'evaluation.api.partialResults',
       })
-      expect(result.still_computing_metrics).toBeUndefined()
+      expect(result).not.toHaveProperty('still_computing_metrics')
     })
 
     it('keeps the soft failure when no method has finished yet', async () => {

@@ -58,7 +58,6 @@ from typing import Optional
 import celery_queues
 from metric_filters import (
     is_grade_bearing_metric,
-    is_heavy_metric,
     is_immediate_eligible,
     without_flagged_metrics,
 )
@@ -166,23 +165,12 @@ def graded_metrics(configs) -> set:
 
     The grade-bearing ones (``metric_filters.is_grade_bearing_metric``: an
     LLM judge) when ``configs`` have one, the rule of a student's score: a
-    failed judge is retried even when a lexical or semantic row is in.
-    Without one, any metric except the semantic ones (on-submit best effort,
-    ``metric_filters.HEAVY_METRICS``); only when nothing else is configured
-    do the semantic ones count.
+    failed judge is retried even when a lexical row is in. Without one, any
+    of them.
     """
     elig = eligible_metrics(configs)
     grade = {m for m in elig if is_grade_bearing_metric(m)}
-    if grade:
-        return grade
-    return {m for m in elig if not is_heavy_metric(m)} or elig
-
-
-def sweep_configs(configs) -> list:
-    """The configs that can make an answer a candidate of the hourly sweep:
-    every one except the semantic metrics, which run on submit as best
-    effort and are never backfilled."""
-    return [c for c in configs or [] if not is_heavy_metric(c.get("metric", ""))]
+    return grade or elig
 
 
 def row_has_real_score_for(metrics, elig_metrics: set) -> bool:
@@ -408,14 +396,12 @@ def scan_ungraded(db, project, *, cutoff=None):
     An annotation with nothing to grade (see :func:`gradable_configs`) is
     not a candidate. A run for it would finish without a grade, so the
     sweep would dispatch it again every hour, forever. Only
-    :func:`sweep_configs` count and only :func:`graded_metrics` grade: a
-    project whose automatic methods are all semantic has no candidates. A
-    sheet judge held on a task without a usable Bewertungsbogen
-    (``split_held_rubric_judges``) grades nothing there, so on that task the
-    rows of the other methods count, as in
+    :func:`graded_metrics` grade. A sheet judge held on a task without a
+    usable Bewertungsbogen (``split_held_rubric_judges``) grades nothing
+    there, so on that task the rows of the other methods count, as in
     :func:`ensure_immediate_evaluation`.
     """
-    cfgs = sweep_configs(eligible_configs(project))
+    cfgs = eligible_configs(project)
     if not cfgs:
         return [], []
 
@@ -546,37 +532,18 @@ _existing_immediate_run = existing_immediate_run
 
 
 # --------------------------------------------------------------------------- #
-# The evaluation-lane half of a grading on submit (semantic metrics).
+# Runs that handed their semantic metrics to the retired evaluation lane.
 # --------------------------------------------------------------------------- #
 #: ``eval_metadata`` key of a run that handed its semantic metrics to
-#: ``celery_queues.HEAVY_LANE_TASK`` (see :func:`heavy_lane_metadata`).
+#: ``celery_queues.HEAVY_LANE_TASK``. Until core 2.118 a grading on submit
+#: ran the semantic and factuality metrics on the evaluation lane; they are
+#: batch only now (``metric_filters.BATCH_ONLY_METRICS``). The key stays on
+#: those runs, and a hand-off still queued when 2.118 was deployed is closed
+#: with it (``tasks.close_retired_heavy_lane``).
 HEAVY_LANE_KEY = "heavy_lane"
 
-#: How many deliveries of the evaluation-lane task compute the semantic
-#: metrics. The task is redelivered when its worker is lost (``acks_late``,
-#: ``reject_on_worker_lost``); a message that kills its worker every time
-#: (an OOM while loading a model) stops at the next delivery, which settles
-#: the run without them (:func:`start_heavy_lane`).
-HEAVY_LANE_MAX_DELIVERIES = 3
-
-HEAVY_LANE_GAVE_UP = (
-    "Semantic metric could not be computed: its worker failed "
-    f"{HEAVY_LANE_MAX_DELIVERIES} times"
-)
-
-_HEAVY_JOB_KEYS = ("metric_type", "field_name", "judge_run_id", "evaluation_config_id")
-
-
-def heavy_lane_metadata(task_id, annotation_id, jobs, *, settled: bool) -> dict:
-    """The ``eval_metadata[HEAVY_LANE_KEY]`` of a run whose semantic
-    ``jobs`` were handed to the evaluation lane. ``settled``: the
-    interactive lane already settled the grading."""
-    return {
-        "settled": bool(settled),
-        "task_id": str(task_id),
-        "annotation_id": str(annotation_id) if annotation_id else None,
-        "jobs": [{k: job.get(k) for k in _HEAVY_JOB_KEYS} for job in jobs or []],
-    }
+#: The error a semantic metric of such a run gets when its hand-off is closed.
+HEAVY_LANE_RETIRED = "Semantic metrics no longer run on submit; batch evaluation grades them"
 
 
 def _heavy_lane(run) -> dict:
@@ -590,9 +557,8 @@ def lock_in_flight_run(db, run_id):
     UPDATE``) until the session's next commit or rollback, when it is still
     in flight; else None, with the session rolled back.
 
-    The evaluation-lane task takes it to count its delivery and before it
-    completes or settles the run, so a redelivered task never finishes a
-    run twice.
+    ``tasks.close_retired_heavy_lane`` takes it before it completes or
+    settles the run, so a redelivered message never finishes a run twice.
     """
     run = (
         db.query(EvaluationRun)
@@ -605,28 +571,6 @@ def lock_in_flight_run(db, run_id):
         db.rollback()
         return None
     return run
-
-
-def start_heavy_lane(db, run_id) -> Optional[int]:
-    """Count a delivery of the evaluation-lane task on its run
-    (``heavy_lane.deliveries``), under :func:`lock_in_flight_run`, and
-    commit before anything is computed. Returns the delivery's number, or
-    None when the run is no longer in flight (the task then does nothing).
-    A delivery past :data:`HEAVY_LANE_MAX_DELIVERIES` computes nothing: it
-    settles the run without the semantic metrics."""
-    from sqlalchemy.orm.attributes import flag_modified
-
-    run = lock_in_flight_run(db, run_id)
-    if run is None:
-        return None
-    lane = _heavy_lane(run)
-    delivery = int(lane.get("deliveries") or 0) + 1
-    meta = dict(run.eval_metadata or {})
-    meta[HEAVY_LANE_KEY] = {**lane, "deliveries": delivery}
-    run.eval_metadata = meta
-    flag_modified(run, "eval_metadata")
-    db.commit()
-    return delivery
 
 
 def heavy_lane_job_has_row(db, run_id, judge_run_id) -> bool:
@@ -644,8 +588,8 @@ def heavy_lane_job_has_row(db, run_id, judge_run_id) -> bool:
 
 def write_heavy_lane_error_rows(db, run, message: str) -> int:
     """An error row with ``message`` for each semantic metric ``run`` handed
-    to the evaluation lane that has no row yet (the minimal error row of a
-    failed method on submit), so every listed method ends with a row.
+    to the retired evaluation lane that has no row yet (the minimal error row
+    of a failed method on submit), so every listed method ends with a row.
     Flushes without committing, so a caller holding
     :func:`lock_in_flight_run` keeps the lock until its own commit; returns
     how many rows it wrote."""
@@ -1026,8 +970,7 @@ def grading_retry_state(db, project, annotation) -> dict:
       retrigger grades it now;
     - ``none``: nothing grades it automatically (no immediate grading on the
       project, the project is deleted, or the sweep skips the answer because
-      no configured grader has anything in it to grade, or only semantic
-      metrics are configured: :func:`sweep_configs`).
+      no configured grader has anything in it to grade).
 
     Says nothing about an answer that already has a grade; callers ask only
     for ungraded ones.
@@ -1044,9 +987,7 @@ def grading_retry_state(db, project, annotation) -> dict:
         or not getattr(project, "immediate_evaluation_enabled", False)
     ):
         return state
-    cfgs = sweep_configs(
-        immediate_configs(db, annotation.completed_by, eligible_configs(project))
-    )
+    cfgs = immediate_configs(db, annotation.completed_by, eligible_configs(project))
     if not cfgs or not gradable_configs(cfgs, parse_annotation_results(annotation)):
         return state
     blocked = latest_blocked_run(db, project.id, annotation)

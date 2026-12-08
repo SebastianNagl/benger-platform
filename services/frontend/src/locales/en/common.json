@@ -5169,8 +5169,7 @@
       "questionsUploaded": "Questions uploaded successfully",
       "promptsUploaded": "Prompts uploaded successfully",
       "takingLonger": "Evaluation is taking longer than expected",
-      "partialResults": "Some methods did not finish within the expected time. Partial results are shown below.",
-      "stillComputing": "The grade is done. The remaining scores are still being computed and will appear in the results."
+      "partialResults": "Some methods did not finish within the expected time. Partial results are shown below."
     },
     "upload": {
       "fileRequired": "File is required for upload",

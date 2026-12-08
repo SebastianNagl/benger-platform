@@ -5169,8 +5169,7 @@
       "questionsUploaded": "Questions téléversées avec succès",
       "promptsUploaded": "Prompts téléversés avec succès",
       "takingLonger": "L'évaluation prend plus de temps que prévu",
-      "partialResults": "Certaines méthodes ne se sont pas terminées dans le délai prévu. Des résultats partiels sont affichés ci-dessous.",
-      "stillComputing": "La note est prête. Les autres scores sont encore en cours de calcul et apparaîtront dans les résultats."
+      "partialResults": "Certaines méthodes ne se sont pas terminées dans le délai prévu. Des résultats partiels sont affichés ci-dessous."
     },
     "upload": {
       "fileRequired": "Un fichier est requis pour le téléversement",

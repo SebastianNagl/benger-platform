@@ -6,11 +6,13 @@
 
 'use client'
 
+import { BatchOnlyBadge } from '@/components/evaluation/BatchOnlyBadge'
 import { ItemGroup } from '@/components/shared/ItemGroup'
 import { useI18n } from '@/contexts/I18nContext'
 import {
   getGroupedMetrics,
   getMetricDefinitions,
+  isMetricImmediateEligible,
   metricDescription,
   metricDisplayName,
   metricGroupDescription,
@@ -24,11 +26,15 @@ export interface MetricStepProps {
   selectedMetric: string
   /** Selects a metric (wizard's `handleMetricSelect`). */
   onSelectMetric: (metric: string) => void
+  /** The project grades on submit: methods that never run then are marked
+   * "batch only". */
+  immediateEvaluation?: boolean
 }
 
 export function MetricStep({
   selectedMetric,
   onSelectMetric,
+  immediateEvaluation = false,
 }: MetricStepProps) {
   const { t } = useI18n()
   // A metric of a feature flag the viewer has off is not offered.
@@ -78,8 +84,17 @@ export function MetricStep({
                         : 'hover:bg-zinc-100 dark:hover:bg-zinc-800'
                     }`}
                   >
-                    <span className="text-sm" title={metricDescription(def, t)}>
-                      {metricDisplayName(def, t)}
+                    <span className="flex items-center gap-2">
+                      <span
+                        className="text-sm"
+                        title={metricDescription(def, t)}
+                      >
+                        {metricDisplayName(def, t)}
+                      </span>
+                      {immediateEvaluation &&
+                        !isMetricImmediateEligible(metric) && (
+                          <BatchOnlyBadge metric={metric} />
+                        )}
                     </span>
                     {isSelected && (
                       <svg

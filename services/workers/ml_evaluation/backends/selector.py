@@ -20,8 +20,8 @@ class BackendSelector:
     """
     Selects optimal backend for the current platform.
 
-    On ARM64: Uses ONNX Runtime (embeddings) + POT (EMD)
-    On x86_64: Uses PyTorch (embeddings) + POT (EMD); ONNX if BENGER_USE_ONNX set
+    On ARM64: Uses ONNX Runtime (embeddings)
+    On x86_64: Uses PyTorch (embeddings); ONNX if BENGER_USE_ONNX set
     """
 
     _instance = None
@@ -133,14 +133,6 @@ class BackendSelector:
         if key not in self._moverscore_models:
             self._moverscore_models[key] = MoverScoreComputer(model_name or DEFAULT_MODEL, revision=revision)
         return self._moverscore_models[key]
-
-    def get_legacy_word_mover_computer(self):
-        """Historical word embeddings retain their original platform backend."""
-        from .word_mover_legacy import LegacyWordMoverComputer
-
-        if not hasattr(self, "_legacy_word_mover"):
-            self._legacy_word_mover = LegacyWordMoverComputer(use_onnx=self._should_use_onnx())
-        return self._legacy_word_mover
 
     def get_qags_backend(self) -> QAGSBackend:
         """

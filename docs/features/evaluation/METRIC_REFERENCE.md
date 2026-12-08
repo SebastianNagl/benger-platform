@@ -210,6 +210,10 @@ Complete reference for all 44 evaluation metrics implemented in BenGER.
 
 ## Semantic Metrics
 
+These metrics run in batch evaluation only. A grading on submit (immediate
+evaluation) never runs them, and the evaluation setup marks them "batch only"
+while immediate evaluation is on (`metric_filters.BATCH_ONLY_METRICS`).
+
 ### bertscore
 **Description:** Contextual embedding similarity using BERT.
 **Citation:** Zhang et al. (2020). BERTScore: Evaluating Text Generation with BERT. ICLR.
@@ -225,7 +229,9 @@ score is `1 - EMD` and can be negative. It runs in batch evaluations only,
 because IDF is fitted over the project's pooled answers. Model, n-gram and corpus settings are
 specified in the [MoverScore contract](../../development/moverscore.md).
 Historical whitespace-word scores use `word_mover_legacy`, displayed as
-"Word-level mover distance (legacy)".
+"Word-level mover distance (legacy)". That label only marks old results: no
+config can select it and nothing computes it (migration 183 moved the saved
+configs to `moverscore`).
 
 ### semantic_similarity
 **Description:** Cosine similarity of sentence embeddings.
@@ -236,6 +242,9 @@ Historical whitespace-word scores use `word_mover_legacy`, displayed as
 ---
 
 ## Factuality Metrics
+
+Like the semantic metrics, these run in batch evaluation only, never in a
+grading on submit.
 
 ### factcc
 **Description:** Factual Consistency Checking using NLI.

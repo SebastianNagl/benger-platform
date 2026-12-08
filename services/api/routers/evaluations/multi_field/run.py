@@ -268,6 +268,13 @@ def run_evaluation(
                 detail="No evaluation configurations provided",
             )
 
+        # A metric that only labels historical results (word_mover_legacy) is
+        # never computed again, so a run naming one is refused (422).
+        from routers.evaluations.config import reject_historical_metric
+
+        for config in request.evaluation_configs:
+            reject_historical_metric(config.metric)
+
         # A metric of a feature flag that is off for the caller (text_pattern,
         # variant_experiments, core 2.75) does not run; its stored config stays.
         from services.evaluation.config import metric_flag_on

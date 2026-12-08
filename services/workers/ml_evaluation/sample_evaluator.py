@@ -531,8 +531,8 @@ class SampleEvaluator:
         elif metric_name == "bertscore":
             return self._compute_semantic_metric("bertscore", gt, pred, parameters)
 
-        elif metric_name in ("moverscore", "word_mover_legacy"):
-            return self._compute_semantic_metric(metric_name, gt, pred, parameters)
+        elif metric_name == "moverscore":
+            return self._compute_semantic_metric("moverscore", gt, pred, parameters)
 
         elif metric_name == "semantic_similarity":
             return self._compute_semantic_metric("semantic_similarity", gt, pred, parameters)
@@ -638,6 +638,16 @@ class SampleEvaluator:
         if parameters is None:
             parameters = {}
 
+        from metric_filters import is_historical_metric
+
+        if is_historical_metric(metric_name):
+            # Labels historical results only (migration 182); migration 183
+            # moved every saved selection to the paper metric.
+            raise ValueError(
+                f"Metric {metric_name!r} only labels historical results and is "
+                "no longer computed; select 'moverscore' instead."
+            )
+
         gt = self._normalize_value(ground_truth, answer_type)
         pred = self._normalize_value(prediction, answer_type)
 
@@ -680,10 +690,8 @@ class SampleEvaluator:
         # 3. Targeted provenance helpers for known silent-fallback metrics.
         if metric_name == "coherence":
             return self._coherence_with_details(pred, parameters)
-        if metric_name in ("moverscore", "word_mover_legacy"):
-            return self._moverscore_with_details(
-                gt, pred, parameters, legacy=metric_name == "word_mover_legacy"
-            )
+        if metric_name == "moverscore":
+            return self._moverscore_with_details(gt, pred, parameters)
         if metric_name == "qags":
             return self._qags_with_details(gt, pred, parameters)
         if metric_name == "bertscore":
@@ -806,7 +814,7 @@ class SampleEvaluator:
         }
 
     def _moverscore_with_details(
-        self, gt: Any, pred: Any, parameters: Dict[str, Any], *, legacy: bool = False
+        self, gt: Any, pred: Any, parameters: Dict[str, Any]
     ) -> Dict[str, Any]:
         """MoverScore with audit trail. The prior code returned 0.0 silently
         when the backend produced an empty result, indistinguishable from
@@ -826,30 +834,26 @@ class SampleEvaluator:
         from .backends.moverscore_impl import DEFAULT_MODEL, REFERENCE_COMMIT
         from .metrics.semantic import moverscore_computer, moverscore_options
 
-        computer = moverscore_computer(parameters, legacy=legacy)
+        computer = moverscore_computer(parameters)
         scores = computer.compute_moverscore(
-            [gt_str], [pred_str], **moverscore_options(parameters, legacy=legacy)
+            [gt_str], [pred_str], **moverscore_options(parameters)
         )
-        method = "word_mover_legacy" if legacy else "moverscore"
         details = {
             "n_gram": n_gram, "remove_subwords": remove_subwords,
             "backend_returned_scores": bool(scores),
+            "model_name": parameters.get("model_name", DEFAULT_MODEL),
+            "model_revision": getattr(computer, "revision", None),
+            "checkpoint_sha256": getattr(computer, "checkpoint_sha256", None),
+            "reference_commit": REFERENCE_COMMIT,
+            "layers": "last-five-normalized-min-mean-max",
+            "distance": "squared-euclidean",
+            "stop_words": parameters.get("stop_words", []),
+            "idf_corpus": parameters.get("idf_context", {}).get("provenance"),
+            "idf_version": parameters.get("idf_context", {}).get("idf_version"),
         }
-        if not legacy:
-            details.update({
-                "model_name": parameters.get("model_name", DEFAULT_MODEL),
-                "model_revision": getattr(computer, "revision", None),
-                "checkpoint_sha256": getattr(computer, "checkpoint_sha256", None),
-                "reference_commit": REFERENCE_COMMIT,
-                "layers": "last-five-normalized-min-mean-max",
-                "distance": "squared-euclidean",
-                "stop_words": parameters.get("stop_words", []),
-                "idf_corpus": parameters.get("idf_context", {}).get("provenance"),
-                "idf_version": parameters.get("idf_context", {}).get("idf_version"),
-            })
         return {
             "value": float(scores[0]) if scores else 0.0,
-            "method": method,
+            "method": "moverscore",
             "details": details,
             "error": None if scores else "MoverScore backend returned no scores",
         }
@@ -1248,7 +1252,6 @@ class SampleEvaluator:
             "chrf",
             "semantic_similarity",
             "bertscore",
-            "word_mover_legacy",
             "jaccard",
             "token_f1",
             "json_accuracy",
@@ -1347,7 +1350,6 @@ class SampleEvaluator:
             # Semantic
             "bertscore",
             "moverscore",
-            "word_mover_legacy",
             "semantic_similarity",
             # Factuality
             "factcc",
