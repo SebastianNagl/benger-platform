@@ -154,10 +154,14 @@ def test_every_route_passes_the_stored_text(metric, registry_hit, monkeypatch):
         assert seen == [(" Der Käufer ", "Die SACHE")]
 
 
-def test_bertscore_is_not_averaged_into_the_confidence():
-    """Rescaled BERTScore can be negative: it is no 0-1 confidence input."""
+def test_unbounded_scores_are_not_averaged_into_the_confidence():
+    """Rescaled BERTScore and MoverScore can be negative: they are no 0-1
+    confidence input, and a row with only them has no confidence."""
     evaluator = SampleEvaluator("confidence", {}, {})
     assert evaluator._calculate_confidence({"bertscore": -0.4, "accuracy": 0.6}) == pytest.approx(0.6)
+    assert evaluator._calculate_confidence({"bertscore": -0.4}) is None
+    assert evaluator._calculate_confidence({"moverscore": 0.3, "bertscore": 0.2}) is None
+    assert evaluator._calculate_confidence({}) == 0.0
 
 
 # ---------------------------------------------------------------------------

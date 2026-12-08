@@ -144,7 +144,8 @@ interface SampleResult {
   ground_truth: Record<string, any>
   prediction: Record<string, any>
   metrics: Record<string, number>
-  passed: boolean
+  /** null for a row without a pass rule (MoverScore, BERTScore). */
+  passed: boolean | null
   confidence_score: number | null
   error_message: string | null
   processing_time_ms: number | null

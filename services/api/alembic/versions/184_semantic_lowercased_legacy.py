@@ -145,7 +145,9 @@ def _rows(bind, table, column, primary_key):
     t, c, k = map(quote, (table, column, primary_key))
     rows = bind.execute(
         sa.text(f"SELECT {k}, {c} FROM {t} WHERE CAST({c} AS text) ~ :pattern"),
-        {"pattern": '"([^"|]*\\|)?(bertscore|semantic_similarity)"'},
+        # A metric id as a whole JSON string, or as the last part of a run
+        # metric key "<config>|<prediction>|<reference>|<metric>".
+        {"pattern": '"([^"]*\\|)?(bertscore|semantic_similarity)"'},
     ).fetchall()
     return t, c, k, rows
 

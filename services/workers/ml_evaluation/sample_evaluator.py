@@ -970,12 +970,16 @@ class SampleEvaluator:
         # Default: don't mark as failure unless clearly wrong
         return False
 
-    def _calculate_confidence(self, metrics: Dict[str, Any]) -> float:
+    def _calculate_confidence(self, metrics: Dict[str, Any]) -> Optional[float]:
         """Calculate overall confidence score from metrics.
 
         Phase 2/4: ``metrics`` values are now the rich dict shape
         (``{value, method, details, error}``); extract the bare float so
         ``sum()``/threshold logic keeps working.
+
+        The 0-1 confidence ignores the metrics without a pass rule
+        (:data:`NO_PASS_RULE_METRICS`): rescaled BERTScore and MoverScore are
+        unbounded below. A row with only those has no confidence (None).
         """
         from ml_evaluation.handlers import extract_value as _extract
 
@@ -995,6 +999,11 @@ class SampleEvaluator:
 
         if not valid_metrics:
             return 0.0
+        bounded = {k: v for k, v in metrics.items() if k not in NO_PASS_RULE_METRICS}
+        valid_metrics = [v for v in bounded.values() if v is not None]
+        if not valid_metrics:
+            return None
+        metrics = bounded
 
         # Metrics where higher is better (0-1 scale)
         positive_metrics = [

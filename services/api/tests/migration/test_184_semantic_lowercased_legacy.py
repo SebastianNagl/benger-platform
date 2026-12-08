@@ -174,7 +174,7 @@ def check_upgrade(test_db, *, with_mirror):
     )
     run(
         """INSERT INTO evaluation_runs VALUES
-        ('run','{"answer|bertscore": 0.41}',
+        ('run','{"answer|bertscore": 0.41, "cfg-1|__all_model__|task.ref|semantic_similarity": 0.8}',
          '{"evaluation_configs":[{"id":"bertscore-abc","metric":"bertscore","display_name":"BERTScore"}]}',
          '["bertscore"]')"""
     )
@@ -214,7 +214,11 @@ def check_upgrade(test_db, *, with_mirror):
     assert one("SELECT metrics FROM task_evaluations WHERE id='judge'") == {
         "llm_judge_classic": {"value": 0.5}
     }
-    assert one("SELECT metrics FROM evaluation_runs") == {"answer|bertscore_lowercased_legacy": 0.41}
+    # Run keys "<config>|<prediction>|<reference>|<metric>" move by their last part.
+    assert one("SELECT metrics FROM evaluation_runs") == {
+        "answer|bertscore_lowercased_legacy": 0.41,
+        "cfg-1|__all_model__|task.ref|semantic_similarity_lowercased_legacy": 0.8,
+    }
     assert one("SELECT evaluation_type_ids FROM evaluation_runs") == ["bertscore_lowercased_legacy"]
     assert one("SELECT eval_metadata FROM evaluation_runs") == {
         "evaluation_configs": [
