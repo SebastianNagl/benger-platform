@@ -512,7 +512,7 @@ class TestMultidimClampAndTotal:
             '"result_correctness": {"score": 38, "max": 40, "reason": ""}'
             '}, "total_score": 38, "overall_assessment": ""}'
         )
-        with patch("ml_evaluation.llm_judge_evaluator.time.sleep"):
+        with patch("ml_evaluation.llm_judge_evaluator._sleep"):
             out = self._run(content)
         assert out["error"] is True
         assert out["_call_metadata"]["error_type"] == "parse_error"

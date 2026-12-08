@@ -138,7 +138,7 @@ class TestRowProvenance:
         ev = _judge()
         ev.bind_task_rubric(_row(with_requirements=True), margin_notes=False)
         ev.ai_service.generate_structured.return_value = _answer({})
-        with patch("ml_evaluation.llm_judge_evaluator.time.sleep"):
+        with patch("ml_evaluation.llm_judge_evaluator._sleep"):
             result = ev._evaluate_multidim_single_call(context="", ground_truth="", prediction=ANSWER)
         # The answer scores nothing, so the row is an error; it still says
         # which code and which binding produced it.
@@ -173,7 +173,7 @@ class TestUnscoredSteps:
             second: {"score": 1, "evidence": "Die Klage ist begründet.", "reason": ""},
         })
         ev.ai_service.generate_structured.side_effect = [partial, complete]
-        with patch("ml_evaluation.llm_judge_evaluator.time.sleep"):
+        with patch("ml_evaluation.llm_judge_evaluator._sleep"):
             result = ev._evaluate_multidim_single_call(context="", ground_truth="", prediction=ANSWER)
         assert not result.get("error")
         assert result["total_score"] == 2.0
@@ -190,7 +190,7 @@ class TestUnscoredSteps:
         if entry is not None:
             scores[second] = entry
         ev.ai_service.generate_structured.return_value = _answer(scores)
-        with patch("ml_evaluation.llm_judge_evaluator.time.sleep"):
+        with patch("ml_evaluation.llm_judge_evaluator._sleep"):
             result = ev._evaluate_multidim_single_call(context="", ground_truth="", prediction=ANSWER)
         assert result["error"] is True
         assert result["_call_metadata"]["error_type"] == "parse_error"

@@ -31,6 +31,11 @@ from .llm_judge_prompts import (
 
 logger = logging.getLogger(__name__)
 
+# How the judge waits between attempts. A module seam, so the tests make the
+# waits instant (tests/conftest.py) instead of sleeping through them on every
+# run, without patching time.sleep for the rest of the process.
+_sleep = time.sleep  # pragma: no mutate
+
 
 # Phase 6.6: which response.metadata keys we surface as the
 # `call_metadata` block on each TaskEvaluation. Keep this list flat
@@ -1597,7 +1602,7 @@ class LLMJudgeEvaluator(BaseEvaluator):
                     },
                 }
                 if attempt < self.max_retries - 1:
-                    time.sleep(1 * (attempt + 1))  # Exponential backoff
+                    _sleep(1 * (attempt + 1))  # Exponential backoff
 
         return last_failure
 
@@ -1669,7 +1674,7 @@ class LLMJudgeEvaluator(BaseEvaluator):
             except Exception as e:
                 logger.warning(f"Pairwise comparison attempt {attempt + 1} failed: {e}")
                 if attempt < self.max_retries - 1:
-                    time.sleep(1 * (attempt + 1))
+                    _sleep(1 * (attempt + 1))
 
         return {"preference": "TIE", "justification": "Evaluation failed", "criterion": criterion}
 
@@ -2321,7 +2326,7 @@ class LLMJudgeEvaluator(BaseEvaluator):
                             f"Multi-dim judge ({self.judge_model}) {error_type} on attempt "
                             f"{attempt + 1}/{self.max_retries}; retrying in {delay:.1f}s"
                         )
-                        time.sleep(delay)
+                        _sleep(delay)
                         continue
                     break
 
@@ -2412,7 +2417,7 @@ class LLMJudgeEvaluator(BaseEvaluator):
                                 "missing": len(result["missing"]),
                             }
                         )
-                        time.sleep(1)
+                        _sleep(1)
                     continue
 
                 if parsed and isinstance(parsed.get("scores"), dict):
@@ -2443,7 +2448,7 @@ class LLMJudgeEvaluator(BaseEvaluator):
                                     "missing": len(unscored),
                                 }
                             )
-                            time.sleep(1)
+                            _sleep(1)
                         continue
                     clamped, total, zeroed = _finalize_multidim_scores(
                         parsed, self.custom_criteria, evidence_index
@@ -2530,7 +2535,7 @@ class LLMJudgeEvaluator(BaseEvaluator):
                     )
                     # A fresh call usually parses; give the provider a moment
                     # instead of hammering it back to back.
-                    time.sleep(1)
+                    _sleep(1)
 
             except Exception as e:
                 logger.warning(f"Multi-dim attempt {attempt + 1} failed: {e}")
@@ -2549,7 +2554,7 @@ class LLMJudgeEvaluator(BaseEvaluator):
                     "_judge_prompts_used": provenance,
                 }
                 if attempt < self.max_retries - 1:
-                    time.sleep(1 * (attempt + 1))
+                    _sleep(1 * (attempt + 1))
 
         if last_failure is not None:
             # An earlier attempt's failure is returned: give it the final sum.
