@@ -300,7 +300,10 @@ class TestExtensionLoader:
         # 2.118 makes the semantic and factuality metrics batch only
         # (metric_filters.BATCH_ONLY_METRICS), retires the evaluation lane of a
         # grading on submit and refuses the historical word_mover_legacy.
-        assert CORE_API_VERSION == "2.118"
+        # 2.119 scores BERTScore and Semantic Similarity on the stored cased
+        # text, relabels the lowercased results (migration 184) and withdraws
+        # FactCC, QAGS and Coherence (metric_filters.WITHDRAWN_METRICS).
+        assert CORE_API_VERSION == "2.119"
 
     def test_tasks_with_feedback_for_user_empty_without_package(self):
         """Community edition: no human-feedback workflow -> empty set."""

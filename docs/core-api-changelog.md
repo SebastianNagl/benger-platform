@@ -2963,3 +2963,30 @@ the historical word-level MoverScore is never computed again.
     `EvaluationBuilder` takes `immediateEvaluation` and, like the creation
     wizard and the metric picker, marks a batch-only method with the new
     `components/evaluation/BatchOnlyBadge`.
+
+2.119 (2026-12-08): BERTScore and Semantic Similarity read the stored (cased)
+text, and FactCC, QAGS and Coherence are withdrawn.
+  - `sample_evaluator.RAW_TEXT_METRICS`: BERTScore and Semantic Similarity get
+    the stored text on every dispatch route. BERTScore runs only through
+    `ml_evaluation.backends.bertscore_impl` (one `bert_score.BERTScorer` per
+    option set and process) and records precision, recall, F1, the
+    bert_score hash and a truncation flag; an ONNX-preferring worker refuses
+    it. Semantic Similarity honours `model` and records its truncation.
+  - ADDS to `metric_filters`: `LOWERCASED_LEGACY_METRICS`, `WITHDRAWN_METRICS`,
+    `CROSS_PROJECT_EXCLUDED_METRICS`, `HISTORICAL_METRIC_REPLACEMENTS`,
+    `historical_metric_message`, `is_computed_metric` and
+    `without_uncomputed_metrics`. `HISTORICAL_METRICS` and `SEMANTIC_METRICS`
+    (so `BATCH_ONLY_METRICS` and its contract) now also hold
+    `bertscore_lowercased_legacy` and `semantic_similarity_lowercased_legacy`;
+    `reject_historical_metric` names the metric to select instead. Migration
+    184 moves the lowercased results to those labels and the saved configs to
+    the id `<old id>-cased`.
+  - REMOVES FactCC, QAGS and Coherence (withdrawn: never offered or computed)
+    with `ml_evaluation.metrics.factuality`, the QAGS/SummaC/BERTScore backend
+    classes (`ONNXBERTScoreBackend`, `TorchBERTScoreBackend`, `*QAGSBackend`,
+    `*SummaCBackend`, `BackendSelector.get_bertscore_backend` /
+    `get_qags_backend` / `get_summac_backend`) and the evaluator's
+    `_get_sentence_transformer`, `_get_factcc_model` and coherence/QAGS
+    helpers.
+  - Frontend: `AvailableMetric.status` may be `withdrawn`
+    (`isMetricWithdrawn`). Details: docs/development/semantic-metrics.md.
