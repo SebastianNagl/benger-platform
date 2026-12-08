@@ -1,13 +1,14 @@
 """Semantic-similarity metric-family computations.
 
 Covers bertscore / moverscore / semantic_similarity. Extracted from
-``SampleEvaluator``.
+``SampleEvaluator``. Every metric here reads the text as stored (its handler
+sets ``wants_raw_values``): the models are cased, and lowercasing changes
+what they compute. Method, models and limits:
+docs/development/semantic-metrics.md and docs/development/moverscore.md.
 
-The lazy-loaders (``_get_backend_selector`` / ``_get_sentence_transformer``),
-the ``IS_ARM64`` flag, ``bert_score_compute`` and ``st_util`` are imported
-*lazily* from ``..sample_evaluator`` inside the function body so that tests
-which patch them on ``ml_evaluation.sample_evaluator`` take effect and so we
-read the same module-level singletons the orchestrator uses.
+``_get_backend_selector`` is imported *lazily* from ``..sample_evaluator``
+inside the function bodies so that tests which patch it on
+``ml_evaluation.sample_evaluator`` take effect.
 """
 
 from typing import Any
@@ -15,12 +16,43 @@ from typing import Any
 import numpy as np
 
 
-def bertscore_options(parameters: dict[str, Any]) -> dict[str, Any]:
-    """Pass explicit model controls through without changing library defaults."""
+def bertscore(reference: str, candidate: str, parameters: dict[str, Any]) -> dict[str, Any]:
+    """BERTScore (Zhang et al., 2020) via ``bert_score``: ``{"value": F1,
+    "details": {precision, recall, f1, hash, truncated, ...}}``."""
+    from ..backends import bertscore_impl
+
+    return bertscore_impl.compute(reference, candidate, parameters)
+
+
+def semantic_similarity(reference: str, prediction: str, parameters: dict[str, Any]) -> dict[str, Any]:
+    """Cosine similarity of the two texts' sentence-transformers embeddings
+    (Reimers & Gurevych, 2019). ``parameters["model"]`` names the model
+    (default ``paraphrase-multilingual-MiniLM-L12-v2``). The model reads only
+    its first ``max_seq_length`` tokens; ``details.truncated`` says when a
+    text was longer."""
+    from ..backends.selector import DEFAULT_EMBEDDING_MODEL
+    from ..sample_evaluator import _get_backend_selector
+
+    model_name = parameters.get("model") or DEFAULT_EMBEDDING_MODEL
+    backend = _get_backend_selector().get_embedding_backend(model_name)
+    emb_ref, emb_pred = backend.encode([reference, prediction])
+    similarity = float(
+        np.dot(emb_ref, emb_pred)
+        / (np.linalg.norm(emb_ref) * np.linalg.norm(emb_pred) + 1e-12)
+    )
+    max_length = backend.max_seq_length()
+    reference_tokens = backend.token_count(reference)
+    prediction_tokens = backend.token_count(prediction)
     return {
-        key: parameters[key]
-        for key in ("model_type", "num_layers")
-        if key in parameters
+        "value": similarity,
+        "details": {
+            "model": model_name,
+            "backend": backend.backend_id,
+            "max_seq_length": max_length,
+            "reference_tokens": reference_tokens,
+            "prediction_tokens": prediction_tokens,
+            "truncated": reference_tokens > max_length or prediction_tokens > max_length,
+        },
     }
 
 
@@ -55,9 +87,9 @@ def compute_semantic_metric(
         gt: Ground truth text
         pred: Predicted text
         parameters: Optional metric-specific parameters
-            - lang: Language code for BERTScore (default: 'de')
-            - model_type / num_layers: Native BERTScore model controls;
-              rejected by the pooled ONNX backend.
+            - lang / model_type / num_layers / rescale_with_baseline: BERTScore
+              controls (bertscore_impl.resolve_options).
+            - model: Semantic Similarity's sentence-transformers model.
             - n_gram / remove_subwords: MoverScore n-gram and WordPiece controls.
 
     Returns:
@@ -66,13 +98,6 @@ def compute_semantic_metric(
     Raises:
         RuntimeError: If required dependencies are not available
     """
-    from ..sample_evaluator import (
-        IS_ARM64,
-        _get_backend_selector,
-        _get_sentence_transformer,
-        bert_score_compute,
-    )
-
     if parameters is None:
         parameters = {}
 
@@ -80,23 +105,7 @@ def compute_semantic_metric(
     pred_str = str(pred)
 
     if metric_name == "bertscore":
-        # BERTScore - Use backend selector for platform compatibility
-        lang = parameters.get("lang", "de")  # Default to German
-        options = bertscore_options(parameters)
-
-        if IS_ARM64:
-            # Use ONNX backend on ARM64
-            selector = _get_backend_selector()
-            backend = selector.get_bertscore_backend()
-            _precision, _recall, F1 = backend.compute([pred_str], [gt_str], lang=lang, **options)
-            return float(F1)
-        else:
-            # Use original bert-score library on x86_64 for best accuracy
-            _precision, _recall, F1 = bert_score_compute(
-                [pred_str], [gt_str], lang=lang, rescale_with_baseline=True,
-                verbose=False, **options
-            )
-            return float(F1.mean().item())
+        return float(bertscore(gt_str, pred_str, parameters)["value"])
 
     elif metric_name == "moverscore":
         # Contextual paper MoverScore (Zhao et al., 2019).
@@ -114,33 +123,6 @@ def compute_semantic_metric(
         return float(scores[0]) if scores else 0.0
 
     elif metric_name == "semantic_similarity":
-        # Semantic similarity - Use backend selector for platform compatibility
-        if IS_ARM64:
-            # Use ONNX backend on ARM64
-            selector = _get_backend_selector()
-            backend = selector.get_embedding_backend()
-            emb_gt = backend.encode([gt_str])[0]
-            emb_pred = backend.encode([pred_str])[0]
-            # Compute cosine similarity
-            similarity = np.dot(emb_gt, emb_pred) / (
-                np.linalg.norm(emb_gt) * np.linalg.norm(emb_pred) + 1e-9
-            )
-            return max(0.0, float(similarity))
-        else:
-            # Use sentence-transformers on x86_64
-            model = _get_sentence_transformer()
-            if model is None:
-                raise RuntimeError(
-                    "Sentence transformer model could not be loaded. "
-                    "Ensure sentence-transformers package is installed."
-                )
-            emb_gt = model.encode(gt_str, convert_to_tensor=True)
-            emb_pred = model.encode(pred_str, convert_to_tensor=True)
-            # Read st_util off the module now: _get_sentence_transformer()
-            # sets it on first load, after the import above bound None.
-            from .. import sample_evaluator
-
-            similarity = sample_evaluator.st_util.cos_sim(emb_gt, emb_pred).item()
-            return max(0.0, similarity)
+        return float(semantic_similarity(gt_str, pred_str, parameters)["value"])
 
     raise ValueError(f"Unknown semantic metric: {metric_name}")

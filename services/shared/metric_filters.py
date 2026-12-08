@@ -82,29 +82,106 @@ def metric_key_counts_as_evaluation(key: Optional[str]) -> bool:
 
 
 # ---------------------------------------------------------------------------
-# Immediate-evaluation eligibility and historical-only metrics
+# Metrics the platform no longer computes
 # ---------------------------------------------------------------------------
-#: The semantic metrics (the frontend's "Semantic Metrics" group, plus the
-#: historical ``word_mover_legacy`` label of that group).
-SEMANTIC_METRICS = frozenset(
-    {"bertscore", "moverscore", "semantic_similarity", "word_mover_legacy"}
-)
-
-#: The factuality metrics (the frontend's "Factuality Metrics" group).
-FACTUALITY_METRICS = frozenset({"factcc", "qags", "coherence"})
+#: BERTScore and Semantic Similarity results computed before core 2.119 read
+#: lowercased text (``SampleEvaluator._normalize_value``) through cased
+#: models. Migration 184 relabelled every stored result of them to these
+#: ids, so the numbers stay readable but never pass as the fixed metric;
+#: saved selections kept the fixed metric. Mirrored on the frontend in
+#: evaluation-types.ts.
+LOWERCASED_LEGACY_METRICS = {
+    "bertscore": "bertscore_lowercased_legacy",
+    "semantic_similarity": "semantic_similarity_lowercased_legacy",
+}
 
 #: Metrics only historical results carry: migration 182 relabelled the old
-#: word-level MoverScore to ``word_mover_legacy`` so its values stay readable,
-#: and migration 183 moved every saved selection of it to ``moverscore``.
-#: Nothing selects or computes them any more: the API refuses a config that
-#: names one and the worker computes none.
-HISTORICAL_METRICS = frozenset({"word_mover_legacy"})
+#: word-level MoverScore to ``word_mover_legacy`` and migration 183 moved
+#: every saved selection of it to ``moverscore``; migration 184 relabelled
+#: the lowercased BERTScore and Semantic Similarity results
+#: (:data:`LOWERCASED_LEGACY_METRICS`). Nothing selects or computes them any
+#: more: the API refuses a config that names one and the worker computes none.
+HISTORICAL_METRICS = frozenset({"word_mover_legacy"}) | frozenset(
+    LOWERCASED_LEGACY_METRICS.values()
+)
 
 
 def is_historical_metric(metric_name: Any) -> bool:
     """Whether ``metric_name`` only labels historical results
     (:data:`HISTORICAL_METRICS`)."""
     return isinstance(metric_name, str) and metric_name in HISTORICAL_METRICS
+
+
+#: The metric each historical label's results were meant to be, which a
+#: config selects instead.
+HISTORICAL_METRIC_REPLACEMENTS = {
+    "word_mover_legacy": "moverscore",
+    **{legacy: fixed for fixed, legacy in LOWERCASED_LEGACY_METRICS.items()},
+}
+
+
+def historical_metric_message(metric_name: str) -> str:
+    """Why a config may not select the historical label ``metric_name``, for
+    the API's 422 and the worker's refusal."""
+    return (
+        f"Metric '{metric_name}' only labels historical results and is no "
+        f"longer computed; select '{HISTORICAL_METRIC_REPLACEMENTS[metric_name]}' instead"
+    )
+
+
+#: Metrics withdrawn because their implementation did not compute what its
+#: name and citation claim (docs/development/semantic-metrics.md): FactCC ran
+#: a SummaC variant by default and inverted its labels otherwise, QAGS asked
+#: an untrained t5-small for questions, Coherence is not the entity grid it
+#: cites. They are not offered for new configs and never computed, in batch
+#: or on submit; a saved config naming one stays as it is and is shown as no
+#: longer running, and its historical results stay readable under their id.
+WITHDRAWN_METRICS = frozenset({"factcc", "qags", "coherence"})
+
+#: Metrics never ranked on the cross-project leaderboards: MoverScore's IDF
+#: is fitted per project field, and the historical and withdrawn metrics are
+#: not what their names claim.
+CROSS_PROJECT_EXCLUDED_METRICS = (
+    frozenset({"moverscore"}) | HISTORICAL_METRICS | WITHDRAWN_METRICS
+)
+
+
+def is_computed_metric(metric_name: Any) -> bool:
+    """False for a metric the platform no longer computes
+    (:data:`WITHDRAWN_METRICS`, :data:`HISTORICAL_METRICS`)."""
+    return not (
+        isinstance(metric_name, str)
+        and (metric_name in WITHDRAWN_METRICS or metric_name in HISTORICAL_METRICS)
+    )
+
+
+def without_uncomputed_metrics(configs: Any) -> list:
+    """``configs`` without the entries whose metric is no longer computed
+    (:func:`is_computed_metric`). Run dispatch (API, batch worker, grading on
+    submit) drops them; the stored config keeps them."""
+    kept = []
+    for config in configs or []:
+        metric = (
+            config.get("metric")
+            if isinstance(config, dict)
+            else getattr(config, "metric", None)
+        )
+        if is_computed_metric(metric):
+            kept.append(config)
+    return kept
+
+
+# ---------------------------------------------------------------------------
+# Immediate-evaluation eligibility and the metric groups
+# ---------------------------------------------------------------------------
+#: The semantic metrics (the frontend's "Semantic Metrics" group, plus the
+#: historical labels of that group).
+SEMANTIC_METRICS = frozenset(
+    {"bertscore", "moverscore", "semantic_similarity", "word_mover_legacy"}
+) | frozenset(LOWERCASED_LEGACY_METRICS.values())
+
+#: The former factuality metrics, all withdrawn (:data:`WITHDRAWN_METRICS`).
+FACTUALITY_METRICS = frozenset({"factcc", "qags", "coherence"})
 
 
 _LEGACY_MOVERSCORE = "word_mover_legacy"
@@ -285,7 +362,8 @@ def is_immediate_eligible(metric_name: Optional[str]) -> bool:
     """Whether a metric may run in immediate (post-submit) evaluation.
 
     Every automatic metric may (deterministic metrics and LLM judges), except
-    :data:`BATCH_ONLY_METRICS`. Human-graded Korrektur metrics
+    :data:`BATCH_ONLY_METRICS` and the metrics no longer computed
+    (:func:`is_computed_metric`). Human-graded Korrektur metrics
     (``korrektur_*``, scored by a person, never computed by the worker) are
     left out too. The single source for the dispatcher, the on-submit worker
     and the frontend mirror; which configs one grading runs also depends on
@@ -296,6 +374,7 @@ def is_immediate_eligible(metric_name: Optional[str]) -> bool:
         bool(metric_name)
         and not metric_name.startswith("korrektur_")
         and metric_name not in BATCH_ONLY_METRICS
+        and is_computed_metric(metric_name)
     )
 
 

@@ -1,12 +1,14 @@
 {
-  "description": "The platform metrics a grading on submit never runs: metric_filters.BATCH_ONLY_METRICS (the semantic metrics, among them the historical word_mover_legacy label, and the factuality metrics). The frontend registry (services/frontend/src/lib/api/evaluation-types.ts) marks exactly these immediate_eligible: false; services/api/tests/unit/test_metric_filters.py and the frontend test evaluation-types.property.test.ts keep both equal to this file.",
+  "description": "The platform metrics a grading on submit never runs: metric_filters.BATCH_ONLY_METRICS (the semantic metrics, among them their historical labels word_mover_legacy, bertscore_lowercased_legacy and semantic_similarity_lowercased_legacy, and the withdrawn factuality metrics). The frontend registry (services/frontend/src/lib/api/evaluation-types.ts) marks exactly these immediate_eligible: false; services/api/tests/unit/test_metric_filters.py and the frontend test evaluation-types.property.test.ts keep both equal to this file.",
   "metrics": [
     "bertscore",
+    "bertscore_lowercased_legacy",
     "coherence",
     "factcc",
     "moverscore",
     "qags",
     "semantic_similarity",
+    "semantic_similarity_lowercased_legacy",
     "word_mover_legacy"
   ]
 }

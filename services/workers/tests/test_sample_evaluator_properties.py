@@ -20,8 +20,8 @@ SCOPE — only the cheap, deterministic, no-model-download metrics are tested:
 
 EXCLUDED — transformer/NLI/embedding-backed or corpus-download metrics that
 lazy-load torch / sentence-transformers / NLTK corpora and would download models
-or hang in a sandbox: bertscore, moverscore, semantic_similarity, factcc, qags,
-coherence (model-backed), and bleu, rouge, meteor (need NLTK wordnet/punkt
+or hang in a sandbox: bertscore, moverscore, semantic_similarity
+(model-backed), and bleu, rouge, meteor (need NLTK wordnet/punkt
 corpora that may be fetched over the network). Those are NOT score-bounded-pure
 and are out of scope by design here.
 """

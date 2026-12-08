@@ -6,7 +6,6 @@ Tests BLEU, ROUGE, BERTScore, legal metrics, and inter-annotator agreement
 
 # Add path for imports
 import os
-import platform
 import sys
 from typing import List, Tuple
 
@@ -15,8 +14,6 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-# Check if running on ARM64 architecture (includes both 'arm64' and 'aarch64')
-IS_ARM64 = platform.machine().lower() in ('arm64', 'aarch64')
 
 
 class TestBLEUScore:
@@ -255,89 +252,43 @@ class TestROUGEScore:
 
 
 class TestBERTScore:
-    """Test BERTScore semantic similarity evaluation.
+    """BERTScore (Zhang et al., 2020) by the bert_score package on cased text.
 
-    Uses platform-aware backends: ONNX on ARM64, PyTorch on x86_64.
-    Reference: Zhang et al. (2020) "BERTScore: Evaluating Text Generation with BERT"
-
-    BERTScore runs with lang="de" here, the only language production scores
-    with: workers-base bakes just that model (bert-base-multilingual-cased) and
-    the image runs with HF_HUB_OFFLINE=1, so lang="en" (roberta-large) would
-    fail to load. mBERT handles the English sentences; the thresholds hold
-    (measured: identical 1.00, unrelated 0.73, paraphrase 0.92).
+    Default configuration: bert-base-multilingual-cased, layer 9, no IDF,
+    rescaled with the German baseline (the model workers-base bakes; the image
+    runs with HF_HUB_OFFLINE=1). Rescaled scores are 1.0 for identical text
+    and near 0 for unrelated text, and can be negative.
     """
 
     def test_bertscore_perfect_match(self):
-        """Test BERTScore returns ~1.0 for identical text."""
-        from ml_evaluation.backends.selector import backend_selector
+        from ml_evaluation.backends import bertscore_impl
 
-        backend = backend_selector.get_bertscore_backend()
-
-        candidates = ["The contract is legally binding."]
-        references = ["The contract is legally binding."]
-
-        P, R, F1 = backend.compute(candidates, references, lang="de")
-        assert F1 > 0.9, f"Perfect match should be > 0.9, got {F1}"
+        text = "Der Vertrag ist rechtlich bindend gemäß § 433 BGB."
+        result = bertscore_impl.compute(text, text, {})
+        assert result["value"] == pytest.approx(1.0, abs=1e-5)
+        assert result["details"]["precision"] == pytest.approx(1.0, abs=1e-5)
+        assert result["details"]["recall"] == pytest.approx(1.0, abs=1e-5)
 
     def test_bertscore_different_text(self):
-        """Test BERTScore returns lower score for unrelated text."""
-        from ml_evaluation.backends.selector import backend_selector
+        from ml_evaluation.backends import bertscore_impl
 
-        backend = backend_selector.get_bertscore_backend()
-
-        candidates = ["The weather is sunny today."]
-        references = ["Legal proceedings require documentation."]
-
-        P, R, F1 = backend.compute(candidates, references, lang="de")
-        # BERTScore uses contextual embeddings that can find some similarity
-        # even in semantically different text, so threshold is relatively high
-        assert F1 < 0.9, f"Different text should be < 0.9, got {F1}"
-
-    def test_bertscore_semantic_similarity(self):
-        """Test BERTScore captures semantic similarity between paraphrases."""
-        from ml_evaluation.backends.selector import backend_selector
-
-        backend = backend_selector.get_bertscore_backend()
-
-        candidates = ["The lawyer argued the case."]
-        references = ["The attorney presented the legal argument."]
-
-        P, R, F1 = backend.compute(candidates, references, lang="de")
-        assert F1 > 0.6, f"Paraphrases should be > 0.6, got {F1}"
-
-    @pytest.mark.timeout(180)  # 3 minute timeout - German model download can be slow
-    def test_bertscore_german_legal_text(self):
-        """Test BERTScore with German legal text.
-
-        Note: This test requires downloading a German language model on first run.
-        Marked as slow because model download can take several minutes.
-        """
-        from ml_evaluation.backends.selector import backend_selector
-
-        backend = backend_selector.get_bertscore_backend()
-
-        candidates = ["Der Vertrag ist rechtlich bindend gemäß § 433 BGB."]
-        references = ["Der Vertrag ist rechtlich bindend gemäß § 433 BGB."]
-
-        P, R, F1 = backend.compute(candidates, references, lang="de")
-        assert F1 > 0.9, f"Perfect German match should be > 0.9, got {F1}"
+        result = bertscore_impl.compute(
+            "Gerichtsverfahren erfordern eine Dokumentation.",
+            "Das Wetter ist heute sonnig.",
+            {},
+        )
+        assert result["value"] < 0.3
 
     def test_bertscore_score_ordering(self):
-        """Test BERTScore properly orders texts by semantic similarity."""
-        from ml_evaluation.backends.selector import backend_selector
+        """A legal paraphrase outscores an unrelated sentence."""
+        from ml_evaluation.backends import bertscore_impl
 
-        backend = backend_selector.get_bertscore_backend()
-
-        reference = ["The defendant was found guilty."]
-        similar = ["The accused was convicted."]
-        different = ["The weather forecast predicts rain."]
-
-        _, _, F1_similar = backend.compute(similar, reference, lang="de")
-        _, _, F1_different = backend.compute(different, reference, lang="de")
-
-        assert (
-            F1_similar > F1_different
-        ), f"Similar ({F1_similar}) should score higher than different ({F1_different})"
+        reference = "Der Angeklagte wurde wegen Diebstahls verurteilt."
+        similar = "Das Gericht sprach den Angeklagten des Diebstahls schuldig."
+        different = "Die Wettervorhersage kündigt für morgen Regen an."
+        f1_similar = bertscore_impl.compute(reference, similar, {})["value"]
+        f1_different = bertscore_impl.compute(reference, different, {})["value"]
+        assert f1_similar > f1_different
 
 
 class TestLegalMetrics:

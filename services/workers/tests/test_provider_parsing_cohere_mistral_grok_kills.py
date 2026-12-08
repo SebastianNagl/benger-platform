@@ -11,9 +11,8 @@ mis-parsed response is the most dangerous class of bug: a **truncated**,
 **refused**, or **empty** model answer that gets silently scored as a valid
 benchmark INPUT corrupts the leaderboard with no error ever surfacing.
 
-Before this file there was no dedicated parsing test for any of the three
-(``test_coherence_german.py`` is an unrelated NLP-metric test that merely
-shares the word "coherence"). The base-service helpers ``derive_truncated``
+Before this file there was no dedicated parsing test for any of the three.
+The base-service helpers ``derive_truncated``
 / ``classify_error_type`` are covered by ``test_ai_service_metadata.py``;
 here we cover the *per-provider extraction* that feeds those helpers — the
 exact attribute paths the code reads and how each provider's distinct

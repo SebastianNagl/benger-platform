@@ -9,10 +9,13 @@ the actual scoring math, well-tested across the platform) and wraps the
 returned bare float into the standard ``{value, method, details, error}``
 shape with parameter provenance.
 
-The metrics with bespoke provenance dicts (coherence, MoverScore, QAGS,
-BERTScore, semantic-similarity) get slightly richer handlers that
-delegate to the corresponding ``_..._with_details`` helper from Phase 2
-so their full audit trail flows through.
+The metrics with bespoke provenance dicts (MoverScore, BERTScore,
+semantic-similarity) get slightly richer handlers that delegate to the
+corresponding ``_..._with_details`` helper from Phase 2 so their full
+audit trail flows through. They read the text as stored
+(``wants_raw_values``): their models are cased. The withdrawn FactCC, QAGS
+and Coherence (``metric_filters.WITHDRAWN_METRICS``) have no handler and
+are never computed.
 
 Why thin adapters and not class-based reimplementations? The compute
 math is correct and unit-tested today; rewriting 50+ branches into
@@ -93,22 +96,6 @@ class _LegacyMetricHandler(MetricHandler):
 # --------------------------------------------------------------------
 
 
-class _CoherenceHandler(MetricHandler):
-    name = "coherence"
-
-    def compute(
-        self,
-        ground_truth: Any,
-        prediction: Any,
-        answer_type: str,
-        parameters: Optional[Dict[str, Any]] = None,
-    ) -> Dict[str, Any]:
-        from .sample_evaluator import SampleEvaluator
-
-        evaluator = SampleEvaluator("<handler-call>", {"f": {"type": "text"}}, {})
-        return evaluator._coherence_with_details(prediction, parameters or {})
-
-
 class _MoverScoreHandler(MetricHandler):
     name = "moverscore"
     wants_raw_values = True
@@ -128,26 +115,10 @@ class _MoverScoreHandler(MetricHandler):
         )
 
 
-class _QAGSHandler(MetricHandler):
-    name = "qags"
-
-    def compute(
-        self,
-        ground_truth: Any,
-        prediction: Any,
-        answer_type: str,
-        parameters: Optional[Dict[str, Any]] = None,
-    ) -> Dict[str, Any]:
-        from .sample_evaluator import SampleEvaluator
-
-        evaluator = SampleEvaluator("<handler-call>", {"f": {"type": "text"}}, {})
-        return evaluator._qags_with_details(
-            ground_truth, prediction, parameters or {}
-        )
-
-
 class _BERTScoreHandler(MetricHandler):
     name = "bertscore"
+    #: bert-base-multilingual-cased must see the text as stored.
+    wants_raw_values = True
 
     def compute(
         self,
@@ -166,6 +137,8 @@ class _BERTScoreHandler(MetricHandler):
 
 class _SemanticSimilarityHandler(MetricHandler):
     name = "semantic_similarity"
+    #: The sentence-transformers model is cased.
+    wants_raw_values = True
 
     def compute(
         self,
@@ -313,8 +286,6 @@ PLATFORM_METRIC_NAMES: list[str] = [
     "edit_distance",
     "meteor",
     "chrf",
-    # Factuality
-    "factcc",
     # Structured data
     "json_accuracy",
     "schema_validation",
@@ -338,9 +309,7 @@ def register_builtin_metric_handlers(registry) -> None:
     from ``ml_evaluation/__init__.py`` after the registry is instantiated.
     """
     # Provenance-rich handlers (Phase 2 audit trail flows through).
-    registry.register(_CoherenceHandler())
     registry.register(_MoverScoreHandler())
-    registry.register(_QAGSHandler())
     registry.register(_BERTScoreHandler())
     registry.register(_SemanticSimilarityHandler())
     registry.register(TextPatternHandler())

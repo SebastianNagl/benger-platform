@@ -1897,12 +1897,15 @@ def run_evaluation(
 
             # Filter enabled configs. A metric of a feature flag that is off
             # for the run's owner (text_pattern, variant_experiments, core
-            # 2.69) does not run.
+            # 2.69) does not run, nor does a withdrawn or historical-only
+            # metric (metric_filters.is_computed_metric, core 2.119).
             from feature_flags.worker import flag_enabled_or_default
-            from metric_filters import without_flagged_metrics
+            from metric_filters import without_flagged_metrics, without_uncomputed_metrics
 
             enabled_configs = without_flagged_metrics(
-                [c for c in evaluation_configs if c.get("enabled", True)],
+                without_uncomputed_metrics(
+                    [c for c in evaluation_configs if c.get("enabled", True)]
+                ),
                 lambda name: flag_enabled_or_default(db, evaluation.created_by, name),
             )
             # The project's release mode decides, for every config alike,
@@ -3623,7 +3626,6 @@ def run_single_sample_evaluation(
                 # before, was set by no deployment, so every run said
                 # "unknown".
                 "app_version": app_version(),
-                "spacy_de_model_version": "de_core_news_md@3.7.0",
             }
 
         # The one rule for what a grading on submit runs
