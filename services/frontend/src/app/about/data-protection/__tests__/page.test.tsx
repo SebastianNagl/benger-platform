@@ -126,6 +126,32 @@ describe('DataProtectionPage', () => {
     ).toBeInTheDocument()
   })
 
+  describe('contact address', () => {
+    afterEach(() => {
+      for (const key of Object.keys(mockTexts)) delete mockTexts[key]
+    })
+
+    it('keeps the line breaks of the data protection officer address', () => {
+      mockTexts['legal.dataProtection.contact'] = 'Kontakt'
+      mockTexts['legal.dataProtection.contactText'] =
+        'Bitte wende dich an:\n\nTechnische Universität München\nArcisstraße 21\n80333 München'
+      render(<DataProtectionPage />)
+
+      const paragraph = screen.getByText('Kontakt')
+        .nextElementSibling as HTMLElement
+      const lines = paragraph.innerHTML
+        .split('<br>')
+        .map((part) => part.replace(/<[^>]+>/g, ''))
+      expect(lines).toEqual([
+        'Bitte wende dich an:',
+        '',
+        'Technische Universität München',
+        'Arcisstraße 21',
+        '80333 München',
+      ])
+    })
+  })
+
   describe('markdown in list texts', () => {
     afterEach(() => {
       for (const key of Object.keys(mockTexts)) delete mockTexts[key]
