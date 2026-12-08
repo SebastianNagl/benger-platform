@@ -12,7 +12,7 @@ Complete reference for all 44 evaluation metrics implemented in BenGER.
 | Ranking | weighted_kappa, spearman_correlation, kendall_tau, ndcg, map | Ordered lists, rankings |
 | Lexical | bleu, rouge, meteor, chrf, edit_distance | Text generation, summarization |
 | Semantic | bertscore, moverscore, semantic_similarity | Paraphrase detection, meaning comparison |
-| Factuality | factcc, qags, summac, coherence | Fact checking, consistency |
+| Withdrawn | factcc, qags, coherence | Historical results only; never computed (see below) |
 | Structured | json_accuracy, schema_validation, field_accuracy | JSON/structured outputs |
 | Span | span_exact_match, iou, partial_match, boundary_accuracy | NER, span extraction |
 | Hierarchical | hierarchical_f1, path_accuracy, lca_accuracy | Taxonomy classification |
@@ -215,11 +215,13 @@ evaluation) never runs them, and the evaluation setup marks them "batch only"
 while immediate evaluation is on (`metric_filters.BATCH_ONLY_METRICS`).
 
 ### bertscore
-**Description:** Contextual embedding similarity using BERT.
+**Description:** Token-level contextual embedding similarity, computed by the `bert_score` package on the stored (cased) text: multilingual cased BERT, layer 9, no IDF, F1 rescaled with the German baseline.
 **Citation:** Zhang et al. (2020). BERTScore: Evaluating Text Generation with BERT. ICLR.
-**Output:** 0.0 - 1.0 (precision, recall, F1)
+**Output:** rescaled F1, usually between 0 and 1 but negative for unrelated text; precision, recall, F1 and the `bert_score` hash in the details. No pass threshold.
 **Parameters:** see [semantic metric parameters by backend](../../evaluation-metric-parameters.md#semantic-metric-parameters-by-backend)
+**Limits:** reads the first 512 tokens (`details.truncated`); PyTorch only, an ONNX worker refuses. See [semantic metrics](../../development/semantic-metrics.md).
 **When to use:** Semantic similarity, paraphrase detection
+Results computed before core 2.119 read lowercased text and carry `bertscore_lowercased_legacy`.
 
 ### moverscore
 
@@ -234,43 +236,25 @@ config can select it and nothing computes it (migration 183 moved the saved
 configs to `moverscore`).
 
 ### semantic_similarity
-**Description:** Cosine similarity of sentence embeddings.
+**Description:** Cosine similarity of sentence embeddings of the stored (cased) text, `paraphrase-multilingual-MiniLM-L12-v2` by default (parameter `model`).
 **Citation:** Reimers & Gurevych (2019). Sentence-BERT. EMNLP.
-**Output:** 0.0 - 1.0
-**When to use:** Quick semantic similarity check
+**Output:** -1.0 - 1.0
+**Limits:** the default model reads the first 128 tokens (`details.truncated`). See [semantic metrics](../../development/semantic-metrics.md).
+**When to use:** Quick semantic similarity check of short answers
+Results computed before core 2.119 read lowercased text and carry `semantic_similarity_lowercased_legacy`.
+Like `word_mover_legacy`, the two lowercased legacy labels only mark old results: no config can select them and nothing computes them.
 
 ---
 
-## Factuality Metrics
+## Withdrawn Metrics
 
-Like the semantic metrics, these run in batch evaluation only, never in a
-grading on submit.
-
-### factcc
-**Description:** Factual Consistency Checking using NLI.
-**Citation:** Kryscinski et al. (2020). Evaluating the Factual Consistency of Abstractive Text Summarization. EMNLP.
-**Output:** 0.0 - 1.0
-**Parameters:** `method`: "summac" (default) or "factcc"
-**When to use:** Summary fact-checking
-
-### qags
-**Description:** Question Answering and Generation for Summarization.
-**Citation:** Wang et al. (2020). Asking and Answering Questions to Evaluate the Factual Consistency of Summaries. ACL.
-**Output:** 0.0 - 1.0
-**When to use:** Detailed factual consistency analysis
-
-### summac
-**Description:** NLI-based summary consistency.
-**Citation:** Laban et al. (2022). SummaC: Re-Visiting NLI-based Models for Inconsistency Detection. TACL.
-**Output:** 0.0 - 1.0
-**When to use:** State-of-the-art factual consistency
-
-### coherence
-**Description:** Text coherence using entity grid and semantic methods.
-**Citation:** Barzilay & Lapata (2008). Modeling Local Coherence: An Entity-based Approach. Computational Linguistics.
-**Output:** 0.0 - 1.0
-**Parameters:** `method`: "entity", "semantic", "hybrid" (default), `entity_weight`, `semantic_weight`
-**When to use:** Assessing text flow and structure
+FactCC, QAGS and Coherence were withdrawn in core 2.119 because their
+implementations did not compute what their names and citations claim (FactCC
+ran a SummaC variant, QAGS used an untrained question generator, Coherence is
+not the cited entity grid). They are offered for no answer type and never
+computed; saved configs naming them stay and are shown as no longer running,
+and their historical results stay readable. Details:
+[semantic metrics](../../development/semantic-metrics.md).
 
 ---
 
@@ -357,8 +341,7 @@ grading on submit.
 | Multiple Choice | jaccard, hamming_loss, subset_accuracy |
 | Rating (1-5) | weighted_kappa, mae, spearman_correlation |
 | Short Text | exact_match, edit_distance, token_f1 |
-| Long Text | bleu, rouge, bertscore, coherence |
-| Summary | rouge, factcc, summac, qags |
+| Long Text | bleu, rouge, bertscore, moverscore |
 | Span/NER | span_exact_match, iou, partial_match |
 | Taxonomy | hierarchical_f1, path_accuracy |
 | JSON/Structured | json_accuracy, schema_validation |
@@ -369,8 +352,7 @@ grading on submit.
 |------|---------|
 | Exact correctness | exact_match, accuracy |
 | Semantic meaning | bertscore, moverscore, semantic_similarity |
-| Factual accuracy | factcc, summac, qags |
-| Text quality | bleu, rouge, coherence, meteor |
+| Text quality | bleu, rouge, meteor |
 | Annotator agreement | cohen_kappa, fleiss_kappa |
 | Ranking quality | ndcg, map, spearman_correlation |
 
@@ -380,9 +362,7 @@ grading on submit.
 
 All metrics support German text. For best results:
 
-- BERTScore accepts `lang="de"`; MoverScore defaults to multilingual BERT and records its model explicitly.
-- **coherence**: Entity extraction uses NLTK (English-trained, works reasonably for German)
-- **factcc/summac**: Models trained on English; results may vary for German
+- BERTScore defaults to multilingual cased BERT with the German baseline, and every semantic metric reads the stored, cased text; MoverScore defaults to multilingual BERT and records its model explicitly.
 - **bleu/rouge**: Language-agnostic, work well with German
 
 Example German legal text metrics:
