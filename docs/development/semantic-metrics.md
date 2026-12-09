@@ -2,9 +2,10 @@
 
 Platform results feed papers, so a metric must compute what its name and
 citation claim. This page states the exact method, model and limits of
-BERTScore and Semantic Similarity, the known problems of FactCC, QAGS and
-Coherence, and how results computed before the fixes are kept.
-MoverScore has its own page: [MoverScore](moverscore.md). Like MoverScore,
+BERTScore and Semantic Similarity and how results computed before the fixes
+are kept. MoverScore has its own page: [MoverScore](moverscore.md); FactCC,
+SummaC-ZS, QAGS and Coherence have theirs:
+[factuality and coherence metrics](factuality-metrics.md). Like MoverScore,
 BERTScore and Semantic Similarity run in batch evaluation only, never in a
 grading on submit (`metric_filters.BATCH_ONLY_METRICS`).
 
@@ -92,29 +93,6 @@ everything after them. Every result records `model`, `backend` (`pytorch`, or
 counts of both texts and `truncated`. For long answers the score describes the
 opening only; prefer BERTScore or MoverScore there and report the truncation.
 
-## Known problems: FactCC, QAGS and Coherence
-
-An audit compared each implementation with its paper and reference code and
-found that these three do not yet compute what their names and citations
-claim:
-
-- FactCC (Kryściński et al., 2020) runs an entailment-only SummaC variant by
-  default, with English models. In FactCC mode it reads the probability of the
-  wrong class, swaps source and claim, scores the whole text instead of each
-  sentence, and crashes on predictions longer than 509 tokens.
-- QAGS (Wang et al., 2020) asks an untrained `t5-small` for questions, which
-  returns sentiment labels and copied fragments, generates them from the
-  reference instead of the prediction, and matches answers by a binary set
-  overlap that scores a contradiction as 1.0.
-- Coherence cites the entity grid of Barzilay and Lapata (2008) but uses a
-  presence-only heuristic without grammatical roles or a trained ranker, and
-  it still reads lowercased text, which breaks its language detection.
-
-They stay available for hand-started batch evaluation runs (never in a
-grading on submit, `metric_filters.BATCH_ONLY_METRICS`) and will be repaired
-in a separate change. Until then their scores should not be reported as the
-cited methods.
-
 ## Historical results
 
 Migration 184 moved every stored BERTScore and Semantic Similarity result to a
@@ -129,23 +107,24 @@ projects; none came from the ONNX backend.
 
 An export made before core 2.119 still carries lowercased results under the
 fixed ids. Every import path (nested, full and merge) therefore moves them
-the same way before it commits (`lowercased_legacy_import.py`). Exports carry
+the same way before it commits (`legacy_result_import.py`, which also
+covers migration 185). Exports carry
 no core version, so the details decide: a cased BERTScore result records
 `backend: "bert_score"` and the scorer hash, a cased Semantic Similarity
 result its `max_seq_length` and `truncated` flag, and a result without them
 is a lowercased one. The run records of the moved rows follow, the imported
 project's configs of those rows move to `<old id>-cased`, and the import
-result reports the moved rows per metric as `relabelled_lowercased_results`.
+result reports the moved rows per metric as `relabelled_legacy_results`.
 
 Deploy step after the rollout: migration 184 runs as a Helm pre-upgrade hook,
 while worker pods of the previous release may still finish batch runs and
-store new lowercased results under the fixed ids. Run it once right after the
-rollout, when every worker runs core 2.119 or later and before new batch runs
-start:
+store new lowercased results under the fixed ids. Run the command once right
+after the rollout, when every worker runs the new core and before new batch
+runs start (it also covers migration 185):
 
 ```bash
-python /app/scripts/relabel_lowercased_semantic_results.py --dry-run
-python /app/scripts/relabel_lowercased_semantic_results.py
+python /app/scripts/relabel_legacy_results.py --dry-run
+python /app/scripts/relabel_legacy_results.py
 ```
 
 It applies the same details-based pass as the imports to every project with

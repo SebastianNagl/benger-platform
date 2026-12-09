@@ -884,60 +884,9 @@ class TestSampleEvaluatorPureMetrics:
 
     # ----- answers_match_qags -----
 
-    def test_qags_answers_match_exact(self):
-        ev = self._make_evaluator()
-        assert ev._answers_match_qags("Berlin", "Berlin") == True
-
-    def test_qags_answers_match_case_insensitive(self):
-        ev = self._make_evaluator()
-        assert ev._answers_match_qags("Berlin", "berlin") == True
-
-    def test_qags_answers_no_match(self):
-        ev = self._make_evaluator()
-        assert ev._answers_match_qags("Berlin", "Paris") == False
-
-    def test_qags_answers_empty(self):
-        ev = self._make_evaluator()
-        assert ev._answers_match_qags("Berlin", "") == False
-
-    def test_qags_answers_token_overlap(self):
-        ev = self._make_evaluator()
-        assert ev._answers_match_qags("city of Berlin", "Berlin city") == True
-
     # ----- validate_text_for_coherence -----
 
-    def test_coherence_validation_empty(self):
-        ev = self._make_evaluator()
-        with pytest.raises(ValueError, match="non-empty"):
-            ev._validate_text_for_coherence("")
-
-    def test_coherence_validation_too_short(self):
-        ev = self._make_evaluator()
-        with pytest.raises(ValueError, match="at least 20"):
-            ev._validate_text_for_coherence("Short.")
-
     # ----- detect_language_heuristic -----
-
-    def test_detect_language_german_articles(self):
-        ev = self._make_evaluator()
-        sentences = ["Der Vertrag ist gueltig.", "Die Parteien haben zugestimmt."]
-        assert ev._detect_language_heuristic(sentences) == "de"
-
-    def test_detect_language_german_umlauts(self):
-        ev = self._make_evaluator()
-        sentences = ["Wir prüfen die Lösung."]
-        assert ev._detect_language_heuristic(sentences) == "de"
-
-    def test_detect_language_english(self):
-        ev = self._make_evaluator()
-        sentences = ["The contract is valid.", "All parties agreed."]
-        assert ev._detect_language_heuristic(sentences) == "en"
-
-    def test_detect_language_german_capitalization(self):
-        ev = self._make_evaluator()
-        # German has capitalized nouns mid-sentence, triggering cap_ratio > 0.15
-        sentences = ["Wir sehen den Vertrag und die Klausel und das Gericht."]
-        assert ev._detect_language_heuristic(sentences) == "de"
 
     # ----- ranking metrics error paths -----
 
@@ -1661,36 +1610,6 @@ class TestTorchBackendAvailability:
 
 
 
-    def test_torch_qags_available(self):
-        from ml_evaluation.backends.torch_backend import TorchQAGSBackend
-
-        backend = TorchQAGSBackend()
-        backend._torch_available = None
-        result = backend.is_available()
-        assert isinstance(result, bool)
-
-    def test_torch_qags_caches(self):
-        from ml_evaluation.backends.torch_backend import TorchQAGSBackend
-
-        backend = TorchQAGSBackend()
-        backend._torch_available = False
-        assert backend.is_available() == False
-
-    def test_torch_summac_available(self):
-        from ml_evaluation.backends.torch_backend import TorchSummaCBackend
-
-        backend = TorchSummaCBackend()
-        backend._torch_available = None
-        result = backend.is_available()
-        assert isinstance(result, bool)
-
-    def test_torch_summac_caches(self):
-        from ml_evaluation.backends.torch_backend import TorchSummaCBackend
-
-        backend = TorchSummaCBackend()
-        backend._torch_available = True
-        assert backend.is_available() == True
-
     def test_torch_embedding_model_name(self):
         from ml_evaluation.backends.torch_backend import TorchEmbeddingBackend
 
@@ -1698,22 +1617,6 @@ class TestTorchBackendAvailability:
         assert backend.model_name == "custom-model"
         assert backend._model == None
 
-
-    def test_torch_qags_init(self):
-        from ml_evaluation.backends.torch_backend import TorchQAGSBackend
-
-        backend = TorchQAGSBackend()
-        assert backend._qg_model == None
-        assert backend._qg_tokenizer == None
-        assert backend._qa_pipeline == None
-
-    def test_torch_summac_init(self):
-        from ml_evaluation.backends.torch_backend import TorchSummaCBackend
-
-        backend = TorchSummaCBackend()
-        assert backend._model == None
-        assert backend._tokenizer == None
-        assert backend.VITC_MODEL == "tals/albert-xlarge-vitaminc-mnli"
 
     def test_torch_embedding_encode_calls_model(self):
         from ml_evaluation.backends.torch_backend import TorchEmbeddingBackend
@@ -1726,19 +1629,6 @@ class TestTorchBackendAvailability:
         result = backend.encode(["test"])
         mock_model.encode.assert_called_once_with(["test"], convert_to_numpy=True)
         assert result.shape == (1, 2)
-
-
-    def test_torch_qags_answer_question(self):
-        from ml_evaluation.backends.torch_backend import TorchQAGSBackend
-
-        backend = TorchQAGSBackend()
-        mock_pipeline = MagicMock()
-        mock_pipeline.return_value = {"answer": "Berlin", "score": 0.95}
-        backend._qa_pipeline = mock_pipeline
-
-        result = backend.answer_question("What is the capital?", "Berlin is the capital.")
-        assert result["answer"] == "Berlin"
-        assert result["score"] == 0.95
 
 
 # ============================================================================
@@ -1832,19 +1722,6 @@ class TestBackendSelector:
         selector._moverscore_computer = mock_computer
         assert selector.get_moverscore_computer() is mock_computer
 
-    def test_get_qags_caches(self):
-        selector = self._fresh_selector()
-        mock_backend = MagicMock()
-        selector._qags_backend = mock_backend
-        assert selector.get_qags_backend() is mock_backend
-
-    def test_get_summac_caches(self):
-        selector = self._fresh_selector()
-        mock_backend = MagicMock()
-        selector._summac_backend = mock_backend
-        assert selector.get_summac_backend() is mock_backend
-
-
     def test_get_embedding_raises_when_none_available(self):
         selector = self._fresh_selector()
         with patch.object(selector, "_should_use_onnx", return_value=False):
@@ -1854,28 +1731,6 @@ class TestBackendSelector:
             ):
                 with pytest.raises(RuntimeError, match="No embedding backend"):
                     selector.get_embedding_backend()
-
-    def test_get_qags_raises_when_none_available(self):
-        selector = self._fresh_selector()
-        with patch.object(selector, "_should_use_onnx", return_value=False):
-            with patch(
-                "ml_evaluation.backends.torch_backend.TorchQAGSBackend.is_available",
-                return_value=False,
-            ):
-                with pytest.raises(RuntimeError, match="No QAGS backend"):
-                    selector.get_qags_backend()
-
-    def test_get_summac_raises_when_none_available(self):
-        selector = self._fresh_selector()
-        with patch.object(selector, "_should_use_onnx", return_value=False):
-            with patch(
-                "ml_evaluation.backends.torch_backend.TorchSummaCBackend.is_available",
-                return_value=False,
-            ):
-                with pytest.raises(RuntimeError, match="No SummaC backend"):
-                    selector.get_summac_backend()
-
-
 
     def test_get_embedding_onnx_path(self):
         selector = self._fresh_selector()
@@ -1899,30 +1754,6 @@ class TestBackendSelector:
             ) as MockONNX:
                 selector.get_embedding_backend(model_name="custom-model")
                 MockONNX.assert_called_with("custom-model")
-
-    def test_get_qags_onnx_path(self):
-        selector = self._fresh_selector()
-        mock_backend = MagicMock()
-        mock_backend.is_available.return_value = True
-        with patch.object(selector, "_should_use_onnx", return_value=True):
-            with patch(
-                "ml_evaluation.backends.onnx_backend.ONNXQAGSBackend",
-                return_value=mock_backend,
-            ):
-                result = selector.get_qags_backend()
-                assert result is mock_backend
-
-    def test_get_summac_onnx_path(self):
-        selector = self._fresh_selector()
-        mock_backend = MagicMock()
-        mock_backend.is_available.return_value = True
-        with patch.object(selector, "_should_use_onnx", return_value=True):
-            with patch(
-                "ml_evaluation.backends.onnx_backend.ONNXSummaCBackend",
-                return_value=mock_backend,
-            ):
-                result = selector.get_summac_backend()
-                assert result is mock_backend
 
     def test_get_moverscore_requires_native_contextual_model(self):
         selector = self._fresh_selector()
@@ -2083,64 +1914,6 @@ class TestSampleEvaluatorFieldAccuracy:
         score = ev._compare_json_fields({"a": 1}, {"b": 2}, set(), False)
         # keys = {a, b}, a missing from pred, b missing from gt -> score = 0
         assert score == 0.0
-
-
-# ============================================================================
-# 8. SampleEvaluator - entity extraction
-# ============================================================================
-
-
-class TestSampleEvaluatorEntityExtraction:
-    """Test language-aware entity extraction for coherence."""
-
-    def _make_evaluator(self):
-        from ml_evaluation.sample_evaluator import SampleEvaluator
-
-        return SampleEvaluator(
-            evaluation_id="test",
-            field_configs={"f": {"type": "text"}},
-        )
-
-    def test_extract_entities_german(self):
-        """spaCy de_core_news_md NER picks up real named entities (PER, LOC,
-        ORG, MISC). Common nouns like 'Gericht' are not entities — picked
-        sentences with proper nouns Berlin / München so the test passes
-        with both the spaCy model and the capitalization fallback."""
-        ev = self._make_evaluator()
-        sentences = [
-            "Berlin ist die Hauptstadt von Deutschland.",
-            "Frau Müller wohnt in München.",
-        ]
-        grid = ev._extract_entities_german(sentences)
-        assert len(grid) > 0
-
-    def test_extract_entities_german_pronouns(self):
-        """Pronouns (er/sie/es) are only resolved by the legacy capitalization
-        fallback, not spaCy NER. When the spaCy model is loaded the grid is
-        empty for pronoun-only sentences — that's the documented design,
-        not a bug. Skip in that case."""
-        ev = self._make_evaluator()
-        sentences = ["Er hat es getan.", "Sie war dabei."]
-        grid = ev._extract_entities_german(sentences)
-        # Either the fallback caught the pronouns, OR spaCy is loaded and
-        # the grid is empty (NER doesn't tag pronouns as entities).
-        if grid:
-            assert "er" in grid or "sie" in grid
-
-    def test_extract_entities_english(self):
-        ev = self._make_evaluator()
-        sentences = ["The lawyer argued the case.", "The judge reviewed evidence."]
-        grid = ev._extract_entities_english(sentences)
-        assert len(grid) > 0
-        # Should find nouns like "lawyer", "case", "judge", "evidence"
-        found_nouns = set(grid.keys())
-        assert "lawyer" in found_nouns or "case" in found_nouns
-
-    def test_compute_entity_coherence_raises_on_no_entities(self):
-        ev = self._make_evaluator()
-        # Sentences with no recognizable entities/nouns
-        with pytest.raises(RuntimeError, match="Entity coherence"):
-            ev._compute_entity_coherence([".", "."])
 
 
 # ============================================================================

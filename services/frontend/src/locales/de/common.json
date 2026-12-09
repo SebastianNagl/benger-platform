@@ -4700,7 +4700,8 @@
         "hierarchical": "Hierarchische Metriken",
         "llmJudge": "LLM-als-Richter",
         "humanEvaluation": "Menschliche Korrektur",
-        "codes": "Codes"
+        "codes": "Codes",
+        "discourseMetrics": "Diskursmetriken"
       },
       "categoryDesc": {
         "lexical": "Zeichenketten- und Oberflächenabgleich",
@@ -4717,7 +4718,8 @@
         "llmJudge": "KI-modellbasierte Evaluierung (API-Schlüssel erforderlich)",
         "llmJudgeModel": "KI-modellbasierte Evaluierung mit einem Richtermodell",
         "humanEvaluation": "Korrektur durch menschliche Bewerterinnen und Bewerter",
-        "codes": "Codes, die ein versionierter Regelsatz aus der Antwort liest"
+        "codes": "Codes, die ein versionierter Regelsatz aus der Antwort liest",
+        "discourseMetrics": "Aufbau der Antwort selbst, ohne Referenz"
       },
       "metricName": {
         "bleu": "BLEU",
@@ -4731,16 +4733,20 @@
         "word_mover_legacy": "Wortbasierte Mover-Distanz (Altverfahren)",
         "semanticSimilarity": "Semantische Ähnlichkeit",
         "semantic_similarity_lowercased_legacy": "Semantische Ähnlichkeit auf kleingeschriebenem Text (Altverfahren)",
-        "factcc": "FactCC",
-        "qags": "QAGS",
-        "coherence": "Kohärenz",
+        "factcc": "FactCC (Kryściński et al., 2020)",
+        "qags": "QAGS (Wang et al., 2020)",
+        "coherence": "Kohärenz (Entity-Graph, Guinaudeau und Strube, 2013)",
         "accuracy": "Genauigkeit",
         "precision": "Präzision",
         "recall": "Recall",
         "f1": "F1-Score",
         "llmJudgeClassic": "Klassischer LLM-Richter",
         "llmJudgeCustom": "Benutzerdefinierter LLM-Richter",
-        "text_pattern": "Text-Muster-Code"
+        "text_pattern": "Text-Muster-Code",
+        "summac_zs": "SummaC-ZS (Laban et al., 2022)",
+        "factcc_legacy": "FactCC, frühere Implementierung (Altbestand)",
+        "qags_legacy": "QAGS, frühere Implementierung (Altbestand)",
+        "coherence_legacy": "Kohärenz, frühere Heuristik (Altbestand)"
       },
       "metricDesc": {
         "exactMatch": "Exakter Zeichenkettenabgleich",
@@ -4756,11 +4762,11 @@
         "bertscore_lowercased_legacy": "Historische BERTScore-Ergebnisse, berechnet auf kleingeschriebenem Text; nicht mit BERTScore vergleichbar.",
         "moverscore": "Kontextuelle BERT-Embeddings mit IDF über alle Antworten des Projekts (Zhao et al., 2019). Nur in der Batch-Evaluation, da eine einzelne Abgabe keinen Korpus bildet.",
         "word_mover_legacy": "Historischer Embedding-Transport über Leerzeichen-Wörter",
-        "factcc": "Faktuelle Konsistenzprüfung für Zusammenfassungen",
-        "qags": "Frage-Antwort-basierte Zusammenfassungsqualität",
+        "factcc": "Wahrscheinlichkeit, dass jeder Satz der Antwort mit der Referenz übereinstimmt, nach dem FactCC-Klassifikator der Autoren, gemittelt. Nur auf Englisch trainiert: auf deutschem Text sind die Werte unzuverlässig, dort SummaC-ZS verwenden.",
+        "qags": "Fragen zur Antwort werden aus der Antwort und aus der Referenz beantwortet; der Wert ist der mittlere F1 beider Antworten. Deutsche Modelle für Fragengenerierung und Antworten.",
         "semanticSimilarity": "Kosinus-Ähnlichkeit von Satz-Embeddings (paraphrase-multilingual-MiniLM-L12-v2). Liest die ersten 128 Tokens jedes Textes.",
         "semantic_similarity_lowercased_legacy": "Historische Ergebnisse der semantischen Ähnlichkeit, berechnet auf kleingeschriebenem Text; nicht mit der semantischen Ähnlichkeit vergleichbar.",
-        "coherence": "Textkohärenz und -fluss",
+        "coherence": "Wie dicht die Sätze der Antwort Substantive teilen, gewichtet nach grammatischer Rolle und geteilt durch den Satzabstand. Liest nur die Antwort; 0, wenn keine zwei Sätze ein Substantiv teilen, nach oben offen.",
         "llmJudgeClassic": "Evaluierung anhand vordefinierter Dimensionen (Hilfsbereitschaft, Korrektheit, Fluss usw.)",
         "llmJudgeCustom": "Erstelle eine vollständig benutzerdefinierte Evaluierung mit eigenem Prompt und Kriterien",
         "llmJudgeFalloesung": "Bewertung juristischer Klausuren mit einem Schema aus 10 Dimensionen und Notenpunkten",
@@ -4771,7 +4777,11 @@
         "korrekturClassic": "Freie Kommentare, Highlights und Labels auf Annotationen, Generierungen und Evaluationen.",
         "korrekturFalloesung": "Manuelle Bewertung nach dem 10-Dimensionen-Schema der Standard Falllösung (identisch zum LLM Judge).",
         "korrekturCustom": "Manuelle Bewertung: füllt den Bewertungsbogen der Aufgabe aus (oder die projektspezifischen Dimensionen aus dem Custom LLM Judge).",
-        "text_pattern": "Codiert die Antwort mit einem versionierten Satz regulärer Ausdrücke"
+        "text_pattern": "Codiert die Antwort mit einem versionierten Satz regulärer Ausdrücke",
+        "summac_zs": "Inferenz auf Satzebene mit einem mehrsprachigen Modell: je Satz der Antwort die stärkste Folgerung minus den stärksten Widerspruch durch einen Satz der Referenz, gemittelt (von -1 bis 1).",
+        "factcc_legacy": "Frühere FactCC-Ergebnisse einer Implementierung, die nicht FactCC berechnete; nicht mit FactCC vergleichbar.",
+        "qags_legacy": "Frühere QAGS-Ergebnisse einer Implementierung, die nicht QAGS berechnete; nicht mit QAGS vergleichbar.",
+        "coherence_legacy": "Frühere Kohärenz-Ergebnisse einer älteren Heuristik; nicht mit Kohärenz vergleichbar."
       }
     },
     "sampleResults": {
@@ -4874,7 +4884,8 @@
       "selectMetric": "Metrik auswählen",
       "byRunChart": "Diagramm pro Lauf splitten",
       "runsAggregateTooltip": "Standardabweichung über verschiedene Evaluierungsläufe (Mehrfachlauf-Funktion)",
-      "tabsLabel": "Reiter"
+      "tabsLabel": "Reiter",
+      "metricDetails": "Details: {metric}"
     },
     "confusionMatrix": {
       "count": "Anzahl",
@@ -5610,11 +5621,6 @@
         "wordOrder3": "3 (mit Trigrammen)",
         "wordOrder4": "4 (mit 4-Grammen)"
       },
-      "factcc": {
-        "method": "Faktizitätsmethode",
-        "summac": "SummaC (empfohlen)",
-        "original": "Ursprüngliches FactCC"
-      },
       "dimensions": "Bewertungsdimensionen",
       "totalMax": "Gesamtmaximum",
       "dimensionsHint": "Definiere gewichtete Dimensionen, um den Judge in den Mehrdimensionen-Modus mit einem einzigen Aufruf zu schalten. Der Judge liefert dann ein JSON mit Punkten pro Dimension (jeweils auf max_score begrenzt) und einem total_score. Lass max_score bei allen Dimensionen leer, um die bisherige 1-5-Bewertung pro Kriterium beizubehalten.",
@@ -5659,8 +5665,7 @@
       "bleuSmoothing": "Glättungsmethode auswählen...",
       "rougeVariant": "ROUGE-Variante auswählen...",
       "chrfCharOrder": "Zeichen-N-Gramm-Ordnung auswählen...",
-      "chrfWordOrder": "Wort-N-Gramm-Ordnung auswählen...",
-      "factccMethod": "Faktizitätsmethode auswählen..."
+      "chrfWordOrder": "Wort-N-Gramm-Ordnung auswählen..."
     },
     "list": {
       "predictions": "Vorhersagen:",
@@ -6390,7 +6395,9 @@
         "human": "Menschliche Korrektur",
         "lexical": "Lexikalische Metrik",
         "semantic": "Semantische Metrik",
-        "classification": "Klassifikation"
+        "classification": "Klassifikation",
+        "factuality": "Faktizitätsmetrik",
+        "discourse": "Diskursmetrik"
       },
       "interpretation": "Interpretation",
       "conclusions": "Schlussfolgerungen",

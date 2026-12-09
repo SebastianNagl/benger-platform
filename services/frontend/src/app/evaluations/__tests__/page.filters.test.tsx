@@ -454,4 +454,38 @@ describe('EvaluationDashboard - filter dropdown coverage', () => {
       await new Promise((r) => setTimeout(r, 100))
     })
   })
+
+  it('shows one badge for a model that never ran, so its name keeps its room', async () => {
+    ;(apiClient.evaluations.getEvaluatedModels as jest.Mock).mockResolvedValue([
+      ...mockModels,
+      {
+        model_id: 'never-ran',
+        model_name: 'Never Ran',
+        provider: 'openai',
+        is_configured: true,
+        has_generations: false,
+        has_results: false,
+      },
+      {
+        model_id: 'ran-unscored',
+        model_name: 'Ran Unscored',
+        provider: 'openai',
+        is_configured: true,
+        has_generations: true,
+        has_results: false,
+      },
+    ])
+    const user = await setupAndSelectProject()
+
+    await user.click(screen.getByText('evaluation.viewer.filters.allModels'))
+
+    const neverRan = screen.getByText('Never Ran').closest('label')!
+    expect(neverRan).toHaveTextContent('evaluation.viewer.filters.notRun')
+    expect(neverRan).not.toHaveTextContent(
+      'evaluation.viewer.filters.noResults',
+    )
+    const unscored = screen.getByText('Ran Unscored').closest('label')!
+    expect(unscored).toHaveTextContent('evaluation.viewer.filters.noResults')
+    expect(unscored).not.toHaveTextContent('evaluation.viewer.filters.notRun')
+  })
 })

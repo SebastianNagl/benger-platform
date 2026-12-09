@@ -473,19 +473,25 @@ class TestNDJSONRoundtrip:
         ]
 
     @pytest.mark.parametrize("fmt", ["comprehensive", "ndjson"])
-    def test_import_relabels_lowercased_semantic_results(
+    def test_import_relabels_results_of_earlier_implementations(
         self, test_db, test_org, full_project, fmt
     ):
         """An export from before core 2.119 holds BERTScore and Semantic
-        Similarity computed on lowercased text under the fixed ids. Imported,
-        they get the legacy ids as migration 184 gave them to stored rows, and
-        their configs move to ``<id>-cased``; a cased result (recognised by
-        its details) keeps the fixed id."""
-        from lowercased_legacy_import import relabel_lowercased_imports
+        Similarity computed on lowercased text, and one from before 2.120
+        FactCC results of the earlier implementation, under the fixed ids.
+        Imported, they get the legacy ids as migrations 184 and 185 gave them
+        to stored rows, and their configs move to ``<id>-cased``; a current
+        result (recognised by its details) keeps the fixed id, and a FactCC
+        config loses the SummaC ``method`` parameter."""
+        from legacy_result_import import relabel_legacy_imports
 
         project, admin = full_project
         old_run = test_db.query(EvaluationRun).filter_by(project_id=project.id).one()
-        old_run.metrics = {"bert-old|__all_model__|reference|bertscore": 0.3, "rouge1": 0.8}
+        old_run.metrics = {
+            "bert-old|__all_model__|reference|bertscore": 0.3,
+            "bert-old|__all_model__|reference|factcc": 0.19,
+            "rouge1": 0.8,
+        }
         old_run.evaluation_type_ids = ["bertscore", "semantic_similarity"]
         old_run.eval_metadata = {
             "evaluation_configs": [{"id": "bert-old", "metric": "bertscore", "display_name": "BERTScore"}]
@@ -495,6 +501,7 @@ class TestNDJSONRoundtrip:
             row.metrics = {
                 "bertscore": {"value": 0.3, "method": "bertscore", "details": {"backend": "pytorch"}},
                 "semantic_similarity": 0.65,
+                "factcc": {"value": 0.19, "method": "factcc", "details": {"parameters_applied": {}}},
                 "rouge1": 0.8,
             }
         cased_run = EvaluationRun(
@@ -526,6 +533,7 @@ class TestNDJSONRoundtrip:
                 "method": "semantic_similarity",
                 "details": {"max_seq_length": 128, "truncated": False},
             },
+            "coherence": {"value": 4.2, "method": "coherence", "details": {"edge_count": 3}},
         }
         test_db.add(
             TaskEvaluation(
@@ -548,6 +556,7 @@ class TestNDJSONRoundtrip:
                 {"id": "bert-old", "metric": "bertscore"},
                 {"id": "sem-old", "metric": "semantic_similarity"},
                 {"id": "bert-new", "metric": "bertscore"},
+                {"id": "fact-x", "metric": "factcc", "metric_parameters": {"method": "summac"}},
             ]
         }
         test_db.commit()
@@ -560,7 +569,11 @@ class TestNDJSONRoundtrip:
             test_db, io.BytesIO(body.encode("utf-8")), admin.id, organization_id=test_org.id
         )
         new_pid = result["project_id"]
-        assert result["relabelled_lowercased_results"] == {"bertscore": 3, "semantic_similarity": 3}
+        assert result["relabelled_legacy_results"] == {
+            "bertscore": 3,
+            "semantic_similarity": 3,
+            "factcc": 3,
+        }
 
         runs = {
             run.model_id: run
@@ -576,6 +589,11 @@ class TestNDJSONRoundtrip:
                     "details": {"backend": "pytorch"},
                 },
                 "semantic_similarity_lowercased_legacy": 0.65,
+                "factcc_legacy": {
+                    "value": 0.19,
+                    "method": "factcc_legacy",
+                    "details": {"parameters_applied": {}},
+                },
                 "rouge1": 0.8,
             }
             assert row.evaluation_config_id == "bert-old"
@@ -585,6 +603,7 @@ class TestNDJSONRoundtrip:
         assert cased_row.metrics == cased_metrics
         assert runs["gpt-4o"].metrics == {
             "bert-old|__all_model__|reference|bertscore_lowercased_legacy": 0.3,
+            "bert-old|__all_model__|reference|factcc_legacy": 0.19,
             "rouge1": 0.8,
         }
         assert runs["gpt-4o"].evaluation_type_ids == [
@@ -600,15 +619,17 @@ class TestNDJSONRoundtrip:
         ]
         assert runs["gpt-4o-mini"].metrics == {"bert-new|__all_model__|reference|bertscore": 0.38}
         # Only the config with relabelled results moves; one without results
-        # in the export and the cased one keep their ids.
+        # in the export and the cased one keep their ids. The FactCC config
+        # loses the method that chose a SummaC variant.
         imported = test_db.query(Project).filter(Project.id == new_pid).one()
         assert imported.evaluation_config["evaluation_configs"] == [
             {"id": "bert-old-cased", "metric": "bertscore"},
             {"id": "sem-old", "metric": "semantic_similarity"},
             {"id": "bert-new", "metric": "bertscore"},
+            {"id": "fact-x", "metric": "factcc", "metric_parameters": {}},
         ]
         # Idempotent: a second pass moves nothing.
-        assert relabel_lowercased_imports(test_db, new_pid) == {}
+        assert relabel_legacy_imports(test_db, new_pid) == {}
 
     def test_ndjson_matches_comprehensive_import(self, test_db, full_project):
         """Importing the NDJSON export and importing the comprehensive-JSON export

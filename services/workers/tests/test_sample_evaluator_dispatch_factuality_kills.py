@@ -5,27 +5,21 @@ WHY THIS FILE EXISTS
 --------------------
 A research-grade LLM benchmark is only trustworthy if the *plumbing* around
 the metric math is deterministic: the right metric must be routed to the right
-implementation, the factuality aggregation must count claims the way the
-algorithm says, and the per-sample loop must assemble exactly the result the
-downstream DB/leaderboard reads. A silently mis-routed metric or a wrong
-matched/total ratio is an unobservable academic-benchmark corruption — the kind
-this suite is built to make impossible.
+implementation, and the per-sample loop must assemble exactly the result the
+downstream DB/leaderboard reads. A silently mis-routed metric is an
+unobservable academic-benchmark corruption, the kind this suite is built to
+make impossible.
 
-SCOPE — three orchestration layers, NOT the per-metric math
+SCOPE: two orchestration layers, NOT the per-metric math
 -----------------------------------------------------------
 1. ``_compute_metric_with_details`` — the 4-tier DISPATCH PRECEDENCE:
    (1) registry handler wins (result returned VERBATIM),
    (2) ``korrektur_*`` -> the human-graded skip dict,
-   (3) named provenance helpers (coherence/moverscore/qags/bertscore/
-       semantic_similarity) — routed strictly BY NAME; moverscore, bertscore
-       and semantic_similarity receive the text as stored,
+   (3) named provenance helpers (factcc/summac_zs/qags/coherence/moverscore/
+       bertscore/semantic_similarity), routed strictly BY NAME, each
+       receiving the text as stored,
    (4) legacy fallback wrapper, incl. the ``legacy is None -> 0.0`` coercion.
-2. ``_compute_factuality_metric`` — the DETERMINISTIC aggregation given mocked
-   backend outputs: the QAGS matched/total ratio, parameter threading
-   (``num_questions`` -> generate_questions, ``min_answer_overlap`` ->
-   ``_answers_match_qags``), the FactCC/SummaC gt/pred ordering + float coerce,
-   and ``_answers_match_qags`` itself (the per-claim token-F1 match decision).
-3. ``evaluate_sample`` — the per-sample LOOP + ASSEMBLY, driven by a
+2. ``evaluate_sample``: the per-sample LOOP + ASSEMBLY, driven by a
    monkeypatched ``_compute_metric_with_details`` so the loop logic is isolated
    from the metric math: result-dict shape, per-metric value placement, the
    passed/failed determination, the dict-``value`` primary-key extraction, the
@@ -36,13 +30,12 @@ DELIBERATELY NOT RE-TESTED (covered by sibling suites, verified by reading):
   * test_sample_evaluator_branches.py — the *_with_details provenance helpers'
     own internals, _optimal_span_matching, evaluate_sample annotation-skip /
     single-failure / answer_type.
-  * test_sample_evaluator_compute_internals.py — _compute_factuality_metric
-    coherence/qags inline happy paths, _compute_semantic_metric, the legacy
-    fall-through wrapper for a value-1.0 metric, semantic-coherence body.
+  * test_sample_evaluator_compute_internals.py: _compute_semantic_metric, the
+    legacy fall-through wrapper for a value-1.0 metric.
+  * test_factuality_metrics.py: FactCC, SummaC-ZS, QAGS and Coherence.
   * test_sample_evaluator_mutation_kills.py — every deterministic legacy-chain
     metric's math.
-This file adds the surgical ROUTING + AGGREGATION-RATIO + LOOP-ASSEMBLY layer
-those three miss. Every expected number is HAND-COMPUTED in the docstring.
+This file adds the surgical ROUTING + LOOP-ASSEMBLY layer those miss. Every expected number is HAND-COMPUTED in the docstring.
 
 All neural backends are mocked via ``_get_backend_selector`` / instance-method
 patches — NO model downloads.
@@ -50,7 +43,7 @@ patches — NO model downloads.
 
 import os
 import sys
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 
@@ -186,11 +179,11 @@ class TestDetailsTier2KorrekturSkip:
 
 
 class TestDetailsTier3HelperRouting:
-    """Lines 608-617 route 5 names to dedicated helpers. We patch each helper
+    """Tier 3 routes the model-backed metrics to dedicated helpers. We patch each helper
     on the instance to a unique sentinel and assert the dispatch routes BY NAME
     to exactly the right one (and passes the right args). The helper internals
-    are NOT re-tested — only that the wiring sends 'qags' to _qags_with_details,
-    'bertscore' to _bertscore_with_details, etc. Registry is forced to miss so
+    are NOT re-tested, only that the wiring sends 'qags' to
+    _factuality_with_details, 'bertscore' to _bertscore_with_details, etc. Registry is forced to miss so
     tier 1 cannot shadow."""
 
     def _route(self, ev, metric_name, helper_attr, expects_gt):
@@ -205,13 +198,32 @@ class TestDetailsTier3HelperRouting:
         helper.assert_called_once()
         return helper.call_args
 
-    def test_qags_routes_to_qags_helper(self, ev):
-        """'qags' -> _qags_with_details(gt, pred, parameters)."""
-        args, _ = self._route(ev, "qags", "_qags_with_details", expects_gt=True)
-        # _qags_with_details(self, gt, pred, parameters): gt normalized first.
-        assert args[0] == "source text"
-        assert args[1] == "pred text"
-        assert args[2] == {"p": 1}
+    @pytest.mark.parametrize("metric", ["factcc", "summac_zs", "qags", "coherence"])
+    def test_factuality_metrics_route_to_their_helper_with_raw_text(self, ev, metric):
+        """Each factuality metric -> _factuality_with_details(metric, gt, pred,
+        parameters), with the text as stored (the language check, sentence
+        splitter and parser read casing)."""
+        sentinel = {"value": 0.5, "method": metric, "details": {}, "error": None}
+        with patch("ml_evaluation.metric_registry.get", return_value=None), patch.object(
+            ev, "_factuality_with_details", return_value=sentinel
+        ) as helper:
+            result = ev._compute_metric_with_details(
+                metric, "Source TEXT", "Pred TEXT", "text", {"p": 1}
+            )
+        assert result is sentinel
+        assert helper.call_args[0] == (metric, "Source TEXT", "Pred TEXT", {"p": 1})
+
+    def test_helper_routing_requires_registry_miss(self, ev):
+        """If a handler IS registered for 'qags', tier 1 wins and the helper is
+        never consulted — proves the helper branch is genuinely tier-3, gated
+        behind a registry miss."""
+        handler = _FakeHandler({"value": 0.7, "method": "qags", "details": {}, "error": None})
+        with patch("ml_evaluation.metric_registry.get", return_value=handler), patch.object(
+            ev, "_factuality_with_details"
+        ) as helper:
+            result = ev._compute_metric_with_details("qags", "a", "b", "text", {})
+        helper.assert_not_called()
+        assert result["value"] == 0.7
 
     def test_bertscore_routes_to_bertscore_helper(self, ev):
         args, _ = self._route(ev, "bertscore", "_bertscore_with_details", expects_gt=True)
@@ -229,35 +241,6 @@ class TestDetailsTier3HelperRouting:
         )
         assert args[0] == "Source TEXT"
         assert args[1] == "Pred TEXT"
-
-    def test_coherence_routes_to_coherence_helper_pred_only(self, ev):
-        """'coherence' is special: _coherence_with_details(pred, parameters) —
-        it takes ONLY the prediction (no ground truth). Pin that the dispatch
-        forwards the normalized prediction, not the source."""
-        sentinel = {"value": 0.5, "method": "coherence", "details": {}, "error": None}
-        with patch("ml_evaluation.metric_registry.get", return_value=None), patch.object(
-            ev, "_coherence_with_details", return_value=sentinel
-        ) as helper:
-            result = ev._compute_metric_with_details(
-                "coherence", "Source TEXT", "Pred TEXT", "text", {"method": "hybrid"}
-            )
-        assert result is sentinel
-        # First positional arg is the normalized PREDICTION, not the gt.
-        assert helper.call_args[0][0] == "pred text"
-        assert helper.call_args[0][1] == {"method": "hybrid"}
-
-    def test_helper_routing_requires_registry_miss(self, ev):
-        """If a handler IS registered for 'qags', tier 1 wins and the helper is
-        never consulted — proves the helper branch is genuinely tier-3, gated
-        behind a registry miss."""
-        handler = _FakeHandler({"value": 0.7, "method": "qags", "details": {}, "error": None})
-        with patch("ml_evaluation.metric_registry.get", return_value=handler), patch.object(
-            ev, "_qags_with_details"
-        ) as helper:
-            result = ev._compute_metric_with_details("qags", "a", "b", "text", {})
-        helper.assert_not_called()
-        assert result["value"] == 0.7
-
 
 # ============================================================================
 # _compute_metric_with_details — TIER 4: legacy wrapper + None->0.0 coercion
@@ -309,205 +292,6 @@ class TestDetailsTier4LegacyWrapper:
             result = ev._compute_metric_with_details("m", "g", "p", "text", {})
         assert result["value"] == 0.0
         assert result["error"] is None
-
-
-# ============================================================================
-# _answers_match_qags — the per-claim token-F1 MATCH DECISION
-# ============================================================================
-
-
-class TestAnswersMatchQags:
-    """The deterministic per-claim comparison QAGS uses to decide a match.
-    precision = |overlap| / |tokens(answer2)|, recall = |overlap| / |tokens(answer1)|,
-    f1 = 2PR/(P+R), match iff f1 >= threshold. Every expected f1 is hand-computed."""
-
-    def test_exact_match_shortcuts_true(self, ev):
-        """Equal (after lower/strip) -> True before any F1 math."""
-        assert ev._answers_match_qags("Berlin", "berlin ", threshold=0.99) is True
-
-    def test_empty_answer_is_false(self, ev):
-        """An empty answer can never match a non-empty one."""
-        assert ev._answers_match_qags("", "berlin", threshold=0.0) is False
-        assert ev._answers_match_qags("berlin", "   ", threshold=0.0) is False
-
-    def test_no_token_overlap_is_false(self, ev):
-        """Disjoint token sets -> intersection 0 -> False (no division)."""
-        assert ev._answers_match_qags("cat", "dog", threshold=0.0) is False
-
-    def test_high_overlap_above_threshold_true(self, ev):
-        """ans1='the quick brown fox', ans2='the quick red fox'.
-        tokens1={the,quick,brown,fox}(4), tokens2={the,quick,red,fox}(4),
-        overlap={the,quick,fox}=3. P=3/4=.75, R=3/4=.75,
-        f1=2*.75*.75/(.75+.75)=1.125/1.5=0.75 >= 0.5 -> True."""
-        assert (
-            ev._answers_match_qags("the quick brown fox", "the quick red fox", threshold=0.5)
-            is True
-        )
-
-    def test_low_overlap_below_threshold_false(self, ev):
-        """ans1='alpha beta gamma delta', ans2='alpha epsilon zeta eta'.
-        overlap={alpha}=1, P=1/4=.25, R=1/4=.25, f1=2*.0625/.5=0.25 < 0.5 -> False."""
-        assert (
-            ev._answers_match_qags(
-                "alpha beta gamma delta", "alpha epsilon zeta eta", threshold=0.5
-            )
-            is False
-        )
-
-    def test_f1_exactly_at_threshold_is_inclusive(self, ev):
-        """ans1='a b', ans2='a c': overlap={a}=1, P=1/2=.5, R=1/2=.5,
-        f1=2*.25/1.0=0.5. The operator is ``>=`` so f1==threshold MATCHES.
-        Kills a ``>=`` -> ``>`` mutation."""
-        assert ev._answers_match_qags("a b", "a c", threshold=0.5) is True
-
-    def test_just_above_threshold_excludes_equal(self, ev):
-        """Same f1=0.5 but threshold nudged to 0.5000001 -> 0.5 < thr -> False.
-        Confirms the boundary is a real comparison, not a constant True."""
-        assert ev._answers_match_qags("a b", "a c", threshold=0.5000001) is False
-
-
-# ============================================================================
-# _compute_factuality_metric("qags") — the matched/total AGGREGATION RATIO
-# ============================================================================
-
-
-class TestFactualityQagsAggregation:
-    """QAGS final score = matching_answers / total_questions. Pin the ratio for
-    a non-1/2, non-trivial case, plus parameter threading. Backend is fully
-    mocked: each question yields gt/pred answers; ``_answers_match_qags`` is
-    patched to a deterministic, per-question decision so the AGGREGATION (not
-    the F1 math, tested above) is what's under assertion."""
-
-    def _selector(self, qb):
-        sel = MagicMock()
-        sel.get_qags_backend.return_value = qb
-        return sel
-
-    def test_two_of_three_match_gives_two_thirds(self, ev):
-        """3 questions, the match decision is [True, False, True] -> 2/3.
-        Hand: matching_answers=2, total_questions=3 -> 0.6666..."""
-        qb = MagicMock()
-        qb.generate_questions.return_value = ["Q1?", "Q2?", "Q3?"]
-        qb.answer_question.return_value = {"answer": "x"}
-        decisions = iter([True, False, True])
-        with patch(f"{SE_MOD}._get_backend_selector", return_value=self._selector(qb)), patch.object(
-            ev, "_answers_match_qags", side_effect=lambda *a, **k: next(decisions)
-        ):
-            val = ev._compute_factuality_metric("qags", "gt", "pred", {})
-        assert val == pytest.approx(2 / 3)
-
-    def test_three_of_five_match_gives_zero_point_six(self, ev):
-        """5 questions, decisions sum to 3 -> 3/5 = 0.6 exactly."""
-        qb = MagicMock()
-        qb.generate_questions.return_value = ["Q1?", "Q2?", "Q3?", "Q4?", "Q5?"]
-        qb.answer_question.return_value = {"answer": "x"}
-        decisions = iter([True, True, False, True, False])
-        with patch(f"{SE_MOD}._get_backend_selector", return_value=self._selector(qb)), patch.object(
-            ev, "_answers_match_qags", side_effect=lambda *a, **k: next(decisions)
-        ):
-            val = ev._compute_factuality_metric("qags", "gt", "pred", {})
-        assert val == pytest.approx(0.6)
-
-    def test_zero_matches_gives_zero(self, ev):
-        """No decision is True -> matching_answers=0 -> 0/2 = 0.0 (distinct from
-        the no-questions guard: here total_questions=2)."""
-        qb = MagicMock()
-        qb.generate_questions.return_value = ["Q1?", "Q2?"]
-        qb.answer_question.return_value = {"answer": "x"}
-        with patch(f"{SE_MOD}._get_backend_selector", return_value=self._selector(qb)), patch.object(
-            ev, "_answers_match_qags", return_value=False
-        ):
-            val = ev._compute_factuality_metric("qags", "gt", "pred", {})
-        assert val == 0.0
-
-    def test_num_questions_param_threaded_to_generator(self, ev):
-        """``num_questions`` must reach generate_questions as a kwarg (default 5
-        otherwise). Pin the value passes through unchanged."""
-        qb = MagicMock()
-        qb.generate_questions.return_value = ["Q1?"]
-        qb.answer_question.return_value = {"answer": "x"}
-        with patch(f"{SE_MOD}._get_backend_selector", return_value=self._selector(qb)), patch.object(
-            ev, "_answers_match_qags", return_value=True
-        ):
-            ev._compute_factuality_metric("qags", "gt", "pred", {"num_questions": 9})
-        _, kwargs = qb.generate_questions.call_args
-        assert kwargs.get("num_questions") == 9
-
-    def test_min_answer_overlap_param_threaded_to_matcher(self, ev):
-        """``min_answer_overlap`` is forwarded as the ``threshold`` kwarg to
-        ``_answers_match_qags``. Pin it lands as threshold=0.8 (not the 0.5
-        default)."""
-        qb = MagicMock()
-        qb.generate_questions.return_value = ["Q1?"]
-        qb.answer_question.side_effect = [{"answer": "gtans"}, {"answer": "predans"}]
-        seen = {}
-
-        def capture(a1, a2, threshold=0.5):
-            seen["threshold"] = threshold
-            return True
-
-        with patch(f"{SE_MOD}._get_backend_selector", return_value=self._selector(qb)), patch.object(
-            ev, "_answers_match_qags", side_effect=capture
-        ):
-            ev._compute_factuality_metric(
-                "qags", "gt", "pred", {"min_answer_overlap": 0.8}
-            )
-        assert seen["threshold"] == 0.8
-
-    def test_gt_and_pred_answers_compared_in_order(self, ev):
-        """For each question the backend is asked twice: once against the
-        GROUND TRUTH, once against the PREDICTION, and those two answers (gt
-        first, pred second) are what get compared. Pin the argument ordering
-        into _answers_match_qags."""
-        qb = MagicMock()
-        qb.generate_questions.return_value = ["Q1?"]
-
-        def answer(question, text):
-            # text is the second positional arg to answer_question(question, text)
-            return {"answer": f"ans-for-{text}"}
-
-        qb.answer_question.side_effect = answer
-        captured = {}
-
-        def matcher(a1, a2, threshold=0.5):
-            captured["a1"] = a1
-            captured["a2"] = a2
-            return True
-
-        with patch(f"{SE_MOD}._get_backend_selector", return_value=self._selector(qb)), patch.object(
-            ev, "_answers_match_qags", side_effect=matcher
-        ):
-            ev._compute_factuality_metric("qags", "the-gt", "the-pred", {})
-        # gt-derived answer is the FIRST comparison arg, pred-derived the second.
-        assert captured["a1"] == "ans-for-the-gt"
-        assert captured["a2"] == "ans-for-the-pred"
-
-
-# ============================================================================
-# _compute_factuality_metric("factcc", summac) — gt/pred order + float coerce
-# ============================================================================
-
-
-class TestFactualityFactccSummac:
-    """SummaC is the default FactCC method. Pin that the SOURCE (gt) is the
-    first arg and the CLAIM (pred) the second into score_consistency, and that
-    the backend's numeric score is float-coerced through unchanged."""
-
-    def test_summac_source_claim_order_and_float_coerce(self, ev):
-        backend = MagicMock()
-        backend.score_consistency.return_value = 1  # int -> must come out float 1.0
-        sel = MagicMock()
-        sel.get_summac_backend.return_value = backend
-        with patch(f"{SE_MOD}._get_backend_selector", return_value=sel):
-            val = ev._compute_factuality_metric(
-                "factcc", "the source", "the claim", {}  # default method=summac
-            )
-        assert val == 1.0
-        assert isinstance(val, float)
-        # score_consistency(source, claim): gt(source) first, pred(claim) second.
-        args, _ = backend.score_consistency.call_args
-        assert args[0] == "the source"
-        assert args[1] == "the claim"
 
 
 # ============================================================================

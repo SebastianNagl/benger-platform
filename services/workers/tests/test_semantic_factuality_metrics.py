@@ -1,8 +1,9 @@
 """
-Tests for Semantic and Factuality Metrics.
+Tests for the semantic metrics.
 
-Tests MoverScore, BERTScore, Semantic Similarity, Coherence, QAGS and
-FactCC/SummaC with real implementations. Embeddings use the platform-aware
+Tests MoverScore, BERTScore and Semantic Similarity with real
+implementations (FactCC, SummaC-ZS, QAGS and Coherence:
+test_factuality_metrics.py). Embeddings use the platform-aware
 backends (ONNX on ARM64, PyTorch on x86_64); BERTScore runs only on the
 bert_score package (PyTorch); POT EMD on all platforms.
 
@@ -159,175 +160,6 @@ class TestSemanticSimilarityBackendAware:
         assert similarity < 0.8, f"Different text should be < 0.8, got {similarity}"
 
 
-class TestCoherence:
-    """Test Coherence metric (Entity Grid + Semantic).
-
-    Reference: Barzilay & Lapata (2008) "Modeling Local Coherence: An Entity-based Approach"
-
-    Note: Coherence tests use NLTK (pure Python) and work on all platforms.
-    """
-
-    def test_coherence_requires_multiple_sentences(self):
-        """Test coherence validation requires sufficient text length."""
-        from ml_evaluation.sample_evaluator import SampleEvaluator
-
-        evaluator = SampleEvaluator(
-            evaluation_id="test", field_configs={"test_field": {"answer_type": "text"}}
-        )
-
-        # Short text should raise ValueError (requires at least 20 chars)
-        with pytest.raises(ValueError, match="at least 20 characters"):
-            evaluator._validate_text_for_coherence("Too short")
-
-    def test_coherence_empty_text(self):
-        """Test coherence validation rejects empty text."""
-        from ml_evaluation.sample_evaluator import SampleEvaluator
-
-        evaluator = SampleEvaluator(
-            evaluation_id="test", field_configs={"test_field": {"answer_type": "text"}}
-        )
-
-        with pytest.raises(ValueError, match="non-empty"):
-            evaluator._validate_text_for_coherence("")
-
-    def test_coherence_valid_text(self):
-        """Test coherence validation accepts valid multi-sentence text."""
-        import nltk
-
-        # Download required NLTK data for sentence tokenization
-        nltk.download('punkt_tab', quiet=True)
-
-        from ml_evaluation.sample_evaluator import SampleEvaluator
-
-        evaluator = SampleEvaluator(
-            evaluation_id="test", field_configs={"test_field": {"answer_type": "text"}}
-        )
-
-        valid_text = "The contract is binding. All parties must comply with its terms."
-        evaluator._validate_text_for_coherence(valid_text)
-
-    def test_coherence_entity_extraction(self):
-        """Test entity coherence extracts entities from sentences."""
-        import nltk
-        from nltk import pos_tag, word_tokenize
-
-        # Download required NLTK data
-        nltk.download('punkt_tab', quiet=True)
-        nltk.download('averaged_perceptron_tagger_eng', quiet=True)
-
-        text = "The lawyer presented the case. The judge reviewed the evidence."
-        sentences = text.split(". ")
-
-        for sentence in sentences:
-            tokens = word_tokenize(sentence)
-            pos_tags = pos_tag(tokens)
-            nouns = [word for word, pos in pos_tags if pos.startswith('NN')]
-            assert len(nouns) > 0, f"Should extract nouns from: {sentence}"
-
-    def test_coherence_german_text(self):
-        """Test coherence with German legal text."""
-        import nltk
-
-        nltk.download('punkt_tab', quiet=True)
-
-        from ml_evaluation.sample_evaluator import SampleEvaluator
-
-        evaluator = SampleEvaluator(
-            evaluation_id="test", field_configs={"test_field": {"answer_type": "text"}}
-        )
-
-        german_text = (
-            "Der Vertrag wurde geschlossen. "
-            "Beide Parteien haben ihre Pflichten erfüllt. "
-            "Das Gericht bestätigte die Gültigkeit."
-        )
-
-        evaluator._validate_text_for_coherence(german_text)
-
-
-class TestFactuality:
-    """Test Factuality metrics (FactCC, SummaC, QAGS).
-
-    Uses platform-aware backends: ONNX on ARM64, PyTorch on x86_64.
-    SummaC is reimplemented using the ViTC model directly (no summac package needed).
-
-    References:
-    - FactCC: Kryscinski et al. (2020) "Evaluating the Factual Consistency"
-    - SummaC: Laban et al. (2022) "SummaC: Re-Visiting NLI-based Models"
-    - QAGS: Wang et al. (2020) "Asking and Answering Questions"
-    """
-
-    def test_summac_factual_consistency(self):
-        """Test SummaC backend correctly identifies factually consistent summaries."""
-        from ml_evaluation.backends.selector import backend_selector
-
-        backend = backend_selector.get_summac_backend()
-
-        source = "The defendant was found guilty of theft and sentenced to 2 years in prison."
-        consistent_summary = "A person was convicted of theft."
-
-        try:
-            score = backend.score_consistency(source, consistent_summary)
-        except OSError as e:
-            if "Can't load the model" in str(e) or "No space left on device" in str(e):
-                pytest.skip(f"SummaC model not available: {e}")
-            raise
-        assert score > 0.3, f"Consistent should be > 0.3, got {score}"
-
-    def test_summac_factual_inconsistency(self):
-        """Test SummaC backend correctly identifies factually inconsistent summaries."""
-        from ml_evaluation.backends.selector import backend_selector
-
-        backend = backend_selector.get_summac_backend()
-
-        source = "The defendant was found guilty of theft and sentenced to 2 years in prison."
-        inconsistent_summary = "The defendant was acquitted of all charges."
-
-        try:
-            score = backend.score_consistency(source, inconsistent_summary)
-        except OSError as e:
-            if "Can't load the model" in str(e) or "No space left on device" in str(e):
-                pytest.skip(f"SummaC model not available: {e}")
-            raise
-        # Inconsistent claim should have lower score than consistent
-        assert score < 0.8, f"Inconsistent should be < 0.8, got {score}"
-
-    def test_qags_question_generation(self):
-        """Test QAGS backend generates questions from text."""
-        from ml_evaluation.backends.selector import backend_selector
-
-        backend = backend_selector.get_qags_backend()
-
-        source = (
-            "Berlin is the capital of Germany. The city has a population of over 3 million people."
-        )
-        try:
-            questions = backend.generate_questions(source, num_questions=3)
-        except OSError as e:
-            if "Can't load the model" in str(e) or "No space left on device" in str(e):
-                pytest.skip(f"QAGS model not available: {e}")
-            raise
-
-        assert len(questions) > 0, "Should generate at least one question"
-        assert any(
-            "?" in q or len(q) > 5 for q in questions
-        ), f"Questions should be valid, got: {questions}"
-
-    def test_qags_question_answering(self):
-        """Test QAGS backend answers questions from context."""
-        from ml_evaluation.backends.selector import backend_selector
-
-        backend = backend_selector.get_qags_backend()
-
-        question = "What is the capital of Germany?"
-        context = "Berlin is the capital of Germany. The city has a rich history."
-
-        answer = backend.answer_question(question, context)
-
-        assert "answer" in answer, "Should return answer dict"
-        assert len(answer["answer"]) > 0, f"Should return non-empty answer, got: {answer}"
-
-
 class TestBackendSelection:
     """Test that backend selection works correctly."""
 
@@ -404,17 +236,6 @@ class TestSampleEvaluatorIntegration:
 
         with pytest.raises(ValueError, match="non-empty"):
             evaluator._compute_semantic_metric("moverscore", "some text", "", {})
-
-    def test_sample_evaluator_coherence_validation(self):
-        """Test SampleEvaluator validates coherence inputs."""
-        from ml_evaluation.sample_evaluator import SampleEvaluator
-
-        evaluator = SampleEvaluator(
-            evaluation_id="test", field_configs={"test_field": {"answer_type": "text"}}
-        )
-
-        with pytest.raises(ValueError, match="at least 20 characters"):
-            evaluator._validate_text_for_coherence("Too short")
 
     def test_sample_evaluator_semantic_similarity(self):
         """Test SampleEvaluator semantic similarity metric."""

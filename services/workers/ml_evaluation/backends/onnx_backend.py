@@ -3,9 +3,9 @@ ONNX Runtime embedding backend (sentence-transformers ONNX support), used on
 ARM64 or with BENGER_USE_ONNX. It runs the same sentence-transformers model
 as the PyTorch backend.
 
-BERTScore has no ONNX path: bertscore_impl.py refuses rather than substitute
-another score. The QAGS and SummaC backends below serve the factuality
-metrics through HuggingFace Optimum.
+BERTScore and the factuality metrics (FactCC, SummaC-ZS, QAGS) have no ONNX
+path: bertscore_impl.py and hf_models.py refuse rather than substitute
+another score.
 
 References:
 - ONNX Runtime: https://onnxruntime.ai/
@@ -14,11 +14,11 @@ References:
 """
 
 import logging
-from typing import Any, Dict, List, Optional
+from typing import List, Optional
 
 import numpy as np
 
-from .base import EmbeddingBackend, QAGSBackend, SummaCBackend
+from .base import EmbeddingBackend
 
 logger = logging.getLogger(__name__)
 
@@ -60,222 +60,3 @@ class ONNXEmbeddingBackend(EmbeddingBackend):
         """Encode texts to embeddings using ONNX model."""
         model = self._get_model()
         return model.encode(texts, convert_to_numpy=True)
-
-
-class ONNXQAGSBackend(QAGSBackend):
-    """
-    ONNX-optimized QAGS backend for ARM64.
-
-    Uses HuggingFace Optimum to load T5 and DistilBERT models with ONNX Runtime.
-
-    Reference: Wang et al. (2020) "Asking and Answering Questions to
-    Evaluate the Factual Consistency of Summaries"
-    """
-
-    def __init__(self):
-        self._qg_model = None  # T5 for question generation
-        self._qa_model = None  # DistilBERT for QA
-        self._qg_tokenizer = None
-        self._qa_tokenizer = None
-        self._onnx_available: Optional[bool] = None
-
-    def is_available(self) -> bool:
-        if self._onnx_available == None:
-            try:
-                import onnxruntime  # noqa: F401
-                from optimum.onnxruntime import ORTModelForQuestionAnswering  # noqa: F401
-                from optimum.onnxruntime import ORTModelForSeq2SeqLM  # noqa: F401
-
-                self._onnx_available = True
-            except ImportError:
-                self._onnx_available = False
-        return self._onnx_available
-
-    def _load_qg_model(self):
-        """Lazy load T5 model for question generation."""
-        if self._qg_model == None:
-            from optimum.onnxruntime import ORTModelForSeq2SeqLM
-            from transformers import T5Tokenizer
-
-            logger.info("Loading ONNX T5 model for question generation...")
-            self._qg_tokenizer = T5Tokenizer.from_pretrained('t5-small')
-            self._qg_model = ORTModelForSeq2SeqLM.from_pretrained(
-                't5-small', export=True  # Auto-export to ONNX if not cached
-            )
-            logger.info("ONNX T5 model loaded")
-
-    def _load_qa_model(self):
-        """Lazy load DistilBERT model for question answering."""
-        if self._qa_model == None:
-            from optimum.onnxruntime import ORTModelForQuestionAnswering
-            from transformers import AutoTokenizer
-
-            model_name = 'distilbert-base-cased-distilled-squad'
-            logger.info(f"Loading ONNX QA model: {model_name}...")
-            self._qa_tokenizer = AutoTokenizer.from_pretrained(model_name)
-            self._qa_model = ORTModelForQuestionAnswering.from_pretrained(model_name, export=True)
-            logger.info("ONNX QA model loaded")
-
-    def generate_questions(self, text: str, num_questions: int = 5) -> List[str]:
-        """Generate questions from text using ONNX T5."""
-        self._load_qg_model()
-
-        # Split text into sentences for question generation
-        import nltk
-
-        try:
-            sentences = nltk.sent_tokenize(text)
-        except LookupError:
-            nltk.download('punkt', quiet=True)
-            nltk.download('punkt_tab', quiet=True)
-            sentences = nltk.sent_tokenize(text)
-
-        questions = []
-        for sentence in sentences[: num_questions * 2]:  # Process more sentences
-            if len(sentence.strip()) < 10:
-                continue
-
-            # T5 question generation prompt
-            prompt = f"generate question: {sentence}"
-
-            inputs = self._qg_tokenizer.encode(
-                prompt, return_tensors="pt", max_length=512, truncation=True
-            )
-
-            outputs = self._qg_model.generate(
-                inputs, max_length=64, num_beams=4, early_stopping=True, no_repeat_ngram_size=2
-            )
-
-            question = self._qg_tokenizer.decode(outputs[0], skip_special_tokens=True)
-
-            # Validate question
-            if question and ('?' in question or len(question) > 5):
-                questions.append(question)
-
-            if len(questions) >= num_questions:
-                break
-
-        return questions
-
-    def answer_question(self, question: str, context: str) -> Dict[str, Any]:
-        """Answer question using ONNX DistilBERT."""
-        self._load_qa_model()
-
-        inputs = self._qa_tokenizer(
-            question, context, return_tensors="pt", max_length=512, truncation=True
-        )
-
-        outputs = self._qa_model(**inputs)
-
-        # Get answer span
-        start_idx = outputs.start_logits.argmax()
-        end_idx = outputs.end_logits.argmax()
-
-        # Decode answer
-        input_ids = inputs["input_ids"][0]
-        answer_tokens = input_ids[start_idx : end_idx + 1]
-        answer = self._qa_tokenizer.decode(answer_tokens, skip_special_tokens=True)
-
-        # Get confidence score
-        import torch
-
-        start_probs = torch.softmax(outputs.start_logits, dim=-1)
-        end_probs = torch.softmax(outputs.end_logits, dim=-1)
-        score = float(start_probs[0, start_idx] * end_probs[0, end_idx])
-
-        return {"answer": answer, "score": score}
-
-
-class ONNXSummaCBackend(SummaCBackend):
-    """
-    ONNX ViTC-based SummaC reimplementation for ARM64.
-
-    Uses the ViTC (Vitamin C) NLI model directly via HuggingFace Optimum,
-    avoiding the summac package dependency conflict.
-
-    Reference: Laban et al. (2022) "SummaC: Re-Visiting NLI-based Models
-    for Inconsistency Detection in Summarization"
-
-    Model: Schuster et al. (2021) "Get Your Vitamin C! Robust Fact
-    Verification with Contrastive Evidence"
-    """
-
-    VITC_MODEL = 'tals/albert-xlarge-vitaminc-mnli'
-
-    def __init__(self):
-        self._model = None
-        self._tokenizer = None
-        self._onnx_available: Optional[bool] = None
-
-    def is_available(self) -> bool:
-        if self._onnx_available == None:
-            try:
-                import onnxruntime  # noqa: F401
-                from optimum.onnxruntime import ORTModelForSequenceClassification  # noqa: F401
-
-                self._onnx_available = True
-            except ImportError:
-                self._onnx_available = False
-        return self._onnx_available
-
-    def _load_model(self):
-        """Lazy load ViTC NLI model."""
-        if self._model == None:
-            from optimum.onnxruntime import ORTModelForSequenceClassification
-            from transformers import AutoTokenizer
-
-            logger.info(f"Loading ONNX ViTC model: {self.VITC_MODEL}...")
-            self._tokenizer = AutoTokenizer.from_pretrained(self.VITC_MODEL)
-            self._model = ORTModelForSequenceClassification.from_pretrained(
-                self.VITC_MODEL, export=True  # Auto-export to ONNX
-            )
-            logger.info("ONNX ViTC model loaded")
-
-    def _split_sentences(self, text: str) -> List[str]:
-        """Split text into sentences using NLTK."""
-        import nltk
-
-        try:
-            return nltk.sent_tokenize(text)
-        except LookupError:
-            nltk.download('punkt', quiet=True)
-            nltk.download('punkt_tab', quiet=True)
-            return nltk.sent_tokenize(text)
-
-    def score_consistency(self, document: str, summary: str) -> float:
-        """
-        Reimplementation of SummaCConv algorithm.
-
-        For each summary sentence, find the max entailment score across
-        all document sentences, then average across summary sentences.
-        """
-        self._load_model()
-        import torch
-
-        doc_sentences = self._split_sentences(document)
-        sum_sentences = self._split_sentences(summary)
-
-        if not doc_sentences or not sum_sentences:
-            return 0.0
-
-        # Build NLI pair matrix
-        scores = []
-        for sum_sent in sum_sentences:
-            sent_scores = []
-            for doc_sent in doc_sentences:
-                inputs = self._tokenizer(
-                    doc_sent, sum_sent, return_tensors="pt", truncation=True, max_length=512
-                )
-                outputs = self._model(**inputs)
-
-                # ViTC output: [SUPPORTS, REFUTES, NOT ENOUGH INFO]
-                # SUPPORTS (index 0) = entailment
-                probs = torch.softmax(outputs.logits, dim=-1)
-                entailment_prob = probs[0][0].item()  # SUPPORTS score
-                sent_scores.append(entailment_prob)
-
-            # Take max score for this summary sentence (best evidence)
-            scores.append(max(sent_scores) if sent_scores else 0.0)
-
-        # Aggregate: mean of all summary sentence scores
-        return sum(scores) / len(scores) if scores else 0.0

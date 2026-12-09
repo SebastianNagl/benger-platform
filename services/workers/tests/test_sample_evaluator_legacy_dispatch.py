@@ -8,7 +8,7 @@ suite calls the leaf helpers (``_compute_span_metric`` etc.) directly and bypass
 the dispatch. This file routes each *pure-math* metric through
 ``_compute_metric_legacy`` so the dispatch arm AND the leaf-helper branch it lands
 on are both covered, and adds the small pure helpers (``_serialize_value``
-non-primitive branch, ``_detect_language_heuristic`` de/en split, ``_parse_spans``
+non-primitive branch, ``_parse_spans``
 dict-with-label, ``_span_iou`` empty-union, ``_calculate_span_overlap``
 zero-length-GT) that the deep suite leaves uncovered.
 
@@ -486,23 +486,6 @@ class TestSerializeValueBranches:
 
         out = ev._serialize_value(Weird())
         assert out == {"value": "weird-repr", "type": "string"}
-
-
-class TestDetectLanguageHeuristic:
-    def test_german_umlaut_triggers_de(self):
-        ev = _make_evaluator()
-        assert ev._detect_language_heuristic(["Die Prüfung ist schwer."]) == "de"
-
-    def test_german_article_start_triggers_de(self):
-        """No umlauts, but >30% of sentences start with a German article."""
-        ev = _make_evaluator()
-        sentences = ["Der Mann geht.", "Die Frau bleibt."]
-        assert ev._detect_language_heuristic(sentences) == "de"
-
-    def test_plain_english_is_en(self):
-        ev = _make_evaluator()
-        sentences = ["the cat sat on the mat", "it then ran away quickly"]
-        assert ev._detect_language_heuristic(sentences) == "en"
 
 
 class TestParseSpansAndIoUHelpers:

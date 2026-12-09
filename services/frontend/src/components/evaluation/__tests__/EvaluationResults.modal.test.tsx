@@ -327,6 +327,7 @@ function setupMocks() {
         answer_type: 'text',
         passed: null,
         confidence_score: null,
+        error_message: 'Scoring failed',
         metrics: { exact_match: 0 },
       },
     ],

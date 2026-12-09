@@ -155,6 +155,10 @@ function categoryLabel(category: string, t: TranslateFn): string {
       return t('reports.view.category.semantic')
     case 'classification':
       return t('reports.view.category.classification')
+    case 'factuality':
+      return t('reports.view.category.factuality')
+    case 'discourse':
+      return t('reports.view.category.discourse')
     default:
       return category
   }

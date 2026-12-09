@@ -16,7 +16,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
 
-from metric_values import coerce_metric_value
+from metric_values import coerce_metric_value, run_metric_scores
 from models import (
     AnalysisRun,
     EvaluationRun,
@@ -823,9 +823,10 @@ def get_evaluation_charts_data(db: Session, project_id: str) -> Dict:
                 continue
             if model_id not in by_model:
                 by_model[model_id] = {}
-            if eval.metrics:
-                by_model[model_id].update(eval.metrics)
-                for metric_name, value in eval.metrics.items():
+            scores = run_metric_scores(eval.metrics)
+            if scores:
+                by_model[model_id].update(scores)
+                for metric_name, value in scores.items():
                     metric_names_seen.add(metric_name)
                     by_method.setdefault(metric_name, {})
                     # Phase 2: report's by_method matrix expects a numeric

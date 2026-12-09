@@ -98,7 +98,7 @@ const METRIC_CATEGORIES: MetricCategory[] = [
     nameKey: 'evaluation.methodSelector.category.factuality',
     descriptionKey: 'evaluation.methodSelector.categoryDesc.factuality',
     description: 'Content quality evaluation',
-    metrics: ['factcc', 'qags', 'coherence'],
+    metrics: ['factcc', 'summac_zs', 'qags', 'coherence'],
   },
   {
     name: 'Structured Data',

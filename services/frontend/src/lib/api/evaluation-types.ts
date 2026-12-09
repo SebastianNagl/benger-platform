@@ -137,10 +137,8 @@ export interface MetricParameters {
   /** Custom field mappings - maps template variables to task data fields (e.g., {"domain": "$context.jurisdiction"}) */
   field_mappings?: Record<string, string>
 
-  // For FactCC
-  method?: 'summac' | 'factcc'
-
-  // For faithful MoverScore (corpus IDF is frozen by a batch run)
+  // For faithful MoverScore (corpus IDF is frozen by a batch run); SummaC-ZS
+  // reads model_name too ('mdeberta-xnli' by default, or the paper's 'vitc')
   model_name?: string
   revision?: string
   n_gram?: number
@@ -1533,54 +1531,111 @@ export const METRIC_DEFINITIONS: Record<string, AvailableMetric> = {
     immediate_eligible: false,
   },
 
-  // Factuality Metrics
+  // Factuality Metrics. They never run on submit
+  // (metric_filters.BATCH_ONLY_METRICS); docs/development/factuality-metrics.md.
   factcc: {
     name: 'factcc',
     displayNameKey: 'evaluation.methodSelector.metricName.factcc',
     descriptionKey: 'evaluation.methodSelector.metricDesc.factcc',
-    display_name: 'FactCC',
-    description: 'Factual consistency checking',
+    display_name: 'FactCC (Kryściński et al., 2020)',
+    description:
+      'P(consistent) of the English FactCC classifier per prediction sentence, averaged. Trained on English only: unreliable on German text, use SummaC-ZS there.',
     category: 'Factuality Metrics',
     status: 'stable',
-    supports_parameters: true,
-    parameter_schema: {
-      method: {
-        type: 'select',
-        options: ['summac', 'factcc'],
-        default: 'summac',
-      },
-    },
+    supports_parameters: false,
     display_scale: '0-1',
     summable: false,
-    // Factuality metrics never run on submit (metric_filters.BATCH_ONLY_METRICS).
+    immediate_eligible: false,
+  },
+  summac_zs: {
+    name: 'summac_zs',
+    displayNameKey: 'evaluation.methodSelector.metricName.summac_zs',
+    descriptionKey: 'evaluation.methodSelector.metricDesc.summac_zs',
+    display_name: 'SummaC-ZS (Laban et al., 2022)',
+    description:
+      'Sentence-level NLI with a multilingual model: per prediction sentence the strongest entailment minus the strongest contradiction by a reference sentence, averaged (-1 to 1).',
+    category: 'Factuality Metrics',
+    status: 'stable',
+    supports_parameters: false,
+    // Spans -1..1: shown as computed.
+    display_scale: 'raw',
+    summable: false,
     immediate_eligible: false,
   },
   qags: {
     name: 'qags',
     displayNameKey: 'evaluation.methodSelector.metricName.qags',
     descriptionKey: 'evaluation.methodSelector.metricDesc.qags',
-    display_name: 'QAGS',
-    description: 'Question Answering-based summarization quality',
+    display_name: 'QAGS (Wang et al., 2020)',
+    description:
+      'Questions generated about the prediction are answered from the prediction and from the reference; mean answer F1. German question generation and answering models.',
     category: 'Factuality Metrics',
     status: 'stable',
     supports_parameters: false,
     display_scale: '0-1',
     summable: false,
-    // Factuality metrics never run on submit (metric_filters.BATCH_ONLY_METRICS).
     immediate_eligible: false,
   },
+  // Labels of historical results only (migration 185): the earlier FactCC,
+  // QAGS and Coherence implementations. In no metric group, so never
+  // offered, and never computed (metric_filters.HISTORICAL_METRICS).
+  factcc_legacy: {
+    name: 'factcc_legacy',
+    displayNameKey: 'evaluation.methodSelector.metricName.factcc_legacy',
+    descriptionKey: 'evaluation.methodSelector.metricDesc.factcc_legacy',
+    display_name: 'FactCC, earlier implementation (legacy)',
+    description:
+      'Historical FactCC results of an implementation that did not compute FactCC',
+    category: 'Factuality Metrics',
+    status: 'stable',
+    supports_parameters: false,
+    display_scale: '0-1',
+    summable: false,
+    immediate_eligible: false,
+  },
+  qags_legacy: {
+    name: 'qags_legacy',
+    displayNameKey: 'evaluation.methodSelector.metricName.qags_legacy',
+    descriptionKey: 'evaluation.methodSelector.metricDesc.qags_legacy',
+    display_name: 'QAGS, earlier implementation (legacy)',
+    description:
+      'Historical QAGS results of an implementation that did not compute QAGS',
+    category: 'Factuality Metrics',
+    status: 'stable',
+    supports_parameters: false,
+    display_scale: '0-1',
+    summable: false,
+    immediate_eligible: false,
+  },
+
+  // Coherence of the prediction itself (no reference)
   coherence: {
     name: 'coherence',
     displayNameKey: 'evaluation.methodSelector.metricName.coherence',
     descriptionKey: 'evaluation.methodSelector.metricDesc.coherence',
-    display_name: 'Coherence',
-    description: 'Text coherence and logical flow',
-    category: 'Factuality Metrics',
+    display_name: 'Coherence (entity graph, Guinaudeau and Strube, 2013)',
+    description:
+      'How densely the sentences of the answer share nouns, weighted by their grammatical role and divided by sentence distance. 0 when no two sentences share one; no upper bound.',
+    category: 'Discourse Metrics',
+    status: 'stable',
+    supports_parameters: false,
+    // Average outdegree of the entity graph: unbounded, shown as computed.
+    display_scale: 'raw',
+    summable: false,
+    reference_free: true,
+    immediate_eligible: false,
+  },
+  coherence_legacy: {
+    name: 'coherence_legacy',
+    displayNameKey: 'evaluation.methodSelector.metricName.coherence_legacy',
+    descriptionKey: 'evaluation.methodSelector.metricDesc.coherence_legacy',
+    display_name: 'Coherence, earlier heuristic (legacy)',
+    description: 'Historical Coherence results of an earlier heuristic',
+    category: 'Discourse Metrics',
     status: 'stable',
     supports_parameters: false,
     display_scale: '0-1',
     summable: false,
-    // Factuality metrics never run on submit (metric_filters.BATCH_ONLY_METRICS).
     immediate_eligible: false,
   },
 
@@ -1701,7 +1756,14 @@ export const GROUPED_METRICS: MetricCategory[] = [
     description: 'Content quality and factual accuracy',
     nameKey: 'evaluation.methodSelector.category.factualityMetrics',
     descriptionKey: 'evaluation.methodSelector.categoryDesc.factualityMetrics',
-    metrics: ['factcc', 'qags', 'coherence'],
+    metrics: ['factcc', 'summac_zs', 'qags'],
+  },
+  {
+    name: 'Discourse Metrics',
+    description: 'Structure of the answer itself, without a reference',
+    nameKey: 'evaluation.methodSelector.category.discourseMetrics',
+    descriptionKey: 'evaluation.methodSelector.categoryDesc.discourseMetrics',
+    metrics: ['coherence'],
   },
   {
     name: 'Codes',

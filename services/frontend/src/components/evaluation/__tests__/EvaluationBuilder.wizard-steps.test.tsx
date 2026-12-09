@@ -495,14 +495,16 @@ describe('EvaluationBuilder wizard step rendering', () => {
 
   // ==================== PARAMETERS STEP - FactCC ====================
 
-  describe('Step 4 - Parameters: FactCC', () => {
-    it('renders factCC method select', async () => {
+  describe('Step 4 - FactCC has no parameters', () => {
+    it('skips the parameters step: FactCC always runs the paper model', async () => {
       const user = userEvent.setup()
+      // The former method select chose an entailment-only SummaC variant;
+      // SummaC-ZS is its own metric now.
       await openWizardToStep(user, 'factcc', 'parameters')
 
-      const selects = screen.getAllByRole('combobox')
-      expect(selects.length).toBeGreaterThanOrEqual(1)
-      fireEvent.change(selects[0], { target: { value: 'factcc' } })
+      expect(
+        screen.getByText('evaluationBuilder.steps.review.title'),
+      ).toBeInTheDocument()
     })
   })
 

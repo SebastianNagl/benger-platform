@@ -2995,3 +2995,52 @@ text; their lowercased results get legacy ids.
     evaluator's `bert_score_compute`.
   - Frontend: BERTScore and Semantic Similarity use `display_scale: 'raw'`.
     Details: docs/development/semantic-metrics.md.
+
+2.120 (2026-12-09): FactCC, QAGS and Coherence compute what their papers
+define, SummaC-ZS is a metric of its own, and the earlier results get legacy
+ids.
+  - New worker modules `ml_evaluation.backends.factcc_impl`, `summac_impl`,
+    `qags_impl`, `entity_graph_impl` and `hf_models` (pinned checkpoints,
+    loaded once per process, PyTorch only: an ONNX-preferring worker refuses
+    with `hf_models.MetricUnavailable`), and `ml_evaluation.text_units`
+    (language check by function words, German Punkt with legal
+    abbreviations). `metrics.factuality.compute` dispatches the four metrics;
+    `SampleEvaluator._factuality_with_details` replaces
+    `_coherence_with_details`, `_qags_with_details` and
+    `_compute_factuality_metric`. The new metric id `summac_zs` is
+    batch-only. All four read the stored text (`RAW_TEXT_METRICS`), have no
+    pass rule (`NO_PASS_RULE_METRICS`) and leave the confidence average.
+    Coherence is reference-free (handler attribute and
+    `metric_filters.REFERENCE_FREE_METRICS`). FactCC no longer takes a
+    `method` parameter.
+  - REMOVES `QAGSBackend`, `SummaCBackend`, their Torch and ONNX classes,
+    `BackendSelector.get_qags_backend` and `get_summac_backend`, the
+    evaluator's coherence helpers (`_detect_language_heuristic`,
+    `_extract_entities_*`, `_compute_entity_coherence`,
+    `_compute_semantic_coherence`, `_get_de_spacy`, `_answers_match_qags`,
+    `_validate_text_for_coherence`) and `sample_evaluator._load_heavy`,
+    `_get_factcc_model` and `_get_sentence_transformer`.
+  - `metric_filters`: ADDS `FACTUALITY_LEGACY_METRICS`,
+    `RELABELLED_LEGACY_METRICS`, `RELABELLED_CONFIG_ID_SUFFIXES`,
+    `LEGACY_METRIC_NAMES`, `without_factcc_method`; RENAMES
+    `is_cased_semantic_result` to `is_current_result`,
+    `relabel_lowercased_results` to `relabel_legacy_results`,
+    `relabel_lowercased_record` to `relabel_legacy_record` (new optional
+    `metrics` argument) and `move_lowercased_selection` to
+    `move_relabelled_selection`; REMOVES `LOWERCASED_CONFIG_ID_SUFFIX`.
+    `HISTORICAL_METRICS` and `FACTUALITY_METRICS` (so `BATCH_ONLY_METRICS`
+    and its contract) also hold `factcc_legacy`, `qags_legacy` and
+    `coherence_legacy`; `FACTUALITY_METRICS` holds `summac_zs`. Migration 185
+    moves the stored results to the legacy ids and the saved configs to
+    `<old id>-kryscinski2020`, `-wang2020` and `-entitygraph` (FactCC
+    configs lose `method`), logging every count per project.
+    `lowercased_legacy_import` is renamed `legacy_result_import`
+    (`relabel_legacy_imports`, import result key
+    `relabelled_legacy_results`, which replaces
+    `relabelled_lowercased_results`), and
+    `scripts/relabel_lowercased_semantic_results.py` is renamed
+    `scripts/relabel_legacy_results.py`; both cover both migrations.
+  - Frontend: new definitions `summac_zs` and the three legacy labels, a
+    "Discourse Metrics" group for Coherence (`reference_free: true`,
+    `display_scale: 'raw'`), SummaC-ZS on the raw scale, and the FactCC
+    method select is gone. Details: docs/development/factuality-metrics.md.

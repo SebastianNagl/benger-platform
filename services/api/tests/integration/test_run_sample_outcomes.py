@@ -175,6 +175,26 @@ class TestRunSampleOutcomes:
         }
 
     @pytest.mark.asyncio
+    async def test_rows_of_a_run_without_the_flag_are_shown(
+        self, async_test_client, async_test_db
+    ):
+        """Runs before the cell sub-tasks set ``has_sample_results`` keep it
+        false although their rows exist; the run page loads its rows only
+        when the flag is true, so it showed "0 of 0" for 1,338 such runs on
+        the development data."""
+        user, run = await _seed(async_test_db, ["ok", "fail"])
+        body = await _get(
+            async_test_client, user, f"/api/evaluations/run/results/{run.id}"
+        )
+        assert body["has_sample_results"] is True
+
+        user, empty = await _seed(async_test_db, [])
+        body = await _get(
+            async_test_client, user, f"/api/evaluations/run/results/{empty.id}"
+        )
+        assert body["has_sample_results"] is False
+
+    @pytest.mark.asyncio
     async def test_project_results_progress_counts_error_rows_apart(
         self, async_test_client, async_test_db
     ):
