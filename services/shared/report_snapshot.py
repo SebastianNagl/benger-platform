@@ -134,10 +134,12 @@ _METRIC_NAMES = {
     "meteor": "METEOR",
     "chrf": "chrF",
     "exact_match": "Exact Match",
-    "bertscore": "BERTScore",
+    "bertscore": "BERTScore (Zhang et al., 2020)",
+    "bertscore_lowercased_legacy": "BERTScore on lowercased text (legacy)",
     "moverscore": "MoverScore (Zhao et al., 2019)",
     "word_mover_legacy": "Word-level mover distance (legacy)",
     "semantic_similarity": "Semantic Similarity",
+    "semantic_similarity_lowercased_legacy": "Semantic Similarity on lowercased text (legacy)",
     "accuracy": "Accuracy",
     "precision": "Precision",
     "recall": "Recall",
@@ -166,7 +168,14 @@ def _category(metric: str) -> str:
         return "human"
     if metric.startswith("llm_judge_"):
         return "llm_judge"
-    if metric in {"bertscore", "moverscore", "word_mover_legacy", "semantic_similarity"}:
+    if metric in {
+        "bertscore",
+        "bertscore_lowercased_legacy",
+        "moverscore",
+        "word_mover_legacy",
+        "semantic_similarity",
+        "semantic_similarity_lowercased_legacy",
+    }:
         return "semantic"
     if metric in {"accuracy", "precision", "recall", "f1"}:
         return "classification"
@@ -175,8 +184,16 @@ def _category(metric: str) -> str:
     return "lexical"
 
 
-# Unbounded scores shown as they are: MoverScore is 1 - EMD and can be negative.
-_RAW_METRICS = {"moverscore"}
+# Scores shown as they are, not as percentages: MoverScore is 1 - EMD and
+# baseline-rescaled BERTScore can be negative, and Semantic Similarity is a
+# cosine in -1..1 (also the historical rows).
+_RAW_METRICS = {
+    "moverscore",
+    "bertscore",
+    "bertscore_lowercased_legacy",
+    "semantic_similarity",
+    "semantic_similarity_lowercased_legacy",
+}
 
 
 def _scale(metric: str) -> str:

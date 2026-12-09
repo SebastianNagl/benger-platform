@@ -128,6 +128,7 @@ from evaluation_run_models import (
 )
 from exam_tools import portable_exam_tools
 from human_graded_metrics import is_human_graded_metric, run_metric
+from lowercased_legacy_import import relabel_lowercased_imports
 from metric_filters import move_legacy_selection
 from questionnaires import (
     AFTER_SUBMIT,
@@ -173,6 +174,12 @@ _IMPORT_BATCH = 200
 #: Hook a driver calls with its final result just before its single commit
 #: (see the module docstring).
 BeforeCommit = Optional[Callable[[dict], None]]
+
+
+def _relabel_stats(relabelled: dict) -> dict:
+    """The import result's entry for :func:`relabel_lowercased_imports`:
+    the task results moved per metric, only when any was moved."""
+    return {"relabelled_lowercased_results": relabelled} if relabelled else {}
 
 
 def _commit(db, result: dict, before_commit: BeforeCommit) -> dict:
@@ -1604,10 +1611,12 @@ def run_nested_import(
 
     _enforce_linked_exam_task_limit(db, project_id)
     designs.finalize()
+    relabelled = relabel_lowercased_imports(db, project_id)
 
     # Commit everything atomically
     result = _commit(db, {
         **designs.stats(),
+        **_relabel_stats(relabelled),
         "created_tasks": created_tasks,
         "created_annotations": created_annotations,
         "created_generations": created_generations,
@@ -4305,12 +4314,16 @@ def run_ndjson_import(
         )
     ctx.variant_designs.finalize()
     _default_imported_grade_scale(ctx)
+    # Lowercased semantic results of an export older than core 2.119 get
+    # their legacy ids, as migration 184 gave them to stored ones.
+    relabelled = relabel_lowercased_imports(db, ctx.new_project_id)
 
     result = _commit(
         db,
         {
             **_full_import_result(ctx, project_data, original_title, new_title),
             **ctx.variant_designs.stats(),
+            **_relabel_stats(relabelled),
         },
         before_commit,
     )
@@ -4516,6 +4529,9 @@ def run_full_project_import(
         _insert_post_annotation_response(ctx, par_data)
     ctx.variant_designs.finalize()
     _default_imported_grade_scale(ctx)
+    # Lowercased semantic results of an export older than core 2.119 get
+    # their legacy ids, as migration 184 gave them to stored ones.
+    relabelled = relabel_lowercased_imports(db, ctx.new_project_id)
 
     # Commit all changes
     result = _commit(
@@ -4523,6 +4539,7 @@ def run_full_project_import(
         {
             **_full_import_result(ctx, project_data, original_title, new_title),
             **ctx.variant_designs.stats(),
+            **_relabel_stats(relabelled),
         },
         before_commit,
     )
@@ -5380,4 +5397,5 @@ def run_merge_import(
         ]
         result["statistics"]["available_models"] = mappable_models(db, user_id)
         return result
+    result.update(_relabel_stats(relabel_lowercased_imports(db, project_id)))
     return _commit(db, result, before_commit)
