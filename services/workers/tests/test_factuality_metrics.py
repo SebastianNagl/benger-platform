@@ -229,6 +229,17 @@ class TestSummaCZS:
         with pytest.raises(ValueError, match="no prediction sentence"):
             summac_impl.compute(REFERENCE_DE, "Ja. Nein.", {})
 
+    def test_batching_by_length_keeps_every_pair_score(self, monkeypatch):
+        """Pairs are batched by token length to save padding; scoring each
+        pair alone, without any padding, gives the same result."""
+        batched = summac_impl.compute(README_DOCUMENT, README_SUMMARY_2, {"model_name": "vitc"})
+        monkeypatch.setattr(summac_impl, "BATCH_SIZE", 1)
+        alone = summac_impl.compute(README_DOCUMENT, README_SUMMARY_2, {"model_name": "vitc"})
+        assert batched["value"] == pytest.approx(alone["value"], abs=1e-5)
+        assert [r["score"] for r in batched["details"]["sentences"]] == pytest.approx(
+            [r["score"] for r in alone["details"]["sentences"]], abs=1e-5
+        )
+
     def test_unknown_model_is_refused(self):
         with pytest.raises(ValueError, match="Unknown SummaC-ZS model"):
             summac_impl.compute(REFERENCE_DE, CONSISTENT_DE, {"model_name": "roberta"})

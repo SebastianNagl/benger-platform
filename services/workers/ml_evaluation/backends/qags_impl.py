@@ -286,12 +286,22 @@ def compute(reference: str, prediction: str, parameters: Dict[str, Any]) -> Dict
     generated = generate_questions(qg_tokenizer, qg_model, inputs)
 
     qa = hf_models.question_answering(QA_MODEL, QA_REVISION)
-    on_prediction = [answer(qa, question, prediction) for question, _ in generated]
-    questions, n_clean = filter_questions(generated, on_prediction, rng)
+    # The same question on the same text gets the same answer; a kept
+    # question usually is a generated one, so its first answer is reused.
+    answers_on_prediction: Dict[str, str] = {}
+
+    def on_prediction(question: str) -> str:
+        if question not in answers_on_prediction:
+            answers_on_prediction[question] = answer(qa, question, prediction)
+        return answers_on_prediction[question]
+
+    questions, n_clean = filter_questions(
+        generated, [on_prediction(question) for question, _ in generated], rng
+    )
 
     rows: List[Dict[str, Any]] = []
     for question in questions:
-        prediction_answer = answer(qa, question, prediction)
+        prediction_answer = on_prediction(question)
         reference_answer = answer(qa, question, reference)
         rows.append(
             {
