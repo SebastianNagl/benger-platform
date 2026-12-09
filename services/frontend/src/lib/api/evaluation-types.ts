@@ -1584,7 +1584,8 @@ export const METRIC_DEFINITIONS: Record<string, AvailableMetric> = {
     displayNameKey: 'evaluation.methodSelector.metricName.factcc_legacy',
     descriptionKey: 'evaluation.methodSelector.metricDesc.factcc_legacy',
     display_name: 'FactCC, earlier implementation (legacy)',
-    description: 'Historical FactCC results of an implementation that did not compute FactCC',
+    description:
+      'Historical FactCC results of an implementation that did not compute FactCC',
     category: 'Factuality Metrics',
     status: 'stable',
     supports_parameters: false,
@@ -1597,7 +1598,8 @@ export const METRIC_DEFINITIONS: Record<string, AvailableMetric> = {
     displayNameKey: 'evaluation.methodSelector.metricName.qags_legacy',
     descriptionKey: 'evaluation.methodSelector.metricDesc.qags_legacy',
     display_name: 'QAGS, earlier implementation (legacy)',
-    description: 'Historical QAGS results of an implementation that did not compute QAGS',
+    description:
+      'Historical QAGS results of an implementation that did not compute QAGS',
     category: 'Factuality Metrics',
     status: 'stable',
     supports_parameters: false,
