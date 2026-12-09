@@ -254,7 +254,7 @@ jobs:
         uses: actions/checkout@v7
 
       # The workers runner image builds FROM the multi-GB workers-base image
-      # (torch + ML models, 5.7 GB unpacked, ~10 GB at the peak of the pull),
+      # (torch + ML models, 8.2 GB unpacked, ~15 GB at the peak of the pull),
       # so both workers jobs (smoke and full) need the room. The rm -rf takes
       # about 2.5 minutes, longer than the whole rest of the smoke job, so it
       # only runs when / has less than twice that peak free; df shows which.

@@ -14,7 +14,7 @@ example worked by hand from the paper:
   discrimination of a text from its sentence permutations.
 
 The real models run here; the worker image bakes every pinned revision
-(services/workers/Dockerfile) and runs with HF_HUB_OFFLINE=1.
+(services/workers/Dockerfile.base) and runs with HF_HUB_OFFLINE=1.
 docs/development/factuality-metrics.md describes the methods.
 """
 
