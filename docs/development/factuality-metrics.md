@@ -248,7 +248,11 @@ under a new config id (`<old id>-kryscinski2020`, `-wang2020`,
 `-entitygraph`), so the legacy rows never count as the new metric's results
 and a run evaluating only missing cells computes them again. A FactCC config
 also loses its `method` parameter. The migration deletes the precomputed
-leaderboard rows of the three metrics and logs every count per project.
+leaderboard rows of the three metrics and logs every count per project. On
+the development database copy it moved 2,068 Coherence results of five
+projects and their 80 runs, three saved Coherence configs and three report
+snapshots, and deleted 12 leaderboard rows; there were no FactCC or QAGS
+results. Numbers and inputs of the moved results were unchanged.
 
 Imports and the post-rollout command treat both migrations alike
 (`legacy_result_import.py`): a result of the current implementation records
