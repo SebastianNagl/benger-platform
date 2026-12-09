@@ -87,8 +87,8 @@ def compute_semantic_metric(
         gt: Ground truth text
         pred: Predicted text
         parameters: Optional metric-specific parameters
-            - lang / model_type / num_layers / rescale_with_baseline: BERTScore
-              controls (bertscore_impl.resolve_options).
+            - lang / model_type / num_layers: BERTScore controls
+              (bertscore_impl.resolve_options); scores are always rescaled.
             - model: Semantic Similarity's sentence-transformers model.
             - n_gram / remove_subwords: MoverScore n-gram and WordPiece controls.
 

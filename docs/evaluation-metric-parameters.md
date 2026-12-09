@@ -135,14 +135,15 @@ frontend does not provide semantic parameter editors.
 
 | Metric and backend | Supported controls | Default behavior |
 | --- | --- | --- |
-| BERTScore (`bert_score`, PyTorch only) | `model_type`, `num_layers`, `lang`, `rescale_with_baseline` | `bert-base-multilingual-cased`, layer 9, German baseline, rescaled, no IDF. An ONNX-preferring worker refuses. |
+| BERTScore (`bert_score`, PyTorch only) | `model_type`, `num_layers`, `lang` | `bert-base-multilingual-cased`, layer 9, German baseline, rescaled, no IDF. An ONNX-preferring worker refuses. |
 | Semantic Similarity (PyTorch or ONNX) | `model` | `paraphrase-multilingual-MiniLM-L12-v2`; cosine of the two sentence embeddings. |
 | MoverScore (native x86 PyTorch) | `model_name`, `revision`, `n_gram`, `remove_subwords`, `stop_words` | Complete Zhao et al. algorithm; uncased multilingual BERT and frozen IDF pooled per project field. See [model and corpus contract](development/moverscore.md). |
 
-BERTScore passes `model_type`, `num_layers`, `lang` and
-`rescale_with_baseline` to `bert_score.BERTScorer`. A model without a default
+BERTScore passes `model_type`, `num_layers` and `lang` to
+`bert_score.BERTScorer` and always rescales with the baseline of `lang`, so
+every stored BERTScore lies on the same scale. A model without a default
 layer in `bert_score` needs `num_layers`. The requested model must be available
-to bert-score, including a matching baseline when rescaling. Invalid or
+to bert-score, including a matching baseline. Invalid or
 unavailable settings surface the library's error rather than falling back to
 another model. ONNX Runtime has no faithful BERTScore path, so a worker that
 prefers ONNX refuses unless `BENGER_USE_PYTORCH=1`. Semantic Similarity loads

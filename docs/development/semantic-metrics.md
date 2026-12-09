@@ -41,7 +41,7 @@ recall and their harmonic mean F1. The stored value is F1.
 | Model | `bert-base-multilingual-cased` | `model_type` |
 | Layer | 9, `bert_score`'s tuned layer for that model | `num_layers` |
 | Baseline language | German Common Crawl baseline | `lang` |
-| Baseline rescaling | on: `(score - b) / (1 - b)` | `rescale_with_baseline` |
+| Baseline rescaling | always on: `(score - b) / (1 - b)` | fixed |
 | IDF weighting | off; one sample is no reference corpus | fixed |
 
 These defaults are `bert_score`'s own choice for German. The worker image
@@ -136,6 +136,20 @@ result its `max_seq_length` and `truncated` flag, and a result without them
 is a lowercased one. The run records of the moved rows follow, the imported
 project's configs of those rows move to `<old id>-cased`, and the import
 result reports the moved rows per metric as `relabelled_lowercased_results`.
+
+Deploy step after the rollout: migration 184 runs as a Helm pre-upgrade hook,
+while worker pods of the previous release may still finish batch runs and
+store new lowercased results under the fixed ids. Once every worker runs core
+2.119 or later, run once:
+
+```bash
+python /app/scripts/relabel_lowercased_semantic_results.py --dry-run
+python /app/scripts/relabel_lowercased_semantic_results.py
+```
+
+It applies the same details-based pass as the imports to every project with
+evaluation runs, commits per project and prints the moved task results per
+project and in total. It is idempotent, so a second run moves nothing.
 
 Saved selections keep the fixed metric. As in migration 183, a kept config
 gets a new id, `<old id>-cased`: a result belongs to a config through its id,

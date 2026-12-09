@@ -20,12 +20,14 @@ from typing import Any, Dict, Tuple
 #: the published German Common Crawl baseline, no IDF weighting.
 DEFAULT_LANG = "de"
 DEFAULT_MODEL = "bert-base-multilingual-cased"
-DEFAULT_RESCALE = True
+#: Scores are always rescaled with the ``lang`` baseline, so every stored
+#: BERTScore lies on the same scale.
+RESCALE = True
 #: IDF is fitted over a reference corpus; one sample is no corpus, so the
 #: platform always scores without it (``no-idf`` in the hash).
 IDF = False
 
-_scorers: Dict[Tuple[str, int, str, bool], Any] = {}
+_scorers: Dict[Tuple[str, int, str], Any] = {}
 _lock = threading.Lock()
 
 
@@ -56,9 +58,6 @@ def resolve_options(parameters: Dict[str, Any]) -> Dict[str, Any]:
         "model_type": model_type,
         "num_layers": int(num_layers),
         "lang": parameters.get("lang") or DEFAULT_LANG,
-        "rescale_with_baseline": bool(
-            parameters.get("rescale_with_baseline", DEFAULT_RESCALE)
-        ),
     }
 
 
@@ -69,7 +68,6 @@ def get_scorer(options: Dict[str, Any]):
         options["model_type"],
         options["num_layers"],
         options["lang"],
-        options["rescale_with_baseline"],
     )
     scorer = _scorers.get(key)
     if scorer is not None:
@@ -83,7 +81,7 @@ def get_scorer(options: Dict[str, Any]):
                 model_type=options["model_type"],
                 num_layers=options["num_layers"],
                 lang=options["lang"],
-                rescale_with_baseline=options["rescale_with_baseline"],
+                rescale_with_baseline=RESCALE,
                 idf=IDF,
                 device="cpu",
             )
@@ -142,7 +140,7 @@ def compute(reference: str, candidate: str, parameters: Dict[str, Any]) -> Dict[
             "num_layers": options["num_layers"],
             "lang": options["lang"],
             "idf": IDF,
-            "rescale_with_baseline": options["rescale_with_baseline"],
+            "rescale_with_baseline": RESCALE,
             "max_length": max_length,
             "reference_tokens": reference_tokens,
             "candidate_tokens": candidate_tokens,

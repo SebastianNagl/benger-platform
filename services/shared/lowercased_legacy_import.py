@@ -15,7 +15,10 @@ project: the rows' keys move to the legacy ids, the run records of their
 runs follow (run metrics, metadata and config snapshots, judge-run
 snapshots, run metric rows) and the project's configs of those rows move to
 ``<old id>-cased``. Rows computed on cased text, and rows already moved,
-are left alone, so the pass is idempotent.
+are left alone, so the pass is idempotent. The post-rollout command
+``scripts/relabel_lowercased_semantic_results.py`` runs the same pass over
+every project, for rows that workers of the previous release stored after
+migration 184.
 """
 
 import logging
@@ -111,7 +114,7 @@ def relabel_lowercased_imports(db, project_id: str) -> Dict[str, int]:
             project.evaluation_config = moved_config
     db.flush()
     logger.info(
-        "Import into project %s: lowercased results moved to legacy ids: %s",
+        "Project %s: lowercased results moved to legacy ids: %s",
         project_id,
         counts,
     )

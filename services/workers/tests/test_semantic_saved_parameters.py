@@ -102,7 +102,9 @@ def test_native_bertscore_defaults(evaluator, native_scorer, route, parameters):
         ({"num_layers": 8}, {"num_layers": 8}),
         # Another model takes bert_score's own layer for it.
         ({"model_type": "roberta-large"}, {"model_type": "roberta-large", "num_layers": 17}),
-        ({"rescale_with_baseline": False}, {"rescale_with_baseline": False}),
+        # Scores are always rescaled, so every stored BERTScore shares one
+        # scale; a saved rescale_with_baseline changes nothing.
+        ({"rescale_with_baseline": False}, {}),
         ({"lang": "fr"}, {"lang": "fr"}),
     ],
 )

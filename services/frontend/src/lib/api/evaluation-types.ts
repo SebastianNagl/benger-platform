@@ -156,7 +156,6 @@ export interface MetricParameters {
   model_type?: string
   num_layers?: number
   lang?: string
-  rescale_with_baseline?: boolean
 
   // Generic parameters
   [key: string]: any

@@ -2987,7 +2987,9 @@ text; their lowercased results get legacy ids.
     results to those labels and the saved configs to `<old id>-cased`,
     logging every count per project; `lowercased_legacy_import` does the same
     for an imported older export (import result key
-    `relabelled_lowercased_results`).
+    `relabelled_lowercased_results`) and, once after the rollout, for rows
+    that workers of the previous release stored after the migration
+    (`scripts/relabel_lowercased_semantic_results.py`).
   - REMOVES the BERTScore backend classes (`ONNXBERTScoreBackend`,
     `TorchBERTScoreBackend`, `BackendSelector.get_bertscore_backend`) and the
     evaluator's `bert_score_compute`.
