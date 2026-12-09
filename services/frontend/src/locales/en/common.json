@@ -4884,7 +4884,8 @@
       "selectMetric": "Select metric",
       "byRunChart": "Split chart by run",
       "runsAggregateTooltip": "Standard deviation across distinct evaluation runs (multi-run feature)",
-      "tabsLabel": "Tabs"
+      "tabsLabel": "Tabs",
+      "metricDetails": "Details: {metric}"
     },
     "confusionMatrix": {
       "count": "Count",

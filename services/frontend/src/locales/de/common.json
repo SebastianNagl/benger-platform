@@ -4884,7 +4884,8 @@
       "selectMetric": "Metrik auswählen",
       "byRunChart": "Diagramm pro Lauf splitten",
       "runsAggregateTooltip": "Standardabweichung über verschiedene Evaluierungsläufe (Mehrfachlauf-Funktion)",
-      "tabsLabel": "Reiter"
+      "tabsLabel": "Reiter",
+      "metricDetails": "Details: {metric}"
     },
     "confusionMatrix": {
       "count": "Anzahl",
