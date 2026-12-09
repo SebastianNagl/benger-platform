@@ -83,10 +83,12 @@ env:
   # BUMP THIS whenever Dockerfile.base or uv.lock changes the base materially
   # (r2, 2026-10-31: non-root uid 1000, HF_HOME=/opt/hf with the German
   # BERTScore model baked and HF_HUB_OFFLINE=1, NLTK data under /usr/local/share)
+  # (r3, 2026-12-09: every pinned metric checkpoint baked once in the base,
+  # unused models, NLTK data and gcc/g++ dropped)
   # (Python version, torch variant, ML stack), and bump the matching default
   # in services/workers/Dockerfile in the SAME commit. A routine lock refresh
   # does not need a bump: the app image syncs the lock on top of the base.
-  CONTENT_TAG: py313-cpu-r2
+  CONTENT_TAG: py313-cpu-r3
   # Same uv as the Dockerfiles (and the version the locks are written with).
   UV_VERSION: 0.11.28
   # Branch the lock refresh PR targets and the branch it is pushed from.

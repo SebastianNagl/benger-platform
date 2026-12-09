@@ -11,16 +11,16 @@
 # steps and back to 1000 at the end (see Dockerfile).
 FROM python:3.13-slim
 
-# System dependencies (procps for health checks, gcc/g++ for C extensions)
+# procps for health checks. No compiler: every locked package installs from a
+# wheel (rouge-score, the one sdist, is pure Python), so gcc/g++ would only
+# add about 280 MB that nothing uses.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     procps \
-    gcc \
-    g++ \
     && rm -rf /var/lib/apt/lists/*
 
 # Install uv for dependency management. Pinned: it reads uv.lock, so the
 # version that wrote the lock (or newer) must be the one that installs it.
-RUN pip install uv==0.11.28
+RUN pip install --no-cache-dir uv==0.11.28
 
 WORKDIR /app
 
@@ -50,64 +50,70 @@ RUN groupadd --gid 1000 app \
 # one layout that both uid 1000 (pods) and root (test runner) accept.
 ENV HF_HOME=/opt/hf
 
-# Pre-download ALL ML models and NLTK data.
-# This layer is cached and only invalidated when the dependency layer changes.
+# NLTK data: only what the code reads. punkt_tab backs sentence splitting
+# (ml_evaluation/text_units.py), punkt is the resource sample_evaluator.py
+# checks for at import, and wordnet + omw-1.4 back METEOR. nltk.download
+# keeps the .zip of every package and unzips only some of them; nltk reads
+# either form, so an archive is deleted in the same layer only when its
+# unzipped directory exists.
+RUN python -c "\
+import nltk; \
+d = '/usr/local/share/nltk_data'; \
+[nltk.download(p, download_dir=d, raise_on_error=True) for p in ('punkt', 'punkt_tab', 'wordnet', 'omw-1.4')]" \
+    && find /usr/local/share/nltk_data -name '*.zip' -exec sh -c '[ ! -d "${1%.zip}" ] || rm "$1"' _ {} \;
+
+# Hugging Face models, one copy of each, owned by the runtime uid.
+#
+# Pinned checkpoints: every revision the code loads, fetched with exactly the
+# files transformers reads from it (one weights file each, never both
+# safetensors and pytorch_model.bin). The model and revision strings must stay
+# identical to the constants in ml_evaluation/backends: moverscore_impl.py
+# (DEFAULT_MODEL/DEFAULT_REVISION), factcc_impl.py, summac_impl.py (MODELS)
+# and qags_impl.py; tests/test_baked_models.py checks that they do. The
+# paper's SummaC model (vitc) backs the reference test of SummaC-ZS.
 #
 # BERTScore: the default is bert-base-multilingual-cased, layer 9, German
 # baseline (ml_evaluation/backends/bertscore_impl.py; bert_score's own choice
-# for lang="de"). roberta-large (bert_score's lang="en" default) is not baked.
-# Warming the cache with a real score() call fetches exactly the files
-# bert_score loads, so the offline runtime below finds all of them.
+# for lang="de"). Warming the cache with a real score() call fetches exactly
+# the files bert_score loads, so the offline runtime finds all of them. The
+# sentence-transformers model backs the embedding metrics.
 #
 # The chown runs in the same layer as the downloads; a separate RUN would copy
 # the multi-GB cache into a second layer.
 RUN python -c "\
-import nltk; \
-d = '/usr/local/share/nltk_data'; \
-nltk.download('punkt', download_dir=d); \
-nltk.download('punkt_tab', download_dir=d); \
-nltk.download('averaged_perceptron_tagger', download_dir=d); \
-nltk.download('averaged_perceptron_tagger_eng', download_dir=d); \
-nltk.download('maxent_ne_chunker', download_dir=d); \
-nltk.download('words', download_dir=d); \
-nltk.download('wordnet', download_dir=d); \
-nltk.download('omw-1.4', download_dir=d); \
+from huggingface_hub import snapshot_download; \
+tokenizer = ['config.json', 'tokenizer_config.json', 'special_tokens_map.json', 'added_tokens.json', 'tokenizer.json']; \
+snapshot_download('bert-base-multilingual-uncased', revision='7cbf9a625e29989f6b9c6c2fa68234c304f7e38f', \
+    allow_patterns=['config.json', 'vocab.txt', 'tokenizer_config.json', 'model.safetensors']); \
+snapshot_download('manueldeprada/FactCC', revision='c7b3148015d4ddc263f6e2acb2689e90ac061669', \
+    allow_patterns=tokenizer + ['vocab.txt', 'pytorch_model.bin']); \
+snapshot_download('MoritzLaurer/mDeBERTa-v3-base-xnli-multilingual-nli-2mil7', revision='b5113eb38ab63efdd7f280f8c144ea8b13f978ce', \
+    allow_patterns=tokenizer + ['spm.model', 'model.safetensors']); \
+snapshot_download('tals/albert-xlarge-vitaminc-mnli', revision='3082ba54344bd9ddada2be1c5e9b4131721d2a5d', \
+    allow_patterns=tokenizer + ['spiece.model', 'model.safetensors']); \
+snapshot_download('lmqg/mt5-base-dequad-qg', revision='d60d8fdbc7bbf6d8b799a468dc568477830c541c', \
+    allow_patterns=tokenizer + ['spiece.model', 'pytorch_model.bin']); \
+snapshot_download('deutsche-telekom/electra-base-de-squad2', revision='ed28bfc62eb5b38599633b65de3adfc8dfe3f5e5', \
+    allow_patterns=tokenizer + ['vocab.txt', 'model.safetensors']); \
 \
-from transformers import AutoTokenizer, AutoModelForQuestionAnswering, AutoModel, AutoModelForSequenceClassification, T5Tokenizer, T5ForConditionalGeneration; \
-\
-print('Downloading QAGS models...'); \
-AutoTokenizer.from_pretrained('distilbert-base-cased-distilled-squad'); \
-AutoModelForQuestionAnswering.from_pretrained('distilbert-base-cased-distilled-squad'); \
-T5Tokenizer.from_pretrained('t5-small'); \
-T5ForConditionalGeneration.from_pretrained('t5-small'); \
-\
-print('Downloading BERTScore model for lang=de...'); \
 from bert_score import score as bert_score; \
 from bert_score.utils import lang2model; \
 print('bert_score lang2model[de] =', lang2model['de']); \
 bert_score(['Der Vertrag ist wirksam.'], ['Der Vertrag ist gueltig.'], lang='de', rescale_with_baseline=True, verbose=False); \
 \
-print('Downloading sentence-transformers model...'); \
 from sentence_transformers import SentenceTransformer; \
-SentenceTransformer('paraphrase-multilingual-MiniLM-L12-v2'); \
-\
-print('Downloading FactCC/SummaC models...'); \
-AutoTokenizer.from_pretrained('tals/albert-xlarge-vitaminc-mnli'); \
-AutoModelForSequenceClassification.from_pretrained('tals/albert-xlarge-vitaminc-mnli'); \
-AutoTokenizer.from_pretrained('manueldeprada/FactCC'); \
-AutoModelForSequenceClassification.from_pretrained('manueldeprada/FactCC'); \
-\
-print('Validating spaCy German NER pipeline (de_core_news_md installed via pip)...'); \
+SentenceTransformer('paraphrase-multilingual-MiniLM-L12-v2')" \
+    && chown -R 1000:1000 /opt/hf
+
+# ABI guard for numpy 2.x + spaCy 3.8 (de_core_news_md comes from uv.lock).
+RUN python -c "\
 import spacy; \
 nlp = spacy.load('de_core_news_md'); \
 test = nlp('Klaegerin K verlangt von Beklagtem V Uebergabe nach Paragraph 433 BGB. Der Vertrag wurde in Muenchen geschlossen.'); \
 ents = [(e.text, e.label_) for e in test.ents]; \
 assert any(label in ('PER', 'LOC', 'ORG', 'MISC') for _, label in ents), \
     f'spaCy de_core_news_md NER produced no entities on canonical legal-DE input: {ents}'; \
-print('spaCy de_core_news_md NER OK:', ents); \
-\
-print('All models downloaded successfully.')" \
-    && chown -R 1000:1000 /opt/hf
+print('spaCy de_core_news_md NER OK:', ents)"
 
 # Pods never reach out to the Hugging Face Hub at runtime: every model the code
 # loads is baked above, and a missing one fails loudly instead of downloading
