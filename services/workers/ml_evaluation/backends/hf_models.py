@@ -2,11 +2,26 @@
 metrics (FactCC, SummaC-ZS, QAGS) and the spaCy pipeline of QAGS and
 Coherence.
 
-Every model is loaded at a pinned revision, once per worker process, on the
-CPU and in float32, as its authors evaluated it. The worker image bakes each
-revision and runs with ``HF_HUB_OFFLINE=1``, so a missing model fails loudly
-instead of downloading. Weights are memory-mapped by ``transformers``, so
-the forks of one worker share their pages.
+Every model is loaded at a pinned revision, on the CPU and in float32, as
+its authors evaluated it. The worker image bakes each revision and runs with
+``HF_HUB_OFFLINE=1``, so a missing model fails loudly instead of downloading.
+
+Memory: one computation of SummaC-ZS or QAGS peaks at about 2.5 GB of
+private memory (the float16 mDeBERTa checkpoint is upcast to float32; mT5's
+beam search over a 250k vocabulary), and a cell runs every metric of its
+run. Two rules keep a 6 GiB worker pod with two forks (Helm
+``workers.concurrency``) from being OOM-killed, which the first end-to-end
+run of core 2.120 was:
+
+- :func:`exclusive` lets one fork of a pod compute FactCC, SummaC-ZS or QAGS
+  at a time. PyTorch already spreads one computation over every core, so
+  this costs little throughput.
+- When it ends, :func:`release` drops the models, so a fork never holds the
+  models of several metrics next to its embedding models. Reloading takes
+  seconds against minutes of compute.
+
+float32 checkpoints are memory-mapped by ``transformers`` and so shared
+between forks as page cache.
 
 These metrics run only on PyTorch: ONNX Runtime has no validated path for
 them, so a worker that prefers ONNX (ARM64 hosts, or ``BENGER_USE_ONNX``)
@@ -15,11 +30,22 @@ refuses them unless ``BENGER_USE_PYTORCH=1`` is set, as BERTScore does.
 
 from __future__ import annotations
 
+import contextlib
+import fcntl
+import gc
+import logging
+import os
+import tempfile
 import threading
-from typing import Any, Callable, Dict, Tuple
+import time
+from typing import Any, Callable, Dict, Iterator, Tuple
 
 _cache: Dict[Tuple[str, ...], Any] = {}
 _lock = threading.Lock()
+logger = logging.getLogger(__name__)
+
+#: Shared by the forks of one worker pod (one container, one /tmp).
+LOCK_PATH = os.path.join(tempfile.gettempdir(), "benger-factuality-models.lock")
 
 
 class MetricUnavailable(RuntimeError):
@@ -49,6 +75,41 @@ def cached(key: Tuple[str, ...], load: Callable[[], Any]) -> Any:
             value = load()
             _cache[key] = value
     return value
+
+
+def release() -> None:
+    """Drop the cached Hugging Face models and hand their memory back to the
+    system. spaCy pipelines (a few hundred MB, shared by QAGS and Coherence)
+    stay cached."""
+    with _lock:
+        for key in [key for key in _cache if key[0] != "spacy"]:
+            del _cache[key]
+    gc.collect()
+    try:
+        import ctypes
+
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except (OSError, AttributeError):  # pragma: no cover - not glibc
+        pass
+
+
+@contextlib.contextmanager
+def exclusive(metric_label: str) -> Iterator[None]:
+    """Compute ``metric_label`` while no other fork of this pod computes a
+    neural factuality metric, and release the models afterwards. The lock
+    is an ``flock``, so a fork that dies drops it, and Celery's time limits
+    still interrupt a fork waiting for it."""
+    with open(LOCK_PATH, "a") as handle:
+        started = time.monotonic()
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        waited = time.monotonic() - started
+        if waited >= 1:
+            logger.info("%s waited %.0f s for another fork's factuality models", metric_label, waited)
+        try:
+            yield
+        finally:
+            release()
+            fcntl.flock(handle, fcntl.LOCK_UN)
 
 
 def sequence_classifier(name: str, revision: str):
@@ -115,7 +176,9 @@ __all__ = [
     "MetricUnavailable",
     "SPACY_GERMAN",
     "cached",
+    "exclusive",
     "question_answering",
+    "release",
     "require_pytorch",
     "seq2seq",
     "sequence_classifier",

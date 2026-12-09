@@ -169,9 +169,10 @@ Limits:
   cut.
 - Ten answer candidates cover only part of a long Gutachten, as in the paper,
   where summaries were short.
-- It is slow: about 40 seconds for the short pair above and about two
-  minutes for an answer of 1,900 tokens on 16 CPU threads, most of it
-  question generation.
+- It is slow: about 40 seconds for the short pair above and four to seven
+  minutes for a real answer against its reference solution
+  ([Run time and memory](#run-time-and-memory)); question generation and
+  reading the long reference take most of it.
 
 ## Coherence
 
@@ -219,6 +220,41 @@ Limits:
   about the structure of legal answers.
 - Without coreference resolution a pronoun ("er", "dieser") is no mention of
   its noun.
+
+## Run time and memory
+
+Measured on two answers of the development data (2,700 and 3,700
+characters) against their reference solutions (19,900 and 36,500
+characters), each metric in a fresh process with three CPU threads, one
+fork's share of a worker pod:
+
+| Metric | Time per answer | Peak private memory |
+| --- | --- | --- |
+| FactCC | 18-21 s | 0.4 GB, plus the shared model file |
+| SummaC-ZS | 3-5 min (2,100 sentence pairs for the first) | 2.4 GB |
+| QAGS | 4-7 min | 2.5 GB, plus 1.9 GB of shared model files |
+| Coherence | 3 s | 0.6 GB |
+
+A run of 15 answers with SummaC-ZS and QAGS therefore takes two to three hours
+on one worker pod. Such runs are started by hand, which is why the metrics
+are batch-only.
+
+A worker pod has 6 GiB and two forks, and each cell computes every metric of
+its run, so two rules keep the neural metrics within it
+(`backends/hf_models.py`). Only one fork of a pod computes FactCC, SummaC-ZS
+or QAGS at a time, the other waits; PyTorch already spreads one computation
+over every core, so this costs little throughput. Afterwards the fork drops
+the models, so it never holds the models of several metrics next to the
+embedding models of BERTScore or MoverScore; reloading takes seconds.
+Without these rules the first end-to-end run of these metrics lost both
+forks to the OOM killer, once one fork held the SummaC-ZS and QAGS models
+together.
+
+SummaC-ZS scores its sentence pairs in batches of similar length, which
+saves padding and a third of the time; every pair gets the same
+probabilities as in upstream's order, and the test checks this against
+scoring each pair alone. QAGS asks the QA model each distinct question once
+per text.
 
 ## Historical results
 

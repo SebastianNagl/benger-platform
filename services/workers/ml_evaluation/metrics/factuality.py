@@ -3,7 +3,8 @@ Coherence.
 
 Each metric is a port of its paper's method, in its own backend module:
 
-- ``factcc`` (Kryściński et al., 2020): backends/factcc_impl.py, English only;
+- ``factcc`` (Kryściński et al., 2020): backends/factcc_impl.py, an English
+  checkpoint that runs on any text and flags non-English input;
 - ``summac_zs`` (Laban et al., 2022): backends/summac_impl.py, multilingual NLI;
 - ``qags`` (Wang et al., 2020): backends/qags_impl.py, German models;
 - ``coherence``, the entity graph of Guinaudeau and Strube (2013):
@@ -26,19 +27,20 @@ FACTUALITY_METRIC_IDS = frozenset({"factcc", "summac_zs", "qags", "coherence"})
 
 def compute(metric_name: str, reference: Any, prediction: Any, parameters: Dict[str, Any]) -> Dict[str, Any]:
     """The standard result dict ``{value, method, details, error}`` of one
-    metric of this family. Raises when no score can be computed (a language
-    the models do not read, an empty text, a host without PyTorch)."""
-    from ..backends import entity_graph_impl, factcc_impl, qags_impl, summac_impl
+    metric of this family. Raises when no score can be computed (an empty
+    text, too few sentences, a host without PyTorch); the models of FactCC,
+    SummaC-ZS and QAGS are released afterwards either way."""
+    from ..backends import entity_graph_impl, factcc_impl, hf_models, qags_impl, summac_impl
 
     parameters = parameters or {}
     reference_text = "" if reference is None else str(reference)
     prediction_text = "" if prediction is None else str(prediction)
-    if metric_name == "factcc":
-        result = factcc_impl.compute(reference_text, prediction_text, parameters)
-    elif metric_name == "summac_zs":
-        result = summac_impl.compute(reference_text, prediction_text, parameters)
-    elif metric_name == "qags":
-        result = qags_impl.compute(reference_text, prediction_text, parameters)
+    neural = {"factcc": factcc_impl, "summac_zs": summac_impl, "qags": qags_impl}
+    if metric_name in neural:
+        # One neural metric per worker pod at a time, its models released
+        # afterwards (hf_models docstring: memory).
+        with hf_models.exclusive(metric_name):
+            result = neural[metric_name].compute(reference_text, prediction_text, parameters)
     elif metric_name == "coherence":
         result = entity_graph_impl.compute(prediction_text, parameters)
     else:

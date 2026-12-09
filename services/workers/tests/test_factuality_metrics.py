@@ -55,6 +55,16 @@ CONTRADICTION_DE = (
 FACTUALITY = ("factcc", "summac_zs", "qags", "coherence")
 
 
+@pytest.fixture(autouse=True, scope="class")
+def _one_metric_s_models_at_a_time():
+    """The tests call the backends directly, past the dispatcher's release;
+    without this one xdist worker would hold every model of the file at
+    once, several GB next to the other workers in the 6 GB test runner (the
+    OOM killer took it there)."""
+    yield
+    hf_models.release()
+
+
 # ---------------------------------------------------------------------------
 # Language check and sentence splitting
 # ---------------------------------------------------------------------------
@@ -501,6 +511,50 @@ class TestEvaluatorWiring:
         assert result["metrics"]["coherence"] is None
         assert result["passed"] is False
         assert "at least two" in result["error_message"]
+
+    @pytest.mark.parametrize("fails", [False, True])
+    def test_models_are_released_after_each_metric(self, monkeypatch, fails):
+        """A fork holds one metric's models at a time, also after a failure;
+        the spaCy pipeline stays cached."""
+        from ml_evaluation.metrics import factuality
+
+        def fake(reference, prediction, parameters):
+            hf_models.cached(("classifier", "fake", "rev"), object)
+            if fails:
+                raise ValueError("no score")
+            return {"value": 0.1, "details": {}}
+
+        monkeypatch.setattr(summac_impl, "compute", fake)
+        hf_models.spacy_german()
+        if fails:
+            with pytest.raises(ValueError, match="no score"):
+                factuality.compute("summac_zs", REFERENCE_DE, CONSISTENT_DE, {})
+        else:
+            assert factuality.compute("summac_zs", REFERENCE_DE, CONSISTENT_DE, {})["value"] == 0.1
+        assert [key[0] for key in hf_models._cache] == ["spacy"]
+
+    def test_one_fork_per_pod_computes_a_neural_metric(self, tmp_path, monkeypatch):
+        """While one process holds the models lock, another cannot take it;
+        afterwards it can."""
+        import subprocess
+        import sys
+
+        monkeypatch.setattr(hf_models, "LOCK_PATH", str(tmp_path / "models.lock"))
+        probe = (
+            "import fcntl, sys\n"
+            "handle = open(sys.argv[1], 'a')\n"
+            "try:\n"
+            "    fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)\n"
+            "except BlockingIOError:\n"
+            "    sys.exit(3)\n"
+        )
+
+        def other_fork() -> int:
+            return subprocess.run([sys.executable, "-c", probe, hf_models.LOCK_PATH]).returncode
+
+        with hf_models.exclusive("summac_zs"):
+            assert other_fork() == 3
+        assert other_fork() == 0
 
     def test_onnx_hosts_refuse(self, monkeypatch):
         monkeypatch.setenv("BENGER_USE_ONNX", "1")
