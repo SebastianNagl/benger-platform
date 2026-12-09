@@ -857,40 +857,6 @@ def test_confidence_error_metric_clamped_at_zero(ev):
 
 
 # ============================================================================
-# _answers_match_qags — deterministic token-overlap F1 >= threshold (default 0.5)
-#   No model download; pure set arithmetic.
-# ============================================================================
-
-
-def test_qags_match_exact(ev):
-    assert ev._answers_match_qags("the answer", "the answer") is True
-
-
-def test_qags_no_overlap_no_match(ev):
-    assert ev._answers_match_qags("alpha beta", "gamma delta") is False
-
-
-def test_qags_threshold_boundary_inclusive(ev):
-    """ans1="a b" ans2="a c": ∩={a}=1, P=1/2 R=1/2 F1=0.5 >= 0.5 -> True.
-    Kills `>= threshold` -> `> threshold` (which would make 0.5 fail)."""
-    assert ev._answers_match_qags("a b", "a c") is True
-
-
-def test_qags_below_threshold_no_match(ev):
-    """ans1="a b c" ans2="a x y": ∩={a}=1, P=1/3 R=1/3 F1=1/3 < 0.5 -> False."""
-    assert ev._answers_match_qags("a b c", "a x y") is False
-
-
-def test_qags_empty_answer_no_match(ev):
-    assert ev._answers_match_qags("something", "") is False
-
-
-def test_qags_custom_threshold(ev):
-    """F1=1/3 with threshold 0.3 -> 1/3 >= 0.3 -> True (kills hardcoded 0.5 default)."""
-    assert ev._answers_match_qags("a b c", "a x y", threshold=0.3) is True
-
-
-# ============================================================================
 # _normalize_value — strip+lower for str, str() for containers
 # ============================================================================
 

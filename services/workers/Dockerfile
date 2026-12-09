@@ -43,6 +43,27 @@ snapshot_download('bert-base-multilingual-uncased', revision='7cbf9a625e29989f6b
     allow_patterns=['config.json', 'vocab.txt', 'tokenizer_config.json', 'model.safetensors'])" \
     && chown -R 1000:1000 /opt/hf
 
+# The factuality metrics' pinned checkpoints (ml_evaluation/backends/
+# factcc_impl.py, summac_impl.py and qags_impl.py: MODEL/REVISION constants;
+# docs/development/factuality-metrics.md). The py313-cpu-r2 base bakes neither
+# these revisions nor the QAGS and SummaC-ZS models, and pods run with
+# HF_HUB_OFFLINE=1. The paper's SummaC model (vitc) backs the reference test
+# of SummaC-ZS.
+RUN HF_HOME=/opt/hf HF_HUB_OFFLINE=0 python -c "\
+from huggingface_hub import snapshot_download; \
+tokenizer = ['config.json', 'tokenizer_config.json', 'special_tokens_map.json', 'added_tokens.json', 'tokenizer.json']; \
+snapshot_download('manueldeprada/FactCC', revision='c7b3148015d4ddc263f6e2acb2689e90ac061669', \
+    allow_patterns=tokenizer + ['vocab.txt', 'pytorch_model.bin']); \
+snapshot_download('MoritzLaurer/mDeBERTa-v3-base-xnli-multilingual-nli-2mil7', revision='b5113eb38ab63efdd7f280f8c144ea8b13f978ce', \
+    allow_patterns=tokenizer + ['spm.model', 'model.safetensors']); \
+snapshot_download('tals/albert-xlarge-vitaminc-mnli', revision='3082ba54344bd9ddada2be1c5e9b4131721d2a5d', \
+    allow_patterns=tokenizer + ['spiece.model', 'model.safetensors']); \
+snapshot_download('lmqg/mt5-base-dequad-qg', revision='d60d8fdbc7bbf6d8b799a468dc568477830c541c', \
+    allow_patterns=tokenizer + ['spiece.model', 'pytorch_model.bin']); \
+snapshot_download('deutsche-telekom/electra-base-de-squad2', revision='ed28bfc62eb5b38599633b65de3adfc8dfe3f5e5', \
+    allow_patterns=tokenizer + ['vocab.txt', 'model.safetensors'])" \
+    && chown -R 1000:1000 /opt/hf
+
 # Copy application code (this is the only layer that changes on code commits),
 # owned by the runtime uid. .dockerignore keeps tests/ and local state out.
 COPY --chown=1000:1000 . .

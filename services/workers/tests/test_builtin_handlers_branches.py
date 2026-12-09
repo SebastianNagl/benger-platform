@@ -4,17 +4,17 @@ builtin_handlers wraps every platform metric in a MetricHandler so the registry
 can dispatch them. The handler bodies are the uncovered lines: the generic
 ``_LegacyMetricHandler.compute`` adapter (which routes through
 ``SampleEvaluator._compute_metric_legacy``) and the five provenance-rich
-handlers (coherence / moverscore / qags / bertscore / semantic_similarity)
-that delegate to the corresponding ``_..._with_details`` helper; MoverScore,
-BERTScore and semantic_similarity receive the text as stored.
+handlers (moverscore / bertscore / semantic_similarity) that delegate to the
+corresponding ``_..._with_details`` helper and receive the text as stored.
+The factuality handlers (factcc / summac_zs / qags / coherence) are tested in
+test_factuality_metrics.py.
 
 Strategy (mirrors test_sample_evaluator_branches.py):
   * ``_LegacyMetricHandler`` is driven with ``exact_match`` / ``f1`` — pure
     lexical metrics that need no neural backend — and we assert the wrapped
     ``{value, method, details, error}`` shape and the parameter provenance.
   * Each provenance handler is exercised with its neural backend mocked through
-    ``_get_backend_selector`` or the BERTScore module (or, for coherence, the
-    ``_compute_*_coherence`` sub-scores patched). We assert the handler forwards the helper's result dict
+    ``_get_backend_selector`` or the BERTScore module. We assert the handler forwards the helper's result dict
     unchanged — same ``value`` / ``method`` the helper produced.
 
 No model is downloaded. ``register_builtin_metric_handlers`` is exercised
@@ -36,9 +36,7 @@ SE_MOD = "ml_evaluation.sample_evaluator"
 
 from ml_evaluation.builtin_handlers import (  # noqa: E402
     _LegacyMetricHandler,
-    _CoherenceHandler,
     _MoverScoreHandler,
-    _QAGSHandler,
     _BERTScoreHandler,
     _SemanticSimilarityHandler,
     register_builtin_metric_handlers,
@@ -85,33 +83,6 @@ class TestLegacyMetricHandler:
 
 
 # ============================================================================
-# _CoherenceHandler — delegates to _coherence_with_details(prediction, params)
-# ============================================================================
-
-
-class TestCoherenceHandler:
-    def test_forwards_semantic_score(self):
-        from ml_evaluation.sample_evaluator import SampleEvaluator
-
-        h = _CoherenceHandler()
-        text = "Der Vertrag ist gueltig. Die Parteien haben zugestimmt."
-        with patch.object(
-            SampleEvaluator, "_compute_semantic_coherence", return_value=0.8
-        ):
-            result = h.compute("ignored-ground-truth", text, "text", {"method": "semantic"})
-        assert abs(result["value"] - 0.8) < 1e-9
-        assert result["method"] == "coherence"
-        assert result["details"]["methods_used"] == ["semantic"]
-        assert result["error"] is None
-
-    def test_invalid_method_propagates_value_error(self):
-        h = _CoherenceHandler()
-        text = "The contract is valid here. All parties agreed clearly to it."
-        with pytest.raises(ValueError, match="Invalid coherence method"):
-            h.compute("gt", text, "text", {"method": "bogus"})
-
-
-# ============================================================================
 # _MoverScoreHandler — delegates to _moverscore_with_details(gt, pred, params)
 # ============================================================================
 
@@ -133,26 +104,6 @@ class TestMoverScoreHandler:
         h = _MoverScoreHandler()
         with pytest.raises(ValueError):
             h.compute("   ", "prediction text", "text", {})
-
-
-# ============================================================================
-# _QAGSHandler — delegates to _qags_with_details(gt, pred, params)
-# ============================================================================
-
-
-class TestQAGSHandler:
-    def test_all_questions_match(self):
-        h = _QAGSHandler()
-        qb = MagicMock()
-        qb.generate_questions.return_value = ["Q1?", "Q2?"]
-        qb.answer_question.return_value = {"answer": "Berlin"}
-        sel = MagicMock()
-        sel.get_qags_backend.return_value = qb
-        with patch(f"{SE_MOD}._get_backend_selector", return_value=sel):
-            result = h.compute("doc text", "pred text", "text", {})
-        assert result["value"] == 1.0
-        assert result["method"] == "qags"
-        assert result["details"]["matched_answers"] == 2
 
 
 # ============================================================================
@@ -213,8 +164,16 @@ class TestRegisterBuiltinHandlers:
         registry = MetricRegistry()
         register_builtin_metric_handlers(registry)
 
-        # The five provenance-rich metrics resolve to a handler.
-        for name in ("coherence", "moverscore", "qags", "bertscore", "semantic_similarity"):
+        # The provenance-rich metrics resolve to a handler.
+        for name in (
+            "factcc",
+            "summac_zs",
+            "qags",
+            "coherence",
+            "moverscore",
+            "bertscore",
+            "semantic_similarity",
+        ):
             assert registry.get(name) is not None, f"{name} not registered"
 
         # Every generic platform metric resolves to a handler that computes a

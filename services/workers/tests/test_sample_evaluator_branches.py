@@ -3,14 +3,14 @@ Branch-coverage tests for ml_evaluation/sample_evaluator.py.
 
 Targets the uncovered branches the deep-coverage suite doesn't reach:
 
-  * the Phase-2 provenance helpers ``_coherence_with_details``,
-    ``_moverscore_with_details`` and ``_qags_with_details`` (BERTScore and
-    semantic similarity: test_semantic_cased_metrics.py), including their
-    empty-input guards and audit-trail dict shapes,
+  * the provenance helper ``_moverscore_with_details`` (BERTScore and
+    semantic similarity: test_semantic_cased_metrics.py; the factuality
+    metrics: test_factuality_metrics.py), including its empty-input guards
+    and audit-trail dict shape,
   * ``_compute_metric_with_details`` dispatch (registry hit, korrektur no-op,
     legacy fall-through wrapper),
   * ``_optimal_span_matching`` Hungarian assignment with label compatibility,
-  * the semantic / factuality dispatch error and validation branches,
+  * the semantic dispatch error and validation branches,
   * ``_compute_metric`` registry-first dispatch + korrektur no-op.
 
 All neural backends are mocked through ``_get_backend_selector`` so NO
@@ -112,83 +112,6 @@ class TestComputeMetricDispatch:
 
 
 # ============================================================================
-# _coherence_with_details — audit trail of method weights
-# ============================================================================
-
-
-class TestCoherenceWithDetails:
-    def test_semantic_only_weights_and_provenance(self):
-        """method='semantic' skips the entity grid entirely; the result records
-        weights_input (entity=0) and a normalized effective weight of 1.0 for
-        semantic."""
-        ev = _make_evaluator()
-        text = "Der Vertrag ist gueltig. Die Parteien haben zugestimmt."
-        with patch.object(
-            ev, "_compute_semantic_coherence", return_value=0.8
-        ):
-            result = ev._coherence_with_details(text, {"method": "semantic"})
-        assert abs(result["value"] - 0.8) < 1e-9
-        assert result["method"] == "coherence"
-        assert result["details"]["methods_used"] == ["semantic"]
-        assert result["details"]["weights_input"]["entity"] == 0.0
-        assert abs(result["details"]["weights_effective"]["semantic"] - 1.0) < 1e-9
-        assert result["error"] is None
-
-    def test_hybrid_entity_failure_falls_back_to_semantic(self):
-        """In hybrid mode, an entity-grid failure must NOT abort the metric:
-        it falls back to semantic-only and records the fallback_reason."""
-        ev = _make_evaluator()
-        text = "The contract is valid here. All parties agreed clearly to it."
-        with patch.object(
-            ev,
-            "_compute_entity_coherence",
-            side_effect=RuntimeError("no entities found"),
-        ), patch.object(ev, "_compute_semantic_coherence", return_value=0.6):
-            result = ev._coherence_with_details(text, {"method": "hybrid"})
-        assert abs(result["value"] - 0.6) < 1e-9
-        assert "semantic" in result["details"]["methods_used"]
-        assert "entity" not in result["details"]["methods_used"]
-        assert result["details"]["fallback_reason"] is not None
-
-    def test_entity_only_failure_raises(self):
-        """Pure 'entity' mode propagates the failure as RuntimeError."""
-        ev = _make_evaluator()
-        text = "The contract is valid here. All parties agreed clearly to it."
-        with patch.object(
-            ev,
-            "_compute_entity_coherence",
-            side_effect=RuntimeError("no entities found"),
-        ):
-            with pytest.raises(RuntimeError, match="entity-only mode"):
-                ev._coherence_with_details(text, {"method": "entity"})
-
-    def test_hybrid_weighted_average(self):
-        """Both sub-scores present: weighted by entity_weight/semantic_weight,
-        then normalized. entity=1.0 w=0.6, semantic=0.0 w=0.4 -> 0.6."""
-        ev = _make_evaluator()
-        text = "The lawyer argued the case here. The judge then reviewed all evidence."
-        with patch.object(
-            ev, "_compute_entity_coherence", return_value=1.0
-        ), patch.object(ev, "_compute_semantic_coherence", return_value=0.0):
-            result = ev._coherence_with_details(
-                text, {"method": "hybrid", "entity_weight": 0.6, "semantic_weight": 0.4}
-            )
-        assert abs(result["value"] - 0.6) < 1e-9
-        assert set(result["details"]["methods_used"]) == {"entity", "semantic"}
-
-    def test_invalid_method_raises(self):
-        ev = _make_evaluator()
-        text = "The contract is valid here. All parties agreed clearly to it."
-        with pytest.raises(ValueError, match="Invalid coherence method"):
-            ev._coherence_with_details(text, {"method": "bogus"})
-
-    def test_empty_text_validation_raises(self):
-        ev = _make_evaluator()
-        with pytest.raises(ValueError, match="non-empty"):
-            ev._coherence_with_details("", {"method": "semantic"})
-
-
-# ============================================================================
 # _moverscore_with_details — empty guards + backend provenance
 # ============================================================================
 
@@ -241,84 +164,11 @@ class TestMoverScoreWithDetails:
 
 
 # ============================================================================
-# _qags_with_details — per-question failure tracking
+# _compute_semantic_metric dispatch errors
 # ============================================================================
 
 
-class TestQAGSWithDetails:
-    def _selector_with_backend(self, qags_backend):
-        sel = MagicMock()
-        sel.get_qags_backend.return_value = qags_backend
-        return sel
-
-    def test_all_questions_match(self):
-        ev = _make_evaluator()
-        qb = MagicMock()
-        qb.generate_questions.return_value = ["Q1?", "Q2?"]
-        qb.answer_question.return_value = {"answer": "Berlin"}
-        sel = self._selector_with_backend(qb)
-        with patch(f"{SE_MOD}._get_backend_selector", return_value=sel):
-            result = ev._qags_with_details("doc text", "pred text", {})
-        assert result["value"] == 1.0
-        assert result["details"]["questions_succeeded"] == 2
-        assert result["details"]["matched_answers"] == 2
-        assert result["error"] is None
-
-    def test_partial_match_excludes_failed_from_denominator(self):
-        """A question whose answering raises is excluded from the denominator,
-        not counted as a non-match (honest measurement)."""
-        ev = _make_evaluator()
-        qb = MagicMock()
-        qb.generate_questions.return_value = ["Q1?", "Q2?", "Q3?"]
-
-        # Q1 matches, Q2 mismatches, Q3 raises (excluded).
-        def answer(question, text):
-            if question == "Q3?":
-                raise RuntimeError("QA model failed")
-            if question == "Q1?":
-                return {"answer": "match"}
-            # Q2: gt vs pred differ
-            return {"answer": "gt" if text == "doc text" else "pred"}
-
-        qb.answer_question.side_effect = answer
-        sel = self._selector_with_backend(qb)
-        with patch(f"{SE_MOD}._get_backend_selector", return_value=sel):
-            result = ev._qags_with_details("doc text", "pred text", {})
-        # 2 succeeded (Q1,Q2), 1 matched -> 0.5; Q3 in failed list
-        assert abs(result["value"] - 0.5) < 1e-9
-        assert result["details"]["questions_succeeded"] == 2
-        assert result["details"]["questions_failed"] == 1
-        assert result["details"]["matched_answers"] == 1
-
-    def test_all_questions_fail_returns_zero_with_error(self):
-        ev = _make_evaluator()
-        qb = MagicMock()
-        qb.generate_questions.return_value = ["Q1?"]
-        qb.answer_question.side_effect = RuntimeError("boom")
-        sel = self._selector_with_backend(qb)
-        with patch(f"{SE_MOD}._get_backend_selector", return_value=sel):
-            result = ev._qags_with_details("doc text", "pred text", {})
-        assert result["value"] == 0.0
-        assert result["details"]["questions_succeeded"] == 0
-        assert "All QAGS questions failed" in result["error"]
-
-    def test_no_questions_generated_returns_zero(self):
-        ev = _make_evaluator()
-        qb = MagicMock()
-        qb.generate_questions.return_value = []
-        sel = self._selector_with_backend(qb)
-        with patch(f"{SE_MOD}._get_backend_selector", return_value=sel):
-            result = ev._qags_with_details("doc text", "pred text", {})
-        assert result["value"] == 0.0
-        assert "no questions" in result["error"]
-
-
-# ============================================================================
-# _compute_semantic_metric / _compute_factuality_metric dispatch errors
-# ============================================================================
-
-
-class TestSemanticFactualityDispatch:
+class TestSemanticDispatch:
     def test_moverscore_metric_empty_raises(self):
         ev = _make_evaluator()
         with pytest.raises(ValueError, match="non-empty ground truth"):
@@ -328,49 +178,6 @@ class TestSemanticFactualityDispatch:
         ev = _make_evaluator()
         with pytest.raises(ValueError, match="Unknown semantic metric"):
             ev._compute_semantic_metric("not_a_metric", "a", "b", {})
-
-    def test_unknown_factcc_method_raises(self):
-        ev = _make_evaluator()
-        with pytest.raises(ValueError, match="Unknown FactCC method"):
-            ev._compute_factuality_metric("factcc", "gt", "pred", {"method": "bogus"})
-
-    def test_factcc_summac_backend_failure_raises_runtime(self):
-        ev = _make_evaluator()
-        sel = MagicMock()
-        backend = MagicMock()
-        backend.score_consistency.side_effect = RuntimeError("model gone")
-        sel.get_summac_backend.return_value = backend
-        with patch(f"{SE_MOD}._get_backend_selector", return_value=sel):
-            with pytest.raises(RuntimeError, match="SummaC scoring failed"):
-                ev._compute_factuality_metric("factcc", "doc", "claim", {"method": "summac"})
-
-    def test_factcc_summac_success(self):
-        ev = _make_evaluator()
-        sel = MagicMock()
-        backend = MagicMock()
-        backend.score_consistency.return_value = 0.88
-        sel.get_summac_backend.return_value = backend
-        with patch(f"{SE_MOD}._get_backend_selector", return_value=sel):
-            score = ev._compute_factuality_metric(
-                "factcc", "doc", "claim", {"method": "summac"}
-            )
-        assert abs(score - 0.88) < 1e-9
-
-    def test_qags_metric_no_questions_returns_zero(self):
-        ev = _make_evaluator()
-        sel = MagicMock()
-        qb = MagicMock()
-        qb.generate_questions.return_value = []
-        sel.get_qags_backend.return_value = qb
-        with patch(f"{SE_MOD}._get_backend_selector", return_value=sel):
-            score = ev._compute_factuality_metric("qags", "doc", "pred", {})
-        assert score == 0.0
-
-    def test_unknown_factuality_metric_raises(self):
-        ev = _make_evaluator()
-        with pytest.raises(ValueError, match="Unknown factuality metric"):
-            ev._compute_factuality_metric("not_real", "a", "b", {})
-
 
 # ============================================================================
 # _optimal_span_matching — Hungarian assignment + label compatibility
