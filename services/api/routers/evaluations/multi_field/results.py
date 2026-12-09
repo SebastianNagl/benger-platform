@@ -94,6 +94,20 @@ async def _sample_outcomes(db: AsyncSession, evaluation) -> Dict[str, Any]:
     }
 
 
+async def _has_sample_rows(db: AsyncSession, evaluation) -> bool:
+    """Whether the run has result rows. Runs before the cell sub-tasks set
+    ``has_sample_results`` (and runs imported from such exports) keep the flag
+    false although their rows exist, and the run page then showed none of
+    them."""
+    from models import TaskEvaluation
+
+    return (
+        await db.execute(
+            select(TaskEvaluation.id).where(TaskEvaluation.evaluation_id == evaluation.id).limit(1)
+        )
+    ).first() is not None
+
+
 async def _evaluated_models(db: AsyncSession, model_id, eval_metadata) -> List[Dict[str, Any]]:
     """The models a run graded with their names here (``name`` None for a
     model this instance does not list)."""
@@ -596,7 +610,10 @@ async def get_evaluation_run_results(
             # Passed, failed and errored samples counted from the rows, and
             # the pass rate over the graded ones: the summary tiles read this.
             "sample_outcomes": await _sample_outcomes(db, evaluation),
-            "has_sample_results": bool(_has_samples) if isinstance(_has_samples, (bool, int)) else False,
+            "has_sample_results": (
+                bool(_has_samples) if isinstance(_has_samples, (bool, int)) else False
+            )
+            or await _has_sample_rows(db, evaluation),
             # Multi-run / multi-judge bookkeeping (migration 042). The frontend
             # uses `eval_metadata.judges_by_config` to render the Judges & Läufe
             # tab without an extra round-trip. Surfacing the whole eval_metadata
