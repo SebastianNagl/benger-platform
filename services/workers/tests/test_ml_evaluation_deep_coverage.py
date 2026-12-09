@@ -1659,20 +1659,7 @@ class TestTorchBackendAvailability:
         backend._torch_available = False
         assert backend.is_available() == False
 
-    def test_torch_bertscore_available(self):
-        from ml_evaluation.backends.torch_backend import TorchBERTScoreBackend
 
-        backend = TorchBERTScoreBackend()
-        backend._bert_score_available = None
-        result = backend.is_available()
-        assert isinstance(result, bool)
-
-    def test_torch_bertscore_caches(self):
-        from ml_evaluation.backends.torch_backend import TorchBERTScoreBackend
-
-        backend = TorchBERTScoreBackend()
-        backend._bert_score_available = True
-        assert backend.is_available() == True
 
     def test_torch_qags_available(self):
         from ml_evaluation.backends.torch_backend import TorchQAGSBackend
@@ -1711,11 +1698,6 @@ class TestTorchBackendAvailability:
         assert backend.model_name == "custom-model"
         assert backend._model == None
 
-    def test_torch_bertscore_init(self):
-        from ml_evaluation.backends.torch_backend import TorchBERTScoreBackend
-
-        backend = TorchBERTScoreBackend()
-        assert backend._bert_score_available == None
 
     def test_torch_qags_init(self):
         from ml_evaluation.backends.torch_backend import TorchQAGSBackend
@@ -1745,22 +1727,6 @@ class TestTorchBackendAvailability:
         mock_model.encode.assert_called_once_with(["test"], convert_to_numpy=True)
         assert result.shape == (1, 2)
 
-    def test_torch_bertscore_compute_calls_library(self):
-        """Test BERTScore compute delegates to bert_score library."""
-        from ml_evaluation.backends.torch_backend import TorchBERTScoreBackend
-
-        backend = TorchBERTScoreBackend()
-
-        mock_tensor = MagicMock()
-        mock_tensor.mean.return_value.item.return_value = 0.9
-
-        with patch("bert_score.score") as mock_bs:
-            mock_bs.return_value = (mock_tensor, mock_tensor, mock_tensor)
-            P, R, F1 = backend.compute(["candidate"], ["reference"], lang="en")
-
-        assert P == 0.9
-        assert R == 0.9
-        assert F1 == 0.9
 
     def test_torch_qags_answer_question(self):
         from ml_evaluation.backends.torch_backend import TorchQAGSBackend
@@ -1834,20 +1800,17 @@ class TestBackendSelector:
                 os.environ.pop("BENGER_USE_ONNX", None)
                 assert selector._should_use_onnx() == False
 
-    def test_get_bertscore_caches(self):
-        selector = self._fresh_selector()
-        mock_backend = MagicMock()
-        selector._bertscore_backend = mock_backend
-        assert selector.get_bertscore_backend() is mock_backend
 
     def test_get_embedding_caches_default(self):
         selector = self._fresh_selector()
+        from ml_evaluation.backends.selector import DEFAULT_EMBEDDING_MODEL
+
         mock_backend = MagicMock()
-        selector._embedding_backend = mock_backend
+        selector._embedding_backends[DEFAULT_EMBEDDING_MODEL] = mock_backend
         assert selector.get_embedding_backend() is mock_backend
 
-    def test_get_embedding_custom_model_no_cache(self):
-        """Custom model name creates new backend each time (no caching)."""
+    def test_get_embedding_caches_one_backend_per_model(self):
+        """One backend per model name and process: the model loads once."""
         selector = self._fresh_selector()
         with patch.object(selector, "_should_use_onnx", return_value=False):
             mock_backend_1 = MagicMock()
@@ -1858,8 +1821,10 @@ class TestBackendSelector:
             ) as MockTorch:
                 b1 = selector.get_embedding_backend(model_name="custom-1")
                 b2 = selector.get_embedding_backend(model_name="custom-2")
+                again = selector.get_embedding_backend(model_name="custom-1")
                 assert MockTorch.call_count == 2
                 assert b1 is not b2
+                assert again is b1
 
     def test_get_moverscore_caches(self):
         selector = self._fresh_selector()
@@ -1879,15 +1844,6 @@ class TestBackendSelector:
         selector._summac_backend = mock_backend
         assert selector.get_summac_backend() is mock_backend
 
-    def test_get_bertscore_raises_when_none_available(self):
-        selector = self._fresh_selector()
-        with patch.object(selector, "_should_use_onnx", return_value=False):
-            with patch(
-                "ml_evaluation.backends.torch_backend.TorchBERTScoreBackend.is_available",
-                return_value=False,
-            ):
-                with pytest.raises(RuntimeError, match="No BERTScore backend"):
-                    selector.get_bertscore_backend()
 
     def test_get_embedding_raises_when_none_available(self):
         selector = self._fresh_selector()
@@ -1919,35 +1875,7 @@ class TestBackendSelector:
                 with pytest.raises(RuntimeError, match="No SummaC backend"):
                     selector.get_summac_backend()
 
-    def test_get_bertscore_onnx_path(self):
-        selector = self._fresh_selector()
-        mock_backend = MagicMock()
-        mock_backend.is_available.return_value = True
-        with patch.object(selector, "_should_use_onnx", return_value=True):
-            with patch(
-                "ml_evaluation.backends.onnx_backend.ONNXBERTScoreBackend",
-                return_value=mock_backend,
-            ):
-                result = selector.get_bertscore_backend()
-                assert result is mock_backend
 
-    def test_get_bertscore_onnx_unavailable_falls_to_torch(self):
-        selector = self._fresh_selector()
-        mock_onnx = MagicMock()
-        mock_onnx.is_available.return_value = False
-        mock_torch = MagicMock()
-        mock_torch.is_available.return_value = True
-        with patch.object(selector, "_should_use_onnx", return_value=True):
-            with patch(
-                "ml_evaluation.backends.onnx_backend.ONNXBERTScoreBackend",
-                return_value=mock_onnx,
-            ):
-                with patch(
-                    "ml_evaluation.backends.torch_backend.TorchBERTScoreBackend",
-                    return_value=mock_torch,
-                ):
-                    result = selector.get_bertscore_backend()
-                    assert result is mock_torch
 
     def test_get_embedding_onnx_path(self):
         selector = self._fresh_selector()

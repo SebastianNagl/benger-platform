@@ -5,13 +5,18 @@ Allows switching between ONNX and PyTorch implementations based on platform.
 """
 
 from abc import ABC, abstractmethod
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List
 
 import numpy as np
 
 
 class EmbeddingBackend(ABC):
-    """Abstract base for text embedding backends."""
+    """Abstract base for text embedding backends (a sentence-transformers
+    model run on PyTorch or ONNX Runtime)."""
+
+    model_name: str
+    #: Stored in a result's ``details.backend`` ("pytorch" or "onnx").
+    backend_id: str
 
     @abstractmethod
     def encode(self, texts: List[str]) -> np.ndarray:
@@ -29,31 +34,18 @@ class EmbeddingBackend(ABC):
     def is_available(self) -> bool:
         """Check if this backend is available."""
 
-
-class BERTScoreBackend(ABC):
-    """Abstract base for BERTScore computation."""
-
     @abstractmethod
-    def compute(
-        self, candidates: List[str], references: List[str], lang: str = "en", **options
-    ) -> Tuple[float, float, float]:
-        """
-        Compute BERTScore precision, recall, F1.
+    def _get_model(self):
+        """The loaded ``SentenceTransformer``."""
 
-        Args:
-            candidates: List of candidate texts
-            references: List of reference texts
-            lang: Language code (e.g., "en", "de")
-            options: Explicit model_type / num_layers controls. Backends must
-                apply these controls or raise instead of silently ignoring them.
+    def max_seq_length(self) -> int:
+        """Tokens the model reads; ``encode`` drops every token after it."""
+        return int(self._get_model().max_seq_length)
 
-        Returns:
-            Tuple of (precision, recall, f1) as floats
-        """
-
-    @abstractmethod
-    def is_available(self) -> bool:
-        """Check if this backend is available."""
+    def token_count(self, text: str) -> int:
+        """Tokens of ``text`` including special tokens, before truncation."""
+        tokenizer = self._get_model().tokenizer
+        return len(tokenizer(text, add_special_tokens=True, truncation=False)["input_ids"])
 
 
 class QAGSBackend(ABC):

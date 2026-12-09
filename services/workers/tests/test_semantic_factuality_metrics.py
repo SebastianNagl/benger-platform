@@ -1,9 +1,10 @@
 """
 Tests for Semantic and Factuality Metrics.
 
-Tests MoverScore, Coherence, QAGS, FactCC/SummaC with real implementations.
-Uses platform-aware backends: ONNX embeddings on ARM64, PyTorch on x86_64;
-POT EMD on all platforms.
+Tests MoverScore, BERTScore, Semantic Similarity, Coherence, QAGS and
+FactCC/SummaC with real implementations. Embeddings use the platform-aware
+backends (ONNX on ARM64, PyTorch on x86_64); BERTScore runs only on the
+bert_score package (PyTorch); POT EMD on all platforms.
 
 Scientific Rigor: All tests verify mathematical correctness with known expected values.
 """
@@ -97,42 +98,31 @@ class TestMoverScoreBackendAware:
 
 
 class TestBERTScoreBackendAware:
-    """Test BERTScore with platform-appropriate backend.
+    """BERTScore (Zhang et al., 2020) through the bert_score package.
 
-    Reference: Zhang et al. (2020) "BERTScore: Evaluating Text Generation with BERT"
-
-    BERTScore runs with lang="de" here, the only language production scores
-    with: workers-base bakes just that model (bert-base-multilingual-cased) and
-    the image runs with HF_HUB_OFFLINE=1, so lang="en" (roberta-large) would
-    fail to load. mBERT handles the English sentences; the thresholds hold
-    (measured: identical 1.00, unrelated 0.73, paraphrase 0.92).
+    The default is bert_score's own choice for German: multilingual cased
+    BERT, layer 9, baseline-rescaled, no IDF. workers-base bakes only that
+    model and runs with HF_HUB_OFFLINE=1.
     """
 
     def test_bertscore_perfect_match(self):
-        """Test BERTScore returns ~1.0 for identical text."""
-        from ml_evaluation.backends.selector import backend_selector
+        """Identical text scores F1 1.0 after rescaling."""
+        from ml_evaluation.backends import bertscore_impl
 
-        backend = backend_selector.get_bertscore_backend()
-
-        candidates = ["The contract is legally binding."]
-        references = ["The contract is legally binding."]
-
-        P, R, F1 = backend.compute(candidates, references, lang="de")
-        assert F1 > 0.9, f"Perfect match should be > 0.9, got {F1}"
+        text = "Der Vertrag ist nach § 433 BGB wirksam geschlossen."
+        result = bertscore_impl.compute(text, text, {})
+        assert result["value"] == pytest.approx(1.0, abs=1e-5)
 
     def test_bertscore_different_text(self):
-        """Test BERTScore returns lower score for unrelated text."""
-        from ml_evaluation.backends.selector import backend_selector
+        """Unrelated text scores near or below the rescaling baseline."""
+        from ml_evaluation.backends import bertscore_impl
 
-        backend = backend_selector.get_bertscore_backend()
-
-        candidates = ["The weather is sunny today."]
-        references = ["Legal proceedings require documentation."]
-
-        P, R, F1 = backend.compute(candidates, references, lang="de")
-        # BERTScore uses contextual embeddings that can find some similarity
-        # even in semantically different text, so threshold is relatively high
-        assert F1 < 0.9, f"Different text should be < 0.9, got {F1}"
+        result = bertscore_impl.compute(
+            "Das Wetter in München ist heute sonnig.",
+            "Der Käufer schuldet dem Verkäufer den Kaufpreis.",
+            {},
+        )
+        assert result["value"] < 0.2
 
 
 class TestSemanticSimilarityBackendAware:

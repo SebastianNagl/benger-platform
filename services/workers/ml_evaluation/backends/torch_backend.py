@@ -1,21 +1,21 @@
 """
-PyTorch backend for ML metric computation.
+PyTorch embedding backend (sentence-transformers), used on x86_64.
 
-Used on x86_64 for optimal performance with existing libraries.
+Reference: Reimers & Gurevych (2019) "Sentence-BERT: Sentence Embeddings using
+Siamese BERT-Networks". BERTScore runs through bert_score directly
+(bertscore_impl.py).
 
-References:
-- BERTScore: Zhang et al. (2020) "BERTScore: Evaluating Text Generation with BERT"
-- Sentence Transformers: Reimers & Gurevych (2019) "Sentence-BERT"
+The QAGS and SummaC backends below serve the factuality metrics:
 - QAGS: Wang et al. (2020) "Asking and Answering Questions to Evaluate Factual Consistency"
 - SummaC: Laban et al. (2022) "SummaC: Re-Visiting NLI-based Models"
 """
 
 import logging
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
 
 import numpy as np
 
-from .base import BERTScoreBackend, EmbeddingBackend, QAGSBackend, SummaCBackend
+from .base import EmbeddingBackend, QAGSBackend, SummaCBackend
 
 logger = logging.getLogger(__name__)
 
@@ -25,6 +25,8 @@ class TorchEmbeddingBackend(EmbeddingBackend):
     PyTorch-based embedding backend using sentence-transformers.
     Optimal performance on x86_64.
     """
+
+    backend_id = "pytorch"
 
     def __init__(self, model_name: str = "paraphrase-multilingual-MiniLM-L12-v2"):
         self.model_name = model_name
@@ -54,50 +56,6 @@ class TorchEmbeddingBackend(EmbeddingBackend):
         """Encode texts to embeddings using PyTorch model."""
         model = self._get_model()
         return model.encode(texts, convert_to_numpy=True)
-
-
-class TorchBERTScoreBackend(BERTScoreBackend):
-    """
-    PyTorch-based BERTScore computation using bert-score library.
-    Optimal performance on x86_64.
-
-    Reference: Zhang et al. (2020) "BERTScore: Evaluating Text Generation with BERT"
-    """
-
-    def __init__(self):
-        self._bert_score_available: Optional[bool] = None
-
-    def is_available(self) -> bool:
-        if self._bert_score_available == None:
-            try:
-                from bert_score import score  # noqa: F401
-
-                self._bert_score_available = True
-            except ImportError:
-                self._bert_score_available = False
-        return self._bert_score_available
-
-    def compute(
-        self, candidates: List[str], references: List[str], lang: str = "en", **options
-    ) -> Tuple[float, float, float]:
-        """
-        Compute BERTScore using bert-score library.
-
-        Args:
-            candidates: List of candidate texts
-            references: List of reference texts
-            lang: Language code for model selection
-
-        Returns:
-            Tuple of (precision, recall, f1)
-        """
-        from bert_score import score as bert_score_compute
-
-        P, R, F1 = bert_score_compute(
-            candidates, references, lang=lang, verbose=False, **options
-        )
-
-        return (float(P.mean().item()), float(R.mean().item()), float(F1.mean().item()))
 
 
 class TorchQAGSBackend(QAGSBackend):

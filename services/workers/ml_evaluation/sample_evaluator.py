@@ -31,7 +31,6 @@ IS_ARM64 = platform.machine().lower() in ('arm64', 'aarch64')
 
 # NLTK imports - REQUIRED for BLEU, METEOR, coherence
 import nltk
-import numpy as np
 from nltk.tokenize import sent_tokenize
 
 # =============================================================================
@@ -77,12 +76,15 @@ SCIPY_AVAILABLE = True
 JSONSCHEMA_AVAILABLE = True
 
 # Heavy ML libs (bert_score, sentence-transformers, transformers, torch) are
-# imported LAZILY via the module-level __getattr__ below — NOT at module top.
-# Rationale: `import tasks` must stay cheap (~1.7s, no ML). The beat scheduler
-# and the api import the Celery app but never compute neural metrics; an eager
-# ~7s/500Mi ML load here breaks the beat's 15s startup probe and slows every
-# deploy. The libs ARE installed (required), so the capability flags stay True;
-# the actual import happens on first use inside the metric functions.
+# imported LAZILY, never at module top: BERTScore, Semantic Similarity and
+# MoverScore inside their backends (backends/bertscore_impl.py,
+# backends/torch_backend.py, backends/moverscore_impl.py), the factuality
+# metrics via _load_heavy() below. Rationale: `import tasks` must stay cheap
+# (~1.7s, no ML). The beat scheduler and the api import the Celery app but
+# never compute neural metrics; an eager ~7s/500Mi ML load here breaks the
+# beat's 15s startup probe and slows every deploy. The libs ARE installed
+# (required), so the capability flags stay True; the actual import happens on
+# first use inside the metric functions.
 BERTSCORE_AVAILABLE = True
 SENTENCE_TRANSFORMERS_AVAILABLE = True
 _sentence_transformer_model = None  # Lazy-loaded
@@ -92,7 +94,6 @@ _sentence_transformer_model = None  # Lazy-loaded
 # metric functions and stay monkeypatchable in tests) but bound LAZILY — None
 # until the first metric computation calls _load_heavy(). Importing this module,
 # and transitively `import tasks`, must NOT pay the ~7s/500Mi neural-ML cost.
-bert_score_compute = None
 SentenceTransformer = None
 st_util = None
 BertForSequenceClassification = None
@@ -103,16 +104,12 @@ torch = None
 def _load_heavy() -> None:
     """Bind the heavy-ML module globals on first use (idempotent; a no-op once
     bound, or once a test has monkeypatched a symbol to a non-None stand-in)."""
-    global bert_score_compute, SentenceTransformer, st_util
+    global SentenceTransformer, st_util
     global BertForSequenceClassification, BertTokenizer, torch
     if torch is None:
         import torch as _torch
 
         torch = _torch
-    if bert_score_compute is None:
-        from bert_score import score as _bs
-
-        bert_score_compute = _bs
     if SentenceTransformer is None:
         from sentence_transformers import SentenceTransformer as _ST
         from sentence_transformers import util as _util
@@ -155,9 +152,26 @@ _factcc_tokenizer = None  # Lazy-loaded FactCC tokenizer
 logger = logging.getLogger(__name__)
 
 #: Metrics without a pass rule: their rows carry ``passed = None`` and count
-#: toward neither passed nor failed samples. MoverScore (1 - EMD, can be
-#: negative) has no defined pass threshold.
-NO_PASS_RULE_METRICS = frozenset({"moverscore"})
+#: toward neither passed nor failed samples. MoverScore (1 - EMD) and
+#: baseline-rescaled BERTScore can be negative and have no defined pass
+#: threshold.
+NO_PASS_RULE_METRICS = frozenset({"moverscore", "bertscore"})
+
+#: Metrics whose models read cased text: they always receive the values as
+#: stored, never the lowercased comparison form of ``_normalize_value``, on
+#: every dispatch route (their handlers also set ``wants_raw_values``).
+#: Lowercasing German text changes what these models compute.
+RAW_TEXT_METRICS = frozenset({"bertscore", "semantic_similarity", "moverscore"})
+
+
+def _refuse_uncomputed(metric_name: str) -> None:
+    """Raise for a metric id that only labels historical results
+    (``metric_filters.HISTORICAL_METRICS``). The API never dispatches one;
+    this keeps a stale caller from computing it anyway."""
+    from metric_filters import HISTORICAL_METRICS, historical_metric_message
+
+    if metric_name in HISTORICAL_METRICS:
+        raise ValueError(historical_metric_message(metric_name))
 
 
 def _get_sentence_transformer():
@@ -403,10 +417,14 @@ class SampleEvaluator:
         """
         if parameters is None:
             parameters = {}
+        _refuse_uncomputed(metric_name)
 
-        # Normalize values for comparison
-        gt = self._normalize_value(ground_truth, answer_type)
-        pred = self._normalize_value(prediction, answer_type)
+        # Normalize values for comparison (not for the cased-model metrics)
+        if metric_name in RAW_TEXT_METRICS:
+            gt, pred = ground_truth, prediction
+        else:
+            gt = self._normalize_value(ground_truth, answer_type)
+            pred = self._normalize_value(prediction, answer_type)
 
         # Phase 4: registry-first dispatch.
         #
@@ -637,19 +655,13 @@ class SampleEvaluator:
     ) -> Dict[str, Any]:
         if parameters is None:
             parameters = {}
+        _refuse_uncomputed(metric_name)
 
-        from metric_filters import is_historical_metric
-
-        if is_historical_metric(metric_name):
-            # Labels historical results only (migration 182); migration 183
-            # moved every saved selection to the paper metric.
-            raise ValueError(
-                f"Metric {metric_name!r} only labels historical results and is "
-                "no longer computed; select 'moverscore' instead."
-            )
-
-        gt = self._normalize_value(ground_truth, answer_type)
-        pred = self._normalize_value(prediction, answer_type)
+        if metric_name in RAW_TEXT_METRICS:
+            gt, pred = ground_truth, prediction
+        else:
+            gt = self._normalize_value(ground_truth, answer_type)
+            pred = self._normalize_value(prediction, answer_type)
 
         # 1. Registry first — handlers own their full result dict.
         from . import metric_registry
@@ -930,93 +942,32 @@ class SampleEvaluator:
     def _bertscore_with_details(
         self, gt: Any, pred: Any, parameters: Dict[str, Any]
     ) -> Dict[str, Any]:
-        """BERTScore with backend provenance — researchers can filter
-        runs by host_arch / backend if they need to compare scores
-        produced by ONNX vs full bert-score."""
-        _load_heavy()
-
+        """BERTScore (Zhang et al., 2020) by the bert_score package on the
+        text as stored: precision, recall, F1, the bert_score hash and the
+        truncation flag in ``details`` (backends/bertscore_impl.py)."""
         import platform as _platform
 
-        gt_str = str(gt)
-        pred_str = str(pred)
-        lang = parameters.get("lang", "de")
-        options = _m_semantic.bertscore_options(parameters)
-
-        if IS_ARM64:
-            selector = _get_backend_selector()
-            backend = selector.get_bertscore_backend()
-            P, R, F1 = backend.compute([pred_str], [gt_str], lang=lang, **options)
-            f1_value = float(F1)
-            backend_id = "onnx"
-        else:
-            P, R, F1 = bert_score_compute(
-                [pred_str],
-                [gt_str],
-                lang=lang,
-                rescale_with_baseline=True,
-                verbose=False,
-                **options,
-            )
-            f1_value = float(F1.mean().item())
-            backend_id = "pytorch"
-
+        result = _m_semantic.bertscore(str(gt), str(pred), parameters)
         return {
-            "value": f1_value,
+            "value": result["value"],
             "method": "bertscore",
-            "details": {
-                "backend": backend_id,
-                "host_arch": _platform.machine(),
-                "lang": lang,
-                "rescale_with_baseline": backend_id == "pytorch",
-                **options,
-            },
+            "details": {**result["details"], "host_arch": _platform.machine()},
             "error": None,
         }
 
     def _semantic_similarity_with_details(
         self, gt: Any, pred: Any, parameters: Dict[str, Any]
     ) -> Dict[str, Any]:
-        """Semantic similarity with backend provenance — same arch-based
-        ONNX vs sentence-transformers swap as BERTScore."""
-        _load_heavy()
-
+        """Cosine similarity of sentence-transformers embeddings of the text
+        as stored, with the model, backend and truncation flag in
+        ``details``."""
         import platform as _platform
 
-        gt_str = str(gt)
-        pred_str = str(pred)
-
-        if IS_ARM64:
-            selector = _get_backend_selector()
-            backend = selector.get_embedding_backend()
-            emb_gt = backend.encode([gt_str])[0]
-            emb_pred = backend.encode([pred_str])[0]
-            similarity = np.dot(emb_gt, emb_pred) / (
-                np.linalg.norm(emb_gt) * np.linalg.norm(emb_pred) + 1e-9
-            )
-            value = max(0.0, float(similarity))
-            backend_id = "onnx"
-            model_id = "MiniLM-onnx"
-        else:
-            model = _get_sentence_transformer()
-            if model is None:
-                raise RuntimeError(
-                    "Sentence transformer model could not be loaded. "
-                    "Ensure sentence-transformers package is installed."
-                )
-            emb_gt = model.encode(gt_str, convert_to_tensor=True)
-            emb_pred = model.encode(pred_str, convert_to_tensor=True)
-            value = max(0.0, float(st_util.cos_sim(emb_gt, emb_pred).item()))
-            backend_id = "pytorch"
-            model_id = getattr(model, "_first_module", lambda: None)() and "sentence-transformers"
-
+        result = _m_semantic.semantic_similarity(str(gt), str(pred), parameters)
         return {
-            "value": value,
+            "value": result["value"],
             "method": "semantic_similarity",
-            "details": {
-                "backend": backend_id,
-                "model": model_id,
-                "host_arch": _platform.machine(),
-            },
+            "details": {**result["details"], "host_arch": _platform.machine()},
             "error": None,
         }
 
@@ -1251,7 +1202,6 @@ class SampleEvaluator:
             "meteor",
             "chrf",
             "semantic_similarity",
-            "bertscore",
             "jaccard",
             "token_f1",
             "json_accuracy",
@@ -1294,12 +1244,16 @@ class SampleEvaluator:
         # Default: don't mark as failure unless clearly wrong
         return False
 
-    def _calculate_confidence(self, metrics: Dict[str, Any]) -> float:
+    def _calculate_confidence(self, metrics: Dict[str, Any]) -> Optional[float]:
         """Calculate overall confidence score from metrics.
 
         Phase 2/4: ``metrics`` values are now the rich dict shape
         (``{value, method, details, error}``); extract the bare float so
         ``sum()``/threshold logic keeps working.
+
+        The 0-1 confidence ignores the metrics without a pass rule
+        (:data:`NO_PASS_RULE_METRICS`): rescaled BERTScore and MoverScore are
+        unbounded below. A row with only those has no confidence (None).
         """
         from ml_evaluation.handlers import extract_value as _extract
 
@@ -1319,6 +1273,11 @@ class SampleEvaluator:
 
         if not valid_metrics:
             return 0.0
+        bounded = {k: v for k, v in metrics.items() if k not in NO_PASS_RULE_METRICS}
+        valid_metrics = [v for v in bounded.values() if v is not None]
+        if not valid_metrics:
+            return None
+        metrics = bounded
 
         # Metrics where higher is better (0-1 scale)
         positive_metrics = [
@@ -1347,9 +1306,8 @@ class SampleEvaluator:
             "edit_distance",
             "meteor",
             "chrf",
-            # Semantic
-            "bertscore",
-            "moverscore",
+            # Semantic. BERTScore (baseline-rescaled) and MoverScore (1 - EMD)
+            # are unbounded below, so they are not averaged in here.
             "semantic_similarity",
             # Factuality
             "factcc",
@@ -1375,10 +1333,17 @@ class SampleEvaluator:
         # Metrics where lower is better (need to invert)
         error_metrics = ["mae", "rmse", "mape", "hamming_loss"]
 
+        # Semantic Similarity is stored as the raw cosine (-1..1); a negative
+        # cosine enters this 0-1 average as 0.
+        clamped_to_unit = {"semantic_similarity"}
+
         positive_values = []
         for m in positive_metrics:
             if m in metrics and metrics[m] is not None:
-                positive_values.append(metrics[m])
+                value = metrics[m]
+                if m in clamped_to_unit:
+                    value = max(0.0, min(1.0, value))
+                positive_values.append(value)
 
         # Invert error metrics (1 - normalized_error)
         for m in error_metrics:

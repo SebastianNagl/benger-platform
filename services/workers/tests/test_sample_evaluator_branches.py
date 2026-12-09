@@ -3,18 +3,18 @@ Branch-coverage tests for ml_evaluation/sample_evaluator.py.
 
 Targets the uncovered branches the deep-coverage suite doesn't reach:
 
-  * the Phase-2 provenance helpers (``_coherence_with_details``,
-    ``_moverscore_with_details``, ``_qags_with_details``,
-    ``_bertscore_with_details``, ``_semantic_similarity_with_details``) —
-    including their empty-input guards and audit-trail dict shapes,
+  * the Phase-2 provenance helpers ``_coherence_with_details``,
+    ``_moverscore_with_details`` and ``_qags_with_details`` (BERTScore and
+    semantic similarity: test_semantic_cased_metrics.py), including their
+    empty-input guards and audit-trail dict shapes,
   * ``_compute_metric_with_details`` dispatch (registry hit, korrektur no-op,
     legacy fall-through wrapper),
   * ``_optimal_span_matching`` Hungarian assignment with label compatibility,
   * the semantic / factuality dispatch error and validation branches,
   * ``_compute_metric`` registry-first dispatch + korrektur no-op.
 
-All neural backends are mocked through ``_get_backend_selector`` / the
-sentence-transformer loader so NO model is downloaded. Pure-math helpers are
+All neural backends are mocked through ``_get_backend_selector`` so NO
+model is downloaded. Pure-math helpers are
 driven with crafted inputs and asserted to known values within epsilon.
 Mirrors the idioms in test_ml_evaluation_deep_coverage.py.
 """
@@ -23,7 +23,6 @@ import os
 import sys
 from unittest.mock import MagicMock, patch
 
-import numpy as np
 import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -312,79 +311,6 @@ class TestQAGSWithDetails:
             result = ev._qags_with_details("doc text", "pred text", {})
         assert result["value"] == 0.0
         assert "no questions" in result["error"]
-
-
-# ============================================================================
-# _bertscore_with_details / _semantic_similarity_with_details — backend branch
-# ============================================================================
-
-
-class TestSemanticProvenanceHelpers:
-    def test_bertscore_pytorch_branch(self):
-        """On non-ARM64 the helper uses bert_score_compute and tags backend
-        'pytorch'. We mock the library so no model loads."""
-        ev = _make_evaluator()
-        mock_f1 = MagicMock()
-        mock_f1.mean.return_value.item.return_value = 0.91
-        with patch(f"{SE_MOD}.IS_ARM64", False), patch(
-            f"{SE_MOD}.bert_score_compute",
-            return_value=(MagicMock(), MagicMock(), mock_f1),
-        ):
-            result = ev._bertscore_with_details("ref text", "cand text", {"lang": "en"})
-        assert abs(result["value"] - 0.91) < 1e-9
-        assert result["details"]["backend"] == "pytorch"
-        assert result["details"]["lang"] == "en"
-        assert result["details"]["rescale_with_baseline"] is True
-
-    def test_bertscore_onnx_branch(self):
-        """On ARM64 the helper routes through the ONNX backend selector."""
-        ev = _make_evaluator()
-        backend = MagicMock()
-        backend.compute.return_value = (0.5, 0.6, 0.77)
-        sel = MagicMock()
-        sel.get_bertscore_backend.return_value = backend
-        with patch(f"{SE_MOD}.IS_ARM64", True), patch(
-            f"{SE_MOD}._get_backend_selector", return_value=sel
-        ):
-            result = ev._bertscore_with_details("ref text", "cand text", {})
-        assert abs(result["value"] - 0.77) < 1e-9
-        assert result["details"]["backend"] == "onnx"
-        assert result["details"]["rescale_with_baseline"] is False
-
-    def test_semantic_similarity_onnx_cosine(self):
-        """ARM64 path computes cosine of two encoded vectors. Identical vectors
-        -> similarity 1.0."""
-        ev = _make_evaluator()
-        backend = MagicMock()
-        vec = np.array([1.0, 0.0, 0.0])
-        backend.encode.side_effect = [[vec], [vec]]
-        sel = MagicMock()
-        sel.get_embedding_backend.return_value = backend
-        with patch(f"{SE_MOD}.IS_ARM64", True), patch(
-            f"{SE_MOD}._get_backend_selector", return_value=sel
-        ):
-            result = ev._semantic_similarity_with_details("ref", "cand", {})
-        assert abs(result["value"] - 1.0) < 1e-6
-        assert result["details"]["backend"] == "onnx"
-        assert result["details"]["model"] == "MiniLM-onnx"
-
-    def test_semantic_similarity_pytorch_branch(self):
-        """Non-ARM64 path uses the sentence-transformer + cos_sim utility."""
-        ev = _make_evaluator()
-        model = MagicMock()
-        model.encode.side_effect = ["emb_gt", "emb_pred"]
-        cos = MagicMock()
-        cos.item.return_value = 0.42
-        with patch(f"{SE_MOD}.IS_ARM64", False), patch(
-            f"{SE_MOD}._get_sentence_transformer", return_value=model
-        ), patch(
-            # The module itself, not st_util.cos_sim: st_util is None when
-            # sentence_transformers is not loaded yet (order-dependent).
-            f"{SE_MOD}.st_util", MagicMock(cos_sim=MagicMock(return_value=cos))
-        ):
-            result = ev._semantic_similarity_with_details("ref", "cand", {})
-        assert abs(result["value"] - 0.42) < 1e-9
-        assert result["details"]["backend"] == "pytorch"
 
 
 # ============================================================================

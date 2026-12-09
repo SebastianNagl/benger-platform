@@ -12,7 +12,9 @@ shape with parameter provenance.
 The metrics with bespoke provenance dicts (coherence, MoverScore, QAGS,
 BERTScore, semantic-similarity) get slightly richer handlers that
 delegate to the corresponding ``_..._with_details`` helper from Phase 2
-so their full audit trail flows through.
+so their full audit trail flows through. MoverScore, BERTScore and
+semantic-similarity read the text as stored (``wants_raw_values``): their
+models are cased.
 
 Why thin adapters and not class-based reimplementations? The compute
 math is correct and unit-tested today; rewriting 50+ branches into
@@ -148,6 +150,8 @@ class _QAGSHandler(MetricHandler):
 
 class _BERTScoreHandler(MetricHandler):
     name = "bertscore"
+    #: bert-base-multilingual-cased must see the text as stored.
+    wants_raw_values = True
 
     def compute(
         self,
@@ -166,6 +170,8 @@ class _BERTScoreHandler(MetricHandler):
 
 class _SemanticSimilarityHandler(MetricHandler):
     name = "semantic_similarity"
+    #: The sentence-transformers model is cased.
+    wants_raw_values = True
 
     def compute(
         self,

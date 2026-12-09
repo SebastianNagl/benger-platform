@@ -17,7 +17,8 @@ SCOPE — three orchestration layers, NOT the per-metric math
    (1) registry handler wins (result returned VERBATIM),
    (2) ``korrektur_*`` -> the human-graded skip dict,
    (3) named provenance helpers (coherence/moverscore/qags/bertscore/
-       semantic_similarity) — routed strictly BY NAME,
+       semantic_similarity) — routed strictly BY NAME; moverscore, bertscore
+       and semantic_similarity receive the text as stored,
    (4) legacy fallback wrapper, incl. the ``legacy is None -> 0.0`` coercion.
 2. ``_compute_factuality_metric`` — the DETERMINISTIC aggregation given mocked
    backend outputs: the QAGS matched/total ratio, parameter threading
@@ -214,20 +215,20 @@ class TestDetailsTier3HelperRouting:
 
     def test_bertscore_routes_to_bertscore_helper(self, ev):
         args, _ = self._route(ev, "bertscore", "_bertscore_with_details", expects_gt=True)
-        assert args[0] == "source text"
-        assert args[1] == "pred text"
+        assert args[0] == "Source TEXT"
+        assert args[1] == "Pred TEXT"
 
     def test_moverscore_routes_to_moverscore_helper(self, ev):
         args, _ = self._route(ev, "moverscore", "_moverscore_with_details", expects_gt=True)
-        assert args[0] == "source text"
-        assert args[1] == "pred text"
+        assert args[0] == "Source TEXT"
+        assert args[1] == "Pred TEXT"
 
     def test_semantic_similarity_routes_to_its_helper(self, ev):
         args, _ = self._route(
             ev, "semantic_similarity", "_semantic_similarity_with_details", expects_gt=True
         )
-        assert args[0] == "source text"
-        assert args[1] == "pred text"
+        assert args[0] == "Source TEXT"
+        assert args[1] == "Pred TEXT"
 
     def test_coherence_routes_to_coherence_helper_pred_only(self, ev):
         """'coherence' is special: _coherence_with_details(pred, parameters) —

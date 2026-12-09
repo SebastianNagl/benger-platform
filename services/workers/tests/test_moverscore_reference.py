@@ -95,7 +95,6 @@ def frozen_context(dataset, computer, monkeypatch, config_id="legal-text"):
 )
 def test_cell_score_uses_complete_corpus_and_exposes_provenance(dataset, monkeypatch):
     computer = frozen_computer(dataset)
-    monkeypatch.setattr(se, "_load_heavy", lambda: None)
     config, corpora = frozen_context(dataset, computer, monkeypatch)
     parameters = {
         **config["metric_parameters"],
