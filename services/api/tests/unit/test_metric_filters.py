@@ -463,3 +463,11 @@ def test_coherence_grades_the_prediction_alone():
         {"metric": "coherence", "reference_fields": ["task.a", "task.b"]}
     ) == [""]
     assert not is_reference_free("summac_zs")
+
+
+def test_run_metric_scores_reads_only_a_dict():
+    from metric_values import run_metric_scores
+
+    assert run_metric_scores({"bleu": 0.4}) == {"bleu": 0.4}
+    assert run_metric_scores(["bertscore", "word_mover_legacy"]) == {}
+    assert run_metric_scores(None) == {}

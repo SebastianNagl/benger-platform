@@ -16,6 +16,7 @@ from evaluation_run_models import (  # noqa: E402
     run_judge_model_ids,
     without_moverscore_corpora,
 )
+from metric_values import run_metric_scores  # noqa: E402
 from routers.evaluations.helpers import run_cells_completed, run_cells_total  # noqa: E402
 from routers.evaluations.results._common import _coerce_metric_value  # noqa: E402,F401
 from services.evaluation.human_eval_runs import (  # noqa: E402
@@ -262,7 +263,7 @@ async def get_project_evaluation_results(
         for evaluation in evaluations:
             # Parse metrics by field combination
             parsed_results = {}
-            for key, value in (evaluation.metrics or {}).items():
+            for key, value in run_metric_scores(evaluation.metrics).items():
                 # Key format: config_id|pred_field|ref_field|metric_name
                 # Pred_field may contain : (e.g., human:loesung), so | is the structural separator
                 parts = key.split("|")
@@ -468,7 +469,7 @@ async def get_evaluation_run_results(
 
         # Parse metrics by field combination
         parsed_results = {}
-        for key, value in (evaluation.metrics or {}).items():
+        for key, value in run_metric_scores(evaluation.metrics).items():
             # Key format: config_id|pred_field|ref_field|metric_name
             parts = key.split("|")
             if len(parts) >= 4:
