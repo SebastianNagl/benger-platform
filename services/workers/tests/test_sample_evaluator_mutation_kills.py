@@ -23,7 +23,6 @@ spearman/kendall/ndcg (scipy/sklearn aggregate-only paths are not asserted to a
 fixed value here — covered by the property suite where bounded).
 """
 
-import math
 import os
 import sys
 
