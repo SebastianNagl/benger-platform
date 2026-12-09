@@ -88,7 +88,9 @@ LEGACY_QUEUES: tuple[str, ...] = ()
 DEFAULT_QUEUE = MAINTENANCE
 
 # --- The table --------------------------------------------------------------
-#: The evaluation-lane half of a grading on submit with semantic metrics.
+#: The retired evaluation-lane half of a grading on submit with semantic
+#: metrics (until core 2.118). Its task only closes a hand-off still queued
+#: from before (``tasks.close_retired_heavy_lane``).
 HEAVY_LANE_TASK = "tasks.run_single_sample_heavy_metrics"
 
 TASK_QUEUES: dict[str, str] = {
@@ -128,9 +130,8 @@ TASK_QUEUES: dict[str, str] = {
     "tasks.evaluate_generation_cell": EVALUATION,
     "tasks.evaluate_annotation_cell": EVALUATION,
     "tasks.finalize_evaluation_run": EVALUATION,
-    # The semantic metrics of a grading on submit (metric_filters.HEAVY_METRICS):
-    # they load embedding models, which only this pool holds; the interactive
-    # pool grades the other methods and hands these on.
+    # Closes a semantic hand-off of a grading on submit queued before core
+    # 2.118, where the old messages wait.
     HEAVY_LANE_TASK: EVALUATION,
     # --- bulk: long single jobs. NOT on `aux` -- two concurrent exports would
     # block invitation mail, which is the same starvation just relocated.
@@ -214,9 +215,6 @@ TASK_TIME_LIMIT_OVERRIDES: dict[str, tuple[int, int]] = {
     # (services/frontend/src/lib/api/evaluations.ts, pollImmediateEvaluation)
     # with 60 s of slack so the poller still observes the terminal state.
     "tasks.run_single_sample_evaluation": (420, 480),
-    # The semantic metrics of one answer graded on submit (a few embedding
-    # metrics, a cold model load included), not a batch cell's hour.
-    HEAVY_LANE_TASK: (600, 660),
 }
 
 

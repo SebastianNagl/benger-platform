@@ -31,6 +31,8 @@
  */
 
 import fc from 'fast-check'
+import fs from 'fs'
+import path from 'path'
 
 import { translate } from '@/lib/utils/translate'
 import {
@@ -59,6 +61,12 @@ import {
   type AvailableMetric,
   type MetricDisplayScale,
 } from '../evaluation-types'
+
+// metric_filters.BATCH_ONLY_METRICS, shared with the API suite.
+const BATCH_ONLY_CONTRACT = path.resolve(
+  __dirname,
+  '../../../../../shared/contracts/batch_only_metrics/metrics.json',
+)
 
 // Catalog stand-in with the English labels these assertions were written for.
 jest.mock('@/lib/utils/translate', () => {
@@ -329,56 +337,31 @@ describe('display-scale resolution — properties', () => {
       },
     )
 
-    // Every core metric but MoverScore runs in the grading on submit; those
-    // that load a transformer model run on the evaluation lane, so their
-    // result arrives after the others (metric_filters.HEAVY_METRICS).
-    const EXPECTED_DELAYED: Record<string, boolean> = {
-      bertscore: true,
-      word_mover_legacy: true,
-      semantic_similarity: true,
-      factcc: true,
-      qags: true,
-      coherence: true,
-      bleu: false,
-      rouge: false,
-      exact_match: false,
-      accuracy: false,
-      llm_judge_classic: false,
-    }
-    it.each(Object.entries(EXPECTED_DELAYED))(
-      '%s immediate_delayed=%s and immediate-eligible',
-      (key, delayed) => {
-        expect(isMetricImmediateDelayed(key)).toBe(delayed)
-        expect(isMetricImmediateEligible(key)).toBe(true)
-      },
-    )
-
-    it('only corpus-based MoverScore opts out of the grading on submit', () => {
-      // metric_filters.BATCH_ONLY_METRICS: IDF needs a whole run's answers.
+    // The semantic and factuality metrics never run in the grading on
+    // submit; every other core metric does, and none arrives later.
+    it('exactly the shared batch-only metrics opt out of the grading on submit', () => {
+      const { metrics } = JSON.parse(
+        fs.readFileSync(BATCH_ONLY_CONTRACT, 'utf-8'),
+      )
       const optedOut = Object.entries(METRIC_DEFINITIONS)
         .filter(([, d]) => d.immediate_eligible === false)
         .map(([k]) => k)
-      expect(optedOut).toEqual(['moverscore'])
-      expect(isMetricImmediateEligible('moverscore')).toBe(false)
-      expect(isMetricImmediateDelayed('moverscore')).toBe(false)
+        .sort()
+      expect(optedOut).toEqual([...metrics].sort())
+      for (const key of metrics) {
+        expect(isMetricImmediateEligible(key)).toBe(false)
+      }
+      for (const key of ['bleu', 'rouge', 'exact_match', 'llm_judge_classic']) {
+        expect(isMetricImmediateEligible(key)).toBe(true)
+      }
     })
 
-    it('the heavy metrics arrive later on submit', () => {
-      // A drift guard against metric_filters.HEAVY_METRICS.
-      const heavy = Object.entries(METRIC_DEFINITIONS)
+    it('no core metric arrives later on submit', () => {
+      const delayed = Object.entries(METRIC_DEFINITIONS)
         .filter(([, d]) => d.immediate_delayed === true)
         .map(([k]) => k)
-        .sort()
-      expect(heavy).toEqual(
-        [
-          'bertscore',
-          'coherence',
-          'factcc',
-          'word_mover_legacy',
-          'qags',
-          'semantic_similarity',
-        ].sort(),
-      )
+      expect(delayed).toEqual([])
+      expect(isMetricImmediateDelayed('bertscore')).toBe(false)
     })
 
     // 1/0 per answer (or a count), so a sum is a number of answers

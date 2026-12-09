@@ -8,6 +8,7 @@ here lets both the API (which has /shared on sys.path) and the worker
 package surface.
 """
 
+import json
 import re
 from typing import Any, Optional, Tuple
 
@@ -81,28 +82,85 @@ def metric_key_counts_as_evaluation(key: Optional[str]) -> bool:
 
 
 # ---------------------------------------------------------------------------
-# Immediate-evaluation eligibility and lanes
+# Immediate-evaluation eligibility and historical-only metrics
 # ---------------------------------------------------------------------------
-# Metrics that load transformer models (sentence-transformers, BERT, NLI,
-# QA/QG pipelines) at compute time. Immediate (per-submit) evaluation runs
-# them like every other automatic method, but not on the interactive worker
-# pool, which loads no local model: the on-submit worker grades the other
-# methods first and hands these to the evaluation lane (the pool that holds
-# the embedding models, ``tasks.run_single_sample_heavy_metrics``). Their
-# results arrive later than the others; the run stays open until they do.
-# Mirrored on the frontend in evaluation-types.ts (`immediate_delayed`).
-# Lives here because the API (dispatch) and the worker need the same set and
-# both have /shared on sys.path.
-HEAVY_METRICS = frozenset(
-    {
-        "bertscore",
-        "word_mover_legacy",
-        "semantic_similarity",
-        "factcc",
-        "qags",
-        "coherence",
-    }
+#: The semantic metrics (the frontend's "Semantic Metrics" group, plus the
+#: historical ``word_mover_legacy`` label of that group).
+SEMANTIC_METRICS = frozenset(
+    {"bertscore", "moverscore", "semantic_similarity", "word_mover_legacy"}
 )
+
+#: The factuality metrics (the frontend's "Factuality Metrics" group).
+FACTUALITY_METRICS = frozenset({"factcc", "qags", "coherence"})
+
+#: Metrics only historical results carry: migration 182 relabelled the old
+#: word-level MoverScore to ``word_mover_legacy`` so its values stay readable,
+#: and migration 183 moved every saved selection of it to ``moverscore``.
+#: Nothing selects or computes them any more: the API refuses a config that
+#: names one and the worker computes none.
+HISTORICAL_METRICS = frozenset({"word_mover_legacy"})
+
+
+def is_historical_metric(metric_name: Any) -> bool:
+    """Whether ``metric_name`` only labels historical results
+    (:data:`HISTORICAL_METRICS`)."""
+    return isinstance(metric_name, str) and metric_name in HISTORICAL_METRICS
+
+
+_LEGACY_MOVERSCORE = "word_mover_legacy"
+_LEGACY_MOVERSCORE_NAME = "Word-level mover distance (legacy)"
+_PAPER_MOVERSCORE = "moverscore"
+_PAPER_MOVERSCORE_NAME = "MoverScore (Zhao et al., 2019)"
+_MOVED_CONFIG_ID_SUFFIX = "-zhao2019"
+
+
+def _mover_fields_key(config: dict) -> str:
+    return json.dumps(
+        [config.get("prediction_fields"), config.get("reference_fields")],
+        sort_keys=True,
+    )
+
+
+def move_legacy_selection(value: Any) -> Any:
+    """``value`` (a saved selection document such as a project
+    ``evaluation_config``) with every selection of the legacy word-level
+    MoverScore moved to the paper ``moverscore``, as migration 183 moved the
+    stored ones. A moved config gets the id ``<old id>-zhao2019``; a legacy
+    config whose prediction and reference fields a ``moverscore`` config of
+    the same list already covers is dropped, and a metric-name list names
+    ``moverscore`` once. Idempotent; a document without a legacy selection
+    comes back equal."""
+    if isinstance(value, list):
+        had_legacy_name = _LEGACY_MOVERSCORE in value
+        covered = {
+            _mover_fields_key(item)
+            for item in value
+            if isinstance(item, dict) and item.get("metric") == _PAPER_MOVERSCORE
+        }
+        result = []
+        for item in value:
+            if isinstance(item, dict) and item.get("metric") == _LEGACY_MOVERSCORE:
+                key = _mover_fields_key(item)
+                if key in covered:
+                    continue
+                covered.add(key)
+            moved = move_legacy_selection(item)
+            if had_legacy_name and moved == _PAPER_MOVERSCORE and moved in result:
+                continue
+            result.append(moved)
+        return result
+    if isinstance(value, str):
+        return _PAPER_MOVERSCORE if value == _LEGACY_MOVERSCORE else value
+    if not isinstance(value, dict):
+        return value
+    result = {key: move_legacy_selection(item) for key, item in value.items()}
+    if value.get("metric") == _LEGACY_MOVERSCORE and isinstance(value.get("id"), str):
+        result["id"] = value["id"] + _MOVED_CONFIG_ID_SUFFIX
+    if _LEGACY_MOVERSCORE in (value.get("metric"), value.get("name")) and (
+        value.get("display_name") == _LEGACY_MOVERSCORE_NAME
+    ):
+        result["display_name"] = _PAPER_MOVERSCORE_NAME
+    return result
 
 
 def details_await_release(details: Any) -> bool:
@@ -214,27 +272,24 @@ def row_awaits_release(metrics: Any) -> bool:
     return review_status_awaits_release(row_review_status(metrics))
 
 
-def is_heavy_metric(metric_name: Optional[str]) -> bool:
-    """True for transformer-model-loading metrics, which immediate
-    evaluation runs on the evaluation lane. See :data:`HEAVY_METRICS`."""
-    return bool(metric_name) and metric_name in HEAVY_METRICS
-
-
-#: Automatic metrics that need a whole batch run. MoverScore weights tokens by
-#: IDF over the run's pooled answers; a single submission has no such corpus.
-#: Mirrored on the frontend as ``immediate_eligible: false``.
-BATCH_ONLY_METRICS = frozenset({"moverscore"})
+#: Automatic metrics that run in batch evaluation only, never in a grading on
+#: submit: the semantic and factuality metrics. They compare meaning through
+#: embedding or NLI models rather than grade an answer, and MoverScore weights
+#: tokens by IDF over a run's pooled answers, which a single submission does
+#: not have. Mirrored on the frontend as ``immediate_eligible: false``; the
+#: shared contract ``contracts/batch_only_metrics/metrics.json`` pins both.
+BATCH_ONLY_METRICS = SEMANTIC_METRICS | FACTUALITY_METRICS
 
 
 def is_immediate_eligible(metric_name: Optional[str]) -> bool:
     """Whether a metric may run in immediate (post-submit) evaluation.
 
-    Every automatic metric may: deterministic, semantic
-    (:data:`HEAVY_METRICS`, on the evaluation lane) and LLM judges, except
-    the corpus-based :data:`BATCH_ONLY_METRICS`. Human-graded Korrektur
-    metrics (``korrektur_*``, scored by a person, never computed by the
-    worker) are left out too. Which configs one grading runs also depends
-    on the submitter's feature flags
+    Every automatic metric may (deterministic metrics and LLM judges), except
+    :data:`BATCH_ONLY_METRICS`. Human-graded Korrektur metrics
+    (``korrektur_*``, scored by a person, never computed by the worker) are
+    left out too. The single source for the dispatcher, the on-submit worker
+    and the frontend mirror; which configs one grading runs also depends on
+    the submitter's feature flags
     (``immediate_eval_dispatch.immediate_configs``).
     """
     return (

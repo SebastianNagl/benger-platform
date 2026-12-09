@@ -5169,8 +5169,7 @@
       "questionsUploaded": "Fragen erfolgreich hochgeladen",
       "promptsUploaded": "Prompts erfolgreich hochgeladen",
       "takingLonger": "Die Evaluierung dauert länger als erwartet",
-      "partialResults": "Einige Methoden wurden nicht in der erwarteten Zeit fertig. Unten werden Teilergebnisse angezeigt.",
-      "stillComputing": "Die Bewertung ist fertig. Die übrigen Werte werden noch berechnet und erscheinen in den Ergebnissen."
+      "partialResults": "Einige Methoden wurden nicht in der erwarteten Zeit fertig. Unten werden Teilergebnisse angezeigt."
     },
     "upload": {
       "fileRequired": "Für den Upload ist eine Datei erforderlich",
@@ -5329,7 +5328,7 @@
       "dataSharing": "Datenweitergabe",
       "dataSharingText": "Wir verkaufen, handeln oder übertragen deine personenbezogenen Daten nicht an Dritte. Wir können deine Daten nur in folgenden Fällen weitergeben:\n- Wenn dies gesetzlich oder durch Gerichtsbeschluss erforderlich ist\n- Zum Schutz unserer Rechte, unseres Eigentums oder unserer Sicherheit\n- Mit deiner ausdrücklichen Einwilligung\n- Im Falle einer Geschäftsübertragung (Fusion, Übernahme, etc.)",
       "dataRetention": "Datenspeicherung",
-      "dataRetentionText": "Wir speichern deine personenbezogenen Daten nur so lange, wie es für die in dieser Erklärung dargelegten Zwecke oder gesetzlich erforderlich ist. Account-Daten werden bis zur Löschung deines Accounts gespeichert. Nutzungsdaten werden in der Regel 12 Monate aufbewahrt. Du kannst jederzeit die Löschung deiner Daten beantragen, vorbehaltlich gesetzlicher Aufbewahrungspflichten.",
+      "dataRetentionText": "Wir speichern deine personenbezogenen Daten nur so lange, wie es für die in dieser Erklärung dargelegten Zwecke oder gesetzlich erforderlich ist. Account-Daten werden bis zur Löschung deines Accounts gespeichert. Du kannst jederzeit die Löschung deiner Daten beantragen, vorbehaltlich gesetzlicher Aufbewahrungspflichten.",
       "yourRights": "Deine Rechte nach der DSGVO",
       "rightsText": "Du hast folgende Rechte bezüglich deiner personenbezogenen Daten:\n- **Auskunftsrecht** (Art. 15 DSGVO): Du kannst Informationen über deine von uns verarbeiteten personenbezogenen Daten verlangen\n- **Berichtigungsrecht** (Art. 16 DSGVO): Du kannst die Berichtigung unrichtiger Daten verlangen\n- **Löschungsrecht** (Art. 17 DSGVO): Du kannst die Löschung deiner Daten verlangen\n- **Recht auf Einschränkung** (Art. 18 DSGVO): Du kannst eine Einschränkung der Verarbeitung verlangen\n- **Recht auf Datenübertragbarkeit** (Art. 20 DSGVO): Du kannst deine Daten in einem portablen Format anfordern\n- **Widerspruchsrecht** (Art. 21 DSGVO): Du kannst der Verarbeitung aufgrund berechtigter Interessen widersprechen\n- **Recht auf Widerruf der Einwilligung**: Soweit die Verarbeitung auf einer Einwilligung beruht, kannst du diese jederzeit widerrufen",
       "security": "Datensicherheit",

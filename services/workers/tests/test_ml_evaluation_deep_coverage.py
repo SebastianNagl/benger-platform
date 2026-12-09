@@ -5,8 +5,7 @@ Targets:
 1. sample_evaluator.py - pure computation functions, normalization, aggregation, error paths
 2. llm_judge_evaluator.py - field mappings, format_value, score_scale, evaluate(), fallback paths
 3. backends/torch_backend.py - initialization, availability checks, lazy loading
-4. backends/emd_backend.py - availability, compute_emd, get_emd_backend fallback
-5. backends/selector.py - singleton, env-var selection, backend caching, error paths
+4. backends/selector.py - singleton, env-var selection, backend caching, error paths
 
 All heavy ML dependencies (torch, transformers, sentence_transformers, bert_score, ot, pyemd)
 are mocked to test logic without requiring model downloads.
@@ -1777,105 +1776,7 @@ class TestTorchBackendAvailability:
 
 
 # ============================================================================
-# 4. EMD Backend
-# ============================================================================
-
-
-class TestEMDBackend:
-    """Test EMD backend availability and fallback."""
-
-    def test_pot_backend_caches_availability(self):
-        from ml_evaluation.backends.emd_backend import POTEMDBackend
-
-        backend = POTEMDBackend()
-        backend._pot_available = True
-        assert backend.is_available() == True
-
-    def test_pot_backend_unavailable(self):
-        from ml_evaluation.backends.emd_backend import POTEMDBackend
-
-        backend = POTEMDBackend()
-        backend._pot_available = False
-        assert backend.is_available() == False
-
-    def test_pot_backend_detects(self):
-        from ml_evaluation.backends.emd_backend import POTEMDBackend
-
-        backend = POTEMDBackend()
-        backend._pot_available = None
-        result = backend.is_available()
-        assert isinstance(result, bool)
-
-    def test_pyemd_backend_caches(self):
-        from ml_evaluation.backends.emd_backend import PyEMDBackend
-
-        backend = PyEMDBackend()
-        backend._pyemd_available = True
-        assert backend.is_available() == True
-
-    def test_pyemd_backend_unavailable(self):
-        from ml_evaluation.backends.emd_backend import PyEMDBackend
-
-        backend = PyEMDBackend()
-        backend._pyemd_available = False
-        assert backend.is_available() == False
-
-    def test_get_emd_backend_pot_available(self):
-        """When POT is available, it should be returned."""
-        from ml_evaluation.backends.emd_backend import get_emd_backend, POTEMDBackend
-
-        backend = get_emd_backend()
-        # POT is installed in the test environment
-        assert isinstance(backend, POTEMDBackend)
-
-    def test_get_emd_backend_falls_back_to_pyemd(self):
-        """When POT not available, falls to pyemd on x86_64."""
-
-        with patch("ml_evaluation.backends.emd_backend.POTEMDBackend") as MockPOT:
-            mock_pot = MockPOT.return_value
-            mock_pot.is_available.return_value = False
-
-            with patch("ml_evaluation.backends.emd_backend.IS_ARM64", False):
-                with patch("ml_evaluation.backends.emd_backend.PyEMDBackend") as MockPyEMD:
-                    mock_pyemd = MockPyEMD.return_value
-                    mock_pyemd.is_available.return_value = True
-
-                    from ml_evaluation.backends import emd_backend
-                    # Re-call the function with patched classes
-                    result = emd_backend.get_emd_backend()
-                    assert result is mock_pyemd
-
-    def test_get_emd_backend_raises_when_none_available(self):
-        """When no backend available, raises RuntimeError."""
-        with patch("ml_evaluation.backends.emd_backend.POTEMDBackend") as MockPOT:
-            mock_pot = MockPOT.return_value
-            mock_pot.is_available.return_value = False
-
-            with patch("ml_evaluation.backends.emd_backend.IS_ARM64", True):
-                from ml_evaluation.backends import emd_backend
-                with pytest.raises(RuntimeError, match="No EMD backend"):
-                    emd_backend.get_emd_backend()
-
-    def test_pot_compute_emd_with_mock(self):
-        """Test POT compute_emd normalizes and computes correctly."""
-        from ml_evaluation.backends.emd_backend import POTEMDBackend
-
-        backend = POTEMDBackend()
-
-        mock_ot = MagicMock()
-        mock_ot.emd2.return_value = 0.5
-
-        with patch.dict("sys.modules", {"ot": mock_ot}):
-            src = np.array([0.5, 0.5])
-            tgt = np.array([0.3, 0.7])
-            dist = np.array([[0.1, 0.2], [0.3, 0.4]])
-            result = backend.compute_emd(src, tgt, dist)
-
-        assert isinstance(result, float)
-
-
-# ============================================================================
-# 5. BackendSelector
+# 4. BackendSelector
 # ============================================================================
 
 

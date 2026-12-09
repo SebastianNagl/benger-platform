@@ -2,6 +2,54 @@
 
 import { LegalPageWrapper } from '@/components/layout/LegalPageWrapper'
 import { useI18n } from '@/contexts/I18nContext'
+import { Fragment, type ReactNode } from 'react'
+
+// Renders the `**bold**` spans the legal texts use.
+function renderInline(text: string): ReactNode[] {
+  return text
+    .split(/(\*\*[^*]+\*\*)/)
+    .map((part, index) =>
+      part.startsWith('**') && part.endsWith('**') && part.length > 4 ? (
+        <strong key={index}>{part.slice(2, -2)}</strong>
+      ) : (
+        <Fragment key={index}>{part}</Fragment>
+      ),
+    )
+}
+
+// Renders a legal text made of paragraphs and `- ` list items, so the
+// markdown in the locale files shows as lists and bold instead of raw markers.
+function LegalText({ text }: { text: string }) {
+  const blocks: { list: boolean; lines: string[] }[] = []
+  for (const line of text.split('\n')) {
+    const list = line.startsWith('- ')
+    const last = blocks[blocks.length - 1]
+    if (last && last.list === list) last.lines.push(list ? line.slice(2) : line)
+    else blocks.push({ list, lines: [list ? line.slice(2) : line] })
+  }
+  return (
+    <>
+      {blocks.map((block, index) =>
+        block.list ? (
+          <ul key={index} className="text-zinc-700 dark:text-zinc-200">
+            {block.lines.map((line, i) => (
+              <li key={i}>{renderInline(line)}</li>
+            ))}
+          </ul>
+        ) : (
+          <p key={index} className="text-zinc-700 dark:text-zinc-200">
+            {block.lines.map((line, i) => (
+              <Fragment key={i}>
+                {i > 0 && <br />}
+                {renderInline(line)}
+              </Fragment>
+            ))}
+          </p>
+        ),
+      )}
+    </>
+  )
+}
 
 export default function DataProtectionPage() {
   const { t } = useI18n()
@@ -65,9 +113,7 @@ export default function DataProtectionPage() {
       </p>
 
       <h2>{t('legal.dataProtection.dataSharing')}</h2>
-      <p className="text-zinc-700 dark:text-zinc-200">
-        {t('legal.dataProtection.dataSharingText')}
-      </p>
+      <LegalText text={t('legal.dataProtection.dataSharingText')} />
 
       <h2>{t('legal.dataProtection.dataRetention')}</h2>
       <p className="text-zinc-700 dark:text-zinc-200">
@@ -75,9 +121,7 @@ export default function DataProtectionPage() {
       </p>
 
       <h2>{t('legal.dataProtection.yourRights')}</h2>
-      <p className="text-zinc-700 dark:text-zinc-200">
-        {t('legal.dataProtection.rightsText')}
-      </p>
+      <LegalText text={t('legal.dataProtection.rightsText')} />
 
       <h2>{t('legal.dataProtection.security')}</h2>
       <p className="text-zinc-700 dark:text-zinc-200">
@@ -86,7 +130,7 @@ export default function DataProtectionPage() {
 
       <h2>{t('legal.dataProtection.contact')}</h2>
       <p className="text-zinc-700 dark:text-zinc-200">
-        {t('legal.dataProtection.contactText')}
+        {formatText(t('legal.dataProtection.contactText'))}
       </p>
     </LegalPageWrapper>
   )

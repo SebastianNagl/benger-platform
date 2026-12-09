@@ -281,10 +281,6 @@ export interface ImmediateEvaluationData {
   completed_metrics?: string[] | null
   /** Per-method status for the streaming sidebar (added with parallel eval). */
   methods?: ImmediateMethodStatus[] | null
-  /** Set by the poller when it stops waiting while only the metrics that
-   * arrive later on submit (`isMetricImmediateDelayed`) are still running:
-   * their scores are written later and appear in the results. */
-  still_computing_metrics?: string[] | null
 }
 
 /**
@@ -452,16 +448,15 @@ export interface AvailableMetric {
   /** Same, for `reference_fields`. */
   default_reference_fields?: string[]
   /** Whether this metric may run in IMMEDIATE (post-submit) evaluation.
-   * Defaults to `true`; every core metric does. An overlay sets `false` for
-   * a method it grades on the teacher's run only, and the wizard marks it
-   * "batch only". */
+   * Defaults to `true`. `false` for the semantic and factuality metrics
+   * (mirrors `metric_filters.BATCH_ONLY_METRICS`) and for an overlay's
+   * teacher-run-only method: the grading on submit never runs them, and the
+   * evaluation setup marks them "batch only" while immediate evaluation is
+   * on. */
   immediate_eligible?: boolean
-  /** The metric runs in immediate evaluation on the evaluation lane: it
-   * loads a transformer model (BERTScore, MoverScore, semantic similarity,
-   * FactCC, QAGS, coherence), which the interactive workers do not hold, so
-   * its result arrives after the other methods' while the results modal
-   * lists it as pending. Mirrors `metric_filters.HEAVY_METRICS` on the
-   * backend. Defaults to `false`. */
+  /** @deprecated No metric arrives later on submit any more (core 2.118):
+   * the semantic metrics that did are batch only now. Kept for overlays
+   * that still read it through `isMetricImmediateDelayed`. */
   immediate_delayed?: boolean
 }
 
@@ -1443,9 +1438,8 @@ export const METRIC_DEFINITIONS: Record<string, AvailableMetric> = {
     supports_parameters: false,
     display_scale: '0-1',
     summable: false,
-    // Loads a transformer model: graded on submit by the evaluation lane,
-    // after the other methods.
-    immediate_delayed: true,
+    // Semantic metrics never run on submit (metric_filters.BATCH_ONLY_METRICS).
+    immediate_eligible: false,
   },
   moverscore: {
     name: 'moverscore',
@@ -1463,6 +1457,8 @@ export const METRIC_DEFINITIONS: Record<string, AvailableMetric> = {
     // Mirrors metric_filters.BATCH_ONLY_METRICS.
     immediate_eligible: false,
   },
+  // Label of historical results only (migration 182): in no metric group, so
+  // never offered, and never computed again (metric_filters.HISTORICAL_METRICS).
   word_mover_legacy: {
     name: 'word_mover_legacy',
     displayNameKey: 'evaluation.methodSelector.metricName.word_mover_legacy',
@@ -1474,7 +1470,7 @@ export const METRIC_DEFINITIONS: Record<string, AvailableMetric> = {
     supports_parameters: false,
     display_scale: '0-1',
     summable: false,
-    immediate_delayed: true,
+    immediate_eligible: false,
   },
   semantic_similarity: {
     name: 'semantic_similarity',
@@ -1487,7 +1483,7 @@ export const METRIC_DEFINITIONS: Record<string, AvailableMetric> = {
     supports_parameters: false,
     display_scale: '0-1',
     summable: false,
-    immediate_delayed: true,
+    immediate_eligible: false,
   },
 
   // Factuality Metrics
@@ -1509,7 +1505,8 @@ export const METRIC_DEFINITIONS: Record<string, AvailableMetric> = {
     },
     display_scale: '0-1',
     summable: false,
-    immediate_delayed: true,
+    // Factuality metrics never run on submit (metric_filters.BATCH_ONLY_METRICS).
+    immediate_eligible: false,
   },
   qags: {
     name: 'qags',
@@ -1522,7 +1519,8 @@ export const METRIC_DEFINITIONS: Record<string, AvailableMetric> = {
     supports_parameters: false,
     display_scale: '0-1',
     summable: false,
-    immediate_delayed: true,
+    // Factuality metrics never run on submit (metric_filters.BATCH_ONLY_METRICS).
+    immediate_eligible: false,
   },
   coherence: {
     name: 'coherence',
@@ -1535,7 +1533,8 @@ export const METRIC_DEFINITIONS: Record<string, AvailableMetric> = {
     supports_parameters: false,
     display_scale: '0-1',
     summable: false,
-    immediate_delayed: true,
+    // Factuality metrics never run on submit (metric_filters.BATCH_ONLY_METRICS).
+    immediate_eligible: false,
   },
 
   // Codes
@@ -1819,10 +1818,12 @@ export function getMetricSummable(key: string): boolean {
 
 /**
  * Whether a metric may run in immediate (post-submit) evaluation. A metric
- * opts out via `immediate_eligible: false` (an overlay's teacher-run-only
- * method); everything else (and any unregistered key) defaults to eligible.
- * The dispatcher (`immediate_eval_dispatch.immediate_configs`) is
- * authoritative; this lets the wizard mark a metric as "batch only".
+ * opts out via `immediate_eligible: false` (the semantic and factuality
+ * metrics, mirroring `metric_filters.BATCH_ONLY_METRICS`, or an overlay's
+ * teacher-run-only method); everything else (and any unregistered key)
+ * defaults to eligible. The dispatcher
+ * (`immediate_eval_dispatch.immediate_configs`) is authoritative; this lets
+ * the evaluation setup mark a metric as "batch only".
  */
 export function isMetricImmediateEligible(key: string): boolean {
   const def = getMetricDefinitions()[key]
@@ -1830,9 +1831,9 @@ export function isMetricImmediateEligible(key: string): boolean {
 }
 
 /**
- * Whether a metric's result arrives after the others in immediate
- * evaluation, because it runs on the evaluation lane
- * (`immediate_delayed: true`, mirrors `metric_filters.HEAVY_METRICS`).
+ * @deprecated Always false for the platform's metrics since core 2.118: no
+ * metric arrives later on submit any more. Kept for overlays that still
+ * import it.
  */
 export function isMetricImmediateDelayed(key: string): boolean {
   const def = getMetricDefinitions()[key]

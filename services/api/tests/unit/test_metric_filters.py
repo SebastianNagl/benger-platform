@@ -8,6 +8,9 @@ metrics in tiles.
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 from metric_filters import (
     GRADE_POINT_LIFT_BASES,
     blob_awaits_release,
@@ -179,32 +182,65 @@ class TestReleasePredicates:
         assert blob_awaits_release({"value": 0.6, "details": {"review": {"status": "released"}}}) is False
 
 
-def test_every_automatic_metric_is_immediate_eligible():
-    """The grading on submit runs semantic metrics too (on the evaluation
-    lane); a person's Korrektur and corpus-based MoverScore never run on
-    submit."""
-    from metric_filters import HEAVY_METRICS, is_heavy_metric, is_immediate_eligible
+def _contract(name: str) -> Path:
+    """services/shared/contracts/... in a checkout, /shared/contracts/... in
+    the Docker test runner (which mounts services/shared at /shared)."""
+    parents = Path(__file__).resolve().parents
+    candidates = [parents[3] / "shared"] if len(parents) > 3 else []
+    candidates.append(Path("/shared"))
+    for shared in candidates:
+        file = shared / "contracts" / name
+        if file.is_file():
+            return file
+    raise AssertionError(f"contract {name} not found: mount services/shared at /shared")
 
-    for metric in sorted(HEAVY_METRICS):
-        assert is_heavy_metric(metric)
-        assert is_immediate_eligible(metric)
-    for metric in ("bleu", "exact_match", "accuracy", "llm_judge_custom", "text_pattern"):
-        assert is_immediate_eligible(metric)
-        assert not is_heavy_metric(metric)
+
+def test_semantic_and_factuality_metrics_are_batch_only():
+    """No metric of the Semantic or Factuality group runs in a grading on
+    submit; the frontend registry mirrors the set through the shared
+    contract."""
+    from metric_filters import (
+        BATCH_ONLY_METRICS,
+        FACTUALITY_METRICS,
+        SEMANTIC_METRICS,
+        is_immediate_eligible,
+    )
+
+    contract = json.loads(
+        _contract("batch_only_metrics/metrics.json").read_text(encoding="utf-8")
+    )["metrics"]
+    assert len(contract) == len(set(contract))
+    assert set(contract) == BATCH_ONLY_METRICS == SEMANTIC_METRICS | FACTUALITY_METRICS
+    assert SEMANTIC_METRICS == {
+        "bertscore",
+        "moverscore",
+        "semantic_similarity",
+        "word_mover_legacy",
+    }
+    assert FACTUALITY_METRICS == {"factcc", "qags", "coherence"}
+    for metric in sorted(BATCH_ONLY_METRICS):
+        assert not is_immediate_eligible(metric), metric
+
+
+def test_other_automatic_metrics_are_immediate_eligible():
+    """Deterministic metrics and LLM judges still run on submit; a person's
+    Korrektur never does."""
+    from metric_filters import is_immediate_eligible
+
+    for metric in ("bleu", "rouge", "exact_match", "accuracy", "llm_judge_custom", "text_pattern"):
+        assert is_immediate_eligible(metric), metric
     assert not is_immediate_eligible("korrektur_falloesung")
     assert not is_immediate_eligible("")
     assert not is_immediate_eligible(None)
 
 
-def test_moverscore_needs_a_batch_corpus():
-    """Zhao et al. (2019) weight tokens by IDF over a corpus of answers, so a
-    single submission cannot be scored on submit; the historical
-    word-level metric needs no corpus and still runs on the evaluation lane."""
-    from metric_filters import is_heavy_metric, is_immediate_eligible
+def test_word_mover_legacy_only_labels_historical_results():
+    from metric_filters import HISTORICAL_METRICS, is_historical_metric
 
-    assert not is_immediate_eligible("moverscore")
-    assert is_immediate_eligible("word_mover_legacy")
-    assert is_heavy_metric("word_mover_legacy")
+    assert HISTORICAL_METRICS == {"word_mover_legacy"}
+    assert is_historical_metric("word_mover_legacy")
+    assert not is_historical_metric("moverscore")
+    assert not is_historical_metric(None)
 
 
 def test_grade_bearing_rows_are_judges_korrektur_and_human_runs():

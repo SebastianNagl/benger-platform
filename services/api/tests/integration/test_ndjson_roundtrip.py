@@ -428,6 +428,50 @@ class TestNDJSONRoundtrip:
         assert imported.is_private is False
         assert imported.origin is None
 
+    def test_import_moves_a_legacy_moverscore_selection(
+        self, test_db, test_org, full_project
+    ):
+        """An export from before migration 183 still selects the legacy
+        word-level MoverScore; the imported project selects the paper
+        ``moverscore`` as a migrated one does."""
+        project, admin = full_project
+        data = json.loads(
+            "".join(stream_comprehensive_project_data_json(test_db, project.id))
+        )
+        data["project"]["evaluation_config"] = {
+            "selected_methods": {"loesung": {"automated": ["word_mover_legacy"]}},
+            "evaluation_configs": [
+                {
+                    "id": "mover-1",
+                    "metric": "word_mover_legacy",
+                    "display_name": "Word-level mover distance (legacy)",
+                    "prediction_fields": ["__all_model__"],
+                    "reference_fields": ["musterlösung"],
+                }
+            ],
+        }
+
+        new_pid = run_full_project_import(
+            test_db,
+            io.BytesIO(json.dumps(data).encode("utf-8")),
+            admin.id,
+            organization_id=test_org.id,
+        )["project_id"]
+
+        imported = test_db.query(Project).filter(Project.id == new_pid).one()
+        config = imported.evaluation_config
+        assert "word_mover_legacy" not in json.dumps(config)
+        assert config["selected_methods"] == {"loesung": {"automated": ["moverscore"]}}
+        assert config["evaluation_configs"] == [
+            {
+                "id": "mover-1-zhao2019",
+                "metric": "moverscore",
+                "display_name": "MoverScore (Zhao et al., 2019)",
+                "prediction_fields": ["__all_model__"],
+                "reference_fields": ["musterlösung"],
+            }
+        ]
+
     def test_ndjson_matches_comprehensive_import(self, test_db, full_project):
         """Importing the NDJSON export and importing the comprehensive-JSON export
         of the same project must yield identical entity counts — proof the two

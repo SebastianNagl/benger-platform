@@ -2559,6 +2559,9 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
                           defaultsMode={evalDefaultsMode}
                           customTemp={evalDefaultTemperature}
                           customMaxTokens={evalDefaultMaxTokens}
+                          immediateEvaluation={
+                            evaluationSettings.immediate_evaluation_enabled
+                          }
                         />
                       </SubSection>
 

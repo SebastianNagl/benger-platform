@@ -2,12 +2,14 @@
  * @jest-environment jsdom
  */
 
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import DataProtectionPage from '../page'
+
+const mockTexts: Record<string, string> = {}
 
 jest.mock('@/contexts/I18nContext', () => ({
   useI18n: () => ({
-    t: (key: string) => key,
+    t: (key: string) => mockTexts[key] ?? key,
   }),
 }))
 
@@ -122,5 +124,71 @@ describe('DataProtectionPage', () => {
     expect(
       screen.getByText('legal.dataProtection.controllerInfo'),
     ).toBeInTheDocument()
+  })
+
+  describe('contact address', () => {
+    afterEach(() => {
+      for (const key of Object.keys(mockTexts)) delete mockTexts[key]
+    })
+
+    it('keeps the line breaks of the data protection officer address', () => {
+      mockTexts['legal.dataProtection.contact'] = 'Kontakt'
+      mockTexts['legal.dataProtection.contactText'] =
+        'Bitte wende dich an:\n\nTechnische Universität München\nArcisstraße 21\n80333 München'
+      render(<DataProtectionPage />)
+
+      const paragraph = screen.getByText('Kontakt')
+        .nextElementSibling as HTMLElement
+      const lines = paragraph.innerHTML
+        .split('<br>')
+        .map((part) => part.replace(/<[^>]+>/g, ''))
+      expect(lines).toEqual([
+        'Bitte wende dich an:',
+        '',
+        'Technische Universität München',
+        'Arcisstraße 21',
+        '80333 München',
+      ])
+    })
+  })
+
+  describe('markdown in list texts', () => {
+    afterEach(() => {
+      for (const key of Object.keys(mockTexts)) delete mockTexts[key]
+    })
+
+    it('renders "- " lines as list items and **text** as bold, without raw markers', () => {
+      mockTexts['legal.dataProtection.rightsText'] =
+        'Du hast folgende Rechte:\n- **Auskunftsrecht** (Art. 15 DSGVO): Auskunft verlangen\n- **Löschungsrecht** (Art. 17 DSGVO): Löschung verlangen'
+      mockTexts['legal.dataProtection.dataSharingText'] =
+        'Nur in folgenden Fällen:\n- Wenn gesetzlich erforderlich\n- Mit deiner Einwilligung'
+      const { container } = render(<DataProtectionPage />)
+
+      expect(screen.getByText('Du hast folgende Rechte:').tagName).toBe('P')
+      const rights = screen
+        .getByText('Auskunftsrecht')
+        .closest('ul') as HTMLElement
+      const rightItems = within(rights).getAllByRole('listitem')
+      expect(rightItems.map((li) => li.textContent)).toEqual([
+        'Auskunftsrecht (Art. 15 DSGVO): Auskunft verlangen',
+        'Löschungsrecht (Art. 17 DSGVO): Löschung verlangen',
+      ])
+      expect(screen.getByText('Auskunftsrecht').tagName).toBe('STRONG')
+      expect(screen.getByText('Löschungsrecht').tagName).toBe('STRONG')
+
+      const sharing = screen
+        .getByText('Wenn gesetzlich erforderlich')
+        .closest('ul') as HTMLElement
+      expect(
+        within(sharing)
+          .getAllByRole('listitem')
+          .map((li) => li.textContent),
+      ).toEqual(['Wenn gesetzlich erforderlich', 'Mit deiner Einwilligung'])
+
+      expect(container.textContent).not.toContain('**')
+      expect(container.textContent).not.toMatch(/(^|\s)- /)
+      // A list may not sit inside a paragraph.
+      expect(container.querySelector('p ul')).toBeNull()
+    })
   })
 })

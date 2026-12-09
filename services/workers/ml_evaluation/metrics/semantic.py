@@ -24,25 +24,22 @@ def bertscore_options(parameters: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def moverscore_computer(parameters, *, legacy=False):
+def moverscore_computer(parameters):
     from ..sample_evaluator import _get_backend_selector
 
     selector = _get_backend_selector()
-    if legacy:
-        return selector.get_legacy_word_mover_computer()
     model = parameters.get("model_name")
     revision = parameters.get("revision")
     return (selector.get_moverscore_computer(model, revision)
             if model is not None or revision is not None else selector.get_moverscore_computer())
 
 
-def moverscore_options(parameters, *, legacy=False):
+def moverscore_options(parameters):
     options = {"n_gram": parameters.get("n_gram", 1),
                "remove_subwords": parameters.get("remove_subwords", True)}
-    if not legacy:
-        for key in ("stop_words", "idf_context"):
-            if key in parameters:
-                options[key] = parameters[key]
+    for key in ("stop_words", "idf_context"):
+        if key in parameters:
+            options[key] = parameters[key]
     return options
 
 
@@ -101,8 +98,8 @@ def compute_semantic_metric(
             )
             return float(F1.mean().item())
 
-    elif metric_name in ("moverscore", "word_mover_legacy"):
-        # Contextual paper MoverScore, or the separately named historical metric.
+    elif metric_name == "moverscore":
+        # Contextual paper MoverScore (Zhao et al., 2019).
         if not gt_str or not gt_str.strip():
             raise ValueError("MoverScore requires non-empty ground truth text")
         if not pred_str or not pred_str.strip():
@@ -110,10 +107,9 @@ def compute_semantic_metric(
         if len(gt_str.strip()) < 3 or len(pred_str.strip()) < 3:
             raise ValueError("MoverScore requires text longer than 3 characters")
 
-        legacy = metric_name == "word_mover_legacy"
-        computer = moverscore_computer(parameters, legacy=legacy)
+        computer = moverscore_computer(parameters)
         scores = computer.compute_moverscore(
-            [gt_str], [pred_str], **moverscore_options(parameters, legacy=legacy)
+            [gt_str], [pred_str], **moverscore_options(parameters)
         )
         return float(scores[0]) if scores else 0.0
 

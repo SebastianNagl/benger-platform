@@ -56,30 +56,6 @@ class BERTScoreBackend(ABC):
         """Check if this backend is available."""
 
 
-class EMDBackend(ABC):
-    """Abstract base for Earth Mover Distance computation."""
-
-    @abstractmethod
-    def compute_emd(
-        self, source_weights: np.ndarray, target_weights: np.ndarray, distance_matrix: np.ndarray
-    ) -> float:
-        """
-        Compute Earth Mover Distance.
-
-        Args:
-            source_weights: Distribution weights for source (sums to 1)
-            target_weights: Distribution weights for target (sums to 1)
-            distance_matrix: Cost matrix [n_source, n_target]
-
-        Returns:
-            EMD distance value
-        """
-
-    @abstractmethod
-    def is_available(self) -> bool:
-        """Check if this backend is available."""
-
-
 class QAGSBackend(ABC):
     """
     Abstract base for QAGS (Question Answering for Generation Scoring).

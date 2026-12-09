@@ -509,10 +509,26 @@ describe('StepEvaluationMethods — stored fields spelled unlike the options', (
 })
 
 describe('StepEvaluationMethods - methods of the grading on submit', () => {
-  it('does not mark a semantic metric as batch only', () => {
-    setup([], { immediateEvaluationEnabled: true })
-    expect(screen.getByTestId('wizard-metric-bertscore')).toBeInTheDocument()
+  it.each(['bertscore', 'semantic_similarity', 'factcc', 'qags', 'coherence'])(
+    'marks %s as batch only: it never runs on submit',
+    (metric) => {
+      // metric_filters.BATCH_ONLY_METRICS: the semantic and factuality
+      // metrics run in batch evaluation only.
+      setup([], { immediateEvaluationEnabled: true })
+      expect(screen.getByTestId(`metric-batch-only-${metric}`)).toHaveAttribute(
+        'title',
+        'projects.creation.wizard.step7.batchOnlyHint',
+      )
+    },
+  )
+
+  it('marks no metric without immediate evaluation, and no lexical one with it', () => {
+    const without = setup([], { immediateEvaluationEnabled: false })
     expect(screen.queryByTestId('metric-batch-only-bertscore')).toBeNull()
+    without.unmount()
+    setup([], { immediateEvaluationEnabled: true })
+    expect(screen.getByTestId('wizard-metric-bleu')).toBeInTheDocument()
+    expect(screen.queryByTestId('metric-batch-only-bleu')).toBeNull()
   })
 
   it('marks corpus-based MoverScore as batch only and says why', () => {

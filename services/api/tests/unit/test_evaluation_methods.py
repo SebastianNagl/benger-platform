@@ -488,9 +488,9 @@ class TestGapFillingRowIds:
         """``bertscore`` never runs on submit; a teacher's later run is how
         its score reaches the student, so its batch row fills the gap. The
         tier and official-config rules still apply to the judge configs."""
-        heavy = {"id": "sem", "metric": "bertscore", "prediction_fields": ["human:loesung"],
-                 "reference_fields": ["task.musterloesung"]}
-        project = SimpleNamespace(evaluation_config={"evaluation_configs": [*self.CONFIGS, heavy]})
+        semantic = {"id": "sem", "metric": "bertscore", "prediction_fields": ["human:loesung"],
+                    "reference_fields": ["task.musterloesung"]}
+        project = SimpleNamespace(evaluation_config={"evaluation_configs": [*self.CONFIGS, semantic]})
         rows = [
             {**self._row("sem", "sem", "batch", minutes=5),
              "metrics": {"bertscore": {"value": 0.7}}},

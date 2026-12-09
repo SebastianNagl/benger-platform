@@ -13,8 +13,6 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 from ml_evaluation import sample_evaluator as se
-from ml_evaluation.backends.emd_backend import POTEMDBackend
-from ml_evaluation.backends.word_mover_legacy import LegacyWordMoverComputer
 from ml_evaluation.backends.onnx_backend import ONNXBERTScoreBackend
 from ml_evaluation.backends.torch_backend import TorchBERTScoreBackend
 
@@ -138,34 +136,14 @@ def test_onnx_rejects_saved_controls_before_loading(
         compute(evaluator, route, "bertscore", "reference", "candidate", controls)
 
 
-@pytest.fixture
-def moverscore_selector(monkeypatch):
-    computer = LegacyWordMoverComputer()
-    computer._embedding_backend = FixtureEmbeddings()
-    computer._emd_backend = POTEMDBackend()
-    monkeypatch.setattr(
-        se, "_get_backend_selector", lambda: SimpleNamespace(get_legacy_word_mover_computer=lambda: computer)
-    )
-    return computer
-
-
 @pytest.mark.parametrize("route", ["scalar", "registry"])
-@pytest.mark.parametrize("parameters", [None, {}, {"n_gram": 1, "remove_subwords": True}])
-@pytest.mark.parametrize("case", FIXTURE["moverscore"])
-def test_moverscore_defaults(evaluator, moverscore_selector, route, parameters, case):
-    assert compute(
-        evaluator, route, "word_mover_legacy", case["reference"], case["prediction"], parameters
-    ) == pytest.approx(case["score"], abs=1e-8)
+def test_the_historical_word_mover_label_is_never_computed(evaluator, monkeypatch, route):
+    """word_mover_legacy only labels historical results (migrations 182 and
+    183): neither scoring route computes it, and no model is loaded."""
 
+    def unexpected_selector():
+        pytest.fail("A historical metric must fail before any backend is chosen")
 
-@pytest.mark.parametrize("route", ["scalar", "registry"])
-@pytest.mark.parametrize("parameters", [{"n_gram": 2}, {"remove_subwords": False}])
-def test_moverscore_rejects_saved_controls_before_loading(
-    evaluator, moverscore_selector, monkeypatch, route, parameters
-):
-    def unexpected_load():
-        pytest.fail("Unsupported MoverScore controls must fail before loading a model")
-
-    monkeypatch.setattr(moverscore_selector, "_get_embedding_backend", unexpected_load)
-    with pytest.raises(ValueError, match="supports only n_gram=1 and remove_subwords=True"):
-        compute(evaluator, route, "word_mover_legacy", "reference", "candidate", parameters)
+    monkeypatch.setattr(se, "_get_backend_selector", unexpected_selector)
+    with pytest.raises(ValueError, match="word_mover_legacy"):
+        compute(evaluator, route, "word_mover_legacy", "reference", "candidate", {})
