@@ -28,7 +28,10 @@ jobs:
     # hard limit is 6h; 350 leaves margin. A module whose shard nears it gets
     # split (2026-10: llm_judge_evaluator reached 2724 mutants at ~7.5 s each
     # and timed out every night until the evidence check moved into its own
-    # module and shard).
+    # module and shard). 2026-12-05/07 it timed out again at 1906 mutants: its
+    # tests had started sleeping through the judge's 1 s retries (31 s a
+    # surviving mutant); tests/conftest.py now makes those waits instant and
+    # the run step caches bytecode before mutmut starts.
     timeout-minutes: 350
     strategy:
       fail-fast: false
@@ -99,9 +102,20 @@ jobs:
               # --runner overrides the setup.cfg default so each shard mutates its
               # module against ONLY that module tests. -o addopts= neutralizes
               # pytest.ini --cov-fail-under (else every mutant is a false kill).
+              RUNNER="python -m pytest -x -q --no-cov -o addopts= -p no:cacheprovider ${{ matrix.tests }}"
+              # Every mutant starts a fresh pytest. The image sets
+              # PYTHONDONTWRITEBYTECODE and ships the provider SDKs without .pyc,
+              # so each start recompiled ~3500 modules and the test files: about
+              # half of a mutant (llm_judge_evaluator: 8.7 s -> 6 s a run). One
+              # run with bytecode on caches them; mutmut runs keep it off, so the
+              # cache never holds a mutant. The mutated module loses its .pyc and
+              # is compiled from source on every run.
+              PYTHONDONTWRITEBYTECODE= $RUNNER
+              m="${{ matrix.module }}"
+              rm -f "$(dirname "$m")/__pycache__/$(basename "$m" .py)".*.pyc
               mutmut run \
-                --paths-to-mutate "${{ matrix.module }}" \
-                --runner "python -m pytest -x -q --no-cov -o addopts= -p no:cacheprovider ${{ matrix.tests }}" \
+                --paths-to-mutate "$m" \
+                --runner "$RUNNER" \
                 || true
               mutmut junitxml > mutmut.xml
               python scripts/mutation_gate.py \

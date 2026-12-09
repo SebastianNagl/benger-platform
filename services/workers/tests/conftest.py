@@ -178,6 +178,25 @@ def _instant_ai_backoff_sleep(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _instant_judge_retry_sleep(monkeypatch):
+    """Make the LLM judge's waits between attempts instant for every test.
+
+    ``ml_evaluation.llm_judge_evaluator`` waits through its module seam
+    ``_sleep`` (1 s after an unparseable or incomplete answer, jittered
+    backoff after a rate limit). Many judge tests answer with a mock that
+    misses scored steps, so each would sleep through two retries: 25 s of
+    the nightly mutation shard's 27 s test run, paid again for every one of
+    its ~1900 mutants (the shard outgrew its time limit, 2026-12-07).
+
+    sys.modules-only, like ``_instant_ai_backoff_sleep`` above. Tests that
+    check the waits re-patch ``_sleep`` with a recording mock; theirs wins.
+    """
+    judge = sys.modules.get("ml_evaluation.llm_judge_evaluator")
+    if judge is not None:
+        monkeypatch.setattr(judge, "_sleep", lambda _seconds: None)
+
+
+@pytest.fixture(autouse=True)
 def _platform_flags_on(request, monkeypatch):
     """Platform feature flags (core 2.75) are off by default, as in a fresh
     deployment; tests of a flagged feature opt in with
