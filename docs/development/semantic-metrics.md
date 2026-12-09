@@ -139,8 +139,9 @@ result reports the moved rows per metric as `relabelled_lowercased_results`.
 
 Deploy step after the rollout: migration 184 runs as a Helm pre-upgrade hook,
 while worker pods of the previous release may still finish batch runs and
-store new lowercased results under the fixed ids. Once every worker runs core
-2.119 or later, run once:
+store new lowercased results under the fixed ids. Run it once right after the
+rollout, when every worker runs core 2.119 or later and before new batch runs
+start:
 
 ```bash
 python /app/scripts/relabel_lowercased_semantic_results.py --dry-run
@@ -149,7 +150,10 @@ python /app/scripts/relabel_lowercased_semantic_results.py
 
 It applies the same details-based pass as the imports to every project with
 evaluation runs, commits per project and prints the moved task results per
-project and in total. It is idempotent, so a second run moves nothing.
+project and in total. It is idempotent, so a second run moves nothing. A
+config that already holds cased results (because it was run again on the new
+workers first) keeps its id, so those results stay with it; its lowercased
+rows still get the legacy ids. The imports follow the same rule.
 
 Saved selections keep the fixed metric. As in migration 183, a kept config
 gets a new id, `<old id>-cased`: a result belongs to a config through its id,

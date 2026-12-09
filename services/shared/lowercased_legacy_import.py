@@ -14,10 +14,11 @@ result's details decide (``metric_filters.is_cased_semantic_result``).
 project: the rows' keys move to the legacy ids, the run records of their
 runs follow (run metrics, metadata and config snapshots, judge-run
 snapshots, run metric rows) and the project's configs of those rows move to
-``<old id>-cased``. Rows computed on cased text, and rows already moved,
-are left alone, so the pass is idempotent. The post-rollout command
-``scripts/relabel_lowercased_semantic_results.py`` runs the same pass over
-every project, for rows that workers of the previous release stored after
+``<old id>-cased``, unless the config already holds cased results (then it
+keeps its id, so those results stay with it). Rows computed on cased text,
+and rows already moved, are left alone, so the pass is idempotent. The
+post-rollout command ``scripts/relabel_lowercased_semantic_results.py``
+runs the same pass over every project, for rows that workers of the previous release stored after
 migration 184.
 """
 
@@ -28,6 +29,7 @@ from sqlalchemy import or_
 
 from metric_filters import (
     LOWERCASED_LEGACY_METRICS,
+    is_cased_semantic_result,
     move_lowercased_selection,
     relabel_lowercased_record,
     relabel_lowercased_results,
@@ -68,7 +70,13 @@ def relabel_lowercased_imports(db, project_id: str) -> Dict[str, int]:
     counts: Dict[str, int] = {}
     touched_runs = set()
     touched_configs = set()
+    cased_configs = set()
     for row in rows:
+        if row.evaluation_config_id and any(
+            row.metrics.get(fixed) is not None and is_cased_semantic_result(fixed, row.metrics[fixed])
+            for fixed in LOWERCASED_LEGACY_METRICS
+        ):
+            cased_configs.add(row.evaluation_config_id)
         metrics, moved = relabel_lowercased_results(row.metrics)
         if not moved:
             continue
@@ -107,9 +115,18 @@ def relabel_lowercased_imports(db, project_id: str) -> Dict[str, int]:
         if legacy in legacy_types:
             metric_row.evaluation_type_id = legacy
 
+    for config_id in sorted(touched_configs & cased_configs):
+        logger.info(
+            "Project %s: config %s keeps its id because it already holds cased "
+            "BERTScore or Semantic Similarity results",
+            project_id,
+            config_id,
+        )
     project = db.query(Project).filter(Project.id == project_id).one_or_none()
     if project is not None and project.evaluation_config:
-        moved_config = move_lowercased_selection(project.evaluation_config, touched_configs)
+        moved_config = move_lowercased_selection(
+            project.evaluation_config, touched_configs - cased_configs
+        )
         if moved_config != project.evaluation_config:
             project.evaluation_config = moved_config
     db.flush()

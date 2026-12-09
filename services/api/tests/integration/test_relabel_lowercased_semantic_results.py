@@ -8,6 +8,10 @@ no scorer hash; a cased row records ``backend: "bert_score"`` and the hash
 (docs/development/semantic-metrics.md). The command must give the first the
 legacy id and move its config to ``<id>-cased``, leave the second alone, move
 nothing on a second run, and move nothing at all under ``--dry-run``.
+
+A config re-run on the new workers before the command ran (``bert-mixed``)
+holds both: its lowercased row gets the legacy id, but the config keeps its
+id, because renaming it would cut its cased rows off from it.
 """
 
 import uuid
@@ -46,6 +50,7 @@ def stored_rows(test_db, test_users):
             "evaluation_configs": [
                 {"id": "bert-old", "metric": "bertscore"},
                 {"id": "bert-new", "metric": "bertscore"},
+                {"id": "bert-mixed", "metric": "bertscore"},
             ]
         },
     )
@@ -62,7 +67,7 @@ def stored_rows(test_db, test_users):
         evaluation_type_ids=["bertscore"],
         metrics={"bert-old|answer|reference|bertscore": 0.31},
         status="completed",
-        samples_evaluated=2,
+        samples_evaluated=4,
         created_by=admin.id,
     )
     test_db.add(run)
@@ -73,21 +78,26 @@ def stored_rows(test_db, test_users):
     test_db.add(judge)
     test_db.flush()
     rows = {}
-    for config_id, metrics in (("bert-old", LOWERCASED), ("bert-new", CASED)):
+    for key, config_id, metrics in (
+        ("old", "bert-old", LOWERCASED),
+        ("new", "bert-new", CASED),
+        ("mixed-lowercased", "bert-mixed", LOWERCASED),
+        ("mixed-cased", "bert-mixed", CASED),
+    ):
         row = TaskEvaluation(
             id=_uid(),
             evaluation_id=run.id,
             judge_run_id=judge.id,
             task_id=task.id,
             evaluation_config_id=config_id,
-            field_name=f"{config_id}|answer|reference",
+            field_name=f"{config_id}|{key}|reference",
             answer_type="text",
             ground_truth="Der Vertrag ist wirksam.",
             prediction="Der Vertrag ist gültig.",
             metrics=metrics,
         )
         test_db.add(row)
-        rows[config_id] = row
+        rows[key] = row
     test_db.commit()
     return project, rows
 
@@ -95,35 +105,51 @@ def stored_rows(test_db, test_users):
 def _state(test_db, project, rows):
     test_db.expire_all()
     configs = test_db.get(Project, project.id).evaluation_config["evaluation_configs"]
+    stored = {key: test_db.get(TaskEvaluation, row.id) for key, row in rows.items()}
     return (
-        test_db.get(TaskEvaluation, rows["bert-old"].id).metrics,
-        test_db.get(TaskEvaluation, rows["bert-new"].id).metrics,
+        {key: row.metrics for key, row in stored.items()},
+        {key: row.evaluation_config_id for key, row in stored.items()},
         [c["id"] for c in configs],
     )
+
+
+ROW_CONFIGS = {
+    "old": "bert-old",
+    "new": "bert-new",
+    "mixed-lowercased": "bert-mixed",
+    "mixed-cased": "bert-mixed",
+}
+LEGACY = {
+    "bertscore_lowercased_legacy": {
+        "value": 0.31,
+        "method": "bertscore_lowercased_legacy",
+        "details": {"backend": "pytorch"},
+    }
+}
 
 
 def test_dry_run_moves_nothing(test_db, stored_rows, capsys):
     project, rows = stored_rows
     assert main(["--dry-run"], db=test_db) == 0
-    assert _state(test_db, project, rows) == (LOWERCASED, CASED, ["bert-old", "bert-new"])
-    assert f"project={project.id}: {{'bertscore': 1}}" in capsys.readouterr().out
+    assert _state(test_db, project, rows) == (
+        {"old": LOWERCASED, "new": CASED, "mixed-lowercased": LOWERCASED, "mixed-cased": CASED},
+        ROW_CONFIGS,
+        ["bert-old", "bert-new", "bert-mixed"],
+    )
+    assert f"project={project.id}: {{'bertscore': 2}}" in capsys.readouterr().out
 
 
 def test_moves_lowercased_rows_once(test_db, stored_rows, capsys):
     project, rows = stored_rows
     assert main([], db=test_db) == 0
-    lowercased, cased, config_ids = _state(test_db, project, rows)
-    assert lowercased == {
-        "bertscore_lowercased_legacy": {
-            "value": 0.31,
-            "method": "bertscore_lowercased_legacy",
-            "details": {"backend": "pytorch"},
-        }
-    }
-    assert cased == CASED
-    assert config_ids == ["bert-old-cased", "bert-new"]
-    assert f"project={project.id}: {{'bertscore': 1}}" in capsys.readouterr().out
+    after = _state(test_db, project, rows)
+    assert after == (
+        {"old": LEGACY, "new": CASED, "mixed-lowercased": LEGACY, "mixed-cased": CASED},
+        ROW_CONFIGS,
+        ["bert-old-cased", "bert-new", "bert-mixed"],
+    )
+    assert f"project={project.id}: {{'bertscore': 2}}" in capsys.readouterr().out
 
     assert main([], db=test_db) == 0
-    assert _state(test_db, project, rows) == (lowercased, CASED, config_ids)
+    assert _state(test_db, project, rows) == after
     assert f"project={project.id}" not in capsys.readouterr().out
