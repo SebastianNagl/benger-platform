@@ -77,6 +77,9 @@ class TestTextUnits:
             "Smith v. Acme Corp: Judge Miller held that the claim of the plaintiff is barred."
         ) == "en"
 
+    def test_words_shared_by_both_languages_do_not_count_as_english(self):
+        assert detect_language("Was K an V und an M zahlt, ist nicht offen.") == "de"
+
     def test_undecided_without_enough_function_words(self):
         assert detect_language("K gegen V") is None
         assert detect_language("Kaufvertrag gemäß § 433 BGB") is None
@@ -338,6 +341,25 @@ class TestQAGSPipeline:
         assert windowed is True
         assert "<hl> 500 Euro <hl>" in window
         assert len(tokenizer(window)["input_ids"]) <= qags_impl.QG_MAX_INPUT
+
+    def test_window_keeps_every_sentence_that_fits(self, monkeypatch):
+        """Seven four-word sentences, the answer in the middle one, room for
+        five: the window is the five sentences around the answer."""
+
+        class WordTokenizer:
+            def __call__(self, text):
+                return {"input_ids": text.split()}
+
+        monkeypatch.setattr(qags_impl, "QG_MAX_INPUT", 5 * 4 + 2)
+        names = ["eins", "zwei", "drei", "vier", "fünf", "sechs", "sieben"]
+        text = " ".join(f"Das ist Satz {name}." for name in names)
+        start = text.index("vier")
+        window, windowed = qags_impl.qg_input(WordTokenizer(), text, start, start + len("vier"))
+        assert windowed is True
+        assert window == (
+            "Das ist Satz zwei. Das ist Satz drei. Das ist Satz <hl> vier <hl>. "
+            "Das ist Satz fünf. Das ist Satz sechs."
+        )
 
     @pytest.mark.timeout(1800)
     def test_german_pairs(self):

@@ -191,11 +191,14 @@ def qg_input(tokenizer, text: str, start: int, end: int) -> Tuple[str, bool]:
     grown = True
     while grown:
         grown = False
-        for low_next, high_next in ((low - 1, high), (low, high + 1)):
-            if 0 <= low_next and high_next < len(sentences):
-                candidate = highlighted(sentences[low_next][0], sentences[high_next][1])
-                if fits(candidate):
-                    low, high, window, grown = low_next, high_next, candidate, True
+        if low > 0:
+            candidate = highlighted(sentences[low - 1][0], sentences[high][1])
+            if fits(candidate):
+                low, window, grown = low - 1, candidate, True
+        if high + 1 < len(sentences):
+            candidate = highlighted(sentences[low][0], sentences[high + 1][1])
+            if fits(candidate):
+                high, window, grown = high + 1, candidate, True
     if not fits(window):
         # One sentence longer than the model's input: keep the answer and
         # as much text on each side as fits.

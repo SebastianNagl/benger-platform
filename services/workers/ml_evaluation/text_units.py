@@ -23,8 +23,8 @@ import threading
 from typing import Dict, List, Optional
 
 #: Function words that occur in almost every sentence of one language and
-#: are not words of the other (so no "in", "an", "so", "was", "will", "die"
-#: is kept because English has no such word).
+#: are not frequent words of the other, so "in", "an", "so", "was" and
+#: "will" are in neither list ("die" stays German: it is rare in English).
 _FUNCTION_WORDS: Dict[str, frozenset] = {
     "de": frozenset(
         """
@@ -38,9 +38,9 @@ _FUNCTION_WORDS: Dict[str, frozenset] = {
     "en": frozenset(
         """
         the and is are not of to that it for with as on be by this these those
-        was were has have had from which who whom whose shall would should
+        were has have had from which who whom whose shall would should
         could can may must their its they he she we or but if than then
-        there been being does did an at
+        there been being does did at
         """.split()
     ),
 }
