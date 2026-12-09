@@ -8,7 +8,6 @@ models as stored.
 
 import json
 from pathlib import Path
-from types import SimpleNamespace
 
 import numpy as np
 import pytest

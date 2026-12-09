@@ -1897,7 +1897,7 @@ class TestBackendSelector:
                 "ml_evaluation.backends.onnx_backend.ONNXEmbeddingBackend",
                 return_value=mock_backend,
             ) as MockONNX:
-                result = selector.get_embedding_backend(model_name="custom-model")
+                selector.get_embedding_backend(model_name="custom-model")
                 MockONNX.assert_called_with("custom-model")
 
     def test_get_qags_onnx_path(self):

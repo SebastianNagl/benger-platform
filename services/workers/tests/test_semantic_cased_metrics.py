@@ -11,7 +11,6 @@ cased text. docs/development/semantic-metrics.md describes the methods.
 
 import numpy as np
 import pytest
-from ml_evaluation import sample_evaluator as se
 from ml_evaluation.sample_evaluator import SampleEvaluator
 
 REFERENCE = (
