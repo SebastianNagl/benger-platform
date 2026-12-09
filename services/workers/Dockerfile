@@ -11,7 +11,12 @@
 # py313-cpu-r2: first base that runs as uid 1000 and bakes the lang="de"
 # BERTScore model (bert-base-multilingual-cased) under HF_HOME=/opt/hf with
 # HF_HUB_OFFLINE=1, instead of roberta-large under /root/.cache.
-ARG WORKERS_BASE_IMAGE=ghcr.io/sebastiannagl/benger-platform/workers-base:py313-cpu-r2
+# py313-cpu-r3: the base bakes every pinned checkpoint the metrics load
+# (MoverScore, FactCC, SummaC-ZS, QAGS) once, and no longer carries the
+# models nothing loads (t5-small, distilbert-base-cased-distilled-squad, the
+# unpinned FactCC and vitc copies), unused NLTK data or gcc/g++. This image
+# adds no model layers of its own.
+ARG WORKERS_BASE_IMAGE=ghcr.io/sebastiannagl/benger-platform/workers-base:py313-cpu-r3
 FROM ${WORKERS_BASE_IMAGE} AS app
 
 # The base ends as uid 1000; the install steps below need root.
@@ -33,15 +38,6 @@ WORKDIR /app
 # lock does not list (pip, uv) alone.
 COPY pyproject.toml uv.lock ./
 RUN pip install --no-cache-dir uv==0.11.28 && UV_PROJECT_ENVIRONMENT=/usr/local uv sync --locked --no-dev --no-install-project --inexact --no-cache
-
-# MoverScore's pinned default model (ml_evaluation/backends/moverscore_impl.py
-# DEFAULT_MODEL/DEFAULT_REVISION). The py313-cpu-r2 base does not bake it and
-# pods run with HF_HUB_OFFLINE=1, so fetch it here, before the code layer.
-RUN HF_HOME=/opt/hf HF_HUB_OFFLINE=0 python -c "\
-from huggingface_hub import snapshot_download; \
-snapshot_download('bert-base-multilingual-uncased', revision='7cbf9a625e29989f6b9c6c2fa68234c304f7e38f', \
-    allow_patterns=['config.json', 'vocab.txt', 'tokenizer_config.json', 'model.safetensors'])" \
-    && chown -R 1000:1000 /opt/hf
 
 # Copy application code (this is the only layer that changes on code commits),
 # owned by the runtime uid. .dockerignore keeps tests/ and local state out.

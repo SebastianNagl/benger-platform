@@ -17,8 +17,8 @@ test_llm_judge_evaluator.py, or test_ml_evaluation_deep_coverage.py:
 - ``_evaluate_single_criterion`` — the exception-retry path with the
   classify_error_type import-fallback to "unknown", and backoff sleep.
 
-The AI service is a MagicMock; no real provider call is ever made. ``time.sleep``
-is patched so backoff branches don't actually wait. Mirrors the idioms in
+The AI service is a MagicMock; no real provider call is ever made. The judge's
+``_sleep`` seam is patched so backoff branches don't actually wait. Mirrors the idioms in
 test_llm_judge_evaluator_branches.py.
 """
 
@@ -26,7 +26,6 @@ import os
 import sys
 from unittest.mock import MagicMock, patch
 
-import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -153,7 +152,7 @@ class TestSingleCriterionExceptionPath:
     def test_exception_retries_then_returns_failure_dict(self):
         ev = _make_evaluator(max_retries=2)
         ev.ai_service.generate.side_effect = RuntimeError("network blip")
-        with patch("time.sleep") as sleep:
+        with patch("ml_evaluation.llm_judge_evaluator._sleep") as sleep:
             result = ev._evaluate_single_criterion("ctx", "gt", "pred", "helpfulness")
         assert result is not None
         assert result["error"] is True
@@ -202,7 +201,7 @@ class TestEvaluatePairwiseExtra:
     def test_exception_retries_then_returns_tie(self):
         ev = _make_evaluator(max_retries=2)
         ev.ai_service.generate.side_effect = RuntimeError("boom")
-        with patch("time.sleep") as sleep:
+        with patch("ml_evaluation.llm_judge_evaluator._sleep") as sleep:
             result = ev.evaluate_pairwise("ctx", "gt", "a", "b", "helpfulness")
         assert result == {
             "preference": "TIE",
@@ -252,7 +251,7 @@ class TestMultidimAutoBindSkips:
     def test_exception_path_returns_failure_dict(self):
         ev = self._multidim_evaluator(max_retries=2)
         ev.ai_service.generate_structured.side_effect = RuntimeError("provider exploded")
-        with patch("time.sleep") as sleep:
+        with patch("ml_evaluation.llm_judge_evaluator._sleep") as sleep:
             result = ev._evaluate_multidim_single_call("ctx", "gt", "pred")
         assert result["error"] is True
         assert result["error_message"] == "provider exploded"

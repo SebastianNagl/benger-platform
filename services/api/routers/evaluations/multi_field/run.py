@@ -268,8 +268,8 @@ def run_evaluation(
                 detail="No evaluation configurations provided",
             )
 
-        # A metric that only labels historical results (word_mover_legacy) is
-        # never computed again, so a run naming one is refused (422).
+        # A metric that only labels historical results is never computed
+        # again, so a run naming one is refused (422).
         from routers.evaluations.config import reject_historical_metric
 
         for config in request.evaluation_configs:

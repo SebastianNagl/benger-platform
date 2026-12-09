@@ -18,6 +18,16 @@ backs the leaderboard SQL twin. The two are intentionally not merged here.
 from typing import Any
 
 
+def run_metric_scores(metrics: Any) -> dict:
+    """An evaluation run's ``metrics`` as the dict of scores it normally is.
+
+    Two backfill runs of the development data (model ``wm-semantic-backfill``)
+    stored a list of metric names instead; such a value, or any other
+    non-dict, holds no scores and reads as an empty dict, so the run counts
+    without crashing the endpoints that iterate its scores."""
+    return metrics if isinstance(metrics, dict) else {}
+
+
 def coerce_metric_value(val: Any) -> float | None:
     """Accept either the legacy bare-float persistence shape OR the
     ``{"value": float|dict, "details": {...}}`` shape produced by

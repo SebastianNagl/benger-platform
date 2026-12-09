@@ -14,7 +14,7 @@ Implements all 44 metrics from EvaluationMethodSelector:
 - Ranking: weighted_kappa, spearman_correlation, kendall_tau, ndcg, map
 - Lexical: bleu, rouge, meteor, chrf, edit_distance
 - Semantic: bertscore, moverscore, semantic_similarity
-- Factuality: factcc, qags, coherence
+- Factuality: factcc, summac_zs, qags; discourse: coherence
 - Structured: json_accuracy, schema_validation, field_accuracy
 - Span: span_exact_match, iou, partial_match, boundary_accuracy
 - Hierarchical: hierarchical_f1, path_accuracy, lca_accuracy
@@ -24,15 +24,13 @@ import logging
 import platform
 import time
 import uuid
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
 
 # Platform detection for backend selection
 IS_ARM64 = platform.machine().lower() in ('arm64', 'aarch64')
 
-# NLTK imports - REQUIRED for BLEU, METEOR, coherence
+# NLTK imports - REQUIRED for BLEU and METEOR
 import nltk
-import numpy as np
-from nltk.tokenize import sent_tokenize
 
 # =============================================================================
 # REQUIRED DEPENDENCIES - All imports must succeed for scientific rigor
@@ -46,7 +44,6 @@ except LookupError:
     nltk.download('wordnet', quiet=True)
     nltk.download('omw-1.4', quiet=True)
 
-# Download additional resources for coherence
 # Catch both LookupError (not found) and BadZipFile (corrupted data)
 import zipfile
 
@@ -62,9 +59,6 @@ def _ensure_nltk_data(resource: str, packages: list):
 
 _ensure_nltk_data('tokenizers/punkt', ['punkt'])
 _ensure_nltk_data('tokenizers/punkt_tab', ['punkt_tab'])
-_ensure_nltk_data('taggers/averaged_perceptron_tagger', ['averaged_perceptron_tagger'])
-_ensure_nltk_data('taggers/averaged_perceptron_tagger_eng', ['averaged_perceptron_tagger_eng'])
-_ensure_nltk_data('chunkers/maxent_ne_chunker', ['maxent_ne_chunker', 'words'])
 
 # ROUGE / SacreBLEU / scikit-learn / scipy / jsonschema availability markers.
 # The concrete imports now live in the per-metric modules that actually use
@@ -76,55 +70,15 @@ SKLEARN_AVAILABLE = True
 SCIPY_AVAILABLE = True
 JSONSCHEMA_AVAILABLE = True
 
-# Heavy ML libs (bert_score, sentence-transformers, transformers, torch) are
-# imported LAZILY via the module-level __getattr__ below — NOT at module top.
-# Rationale: `import tasks` must stay cheap (~1.7s, no ML). The beat scheduler
-# and the api import the Celery app but never compute neural metrics; an eager
-# ~7s/500Mi ML load here breaks the beat's 15s startup probe and slows every
-# deploy. The libs ARE installed (required), so the capability flags stay True;
-# the actual import happens on first use inside the metric functions.
+# Heavy ML libs (bert_score, sentence-transformers, transformers, torch,
+# spaCy) are imported LAZILY, never at module top: every neural metric loads
+# them inside its backend module (backends/bertscore_impl.py,
+# backends/torch_backend.py, backends/moverscore_impl.py and the factuality
+# backends through backends/hf_models.py). Rationale: `import tasks` must stay
+# cheap (~1.7s, no ML). The beat scheduler and the api import the Celery app
+# but never compute neural metrics; an eager ~7s/500Mi ML load here breaks the
+# beat's 15s startup probe and slows every deploy.
 BERTSCORE_AVAILABLE = True
-SENTENCE_TRANSFORMERS_AVAILABLE = True
-_sentence_transformer_model = None  # Lazy-loaded
-
-
-# Heavy ML symbols are module globals (so they resolve as bare names inside the
-# metric functions and stay monkeypatchable in tests) but bound LAZILY — None
-# until the first metric computation calls _load_heavy(). Importing this module,
-# and transitively `import tasks`, must NOT pay the ~7s/500Mi neural-ML cost.
-bert_score_compute = None
-SentenceTransformer = None
-st_util = None
-BertForSequenceClassification = None
-BertTokenizer = None
-torch = None
-
-
-def _load_heavy() -> None:
-    """Bind the heavy-ML module globals on first use (idempotent; a no-op once
-    bound, or once a test has monkeypatched a symbol to a non-None stand-in)."""
-    global bert_score_compute, SentenceTransformer, st_util
-    global BertForSequenceClassification, BertTokenizer, torch
-    if torch is None:
-        import torch as _torch
-
-        torch = _torch
-    if bert_score_compute is None:
-        from bert_score import score as _bs
-
-        bert_score_compute = _bs
-    if SentenceTransformer is None:
-        from sentence_transformers import SentenceTransformer as _ST
-        from sentence_transformers import util as _util
-
-        SentenceTransformer = _ST
-        st_util = _util
-    if BertForSequenceClassification is None:
-        from transformers import BertForSequenceClassification as _BFSC
-        from transformers import BertTokenizer as _BT
-
-        BertForSequenceClassification = _BFSC
-        BertTokenizer = _BT
 
 # Backend selector for platform-aware metric computation (MoverScore via POT)
 _backend_selector = None
@@ -140,48 +94,36 @@ def _get_backend_selector():
     return _backend_selector
 
 
-# Transformers for FactCC — imported lazily (see __getattr__ above).
-TRANSFORMERS_AVAILABLE = True
-# QAGS and SummaC models now handled by backends (see backends/torch_backend.py and backends/onnx_backend.py)
-
-# SummaC factual consistency - now handled by backends (no summac package needed)
-# The SummaC algorithm is reimplemented using the ViTC model directly
-
-# PyTorch — imported lazily (see __getattr__ above).
-TORCH_AVAILABLE = True
-_factcc_model = None  # Lazy-loaded FactCC model
-_factcc_tokenizer = None  # Lazy-loaded FactCC tokenizer
-
 logger = logging.getLogger(__name__)
 
 #: Metrics without a pass rule: their rows carry ``passed = None`` and count
-#: toward neither passed nor failed samples. MoverScore (1 - EMD, can be
-#: negative) has no defined pass threshold.
-NO_PASS_RULE_METRICS = frozenset({"moverscore"})
+#: toward neither passed nor failed samples. MoverScore (1 - EMD) and
+#: baseline-rescaled BERTScore can be negative and have no defined pass
+#: threshold; FactCC, SummaC-ZS, QAGS and Coherence define none in their
+#: papers (SummaC-ZS spans -1..1, Coherence is unbounded above).
+NO_PASS_RULE_METRICS = frozenset(
+    {"moverscore", "bertscore", "factcc", "summac_zs", "qags", "coherence"}
+)
+
+#: Metrics whose models read cased text: they always receive the values as
+#: stored, never the lowercased comparison form of ``_normalize_value``, on
+#: every dispatch route (their handlers also set ``wants_raw_values``).
+#: Lowercasing German text changes what these models compute, and the
+#: factuality metrics' language check, sentence splitter and parser read
+#: casing too.
+RAW_TEXT_METRICS = frozenset(
+    {"bertscore", "semantic_similarity", "moverscore", "factcc", "summac_zs", "qags", "coherence"}
+)
 
 
-def _get_sentence_transformer():
-    """Lazy load sentence transformer model for GPU efficiency"""
-    _load_heavy()
-    global _sentence_transformer_model
-    if _sentence_transformer_model is None and SENTENCE_TRANSFORMERS_AVAILABLE:
-        _sentence_transformer_model = SentenceTransformer('paraphrase-multilingual-MiniLM-L12-v2')
-    return _sentence_transformer_model
+def _refuse_uncomputed(metric_name: str) -> None:
+    """Raise for a metric id that only labels historical results
+    (``metric_filters.HISTORICAL_METRICS``). The API never dispatches one;
+    this keeps a stale caller from computing it anyway."""
+    from metric_filters import HISTORICAL_METRICS, historical_metric_message
 
-
-def _get_factcc_model():
-    """Lazy load FactCC model and tokenizer for factual consistency checking"""
-    _load_heavy()
-    global _factcc_model, _factcc_tokenizer
-    if _factcc_model is None and TRANSFORMERS_AVAILABLE and TORCH_AVAILABLE:
-        logger.info("Loading FactCC model for factual consistency checking...")
-        model_path = 'manueldeprada/FactCC'
-        _factcc_tokenizer = BertTokenizer.from_pretrained(model_path)
-        _factcc_model = BertForSequenceClassification.from_pretrained(model_path)
-        if torch.cuda.is_available():
-            _factcc_model = _factcc_model.cuda()
-        _factcc_model.eval()
-    return _factcc_model, _factcc_tokenizer
+    if metric_name in HISTORICAL_METRICS:
+        raise ValueError(historical_metric_message(metric_name))
 
 
 # Per-metric-family computation modules. Each function takes the evaluator
@@ -288,7 +230,8 @@ class SampleEvaluator:
             sample_metrics = {}
             passed = True if has_pass_rule else None
             # A metric without a pass rule cannot signal failure through
-            # passed, so its failure becomes an error row with the cause.
+            # passed, so its failure becomes an error row with the cause
+            # (for example FactCC refusing German text).
             no_rule_errors = []
 
             for metric_name in metrics_to_compute:
@@ -403,10 +346,14 @@ class SampleEvaluator:
         """
         if parameters is None:
             parameters = {}
+        _refuse_uncomputed(metric_name)
 
-        # Normalize values for comparison
-        gt = self._normalize_value(ground_truth, answer_type)
-        pred = self._normalize_value(prediction, answer_type)
+        # Normalize values for comparison (not for the cased-model metrics)
+        if metric_name in RAW_TEXT_METRICS:
+            gt, pred = ground_truth, prediction
+        else:
+            gt = self._normalize_value(ground_truth, answer_type)
+            pred = self._normalize_value(prediction, answer_type)
 
         # Phase 4: registry-first dispatch.
         #
@@ -538,14 +485,8 @@ class SampleEvaluator:
             return self._compute_semantic_metric("semantic_similarity", gt, pred, parameters)
 
         # ===== FACTUALITY & COHERENCE METRICS =====
-        elif metric_name == "factcc":
-            return self._compute_factuality_metric("factcc", gt, pred, parameters)
-
-        elif metric_name == "qags":
-            return self._compute_factuality_metric("qags", gt, pred, parameters)
-
-        elif metric_name == "coherence":
-            return self._compute_factuality_metric("coherence", gt, pred, parameters)
+        elif metric_name in _m_factuality.FACTUALITY_METRIC_IDS:
+            return float(self._factuality_with_details(metric_name, gt, pred, parameters)["value"])
 
         # ===== STRUCTURED DATA METRICS =====
         elif metric_name == "json_accuracy":
@@ -616,11 +557,10 @@ class SampleEvaluator:
     # ``TaskEvaluation.metrics``) call ``_compute_metric_with_details``;
     # callers that only need a number stay on ``_compute_metric``.
     #
-    # The 6 metrics with known silent-fallback paths
-    # (coherence / moverscore / qags / bertscore / semantic_similarity /
-    # bleu-smoothing — the last is fail-loud, no provenance needed) get
-    # dedicated helpers below that capture which sub-method, backend, or
-    # parameter actually contributed to the score.
+    # The model-backed metrics (FactCC, SummaC-ZS, QAGS, Coherence,
+    # MoverScore, BERTScore, Semantic Similarity) get dedicated helpers
+    # below that record the models, revisions, backend and truncation
+    # behind the score.
     #
     # Other metrics fall through to ``_compute_metric`` and have their
     # bare-float result wrapped in the standard shape with
@@ -637,19 +577,13 @@ class SampleEvaluator:
     ) -> Dict[str, Any]:
         if parameters is None:
             parameters = {}
+        _refuse_uncomputed(metric_name)
 
-        from metric_filters import is_historical_metric
-
-        if is_historical_metric(metric_name):
-            # Labels historical results only (migration 182); migration 183
-            # moved every saved selection to the paper metric.
-            raise ValueError(
-                f"Metric {metric_name!r} only labels historical results and is "
-                "no longer computed; select 'moverscore' instead."
-            )
-
-        gt = self._normalize_value(ground_truth, answer_type)
-        pred = self._normalize_value(prediction, answer_type)
+        if metric_name in RAW_TEXT_METRICS:
+            gt, pred = ground_truth, prediction
+        else:
+            gt = self._normalize_value(ground_truth, answer_type)
+            pred = self._normalize_value(prediction, answer_type)
 
         # 1. Registry first — handlers own their full result dict.
         from . import metric_registry
@@ -688,12 +622,10 @@ class SampleEvaluator:
             }
 
         # 3. Targeted provenance helpers for known silent-fallback metrics.
-        if metric_name == "coherence":
-            return self._coherence_with_details(pred, parameters)
+        if metric_name in _m_factuality.FACTUALITY_METRIC_IDS:
+            return self._factuality_with_details(metric_name, gt, pred, parameters)
         if metric_name == "moverscore":
             return self._moverscore_with_details(gt, pred, parameters)
-        if metric_name == "qags":
-            return self._qags_with_details(gt, pred, parameters)
         if metric_name == "bertscore":
             return self._bertscore_with_details(gt, pred, parameters)
         if metric_name == "semantic_similarity":
@@ -719,99 +651,13 @@ class SampleEvaluator:
 
     # ---- Provenance helpers (Phase 2 in-place annotation) -----------
 
-    def _coherence_with_details(
-        self, prediction: Any, parameters: Dict[str, Any]
+    def _factuality_with_details(
+        self, metric_name: str, gt: Any, pred: Any, parameters: Dict[str, Any]
     ) -> Dict[str, Any]:
-        """Coherence with full audit trail of which sub-method actually
-        contributed to the score. Replaces the silent semantic-only
-        fallback shipped in last night's launch fix."""
-        pred_str = str(prediction)
-        method = parameters.get("method", "hybrid")
-        entity_weight = parameters.get("entity_weight", 0.6)
-        semantic_weight = parameters.get("semantic_weight", 0.4)
-
-        self._validate_text_for_coherence(pred_str)
-        sentences = sent_tokenize(pred_str)
-
-        coherence_scores: List[Tuple[float, float]] = []
-        methods_used: List[str] = []
-        fallback_reason: Optional[str] = None
-
-        if method in ("entity", "hybrid"):
-            try:
-                entity_score = self._compute_entity_coherence(sentences)
-                coherence_scores.append((entity_score, entity_weight))
-                methods_used.append("entity")
-            except Exception as entity_err:
-                if method == "entity":
-                    raise RuntimeError(
-                        f"Coherence (entity-only mode): {entity_err}"
-                    ) from entity_err
-                fallback_reason = f"entity grid unavailable: {entity_err}"
-                logger.info(
-                    "Coherence: entity grid unavailable (%s); falling back "
-                    "to semantic-only score within hybrid mode",
-                    entity_err,
-                )
-
-        if method in ("semantic", "hybrid"):
-            semantic_score = self._compute_semantic_coherence(sentences)
-            coherence_scores.append((semantic_score, semantic_weight))
-            methods_used.append("semantic")
-
-        if not coherence_scores:
-            raise ValueError(f"Invalid coherence method: {method!r}")
-
-        total_weight = sum(w for _, w in coherence_scores)
-        if total_weight == 0:
-            value = 0.0
-        else:
-            weighted = sum(
-                score * (weight / total_weight)
-                for score, weight in coherence_scores
-            )
-            value = max(0.0, min(1.0, weighted))
-
-        # Audit trail: record three views of the weights so a researcher can
-        # always tell exactly what contributed to the score.
-        #   - weights_requested : the user-configured weights (parameters)
-        #   - weights_input     : per-method weights that ENTERED the
-        #                         weighted average (0 for any method whose
-        #                         sub-score wasn't computed, e.g. entity
-        #                         when the grid was empty in hybrid mode)
-        #   - weights_effective : post-normalization weights that the
-        #                         averaging actually multiplied each
-        #                         sub-score by (sums to 1.0)
-        weights_input = {
-            "entity": entity_weight if "entity" in methods_used else 0.0,
-            "semantic": semantic_weight if "semantic" in methods_used else 0.0,
-        }
-        weights_effective = (
-            {k: (w / total_weight) for k, w in weights_input.items()}
-            if total_weight > 0
-            else {k: 0.0 for k in weights_input}
-        )
-        return {
-            "value": value,
-            "method": "coherence",
-            "details": {
-                "method_requested": method,
-                "methods_used": methods_used,
-                "weights_requested": {
-                    "entity": entity_weight,
-                    "semantic": semantic_weight,
-                },
-                "weights_input": weights_input,
-                "weights_effective": weights_effective,
-                "fallback_reason": fallback_reason,
-                # ner_model is set by the German entity extractor itself
-                # (Phase 3); for now record the heuristic in use.
-                "ner_model": getattr(
-                    self, "_last_coherence_ner_model", "capitalization_heuristic"
-                ),
-            },
-            "error": None,
-        }
+        """FactCC, SummaC-ZS, QAGS or Coherence on the text as stored, with
+        the models, revisions, language and truncation in ``details``
+        (metrics/factuality.py)."""
+        return _m_factuality.compute(metric_name, gt, pred, parameters)
 
     def _moverscore_with_details(
         self, gt: Any, pred: Any, parameters: Dict[str, Any]
@@ -858,165 +704,35 @@ class SampleEvaluator:
             "error": None if scores else "MoverScore backend returned no scores",
         }
 
-    def _qags_with_details(
-        self, gt: Any, pred: Any, parameters: Dict[str, Any]
-    ) -> Dict[str, Any]:
-        """QAGS with per-question failure tracking. Failed Q/A pairs are
-        excluded from the denominator (rather than counted as non-matches),
-        which is more honest about what was actually measured."""
-        gt_str = str(gt)
-        pred_str = str(pred)
-        num_questions = parameters.get("num_questions", 5)
-        min_answer_overlap = parameters.get("min_answer_overlap", 0.5)
-
-        selector = _get_backend_selector()
-        qags_backend = selector.get_qags_backend()
-        questions = qags_backend.generate_questions(
-            gt_str, num_questions=num_questions
-        )
-
-        failed_questions: List[Dict[str, Any]] = []
-        matched = 0
-        succeeded = 0
-
-        for q in questions:
-            try:
-                gt_answer = qags_backend.answer_question(q, gt_str)
-                pred_answer = qags_backend.answer_question(q, pred_str)
-                if self._answers_match_qags(
-                    gt_answer["answer"],
-                    pred_answer["answer"],
-                    threshold=min_answer_overlap,
-                ):
-                    matched += 1
-                succeeded += 1
-            except Exception as e:
-                failed_questions.append({"question": q, "error": str(e)})
-
-        if succeeded == 0:
-            return {
-                "value": 0.0,
-                "method": "qags",
-                "details": {
-                    "total_questions_generated": len(questions),
-                    "questions_succeeded": 0,
-                    "questions_failed": len(failed_questions),
-                    "failed_question_errors": failed_questions[:10],
-                    "min_answer_overlap": min_answer_overlap,
-                },
-                "error": (
-                    "All QAGS questions failed; score is 0 by convention "
-                    "(no successful Q/A pair to score against)"
-                    if questions
-                    else "QAGS generated no questions from ground truth"
-                ),
-            }
-
-        score = matched / succeeded
-        return {
-            "value": float(score),
-            "method": "qags",
-            "details": {
-                "total_questions_generated": len(questions),
-                "questions_succeeded": succeeded,
-                "questions_failed": len(failed_questions),
-                "matched_answers": matched,
-                "failed_question_errors": failed_questions[:10],
-                "min_answer_overlap": min_answer_overlap,
-            },
-            "error": None,
-        }
-
     def _bertscore_with_details(
         self, gt: Any, pred: Any, parameters: Dict[str, Any]
     ) -> Dict[str, Any]:
-        """BERTScore with backend provenance — researchers can filter
-        runs by host_arch / backend if they need to compare scores
-        produced by ONNX vs full bert-score."""
-        _load_heavy()
-
+        """BERTScore (Zhang et al., 2020) by the bert_score package on the
+        text as stored: precision, recall, F1, the bert_score hash and the
+        truncation flag in ``details`` (backends/bertscore_impl.py)."""
         import platform as _platform
 
-        gt_str = str(gt)
-        pred_str = str(pred)
-        lang = parameters.get("lang", "de")
-        options = _m_semantic.bertscore_options(parameters)
-
-        if IS_ARM64:
-            selector = _get_backend_selector()
-            backend = selector.get_bertscore_backend()
-            P, R, F1 = backend.compute([pred_str], [gt_str], lang=lang, **options)
-            f1_value = float(F1)
-            backend_id = "onnx"
-        else:
-            P, R, F1 = bert_score_compute(
-                [pred_str],
-                [gt_str],
-                lang=lang,
-                rescale_with_baseline=True,
-                verbose=False,
-                **options,
-            )
-            f1_value = float(F1.mean().item())
-            backend_id = "pytorch"
-
+        result = _m_semantic.bertscore(str(gt), str(pred), parameters)
         return {
-            "value": f1_value,
+            "value": result["value"],
             "method": "bertscore",
-            "details": {
-                "backend": backend_id,
-                "host_arch": _platform.machine(),
-                "lang": lang,
-                "rescale_with_baseline": backend_id == "pytorch",
-                **options,
-            },
+            "details": {**result["details"], "host_arch": _platform.machine()},
             "error": None,
         }
 
     def _semantic_similarity_with_details(
         self, gt: Any, pred: Any, parameters: Dict[str, Any]
     ) -> Dict[str, Any]:
-        """Semantic similarity with backend provenance — same arch-based
-        ONNX vs sentence-transformers swap as BERTScore."""
-        _load_heavy()
-
+        """Cosine similarity of sentence-transformers embeddings of the text
+        as stored, with the model, backend and truncation flag in
+        ``details``."""
         import platform as _platform
 
-        gt_str = str(gt)
-        pred_str = str(pred)
-
-        if IS_ARM64:
-            selector = _get_backend_selector()
-            backend = selector.get_embedding_backend()
-            emb_gt = backend.encode([gt_str])[0]
-            emb_pred = backend.encode([pred_str])[0]
-            similarity = np.dot(emb_gt, emb_pred) / (
-                np.linalg.norm(emb_gt) * np.linalg.norm(emb_pred) + 1e-9
-            )
-            value = max(0.0, float(similarity))
-            backend_id = "onnx"
-            model_id = "MiniLM-onnx"
-        else:
-            model = _get_sentence_transformer()
-            if model is None:
-                raise RuntimeError(
-                    "Sentence transformer model could not be loaded. "
-                    "Ensure sentence-transformers package is installed."
-                )
-            emb_gt = model.encode(gt_str, convert_to_tensor=True)
-            emb_pred = model.encode(pred_str, convert_to_tensor=True)
-            value = max(0.0, float(st_util.cos_sim(emb_gt, emb_pred).item()))
-            backend_id = "pytorch"
-            model_id = getattr(model, "_first_module", lambda: None)() and "sentence-transformers"
-
+        result = _m_semantic.semantic_similarity(str(gt), str(pred), parameters)
         return {
-            "value": value,
+            "value": result["value"],
             "method": "semantic_similarity",
-            "details": {
-                "backend": backend_id,
-                "model": model_id,
-                "host_arch": _platform.machine(),
-            },
+            "details": {**result["details"], "host_arch": _platform.machine()},
             "error": None,
         }
 
@@ -1108,28 +824,6 @@ class SampleEvaluator:
             RuntimeError: If required dependencies are not available
         """
         return _m_semantic.compute_semantic_metric(self, metric_name, gt, pred, parameters)
-
-    def _compute_factuality_metric(
-        self, metric_name: str, gt: Any, pred: Any, parameters: Optional[Dict[str, Any]] = None
-    ) -> float:
-        """
-        Compute factuality and coherence metrics.
-        NO FALLBACKS - These metrics require proper model implementations.
-
-        Args:
-            metric_name: One of 'factcc', 'qags', 'coherence'
-            gt: Ground truth/source text
-            pred: Predicted/generated text
-            parameters: Optional metric-specific parameters
-                - method: For FactCC, one of 'summac' or 'factcc' (default: 'summac')
-
-        Returns:
-            Score (0.0-1.0)
-
-        Raises:
-            NotImplementedError: If metric implementation is not yet available
-        """
-        return _m_factuality.compute_factuality_metric(self, metric_name, gt, pred, parameters)
 
     def _compute_structured_metric(
         self, metric_name: str, gt: Any, pred: Any, parameters: Optional[Dict[str, Any]] = None
@@ -1251,15 +945,11 @@ class SampleEvaluator:
             "meteor",
             "chrf",
             "semantic_similarity",
-            "bertscore",
             "jaccard",
             "token_f1",
             "json_accuracy",
             "iou",
             "hierarchical_f1",
-            "coherence",
-            "factcc",
-            "qags",
             "field_accuracy",
             "partial_match",
             "boundary_accuracy",
@@ -1294,12 +984,16 @@ class SampleEvaluator:
         # Default: don't mark as failure unless clearly wrong
         return False
 
-    def _calculate_confidence(self, metrics: Dict[str, Any]) -> float:
+    def _calculate_confidence(self, metrics: Dict[str, Any]) -> Optional[float]:
         """Calculate overall confidence score from metrics.
 
         Phase 2/4: ``metrics`` values are now the rich dict shape
         (``{value, method, details, error}``); extract the bare float so
         ``sum()``/threshold logic keeps working.
+
+        The 0-1 confidence ignores the metrics without a pass rule
+        (:data:`NO_PASS_RULE_METRICS`): rescaled BERTScore and MoverScore are
+        unbounded below. A row with only those has no confidence (None).
         """
         from ml_evaluation.handlers import extract_value as _extract
 
@@ -1319,6 +1013,11 @@ class SampleEvaluator:
 
         if not valid_metrics:
             return 0.0
+        bounded = {k: v for k, v in metrics.items() if k not in NO_PASS_RULE_METRICS}
+        valid_metrics = [v for v in bounded.values() if v is not None]
+        if not valid_metrics:
+            return None
+        metrics = bounded
 
         # Metrics where higher is better (0-1 scale)
         positive_metrics = [
@@ -1347,14 +1046,9 @@ class SampleEvaluator:
             "edit_distance",
             "meteor",
             "chrf",
-            # Semantic
-            "bertscore",
-            "moverscore",
+            # Semantic. BERTScore (baseline-rescaled) and MoverScore (1 - EMD)
+            # are unbounded below, so they are not averaged in here.
             "semantic_similarity",
-            # Factuality
-            "factcc",
-            "qags",
-            "coherence",
             # Structured
             "json_accuracy",
             "schema_validation",
@@ -1375,10 +1069,17 @@ class SampleEvaluator:
         # Metrics where lower is better (need to invert)
         error_metrics = ["mae", "rmse", "mape", "hamming_loss"]
 
+        # Semantic Similarity is stored as the raw cosine (-1..1); a negative
+        # cosine enters this 0-1 average as 0.
+        clamped_to_unit = {"semantic_similarity"}
+
         positive_values = []
         for m in positive_metrics:
             if m in metrics and metrics[m] is not None:
-                positive_values.append(metrics[m])
+                value = metrics[m]
+                if m in clamped_to_unit:
+                    value = max(0.0, min(1.0, value))
+                positive_values.append(value)
 
         # Invert error metrics (1 - normalized_error)
         for m in error_metrics:
@@ -1538,153 +1239,3 @@ class SampleEvaluator:
             Score (0.0-1.0) based on LCA proximity
         """
         return _m_hierarchical.compute_lca_accuracy(self, gt, pred, parameters)
-
-    def _answers_match_qags(self, answer1: str, answer2: str, threshold: float = 0.5) -> bool:
-        """
-        Check if two answers match for QAGS scoring.
-
-        Uses token overlap (F1-based) to determine if answers are similar enough.
-
-        Args:
-            answer1: First answer
-            answer2: Second answer
-            threshold: Minimum F1 score for match (default: 0.5)
-
-        Returns:
-            True if answers match, False otherwise
-        """
-        return _m_factuality.answers_match_qags(self, answer1, answer2, threshold)
-
-    def _validate_text_for_coherence(self, text: str) -> None:
-        """Validate text is suitable for coherence analysis.
-
-        Raises:
-            ValueError: If text is empty, too short, or has fewer than 2 sentences.
-        """
-        return _m_factuality.validate_text_for_coherence(self, text)
-
-    def _detect_language_heuristic(self, sentences: List[str]) -> str:
-        """
-        Detect whether text is German or English using simple heuristics.
-
-        German detection signals:
-        - Sentences starting with common German articles/pronouns
-        - Presence of German-specific characters (umlauts, eszett)
-        - High ratio of capitalized non-sentence-initial words (German noun capitalization)
-
-        Args:
-            sentences: List of sentences to analyze
-
-        Returns:
-            'de' for German, 'en' for English (default fallback)
-        """
-        return _m_factuality.detect_language_heuristic(self, sentences)
-
-    def _extract_entities_german(self, sentences: List[str]) -> Dict[str, List[str]]:
-        """
-        Extract entities from German text via spaCy ``de_core_news_md``.
-
-        Uses real Named Entity Recognition (PER, LOC, ORG, MISC) — replaces
-        the previous capitalization heuristic which a) missed single-letter
-        party abbreviations like "K", "V" common in German legal exam
-        text, and b) couldn't distinguish proper nouns from common nouns
-        at the start of sentences.
-
-        The chosen model :code:`de_core_news_md` is the medium-size German
-        news pipeline (~50 MB). It's pinned via a versioned wheel in
-        :code:`requirements.txt` so worker images are reproducible. If
-        loading fails (model not installed, e.g. during a partial
-        development install), this method falls back to the legacy
-        capitalization heuristic and records that on the evaluator
-        instance via :code:`_last_coherence_ner_model` — the coherence
-        provenance helper surfaces this in :code:`details.ner_model` so
-        researchers always know which extractor produced their score.
-
-        Args:
-            sentences: List of sentences to analyze
-
-        Returns:
-            Entity grid: dict mapping entity (lowercase) -> list of roles per sentence
-        """
-        return _m_factuality.extract_entities_german(self, sentences)
-
-    # spaCy German pipeline is loaded once and cached on the class. ~200ms
-    # first call, then ~free for subsequent ones. We disable parser /
-    # lemmatizer / attribute_ruler since coherence only consults
-    # :code:`doc.ents` (NER); halving load time and ~40% peak memory.
-    _DE_NLP_CACHE = None  # class attribute
-
-    @classmethod
-    def _get_de_spacy(cls):
-        if cls._DE_NLP_CACHE == None:
-            try:
-                import spacy
-
-                cls._DE_NLP_CACHE = spacy.load(
-                    "de_core_news_md",
-                    disable=["parser", "lemmatizer", "attribute_ruler"],
-                )
-            except (ImportError, OSError) as e:
-                # Either spacy isn't installed or the model wheel isn't
-                # present. Cache the negative result so we don't retry on
-                # every sentence; legacy heuristic kicks in.
-                logger.warning(
-                    "Failed to load spaCy de_core_news_md: %s — coherence "
-                    "will fall back to capitalization heuristic.",
-                    e,
-                )
-                cls._DE_NLP_CACHE = False
-        return cls._DE_NLP_CACHE if cls._DE_NLP_CACHE else None
-
-    def _extract_entities_english(self, sentences: List[str]) -> Dict[str, List[str]]:
-        """
-        Extract entities from English text using NLTK POS tagging.
-
-        Uses the Penn Treebank POS tagger to identify nouns (NN, NNS, NNP, NNPS)
-        and pronouns (PRP, PRP$) as entities for the Entity Grid Method.
-
-        Args:
-            sentences: List of sentences to analyze
-
-        Returns:
-            Entity grid: dict mapping entity (lowercase) -> list of roles per sentence
-        """
-        return _m_factuality.extract_entities_english(self, sentences)
-
-    def _compute_entity_coherence(self, sentences: List[str]) -> float:
-        """
-        Compute entity-based coherence using Entity Grid Method.
-
-        Based on Barzilay & Lapata (2008): "Modeling Local Coherence: An Entity-based Approach"
-
-        Language-aware entity extraction:
-        - German: Uses capitalization rule (all German nouns are capitalized)
-        - English: Uses NLTK POS tagger (NN, NNS, NNP, NNPS, PRP, PRP$)
-
-        Args:
-            sentences: List of sentences to analyze
-
-        Returns:
-            Coherence score between 0.0-1.0 (higher = more coherent)
-        """
-        return _m_factuality.compute_entity_coherence(self, sentences)
-
-    def _compute_semantic_coherence(self, sentences: List[str]) -> float:
-        """
-        Compute semantic coherence using sentence embeddings.
-
-        Measures coherence as the average cosine similarity between adjacent sentences.
-        Coherent texts have semantically related adjacent sentences.
-
-        Algorithm:
-        1. Encode each sentence using sentence transformer model
-        2. Compute cosine similarity between adjacent sentence pairs
-        3. Average similarities to get overall coherence score
-
-        Args:
-            sentences: List of sentences to analyze
-
-        Returns:
-            Coherence score between 0.0-1.0 (higher = more coherent)
-        """
-        return _m_factuality.compute_semantic_coherence(self, sentences)

@@ -16,6 +16,7 @@ from evaluation_run_models import (  # noqa: E402
     run_judge_model_ids,
     without_moverscore_corpora,
 )
+from metric_values import run_metric_scores  # noqa: E402
 from routers.evaluations.helpers import run_cells_completed, run_cells_total  # noqa: E402
 from routers.evaluations.results._common import _coerce_metric_value  # noqa: E402,F401
 from services.evaluation.human_eval_runs import (  # noqa: E402
@@ -91,6 +92,20 @@ async def _sample_outcomes(db: AsyncSession, evaluation) -> Dict[str, Any]:
         "errored": errored,
         "pass_rate": passed / graded if graded else None,
     }
+
+
+async def _has_sample_rows(db: AsyncSession, evaluation) -> bool:
+    """Whether the run has result rows. Runs before the cell sub-tasks set
+    ``has_sample_results`` (and runs imported from such exports) keep the flag
+    false although their rows exist, and the run page then showed none of
+    them."""
+    from models import TaskEvaluation
+
+    return (
+        await db.execute(
+            select(TaskEvaluation.id).where(TaskEvaluation.evaluation_id == evaluation.id).limit(1)
+        )
+    ).first() is not None
 
 
 async def _evaluated_models(db: AsyncSession, model_id, eval_metadata) -> List[Dict[str, Any]]:
@@ -262,7 +277,7 @@ async def get_project_evaluation_results(
         for evaluation in evaluations:
             # Parse metrics by field combination
             parsed_results = {}
-            for key, value in (evaluation.metrics or {}).items():
+            for key, value in run_metric_scores(evaluation.metrics).items():
                 # Key format: config_id|pred_field|ref_field|metric_name
                 # Pred_field may contain : (e.g., human:loesung), so | is the structural separator
                 parts = key.split("|")
@@ -468,7 +483,7 @@ async def get_evaluation_run_results(
 
         # Parse metrics by field combination
         parsed_results = {}
-        for key, value in (evaluation.metrics or {}).items():
+        for key, value in run_metric_scores(evaluation.metrics).items():
             # Key format: config_id|pred_field|ref_field|metric_name
             parts = key.split("|")
             if len(parts) >= 4:
@@ -595,7 +610,10 @@ async def get_evaluation_run_results(
             # Passed, failed and errored samples counted from the rows, and
             # the pass rate over the graded ones: the summary tiles read this.
             "sample_outcomes": await _sample_outcomes(db, evaluation),
-            "has_sample_results": bool(_has_samples) if isinstance(_has_samples, (bool, int)) else False,
+            "has_sample_results": (
+                bool(_has_samples) if isinstance(_has_samples, (bool, int)) else False
+            )
+            or await _has_sample_rows(db, evaluation),
             # Multi-run / multi-judge bookkeeping (migration 042). The frontend
             # uses `eval_metadata.judges_by_config` to render the Judges & Läufe
             # tab without an extra round-trip. Surfacing the whole eval_metadata

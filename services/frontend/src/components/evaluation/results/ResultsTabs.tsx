@@ -14,6 +14,7 @@
 
 import { GenerationReasoning } from '@/components/generation/GenerationReasoning'
 import { Card } from '@/components/shared/Card'
+import { Collapsible } from '@/components/shared/Collapsible'
 import { ItemGroup } from '@/components/shared/ItemGroup'
 import { LoadingSpinner } from '@/components/shared/LoadingSpinner'
 import { useI18n } from '@/contexts/I18nContext'
@@ -56,6 +57,31 @@ const formatMetricValue = (value: any, locale: string): string => {
   }
   return JSON.stringify(value)
 }
+
+/** A metric's standard result: its score, an error and how it was computed. */
+type ResultBlob = {
+  value?: unknown
+  error?: unknown
+  details?: Record<string, unknown> | null
+}
+
+const resultBlob = (value: unknown): ResultBlob | null =>
+  value !== null &&
+  typeof value === 'object' &&
+  !Array.isArray(value) &&
+  'value' in value
+    ? (value as ResultBlob)
+    : null
+
+/** A row failed when it carries an error, on the row or in a metric's result. */
+const hasError = (result: {
+  error_message?: string | null
+  metrics?: Record<string, unknown> | null
+}): boolean =>
+  !!result.error_message ||
+  Object.values(result.metrics ?? {}).some(
+    (value) => !!resultBlob(value)?.error,
+  )
 
 export function ResultsTabs({
   activeTab,
@@ -374,24 +400,27 @@ export function ResultsTabs({
                   {/* Result Header */}
                   <div className="mb-4 flex items-center justify-between">
                     <div className="flex items-center gap-3">
-                      {/* A score-less (feedback-only) result has no verdict. */}
-                      {!isFeedbackOnlyResult(result.metrics) && (
-                        <span
-                          className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${
-                            result.passed === null
-                              ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/20 dark:text-amber-400'
+                      {/* A score-less (feedback-only) result has no verdict,
+                          nor has a metric without a pass rule (BERTScore,
+                          SummaC-ZS, ...): no verdict is no error. */}
+                      {!isFeedbackOnlyResult(result.metrics) &&
+                        (hasError(result) || result.passed !== null) && (
+                          <span
+                            className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                              hasError(result)
+                                ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/20 dark:text-amber-400'
+                                : result.passed
+                                  ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/20 dark:text-emerald-400'
+                                  : 'bg-red-100 text-red-800 dark:bg-red-900/20 dark:text-red-400'
+                            }`}
+                          >
+                            {hasError(result)
+                              ? t('evaluation.multiFieldResults.error')
                               : result.passed
-                                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/20 dark:text-emerald-400'
-                                : 'bg-red-100 text-red-800 dark:bg-red-900/20 dark:text-red-400'
-                          }`}
-                        >
-                          {result.passed === null
-                            ? t('evaluation.multiFieldResults.error')
-                            : result.passed
-                              ? t('evaluation.multiFieldResults.passed')
-                              : t('evaluation.multiFieldResults.notPassed')}
-                        </span>
-                      )}
+                                ? t('evaluation.multiFieldResults.passed')
+                                : t('evaluation.multiFieldResults.notPassed')}
+                          </span>
+                        )}
                       <span className="text-sm font-medium text-zinc-900 dark:text-white">
                         {t('evaluation.multiFieldResults.field')}:{' '}
                         {result.field_name}
@@ -538,13 +567,48 @@ export function ResultsTabs({
                                       {key}:
                                     </span>
                                     <span className="ml-1 font-mono text-sm text-zinc-900 dark:text-white">
-                                      {formatMetricValue(value, locale)}
+                                      {formatMetricValue(
+                                        resultBlob(value)
+                                          ? resultBlob(value)!.value
+                                          : value,
+                                        locale,
+                                      )}
                                     </span>
                                   </div>
                                 )
                               },
                             )}
                           </div>
+
+                          {/* How each score was computed (model, revision,
+                              per-sentence scores, ...), closed by default. */}
+                          {Object.entries(numericMetrics).map(
+                            ([key, value]) => {
+                              const details = resultBlob(value)?.details
+                              if (
+                                getMetricDetail(key) ||
+                                !details ||
+                                Object.keys(details).length === 0
+                              ) {
+                                return null
+                              }
+                              return (
+                                <Collapsible
+                                  key={`${key}-details`}
+                                  title={t(
+                                    'evaluation.multiFieldResults.metricDetails',
+                                    { metric: key },
+                                  )}
+                                  className="mt-3"
+                                  data-testid={`metric-details-${key}`}
+                                >
+                                  <pre className="overflow-x-auto rounded bg-zinc-50 p-2 text-xs text-zinc-800 dark:bg-zinc-800 dark:text-zinc-200">
+                                    {JSON.stringify(details, null, 2)}
+                                  </pre>
+                                </Collapsible>
+                              )
+                            },
+                          )}
 
                           {/* Full LLM Judge Response */}
                           {Object.keys(llmResponses).length > 0 && (

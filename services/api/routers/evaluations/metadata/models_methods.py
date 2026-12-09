@@ -1,6 +1,7 @@
 """Evaluated-models and configured-methods metadata endpoints."""
 from ._common import *  # noqa: F401,F403  (binds _common.__all__ — the shared surface)
 from human_graded_metrics import sql_scored_run
+from metric_values import run_metric_scores
 
 
 @router.get("/projects/{project_id}/evaluated-models")
@@ -225,7 +226,7 @@ async def get_evaluated_models(
             if eval.metrics:
                 from routers.evaluations.results import _coerce_metric_value
 
-                for metric_name, value in eval.metrics.items():
+                for metric_name, value in run_metric_scores(eval.metrics).items():
                     coerced = _coerce_metric_value(value)
                     if coerced is not None:
                         eval_data[model_id]["all_scores"].append(coerced)
@@ -266,7 +267,7 @@ async def get_evaluated_models(
                     last = eval_data[syn_id]["last_evaluated"]
                     if last is None or run.completed_at > last:
                         eval_data[syn_id]["last_evaluated"] = run.completed_at
-                for _metric_name, value in (run.metrics or {}).items():
+                for _metric_name, value in run_metric_scores(run.metrics).items():
                     coerced = _coerce_metric_value(value)
                     if coerced is not None:
                         eval_data[syn_id]["all_scores"].append(coerced)

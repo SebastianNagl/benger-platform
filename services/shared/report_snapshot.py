@@ -134,17 +134,23 @@ _METRIC_NAMES = {
     "meteor": "METEOR",
     "chrf": "chrF",
     "exact_match": "Exact Match",
-    "bertscore": "BERTScore",
+    "bertscore": "BERTScore (Zhang et al., 2020)",
+    "bertscore_lowercased_legacy": "BERTScore on lowercased text (legacy)",
     "moverscore": "MoverScore (Zhao et al., 2019)",
     "word_mover_legacy": "Word-level mover distance (legacy)",
     "semantic_similarity": "Semantic Similarity",
+    "semantic_similarity_lowercased_legacy": "Semantic Similarity on lowercased text (legacy)",
     "accuracy": "Accuracy",
     "precision": "Precision",
     "recall": "Recall",
     "f1": "F1 Score",
-    "coherence": "Coherence",
-    "factcc": "FactCC",
-    "qags": "QAGS",
+    "coherence": "Coherence (entity graph, Guinaudeau and Strube, 2013)",
+    "coherence_legacy": "Coherence, earlier heuristic (legacy)",
+    "factcc": "FactCC (Kryściński et al., 2020)",
+    "factcc_legacy": "FactCC, earlier implementation (legacy)",
+    "summac_zs": "SummaC-ZS (Laban et al., 2022)",
+    "qags": "QAGS (Wang et al., 2020)",
+    "qags_legacy": "QAGS, earlier implementation (legacy)",
 }
 
 _AUDIT_SUFFIXES = ("_response", "_details", "_raw", "_grade_points", "_passed")
@@ -166,17 +172,37 @@ def _category(metric: str) -> str:
         return "human"
     if metric.startswith("llm_judge_"):
         return "llm_judge"
-    if metric in {"bertscore", "moverscore", "word_mover_legacy", "semantic_similarity"}:
+    if metric in {
+        "bertscore",
+        "bertscore_lowercased_legacy",
+        "moverscore",
+        "word_mover_legacy",
+        "semantic_similarity",
+        "semantic_similarity_lowercased_legacy",
+    }:
         return "semantic"
     if metric in {"accuracy", "precision", "recall", "f1"}:
         return "classification"
-    if metric in {"coherence", "factcc", "qags"}:
+    if metric in {"factcc", "factcc_legacy", "summac_zs", "qags", "qags_legacy"}:
         return "factuality"
+    if metric in {"coherence", "coherence_legacy"}:
+        return "discourse"
     return "lexical"
 
 
-# Unbounded scores shown as they are: MoverScore is 1 - EMD and can be negative.
-_RAW_METRICS = {"moverscore"}
+# Scores shown as they are, not as percentages: MoverScore is 1 - EMD and
+# baseline-rescaled BERTScore can be negative, Semantic Similarity is a
+# cosine in -1..1 (also the historical rows), SummaC-ZS spans -1..1 and the
+# entity-graph Coherence has no upper bound.
+_RAW_METRICS = {
+    "moverscore",
+    "bertscore",
+    "bertscore_lowercased_legacy",
+    "semantic_similarity",
+    "semantic_similarity_lowercased_legacy",
+    "summac_zs",
+    "coherence",
+}
 
 
 def _scale(metric: str) -> str:

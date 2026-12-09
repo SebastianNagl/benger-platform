@@ -12,9 +12,9 @@ deploy times out and rolls back.
 
 This regressed once during the Tier-2 worker decomposition (``from tasks import
 app`` went 1.7s/no-ML -> 7.2s/torch via an eager ``ml_evaluation`` import). The
-heavy libs are now imported lazily (see ``ml_evaluation/sample_evaluator.py``
-``__getattr__`` and the in-function import in ``ml_evaluation/metrics/
-factuality.py``); they load only when a neural metric is actually computed.
+heavy libs are now imported lazily (inside the backends under
+``ml_evaluation/backends/``); they load only when a neural metric is actually
+computed.
 
 This test runs ``import tasks`` in a FRESH interpreter (so neural imports from
 other tests in this process can't mask the regression) and asserts none of the

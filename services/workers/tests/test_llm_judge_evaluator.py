@@ -1199,7 +1199,7 @@ class TestEvaluateMultidimSingleCall:
         }
 
     def _call(self, ev):
-        with patch("ml_evaluation.llm_judge_evaluator.time.sleep") as sleep:
+        with patch("ml_evaluation.llm_judge_evaluator._sleep") as sleep:
             result = ev._evaluate_multidim_single_call(
                 context="", ground_truth="", prediction="",
                 task_data={"fall": "x", "answer": "y"},

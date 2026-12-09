@@ -337,3 +337,40 @@ class TestEvaluatedModelsDisplayName:
         by_id = {m["model_id"]: m for m in resp.json()}
         assert by_id[custom_id]["model_name"] == "Qwen3-4B-Instruct-2507"
         assert by_id["gpt-4o"]["model_name"] == "GPT-4o"
+
+
+@pytest.mark.integration
+class TestEvaluatedModelsNonDictRunMetrics:
+    @pytest.mark.asyncio
+    async def test_a_run_whose_metrics_are_a_list_still_lists_its_model(
+        self, async_test_client, async_test_db
+    ):
+        """Backfill runs of the development data stored ``metrics`` as a list
+        of metric names. Such a run holds no scores; the endpoint lists its
+        model instead of answering 500 ("'list' object has no attribute
+        'items'"), which left the run dialog without models."""
+        db = async_test_db
+        admin = await _seed_user(db)
+        project, _task, _eval_run, _judge_run = await _seed_project_with_eval(db, admin)
+        db.add(
+            EvaluationRun(
+                id=_uid(),
+                project_id=project.id,
+                model_id="wm-semantic-backfill",
+                evaluation_type_ids=["bertscore"],
+                metrics=["bertscore", "word_mover_legacy"],
+                status="completed",
+                samples_evaluated=0,
+                has_sample_results=False,
+                created_by=admin.id,
+            )
+        )
+        pid = project.id
+        await db.commit()
+
+        with _as_user(admin):
+            resp = await async_test_client.get(f"{BASE}/projects/{pid}/evaluated-models")
+        assert resp.status_code == 200, resp.text
+        by_model = {m["model_id"]: m for m in resp.json()}
+        assert "wm-semantic-backfill" in by_model
+        assert "gpt-4o" in by_model

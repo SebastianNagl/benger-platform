@@ -495,6 +495,31 @@ class TestSamplesBranches:
         assert body["has_next"] is False
 
 
+    @pytest.mark.asyncio
+    async def test_samples_include_rows_without_a_pass_rule(
+        self, async_test_client, async_test_db
+    ):
+        """BERTScore and MoverScore rows carry passed NULL (no pass rule).
+        The samples page lists them as neither passed nor failed instead of
+        failing the whole response."""
+        owner = await _make_owner(async_test_db)
+        org = await _make_org(async_test_db)
+        p, tasks = await _setup_project(async_test_db, owner, org, num_tasks=2)
+        er = await _make_eval_run(async_test_db, p)
+        await _make_task_evaluation(
+            async_test_db, er, tasks[0], metrics={"bertscore": {"value": -0.12}}, passed=None
+        )
+        await _make_task_evaluation(async_test_db, er, tasks[1], passed=True)
+        await async_test_db.commit()
+
+        with _as_user(owner):
+            resp = await async_test_client.get(f"{BASE}/{er.id}/samples")
+        assert resp.status_code == 200, resp.text
+        assert sorted(
+            (item["passed"] is None, item["passed"]) for item in resp.json()["items"]
+        ) == [(False, True), (True, None)]
+
+
 # ===========================================================================
 # results — GET /{evaluation_id}/metrics/{metric}/distribution
 # ===========================================================================

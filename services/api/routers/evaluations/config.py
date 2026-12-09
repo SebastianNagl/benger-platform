@@ -44,7 +44,7 @@ from rubric_structure import (
 from routers.evaluations.helpers import extract_metric_name
 from services.project_access import check_project_accessible_async
 from label_config_repeater import has_repeater
-from metric_filters import is_reference_free
+from metric_filters import historical_metric_message, is_reference_free
 from task_rubric_resolution import (
     RUBRIC_JUDGE_METRIC,
     USE_TASK_RUBRIC_PARAM,
@@ -518,15 +518,14 @@ def _validate_text_pattern_parameters(mp: dict) -> None:
 
 def reject_historical_metric(metric: Any) -> None:
     """422 for a metric that only labels historical results
-    (``metric_filters.HISTORICAL_METRICS``): it is never computed again, so
-    no config may select it (migration 183 moved the saved ones)."""
-    if metric in HISTORICAL_METRICS:
+    (``metric_filters.HISTORICAL_METRICS``: the word-level mover distance
+    and BERTScore or Semantic Similarity computed on lowercased text): it is
+    never computed again, so no config may select it; saved selections name
+    the metric each label stands for (migrations 183 and 184)."""
+    if isinstance(metric, str) and metric in HISTORICAL_METRICS:
         raise HTTPException(
             status_code=422,
-            detail=(
-                f"Metric '{metric}' only labels historical results and is no "
-                "longer computed; select 'moverscore' instead"
-            ),
+            detail=historical_metric_message(metric),
         )
 
 

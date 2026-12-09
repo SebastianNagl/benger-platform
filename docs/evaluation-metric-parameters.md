@@ -135,17 +135,21 @@ frontend does not provide semantic parameter editors.
 
 | Metric and backend | Supported controls | Default behavior |
 | --- | --- | --- |
-| Native PyTorch BERTScore | `lang`, `model_type`, `num_layers` | German (`lang="de"`), library-selected model and layer; the evaluator rescales with the baseline. |
-| Pooled ONNX BERTScore | No explicit model or layer controls | Fixed `paraphrase-multilingual-MiniLM-L12-v2` pooled sentence embeddings; no baseline rescaling. `lang` is accepted for API compatibility but does not select a model. |
+| BERTScore (`bert_score`, PyTorch only) | `model_type`, `num_layers`, `lang` | `bert-base-multilingual-cased`, layer 9, German baseline, rescaled, no IDF. An ONNX-preferring worker refuses. |
+| Semantic Similarity (PyTorch or ONNX) | `model` | `paraphrase-multilingual-MiniLM-L12-v2`; cosine of the two sentence embeddings. |
 | MoverScore (native x86 PyTorch) | `model_name`, `revision`, `n_gram`, `remove_subwords`, `stop_words` | Complete Zhao et al. algorithm; uncased multilingual BERT and frozen IDF pooled per project field. See [model and corpus contract](development/moverscore.md). |
 
-Native BERTScore receives explicit `model_type` and `num_layers` values directly.
-The requested model must be available to bert-score, including a matching
-baseline when the evaluator rescales. Invalid or unavailable settings surface
-the library's error rather than falling back to another model.
-
-The pooled ONNX backend raises an error for explicit model or layer controls.
-It does not implement native token-level BERTScore's model and layer selection.
+BERTScore passes `model_type`, `num_layers` and `lang` to
+`bert_score.BERTScorer` and always rescales with the baseline of `lang`, so
+every stored BERTScore lies on the same scale. A model without a default
+layer in `bert_score` needs `num_layers`. The requested model must be available
+to bert-score, including a matching baseline. Invalid or
+unavailable settings surface the library's error rather than falling back to
+another model. ONNX Runtime has no faithful BERTScore path, so a worker that
+prefers ONNX refuses unless `BENGER_USE_PYTORCH=1`. Semantic Similarity loads
+the sentence-transformers model named by `model`. Both read the stored text
+and record their exact configuration in the result details; see
+[semantic metrics](development/semantic-metrics.md).
 Faithful MoverScore implements these controls and fits IDF over the pooled
 answers of each project field, so it runs in batch evaluations only. ARM/ONNX execution fails explicitly. Migration 182 labels old
 scores as legacy (`word_mover_legacy`) without recomputing them, and migration

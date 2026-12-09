@@ -637,6 +637,26 @@ class TestRunEvaluation:
         assert run.eval_metadata["outdated_only"] is True
         assert run.eval_metadata["regrade"] is True
 
+    @pytest.mark.parametrize(
+        "metric", ["bertscore_lowercased_legacy", "semantic_similarity_lowercased_legacy"]
+    )
+    def test_lowercased_legacy_label_is_refused(
+        self, client, test_db, test_users, auth_headers, test_org, metric
+    ):
+        """The legacy ids only label historical results: a run naming one is
+        refused rather than computing anything under that name."""
+        p, _ = _setup_project(test_db, test_users[0], test_org)
+        test_db.commit()
+        with patch(CELERY_TARGET) as send_task:
+            resp = client.post(
+                f"{BASE}/run",
+                json={"project_id": p.id, "evaluation_configs": [_config(metric=metric)]},
+                headers=_h(auth_headers, test_org),
+            )
+        assert resp.status_code == 422, resp.text
+        assert "only labels historical results" in resp.json()["detail"]
+        send_task.assert_not_called()
+
     def test_regrade_and_force_rerun_exclude_each_other(
         self, client, test_db, test_users, auth_headers, test_org
     ):

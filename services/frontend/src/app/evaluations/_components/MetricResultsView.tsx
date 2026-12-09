@@ -1239,12 +1239,15 @@ export function MetricResultsView({
                           data-testid={`real-name-model-${model.model_id}`}
                         />
                       </span>
-                      {model.has_results === false && (
-                        <span className="flex items-center gap-0.5 text-xs whitespace-nowrap text-amber-600 dark:text-amber-400">
-                          <ExclamationTriangleIcon className="h-3 w-3" />
-                          {t('evaluation.viewer.filters.noResults')}
-                        </span>
-                      )}
+                      {/* A model that never ran has no results either; one
+                          badge is enough, and two left no room for the name. */}
+                      {model.has_results === false &&
+                        !(model.is_configured && !model.has_generations) && (
+                          <span className="flex items-center gap-0.5 text-xs whitespace-nowrap text-amber-600 dark:text-amber-400">
+                            <ExclamationTriangleIcon className="h-3 w-3" />
+                            {t('evaluation.viewer.filters.noResults')}
+                          </span>
+                        )}
                       {model.is_configured && !model.has_generations && (
                         <span className="flex items-center gap-0.5 text-xs whitespace-nowrap text-zinc-400">
                           <ExclamationTriangleIcon className="h-3 w-3" />
