@@ -263,7 +263,7 @@ jobs:
         run: |
           df -h /
           FREE_GB=$(df --output=avail -BG / | tail -1 | tr -dc '0-9')
-          if [ "$FREE_GB" -ge 20 ]; then
+          if [ "$FREE_GB" -ge 30 ]; then
             echo "$FREE_GB GB free on /, enough for the workers-base image; nothing removed."
             exit 0
           fi

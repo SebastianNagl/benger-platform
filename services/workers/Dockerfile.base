@@ -53,13 +53,14 @@ ENV HF_HOME=/opt/hf
 # NLTK data: only what the code reads. punkt_tab backs sentence splitting
 # (ml_evaluation/text_units.py), punkt is the resource sample_evaluator.py
 # checks for at import, and wordnet + omw-1.4 back METEOR. nltk.download
-# leaves each package both unzipped and as its .zip; nltk reads the unzipped
-# directory, so the archives are deleted in the same layer.
+# keeps the .zip of every package and unzips only some of them; nltk reads
+# either form, so an archive is deleted in the same layer only when its
+# unzipped directory exists.
 RUN python -c "\
 import nltk; \
 d = '/usr/local/share/nltk_data'; \
 [nltk.download(p, download_dir=d, raise_on_error=True) for p in ('punkt', 'punkt_tab', 'wordnet', 'omw-1.4')]" \
-    && find /usr/local/share/nltk_data -name '*.zip' -delete
+    && find /usr/local/share/nltk_data -name '*.zip' -exec sh -c '[ ! -d "${1%.zip}" ] || rm "$1"' _ {} \;
 
 # Hugging Face models, one copy of each, owned by the runtime uid.
 #

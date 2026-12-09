@@ -1,19 +1,18 @@
-"""Every pinned checkpoint the metrics load is baked into the workers base.
+"""Every pinned checkpoint the metrics load is baked into the workers image.
 
 Pods run with HF_HUB_OFFLINE=1, so a revision constant that changes in
-ml_evaluation/backends without the matching snapshot_download in
-Dockerfile.base fails only at evaluation time, on the deployed image. The
-check reads the Dockerfile as text, so it needs neither the models nor the
-network.
+ml_evaluation/backends without the matching download in Dockerfile.base, or a
+download whose file filter misses the weights, fails only at evaluation time
+on the deployed image. The tests run in the image built FROM the base and
+resolve each pinned (model, revision) from the local Hugging Face cache only.
 """
 
-import re
 from pathlib import Path
 
 import pytest
-from ml_evaluation.backends import factcc_impl, moverscore_impl, qags_impl, summac_impl
+from huggingface_hub import snapshot_download
 
-DOCKERFILE_BASE = Path(__file__).resolve().parent.parent / "Dockerfile.base"
+from ml_evaluation.backends import factcc_impl, moverscore_impl, qags_impl, summac_impl
 
 PINNED = [
     (moverscore_impl.DEFAULT_MODEL, moverscore_impl.DEFAULT_REVISION),
@@ -24,18 +23,13 @@ PINNED = [
     (checkpoint, revision) for checkpoint, revision, _, _ in summac_impl.MODELS.values()
 ]
 
-
-def baked_snapshots():
-    text = DOCKERFILE_BASE.read_text(encoding="utf-8")
-    return re.findall(r"snapshot_download\('([^']+)', revision='([0-9a-f]{40})'", text)
+WEIGHTS_FILES = ("model.safetensors", "pytorch_model.bin")
 
 
 @pytest.mark.parametrize("checkpoint,revision", PINNED)
-def test_pinned_checkpoint_is_baked(checkpoint, revision):
-    assert (checkpoint, revision) in baked_snapshots()
-
-
-def test_base_bakes_only_pinned_checkpoints():
-    baked = baked_snapshots()
-    assert len(baked) == len(set(baked))
-    assert set(baked) == set(PINNED)
+def test_pinned_checkpoint_loads_offline(checkpoint, revision):
+    snapshot = Path(
+        snapshot_download(checkpoint, revision=revision, local_files_only=True)
+    )
+    assert (snapshot / "config.json").is_file()
+    assert any((snapshot / name).is_file() for name in WEIGHTS_FILES)
