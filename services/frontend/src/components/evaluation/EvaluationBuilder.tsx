@@ -836,7 +836,7 @@ export function EvaluationBuilder({
       case 'metric': {
         const def = getMetricDefinitions()[newEvaluation.metric]
         return newEvaluation.metric
-          ? def?.display_name || newEvaluation.metric
+          ? (def && metricDisplayName(def, t)) || newEvaluation.metric
           : undefined
       }
       case 'prediction_fields':
@@ -908,7 +908,9 @@ export function EvaluationBuilder({
             </h4>
             <p className="text-xs text-zinc-500">
               {t('evaluationBuilder.steps.parameters.descriptionWithMetric', {
-                metric: metricDef?.display_name || newEvaluation.metric,
+                metric:
+                  (metricDef && metricDisplayName(metricDef, t)) ||
+                  newEvaluation.metric,
               })}
             </p>
 
@@ -1929,10 +1931,21 @@ export function EvaluationBuilder({
 
       case 'review': {
         const reviewMetricDef = getMetricDefinitions()[newEvaluation.metric]
-        const computedDefaultName = computeDefaultEvalName(
-          reviewMetricDef,
-          newEvaluation.metric_parameters,
-          newEvaluation.metric,
+        // The stored default name is the registry's; the placeholder shows
+        // it in the UI language, as the method list does.
+        const computedDefaultName = localizedEvalConfigName(
+          {
+            metric: newEvaluation.metric,
+            metric_parameters: newEvaluation.metric_parameters,
+            display_name: computeDefaultEvalName(
+              reviewMetricDef,
+              newEvaluation.metric_parameters,
+              newEvaluation.metric,
+              modelName,
+            ),
+          },
+          t,
+          undefined,
           modelName,
         )
         return (
@@ -2007,7 +2020,8 @@ export function EvaluationBuilder({
         }
         subtitle={
           newEvaluation.metric
-            ? currentMetricDef?.display_name || newEvaluation.metric
+            ? (currentMetricDef && metricDisplayName(currentMetricDef, t)) ||
+              newEvaluation.metric
             : undefined
         }
         stepIndicator={t('evaluationBuilder.stepOf', {

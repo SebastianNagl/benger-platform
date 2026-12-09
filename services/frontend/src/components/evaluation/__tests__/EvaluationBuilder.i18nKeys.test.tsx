@@ -76,6 +76,8 @@ const METRICS = [
   'meteor',
   'chrf',
   'factcc',
+  'summac_zs',
+  'coherence',
   'llm_judge_classic',
   'llm_judge_custom',
 ]
@@ -161,6 +163,41 @@ describe.each<Locale>(['de', 'en'])(
         expect(Array.from(seen)).toEqual([])
       },
     )
+
+    it('names the metric in the UI language on every step', async () => {
+      const user = userEvent.setup()
+      render(
+        <EvaluationBuilder
+          projectId="project-1"
+          availableFields={availableFields}
+          evaluations={[]}
+          onEvaluationsChange={jest.fn()}
+        />,
+      )
+      await user.click(screen.getByTestId('add-evaluation-button'))
+      await user.click(screen.getByTestId('metric-button-coherence'))
+      const name = translateKey(
+        lang,
+        'evaluation.methodSelector.metricName.coherence',
+      )
+      // Dialog subtitle and the metric step's summary.
+      expect(screen.getAllByText(name).length).toBeGreaterThanOrEqual(2)
+      await user.click(screen.getByTestId('wizard-step-nav-prediction_fields'))
+      await user.click(
+        within(screen.getByTestId('evaluation-wizard-body')).getAllByRole(
+          'checkbox',
+        )[0],
+      )
+      await user.click(screen.getByTestId('wizard-step-nav-review'))
+      // The review names it so too, and so does the default name it proposes.
+      expect(
+        within(screen.getByTestId('evaluation-wizard-body')).getByText(name),
+      ).toBeInTheDocument()
+      expect(screen.getByTestId('evaluation-name-input')).toHaveAttribute(
+        'placeholder',
+        name,
+      )
+    })
 
     it('opens an edit and its review with no raw key', async () => {
       const user = userEvent.setup()

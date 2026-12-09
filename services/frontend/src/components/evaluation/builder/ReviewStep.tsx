@@ -9,7 +9,11 @@
 
 import { Badge } from '@/components/shared/Badge'
 import { useI18n } from '@/contexts/I18nContext'
-import { getFieldLabel, getMetricDefinitions } from '@/lib/api/evaluation-types'
+import {
+  getFieldLabel,
+  getMetricDefinitions,
+  metricDisplayName,
+} from '@/lib/api/evaluation-types'
 
 export interface ReviewStepProps {
   metric: string
@@ -38,7 +42,8 @@ export function ReviewStep({
             {t('evaluationBuilder.review.metric')}:
           </span>
           <p className="text-sm font-medium">
-            {reviewMetricDef?.display_name || metric}
+            {(reviewMetricDef && metricDisplayName(reviewMetricDef, t)) ||
+              metric}
           </p>
         </div>
         <div>
