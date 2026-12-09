@@ -1,34 +1,28 @@
 """Exercise saved controls through both scoring routes and the real backends.
 
-Model execution is an external boundary: fixed vectors and native responses
-let us verify forwarding, default score preservation and unsupported-setting
-errors without downloading weights. Transport and pooled ONNX scoring run
-their real implementations against independently worked numeric fixtures.
+Model execution is an external boundary: a fake ``bert_score.BERTScorer``
+lets us verify forwarding, default score preservation and unsupported-setting
+errors without downloading weights. The reference and prediction are cased German: they must reach the
+models as stored.
 """
 
 import json
 from pathlib import Path
-from types import SimpleNamespace
 
 import numpy as np
 import pytest
 from ml_evaluation import sample_evaluator as se
-from ml_evaluation.backends.onnx_backend import ONNXBERTScoreBackend
-from ml_evaluation.backends.torch_backend import TorchBERTScoreBackend
+from ml_evaluation.backends import bertscore_impl
 
 FIXTURE = json.loads(
     (Path(__file__).parent / "fixtures" / "semantic_parameters.json").read_text()
 )
 
 
-class FixtureEmbeddings:
-    def encode(self, texts):
-        return np.array([FIXTURE["embeddings"][text] for text in texts], dtype=float)
 
 
 @pytest.fixture
-def evaluator(monkeypatch):
-    monkeypatch.setattr(se, "_load_heavy", lambda: None)
+def evaluator():
     return se.SampleEvaluator("saved-semantic-parameters", {})
 
 
@@ -40,100 +34,120 @@ def compute(evaluator, route, metric, reference, prediction, parameters):
     return evaluator._compute_semantic_metric(metric, reference, prediction, parameters)
 
 
+class FakeTokenizer:
+    model_max_length = 512
+
+    def encode(self, text, add_special_tokens=True, truncation=False):
+        return [101] + [7] * len(text.split()) + [102]
+
+    def build_inputs_with_special_tokens(self, ids):
+        return [101, *ids, 102]
+
+
 @pytest.fixture
-def native_score(monkeypatch):
-    calls = []
+def native_scorer(monkeypatch):
+    """A fake ``bert_score.BERTScorer``: records the constructor options and
+    the scored text and answers the fixture's (P, R, F1)."""
+    import bert_score
 
-    def score(candidates, references, **kwargs):
-        calls.append((candidates, references, kwargs))
-        response = FIXTURE["bertscore"]["native_response"]
-        return tuple(np.array(response[key]) for key in ("precision", "recall", "f1"))
+    built, scored = [], []
 
-    monkeypatch.setattr(se, "IS_ARM64", False)
-    monkeypatch.setattr(se, "bert_score_compute", score)
-    return score, calls
+    class Scorer:
+        def __init__(self, **kwargs):
+            built.append(kwargs)
+            self._tokenizer = FakeTokenizer()
+            self.hash = "fixture-hash"
+
+        def score(self, candidates, references, verbose=False):
+            scored.append((candidates, references))
+            response = FIXTURE["bertscore"]["native_response"]
+            return tuple(np.array(response[key]) for key in ("precision", "recall", "f1"))
+
+    monkeypatch.setattr(bert_score, "BERTScorer", Scorer)
+    monkeypatch.setattr(bertscore_impl, "_scorers", {})
+    monkeypatch.setattr(bertscore_impl, "_onnx_preferred", lambda: False)
+    return built, scored
+
+
+DEFAULT_OPTIONS = {
+    "model_type": "bert-base-multilingual-cased",
+    "num_layers": 9,
+    "lang": "de",
+    "rescale_with_baseline": True,
+    "idf": False,
+    "device": "cpu",
+}
 
 
 @pytest.mark.parametrize("route", ["scalar", "registry"])
 @pytest.mark.parametrize("parameters", [None, {}, {"lang": "de"}])
-def test_native_bertscore_defaults(evaluator, native_score, route, parameters):
+def test_native_bertscore_defaults(evaluator, native_scorer, route, parameters):
+    """The defaults are explicit: multilingual cased BERT, layer 9, German
+    baseline, no IDF. The cased text reaches the scorer unchanged."""
     case = FIXTURE["bertscore"]
     result = compute(
         evaluator, route, "bertscore", case["reference"], case["prediction"], parameters
     )
     assert result == case["native_score"]
-    assert native_score[1] == [
-        ([case["prediction"]], [case["reference"]],
-         {"lang": "de", "rescale_with_baseline": True, "verbose": False})
-    ]
+    built, scored = native_scorer
+    assert built == [DEFAULT_OPTIONS]
+    assert scored == [([case["prediction"]], [case["reference"]])]
 
 
 @pytest.mark.parametrize("route", ["scalar", "registry"])
 @pytest.mark.parametrize(
-    "controls",
-    [{"model_type": "bert-base-multilingual-cased"}, {"num_layers": 8},
-     {"model_type": "bert-base-multilingual-cased", "num_layers": 8}],
+    "controls, options",
+    [
+        ({"num_layers": 8}, {"num_layers": 8}),
+        # Another model takes bert_score's own layer for it.
+        ({"model_type": "roberta-large"}, {"model_type": "roberta-large", "num_layers": 17}),
+        # Scores are always rescaled, so every stored BERTScore shares one
+        # scale; a saved rescale_with_baseline changes nothing.
+        ({"rescale_with_baseline": False}, {}),
+        ({"lang": "fr"}, {"lang": "fr"}),
+    ],
 )
-def test_native_bertscore_forwards_saved_controls(evaluator, native_score, route, controls):
+def test_native_bertscore_applies_saved_controls(
+    evaluator, native_scorer, route, controls, options
+):
     case = FIXTURE["bertscore"]
     result = compute(
-        evaluator, route, "bertscore", case["reference"], case["prediction"],
-        {"lang": "fr", **controls},
+        evaluator, route, "bertscore", case["reference"], case["prediction"], controls
     )
     assert result == case["native_score"]
-    assert native_score[1] == [
-        ([case["prediction"]], [case["reference"]],
-         {"lang": "fr", "rescale_with_baseline": True, "verbose": False, **controls})
-    ]
+    assert native_scorer[0] == [{**DEFAULT_OPTIONS, **options}]
 
 
-@pytest.mark.parametrize("controls", [{}, {"model_type": "bert-base-cased", "num_layers": 7}])
-def test_torch_backend_preserves_defaults_and_forwards_controls(native_score, monkeypatch, controls):
-    # Native backend is also selectable on ARM when ONNX is unavailable.
+def test_native_bertscore_loads_one_scorer_per_options(evaluator, native_scorer):
+    """The model loads once per worker process and option set, not per sample."""
+    case = FIXTURE["bertscore"]
+    for _ in range(3):
+        compute(evaluator, "registry", "bertscore", case["reference"], case["prediction"], {})
+    compute(evaluator, "registry", "bertscore", case["reference"], case["prediction"], {"num_layers": 8})
+    assert [b["num_layers"] for b in native_scorer[0]] == [9, 8]
+    assert len(native_scorer[1]) == 4
+
+
+def test_unknown_model_without_layer_is_refused(evaluator, native_scorer):
+    with pytest.raises(ValueError, match="no default layer"):
+        compute(evaluator, "registry", "bertscore", "Der Käufer", "Die Sache", {"model_type": "my/model"})
+    assert native_scorer[0] == []
+
+
+@pytest.mark.parametrize("route", ["scalar", "registry"])
+def test_onnx_hosts_refuse_bertscore_before_loading(evaluator, monkeypatch, route):
+    """ONNX has no faithful BERTScore path: a worker preferring ONNX computes
+    nothing rather than substitute another score."""
     import bert_score
 
-    monkeypatch.setattr(bert_score, "score", native_score[0])
-    actual = TorchBERTScoreBackend().compute(
-        ["answer"], ["reference"], lang="de", **controls
-    )
-    assert actual == (0.11, 0.22, 0.73)
-    assert native_score[1] == [
-        (["answer"], ["reference"],
-         {"lang": "de", "verbose": False, **controls})
-    ]
+    def unexpected_load(**kwargs):
+        pytest.fail("A refused BERTScore must not load a model")
 
-
-@pytest.fixture
-def onnx_selector(monkeypatch):
-    backend = ONNXBERTScoreBackend()
-    backend._embedding_backend = FixtureEmbeddings()
-    monkeypatch.setattr(se, "IS_ARM64", True)
-    monkeypatch.setattr(
-        se, "_get_backend_selector", lambda: SimpleNamespace(get_bertscore_backend=lambda: backend)
-    )
-    return backend
-
-
-@pytest.mark.parametrize("route", ["scalar", "registry"])
-@pytest.mark.parametrize("parameters", [None, {}, {"lang": "de"}])
-def test_onnx_bertscore_defaults(evaluator, onnx_selector, route, parameters):
-    case = FIXTURE["bertscore"]
-    assert compute(
-        evaluator, route, "bertscore", case["reference"], case["prediction"], parameters
-    ) == pytest.approx(case["onnx_score"])
-
-
-@pytest.mark.parametrize("route", ["scalar", "registry"])
-@pytest.mark.parametrize("controls", [{"model_type": "bert-base-cased"}, {"num_layers": 7}])
-def test_onnx_rejects_saved_controls_before_loading(
-    evaluator, onnx_selector, monkeypatch, route, controls
-):
-    def unexpected_load():
-        pytest.fail("Unsupported ONNX controls must fail before loading a model")
-
-    monkeypatch.setattr(onnx_selector, "_get_embedding_backend", unexpected_load)
-    with pytest.raises(ValueError, match="ONNX BERTScore.*model or layer controls"):
-        compute(evaluator, route, "bertscore", "reference", "candidate", controls)
+    monkeypatch.setattr(bert_score, "BERTScorer", unexpected_load)
+    monkeypatch.setattr(bertscore_impl, "_scorers", {})
+    monkeypatch.setattr(bertscore_impl, "_onnx_preferred", lambda: True)
+    with pytest.raises(bertscore_impl.BERTScoreUnavailable, match="No substitute"):
+        compute(evaluator, route, "bertscore", "Der Käufer", "Die Sache", {})
 
 
 @pytest.mark.parametrize("route", ["scalar", "registry"])

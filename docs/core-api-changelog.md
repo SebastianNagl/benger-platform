@@ -2963,3 +2963,35 @@ the historical word-level MoverScore is never computed again.
     `EvaluationBuilder` takes `immediateEvaluation` and, like the creation
     wizard and the metric picker, marks a batch-only method with the new
     `components/evaluation/BatchOnlyBadge`.
+
+2.119 (2026-12-09): BERTScore and Semantic Similarity read the stored (cased)
+text; their lowercased results get legacy ids.
+  - `sample_evaluator.RAW_TEXT_METRICS`: BERTScore, Semantic Similarity and
+    MoverScore get the stored text on every dispatch route. BERTScore runs
+    only through `ml_evaluation.backends.bertscore_impl` (one
+    `bert_score.BERTScorer` per option set and process) and records
+    precision, recall, F1, the bert_score hash and a truncation flag; an
+    ONNX-preferring worker refuses it. It has no pass rule
+    (`NO_PASS_RULE_METRICS`) and leaves the confidence average. Semantic
+    Similarity honours `model`, stores the cosine unclamped (-1..1, entering
+    the confidence average clamped to 0..1) and records its truncation.
+  - ADDS to `metric_filters`: `LOWERCASED_LEGACY_METRICS`,
+    `CROSS_PROJECT_EXCLUDED_METRICS`, `HISTORICAL_METRIC_REPLACEMENTS`,
+    `historical_metric_message`, `LOWERCASED_CONFIG_ID_SUFFIX`,
+    `is_cased_semantic_result`, `relabel_lowercased_results`,
+    `relabel_lowercased_record` and `move_lowercased_selection`.
+    `HISTORICAL_METRICS` and `SEMANTIC_METRICS` (so `BATCH_ONLY_METRICS` and
+    its contract) now also hold `bertscore_lowercased_legacy` and
+    `semantic_similarity_lowercased_legacy`; `reject_historical_metric` names
+    the metric to select instead. Migration 184 moves the stored lowercased
+    results to those labels and the saved configs to `<old id>-cased`,
+    logging every count per project; `lowercased_legacy_import` does the same
+    for an imported older export (import result key
+    `relabelled_lowercased_results`) and, once after the rollout, for rows
+    that workers of the previous release stored after the migration
+    (`scripts/relabel_lowercased_semantic_results.py`).
+  - REMOVES the BERTScore backend classes (`ONNXBERTScoreBackend`,
+    `TorchBERTScoreBackend`, `BackendSelector.get_bertscore_backend`) and the
+    evaluator's `bert_score_compute`.
+  - Frontend: BERTScore and Semantic Similarity use `display_scale: 'raw'`.
+    Details: docs/development/semantic-metrics.md.

@@ -5,15 +5,16 @@ can dispatch them. The handler bodies are the uncovered lines: the generic
 ``_LegacyMetricHandler.compute`` adapter (which routes through
 ``SampleEvaluator._compute_metric_legacy``) and the five provenance-rich
 handlers (coherence / moverscore / qags / bertscore / semantic_similarity)
-that delegate to the corresponding ``_..._with_details`` helper.
+that delegate to the corresponding ``_..._with_details`` helper; MoverScore,
+BERTScore and semantic_similarity receive the text as stored.
 
 Strategy (mirrors test_sample_evaluator_branches.py):
   * ``_LegacyMetricHandler`` is driven with ``exact_match`` / ``f1`` — pure
     lexical metrics that need no neural backend — and we assert the wrapped
     ``{value, method, details, error}`` shape and the parameter provenance.
   * Each provenance handler is exercised with its neural backend mocked through
-    ``_get_backend_selector`` (or, for coherence, the ``_compute_*_coherence``
-    sub-scores patched). We assert the handler forwards the helper's result dict
+    ``_get_backend_selector`` or the BERTScore module (or, for coherence, the
+    ``_compute_*_coherence`` sub-scores patched). We assert the handler forwards the helper's result dict
     unchanged — same ``value`` / ``method`` the helper produced.
 
 No model is downloaded. ``register_builtin_metric_handlers`` is exercised
@@ -160,41 +161,44 @@ class TestQAGSHandler:
 
 
 class TestBERTScoreHandler:
-    def test_forwards_onnx_backend_score(self):
-        """Force the ARM64/ONNX branch so no real bert-score model loads; the
-        backend's compute() returns (P, R, F1) and the handler must surface F1."""
+    def test_reads_the_text_as_stored(self):
+        assert _BERTScoreHandler.wants_raw_values is True
+
+    def test_forwards_the_bertscore_module_result(self):
         h = _BERTScoreHandler()
-        backend = MagicMock()
-        backend.compute.return_value = (0.5, 0.6, 0.77)
-        sel = MagicMock()
-        sel.get_bertscore_backend.return_value = backend
-        with patch(f"{SE_MOD}.IS_ARM64", True), patch(
-            f"{SE_MOD}._get_backend_selector", return_value=sel
-        ):
-            result = h.compute("ref text", "cand text", "text", {})
+        with patch(
+            "ml_evaluation.backends.bertscore_impl.compute",
+            return_value={"value": 0.77, "details": {"hash": "h", "truncated": False}},
+        ) as compute:
+            result = h.compute("Der Käufer", "Die Käuferin", "text", {})
         assert abs(result["value"] - 0.77) < 1e-9
         assert result["method"] == "bertscore"
-        assert result["details"]["backend"] == "onnx"
+        assert result["details"]["hash"] == "h"
+        compute.assert_called_once_with("Der Käufer", "Die Käuferin", {})
 
 
 class TestSemanticSimilarityHandler:
-    def test_forwards_onnx_cosine(self):
-        """ARM64/ONNX branch: identical encoded vectors -> cosine 1.0."""
+    def test_reads_the_text_as_stored(self):
+        assert _SemanticSimilarityHandler.wants_raw_values is True
+
+    def test_forwards_cosine(self):
+        """Identical encoded vectors -> cosine 1.0."""
         import numpy as np
 
         h = _SemanticSimilarityHandler()
-        backend = MagicMock()
+        backend = MagicMock(backend_id="onnx")
         vec = np.array([1.0, 0.0, 0.0])
-        backend.encode.side_effect = [[vec], [vec]]
+        backend.encode.return_value = np.array([vec, vec])
+        backend.max_seq_length.return_value = 128
+        backend.token_count.return_value = 5
         sel = MagicMock()
         sel.get_embedding_backend.return_value = backend
-        with patch(f"{SE_MOD}.IS_ARM64", True), patch(
-            f"{SE_MOD}._get_backend_selector", return_value=sel
-        ):
-            result = h.compute("a contract clause", "a contract clause", "text", {})
+        with patch(f"{SE_MOD}._get_backend_selector", return_value=sel):
+            result = h.compute("Eine Vertragsklausel", "Eine Vertragsklausel", "text", {})
         assert result["value"] == pytest.approx(1.0)
         assert result["method"] == "semantic_similarity"
         assert result["details"]["backend"] == "onnx"
+        backend.encode.assert_called_once_with(["Eine Vertragsklausel", "Eine Vertragsklausel"])
 
 
 # ============================================================================

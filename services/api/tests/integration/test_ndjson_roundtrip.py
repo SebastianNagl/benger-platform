@@ -472,6 +472,144 @@ class TestNDJSONRoundtrip:
             }
         ]
 
+    @pytest.mark.parametrize("fmt", ["comprehensive", "ndjson"])
+    def test_import_relabels_lowercased_semantic_results(
+        self, test_db, test_org, full_project, fmt
+    ):
+        """An export from before core 2.119 holds BERTScore and Semantic
+        Similarity computed on lowercased text under the fixed ids. Imported,
+        they get the legacy ids as migration 184 gave them to stored rows, and
+        their configs move to ``<id>-cased``; a cased result (recognised by
+        its details) keeps the fixed id."""
+        from lowercased_legacy_import import relabel_lowercased_imports
+
+        project, admin = full_project
+        old_run = test_db.query(EvaluationRun).filter_by(project_id=project.id).one()
+        old_run.metrics = {"bert-old|__all_model__|reference|bertscore": 0.3, "rouge1": 0.8}
+        old_run.evaluation_type_ids = ["bertscore", "semantic_similarity"]
+        old_run.eval_metadata = {
+            "evaluation_configs": [{"id": "bert-old", "metric": "bertscore", "display_name": "BERTScore"}]
+        }
+        for row in test_db.query(TaskEvaluation).filter_by(evaluation_id=old_run.id):
+            row.evaluation_config_id = "bert-old"
+            row.metrics = {
+                "bertscore": {"value": 0.3, "method": "bertscore", "details": {"backend": "pytorch"}},
+                "semantic_similarity": 0.65,
+                "rouge1": 0.8,
+            }
+        cased_run = EvaluationRun(
+            id=_uid(),
+            project_id=project.id,
+            model_id="gpt-4o-mini",
+            evaluation_type_ids=["bertscore"],
+            metrics={"bert-new|__all_model__|reference|bertscore": 0.38},
+            status="completed",
+            samples_evaluated=1,
+            created_by=admin.id,
+        )
+        test_db.add(cased_run)
+        test_db.flush()
+        judge = EvaluationJudgeRun(
+            id=_uid(), evaluation_id=cased_run.id, judge_model_id=None, run_index=0, status="completed"
+        )
+        test_db.add(judge)
+        test_db.flush()
+        generation = test_db.query(Generation).filter(Generation.model_id == "gpt-4o").first()
+        cased_metrics = {
+            "bertscore": {
+                "value": 0.38,
+                "method": "bertscore",
+                "details": {"backend": "bert_score", "hash": "bert-base-multilingual-cased_L9"},
+            },
+            "semantic_similarity": {
+                "value": 0.8,
+                "method": "semantic_similarity",
+                "details": {"max_seq_length": 128, "truncated": False},
+            },
+        }
+        test_db.add(
+            TaskEvaluation(
+                id=_uid(),
+                evaluation_id=cased_run.id,
+                judge_run_id=judge.id,
+                task_id=generation.task_id,
+                generation_id=generation.id,
+                evaluation_config_id="bert-new",
+                field_name="bert-new|prediction|reference",
+                answer_type="text",
+                ground_truth="Der Käufer",
+                prediction="Die Käuferin",
+                metrics=cased_metrics,
+                passed=None,
+            )
+        )
+        project.evaluation_config = {
+            "evaluation_configs": [
+                {"id": "bert-old", "metric": "bertscore"},
+                {"id": "sem-old", "metric": "semantic_similarity"},
+                {"id": "bert-new", "metric": "bertscore"},
+            ]
+        }
+        test_db.commit()
+
+        if fmt == "ndjson":
+            body = _export_ndjson(test_db, project)
+        else:
+            body = "".join(stream_comprehensive_project_data_json(test_db, project.id))
+        result = run_full_project_import(
+            test_db, io.BytesIO(body.encode("utf-8")), admin.id, organization_id=test_org.id
+        )
+        new_pid = result["project_id"]
+        assert result["relabelled_lowercased_results"] == {"bertscore": 3, "semantic_similarity": 3}
+
+        runs = {
+            run.model_id: run
+            for run in test_db.query(EvaluationRun).filter_by(project_id=new_pid)
+        }
+        old_rows = test_db.query(TaskEvaluation).filter_by(evaluation_id=runs["gpt-4o"].id).all()
+        assert len(old_rows) == 3
+        for row in old_rows:
+            assert row.metrics == {
+                "bertscore_lowercased_legacy": {
+                    "value": 0.3,
+                    "method": "bertscore_lowercased_legacy",
+                    "details": {"backend": "pytorch"},
+                },
+                "semantic_similarity_lowercased_legacy": 0.65,
+                "rouge1": 0.8,
+            }
+            assert row.evaluation_config_id == "bert-old"
+        (cased_row,) = test_db.query(TaskEvaluation).filter_by(
+            evaluation_id=runs["gpt-4o-mini"].id
+        )
+        assert cased_row.metrics == cased_metrics
+        assert runs["gpt-4o"].metrics == {
+            "bert-old|__all_model__|reference|bertscore_lowercased_legacy": 0.3,
+            "rouge1": 0.8,
+        }
+        assert runs["gpt-4o"].evaluation_type_ids == [
+            "bertscore_lowercased_legacy",
+            "semantic_similarity_lowercased_legacy",
+        ]
+        assert runs["gpt-4o"].eval_metadata["evaluation_configs"] == [
+            {
+                "id": "bert-old",
+                "metric": "bertscore_lowercased_legacy",
+                "display_name": "BERTScore on lowercased text (legacy)",
+            }
+        ]
+        assert runs["gpt-4o-mini"].metrics == {"bert-new|__all_model__|reference|bertscore": 0.38}
+        # Only the config with relabelled results moves; one without results
+        # in the export and the cased one keep their ids.
+        imported = test_db.query(Project).filter(Project.id == new_pid).one()
+        assert imported.evaluation_config["evaluation_configs"] == [
+            {"id": "bert-old-cased", "metric": "bertscore"},
+            {"id": "sem-old", "metric": "semantic_similarity"},
+            {"id": "bert-new", "metric": "bertscore"},
+        ]
+        # Idempotent: a second pass moves nothing.
+        assert relabel_lowercased_imports(test_db, new_pid) == {}
+
     def test_ndjson_matches_comprehensive_import(self, test_db, full_project):
         """Importing the NDJSON export and importing the comprehensive-JSON export
         of the same project must yield identical entity counts — proof the two

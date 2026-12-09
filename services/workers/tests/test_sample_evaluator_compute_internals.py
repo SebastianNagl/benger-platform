@@ -17,9 +17,9 @@ different path:
   * ``_compute_factuality_metric("qags", ...)`` inline path — happy match loop,
     per-question failure counted into the denominator, no-questions guard, and
     the outer RuntimeError.
-  * ``_compute_semantic_metric`` compute branches (bertscore pytorch/onnx,
-    moverscore, semantic_similarity pytorch/onnx, model-None RuntimeError,
-    unknown-metric ValueError) — distinct from the ``_with_details`` wrappers.
+  * ``_compute_semantic_metric`` compute branches (bertscore and
+    semantic_similarity through the shared metric functions, moverscore,
+    unknown-metric ValueError), distinct from the ``_with_details`` wrappers.
   * ``_compute_ranking_metric`` computed-correlation branches (spearman/kendall
     multi-element, ndcg non-empty) — the legacy_dispatch suite only hits the
     identical / mismatch / single-element guards.
@@ -27,9 +27,8 @@ different path:
     unknown-metric return, ``_validate_text_for_coherence`` single-sentence
     ValueError, ``_compute_metric_with_details`` legacy fall-through wrapper.
 
-All neural backends are mocked through ``_get_backend_selector`` /
-``_get_sentence_transformer`` / ``bert_score_compute`` / ``st_util.cos_sim`` so
-NO model downloads. Mirrors the patch idioms in
+All neural backends are mocked (``_get_backend_selector``,
+``_get_sentence_transformer``, the BERTScore module) so NO model downloads. Mirrors the patch idioms in
 test_sample_evaluator_branches.py (SE_MOD module-global targets).
 """
 
@@ -273,28 +272,32 @@ class TestFactualityFactccModelGuard:
 
 
 class TestComputeSemanticMetric:
-    def test_bertscore_pytorch(self):
+    def test_bertscore_returns_f1_of_the_text_as_given(self):
         ev = _make_evaluator()
-        mock_f1 = MagicMock()
-        mock_f1.mean.return_value.item.return_value = 0.88
-        with patch(f"{SE_MOD}.IS_ARM64", False), patch(
-            f"{SE_MOD}.bert_score_compute",
-            return_value=(MagicMock(), MagicMock(), mock_f1),
-        ):
-            val = ev._compute_semantic_metric("bertscore", "ref", "cand", {"lang": "en"})
+        with patch(
+            "ml_evaluation.backends.bertscore_impl.compute",
+            return_value={"value": 0.88, "details": {}},
+        ) as compute:
+            val = ev._compute_semantic_metric(
+                "bertscore", "Der Käufer", "Die Käuferin", {"lang": "de"}
+            )
         assert val == pytest.approx(0.88)
+        compute.assert_called_once_with("Der Käufer", "Die Käuferin", {"lang": "de"})
 
-    def test_bertscore_onnx(self):
+    def test_semantic_similarity_cosine_of_the_backend_embeddings(self):
         ev = _make_evaluator()
         backend = MagicMock()
-        backend.compute.return_value = (0.5, 0.6, 0.73)
+        backend.encode.return_value = np.array([[1.0, 0.0], [0.6, 0.8]])
+        backend.max_seq_length.return_value = 128
+        backend.token_count.return_value = 5
         sel = MagicMock()
-        sel.get_bertscore_backend.return_value = backend
-        with patch(f"{SE_MOD}.IS_ARM64", True), patch(
-            f"{SE_MOD}._get_backend_selector", return_value=sel
-        ):
-            val = ev._compute_semantic_metric("bertscore", "ref", "cand", {})
-        assert val == pytest.approx(0.73)
+        sel.get_embedding_backend.return_value = backend
+        with patch(f"{SE_MOD}._get_backend_selector", return_value=sel):
+            val = ev._compute_semantic_metric(
+                "semantic_similarity", "Der Käufer", "Die Käuferin", {}
+            )
+        assert val == pytest.approx(0.6)
+        backend.encode.assert_called_once_with(["Der Käufer", "Die Käuferin"])
 
     def test_moverscore_returns_first_score(self):
         ev = _make_evaluator()
@@ -321,38 +324,8 @@ class TestComputeSemanticMetric:
         with pytest.raises(ValueError, match="non-empty ground truth"):
             ev._compute_semantic_metric("moverscore", "", "prediction", {})
 
-    def test_semantic_similarity_onnx_identical_vectors(self):
-        ev = _make_evaluator()
-        backend = MagicMock()
-        vec = np.array([1.0, 0.0, 0.0])
-        backend.encode.side_effect = [[vec], [vec]]
-        sel = MagicMock()
-        sel.get_embedding_backend.return_value = backend
-        with patch(f"{SE_MOD}.IS_ARM64", True), patch(
-            f"{SE_MOD}._get_backend_selector", return_value=sel
-        ):
-            val = ev._compute_semantic_metric("semantic_similarity", "ref", "cand", {})
-        assert val == pytest.approx(1.0, abs=1e-6)
 
-    def test_semantic_similarity_pytorch(self):
-        ev = _make_evaluator()
-        model = MagicMock()
-        model.encode.side_effect = ["emb_gt", "emb_pred"]
-        cos = MagicMock()
-        cos.item.return_value = 0.33
-        with patch(f"{SE_MOD}.IS_ARM64", False), patch(
-            f"{SE_MOD}._get_sentence_transformer", return_value=model
-        ), patch(f"{SE_MOD}.st_util", MagicMock(cos_sim=MagicMock(return_value=cos))):
-            val = ev._compute_semantic_metric("semantic_similarity", "ref", "cand", {})
-        assert val == pytest.approx(0.33)
 
-    def test_semantic_similarity_pytorch_model_none_raises(self):
-        ev = _make_evaluator()
-        with patch(f"{SE_MOD}.IS_ARM64", False), patch(
-            f"{SE_MOD}._get_sentence_transformer", return_value=None
-        ):
-            with pytest.raises(RuntimeError, match="Sentence transformer model could not be loaded"):
-                ev._compute_semantic_metric("semantic_similarity", "ref", "cand", {})
 
     def test_unknown_semantic_metric_raises(self):
         ev = _make_evaluator()

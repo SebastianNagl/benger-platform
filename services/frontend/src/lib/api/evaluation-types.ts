@@ -147,8 +147,15 @@ export interface MetricParameters {
   remove_subwords?: boolean
   stop_words?: string[]
 
-  // For semantic similarity
+  // For semantic similarity: the sentence-transformers model
+  // (default paraphrase-multilingual-MiniLM-L12-v2)
   model?: string
+
+  // For BERTScore (defaults: bert-base-multilingual-cased, layer 9, lang de,
+  // rescaled with the German baseline)
+  model_type?: string
+  num_layers?: number
+  lang?: string
 
   // Generic parameters
   [key: string]: any
@@ -1431,14 +1438,34 @@ export const METRIC_DEFINITIONS: Record<string, AvailableMetric> = {
     name: 'bertscore',
     displayNameKey: 'evaluation.methodSelector.metricName.bertscore',
     descriptionKey: 'evaluation.methodSelector.metricDesc.bertscore',
-    display_name: 'BERTScore',
-    description: 'BERT-based semantic similarity',
+    display_name: 'BERTScore (Zhang et al., 2020)',
+    description:
+      'bert_score F1: multilingual cased BERT, layer 9, rescaled with the German baseline (can be negative). First 512 tokens.',
     category: 'Semantic Metrics',
     status: 'stable',
     supports_parameters: false,
-    display_scale: '0-1',
+    // Baseline-rescaled F1 can be negative: shown as computed, no pass rule.
+    display_scale: 'raw',
     summable: false,
     // Semantic metrics never run on submit (metric_filters.BATCH_ONLY_METRICS).
+    immediate_eligible: false,
+  },
+  // Label of historical results only (migration 184): BERTScore computed on
+  // lowercased text. In no metric group, so never offered, and never
+  // computed (metric_filters.HISTORICAL_METRICS).
+  bertscore_lowercased_legacy: {
+    name: 'bertscore_lowercased_legacy',
+    displayNameKey:
+      'evaluation.methodSelector.metricName.bertscore_lowercased_legacy',
+    descriptionKey:
+      'evaluation.methodSelector.metricDesc.bertscore_lowercased_legacy',
+    display_name: 'BERTScore on lowercased text (legacy)',
+    description: 'Historical BERTScore results computed on lowercased text',
+    category: 'Semantic Metrics',
+    status: 'stable',
+    supports_parameters: false,
+    display_scale: 'raw',
+    summable: false,
     immediate_eligible: false,
   },
   moverscore: {
@@ -1477,11 +1504,31 @@ export const METRIC_DEFINITIONS: Record<string, AvailableMetric> = {
     displayNameKey: 'evaluation.methodSelector.metricName.semanticSimilarity',
     descriptionKey: 'evaluation.methodSelector.metricDesc.semanticSimilarity',
     display_name: 'Semantic Similarity',
-    description: 'Cosine similarity of sentence embeddings',
+    description:
+      'Cosine similarity of sentence embeddings (paraphrase-multilingual-MiniLM-L12-v2). First 128 tokens.',
     category: 'Semantic Metrics',
     status: 'stable',
     supports_parameters: false,
-    display_scale: '0-1',
+    // A cosine (-1..1), shown as computed rather than as a percentage.
+    display_scale: 'raw',
+    summable: false,
+    immediate_eligible: false,
+  },
+  // Label of historical results only (migration 184): Semantic Similarity
+  // computed on lowercased text. Never offered, never computed.
+  semantic_similarity_lowercased_legacy: {
+    name: 'semantic_similarity_lowercased_legacy',
+    displayNameKey:
+      'evaluation.methodSelector.metricName.semantic_similarity_lowercased_legacy',
+    descriptionKey:
+      'evaluation.methodSelector.metricDesc.semantic_similarity_lowercased_legacy',
+    display_name: 'Semantic Similarity on lowercased text (legacy)',
+    description:
+      'Historical Semantic Similarity results computed on lowercased text',
+    category: 'Semantic Metrics',
+    status: 'stable',
+    supports_parameters: false,
+    display_scale: 'raw',
     summable: false,
     immediate_eligible: false,
   },

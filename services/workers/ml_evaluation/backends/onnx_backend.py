@@ -1,7 +1,11 @@
 """
-ONNX Runtime backend for ARM64-compatible metric computation.
+ONNX Runtime embedding backend (sentence-transformers ONNX support), used on
+ARM64 or with BENGER_USE_ONNX. It runs the same sentence-transformers model
+as the PyTorch backend.
 
-Uses sentence-transformers ONNX support and HuggingFace Optimum.
+BERTScore has no ONNX path: bertscore_impl.py refuses rather than substitute
+another score. The QAGS and SummaC backends below serve the factuality
+metrics through HuggingFace Optimum.
 
 References:
 - ONNX Runtime: https://onnxruntime.ai/
@@ -10,11 +14,11 @@ References:
 """
 
 import logging
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
 
 import numpy as np
 
-from .base import BERTScoreBackend, EmbeddingBackend, QAGSBackend, SummaCBackend
+from .base import EmbeddingBackend, QAGSBackend, SummaCBackend
 
 logger = logging.getLogger(__name__)
 
@@ -24,6 +28,8 @@ class ONNXEmbeddingBackend(EmbeddingBackend):
     ONNX-based embedding backend using sentence-transformers ONNX support.
     Works natively on ARM64.
     """
+
+    backend_id = "onnx"
 
     def __init__(self, model_name: str = "paraphrase-multilingual-MiniLM-L12-v2"):
         self.model_name = model_name
@@ -54,87 +60,6 @@ class ONNXEmbeddingBackend(EmbeddingBackend):
         """Encode texts to embeddings using ONNX model."""
         model = self._get_model()
         return model.encode(texts, convert_to_numpy=True)
-
-
-class ONNXBERTScoreBackend(BERTScoreBackend):
-    """
-    ONNX-based BERTScore computation.
-    Uses sentence-transformers with ONNX backend for embeddings.
-
-    Reference: Zhang et al. (2020) "BERTScore: Evaluating Text Generation with BERT"
-    """
-
-    def __init__(self, model_name: str = "bert-base-multilingual-cased"):
-        self.model_name = model_name
-        self._embedding_backend: Optional[ONNXEmbeddingBackend] = None
-
-    def is_available(self) -> bool:
-        try:
-            import onnxruntime  # noqa: F401
-            from sentence_transformers import SentenceTransformer  # noqa: F401
-
-            return True
-        except ImportError:
-            return False
-
-    def _get_embedding_backend(self) -> ONNXEmbeddingBackend:
-        if self._embedding_backend == None:
-            # Use multilingual model for German support
-            self._embedding_backend = ONNXEmbeddingBackend("paraphrase-multilingual-MiniLM-L12-v2")
-        return self._embedding_backend
-
-    def compute(
-        self, candidates: List[str], references: List[str], lang: str = "en", **options
-    ) -> Tuple[float, float, float]:
-        """
-        Compute BERTScore using ONNX model.
-
-        Args:
-            candidates: List of candidate texts
-            references: List of reference texts
-            lang: Language code (used for model selection)
-
-        Returns:
-            Tuple of (precision, recall, f1)
-        """
-        if options:
-            raise ValueError(
-                "The pooled ONNX BERTScore backend does not support explicit "
-                f"model or layer controls ({', '.join(sorted(options))}). "
-                "Use native PyTorch BERTScore for model_type or num_layers."
-            )
-        backend = self._get_embedding_backend()
-
-        # Get embeddings
-        cand_embs = backend.encode(candidates)
-        ref_embs = backend.encode(references)
-
-        # Compute BERTScore from embeddings
-        precision, recall, f1 = self._compute_bertscore(cand_embs, ref_embs)
-
-        return precision, recall, f1
-
-    def _compute_bertscore(
-        self, cand_embs: np.ndarray, ref_embs: np.ndarray
-    ) -> Tuple[float, float, float]:
-        """Compute precision, recall, F1 from embeddings."""
-        # Normalize embeddings
-        cand_norm = cand_embs / np.linalg.norm(cand_embs, axis=-1, keepdims=True)
-        ref_norm = ref_embs / np.linalg.norm(ref_embs, axis=-1, keepdims=True)
-
-        # Compute cosine similarity
-        similarity = np.dot(cand_norm, ref_norm.T)
-
-        # BERTScore: max over alignment
-        precision = float(similarity.max(axis=1).mean())
-        recall = float(similarity.max(axis=0).mean())
-
-        if precision + recall > 0:
-            f1 = 2 * precision * recall / (precision + recall)
-        else:
-            f1 = 0.0
-
-        return precision, recall, f1
 
 
 class ONNXQAGSBackend(QAGSBackend):

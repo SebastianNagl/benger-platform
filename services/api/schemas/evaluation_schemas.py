@@ -40,7 +40,9 @@ class SampleEvaluationResult(BaseModel):
 
     metrics: Dict[str, MetricValue]
 
-    passed: bool
+    # None for a row without a pass rule (MoverScore, BERTScore): neither
+    # passed nor failed.
+    passed: Optional[bool] = None
     confidence_score: Optional[float] = None
 
     # A row with either set holds no grade: its judge call was cut off or

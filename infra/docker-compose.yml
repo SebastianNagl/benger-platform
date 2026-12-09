@@ -267,6 +267,11 @@ services:
       - --loglevel=info
       - -n
       - bulk@%h
+      # Two forks, like the Helm evaluation pools (values.yaml: concurrency 2,
+      # sized with the pod's memory). Without it Celery starts one fork per
+      # CPU, and each fork that scores a semantic metric holds its models, so
+      # a batch run exhausted the 6 GB limit and lost cells to SIGKILL.
+      - --concurrency=${WORKER_CONCURRENCY:-2}
       - --prefetch-multiplier=1
       - -Q
       - generation,evaluation,bulk,analysis,default

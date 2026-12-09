@@ -142,6 +142,31 @@ class TestValidateEvaluationConfigWrite:
         assert "bleu" in exc.value.detail
 
 
+    @pytest.mark.parametrize(
+        "metric", ["bertscore_lowercased_legacy", "semantic_similarity_lowercased_legacy"]
+    )
+    def test_a_lowercased_legacy_label_is_refused(self, metric):
+        """The legacy ids only label historical results (migration 184): no
+        config may select one, in either format."""
+        entry = {
+            "id": "a",
+            "metric": metric,
+            "prediction_fields": ["__response__"],
+            "reference_fields": ["task.expected"],
+        }
+        with pytest.raises(HTTPException) as exc:
+            self._check({}, {"evaluation_configs": [entry]})
+        assert exc.value.status_code == 422
+        assert "only labels historical results" in exc.value.detail
+        body = {
+            "selected_methods": {"answer": {"automated": [metric]}},
+            "available_methods": {"answer": {"available_metrics": [metric], "available_human": []}},
+        }
+        with pytest.raises(HTTPException) as exc:
+            self._check({}, body)
+        assert exc.value.status_code == 422
+
+
 class TestReferenceFieldWarning:
     """A config without a reference field grades nothing, unless its metric
     reads only the prediction (``text_pattern``, docs/features/codes.md)."""

@@ -2,17 +2,17 @@
 Branch-coverage tests for ml_evaluation/backends/onnx_backend.py.
 
 The ONNX backend classes wrap downloaded HuggingFace/sentence-transformers
-models. We DO NOT download or run any real model here — instead we:
+models. We DO NOT download or run any real model here; instead we:
 
   * test ``is_available()`` guards by pre-seeding the cached ``_onnx_available``
     flag (the import-probe path is exercised once per class, but its result is
     only asserted to be a bool, never that a specific package is present),
-  * test the pure-numpy scoring math in ``ONNXBERTScoreBackend._compute_bertscore``
-    with crafted embedding arrays (known cosine-similarity outcomes),
   * inject MagicMock models/tokenizers onto the lazy-loaded attributes so the
     real ``_load_*`` paths never fire, then drive ``generate_questions`` /
-    ``answer_question`` / ``score_consistency`` / ``encode`` / ``compute``
-    through their surrounding control flow.
+    ``answer_question`` / ``score_consistency`` / ``encode`` and the
+    truncation helpers through their surrounding control flow.
+
+BERTScore has no ONNX backend (bertscore_impl refuses on ONNX hosts).
 
 Mirrors the mocking idioms in test_ml_evaluation_deep_coverage.py
 (TestTorchBackendAvailability): set the cached availability attribute, inject
@@ -110,97 +110,24 @@ class TestONNXEmbeddingBackend:
         assert out.shape == (1, 3)
 
 
-# ============================================================================
-# ONNXBERTScoreBackend — pure-numpy scoring + delegation
-# ============================================================================
+    def test_backend_id_is_stored_in_details(self):
+        assert self._backend().backend_id == "onnx"
 
-
-class TestONNXBERTScoreBackend:
-    def _backend(self):
-        from ml_evaluation.backends.onnx_backend import ONNXBERTScoreBackend
-
-        return ONNXBERTScoreBackend()
-
-    def test_init_defaults(self):
+    def test_truncation_helpers_read_the_model(self):
+        """max_seq_length and the untruncated, cased token count come from the
+        loaded model and its tokenizer."""
         b = self._backend()
-        assert b.model_name == "bert-base-multilingual-cased"
-        assert b._embedding_backend is None
+        mock_model = MagicMock()
+        mock_model.max_seq_length = 128
+        mock_model.tokenizer.return_value = {"input_ids": [0, 11, 12, 13, 2]}
+        b._model = mock_model
 
-    def test_is_available_returns_bool(self):
-        b = self._backend()
-        result = b.is_available()
-        assert isinstance(result, bool)
-
-    def test_get_embedding_backend_lazy_creates_and_caches(self):
-        from ml_evaluation.backends.onnx_backend import ONNXEmbeddingBackend
-
-        b = self._backend()
-        eb = b._get_embedding_backend()
-        assert isinstance(eb, ONNXEmbeddingBackend)
-        # multilingual model selected for German support
-        assert eb.model_name == "paraphrase-multilingual-MiniLM-L12-v2"
-        # second call returns the same cached instance
-        assert b._get_embedding_backend() is eb
-
-    def test_compute_bertscore_identical_embeddings_is_one(self):
-        """Identical normalized embeddings -> cosine sim 1.0 -> P=R=F1=1.0."""
-        b = self._backend()
-        embs = np.array([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])
-        p, r, f1 = b._compute_bertscore(embs, embs)
-        assert abs(p - 1.0) < 1e-9
-        assert abs(r - 1.0) < 1e-9
-        assert abs(f1 - 1.0) < 1e-9
-
-    def test_compute_bertscore_orthogonal_embeddings(self):
-        """Orthogonal single-token embeddings -> cosine sim 0 -> all 0, f1 0."""
-        b = self._backend()
-        cand = np.array([[1.0, 0.0]])
-        ref = np.array([[0.0, 1.0]])
-        p, r, f1 = b._compute_bertscore(cand, ref)
-        assert abs(p - 0.0) < 1e-9
-        assert abs(r - 0.0) < 1e-9
-        # precision + recall == 0 -> f1 forced to 0.0 (the else branch)
-        assert f1 == 0.0
-
-    def test_compute_bertscore_f1_harmonic_mean(self):
-        """Asymmetric alignment yields P != R and F1 as their harmonic mean.
-
-        cand has 2 tokens, ref has 1 token. Token A aligns perfectly (sim 1),
-        token B aligns at sim 0.5 to the single ref token.
-          precision = mean(max over ref per cand) = mean(1.0, 0.5) = 0.75
-          recall    = mean(max over cand per ref) = max(1.0, 0.5) = 1.0
-          f1 = 2*0.75*1.0/(0.75+1.0) = 1.5/1.75
-        """
-        b = self._backend()
-        # Build embeddings whose normalized cosine sims are exactly 1.0 and 0.5.
-        # cand0 == ref0 (sim 1). cand1 at 60deg to ref0 (cos 60 = 0.5).
-        ref = np.array([[1.0, 0.0]])
-        cand = np.array(
-            [
-                [1.0, 0.0],  # sim 1.0 with ref0
-                [0.5, np.sqrt(3) / 2],  # unit vector at 60deg -> cos = 0.5
-            ]
+        assert b.max_seq_length() == 128
+        assert b.token_count("Der Käufer K") == 5
+        mock_model.tokenizer.assert_called_once_with(
+            "Der Käufer K", add_special_tokens=True, truncation=False
         )
-        p, r, f1 = b._compute_bertscore(cand, ref)
-        assert abs(p - 0.75) < 1e-6
-        assert abs(r - 1.0) < 1e-6
-        assert abs(f1 - (2 * 0.75 * 1.0) / (0.75 + 1.0)) < 1e-6
 
-    def test_compute_delegates_through_embedding_backend(self):
-        """compute() encodes both sides via the embedding backend then scores."""
-        b = self._backend()
-        mock_emb = MagicMock()
-        # Return identical embeddings for cand and ref -> F1 == 1.0
-        mock_emb.encode.side_effect = [
-            np.array([[1.0, 0.0]]),  # candidates
-            np.array([[1.0, 0.0]]),  # references
-        ]
-        b._embedding_backend = mock_emb
-
-        p, r, f1 = b.compute(["cand text"], ["ref text"], lang="de")
-        assert mock_emb.encode.call_count == 2
-        assert abs(f1 - 1.0) < 1e-9
-        assert isinstance(f1, float)
 
 
 # ============================================================================

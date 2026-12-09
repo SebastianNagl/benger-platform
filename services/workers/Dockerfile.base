@@ -53,12 +53,11 @@ ENV HF_HOME=/opt/hf
 # Pre-download ALL ML models and NLTK data.
 # This layer is cached and only invalidated when the dependency layer changes.
 #
-# BERTScore: the code always scores with lang="de" (ml_evaluation/metrics/
-# semantic.py, ml_evaluation/sample_evaluator.py), and bert_score maps "de" to
-# bert-base-multilingual-cased (bert_score.utils.lang2model), which the ONNX
-# backend uses as well. roberta-large is only the lang="en" model and is not
-# baked any more. Warming the cache with a real score() call fetches exactly
-# the files bert_score loads, so the offline runtime below finds all of them.
+# BERTScore: the default is bert-base-multilingual-cased, layer 9, German
+# baseline (ml_evaluation/backends/bertscore_impl.py; bert_score's own choice
+# for lang="de"). roberta-large (bert_score's lang="en" default) is not baked.
+# Warming the cache with a real score() call fetches exactly the files
+# bert_score loads, so the offline runtime below finds all of them.
 #
 # The chown runs in the same layer as the downloads; a separate RUN would copy
 # the multi-GB cache into a second layer.
