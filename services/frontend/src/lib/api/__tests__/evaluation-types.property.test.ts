@@ -307,8 +307,13 @@ describe('display-scale resolution — properties', () => {
       semantic_similarity: 'raw',
       semantic_similarity_lowercased_legacy: 'raw',
       factcc: '0-1',
+      factcc_legacy: '0-1',
+      // SummaC-ZS spans -1..1; the entity graph has no upper bound.
+      summac_zs: 'raw',
       qags: '0-1',
-      coherence: '0-1',
+      qags_legacy: '0-1',
+      coherence: 'raw',
+      coherence_legacy: '0-1',
       accuracy: '0-1',
       precision: '0-1',
       recall: '0-1',
@@ -671,12 +676,15 @@ describe('static metric tables — structural invariants', () => {
     // No metric appears in two groups.
     expect(new Set(grouped).size).toBe(grouped.length)
     // Every defined metric is grouped (no orphan that would vanish from the
-    // UI), except the labels of historical results (migrations 182 and
-    // 184): new configs cannot select them.
+    // UI), except the labels of historical results (migrations 182, 184
+    // and 185): new configs cannot select them.
     const notOffered = new Set([
       'word_mover_legacy',
       'bertscore_lowercased_legacy',
       'semantic_similarity_lowercased_legacy',
+      'factcc_legacy',
+      'qags_legacy',
+      'coherence_legacy',
     ])
     for (const key of Object.keys(METRIC_DEFINITIONS)) {
       if (notOffered.has(key)) expect(grouped).not.toContain(key)

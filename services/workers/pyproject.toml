@@ -38,7 +38,7 @@ dependencies = [
     # ONNX backend (optimum[onnxruntime] -> optimum-onnx 0.1.0) pins
     # transformers<4.58. Re-check when optimum-onnx supports transformers 5.
     "transformers>=4.57.6,<4.58",
-    "sentencepiece>=0.2.1",  # Required by T5Tokenizer for QAGS
+    "sentencepiece>=0.2.1",  # mT5 (QAGS) and mDeBERTa (SummaC-ZS) tokenizers
     "tiktoken>=0.13.0",  # Required by AlbertTokenizer for SummaC/ViTC
     "torch>=2.12.0,<2.15.0",
     # numpy 2.x. The former `<2.0` cap existed because thinc 8.2.x wheels were
@@ -52,7 +52,7 @@ dependencies = [
     "scikit-learn>=1.9.0",
     "scipy>=1.17.1",
     "nltk>=3.9.4",
-    # German NER for the coherence metric. 3.8 line pulls thinc 8.3.x, which is
+    # German parser and NER for Coherence and QAGS. 3.8 line pulls thinc 8.3.x, which is
     # what makes numpy 2.x (and Python 3.13) possible — see the numpy note above.
     "spacy>=3.8.0,<3.9",
     # Pin to a specific spaCy model release so worker images are reproducible.
@@ -81,8 +81,8 @@ dependencies = [
     "sentence-transformers>=5.7.0,<6",  # v6 needs transformers 5 (blocked, see above)
     # Original moverscore is used only in the independent oracle environment.
     # pyemd - removed: metadata version mismatch with uv, POT is preferred on all platforms
-    # summac removed - conflicts with transformers>=4.57.6 (requires huggingface-hub<=0.17.0)
-    # Factuality checks use SummaC or manual NLI approaches
+    # summac removed - conflicts with transformers>=4.57.6 (requires huggingface-hub<=0.17.0);
+    # SummaC-ZS is ported in ml_evaluation/backends/summac_impl.py
     # ARM64-compatible alternatives
     "onnxruntime>=1.25.1",  # Native ARM64 support
     "optimum[onnxruntime]>=1.21.0",  # HuggingFace ONNX export/inference

@@ -1874,40 +1874,6 @@ export function EvaluationBuilder({
                   }))
                 }
               />
-            ) : newEvaluation.metric === 'factcc' ? (
-              <div>
-                <label className="mb-2 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
-                  {t('evaluationBuilder.parameters.factcc.method')}
-                </label>
-                <Select
-                  value={newEvaluation.metric_parameters.method || 'summac'}
-                  onValueChange={(v) =>
-                    setNewEvaluation((prev) => ({
-                      ...prev,
-                      metric_parameters: {
-                        ...prev.metric_parameters,
-                        method: v,
-                      },
-                    }))
-                  }
-                >
-                  <SelectTrigger>
-                    <SelectValue
-                      placeholder={t(
-                        'evaluationBuilder.placeholders.factccMethod',
-                      )}
-                    />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="summac">
-                      {t('evaluationBuilder.parameters.factcc.summac')}
-                    </SelectItem>
-                    <SelectItem value="factcc">
-                      {t('evaluationBuilder.parameters.factcc.original')}
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
             ) : (
               (() => {
                 // Last-resort: extended packages may register a per-metric editor

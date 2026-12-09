@@ -4700,7 +4700,8 @@
         "hierarchical": "Hierarchical Metrics",
         "llmJudge": "LLM-as-Judge",
         "humanEvaluation": "Human grading",
-        "codes": "Codes"
+        "codes": "Codes",
+        "discourseMetrics": "Discourse Metrics"
       },
       "categoryDesc": {
         "lexical": "String and surface-level matching",
@@ -4717,7 +4718,8 @@
         "llmJudge": "AI model-based evaluation (requires API key)",
         "llmJudgeModel": "AI model-based evaluation with a judge model",
         "humanEvaluation": "Grading by human graders",
-        "codes": "Codes read off the answer by a versioned rule set"
+        "codes": "Codes read off the answer by a versioned rule set",
+        "discourseMetrics": "Structure of the answer itself, without a reference"
       },
       "metricName": {
         "bleu": "BLEU",
@@ -4731,16 +4733,20 @@
         "word_mover_legacy": "Word-level mover distance (legacy)",
         "semanticSimilarity": "Semantic Similarity",
         "semantic_similarity_lowercased_legacy": "Semantic Similarity on lowercased text (legacy)",
-        "factcc": "FactCC",
-        "qags": "QAGS",
-        "coherence": "Coherence",
+        "factcc": "FactCC (Kryściński et al., 2020)",
+        "qags": "QAGS (Wang et al., 2020)",
+        "coherence": "Coherence (entity graph, Guinaudeau and Strube, 2013)",
         "accuracy": "Accuracy",
         "precision": "Precision",
         "recall": "Recall",
         "f1": "F1 Score",
         "llmJudgeClassic": "Classic LLM Judge",
         "llmJudgeCustom": "Custom LLM Judge",
-        "text_pattern": "Text pattern code"
+        "text_pattern": "Text pattern code",
+        "summac_zs": "SummaC-ZS (Laban et al., 2022)",
+        "factcc_legacy": "FactCC, earlier implementation (legacy)",
+        "qags_legacy": "QAGS, earlier implementation (legacy)",
+        "coherence_legacy": "Coherence, earlier heuristic (legacy)"
       },
       "metricDesc": {
         "exactMatch": "Exact string matching",
@@ -4756,11 +4762,11 @@
         "bertscore_lowercased_legacy": "Historical BERTScore results computed on lowercased text; not comparable with BERTScore.",
         "moverscore": "Contextual BERT embeddings with IDF over the project's pooled answers (Zhao et al., 2019). Batch evaluation only, because one submission has no corpus.",
         "word_mover_legacy": "Historical whitespace-word embedding transport",
-        "factcc": "Factual consistency checking for summaries",
-        "qags": "Question answering-based summarization quality",
+        "factcc": "Probability that each sentence of the answer is consistent with the reference, by the authors' FactCC classifier, averaged. Trained on English only: on German text the scores are unreliable, use SummaC-ZS there.",
+        "qags": "Questions generated about the answer are answered from the answer and from the reference; the score is the mean F1 of the two answers. German question generation and answering models.",
         "semanticSimilarity": "Cosine similarity of sentence embeddings (paraphrase-multilingual-MiniLM-L12-v2). Reads the first 128 tokens of each text.",
         "semantic_similarity_lowercased_legacy": "Historical Semantic Similarity results computed on lowercased text; not comparable with Semantic Similarity.",
-        "coherence": "Text coherence and flow",
+        "coherence": "How densely the sentences of the answer share nouns, weighted by grammatical role and divided by sentence distance. Reads only the answer; 0 when no two sentences share a noun, no upper bound.",
         "llmJudgeClassic": "Evaluate using predefined dimensions (Helpfulness, Correctness, Fluency, etc.)",
         "llmJudgeCustom": "Create a fully custom evaluation with your own prompt and criteria",
         "llmJudgeFalloesung": "German legal exam evaluation with a 10-dimension rubric and grade points",
@@ -4771,7 +4777,11 @@
         "korrekturClassic": "Free comments, highlights and labels on annotations, generations and evaluations.",
         "korrekturFalloesung": "Manual grading with the 10-dimension scheme of the standard Falllösung (identical to the LLM judge).",
         "korrekturCustom": "Manual grading: fills in the task's grading sheet (or the project-specific dimensions from the custom LLM judge).",
-        "text_pattern": "Codes the answer with a versioned set of regular expressions"
+        "text_pattern": "Codes the answer with a versioned set of regular expressions",
+        "summac_zs": "Sentence-level natural language inference with a multilingual model: for each answer sentence the strongest entailment minus the strongest contradiction by a reference sentence, averaged (from -1 to 1).",
+        "factcc_legacy": "Historical FactCC results of an earlier implementation that did not compute FactCC; not comparable with FactCC.",
+        "qags_legacy": "Historical QAGS results of an earlier implementation that did not compute QAGS; not comparable with QAGS.",
+        "coherence_legacy": "Historical Coherence results of an earlier heuristic; not comparable with Coherence."
       }
     },
     "sampleResults": {
@@ -5610,11 +5620,6 @@
         "wordOrder3": "3 (include trigrams)",
         "wordOrder4": "4 (include 4-grams)"
       },
-      "factcc": {
-        "method": "Factuality Method",
-        "summac": "SummaC (recommended)",
-        "original": "Original FactCC"
-      },
       "dimensions": "Scoring dimensions",
       "totalMax": "Total max",
       "dimensionsHint": "Define weighted dimensions to switch the judge into single-call multi-dimension mode. The judge will return one JSON with per-dimension scores (each clamped to its max_score) plus a total_score. Leave max_score empty on every dimension to keep the legacy per-criterion 1-5 scoring.",
@@ -5659,8 +5664,7 @@
       "bleuSmoothing": "Select smoothing method...",
       "rougeVariant": "Select ROUGE variant...",
       "chrfCharOrder": "Select char order...",
-      "chrfWordOrder": "Select word order...",
-      "factccMethod": "Select factuality method..."
+      "chrfWordOrder": "Select word order..."
     },
     "list": {
       "predictions": "Predictions:",
@@ -6390,7 +6394,9 @@
         "human": "Human grading",
         "lexical": "Lexical metric",
         "semantic": "Semantic metric",
-        "classification": "Classification"
+        "classification": "Classification",
+        "factuality": "Factuality metric",
+        "discourse": "Discourse metric"
       },
       "interpretation": "Interpretation",
       "conclusions": "Conclusions",

@@ -219,7 +219,15 @@ def test_semantic_and_factuality_metrics_are_batch_only():
         "bertscore_lowercased_legacy",
         "semantic_similarity_lowercased_legacy",
     }
-    assert FACTUALITY_METRICS == {"factcc", "qags", "coherence"}
+    assert FACTUALITY_METRICS == {
+        "factcc",
+        "summac_zs",
+        "qags",
+        "coherence",
+        "factcc_legacy",
+        "qags_legacy",
+        "coherence_legacy",
+    }
     for metric in sorted(BATCH_ONLY_METRICS):
         assert not is_immediate_eligible(metric), metric
 
@@ -247,10 +255,13 @@ def test_historical_labels_only_label_historical_results():
         "word_mover_legacy",
         "bertscore_lowercased_legacy",
         "semantic_similarity_lowercased_legacy",
+        "factcc_legacy",
+        "qags_legacy",
+        "coherence_legacy",
     }
     for metric in HISTORICAL_METRICS:
         assert is_historical_metric(metric)
-    for metric in ("moverscore", "bertscore", "semantic_similarity", None):
+    for metric in ("moverscore", "bertscore", "semantic_similarity", "factcc", "summac_zs", None):
         assert not is_historical_metric(metric)
     # Each refusal names the metric the label stands for.
     assert historical_metric_message("word_mover_legacy").endswith(
@@ -262,6 +273,8 @@ def test_historical_labels_only_label_historical_results():
     assert historical_metric_message(
         "semantic_similarity_lowercased_legacy"
     ).endswith("select 'semantic_similarity' instead")
+    assert historical_metric_message("factcc_legacy").endswith("select 'factcc' instead")
+    assert historical_metric_message("coherence_legacy").endswith("select 'coherence' instead")
 
 
 def test_grade_bearing_rows_are_judges_korrektur_and_human_runs():
@@ -289,60 +302,117 @@ def test_grade_bearing_rows_are_judges_korrektur_and_human_runs():
 
 
 def test_historical_labels_never_run_and_are_never_ranked():
-    """The lowercased BERTScore and Semantic Similarity ids only label
-    historical results: no grading on submit dispatches them, and no
-    cross-project leaderboard ranks them. The fixed metrics and the
-    factuality metrics stay ranked."""
+    """The legacy ids of the lowercased BERTScore and Semantic Similarity
+    results and of the earlier FactCC, QAGS and Coherence implementations only
+    label historical results: no grading on submit dispatches them, and no
+    cross-project leaderboard ranks them. The fixed metrics stay ranked."""
     from metric_filters import (
         CROSS_PROJECT_EXCLUDED_METRICS,
         HISTORICAL_METRICS,
-        LOWERCASED_LEGACY_METRICS,
+        RELABELLED_LEGACY_METRICS,
         is_immediate_eligible,
     )
 
-    assert LOWERCASED_LEGACY_METRICS == {
+    assert RELABELLED_LEGACY_METRICS == {
         "bertscore": "bertscore_lowercased_legacy",
         "semantic_similarity": "semantic_similarity_lowercased_legacy",
+        "factcc": "factcc_legacy",
+        "qags": "qags_legacy",
+        "coherence": "coherence_legacy",
     }
     for metric in HISTORICAL_METRICS:
         assert not is_immediate_eligible(metric)
         assert metric in CROSS_PROJECT_EXCLUDED_METRICS
     assert "moverscore" in CROSS_PROJECT_EXCLUDED_METRICS
-    for metric in ("bertscore", "semantic_similarity", "factcc", "qags", "coherence", "bleu"):
+    for metric in (
+        "bertscore",
+        "semantic_similarity",
+        "factcc",
+        "summac_zs",
+        "qags",
+        "coherence",
+        "bleu",
+    ):
         assert metric not in CROSS_PROJECT_EXCLUDED_METRICS
 
 
-def test_imported_lowercased_results_are_told_apart_by_their_details():
-    """Exports carry no core version: a cased result (core 2.119) records its
-    scorer in the details, a lowercased one never did. Only the lowercased
-    ones move to the legacy ids; a failed (None) result stays."""
-    from metric_filters import is_cased_semantic_result, relabel_lowercased_results
+def test_imported_results_of_earlier_implementations_are_told_apart_by_their_details():
+    """Exports carry no core version: a current result records what produced
+    it in its details (the bert_score hash, the sentence-transformers window,
+    the FactCC checkpoint revision, the QAGS question model, the entity graph's
+    edge count), an earlier one never did. Only the earlier ones move to the
+    legacy ids; a failed (None) result stays."""
+    from metric_filters import is_current_result, relabel_legacy_results
 
     cased_bert = {"value": 0.4, "method": "bertscore", "details": {"backend": "bert_score", "hash": "h"}}
     cased_sem = {"value": -0.1, "details": {"max_seq_length": 128, "truncated": True}}
     old_bert = {"value": 0.3, "method": "bertscore", "details": {"backend": "onnx", "lang": "de"}}
-    assert is_cased_semantic_result("bertscore", cased_bert)
-    assert is_cased_semantic_result("semantic_similarity", cased_sem)
-    assert not is_cased_semantic_result("bertscore", old_bert)
-    assert not is_cased_semantic_result("bertscore", 0.3)
-    assert not is_cased_semantic_result("semantic_similarity", {"value": 0.6, "details": {"backend": "pytorch"}})
-    assert is_cased_semantic_result("bleu", 0.2)
+    assert is_current_result("bertscore", cased_bert)
+    assert is_current_result("semantic_similarity", cased_sem)
+    assert not is_current_result("bertscore", old_bert)
+    assert not is_current_result("bertscore", 0.3)
+    assert not is_current_result("semantic_similarity", {"value": 0.6, "details": {"backend": "pytorch"}})
+    assert is_current_result("bleu", 0.2)
 
-    metrics, moved = relabel_lowercased_results(
-        {"bertscore": old_bert, "semantic_similarity": cased_sem, "bleu": 0.2}
+    new_factcc = {"value": 0.9, "method": "factcc", "details": {"revision": "c7b3148"}}
+    old_factcc = {"value": 0.2, "method": "factcc", "details": {"registered_via": "_LegacyMetricHandler"}}
+    new_qags = {"value": 0.8, "details": {"qg_model": "lmqg/mt5-base-dequad-qg"}}
+    old_qags = {"value": 1.0, "details": {"min_answer_overlap": 0.5}}
+    new_coherence = {"value": 4.2, "details": {"edge_count": 7}}
+    old_coherence = {"value": 0.34, "details": {"method_requested": "hybrid"}}
+    assert is_current_result("factcc", new_factcc)
+    assert not is_current_result("factcc", old_factcc)
+    assert is_current_result("qags", new_qags)
+    assert not is_current_result("qags", old_qags)
+    assert is_current_result("coherence", new_coherence)
+    assert not is_current_result("coherence", old_coherence)
+    assert is_current_result("summac_zs", {"value": 0.5})
+
+    metrics, moved = relabel_legacy_results(
+        {
+            "bertscore": old_bert,
+            "semantic_similarity": cased_sem,
+            "factcc": old_factcc,
+            "coherence": new_coherence,
+            "bleu": 0.2,
+        }
     )
-    assert moved == ["bertscore"]
+    assert moved == ["bertscore", "factcc"]
     assert metrics == {
         "bertscore_lowercased_legacy": {**old_bert, "method": "bertscore_lowercased_legacy"},
         "semantic_similarity": cased_sem,
+        "factcc_legacy": {**old_factcc, "method": "factcc_legacy"},
+        "coherence": new_coherence,
         "bleu": 0.2,
     }
-    assert relabel_lowercased_results(metrics) == (metrics, [])
-    assert relabel_lowercased_results({"bertscore": None}) == ({"bertscore": None}, [])
+    assert relabel_legacy_results(metrics) == (metrics, [])
+    assert relabel_legacy_results({"bertscore": None}) == ({"bertscore": None}, [])
+
+
+def test_run_records_move_only_the_metrics_named():
+    from metric_filters import relabel_legacy_record
+
+    record = {
+        "answer|bertscore": 0.4,
+        "answer|factcc": 0.2,
+        "evaluation_configs": [{"id": "f", "metric": "factcc", "display_name": "FactCC"}],
+    }
+    assert relabel_legacy_record(record, {"factcc"}) == {
+        "answer|bertscore": 0.4,
+        "answer|factcc_legacy": 0.2,
+        "evaluation_configs": [
+            {
+                "id": "f",
+                "metric": "factcc_legacy",
+                "display_name": "FactCC, earlier implementation (legacy)",
+            }
+        ],
+    }
+    assert relabel_legacy_record(record)["answer|bertscore_lowercased_legacy"] == 0.4
 
 
 def test_a_config_with_relabelled_results_moves_to_a_new_id():
-    from metric_filters import move_lowercased_selection
+    from metric_filters import move_relabelled_selection
 
     saved = {
         "evaluation_configs": [
@@ -351,8 +421,45 @@ def test_a_config_with_relabelled_results_moves_to_a_new_id():
             {"id": "x", "metric": "bleu"},
             {"id": "t", "metric": "bertscore"},
             {"id": "t-cased", "metric": "bertscore"},
+            {"id": "f", "metric": "factcc"},
+            {"id": "q", "metric": "qags"},
+            {"id": "c", "metric": "coherence"},
         ]
     }
-    moved = move_lowercased_selection(saved, {"b", "x", "t"})
-    assert [c["id"] for c in moved["evaluation_configs"]] == ["b-cased", "s", "x", "t", "t-cased"]
-    assert move_lowercased_selection(saved, set()) is saved
+    moved = move_relabelled_selection(saved, {"b", "x", "t", "f", "q", "c"})
+    assert [c["id"] for c in moved["evaluation_configs"]] == [
+        "b-cased",
+        "s",
+        "x",
+        "t",
+        "t-cased",
+        "f-kryscinski2020",
+        "q-wang2020",
+        "c-entitygraph",
+    ]
+    assert move_relabelled_selection(saved, set()) is saved
+
+
+def test_factcc_configs_lose_the_summac_method():
+    from metric_filters import without_factcc_method
+
+    saved = {
+        "evaluation_configs": [
+            {"id": "f", "metric": "factcc", "metric_parameters": {"method": "summac", "x": 1}},
+            {"id": "o", "metric": "bleu", "metric_parameters": {"method": "keep"}},
+        ]
+    }
+    cleaned = without_factcc_method(saved)
+    assert cleaned["evaluation_configs"][0]["metric_parameters"] == {"x": 1}
+    assert cleaned["evaluation_configs"][1]["metric_parameters"] == {"method": "keep"}
+    assert without_factcc_method(cleaned) == cleaned
+
+
+def test_coherence_grades_the_prediction_alone():
+    from metric_filters import graded_reference_fields, is_reference_free
+
+    assert is_reference_free("coherence")
+    assert graded_reference_fields(
+        {"metric": "coherence", "reference_fields": ["task.a", "task.b"]}
+    ) == [""]
+    assert not is_reference_free("summac_zs")

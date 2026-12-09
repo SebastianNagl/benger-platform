@@ -12,7 +12,8 @@ Complete reference for all 44 evaluation metrics implemented in BenGER.
 | Ranking | weighted_kappa, spearman_correlation, kendall_tau, ndcg, map | Ordered lists, rankings |
 | Lexical | bleu, rouge, meteor, chrf, edit_distance | Text generation, summarization |
 | Semantic | bertscore, moverscore, semantic_similarity | Paraphrase detection, meaning comparison |
-| Factuality | factcc, qags, summac, coherence | Fact checking, consistency |
+| Factuality | factcc, summac_zs, qags | Fact checking, consistency |
+| Discourse | coherence | Structure of the answer itself |
 | Structured | json_accuracy, schema_validation, field_accuracy | JSON/structured outputs |
 | Span | span_exact_match, iou, partial_match, boundary_accuracy | NER, span extraction |
 | Hierarchical | hierarchical_f1, path_accuracy, lca_accuracy | Taxonomy classification |
@@ -249,33 +250,40 @@ Like `word_mover_legacy`, the two lowercased legacy labels only mark old results
 ## Factuality Metrics
 
 Like the semantic metrics, these run in batch evaluation only, never in a
-grading on submit.
+grading on submit. Methods, models and limits:
+[factuality and coherence metrics](../../development/factuality-metrics.md).
 
 ### factcc
-**Description:** Factual Consistency Checking using NLI.
-**Citation:** Kryscinski et al. (2020). Evaluating the Factual Consistency of Abstractive Text Summarization. EMNLP.
+**Description:** The authors' FactCC classifier (English BERT) on each sentence of the prediction against the reference; mean P(CORRECT).
+**Citation:** Kryściński et al. (2020). Evaluating the Factual Consistency of Abstractive Text Summarization. EMNLP.
 **Output:** 0.0 - 1.0
-**Parameters:** `method`: "summac" (default) or "factcc"
-**When to use:** Summary fact-checking
+**Limits:** trained on English only; German results carry a warning and are unreliable.
+**When to use:** English answers checked against an English reference
+
+### summac_zs
+**Description:** SummaC-ZS: per prediction sentence the strongest entailment minus the strongest contradiction by a reference sentence, averaged, with a multilingual NLI model.
+**Citation:** Laban et al. (2022). SummaC: Re-Visiting NLI-based Models for Inconsistency Detection in Summarization. TACL.
+**Output:** -1.0 - 1.0
+**Parameters:** `model_name`: "mdeberta-xnli" (default) or "vitc" (the paper's English model)
+**When to use:** Factual consistency of German answers
 
 ### qags
-**Description:** Question Answering and Generation for Summarization.
+**Description:** Questions generated about the prediction are answered from the prediction and from the reference; mean answer F1. German question generation and answering models.
 **Citation:** Wang et al. (2020). Asking and Answering Questions to Evaluate the Factual Consistency of Summaries. ACL.
 **Output:** 0.0 - 1.0
-**When to use:** Detailed factual consistency analysis
+**When to use:** Interpretable factual consistency (every question and both answers are stored)
 
-### summac
-**Description:** NLI-based summary consistency.
-**Citation:** Laban et al. (2022). SummaC: Re-Visiting NLI-based Models for Inconsistency Detection. TACL.
-**Output:** 0.0 - 1.0
-**When to use:** State-of-the-art factual consistency
+Results computed before core 2.120 carry `factcc_legacy` and `qags_legacy`: no config can select them and nothing computes them.
+
+## Discourse Metrics
 
 ### coherence
-**Description:** Text coherence using entity grid and semantic methods.
-**Citation:** Barzilay & Lapata (2008). Modeling Local Coherence: An Entity-based Approach. Computational Linguistics.
-**Output:** 0.0 - 1.0
-**Parameters:** `method`: "entity", "semantic", "hybrid" (default), `entity_weight`, `semantic_weight`
-**When to use:** Assessing text flow and structure
+**Description:** Entity graph: average outdegree of the projection of sentences sharing nouns, weighted by grammatical role (spaCy German parser) and divided by sentence distance. Reads the prediction only.
+**Citation:** Guinaudeau & Strube (2013). Graph-based Local Coherence Modeling. ACL.
+**Output:** 0 and up (no upper bound)
+**When to use:** Comparing the structure of answers to the same task
+
+Results computed before core 2.120 carry `coherence_legacy`.
 
 ---
 
@@ -363,7 +371,7 @@ grading on submit.
 | Rating (1-5) | weighted_kappa, mae, spearman_correlation |
 | Short Text | exact_match, edit_distance, token_f1 |
 | Long Text | bleu, rouge, bertscore, coherence |
-| Summary | rouge, factcc, summac, qags |
+| Summary | rouge, summac_zs, qags, factcc (English) |
 | Span/NER | span_exact_match, iou, partial_match |
 | Taxonomy | hierarchical_f1, path_accuracy |
 | JSON/Structured | json_accuracy, schema_validation |
@@ -374,7 +382,7 @@ grading on submit.
 |------|---------|
 | Exact correctness | exact_match, accuracy |
 | Semantic meaning | bertscore, moverscore, semantic_similarity |
-| Factual accuracy | factcc, summac, qags |
+| Factual accuracy | summac_zs, qags, factcc (English) |
 | Text quality | bleu, rouge, coherence, meteor |
 | Annotator agreement | cohen_kappa, fleiss_kappa |
 | Ranking quality | ndcg, map, spearman_correlation |
@@ -386,8 +394,8 @@ grading on submit.
 All metrics support German text. For best results:
 
 - BERTScore defaults to multilingual cased BERT with the German baseline, and every semantic metric reads the stored, cased text; MoverScore defaults to multilingual BERT and records its model explicitly.
-- **coherence**: Entity extraction uses NLTK (English-trained, works reasonably for German)
-- **factcc/summac**: Models trained on English; results may vary for German
+- **coherence**, **qags**: German models (spaCy `de_core_news_md`, German question generation and answering)
+- **summac_zs**: multilingual NLI model; **factcc**: trained on English only, unreliable on German
 - **bleu/rouge**: Language-agnostic, work well with German
 
 Example German legal text metrics:
@@ -417,9 +425,9 @@ bert-score>=0.3.13
 sentence-transformers>=2.2.2
 POT>=0.9.6.post1  # MoverScore transport; original moverscore is test-only
 
-# Factuality
-summac>=0.0.4
-transformers>=4.30.0
+# Factuality (pinned checkpoints baked into the worker image)
+transformers>=4.57.6
+spacy>=3.8.0
 
 # Statistics
 scipy>=1.10.0
