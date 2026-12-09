@@ -7,19 +7,19 @@ A research-grade LLM benchmark is only trustworthy if the *plumbing* around
 the metric math is deterministic: the right metric must be routed to the right
 implementation, and the per-sample loop must assemble exactly the result the
 downstream DB/leaderboard reads. A silently mis-routed metric is an
-unobservable academic-benchmark corruption — the kind this suite is built to
+unobservable academic-benchmark corruption, the kind this suite is built to
 make impossible.
 
-SCOPE — two orchestration layers, NOT the per-metric math
+SCOPE: two orchestration layers, NOT the per-metric math
 -----------------------------------------------------------
 1. ``_compute_metric_with_details`` — the 4-tier DISPATCH PRECEDENCE:
    (1) registry handler wins (result returned VERBATIM),
    (2) ``korrektur_*`` -> the human-graded skip dict,
    (3) named provenance helpers (factcc/summac_zs/qags/coherence/moverscore/
-       bertscore/semantic_similarity) — routed strictly BY NAME, each
+       bertscore/semantic_similarity), routed strictly BY NAME, each
        receiving the text as stored,
    (4) legacy fallback wrapper, incl. the ``legacy is None -> 0.0`` coercion.
-2. ``evaluate_sample`` — the per-sample LOOP + ASSEMBLY, driven by a
+2. ``evaluate_sample``: the per-sample LOOP + ASSEMBLY, driven by a
    monkeypatched ``_compute_metric_with_details`` so the loop logic is isolated
    from the metric math: result-dict shape, per-metric value placement, the
    passed/failed determination, the dict-``value`` primary-key extraction, the
@@ -30,9 +30,9 @@ DELIBERATELY NOT RE-TESTED (covered by sibling suites, verified by reading):
   * test_sample_evaluator_branches.py — the *_with_details provenance helpers'
     own internals, _optimal_span_matching, evaluate_sample annotation-skip /
     single-failure / answer_type.
-  * test_sample_evaluator_compute_internals.py — _compute_semantic_metric, the
+  * test_sample_evaluator_compute_internals.py: _compute_semantic_metric, the
     legacy fall-through wrapper for a value-1.0 metric.
-  * test_factuality_metrics.py — FactCC, SummaC-ZS, QAGS and Coherence.
+  * test_factuality_metrics.py: FactCC, SummaC-ZS, QAGS and Coherence.
   * test_sample_evaluator_mutation_kills.py — every deterministic legacy-chain
     metric's math.
 This file adds the surgical ROUTING + LOOP-ASSEMBLY layer those miss. Every expected number is HAND-COMPUTED in the docstring.
@@ -182,7 +182,7 @@ class TestDetailsTier3HelperRouting:
     """Tier 3 routes the model-backed metrics to dedicated helpers. We patch each helper
     on the instance to a unique sentinel and assert the dispatch routes BY NAME
     to exactly the right one (and passes the right args). The helper internals
-    are NOT re-tested — only that the wiring sends 'qags' to
+    are NOT re-tested, only that the wiring sends 'qags' to
     _factuality_with_details, 'bertscore' to _bertscore_with_details, etc. Registry is forced to miss so
     tier 1 cannot shadow."""
 
