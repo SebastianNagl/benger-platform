@@ -25,8 +25,9 @@ How the leaderboard resolves data (see ``services/shared/aggregate_summaries``):
   * An explicit project filter (one project or several), sum aggregation and
     a search merge the precomputed per-project statistics
     (``llm_leaderboard_project_stats`` + ``llm_leaderboard_project_rollups``).
-  * An evaluation_types filter, or a filter with no statistics yet, falls
-    through to ``live_aggregate_leaderboard``.
+  * An evaluation_types filter falls through to ``live_aggregate_leaderboard``;
+    within a merge, projects with no statistics yet are scanned live and
+    pooled in.
 
 The trust gate (``_intersect_with_allowlisted_org_projects``) restricts which
 projects contribute. Test projects aren't TUM-linked, so single-project tests
@@ -68,6 +69,7 @@ from auth_module.dependencies import get_current_user
 from auth_module.models import User as AuthUser
 from main import app
 from models import (
+    EvaluationRun,
     LLMLeaderboardProjectRollup,
     LLMLeaderboardProjectStat,
     LLMLeaderboardScore,
@@ -241,6 +243,32 @@ async def _make_project_stats(db, *, model_id, project_id, metric, values,
         computed_at=datetime.now(timezone.utc),
     ))
     await db.flush()
+
+
+async def _make_completed_run(db, project, admin):
+    """A completed evaluation run of `project` (no task evaluations): the
+    project counts as evaluated, so without statistics it is scanned live."""
+    db.add(EvaluationRun(
+        id=_uid(),
+        project_id=project.id,
+        model_id="lb-run",
+        evaluation_type_ids=["accuracy"],
+        metrics={},
+        eval_metadata={},
+        status="completed",
+        created_by=admin.id,
+        completed_at=datetime.now(timezone.utc),
+    ))
+    await db.flush()
+
+
+def _timeout_error():
+    import psycopg2.errors
+    from sqlalchemy.exc import OperationalError
+
+    return OperationalError(
+        "SELECT 1", {}, psycopg2.errors.QueryCanceled("statement timeout")
+    )
 
 
 async def _make_project_rollup(db, *, model_id, project_id, samples, evals,
@@ -644,14 +672,13 @@ class TestLLMLeaderboardSingleProject:
         assert resp.status_code == 400, resp.text
         assert "no accessible project" in resp.json()["detail"]
 
-    async def test_search_without_statistics_falls_back_to_live(
+    async def test_search_without_matching_model_is_empty(
         self, async_test_client, async_test_db
     ):
         """A ``search`` param skips the precomputed snapshot and merges the
-        per-project statistics. With none stored, it falls back to the live
-        path, which with the gate lifted (allowlist empty) and no underlying
-        task_evaluations returns an empty leaderboard but a 200 with the
-        echoed search filter."""
+        per-project statistics. With the gate lifted (allowlist empty) and no
+        model matching the term it returns an empty leaderboard but a 200
+        with the echoed search filter."""
         admin = await _make_user(async_test_db, is_superadmin=True)
         org = await _make_org(async_test_db)
         await _add_membership(async_test_db, admin, org)
@@ -659,8 +686,8 @@ class TestLLMLeaderboardSingleProject:
         await async_test_db.commit()
 
         # Search for a model name that cannot match anything — this still
-        # forces the live-aggregation path (search set) but keeps the result
-        # empty on the shared CI DB, which carries baseline/other-test
+        # forces the merge path (search set) but keeps the result empty on
+        # the shared CI DB, which carries baseline/other-test
         # task_evaluations that a real term like "gpt" would surface.
         with patch(ALLOWLIST_ATTR, ()):
             with _as_user(admin):
@@ -671,7 +698,7 @@ class TestLLMLeaderboardSingleProject:
         assert resp.status_code == 200, resp.text
         body = resp.json()
         assert body["filters"]["search"] == "zzz-no-such-model"
-        # Live path, no matching eval data → no rows, computed_at stays null.
+        # No matching model → no rows, computed_at stays null.
         assert body["leaderboard"] == []
         assert body["computed_at"] is None
 
@@ -689,8 +716,8 @@ async def _must_not_run(*args, **kwargs):
 class TestLLMLeaderboardProjectStats:
     """A project filter used to aggregate task_evaluations live and timed out
     (503) for the largest projects. It now merges the per-project statistics
-    of the hourly recompute; only an evaluation type filter, or projects
-    without statistics yet, aggregate live."""
+    of the hourly recompute; only an evaluation type filter aggregates live,
+    and projects without statistics yet are scanned live and pooled in."""
 
     async def _two_projects(self, db):
         admin = await _make_user(db, is_superadmin=True)
@@ -819,39 +846,102 @@ class TestLLMLeaderboardProjectStats:
         assert calls == [([p1.id], ["bleu"])]
         assert resp.json()["computed_at"] is None
 
-    async def test_project_without_statistics_falls_back_to_live(
+    async def _fresh_project(self, db, admin):
+        """A project evaluated after the last recompute: a completed run, no
+        statistics yet."""
+        org = await _make_org(db)
+        await _add_membership(db, admin, org)
+        fresh = await _setup_project(db, admin, org)
+        await _make_completed_run(db, fresh, admin)
+        await db.commit()
+        return fresh
+
+    @staticmethod
+    def _fresh_cells(seen_run_ids):
+        """Stand-in for the live per-project scan of the fresh project:
+        ps-one accuracy 0.1 and 0.3, plus its counters."""
+        last = datetime(2026, 12, 5, tzinfo=timezone.utc)
+
+        def _cells(db, run_ids, model_id=None):
+            seen_run_ids.append(list(run_ids))
+            return (
+                [("ps-one", "fresh", "accuracy", 2, 0.4, 0.02, 0.1, 0.3)],
+                [("ps-one", "fresh", 1, 2, 2, last)],
+            )
+
+        return _cells, last
+
+    async def test_project_without_statistics_is_scanned_live(
         self, async_test_client, async_test_db
     ):
         """A project evaluated after the last recompute has no statistics
-        yet; it aggregates live instead of showing an empty board."""
+        yet; its runs are scanned live instead of showing an empty board."""
         admin, _p1, _p2, _late = await self._two_projects(async_test_db)
-        org = await _make_org(async_test_db)
-        await _add_membership(async_test_db, admin, org)
-        fresh = await _setup_project(async_test_db, admin, org)
-        await async_test_db.commit()
-        now = datetime.now(timezone.utc)
+        fresh = await self._fresh_project(async_test_db, admin)
+        seen: list = []
+        cells, _last = self._fresh_cells(seen)
 
-        async def _live(db, project_ids, period, evaluation_types, **kwargs):
-            assert project_ids == [fresh.id]
-            return [{
-                "model_id": "ps-one", "metric": "accuracy", "score": 0.5,
-                "ci_lower": None, "ci_upper": None, "samples_evaluated": 1,
-                "evaluation_count": 1, "generation_count": 1,
-                "last_evaluated_at": now,
-            }]
+        with patch("aggregate_summaries._project_cells", cells):
+            body = await self._get(
+                async_test_client, admin,
+                f"metric=accuracy&project_ids={fresh.id}",
+            )
+        assert len(seen) == 1 and len(seen[0]) == 1
+        assert [r["model_id"] for r in body["leaderboard"]] == ["ps-one"]
+        assert body["leaderboard"][0]["average_score"] == pytest.approx(0.2)
+        assert body["computed_at"] is None
 
-        with patch(ALLOWLIST_ATTR, ()), patch(
-            "aggregate_summaries.live_aggregate_leaderboard_async", _live
-        ):
+    async def test_mixed_coverage_pools_live_project_into_statistics(
+        self, async_test_client, async_test_db
+    ):
+        """A filter over a covered project and one evaluated after the last
+        recompute used to serve the covered project alone. Now the fresh
+        project is scanned live and pooled in: ps-one accuracy over p1
+        (0.9, 0.7) and the fresh project (0.1, 0.3) has mean 0.5."""
+        admin, p1, _p2, _late = await self._two_projects(async_test_db)
+        fresh = await self._fresh_project(async_test_db, admin)
+        seen: list = []
+        cells, last = self._fresh_cells(seen)
+
+        with patch("aggregate_summaries._project_cells", cells):
+            body = await self._get(
+                async_test_client, admin,
+                f"metric=accuracy&project_ids={p1.id}&project_ids={fresh.id}",
+            )
+        assert len(seen) == 1 and len(seen[0]) == 1
+        one = body["leaderboard"][0]
+        assert one["model_id"] == "ps-one"
+        assert one["average_score"] == pytest.approx(0.5)
+        lo, hi = _t_ci([0.9, 0.7, 0.1, 0.3])
+        assert one["ci_lower"] == pytest.approx(lo, rel=1e-9)
+        assert one["ci_upper"] == pytest.approx(hi, rel=1e-9)
+        assert one["metrics"] == {"accuracy": pytest.approx(0.5), "bleu": pytest.approx(0.45)}
+        assert one["samples_evaluated"] == 42
+        assert one["evaluation_count"] == 3
+        assert one["generation_count"] == 32
+        assert one["last_evaluated"] == last.isoformat()
+        # The covered part comes from the snapshot, so its time is reported.
+        assert body["computed_at"] is not None
+
+    async def test_model_details_mixed_coverage_pools_live_project(
+        self, async_test_client, async_test_db
+    ):
+        admin, p1, _p2, _late = await self._two_projects(async_test_db)
+        fresh = await self._fresh_project(async_test_db, admin)
+        seen: list = []
+        cells, _last = self._fresh_cells(seen)
+
+        with patch("aggregate_summaries._project_cells", cells):
             with _as_user(admin):
                 resp = await async_test_client.get(
-                    f"{BASE}/llm-models?metric=accuracy&min_generation_count=0"
-                    f"&min_samples_evaluated=0&project_ids={fresh.id}"
+                    f"{BASE}/llm-models/ps-one?project_ids={p1.id}"
+                    f"&project_ids={fresh.id}"
                 )
         assert resp.status_code == 200, resp.text
         body = resp.json()
-        assert [r["model_id"] for r in body["leaderboard"]] == ["ps-one"]
-        assert body["computed_at"] is None
+        assert body["aggregate_metrics"]["accuracy"]["mean"] == pytest.approx(0.5)
+        assert body["samples_evaluated"] == 42
+        assert body["computed_at"] is not None
 
     async def test_model_details_project_filter_merges_statistics(
         self, async_test_client, async_test_db
@@ -935,21 +1025,20 @@ class TestLLMLeaderboardUnfinishableLiveScan:
     async def test_live_scan_statement_timeout_is_503_not_500(
         self, async_test_client, async_test_db
     ):
-        """A live aggregation the database cancels (statement timeout) is a
+        """A live scan the database cancels (statement timeout) is a
         retryable 503 with an explanation, not an opaque 500."""
-        import psycopg2.errors
-        from sqlalchemy.exc import OperationalError
-
         admin = await _make_user(async_test_db, is_superadmin=True)
+        org = await _make_org(async_test_db)
+        await _add_membership(async_test_db, admin, org)
+        p = await _setup_project(async_test_db, admin, org)
+        await _make_completed_run(async_test_db, p, admin)
         await async_test_db.commit()
 
-        async def _times_out(*args, **kwargs):
-            raise OperationalError(
-                "SELECT 1", {}, psycopg2.errors.QueryCanceled("statement timeout")
-            )
+        def _times_out(*args, **kwargs):
+            raise _timeout_error()
 
         with patch(ALLOWLIST_ATTR, ()), patch(
-            "aggregate_summaries.live_aggregate_leaderboard_async", _times_out
+            "aggregate_summaries._project_cells", _times_out
         ):
             with _as_user(admin):
                 resp = await async_test_client.get(
@@ -967,19 +1056,18 @@ class TestLLMLeaderboardUnfinishableLiveScan:
     ):
         """A precomputed scope with an empty snapshot that times out live is
         served by the next refresh, so the 503 says to retry after it."""
-        import psycopg2.errors
-        from sqlalchemy.exc import OperationalError
-
         admin = await _make_user(async_test_db, is_superadmin=True)
+        org = await _make_org(async_test_db)
+        await _add_membership(async_test_db, admin, org)
+        p = await _setup_project(async_test_db, admin, org)
+        await _make_completed_run(async_test_db, p, admin)
         await async_test_db.commit()
 
-        async def _times_out(*args, **kwargs):
-            raise OperationalError(
-                "SELECT 1", {}, psycopg2.errors.QueryCanceled("statement timeout")
-            )
+        def _times_out(*args, **kwargs):
+            raise _timeout_error()
 
         with patch(ALLOWLIST_ATTR, ()), patch(
-            "aggregate_summaries.live_aggregate_leaderboard_async", _times_out
+            "aggregate_summaries._project_cells", _times_out
         ):
             with _as_user(admin):
                 resp = await async_test_client.get(f"{BASE}/llm-models")
@@ -990,24 +1078,20 @@ class TestLLMLeaderboardUnfinishableLiveScan:
         self, async_test_client, async_test_db
     ):
         """The hourly refresh writes per-project statistics for every
-        project, so a project filter that has none yet and times out live is
-        served after the next refresh."""
-        import psycopg2.errors
-        from sqlalchemy.exc import OperationalError
-
+        project, so a project filter whose uncovered project times out live
+        is served after the next refresh."""
         admin = await _make_user(async_test_db, is_superadmin=True)
         org = await _make_org(async_test_db)
         await _add_membership(async_test_db, admin, org)
         p = await _setup_project(async_test_db, admin, org)
+        await _make_completed_run(async_test_db, p, admin)
         await async_test_db.commit()
 
-        async def _times_out(*args, **kwargs):
-            raise OperationalError(
-                "SELECT 1", {}, psycopg2.errors.QueryCanceled("statement timeout")
-            )
+        def _times_out(*args, **kwargs):
+            raise _timeout_error()
 
         with patch(ALLOWLIST_ATTR, ()), patch(
-            "aggregate_summaries.live_aggregate_leaderboard_async", _times_out
+            "aggregate_summaries._project_cells", _times_out
         ):
             with _as_user(admin):
                 resp = await async_test_client.get(
@@ -1055,13 +1139,17 @@ class TestLLMLeaderboardUnfinishableLiveScan:
         from sqlalchemy.exc import OperationalError
 
         admin = await _make_user(async_test_db, is_superadmin=True)
+        org = await _make_org(async_test_db)
+        await _add_membership(async_test_db, admin, org)
+        p = await _setup_project(async_test_db, admin, org)
+        await _make_completed_run(async_test_db, p, admin)
         await async_test_db.commit()
 
-        async def _broken(*args, **kwargs):
+        def _broken(*args, **kwargs):
             raise OperationalError("SELECT 1", {}, RuntimeError("connection lost"))
 
         with patch(ALLOWLIST_ATTR, ()), patch(
-            "aggregate_summaries.live_aggregate_leaderboard_async", _broken
+            "aggregate_summaries._project_cells", _broken
         ):
             with _as_user(admin):
                 with pytest.raises(OperationalError):
@@ -1129,8 +1217,8 @@ class TestLLMLeaderboardAnonymous:
     async def test_lifted_gate_anonymous_live_fallback_only_public_projects(
         self, async_test_client, async_test_db
     ):
-        """When the 'public' snapshot is empty, the anonymous live fallback
-        aggregates public projects only, never every project."""
+        """When the 'public' snapshot is empty, the anonymous fallback merges
+        public projects only, never every project."""
         admin = await _make_user(async_test_db, is_superadmin=True)
         org = await _make_org(async_test_db)
         await _add_membership(async_test_db, admin, org)
@@ -1144,10 +1232,10 @@ class TestLLMLeaderboardAnonymous:
 
         async def _capture(db, project_ids, *args, **kwargs):
             seen.append(list(project_ids or []))
-            return []
+            return [], None
 
         with patch(ALLOWLIST_ATTR, ()), patch(
-            "aggregate_summaries.live_aggregate_leaderboard_async", _capture
+            "aggregate_summaries.read_llm_leaderboard_project_rows_async", _capture
         ):
             resp = await async_test_client.get(f"{BASE}/llm-models?metric=accuracy")
         assert resp.status_code == 200, resp.text

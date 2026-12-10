@@ -21,6 +21,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from sqlalchemy.orm import Session
 
+import aggregate_summaries
 from aggregate_summaries import (
     PERIODS,
     live_aggregate_leaderboard,
@@ -299,6 +300,85 @@ class TestMergedRowsEqualLiveAggregation:
         ) == ([], None)
 
 
+class TestProjectsEvaluatedAfterTheRecompute:
+    """A project with no statistics yet used to be left out of a filter that
+    also named a covered project. It is now scanned live and pooled in."""
+
+    def test_uncovered_project_is_pooled_with_covered_ones(self, test_db, projects):
+        s = _Seeder(test_db)
+        p4 = s.project()
+        s.run(
+            p4,
+            rows=[
+                ("ps-alpha", {"accuracy": 0.6, "bleu": 0.2}),
+                ("ps-delta", {"accuracy": 1.0}),
+            ],
+        )
+        test_db.commit()
+        for selection in (
+            [p4.id],
+            [projects["p1"], p4.id],
+            [projects["p1"], projects["p2"], p4.id],
+        ):
+            for period in PERIODS:
+                merged, computed_at = read_llm_leaderboard_project_rows(
+                    test_db, selection, period
+                )
+                live = live_aggregate_leaderboard(test_db, selection, period, None)
+                _assert_rows_equal(merged, live)
+                # Only a part served from the snapshot carries its time (p1
+                # has runs in every period).
+                assert (computed_at is None) == (selection == [p4.id]), (
+                    selection,
+                    period,
+                )
+
+        # Hand-computed: accuracy of ps-alpha over p1 (0.9, 0.7, 0.4, 0.1)
+        # and p4 (0.6) is 2.7 / 5; ps-delta exists only in p4.
+        merged, _ = read_llm_leaderboard_project_rows(
+            test_db, [projects["p1"], p4.id], "overall"
+        )
+        cells = _by_cell(merged)
+        assert cells[("ps-alpha", "accuracy")]["score"] == pytest.approx(0.54)
+        assert cells[("ps-alpha", "accuracy")]["samples_evaluated"] == 5
+        assert cells[("ps-alpha", "accuracy")]["evaluation_count"] == 3
+        assert cells[("ps-delta", "accuracy")]["score"] == 1.0
+
+    def test_uncovered_project_for_one_model(self, test_db, projects):
+        s = _Seeder(test_db)
+        p4 = s.project()
+        s.run(p4, rows=[("ps-beta", {"accuracy": 0.9}), ("ps-alpha", {"accuracy": 0.0})])
+        test_db.commit()
+        project_ids = [projects["p1"], p4.id]
+        merged, _ = read_llm_leaderboard_project_rows(
+            test_db, project_ids, "overall", model_id="ps-beta"
+        )
+        live = [
+            r
+            for r in live_aggregate_leaderboard(test_db, project_ids, "overall", None)
+            if r["model_id"] == "ps-beta"
+        ]
+        _assert_rows_equal(merged, live)
+        # ps-beta: 0.5 and 0.5 in p1, 0.9 in p4; scores carry 4 decimals.
+        assert _by_cell(merged)[("ps-beta", "accuracy")]["score"] == 0.6333
+
+    def test_covered_project_serves_the_snapshot(self, test_db, projects):
+        """A covered project's new runs wait for the next hourly recompute,
+        like the unfiltered leaderboard: the filter serves the numbers of the
+        last recompute, not a live scan."""
+        selection = [projects["p1"]]
+        at_recompute = live_aggregate_leaderboard(test_db, selection, "overall", None)
+        _Seeder(test_db).run(
+            test_db.get(Project, projects["p1"]), rows=[("ps-alpha", {"accuracy": 0.0})]
+        )
+        test_db.commit()
+        merged, computed_at = read_llm_leaderboard_project_rows(
+            test_db, selection, "overall"
+        )
+        _assert_rows_equal(merged, at_recompute)
+        assert computed_at is not None
+
+
 class TestRecomputeReplacesRows:
     def test_rows_of_a_deleted_run_disappear(self, test_db, projects):
         """The per-project tables are rebuilt as a whole: once p3's only run
@@ -357,3 +437,38 @@ class TestRecomputeReplacesRows:
             .count()
             > 0
         )
+
+    def test_scope_without_runs_loses_its_stale_rows(self, test_db, projects, monkeypatch):
+        """A (scope, period) without any completed run used to be skipped and
+        kept its old snapshot rows forever; it now ends up empty. The scopes
+        that have runs come out of the recompute unchanged."""
+        # A 'tum' scope whose only org has no projects has no runs at all.
+        monkeypatch.setattr(aggregate_summaries, "_TUM_SCOPE_ORG_IDS", (str(uuid.uuid4()),))
+
+        def snapshot(scope):
+            return sorted(
+                (r.model_id, r.period, r.metric, r.score, r.samples_evaluated)
+                for r in test_db.query(LLMLeaderboardScore).filter(
+                    LLMLeaderboardScore.project_scope_key == scope
+                )
+            )
+
+        recompute_llm_leaderboard_scores(test_db)
+        all_before = snapshot("all")
+        assert all_before
+        for period in PERIODS:
+            test_db.add(
+                LLMLeaderboardScore(
+                    id=str(uuid.uuid4()),
+                    model_id="ps-alpha",
+                    project_scope_key="tum",
+                    period=period,
+                    metric="accuracy",
+                    score=0.5,
+                    computed_at=datetime.now(timezone.utc) - timedelta(hours=2),
+                )
+            )
+        test_db.commit()
+        recompute_llm_leaderboard_scores(test_db)
+        assert snapshot("tum") == []
+        assert snapshot("all") == all_before

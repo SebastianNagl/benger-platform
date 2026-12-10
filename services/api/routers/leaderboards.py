@@ -631,8 +631,8 @@ async def get_llm_leaderboard(
     default scopes (no project filter: 'tum', 'all' or 'public'), and merges
     the precomputed per-project statistics for an explicit project filter
     (one project or several) and for sum aggregation or a search. Only an
-    evaluation type filter, or projects evaluated after the last recompute,
-    aggregate task_evaluations live.
+    evaluation type filter, and within a project filter the projects
+    evaluated after the last recompute, aggregate task_evaluations live.
 
     **Ranking Metrics**:
     - average: Average of all available metrics
@@ -735,26 +735,27 @@ async def get_llm_leaderboard(
             computed_at = None
     if not use_precomputed:
         rows: List[Dict[str, Any]] = []
-        if not default_scope_is_empty and not evaluation_types:
-            # Merge the per-project statistics of the hourly recompute: a
-            # few indexed rows per project instead of a scan of every
-            # TaskEvaluation, which runs past the statement timeout for
-            # the largest projects. An evaluation type filter narrows the
-            # runs (and with them the counters), so it stays live.
-            rows, computed_at = await read_llm_leaderboard_project_rows_async(
-                db, project_ids, period, aggregation=aggregation,
-            )
-        if not rows and not default_scope_is_empty:
-            # No statistics for this filter yet (projects evaluated after the
-            # last recompute, or a fresh deployment), or an evaluation type
-            # filter: aggregate live. A genuinely empty filter aggregates to
-            # [] anyway.
-            computed_at = None
+        if not default_scope_is_empty:
             try:
-                rows = await live_aggregate_leaderboard_async(
-                    db, project_ids, period, evaluation_types,
-                    aggregation=aggregation,
-                )
+                if evaluation_types:
+                    # An evaluation type filter narrows the runs (and with
+                    # them the counters), so it aggregates live.
+                    rows = await live_aggregate_leaderboard_async(
+                        db, project_ids, period, evaluation_types,
+                        aggregation=aggregation,
+                    )
+                else:
+                    # Merge the per-project statistics of the hourly
+                    # recompute: a few indexed rows per project instead of a
+                    # scan of every TaskEvaluation, which runs past the
+                    # statement timeout for the largest projects. Only
+                    # projects evaluated after the last recompute are
+                    # scanned live.
+                    rows, computed_at = (
+                        await read_llm_leaderboard_project_rows_async(
+                            db, project_ids, period, aggregation=aggregation,
+                        )
+                    )
             except DBAPIError as exc:
                 if not _is_statement_timeout(exc):
                     raise
@@ -765,9 +766,9 @@ async def get_llm_leaderboard(
                 )
                 if not evaluation_types:
                     detail = (
-                        "The leaderboard for this filter is too large to "
-                        "compute live and has no precomputed snapshot yet; "
-                        "retry after the next hourly refresh."
+                        "This filter includes projects evaluated after the "
+                        "last hourly refresh that are too large to compute "
+                        "live; retry after the next hourly refresh."
                     )
                 else:
                     detail = (
@@ -1140,8 +1141,8 @@ async def get_llm_model_details(
 
     Reads from the precomputed `llm_leaderboard_scores` table without a
     project filter, and merges the precomputed per-project statistics for
-    an explicit project filter (live aggregation only when those do not
-    exist yet).
+    an explicit project filter (projects evaluated after the last recompute
+    are aggregated live and pooled in).
 
     **Returns**:
     - model_info: Model metadata (name, provider)
@@ -1153,7 +1154,6 @@ async def get_llm_model_details(
     - computed_at: When the precomputed snapshot was built (null for live)
     """
     from aggregate_summaries import (
-        live_aggregate_leaderboard_async,
         read_llm_leaderboard_project_rows_async,
         read_llm_model_aggregate_async,
     )
@@ -1172,15 +1172,6 @@ async def get_llm_model_details(
         rows, computed_at = await read_llm_leaderboard_project_rows_async(
             db, project_ids, period, model_id=model_id
         )
-        if not rows:
-            computed_at = None
-            rows = [
-                r
-                for r in await live_aggregate_leaderboard_async(
-                    db, project_ids, period, None
-                )
-                if r["model_id"] == model_id
-            ]
         aggregate = {
             "metrics": {},
             "evaluation_count": 0,
