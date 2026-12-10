@@ -62,6 +62,7 @@ import {
   type ConfigMatchRecord,
   type RunConfigLabel,
 } from '@/lib/evaluation/runDisplay'
+import { SCORE_BAND_TEXT, scoreBand } from '@/lib/evaluation/scoreBand'
 import { EMPTY_VALUE, formatDecimal, intlTag } from '@/lib/i18n/locales'
 import { logger } from '@/lib/utils/logger'
 import {
@@ -864,8 +865,10 @@ export default function EvaluationDashboard({
               </Alert>
             )}
 
-            {/* Summary tiles. Green only once something was graded: a 0.0%
-                pass rate on a run with no samples is not a success. */}
+            {/* Summary tiles. The pass rate takes the score bands of every
+                other evaluation view once something was graded, so a low
+                rate is never shown as a success; with nothing graded it
+                stays grey. */}
             <div
               className={clsx(
                 'grid grid-cols-1 gap-4 sm:grid-cols-2',
@@ -885,8 +888,8 @@ export default function EvaluationDashboard({
                     : `${formatDecimal(outcomes.pass_rate * 100, locale, 1)}%`
                 }
                 toneClass={
-                  evaluated && graded
-                    ? 'text-emerald-600 dark:text-emerald-400'
+                  evaluated && graded && outcomes.pass_rate !== null
+                    ? SCORE_BAND_TEXT[scoreBand(outcomes.pass_rate)]
                     : 'text-zinc-500 dark:text-zinc-400'
                 }
                 testId="evaluation-detail-pass-rate"
@@ -901,7 +904,7 @@ export default function EvaluationDashboard({
                 value={outcomes.passed}
                 testId="evaluation-detail-passed"
                 toneClass={
-                  evaluated && graded
+                  evaluated && outcomes.passed > 0
                     ? 'text-emerald-600 dark:text-emerald-400'
                     : 'text-zinc-500 dark:text-zinc-400'
                 }

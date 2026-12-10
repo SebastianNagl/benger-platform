@@ -15,6 +15,7 @@
 'use client'
 
 import { useI18n } from '@/contexts/I18nContext'
+import { ScoreBand, scoreBand } from '@/lib/evaluation/scoreBand'
 import { formatDecimal, intlTag, readStoredLocale } from '@/lib/i18n/locales'
 import { InformationCircleIcon } from '@heroicons/react/24/outline'
 import { useState } from 'react'
@@ -61,6 +62,30 @@ interface ColorClasses {
   indicator: string
 }
 
+const SCORE_CARD_COLORS: Record<ScoreBand, ColorClasses> = {
+  good: {
+    bg: 'bg-emerald-50 dark:bg-emerald-900/20',
+    border: 'border-emerald-200 dark:border-emerald-800',
+    text: 'text-emerald-700 dark:text-emerald-300',
+    value: 'text-emerald-900 dark:text-emerald-100',
+    indicator: 'bg-emerald-500',
+  },
+  fair: {
+    bg: 'bg-amber-50 dark:bg-amber-900/20',
+    border: 'border-amber-200 dark:border-amber-800',
+    text: 'text-amber-700 dark:text-amber-300',
+    value: 'text-amber-900 dark:text-amber-100',
+    indicator: 'bg-amber-500',
+  },
+  poor: {
+    bg: 'bg-red-50 dark:bg-red-900/20',
+    border: 'border-red-200 dark:border-red-800',
+    text: 'text-red-700 dark:text-red-300',
+    value: 'text-red-900 dark:text-red-100',
+    indicator: 'bg-red-500',
+  },
+}
+
 const getScoreColor = (
   value: number,
   higherIsBetter: boolean = true,
@@ -69,33 +94,7 @@ const getScoreColor = (
 ): ColorClasses => {
   // Normalize value to 0-1 range
   const normalized = (value - min) / (max - min)
-  const score = higherIsBetter ? normalized : 1 - normalized
-
-  if (score >= 0.7) {
-    return {
-      bg: 'bg-emerald-50 dark:bg-emerald-900/20',
-      border: 'border-emerald-200 dark:border-emerald-800',
-      text: 'text-emerald-700 dark:text-emerald-300',
-      value: 'text-emerald-900 dark:text-emerald-100',
-      indicator: 'bg-emerald-500',
-    }
-  } else if (score >= 0.5) {
-    return {
-      bg: 'bg-amber-50 dark:bg-amber-900/20',
-      border: 'border-amber-200 dark:border-amber-800',
-      text: 'text-amber-700 dark:text-amber-300',
-      value: 'text-amber-900 dark:text-amber-100',
-      indicator: 'bg-amber-500',
-    }
-  } else {
-    return {
-      bg: 'bg-red-50 dark:bg-red-900/20',
-      border: 'border-red-200 dark:border-red-800',
-      text: 'text-red-700 dark:text-red-300',
-      value: 'text-red-900 dark:text-red-100',
-      indicator: 'bg-red-500',
-    }
-  }
+  return SCORE_CARD_COLORS[scoreBand(normalized, higherIsBetter)]
 }
 
 const formatValue = (
