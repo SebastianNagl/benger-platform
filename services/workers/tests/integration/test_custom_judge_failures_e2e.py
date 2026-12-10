@@ -21,7 +21,7 @@ import uuid
 import pytest
 from fake_vllm import FakeVllm
 from mock_chat_server import mock_chat_server
-from models import EvaluationRun, LLMModel, TaskEvaluation
+from models import EvaluationJudgeRun, EvaluationRun, LLMModel, TaskEvaluation
 from sqlalchemy import text
 
 import eval_field_classification
@@ -110,8 +110,13 @@ def _batch_config(model_id):
     }
 
 
+CANCEL_REASON = "Parent EvaluationRun cancelled"
+
+
 def _cancel(run_id):
-    """What the cancel endpoint does to the run, from its own connection."""
+    """What the cancel endpoint does (routers/evaluations/multi_field/
+    cancel.py), from its own connection: the run is cancelled and its
+    running judge runs fail with the cancel's reason."""
     with tasks.SessionLocal() as session:
         session.execute(
             text(
@@ -120,7 +125,25 @@ def _cancel(run_id):
             ),
             {"id": run_id},
         )
+        session.execute(
+            text(
+                "UPDATE evaluation_judge_runs SET status = 'failed', completed_at = NOW(), "
+                "error_message = COALESCE(error_message, :reason) "
+                "WHERE evaluation_id = :id AND status = 'running'"
+            ),
+            {"id": run_id, "reason": CANCEL_REASON},
+        )
         session.commit()
+
+
+def _judge_runs(db_conn, run_id):
+    db_conn.expire_all()
+    return [
+        (jr.status, jr.error_message)
+        for jr in db_conn.query(EvaluationJudgeRun).filter(
+            EvaluationJudgeRun.evaluation_id == run_id
+        )
+    ]
 
 
 @pytest.mark.parametrize("cancelled", [False, True], ids=["running", "cancelled"])
@@ -209,10 +232,51 @@ def test_a_grading_on_submit_cancelled_while_its_judge_answers_writes_no_grade(
         assert run.status == "cancelled"
         assert result["status"] == "cancelled"
         assert [r["status"] for r in result["results"]] == ["cancelled"]
+        judge_runs = _judge_runs(db_conn, run_id)
+        assert judge_runs
+        assert set(judge_runs) == {("failed", CANCEL_REASON)}
     else:
         [row] = rows
         assert row.error_message is None
         assert run.status == "completed"
+
+
+def test_a_grading_on_submit_cancelled_after_its_judge_wrote_keeps_the_cancel(
+    db_conn, cleanup, custom_judge, submission, monkeypatch
+):
+    """The cancel lands after the judge's row was written, before the run is
+    completed: the row stays (written before the cancel), and the run and
+    its judge runs keep what the cancel set."""
+    student, project, task, annotation = submission
+    run_id = str(uuid.uuid4())
+    run_jobs = tasks._run_immediate_jobs_in_threads
+
+    def _jobs_then_cancel(jobs, **kwargs):
+        results = run_jobs(jobs, **kwargs)
+        _cancel(run_id)
+        return results
+
+    monkeypatch.setattr(tasks, "_run_immediate_jobs_in_threads", _jobs_then_cancel)
+    with mock_chat_server() as server:
+        server.reply(json.dumps({"score": 0.8, "reasoning": "Richtig."}))
+        model = custom_judge(server.base_url, student)
+        config = {
+            "id": CONFIG_ID,
+            "metric": "llm_judge_correctness",
+            "enabled": True,
+            "prediction_fields": ["loesung"],
+            "reference_fields": ["task.musterloesung"],
+            "metric_parameters": {"judge_model": model.id, "score_scale": "0-1"},
+        }
+        _run_id, result = _submit(cleanup, project, task, annotation, config, run_id)
+
+    [row] = _rows(db_conn, run_id)
+    assert row.error_message is None
+    run = db_conn.get(EvaluationRun, run_id)
+    db_conn.refresh(run)
+    assert run.status == "cancelled"
+    assert result["status"] == "cancelled"
+    assert set(_judge_runs(db_conn, run_id)) == {("failed", CANCEL_REASON)}
 
 
 def test_a_judge_without_a_key_writes_an_auth_error_row(db_conn, cleanup, submission, monkeypatch):
