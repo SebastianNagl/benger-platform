@@ -32,6 +32,9 @@ class _FakeQuery:
     def filter(self, *args, **kwargs):
         return self
 
+    def with_for_update(self, *args, **kwargs):
+        return self
+
     def first(self):
         return self._result
 
@@ -171,10 +174,11 @@ def test_judge_call_runs_outside_a_transaction():
     assert result["status"] == "ok", result
     assert judge.tx_open_during_call == [False]
     assert db.expire_on_commit is False
-    # Read phase, release, judge call, then one write transaction.
+    # Read phase, release, judge call, then one write transaction that
+    # starts by locking the run row (tasks._run_accepts_rows).
     llm_at = db.events.index("llm")
     assert db.events[llm_at - 1] == "commit"
-    assert db.events[llm_at + 1:] == ["upsert", "bump", "commit", "close"]
+    assert db.events[llm_at + 1:] == ["query", "upsert", "bump", "commit", "close"]
 
 
 def test_in_loop_reads_are_released_before_the_next_judge_call():

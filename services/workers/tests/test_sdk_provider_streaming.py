@@ -383,7 +383,9 @@ def test_the_job_deadline_ends_a_stream_that_never_finishes(make, model, fake_ap
     elapsed = time.monotonic() - started
 
     assert result["success"] is False
-    assert result["error"].startswith(f"{LABELS[make]} call timed out: the answer did not finish within")
+    assert result["error"].startswith(
+        f"{LABELS[make]} call timed out: the call ran into the job's time limit"
+    )
     # The first attempt used the time up to the deadline; no second one was
     # started, it could not have finished.
     assert len(fake_api.requests) == 1

@@ -15,6 +15,31 @@ import tasks
 from typing import Any, Dict, Optional
 
 
+class JudgeFailedError(RuntimeError):
+    """A judge that produced no score. The error row the caller writes
+    (``evaluation.orchestration``) takes ``error_type`` and the judge's
+    failure record (``_call_metadata``, ``_raw_output``) from it, as a batch
+    row keeps them, so a timeout or a missing key is not a row without a
+    type."""
+
+    def __init__(
+        self,
+        message: str,
+        failure: Optional[Dict[str, Any]] = None,
+        error_type: Optional[str] = None,
+    ):
+        super().__init__(message)
+        self.failure = failure if isinstance(failure, dict) else None
+        meta = (self.failure or {}).get("_call_metadata")
+        if not error_type and isinstance(meta, dict):
+            error_type = meta.get("error_type")
+        if not error_type:
+            from ai_services.base_service import classify_error_type
+
+            error_type = classify_error_type(self)
+        self.error_type = error_type
+
+
 def _evaluate_llm_judge_single_impl(
     db, record_id, immediate_eval_id, project_id, task_id,
     annotation_id, user_id, field_name, metric_type, prediction,
@@ -117,7 +142,12 @@ def _evaluate_llm_judge_single_impl(
     )
 
     if not llm_judge.ai_service:
-        raise RuntimeError(f"No AI service available for LLM judge ({provider})")
+        # No key for the judge's provider: the same bucket as a missing or
+        # revoked key (evaluation_planning._RETRYABLE_ERROR_TYPES), fixed by
+        # adding one or choosing another judge.
+        raise JudgeFailedError(
+            f"No AI service available for LLM judge ({provider})", error_type="auth"
+        )
 
     # llm_judge_rubric: the criteria come from the task's own Bewertungsbogen
     # (task_rubrics row), not from the config. Injecting them here flips
@@ -220,7 +250,7 @@ def _evaluate_llm_judge_single_impl(
             err_msg = (
                 (multidim or {}).get("error_message") or "multi-dim LLM judge produced no scores"
             )
-            raise RuntimeError(err_msg)
+            raise JudgeFailedError(err_msg, multidim)
 
         judge_prompts_used = multidim.get("_judge_prompts_used")
         # Tokens, latency, finish reason and the raw answer go into their
@@ -303,7 +333,7 @@ def _evaluate_llm_judge_single_impl(
         err_msg = (
             (raw or {}).get("error_message") or f"LLM judge produced no score for {criterion}"
         )
-        raise RuntimeError(err_msg)
+        raise JudgeFailedError(err_msg, raw)
 
     call_columns = tasks._llm_judge_columns_from_result(raw)
     judge_reasoning = tasks._pop_judge_reasoning(raw)

@@ -13,7 +13,7 @@ import http.server
 import json
 import threading
 from contextlib import contextmanager
-from typing import Iterator, List, Optional
+from typing import Callable, Iterator, List, Optional
 
 
 class MockChatServer:
@@ -21,6 +21,9 @@ class MockChatServer:
         self.bodies: List[bytes] = []
         self.paths: List[str] = []
         self.replies: List[dict] = []
+        #: Called with each request's body before the reply goes out, to act
+        #: while the client waits for the answer.
+        self.on_request: Optional[Callable[[dict], None]] = None
         self._server: Optional[http.server.HTTPServer] = None
 
     @property
@@ -81,6 +84,8 @@ class MockChatServer:
                 length = int(self.headers.get("Content-Length") or 0)
                 server.bodies.append(self.rfile.read(length))
                 server.paths.append(self.path)
+                if server.on_request is not None:
+                    server.on_request(json.loads(server.bodies[-1]))
                 reply = (
                     server.replies.pop(0)
                     if server.replies

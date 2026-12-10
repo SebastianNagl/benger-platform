@@ -21,7 +21,9 @@ from ._common import *  # noqa: F401,F403  (binds _common.__all__ — the shared
 # a parent-status check at entry and short-circuits if terminal; the
 # `_bump_evaluation_counters` UPDATE filters out terminal parents so any
 # late counter bump no-ops. So flipping status is enough — in-flight
-# cells will drain within the duration of the LLM call they're holding.
+# cells will drain within the duration of the LLM call they're holding,
+# and write no rows: right before writing, a cell locks the run row and
+# drops its rows when the run was cancelled (``tasks._run_accepts_rows``).
 
 
 def _cancel_runs(

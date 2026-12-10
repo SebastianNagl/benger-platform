@@ -13,7 +13,10 @@ its parallel per-config worker, ``_run_immediate_config_job``, lives here and
 is invoked via the ``tasks._run_immediate_config_job`` wrapper.
 """
 
-from typing import Any, Dict, Optional
+from typing import Any, Callable, Dict, List, Optional
+
+from sqlalchemy import event
+from sqlalchemy.orm import Session
 
 import tasks
 from grading_basis import holds_first_grading, stamp_grading_basis
@@ -110,6 +113,96 @@ def _with_judge_max_tokens(
     return {**params, "max_tokens": value}
 
 
+def _error_row_fields(error: Exception, metric_type: str) -> Dict[str, Any]:
+    """``metrics`` and the call columns of the error row a failed config of a
+    grading on submit writes.
+
+    A judge that produced no score (:class:`JudgeFailedError`) gets the row
+    a batch run writes for it (``_build_multidim_judge_row_metrics`` and
+    ``_llm_judge_columns_from_result``): its ``error_type``, the call
+    metadata with the retries, the raw answer and the reasoning. A package
+    switched off gets its ``feature_disabled`` blob; anything else a blob
+    with the error text.
+    """
+    from evaluation.judge_evaluator import JudgeFailedError
+
+    if isinstance(error, ExtensionInactive):
+        return {"metrics": feature_disabled_metrics(metric_type, error.package)}
+    if isinstance(error, JudgeFailedError):
+        failure = dict(error.failure or {})
+        meta = failure.get("_call_metadata")
+        failure["_call_metadata"] = {
+            **(meta if isinstance(meta, dict) else {}),
+            "error_type": error.error_type,
+        }
+        reasoning = tasks._pop_judge_reasoning(failure)
+        metrics, _ = tasks._build_multidim_judge_row_metrics(
+            failure, metric_type, str(error)
+        )
+        return {
+            "metrics": metrics,
+            "judge_prompts_used": failure.get("_judge_prompts_used"),
+            "raw_reasoning": reasoning,
+            **tasks._llm_judge_columns_from_result(failure),
+        }
+    return {
+        "metrics": {
+            metric_type: {
+                "value": None,
+                "method": metric_type,
+                "details": {},
+                "error": str(error),
+                # A stable reason for readers that must not show the
+                # developer text (participants).
+                **(
+                    {"error_code": error.code}
+                    if isinstance(error, NoUsableRubricError)
+                    else {}
+                ),
+            }
+        }
+    }
+
+
+_GRADE_ROWS_OF_RUN = "grade_rows_of_run"
+
+
+def _drop_rows_once_run_cancelled(db, evaluation_id: str) -> Callable[[], bool]:
+    """Keep ``db`` from writing a grade row into run ``evaluation_id`` once
+    the run was cancelled, and return whether it dropped one.
+
+    Every writer of a grading on submit commits through the job's session:
+    the deterministic and error rows here, the platform judges and the
+    overlay writers (Falllösung, inline judges). Before a flush that adds a
+    ``TaskEvaluation`` of this run, the run row is locked and its status
+    read (``tasks._run_accepts_rows``, the check of the batch cells), so a
+    cancel either lands before (the row is dropped) or waits for the commit.
+    Any other row the session writes (usage, billing) is left alone.
+    """
+    dropped: List[Any] = []
+    db.info[_GRADE_ROWS_OF_RUN] = (str(evaluation_id), dropped)
+    return lambda: bool(dropped)
+
+
+@event.listens_for(Session, "before_flush")
+def _drop_grade_rows_of_cancelled_run(session, _context, _instances) -> None:
+    guard = session.info.get(_GRADE_ROWS_OF_RUN)
+    if guard is None:
+        return
+    evaluation_id, dropped = guard
+    from models import TaskEvaluation
+
+    rows = [
+        obj
+        for obj in session.new
+        if isinstance(obj, TaskEvaluation) and str(obj.evaluation_id) == evaluation_id
+    ]
+    if rows and not tasks._run_accepts_rows(session, evaluation_id):
+        for row in rows:
+            session.expunge(row)
+        dropped.extend(rows)
+
+
 def _run_immediate_config_job_impl(
     *,
     job: Dict[str, Any],
@@ -131,7 +224,52 @@ def _run_immediate_config_job_impl(
     ``EvaluationJudgeRun`` rows were committed by the caller before fan-out,
     so the FKs resolve. ALWAYS returns a result dict (never raises) so one
     failing config can't poison its siblings or leave the run stuck.
+
+    A run cancelled while the config graded gets no row from it
+    (:func:`_drop_rows_once_run_cancelled`); the result is then
+    ``cancelled``, neither a grade nor an error.
     """
+    db = tasks.SessionLocal()
+    try:
+        run_cancelled = _drop_rows_once_run_cancelled(db, dispatch_eval_id)
+        result = _persist_config_job(
+            db,
+            job=job,
+            dispatch_eval_id=dispatch_eval_id,
+            project_id=project_id,
+            task_id=task_id,
+            annotation_id=annotation_id,
+            organization_id=organization_id,
+            user_id=user_id,
+            task_data=task_data,
+            org_billing_authorized=org_billing_authorized,
+        )
+    finally:
+        db.close()
+    if run_cancelled():
+        return {
+            "status": "cancelled",
+            "record_id": job["record_id"],
+            "metric": job["metric_type"],
+        }
+    return result
+
+
+def _persist_config_job(
+    db,
+    *,
+    job: Dict[str, Any],
+    dispatch_eval_id: str,
+    project_id: str,
+    task_id: str,
+    annotation_id: Optional[str],
+    organization_id: Optional[str],
+    user_id: Optional[str],
+    task_data: Dict[str, Any],
+    org_billing_authorized: bool = False,
+) -> Dict[str, Any]:
+    """Grade one config of a grading on submit in ``db`` and write its row
+    (or its error row); see :func:`_run_immediate_config_job_impl`."""
     import inspect as _inspect
 
     from models import TaskEvaluation
@@ -150,7 +288,6 @@ def _run_immediate_config_job_impl(
         "metric_parameters": metric_params,
     }
 
-    db = tasks.SessionLocal()
     try:
         if metric_type == "llm_judge_falloesung":
             # Phase 5: delegate to the extended-registered Falllösung compute.
@@ -388,26 +525,7 @@ def _run_immediate_config_job_impl(
                         answer_type="text",
                         ground_truth=str(reference_value) if reference_value else "",
                         prediction=str(prediction_value) if prediction_value else "",
-                        metrics=(
-                            feature_disabled_metrics(metric_type, e.package)
-                            if isinstance(e, ExtensionInactive)
-                            else {
-                                metric_type: {
-                                    "value": None,
-                                    "method": metric_type,
-                                    "details": {},
-                                    "error": str(e),
-                                    # A stable reason for readers that must
-                                    # not show the developer text
-                                    # (participants).
-                                    **(
-                                        {"error_code": e.code}
-                                        if isinstance(e, NoUsableRubricError)
-                                        else {}
-                                    ),
-                                }
-                            }
-                        ),
+                        **_error_row_fields(e, metric_type),
                         error_message=str(e),
                         passed=False,
                     )
@@ -429,5 +547,3 @@ def _run_immediate_config_job_impl(
             "metric": metric_type,
             "error": str(e),
         }
-    finally:
-        db.close()

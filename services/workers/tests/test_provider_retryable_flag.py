@@ -680,6 +680,22 @@ class TestClassifierRules:
         assert classify_retryable(TimeoutError("read timed out")) is True
         assert classify_retryable(ConnectionResetError("peer reset")) is True
 
+    def test_a_body_cut_mid_transfer_is_transient(self):
+        # aiohttp's error for a chunked stream the endpoint closed early, as
+        # it reached a custom judge on prod. It derives from ClientError, not
+        # from ClientConnectionError, and was failed at once.
+        from aiohttp.http_exceptions import TransferEncodingError
+
+        from ai_services.base_service import is_transient_upstream_error
+
+        cut = aiohttp.ClientPayloadError(
+            "Response payload is not completed: "
+            f"{TransferEncodingError('Not enough data to satisfy transfer length header.')!r}"
+        )
+        assert not isinstance(cut, aiohttp.ClientConnectionError)
+        assert is_transient_upstream_error(cut) is True
+        assert classify_retryable(cut) is True
+
     def test_dns_failure_deep_in_cause_chain_fails_fast(self):
         try:
             try:

@@ -268,7 +268,8 @@ def _set_call_deadline(task_id=None, task=None, **_):
         from ai_services.call_deadline import seconds_before_soft_limit, set_deadline
 
         _call_deadline_tokens[task_id] = set_deadline(
-            seconds_before_soft_limit(_task_soft_limit(task))
+            seconds_before_soft_limit(_task_soft_limit(task)),
+            celery_queues.TASK_TIME_LIMIT_NAMES.get(getattr(task, "name", None)),
         )
     except Exception:  # pragma: no cover - never block a task
         pass
