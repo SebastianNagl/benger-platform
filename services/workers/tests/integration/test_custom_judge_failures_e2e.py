@@ -1,9 +1,10 @@
 """How failures of a self-hosted judge end up in the data, on the real test
 Postgres (an exam graded by a customer's own judge models, 2026-12-10).
 
-* A batch run the user cancels while a cell waits for its judge writes no
-  rows for that cell. On prod a cancelled run wrote rows 8 and 17 minutes
-  after the cancel, and one of them became the student's grade.
+* A run the user cancels while a judge answers writes no rows for it, in a
+  batch cell and in a grading on submit, and a grading on submit stays
+  cancelled. On prod a cancelled run wrote rows 8 and 17 minutes after the
+  cancel, and one of them became the student's grade.
 * A grading on submit whose judge fails writes an error row with the
   judge's ``error_type`` and call metadata, as a batch row has them. The
   rows of a judge that ran into the on-submit time limit and of a judge
@@ -14,6 +15,7 @@ Postgres (an exam graded by a customer's own judge models, 2026-12-10).
 """
 
 import json
+import re
 import uuid
 
 import pytest
@@ -154,10 +156,10 @@ def test_a_run_cancelled_while_its_judge_answers_writes_no_rows(
 # Error rows of a grading on submit
 
 
-def _grade_on_submit(db_conn, cleanup, project, task, annotation, config):
-    run_id = str(uuid.uuid4())
+def _submit(cleanup, project, task, annotation, config, run_id=None):
+    run_id = run_id or str(uuid.uuid4())
     cleanup.evaluation_run_ids.append(run_id)
-    tasks.run_single_sample_evaluation.run(
+    result = tasks.run_single_sample_evaluation.run(
         evaluation_record_id=run_id,
         project_id=project.id,
         task_id=task.id,
@@ -167,8 +169,50 @@ def _grade_on_submit(db_conn, cleanup, project, task, annotation, config):
         task_data=task.data,
         user_id=annotation.completed_by,
     )
+    return run_id, result
+
+
+def _grade_on_submit(db_conn, cleanup, project, task, annotation, config):
+    run_id, _result = _submit(cleanup, project, task, annotation, config)
     [row] = _rows(db_conn, run_id)
     return db_conn.get(EvaluationRun, run_id), row
+
+
+@pytest.mark.parametrize("cancelled", [False, True], ids=["running", "cancelled"])
+def test_a_grading_on_submit_cancelled_while_its_judge_answers_writes_no_grade(
+    db_conn, cleanup, custom_judge, submission, cancelled
+):
+    student, project, task, annotation = submission
+    run_id = str(uuid.uuid4())
+    with mock_chat_server() as server:
+        server.reply(json.dumps({"score": 0.8, "reasoning": "Richtig."}))
+        if cancelled:
+            # A teacher cancels the project's runs while the judge answers.
+            server.on_request = lambda _body: _cancel(run_id)
+        model = custom_judge(server.base_url, student)
+        config = {
+            "id": CONFIG_ID,
+            "metric": "llm_judge_correctness",
+            "enabled": True,
+            "prediction_fields": ["loesung"],
+            "reference_fields": ["task.musterloesung"],
+            "metric_parameters": {"judge_model": model.id, "score_scale": "0-1"},
+        }
+        _run_id, result = _submit(cleanup, project, task, annotation, config, run_id)
+
+    assert len(server.bodies) == 1
+    rows = _rows(db_conn, run_id)
+    run = db_conn.get(EvaluationRun, run_id)
+    db_conn.refresh(run)
+    if cancelled:
+        assert rows == []
+        assert run.status == "cancelled"
+        assert result["status"] == "cancelled"
+        assert [r["status"] for r in result["results"]] == ["cancelled"]
+    else:
+        [row] = rows
+        assert row.error_message is None
+        assert run.status == "completed"
 
 
 def test_a_judge_without_a_key_writes_an_auth_error_row(db_conn, cleanup, submission, monkeypatch):
@@ -223,23 +267,25 @@ def test_a_judge_cut_off_by_the_on_submit_limit_writes_a_timeout_row_that_says_s
                 "custom_prompt_template": "Antwort: {prediction}",
             },
         }
-        # The deadline the worker sets for a grading on submit, scaled down.
-        with deadline_mod.call_deadline(2.5, "the on-submit time limit"):
+        # The deadline the worker sets for a grading on submit, scaled down;
+        # the seconds the message names are what was left when the call
+        # started, after the task's own setup.
+        with deadline_mod.call_deadline(5, "the on-submit time limit"):
             run, row = _grade_on_submit(db_conn, cleanup, project, task, annotation, config)
     finally:
         server.stop()
 
-    message = (
-        "Custom model call timed out: the call ran into the on-submit time limit "
-        "(2 s) before the answer finished"
+    message = re.compile(
+        r"Custom model call timed out: the call ran into the on-submit time limit "
+        r"\([1-5] s\) before the answer finished"
     )
     # One call: the judge did not call again once the client said the
     # deadline left no time for it.
     assert len(server.requests) == 1
-    assert row.error_message == message
+    assert message.fullmatch(row.error_message)
     assert row.error_type == "timeout"
     blob = row.metrics["llm_judge_custom"]
-    assert blob["error"] == message
+    assert blob["error"] == row.error_message
     assert blob["details"]["call_metadata"]["error_type"] == "timeout"
     assert blob["details"]["call_metadata"]["judge_retries"] == []
     assert run.status == "failed"

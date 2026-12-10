@@ -3402,7 +3402,7 @@ def _complete_immediate_run(
     graded: bool,
     skipped_configs: List[Dict[str, Any]],
     annotation_id: Optional[str],
-) -> None:
+) -> bool:
     """End a grading on submit once all its methods have written their rows:
     settle its judge runs, set the run's status from them
     (:func:`_settle_run_outcome`: failed when every row is an error row),
@@ -3413,9 +3413,16 @@ def _complete_immediate_run(
     records ``nothing_to_grade`` with ``skipped_configs``. Called by
     ``run_single_sample_evaluation``, and by :func:`close_retired_heavy_lane`
     for a run of an older release.
+
+    A run cancelled meanwhile keeps its ``cancelled`` status and the judge
+    runs the cancel settled; returns False then, else True.
     """
     from models import EvaluationRun, TaskEvaluation
     from task_rubric_resolution import RUBRIC_MISSING
+
+    if not _run_accepts_rows(db, dispatch_eval_id):
+        db.rollback()
+        return False
 
     # Settle the judge_run children from their produced rows BEFORE the
     # parent flips terminal — the immediate path used to skip this
@@ -3425,7 +3432,15 @@ def _complete_immediate_run(
         db, dispatch_eval_id
     )
 
-    eval_run = db.query(EvaluationRun).filter(EvaluationRun.id == dispatch_eval_id).first()
+    eval_run = (
+        db.query(EvaluationRun)
+        .filter(EvaluationRun.id == dispatch_eval_id)
+        .with_for_update()
+        .first()
+    )
+    if eval_run is not None and eval_run.status == "cancelled":
+        db.rollback()
+        return False
     if eval_run:
         from datetime import datetime as _dt_now
 
@@ -3515,6 +3530,7 @@ def _complete_immediate_run(
                 }
 
         db.commit()
+    return True
 
 
 def _settle_immediate_grading(
@@ -4011,14 +4027,21 @@ def run_single_sample_evaluation(
                 org_billing_authorized=org_billing_authorized,
             )
 
-        _complete_immediate_run(
+        if not _complete_immediate_run(
             db,
             dispatch_eval_id,
             eligible_configs,
             graded=bool(jobs),
             skipped_configs=skipped_configs,
             annotation_id=annotation_id,
-        )
+        ):
+            _hold_committed_gradings(db, dispatch_eval_id, eligible_configs)
+            _run_grading_finalize_hook(dispatch_eval_id, False)
+            return {
+                "status": "cancelled",
+                "evaluation_record_id": evaluation_record_id,
+                "results": results,
+            }
         _settle_immediate_grading(
             db, dispatch_eval_id, results, project_id, task_id, annotation_id,
             graded=bool(jobs),

@@ -268,6 +268,7 @@ class _RSSEDispatchDB:
         elif name == "EvaluationRun":
             nxt = self._eval_run_first.pop(0) if self._eval_run_first else None
             q.filter.return_value.first.return_value = nxt
+            q.filter.return_value.with_for_update.return_value.first.return_value = nxt
         elif name == "EvaluationJudgeRun":
             q.filter.return_value.first.return_value = self._judge_run_existing
         elif name == "LLMModel":
