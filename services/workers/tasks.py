@@ -3414,15 +3414,12 @@ def _complete_immediate_run(
     ``run_single_sample_evaluation``, and by :func:`close_retired_heavy_lane`
     for a run of an older release.
 
-    A run cancelled meanwhile keeps its ``cancelled`` status and the judge
-    runs the cancel settled; returns False then, else True.
+    A run cancelled meanwhile keeps its ``cancelled`` status: the run row
+    is read locked, so a cancel lands before that read or waits for the
+    commit. Returns False for a cancelled run, else True.
     """
     from models import EvaluationRun, TaskEvaluation
     from task_rubric_resolution import RUBRIC_MISSING
-
-    if not _run_accepts_rows(db, dispatch_eval_id):
-        db.rollback()
-        return False
 
     # Settle the judge_run children from their produced rows BEFORE the
     # parent flips terminal — the immediate path used to skip this
