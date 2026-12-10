@@ -14,6 +14,7 @@
 import { Alert } from '@/components/shared/Alert'
 import { Card } from '@/components/shared/Card'
 import { useI18n } from '@/contexts/I18nContext'
+import { ScoreBand, scoreBand } from '@/lib/evaluation/scoreBand'
 import { formatDecimal } from '@/lib/i18n/locales'
 import {
   ArrowDownIcon,
@@ -53,20 +54,16 @@ type SortConfig = {
   direction: SortDirection
 }
 
+const SCORE_CELL_CLASS: Record<ScoreBand, string> = {
+  good: 'bg-emerald-100 text-emerald-900 dark:bg-emerald-900/30 dark:text-emerald-100',
+  fair: 'bg-amber-100 text-amber-900 dark:bg-amber-900/30 dark:text-amber-100',
+  poor: 'bg-red-100 text-red-900 dark:bg-red-900/30 dark:text-red-100',
+}
+
 const getScoreColorClass = (
   value: number,
   higherIsBetter: boolean = true,
-): string => {
-  const score = higherIsBetter ? value : 1 - value
-
-  if (score >= 0.7) {
-    return 'bg-emerald-100 text-emerald-900 dark:bg-emerald-900/30 dark:text-emerald-100'
-  } else if (score >= 0.5) {
-    return 'bg-amber-100 text-amber-900 dark:bg-amber-900/30 dark:text-amber-100'
-  } else {
-    return 'bg-red-100 text-red-900 dark:bg-red-900/30 dark:text-red-100'
-  }
-}
+): string => SCORE_CELL_CLASS[scoreBand(value, higherIsBetter)]
 
 const getSignificanceIndicator = (pValue?: number): string => {
   if (!pValue) return ''
