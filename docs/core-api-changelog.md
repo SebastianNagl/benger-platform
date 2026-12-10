@@ -3044,3 +3044,15 @@ ids.
     "Discourse Metrics" group for Coherence (`reference_free: true`,
     `display_scale: 'raw'`), SummaC-ZS on the raw scale, and the FactCC
     method select is gone. Details: docs/development/factuality-metrics.md.
+
+2.121 (2026-12-10): the organisation's custom models a member can run.
+  - ADDS to `custom_model_key_resolution`:
+    `invokable_org_custom_model_ids_async(db, user_id, organization_id, *,
+    project_id=None)`, the active custom chat models shared with the
+    organisation that the user can invoke in its scope (own key, the
+    organisation's shared key, or an endpoint that needs none; the same
+    answer the model picker gives, without calling the endpoint), and
+    `sole_invokable_org_custom_model_id_async`, the only such model or None
+    when there is none or more than one. An overlay that must pick a judge
+    on the user's behalf when no recommended model has a working key falls
+    back to it; with several candidates the choice stays the user's.

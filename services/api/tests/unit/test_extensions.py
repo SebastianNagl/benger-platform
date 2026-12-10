@@ -304,7 +304,9 @@ class TestExtensionLoader:
         # text and relabels the lowercased results (migration 184).
         # 2.120 computes FactCC, QAGS and Coherence as their papers define,
         # adds SummaC-ZS and relabels the earlier results (migration 185).
-        assert CORE_API_VERSION == "2.120"
+        # 2.121 adds the organisation's runnable custom models
+        # (custom_model_key_resolution), a judge fallback for overlays.
+        assert CORE_API_VERSION == "2.121"
 
     def test_tasks_with_feedback_for_user_empty_without_package(self):
         """Community edition: no human-feedback workflow -> empty set."""
