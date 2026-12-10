@@ -4001,31 +4001,17 @@ def run_single_sample_evaluation(
         # (metric_filters.BATCH_ONLY_METRICS, left out by immediate_configs). ----
         results = []
         if jobs:
-            from concurrent.futures import ThreadPoolExecutor
-
-            max_workers = min(len(jobs), 8)
-            with ThreadPoolExecutor(max_workers=max_workers) as pool:
-                futures = [
-                    pool.submit(
-                        _run_immediate_config_job,
-                        job=job,
-                        dispatch_eval_id=dispatch_eval_id,
-                        project_id=project_id,
-                        task_id=task_id,
-                        annotation_id=annotation_id,
-                        organization_id=organization_id,
-                        user_id=user_id,
-                        task_data=task_data,
-                        org_billing_authorized=org_billing_authorized,
-                    )
-                    for job in jobs
-                ]
-                for fut in futures:
-                    try:
-                        results.append(fut.result())
-                    except Exception as e:  # defensive — the job fn catches its own
-                        logger.error(f"[SingleSampleEval] config job crashed: {e}")
-                        results.append({"status": "error", "error": str(e)})
+            results = _run_immediate_jobs_in_threads(
+                jobs,
+                dispatch_eval_id=dispatch_eval_id,
+                project_id=project_id,
+                task_id=task_id,
+                annotation_id=annotation_id,
+                organization_id=organization_id,
+                user_id=user_id,
+                task_data=task_data,
+                org_billing_authorized=org_billing_authorized,
+            )
 
         _complete_immediate_run(
             db,
@@ -4125,6 +4111,59 @@ def close_retired_heavy_lane(
 # benger-extended/benger_extended/workers/falloesung_tasks.evaluate_falloesung_single
 # and dispatched via the metric registry hook. See the
 # llm_judge_falloesung branch in run_single_sample_evaluation above.
+
+
+def _run_immediate_jobs_in_threads(
+    jobs: List[Dict[str, Any]], **job_kwargs: Any
+) -> List[Dict[str, Any]]:
+    """Run the config jobs of one grading on submit side by side, one thread
+    each (at most 8), and return their results in job order.
+
+    Two things keep a slow or hanging judge from leaving the run ``running``
+    for good, as Bewertungsbogen gradings on a custom endpoint did in
+    production (hours, until someone cancelled them):
+
+    - Each job runs in a copy of the task's context, so the provider-call
+      deadline the worker sets for the task (``worker_celery`` task_prerun,
+      ``ai_services.call_deadline``) caps its calls too. A new thread starts
+      with an empty context, so before this the jobs' calls ran on their
+      clients' own limits (a custom endpoint: 300 s per attempt and one
+      retry), past the task's 420 s soft limit.
+    - When the soft limit fires anyway, ``SoftTimeLimitExceeded`` (raised in
+      this thread, which waits for the jobs) is no job's error: it propagates,
+      and the pool is left without waiting for the jobs still running, so the
+      task's handler marks the run failed before the hard kill. Waiting for
+      them, as leaving a ``with ThreadPoolExecutor()`` block does, ran into the
+      hard kill, which ends the process before anything is recorded.
+    """
+    import contextvars
+    from concurrent.futures import ThreadPoolExecutor
+
+    pool = ThreadPoolExecutor(max_workers=min(len(jobs), 8))
+    finished = False
+    try:
+        futures = [
+            pool.submit(
+                contextvars.copy_context().run,
+                _run_immediate_config_job,
+                job=job,
+                **job_kwargs,
+            )
+            for job in jobs
+        ]
+        results = []
+        for fut in futures:
+            try:
+                results.append(fut.result())
+            except SoftTimeLimitExceeded:
+                raise
+            except Exception as e:  # defensive — the job fn catches its own
+                logger.error(f"[SingleSampleEval] config job crashed: {e}")
+                results.append({"status": "error", "error": str(e)})
+        finished = True
+        return results
+    finally:
+        pool.shutdown(wait=finished, cancel_futures=not finished)
 
 
 def _run_immediate_config_job(

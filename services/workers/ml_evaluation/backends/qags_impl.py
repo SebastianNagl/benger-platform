@@ -212,18 +212,28 @@ def qg_input(tokenizer, text: str, start: int, end: int) -> Tuple[str, bool]:
 
 def generate_questions(tokenizer, model, inputs: List[str]) -> List[Tuple[str, float]]:
     """Ten beam-search questions with their scores (length-normalised log
-    probability) per input, in input order."""
+    probability) per input, in input order.
+
+    An input that occurs again (a short prediction has fewer than ten
+    candidates, so they are drawn with repetition) gets the questions of its
+    first occurrence: beam search is deterministic, so generating again would
+    only repeat them, at several seconds per input on a CPU."""
     import torch
 
+    generated: Dict[str, List[Tuple[str, float]]] = {}
     questions: List[Tuple[str, float]] = []
     with torch.no_grad():
         for text in inputs:
-            encoded = tokenizer(text, return_tensors="pt", truncation=True, max_length=QG_MAX_INPUT)
-            output = model.generate(
-                **encoded, **GENERATION, output_scores=True, return_dict_in_generate=True
-            )
-            for sequence, score in zip(output.sequences, output.sequences_scores):
-                questions.append((tokenizer.decode(sequence, skip_special_tokens=True), float(score)))
+            if text not in generated:
+                encoded = tokenizer(text, return_tensors="pt", truncation=True, max_length=QG_MAX_INPUT)
+                output = model.generate(
+                    **encoded, **GENERATION, output_scores=True, return_dict_in_generate=True
+                )
+                generated[text] = [
+                    (tokenizer.decode(sequence, skip_special_tokens=True), float(score))
+                    for sequence, score in zip(output.sequences, output.sequences_scores)
+                ]
+            questions.extend(generated[text])
     return questions
 
 
