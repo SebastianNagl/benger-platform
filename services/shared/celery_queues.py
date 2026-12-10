@@ -217,6 +217,13 @@ TASK_TIME_LIMIT_OVERRIDES: dict[str, tuple[int, int]] = {
     "tasks.run_single_sample_evaluation": (420, 480),
 }
 
+# How a provider call cut off by a task's deadline names the limit it ran
+# into (``ai_services.call_deadline``); other tasks say "the job's time
+# limit".
+TASK_TIME_LIMIT_NAMES: dict[str, str] = {
+    "tasks.run_single_sample_evaluation": "the on-submit time limit",
+}
+
 
 # Task names extension packages routed through :func:`register_task_queue`,
 # and which package did it. The platform-side routing test accepts these names

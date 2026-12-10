@@ -504,6 +504,7 @@ def evaluate_generation_cell_impl(
     _build_sample_evaluator_for_cell = tasks._build_sample_evaluator_for_cell
     _bulk_upsert_task_evaluations = tasks._bulk_upsert_task_evaluations
     _bump_evaluation_counters = tasks._bump_evaluation_counters
+    _run_accepts_rows = tasks._run_accepts_rows
     _classify_cell_failure = tasks._classify_cell_failure
     _extract_field_value_from_annotation = tasks._extract_field_value_from_annotation
     _extract_field_value_from_parsed_annotation = tasks._extract_field_value_from_parsed_annotation
@@ -1235,6 +1236,12 @@ def evaluate_generation_cell_impl(
             )
             if not sample_results:
                 _record_cell_failure_detail(db, evaluation_id, _describe_skips(skips))
+        if not _run_accepts_rows(db, evaluation_id):
+            # Cancelled while this cell's judge calls ran: its rows would
+            # become grades of a run the user stopped.
+            db.rollback()
+            return {"status": "skipped", "reason": "parent_cancelled",
+                    "evaluation_id": evaluation_id, "generation_id": generation_id}
         stamp_grading_basis_rows(sample_results, configs_for_cell, regrade=regrade)
         n_inserted, n_passed, n_failed, n_written = _bulk_upsert_task_evaluations(
             db, sample_results
@@ -1338,6 +1345,7 @@ def evaluate_annotation_cell_impl(
     _build_sample_evaluator_for_cell = tasks._build_sample_evaluator_for_cell
     _bulk_upsert_task_evaluations = tasks._bulk_upsert_task_evaluations
     _bump_evaluation_counters = tasks._bump_evaluation_counters
+    _run_accepts_rows = tasks._run_accepts_rows
     _classify_cell_failure = tasks._classify_cell_failure
     _extract_field_value_from_annotation = tasks._extract_field_value_from_annotation
     get_insensitive = tasks.get_insensitive
@@ -1990,6 +1998,12 @@ def evaluate_annotation_cell_impl(
             )
             if not sample_results:
                 _record_cell_failure_detail(db, evaluation_id, _describe_skips(skips))
+
+        if not _run_accepts_rows(db, evaluation_id):
+            # Cancelled while this cell's judge calls ran (see the gen cell).
+            db.rollback()
+            return {"status": "skipped", "reason": "parent_cancelled",
+                    "evaluation_id": evaluation_id, "annotation_id": annotation_id}
 
         # Bump by RETURNING-derived counts — see gen sub-task for rationale.
         # The grading scheme on every row, and a re-grade writes its rows as

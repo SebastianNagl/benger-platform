@@ -405,12 +405,10 @@ try:
     # Note: project_models imported below to avoid circular imports
     # Note: DefaultConfigService removed (Issue #759)
     # Prompts are now defined inline or via generation_structure
-    # Import notification service from API
-    # Add parent directory to path to import from API
-    api_dir = os.path.join(os.path.dirname(current_dir), "api")
-    if api_dir not in sys.path:
-        sys.path.insert(0, api_dir)
-
+    # The worker's own notification_service (next to this file). The API's
+    # module of the same name must not shadow it: services/api was put on
+    # sys.path here, which is /api (absent) in the worker image but the real
+    # API folder in a source checkout, where the import below then failed.
     try:
         from models import NotificationType
         from notification_service import NotificationService, notify_task_completed
@@ -3404,7 +3402,7 @@ def _complete_immediate_run(
     graded: bool,
     skipped_configs: List[Dict[str, Any]],
     annotation_id: Optional[str],
-) -> None:
+) -> bool:
     """End a grading on submit once all its methods have written their rows:
     settle its judge runs, set the run's status from them
     (:func:`_settle_run_outcome`: failed when every row is an error row),
@@ -3415,9 +3413,19 @@ def _complete_immediate_run(
     records ``nothing_to_grade`` with ``skipped_configs``. Called by
     ``run_single_sample_evaluation``, and by :func:`close_retired_heavy_lane`
     for a run of an older release.
+
+    A run cancelled meanwhile keeps its ``cancelled`` status and the judge
+    runs the cancel settled; returns False then, else True. The run is
+    checked twice, each time locked: before its judge runs are settled, and
+    again before its status is set, since settling the judge runs commits
+    and so releases the first lock.
     """
     from models import EvaluationRun, TaskEvaluation
     from task_rubric_resolution import RUBRIC_MISSING
+
+    if not _run_accepts_rows(db, dispatch_eval_id):
+        db.rollback()
+        return False
 
     # Settle the judge_run children from their produced rows BEFORE the
     # parent flips terminal — the immediate path used to skip this
@@ -3427,7 +3435,15 @@ def _complete_immediate_run(
         db, dispatch_eval_id
     )
 
-    eval_run = db.query(EvaluationRun).filter(EvaluationRun.id == dispatch_eval_id).first()
+    eval_run = (
+        db.query(EvaluationRun)
+        .filter(EvaluationRun.id == dispatch_eval_id)
+        .with_for_update()
+        .first()
+    )
+    if eval_run is not None and eval_run.status == "cancelled":
+        db.rollback()
+        return False
     if eval_run:
         from datetime import datetime as _dt_now
 
@@ -3517,6 +3533,7 @@ def _complete_immediate_run(
                 }
 
         db.commit()
+    return True
 
 
 def _settle_immediate_grading(
@@ -4013,14 +4030,21 @@ def run_single_sample_evaluation(
                 org_billing_authorized=org_billing_authorized,
             )
 
-        _complete_immediate_run(
+        if not _complete_immediate_run(
             db,
             dispatch_eval_id,
             eligible_configs,
             graded=bool(jobs),
             skipped_configs=skipped_configs,
             annotation_id=annotation_id,
-        )
+        ):
+            _hold_committed_gradings(db, dispatch_eval_id, eligible_configs)
+            _run_grading_finalize_hook(dispatch_eval_id, False)
+            return {
+                "status": "cancelled",
+                "evaluation_record_id": evaluation_record_id,
+                "results": results,
+            }
         _settle_immediate_grading(
             db, dispatch_eval_id, results, project_id, task_id, annotation_id,
             graded=bool(jobs),
@@ -5025,6 +5049,32 @@ def _bulk_upsert_task_evaluations(
             n_passed += 1 if r.passed is True else 0
             n_failed += 1 if r.passed is False else 0
     return (n_added, n_passed, n_failed, n_written)
+
+
+def _run_accepts_rows(db, evaluation_id: str) -> bool:
+    """Whether a cell may still write its rows into run ``evaluation_id``:
+    not once the run was cancelled.
+
+    A cell checks its run's status when it starts, but its judge calls take
+    minutes, and a run cancelled meanwhile kept getting rows (prod: rows
+    written 8 and 17 minutes after the cancel, one of which became the
+    student's grade). Called right before the cell's rows are written, it
+    locks the run row until the cell commits, so a cancel either lands
+    before the check (no rows) or waits for the cell (its rows were written
+    before the cancel and are kept, as the cancel promises). The counter
+    bump that follows locks the same row in the same transaction, so this
+    adds no other lock. A paused run still takes rows: a resume skips the
+    work they already did.
+    """
+    from models import EvaluationRun
+
+    status = (
+        db.query(EvaluationRun.status)
+        .filter(EvaluationRun.id == evaluation_id)
+        .with_for_update()
+        .scalar()
+    )
+    return status != "cancelled"
 
 
 def _bump_evaluation_counters(
