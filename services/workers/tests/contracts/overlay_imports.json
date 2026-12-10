@@ -1,5 +1,5 @@
 {
-  "generated_from": "8eabb259e1397dd97bdb93a9106e4952f6b152b1",
+  "generated_from": "1ab845a0d1156c42e22edddc0847f303ef059bf0",
   "api_shared": [
     {
       "module": "account_activation",
@@ -404,6 +404,13 @@
       "name": "sql_is_feedback_only",
       "importers": [
         "benger_extended/lti/grade_sync.py"
+      ]
+    },
+    {
+      "module": "custom_model_key_resolution",
+      "name": "invokable_org_custom_model_ids_async",
+      "importers": [
+        "benger_extended/api/routers/rubric_review.py"
       ]
     },
     {
@@ -1146,6 +1153,7 @@
         "benger_extended/api/routers/korrektur_grades.py",
         "benger_extended/api/routers/synthetic.py",
         "benger_extended/rubric_jobs.py",
+        "benger_extended/rubric_judge_name.py",
         "benger_extended/workers/bewertungsbogen_tasks.py",
         "benger_extended/workers/judge_resolution.py",
         "benger_extended/workers/ocr_tasks.py",
