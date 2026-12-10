@@ -8,7 +8,9 @@ its four complete answers failed with "Expecting ',' delimiter" and the
 grading ended with "judge response missing parseable scores dict", after
 about five minutes of the endpoint's time per answer.
 
-``_parse_multidim_response`` now repairs such quotes before it gives up.
+``_parse_multidim_response`` and the single-criterion parser
+(``LLMJudgeEvaluator._parse_evaluation_response``) now repair such quotes
+before they give up.
 Pure string-in / dict-or-None-out, plus one judge call with a stubbed
 service, as in test_llm_judge_evaluator.py.
 """
@@ -159,3 +161,47 @@ def test_the_judge_grades_the_answer_instead_of_asking_again():
     assert result["scores"]["s01_kaufvertrag"]["score"] == 6.0
     assert judge.ai_service.generate_structured.call_count == 1
     assert result["_call_metadata"]["judge_retries"] == []
+
+
+#: A single-criterion answer (llm_judge_correctness) with the same broken
+#: quote; it closes as a German quote, ending the string.
+SINGLE_VALID = (
+    '{"score": 0.8, "reasoning": "Die Eigenschaft ist „im Verkehr wesentlich“ (§ 119 II BGB)."}'
+)
+SINGLE_QWEN = SINGLE_VALID.replace("wesentlich“", 'wesentlich"')
+
+
+def _single_criterion_judge(content):
+    judge = LLMJudgeEvaluator(
+        ai_service=MagicMock(),
+        judge_model="custom-qwen-fast",
+        criteria=["correctness"],
+        score_scale="0-1",
+    )
+    judge.ai_service.generate.return_value = {
+        "success": True,
+        "content": content,
+        "usage": {},
+        "metadata": {"finish_reason": "stop"},
+    }
+    return judge
+
+
+def test_a_single_criterion_answer_with_a_broken_quote_is_graded_on_the_first_call():
+    judge = _single_criterion_judge(SINGLE_QWEN)
+
+    with patch("ml_evaluation.llm_judge_evaluator._sleep"):
+        result = judge._evaluate_single_criterion(
+            context="", ground_truth="", prediction="Ja.", criterion="correctness"
+        )
+
+    assert not result.get("error"), result.get("error_message")
+    assert result["score"] == 0.8
+    assert result["reasoning"] == "Die Eigenschaft ist „im Verkehr wesentlich“ (§ 119 II BGB)."
+    assert judge.ai_service.generate.call_count == 1
+
+
+def test_a_valid_single_criterion_answer_parses_as_it_is():
+    judge = _single_criterion_judge(SINGLE_VALID)
+    assert judge._parse_evaluation_response(SINGLE_VALID) == json.loads(SINGLE_VALID)
+    assert judge._parse_evaluation_response('{"score": 0.8, "reasoning": „kaputt"}') is None

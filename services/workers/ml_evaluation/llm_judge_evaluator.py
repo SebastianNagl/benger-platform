@@ -249,6 +249,32 @@ def _parse_multidim_response(content: str) -> Optional[Dict[str, Any]]:
     return None
 
 
+def _parse_single_criterion_json(content: str) -> Optional[Dict[str, Any]]:
+    """The stages of :meth:`LLMJudgeEvaluator._parse_evaluation_response`:
+    direct ``json.loads``, a fenced block, then an object with ``"score"``
+    or ``"preference"``."""
+    try:
+        return json.loads(content)
+    except json.JSONDecodeError:
+        pass
+
+    json_match = re.search(r'```(?:json)?\s*(\{.*?\})\s*```', content, re.DOTALL)
+    if json_match:
+        try:
+            return json.loads(json_match.group(1))
+        except json.JSONDecodeError:
+            pass
+
+    for pattern in (r'\{[^{}]*"score"[^{}]*\}', r'\{[^{}]*"preference"[^{}]*\}'):
+        json_match = re.search(pattern, content)
+        if json_match:
+            try:
+                return json.loads(json_match.group(0))
+            except json.JSONDecodeError:
+                pass
+    return None
+
+
 #: What follows the closing quote of a JSON string (after optional
 #: whitespace): a comma before the next member or element, a colon after a
 #: key, or the end of the enclosing object or array.
@@ -1875,35 +1901,25 @@ class LLMJudgeEvaluator(BaseEvaluator):
         }
 
     def _parse_evaluation_response(self, content: str) -> Optional[Dict[str, Any]]:
-        """Parse JSON response from LLM judge."""
-        try:
-            # Try direct JSON parse
-            return json.loads(content)
-        except json.JSONDecodeError:
-            pass
+        """Parse JSON response from LLM judge.
 
-        # Try to extract JSON from markdown code block
-        json_match = re.search(r'```(?:json)?\s*(\{.*?\})\s*```', content, re.DOTALL)
-        if json_match:
-            try:
-                return json.loads(json_match.group(1))
-            except json.JSONDecodeError:
-                pass
+        When no stage parses, German quotes closed by an ASCII quote are
+        repaired (:func:`_repair_german_quotes`) and the stages run once
+        more on the repaired text, as for a multi-dimension answer.
+        """
+        parsed = _parse_single_criterion_json(content)
+        if parsed is not None:
+            return parsed
 
-        # Try to find JSON object anywhere in response
-        json_match = re.search(r'\{[^{}]*"score"[^{}]*\}', content)
-        if json_match:
-            try:
-                return json.loads(json_match.group(0))
-            except json.JSONDecodeError:
-                pass
-
-        json_match = re.search(r'\{[^{}]*"preference"[^{}]*\}', content)
-        if json_match:
-            try:
-                return json.loads(json_match.group(0))
-            except json.JSONDecodeError:
-                pass
+        repaired = _repair_german_quotes(content or "")
+        if repaired != (content or ""):
+            parsed = _parse_single_criterion_json(repaired)
+            if parsed is not None:
+                logger.info(
+                    "LLM judge response parsed after repairing German quotes "
+                    "closed by an ASCII quote"
+                )
+                return parsed
 
         logger.warning(f"Failed to parse LLM judge response: {content[:200]}")
         return None
