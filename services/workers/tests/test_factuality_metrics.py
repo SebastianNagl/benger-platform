@@ -361,6 +361,41 @@ class TestQAGSPipeline:
             "Das ist Satz fünf. Das ist Satz sechs."
         )
 
+    def test_a_repeated_input_is_generated_once(self):
+        """A short prediction has fewer than ten candidates, so they repeat.
+        Beam search is deterministic, so a repeated input gets the questions
+        of its first occurrence instead of a second search (several seconds
+        each on a CPU), and the list keeps every repetition in input order."""
+
+        class Tokenizer:
+            def __call__(self, text, **kwargs):
+                return {"input_ids": torch.tensor([[len(text)]])}
+
+            def decode(self, sequence, skip_special_tokens):
+                return f"Frage {int(sequence[0])}?"
+
+        class Model:
+            calls = []
+
+            def generate(self, input_ids, **kwargs):
+                self.calls.append(int(input_ids[0][0]))
+                n = kwargs["num_return_sequences"]
+                return type("Output", (), {
+                    "sequences": torch.full((n, 1), int(input_ids[0][0])),
+                    "sequences_scores": torch.full((n,), -float(input_ids[0][0])),
+                })()
+
+        model = Model()
+        inputs = ["aa", "bbb", "aa", "aa", "c"]
+        questions = qags_impl.generate_questions(Tokenizer(), model, inputs)
+
+        assert model.calls == [2, 3, 1]
+        n = qags_impl.N_BEAMS
+        assert questions == (
+            [("Frage 2?", -2.0)] * n + [("Frage 3?", -3.0)] * n
+            + [("Frage 2?", -2.0)] * (2 * n) + [("Frage 1?", -1.0)] * n
+        )
+
     @pytest.mark.timeout(1800)
     def test_german_pairs(self):
         """A consistent German answer scores far above a contradicting one,
