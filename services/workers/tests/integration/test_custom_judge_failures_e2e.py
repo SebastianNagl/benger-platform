@@ -1,0 +1,245 @@
+"""How failures of a self-hosted judge end up in the data, on the real test
+Postgres (an exam graded by a customer's own judge models, 2026-12-10).
+
+* A batch run the user cancels while a cell waits for its judge writes no
+  rows for that cell. On prod a cancelled run wrote rows 8 and 17 minutes
+  after the cancel, and one of them became the student's grade.
+* A grading on submit whose judge fails writes an error row with the
+  judge's ``error_type`` and call metadata, as a batch row has them. The
+  rows of a judge that ran into the on-submit time limit and of a judge
+  without a key had ``error_type`` NULL, so views that key on it missed
+  them. The timeout row says that the call ran into the on-submit time
+  limit, instead of "the job has no time left for another call" of a
+  second call the judge should not have made.
+"""
+
+import json
+import uuid
+
+import pytest
+from fake_vllm import FakeVllm
+from mock_chat_server import mock_chat_server
+from models import EvaluationRun, LLMModel, TaskEvaluation
+from sqlalchemy import text
+
+import eval_field_classification
+import tasks
+from ai_services import call_deadline as deadline_mod
+
+pytestmark = [pytest.mark.integration, pytest.mark.database]
+
+CONFIG_ID = "judge-cfg"
+NO_KEY_ERROR = "No AI service available for LLM judge (openai)"
+
+
+@pytest.fixture(autouse=True)
+def answers_are_human_fields(monkeypatch):
+    """A bare field name is the student's answer (as the extended package
+    registers it) for the metrics these tests use."""
+    for metric in ("llm_judge_correctness", "llm_judge_custom"):
+        monkeypatch.setitem(
+            eval_field_classification._RULES,
+            metric,
+            eval_field_classification.unprefixed_is_human,
+        )
+
+
+@pytest.fixture()
+def custom_judge(db_conn, cleanup, monkeypatch):
+    """A custom (self-hosted) judge model of ``owner`` at ``base_url``."""
+    monkeypatch.setenv("CUSTOM_MODEL_ALLOW_PRIVATE_URLS", "true")
+    monkeypatch.delenv("E2E_TEST_MODE", raising=False)
+
+    def _make(base_url, owner):
+        model = LLMModel(
+            id=f"custom-{uuid.uuid4()}",
+            name="Self-hosted judge",
+            provider="Custom",
+            model_type="chat",
+            capabilities=["text_generation"],
+            is_official=False,
+            is_private=True,
+            created_by=owner.id,
+            base_url=base_url,
+            endpoint_model_name="uni/judge",
+            requires_api_key=False,
+        )
+        db_conn.add(model)
+        db_conn.commit()
+        cleanup.model_ids.append(model.id)
+        return model
+
+    return _make
+
+
+@pytest.fixture()
+def submission(make_user, make_project, make_task, make_annotation):
+    student = make_user()
+    project = make_project(created_by=student.id)
+    task = make_task(project.id, {"musterloesung": "Die Klage ist zulässig."}, created_by=student.id)
+    annotation = make_annotation(
+        project.id, task.id, completed_by=student.id,
+        result=[{"from_name": "loesung", "type": "textarea", "value": {"text": ["Sie ist zulässig."]}}],
+    )
+    return student, project, task, annotation
+
+
+def _rows(db_conn, run_id):
+    db_conn.expire_all()
+    return db_conn.query(TaskEvaluation).filter(TaskEvaluation.evaluation_id == run_id).all()
+
+
+# --------------------------------------------------------------------------
+# A cancelled batch run
+
+
+def _batch_config(model_id):
+    return {
+        "id": CONFIG_ID,
+        "metric": "llm_judge_correctness",
+        "enabled": True,
+        "prediction_fields": ["loesung"],
+        "reference_fields": ["task.musterloesung"],
+        "metric_parameters": {
+            "judges": [{"judge_model_id": model_id, "runs": 1}],
+            "temperature": 0,
+            "score_scale": "0-1",
+        },
+    }
+
+
+def _cancel(run_id):
+    """What the cancel endpoint does to the run, from its own connection."""
+    with tasks.SessionLocal() as session:
+        session.execute(
+            text(
+                "UPDATE evaluation_runs SET status = 'cancelled', completed_at = NOW() "
+                "WHERE id = :id AND status IN ('pending', 'running')"
+            ),
+            {"id": run_id},
+        )
+        session.commit()
+
+
+@pytest.mark.parametrize("cancelled", [False, True], ids=["running", "cancelled"])
+def test_a_run_cancelled_while_its_judge_answers_writes_no_rows(
+    db_conn, make_evaluation_run, custom_judge, submission, cancelled
+):
+    student, project, _task, _annotation = submission
+    run = make_evaluation_run(project.id, student.id, status="pending")
+    with mock_chat_server() as server:
+        server.reply(json.dumps({"score": 0.8, "reasoning": "Richtig."}))
+        if cancelled:
+            # The user cancels while the cell waits for the judge's answer.
+            server.on_request = lambda _body: _cancel(run.id)
+        model = custom_judge(server.base_url, student)
+        tasks.run_evaluation(
+            evaluation_id=run.id, project_id=project.id,
+            evaluation_configs=[_batch_config(model.id)], evaluate_missing_only=True,
+        )
+
+    assert len(server.bodies) == 1
+    rows = _rows(db_conn, run.id)
+    db_conn.refresh(run)
+    if cancelled:
+        assert rows == []
+        assert run.status == "cancelled"
+    else:
+        [row] = rows
+        assert row.error_message is None
+        assert run.status == "completed"
+
+
+# --------------------------------------------------------------------------
+# Error rows of a grading on submit
+
+
+def _grade_on_submit(db_conn, cleanup, project, task, annotation, config):
+    run_id = str(uuid.uuid4())
+    cleanup.evaluation_run_ids.append(run_id)
+    tasks.run_single_sample_evaluation.run(
+        evaluation_record_id=run_id,
+        project_id=project.id,
+        task_id=task.id,
+        annotation_id=annotation.id,
+        evaluation_configs=[config],
+        annotation_results={"loesung": "Sie ist zulässig."},
+        task_data=task.data,
+        user_id=annotation.completed_by,
+    )
+    [row] = _rows(db_conn, run_id)
+    return db_conn.get(EvaluationRun, run_id), row
+
+
+def test_a_judge_without_a_key_writes_an_auth_error_row(db_conn, cleanup, submission, monkeypatch):
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    _student, project, task, annotation = submission
+    config = {
+        "id": CONFIG_ID,
+        "metric": "llm_judge_correctness",
+        "enabled": True,
+        "prediction_fields": ["loesung"],
+        "reference_fields": ["task.musterloesung"],
+        "metric_parameters": {"judge_model": "gpt-4o", "score_scale": "0-1"},
+    }
+
+    run, row = _grade_on_submit(db_conn, cleanup, project, task, annotation, config)
+
+    assert row.error_message == NO_KEY_ERROR
+    assert row.error_type == "auth"
+    blob = row.metrics["llm_judge_correctness"]
+    assert blob["value"] is None
+    assert blob["error"] == NO_KEY_ERROR
+    assert blob["details"]["call_metadata"]["error_type"] == "auth"
+    assert run.status == "failed"
+
+
+def test_a_judge_cut_off_by_the_on_submit_limit_writes_a_timeout_row_that_says_so(
+    db_conn, cleanup, custom_judge, submission, monkeypatch
+):
+    from ai_services import deepinfra_service
+
+    async def _no_wait(_delay):
+        return None
+
+    monkeypatch.setattr(deepinfra_service, "_sleep", _no_wait)
+    monkeypatch.setattr(deadline_mod, "MIN_CALL_SECONDS", 0.5)
+    student, project, task, annotation = submission
+    server = FakeVllm().start()
+    server.mode = "endless"  # a judge far slower than the time limit
+    try:
+        model = custom_judge(server.base_url, student)
+        config = {
+            "id": CONFIG_ID,
+            "metric": "llm_judge_custom",
+            "enabled": True,
+            "prediction_fields": ["loesung"],
+            "reference_fields": ["task.musterloesung"],
+            "metric_parameters": {
+                "judge_model": model.id,
+                "custom_criteria": {
+                    "loesung": {"name": "Lösung", "description": "", "rubric": "", "max_score": 10}
+                },
+                "custom_prompt_template": "Antwort: {prediction}",
+            },
+        }
+        # The deadline the worker sets for a grading on submit, scaled down.
+        with deadline_mod.call_deadline(2.5, "the on-submit time limit"):
+            run, row = _grade_on_submit(db_conn, cleanup, project, task, annotation, config)
+    finally:
+        server.stop()
+
+    message = (
+        "Custom model call timed out: the call ran into the on-submit time limit "
+        "(2 s) before the answer finished"
+    )
+    # One call: the judge did not call again once the client said the
+    # deadline left no time for it.
+    assert len(server.requests) == 1
+    assert row.error_message == message
+    assert row.error_type == "timeout"
+    blob = row.metrics["llm_judge_custom"]
+    assert blob["error"] == message
+    assert blob["details"]["call_metadata"]["error_type"] == "timeout"
+    assert blob["details"]["call_metadata"]["judge_retries"] == []
+    assert run.status == "failed"

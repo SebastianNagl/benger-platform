@@ -5027,6 +5027,32 @@ def _bulk_upsert_task_evaluations(
     return (n_added, n_passed, n_failed, n_written)
 
 
+def _run_accepts_rows(db, evaluation_id: str) -> bool:
+    """Whether a cell may still write its rows into run ``evaluation_id``:
+    not once the run was cancelled.
+
+    A cell checks its run's status when it starts, but its judge calls take
+    minutes, and a run cancelled meanwhile kept getting rows (prod: rows
+    written 8 and 17 minutes after the cancel, one of which became the
+    student's grade). Called right before the cell's rows are written, it
+    locks the run row until the cell commits, so a cancel either lands
+    before the check (no rows) or waits for the cell (its rows were written
+    before the cancel and are kept, as the cancel promises). The counter
+    bump that follows locks the same row in the same transaction, so this
+    adds no other lock. A paused run still takes rows: a resume skips the
+    work they already did.
+    """
+    from models import EvaluationRun
+
+    status = (
+        db.query(EvaluationRun.status)
+        .filter(EvaluationRun.id == evaluation_id)
+        .with_for_update()
+        .scalar()
+    )
+    return status != "cancelled"
+
+
 def _bump_evaluation_counters(
     db,
     *,

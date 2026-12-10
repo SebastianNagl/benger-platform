@@ -219,10 +219,101 @@ def _parse_multidim_response(content: str) -> Optional[Dict[str, Any]]:
     2. Markdown fenced ```` ```json {...}``` ```` block.
     3. Largest brace-matched object containing ``"scores"``.
 
+    When none of them parses, German quotes closed by an ASCII quote are
+    repaired (:func:`_repair_german_quotes`) and the three stages run once
+    more on the repaired text.
+
     Returns the parsed dict on success, ``None`` on parse failure. Does
     not validate against any schema — callers are expected to clamp
     per-dimension scores to ``[0, max_score]`` after parsing.
     """
+    parsed = _extract_json_object(content)
+    if parsed is not None:
+        return parsed
+
+    text = content or ""
+    repaired = _repair_german_quotes(text)
+    if repaired != text:
+        parsed = _extract_json_object(repaired)
+        if parsed is not None:
+            logger.info(
+                "Multi-dim judge response parsed after repairing German quotes "
+                "closed by an ASCII quote"
+            )
+            return parsed
+
+    logger.warning(
+        f"Failed to parse multi-dim judge response ({len(text)} chars, "
+        f"{_json_decode_error(text)}); ends with: {text[-200:]!r}"
+    )
+    return None
+
+
+#: What follows the closing quote of a JSON string (after optional
+#: whitespace): a comma before the next member or element, a colon after a
+#: key, or the end of the enclosing object or array.
+_JSON_STRING_END = re.compile(
+    r'\s*(?:[}\]:]|,\s*(?:["{\[\]}]|-?\d|true\b|false\b|null\b))'
+)
+
+
+def _repair_german_quotes(text: str) -> str:
+    """``text`` with every ASCII ``"`` that closes a German ``„`` inside a
+    JSON string turned into ``“``.
+
+    German typography opens a quote with ``„`` and closes it with ``“``.
+    Models often close it with the ASCII ``"`` instead (Qwen3.8-27B-Fast
+    on a German exam: ``"ist „im Verkehr wesentlich" (§ 119 ...)"``), and
+    inside a JSON string that quote ends the string, so the whole answer
+    does not parse.
+
+    Inside a string, an ASCII quote after a ``„`` that no ``“`` closed is
+    taken as the closing German quote, unless what follows it can only be
+    JSON after the end of a string (``,`` before the next member, ``:``,
+    ``}`` or ``]``): then it ends the string, which also keeps a ``„``
+    the model never closed from swallowing the rest of the answer. Text
+    before the first ``{`` is left as it is. The repair runs only on an
+    answer that did not parse, so valid JSON is never changed.
+    """
+    start = text.find("{")
+    if start < 0:
+        return text
+    out = [text[:start]]
+    i = start
+    in_string = False
+    german_open = False
+    while i < len(text):
+        ch = text[i]
+        if not in_string:
+            if ch == '"':
+                in_string, german_open = True, False
+            out.append(ch)
+        elif ch == "\\":
+            out.append(text[i : i + 2])
+            i += 2
+            continue
+        elif ch == "„":
+            german_open = True
+            out.append(ch)
+        elif ch == "“":
+            german_open = False
+            out.append(ch)
+        elif ch == '"':
+            if german_open and not _JSON_STRING_END.match(text, i + 1):
+                out.append("“")
+                german_open = False
+            else:
+                in_string = False
+                out.append(ch)
+        else:
+            out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def _extract_json_object(content: str) -> Optional[Dict[str, Any]]:
+    """The three extraction stages of :func:`_parse_multidim_response`;
+    None when none of them parses."""
     try:
         return json.loads(content)
     except (json.JSONDecodeError, TypeError):
@@ -257,12 +348,6 @@ def _parse_multidim_response(content: str) -> Optional[Dict[str, Any]]:
             return json.loads(candidate)
         except json.JSONDecodeError:
             continue
-
-    text = content or ""
-    logger.warning(
-        f"Failed to parse multi-dim judge response ({len(text)} chars, "
-        f"{_json_decode_error(text)}); ends with: {text[-200:]!r}"
-    )
     return None
 
 
@@ -2310,8 +2395,18 @@ class LLMJudgeEvaluator(BaseEvaluator):
                         "_judge_prompts_used": provenance,
                     }
                     error_type = base_meta.get("error_type")
+                    # The provider's own retry loop already spent the retry
+                    # this loop would make when it marks the error not
+                    # retryable: a timeout that was retried once, an
+                    # exhausted quota, or a job deadline with no time left
+                    # for another call. Calling again only repeats the wait
+                    # and replaces the real failure with "no time left".
+                    provider_final = (
+                        (response.get("metadata") or {}).get("retryable") is False
+                    )
                     if (
                         error_type in JUDGE_RETRY_ERROR_TYPES
+                        and not provider_final
                         and attempt < self.max_retries - 1
                     ):
                         delay = _judge_retry_backoff(attempt)

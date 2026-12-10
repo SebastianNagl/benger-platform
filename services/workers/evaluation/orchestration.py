@@ -110,6 +110,57 @@ def _with_judge_max_tokens(
     return {**params, "max_tokens": value}
 
 
+def _error_row_fields(error: Exception, metric_type: str) -> Dict[str, Any]:
+    """``metrics`` and the call columns of the error row a failed config of a
+    grading on submit writes.
+
+    A judge that produced no score (:class:`JudgeFailedError`) gets the row
+    a batch run writes for it (``_build_multidim_judge_row_metrics`` and
+    ``_llm_judge_columns_from_result``): its ``error_type``, the call
+    metadata with the retries, the raw answer and the reasoning. A package
+    switched off gets its ``feature_disabled`` blob; anything else a blob
+    with the error text.
+    """
+    from evaluation.judge_evaluator import JudgeFailedError
+
+    if isinstance(error, ExtensionInactive):
+        return {"metrics": feature_disabled_metrics(metric_type, error.package)}
+    if isinstance(error, JudgeFailedError):
+        failure = dict(error.failure or {})
+        meta = failure.get("_call_metadata")
+        failure["_call_metadata"] = {
+            **(meta if isinstance(meta, dict) else {}),
+            "error_type": error.error_type,
+        }
+        reasoning = tasks._pop_judge_reasoning(failure)
+        metrics, _ = tasks._build_multidim_judge_row_metrics(
+            failure, metric_type, str(error)
+        )
+        return {
+            "metrics": metrics,
+            "judge_prompts_used": failure.get("_judge_prompts_used"),
+            "raw_reasoning": reasoning,
+            **tasks._llm_judge_columns_from_result(failure),
+        }
+    return {
+        "metrics": {
+            metric_type: {
+                "value": None,
+                "method": metric_type,
+                "details": {},
+                "error": str(error),
+                # A stable reason for readers that must not show the
+                # developer text (participants).
+                **(
+                    {"error_code": error.code}
+                    if isinstance(error, NoUsableRubricError)
+                    else {}
+                ),
+            }
+        }
+    }
+
+
 def _run_immediate_config_job_impl(
     *,
     job: Dict[str, Any],
@@ -388,26 +439,7 @@ def _run_immediate_config_job_impl(
                         answer_type="text",
                         ground_truth=str(reference_value) if reference_value else "",
                         prediction=str(prediction_value) if prediction_value else "",
-                        metrics=(
-                            feature_disabled_metrics(metric_type, e.package)
-                            if isinstance(e, ExtensionInactive)
-                            else {
-                                metric_type: {
-                                    "value": None,
-                                    "method": metric_type,
-                                    "details": {},
-                                    "error": str(e),
-                                    # A stable reason for readers that must
-                                    # not show the developer text
-                                    # (participants).
-                                    **(
-                                        {"error_code": e.code}
-                                        if isinstance(e, NoUsableRubricError)
-                                        else {}
-                                    ),
-                                }
-                            }
-                        ),
+                        **_error_row_fields(e, metric_type),
                         error_message=str(e),
                         passed=False,
                     )

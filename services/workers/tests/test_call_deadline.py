@@ -68,6 +68,69 @@ def test_prerun_prefers_the_limit_sent_with_the_call():
         _reset_call_deadline(task_id="d-2")
 
 
+def test_prerun_names_the_on_submit_deadline():
+    from worker_celery import _reset_call_deadline, _set_call_deadline
+
+    task = _task(soft=420)
+    task.name = "tasks.run_single_sample_evaluation"
+    _set_call_deadline(task_id="d-4", task=task)
+    try:
+        assert 389 < call_deadline.remaining_seconds() <= 390
+        assert call_deadline.deadline_limit_name() == "the on-submit time limit"
+    finally:
+        _reset_call_deadline(task_id="d-4")
+    assert call_deadline.deadline_limit_name() == "the job's time limit"
+
+
+def test_other_tasks_name_the_jobs_time_limit():
+    from worker_celery import _reset_call_deadline, _set_call_deadline
+
+    task = _task(soft=1800)
+    task.name = "tasks.evaluate_annotation_cell"
+    _set_call_deadline(task_id="d-5", task=task)
+    try:
+        assert call_deadline.deadline_limit_name() == "the job's time limit"
+    finally:
+        _reset_call_deadline(task_id="d-5")
+
+
+class TestTimeoutMessages:
+    """What a timed-out call says, by the limit it hit."""
+
+    def test_an_answer_cut_off_by_the_deadline_names_the_limit(self):
+        with call_deadline.call_deadline(390, "the on-submit time limit"):
+            _silence, total = call_deadline.stream_time_limits(300, "Custom model")
+            message = call_deadline.stream_timeout_message(
+                "Custom model", total, 300, total, True
+            )
+        assert message == (
+            "Custom model call timed out: the call ran into the on-submit time limit "
+            "(390 s) before the answer finished"
+        )
+
+    def test_without_a_deadline_the_answer_limit_is_named_as_before(self):
+        _silence, total = call_deadline.stream_time_limits(300, "Custom model")
+        assert total == call_deadline.MAX_STREAM_SECONDS
+        assert call_deadline.stream_timeout_message("Custom model", total, 300, total, True) == (
+            "Custom model call timed out: the answer did not finish within 1500 s"
+        )
+
+    def test_a_call_with_no_time_left_names_the_limit(self):
+        with call_deadline.call_deadline(2, "the on-submit time limit"):
+            with pytest.raises(call_deadline.CallTimeoutError) as raised:
+                call_deadline.stream_time_limits(300, "Custom model")
+        assert str(raised.value) == (
+            "Custom model call timed out: no time left for another call before "
+            "the on-submit time limit"
+        )
+
+    def test_silence_is_reported_as_silence(self):
+        with call_deadline.call_deadline(390, "the on-submit time limit"):
+            assert call_deadline.stream_timeout_message("Custom model", 300, 300, 389, True) == (
+                "Custom model call timed out: the endpoint sent nothing for 300 s mid-answer"
+            )
+
+
 def test_a_task_without_a_limit_gets_no_deadline():
     from worker_celery import _reset_call_deadline, _set_call_deadline, app
 

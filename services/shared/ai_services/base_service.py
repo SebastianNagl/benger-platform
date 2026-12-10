@@ -194,7 +194,8 @@ def _is_dns_resolution_error(exc: BaseException) -> bool:
 
 def is_transient_upstream_error(exc: BaseException) -> bool:
     """Transient errors worth re-attempting: typed 429/5xx raises from our
-    HTTP paths, timeouts, and connection-layer failures. Everything else
+    HTTP paths, timeouts, connection-layer failures and a response body cut
+    off mid-transfer (aiohttp ``ClientPayloadError``). Everything else
     (auth, other 4xx, SSRF-guard rejections, bugs) fails fast.
 
     A host that does not resolve fails fast too: it is almost always a
@@ -218,6 +219,13 @@ def is_transient_upstream_error(exc: BaseException) -> bool:
         import aiohttp as _aiohttp
 
         if isinstance(exc, _aiohttp.ClientConnectionError):
+            return True
+        # A body cut mid-transfer ("Response payload is not completed": a
+        # chunked stream or Content-Length body the endpoint or a proxy
+        # closed early). It derives from ClientError, not from
+        # ClientConnectionError, but a new attempt usually gets the whole
+        # answer; the job's deadline still skips a retry that cannot fit.
+        if isinstance(exc, _aiohttp.ClientPayloadError):
             return True
     except ImportError:  # pragma: no cover
         pass
@@ -304,7 +312,8 @@ def classify_retryable(exc: BaseException) -> bool:
       that fails after HTTP 200, e.g. a mid-stream ``overloaded_error``);
     * a timeout, a connection failure, a dropped HTTP stream (httpx
       ``NetworkError`` such as ``ReadError``, or ``RemoteProtocolError``,
-      raised raw when a stream breaks after HTTP 200) or a
+      raised raw when a stream breaks after HTTP 200; aiohttp's
+      ``ClientPayloadError`` for a body cut mid-transfer) or a
       :class:`RetryableUpstreamError` -> True;
     * no status: the :func:`classify_error_type` class decides, True for
       ``rate_limit``, ``timeout`` and ``parse_error`` (a fresh sample can
