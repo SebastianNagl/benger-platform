@@ -5,8 +5,11 @@ Administration schon eingerichtet.
 
 ## 1. Aktivität anlegen
 
-- **Moodle**: **Aktivität anlegen** → BenGER in der Aktivitätsauswahl →
-  Bewertung eingeschaltet lassen (Maximum 100 ist in Ordnung) → Speichern.
+- **Moodle** (4.5 und 5.3): **Bearbeiten einschalten** → **Inhalt
+  hinzufügen** → **Aktivität oder Material** → das Tool wählen (je nach
+  Adresse BenGER oder Vertretbar) → Bewertung eingeschaltet lassen (Maximum
+  100 ist in Ordnung) → Speichern. Alternativ im Formular gleich **Inhalt
+  auswählen** und die Klausur wählen; dann entfällt Abschnitt 2.
 - **ILIAS**: **Neues Objekt hinzufügen** → **LTI-Konsument** → den
   BenGER-Provider wählen → **Online** anhaken, **Optionen für den Start**:
   **Neues Fenster**, **Mastery Score** 22 → Speichern.
