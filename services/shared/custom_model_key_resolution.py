@@ -48,7 +48,7 @@ from custom_model_credential_service import (
     get_credential_model_ids_async,
 )
 from custom_model_org_credential_service import get_org_credential_async
-from org_key_access import spendable_org_ids_async
+from org_key_access import spendable_org_ids_async, user_may_spend_org_keys_async
 
 logger = logging.getLogger(__name__)
 
@@ -257,3 +257,71 @@ async def resolve_custom_model_credential_async(
         organization_id=resolution.organization_id,
         api_key=api_key,
     )
+
+
+async def invokable_org_custom_model_ids_async(
+    db: AsyncSession,
+    user_id: str,
+    organization_id: Optional[str],
+    *,
+    project_id: Optional[str] = None,
+) -> List[str]:
+    """The organisation's custom chat models ``user_id`` can run in its scope.
+
+    A model counts when it is an active custom chat model with a live
+    ``ModelOrganization`` share to ``organization_id``, the user may spend
+    that organisation's keys (``org_key_access``), and the resolution above,
+    scoped to that organisation and ``project_id``, says it can be invoked:
+    the user's own key, the organisation's shared key, or an endpoint that
+    needs none. This is the same answer the model picker gives
+    (``has_credential`` / ``requires_api_key``); it does not call the
+    endpoint. Without an organisation the answer is empty. Ordered by id.
+    """
+    from models import LLMModel, ModelOrganization
+
+    if not organization_id:
+        return []
+    if not await user_may_spend_org_keys_async(db, user_id, organization_id):
+        return []
+    models = (
+        (
+            await db.execute(
+                select(LLMModel)
+                .join(ModelOrganization, ModelOrganization.model_id == LLMModel.id)
+                .where(
+                    ModelOrganization.organization_id == organization_id,
+                    LLMModel.is_official.is_(False),
+                    LLMModel.is_active.is_(True),
+                    LLMModel.model_type == "chat",
+                )
+                .order_by(LLMModel.id)
+            )
+        )
+        .scalars()
+        .unique()
+        .all()
+    )
+    resolutions = await resolve_custom_model_credentials_async(
+        db, user_id, models, organization_id=organization_id, project_id=project_id
+    )
+    return [m.id for m in models if resolutions[m.id].can_invoke]
+
+
+async def sole_invokable_org_custom_model_id_async(
+    db: AsyncSession,
+    user_id: str,
+    organization_id: Optional[str],
+    *,
+    project_id: Optional[str] = None,
+) -> Optional[str]:
+    """The organisation's only custom model the user can run in the scope,
+    or None when there is none or more than one.
+
+    A fallback for a caller that must pick a model on the user's behalf (a
+    judge when no recommended model has a working key): with exactly one
+    candidate the choice is unambiguous; with several it is the user's.
+    """
+    ids = await invokable_org_custom_model_ids_async(
+        db, user_id, organization_id, project_id=project_id
+    )
+    return ids[0] if len(ids) == 1 else None

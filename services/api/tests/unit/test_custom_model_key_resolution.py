@@ -25,7 +25,11 @@ import uuid
 import pytest
 
 from custom_model_credential_service import set_credential_async
-from custom_model_key_resolution import resolve_custom_model_credential_async
+from custom_model_key_resolution import (
+    invokable_org_custom_model_ids_async,
+    resolve_custom_model_credential_async,
+    sole_invokable_org_custom_model_id_async,
+)
 from custom_model_org_credential_service import set_org_credential_async
 from models import (
     LLMModel,
@@ -152,7 +156,9 @@ async def _seed_org_route(
 @pytest.mark.asyncio
 async def test_personal_credential_wins_over_org(async_test_db):
     user, org, model = await _seed_org_route(async_test_db)
-    assert await set_credential_async(async_test_db, user.id, model.id, USER_KEY) is True
+    assert (
+        await set_credential_async(async_test_db, user.id, model.id, USER_KEY) is True
+    )
 
     resolution = await resolve_custom_model_credential_async(
         async_test_db, user.id, model, search_user_orgs=True
@@ -319,3 +325,104 @@ async def test_no_context_no_search_is_personal_only(async_test_db):
     assert resolution.source is None
     assert resolution.has_credential is False
     assert resolution.can_invoke is False
+
+
+# ---------------------------------------------------------------------------
+# The organisation's custom models a member can run (judge fallback)
+# ---------------------------------------------------------------------------
+
+
+async def _add_shared_model(db, org, **overrides):
+    model = _make_custom_model(**overrides)
+    db.add(model)
+    await db.flush()
+    db.add(_share(model.id, org.id))
+    await db.commit()
+    return model
+
+
+@pytest.mark.asyncio
+async def test_sole_org_model_is_the_one_with_a_working_key(async_test_db):
+    # The org shares two models; only one has a key in the scope.
+    user, org, model = await _seed_org_route(async_test_db)
+    await _add_shared_model(async_test_db, org)
+
+    assert await invokable_org_custom_model_ids_async(
+        async_test_db, user.id, org.id
+    ) == [model.id]
+    assert (
+        await sole_invokable_org_custom_model_id_async(async_test_db, user.id, org.id)
+        == model.id
+    )
+
+
+@pytest.mark.asyncio
+async def test_keyless_org_model_counts_and_two_candidates_pick_none(async_test_db):
+    user, org, model = await _seed_org_route(async_test_db)
+    keyless = await _add_shared_model(async_test_db, org, requires_api_key=False)
+
+    ids = await invokable_org_custom_model_ids_async(async_test_db, user.id, org.id)
+    assert ids == sorted([model.id, keyless.id])
+    # Two runnable models: the choice is the user's, not a fallback's.
+    assert (
+        await sole_invokable_org_custom_model_id_async(async_test_db, user.id, org.id)
+        is None
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "overrides",
+    [{"is_active": False}, {"model_type": "embedding"}],
+    ids=["inactive", "not-chat"],
+)
+async def test_inactive_or_non_chat_org_models_are_left_out(async_test_db, overrides):
+    user, org, model = await _seed_org_route(async_test_db)
+    await _add_shared_model(async_test_db, org, requires_api_key=False, **overrides)
+
+    assert await invokable_org_custom_model_ids_async(
+        async_test_db, user.id, org.id
+    ) == [model.id]
+
+
+@pytest.mark.asyncio
+async def test_models_of_another_org_or_unshared_are_left_out(async_test_db):
+    user, org, _ = await _seed_org_route(async_test_db, share=False)
+    other_org = _make_org(require_private_keys=False)
+    async_test_db.add(other_org)
+    await async_test_db.flush()
+    async_test_db.add(_membership(user.id, other_org.id))
+    await async_test_db.commit()
+    await _add_shared_model(async_test_db, other_org, requires_api_key=False)
+
+    assert (
+        await invokable_org_custom_model_ids_async(async_test_db, user.id, org.id) == []
+    )
+    assert (
+        await sole_invokable_org_custom_model_id_async(async_test_db, user.id, org.id)
+        is None
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("membership", [None, "inactive"])
+async def test_non_members_get_no_org_models(async_test_db, membership):
+    user, org, _ = await _seed_org_route(async_test_db, membership=membership)
+    await _add_shared_model(async_test_db, org, requires_api_key=False)
+
+    assert (
+        await invokable_org_custom_model_ids_async(async_test_db, user.id, org.id) == []
+    )
+
+
+@pytest.mark.asyncio
+async def test_no_organisation_means_no_org_models(async_test_db):
+    user, _, _ = await _seed_org_route(async_test_db)
+
+    assert (
+        await invokable_org_custom_model_ids_async(async_test_db, user.id, None) == []
+    )
+    assert (
+        await sole_invokable_org_custom_model_id_async(async_test_db, user.id, None)
+        is None
+    )

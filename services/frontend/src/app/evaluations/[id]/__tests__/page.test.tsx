@@ -1043,6 +1043,37 @@ describe('EvaluationDashboard ([id] page)', () => {
         'text-emerald-600',
       )
     })
+
+    it('shows a 0.0% pass rate of a graded run in red, not as a success', async () => {
+      ;(apiClient.evaluations.getResults as jest.Mock).mockResolvedValue({
+        ...baseEvaluation,
+        samples_evaluated: 4,
+        eval_metadata: { samples_passed: 0, samples_failed: 4, pass_rate: 0 },
+        sample_outcomes: { passed: 0, failed: 4, errored: 0, pass_rate: 0 },
+      })
+      renderPage()
+      const passRate = await screen.findByTestId('evaluation-detail-pass-rate')
+      expect(passRate).toHaveTextContent('0')
+      expect(passRate).toHaveClass('text-red-600')
+      expect(passRate).not.toHaveClass('text-emerald-600')
+      // No sample passed, so the Bestanden count is not green either.
+      const passed = screen.getByTestId('evaluation-detail-passed')
+      expect(passed).toHaveClass('text-zinc-500')
+      expect(passed).not.toHaveClass('text-emerald-600')
+    })
+
+    it('shows a middling pass rate in amber, like the other score views', async () => {
+      ;(apiClient.evaluations.getResults as jest.Mock).mockResolvedValue({
+        ...baseEvaluation,
+        sample_outcomes: { passed: 6, failed: 4, errored: 0, pass_rate: 0.6 },
+      })
+      renderPage()
+      const passRate = await screen.findByTestId('evaluation-detail-pass-rate')
+      expect(passRate).toHaveClass('text-amber-600')
+      expect(screen.getByTestId('evaluation-detail-passed')).toHaveClass(
+        'text-emerald-600',
+      )
+    })
   })
   describe('header', () => {
     it('shows the project title as a link instead of its id', async () => {
