@@ -405,12 +405,10 @@ try:
     # Note: project_models imported below to avoid circular imports
     # Note: DefaultConfigService removed (Issue #759)
     # Prompts are now defined inline or via generation_structure
-    # Import notification service from API
-    # Add parent directory to path to import from API
-    api_dir = os.path.join(os.path.dirname(current_dir), "api")
-    if api_dir not in sys.path:
-        sys.path.insert(0, api_dir)
-
+    # The worker's own notification_service (next to this file). The API's
+    # module of the same name must not shadow it: services/api was put on
+    # sys.path here, which is /api (absent) in the worker image but the real
+    # API folder in a source checkout, where the import below then failed.
     try:
         from models import NotificationType
         from notification_service import NotificationService, notify_task_completed
