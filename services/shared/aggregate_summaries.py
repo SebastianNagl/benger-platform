@@ -1567,47 +1567,53 @@ async def read_llm_model_aggregate_async(
 # --------------------------------------------------------------------------- #
 
 
-def _project_stats_filters(
-    project_ids: Optional[List[str]], model_id: Optional[str]
-) -> Tuple[str, Dict[str, Any]]:
-    """WHERE fragment + binds narrowing the per-project tables to a project
-    set (None = every project, like the live aggregation) and one model."""
-    clauses = ""
-    binds: Dict[str, Any] = {}
-    if project_ids is not None:
-        clauses += " AND project_id = ANY(CAST(:project_ids AS text[]))"
-        binds["project_ids"] = list(project_ids)
-    if model_id is not None:
-        clauses += " AND model_id = :model_id"
-        binds["model_id"] = model_id
-    return clauses, binds
-
-
-def _build_project_stats_merge_stmts(
+def _build_project_merge_stmt(
     project_ids: Optional[List[str]], period: str, model_id: Optional[str]
 ):
-    """The two reads behind `read_llm_leaderboard_project_rows`.
+    """The one read behind `read_llm_leaderboard_project_rows`.
 
-    Stats: one row per (model, metric) with the merged count, sum, sum of
-    squared deviations, minimum, maximum and oldest snapshot time. Merging m2 uses
-    the exact pooled formula: each project's own m2 plus its count times the
-    squared distance of its mean from the merged mean.
+    A single statement, so its three parts come from one snapshot and a
+    recompute committing meanwhile can never omit or double-count a project.
+    Every row carries a `kind`:
 
-    Rollups: one row per model with the summed counters and the latest run
-    completion.
+    * 'stat': one per (model, metric) with the merged count, sum, sum of
+      squared deviations, minimum, maximum and oldest snapshot time. Merging
+      m2 uses the exact pooled formula: each project's own m2 plus its count
+      times the squared distance of its mean from the merged mean.
+    * 'rollup': one per model with the summed counters and the latest run
+      completion.
+    * 'uncovered': one per completed run in `period` of the requested
+      projects (None = every project) whose project has no rollup row for
+      the period yet (evaluated after the last recompute, or no recompute
+      ran). Those runs are scanned live; a covered project serves its
+      statistics as of the recompute, like the unfiltered leaderboard.
     """
-    clauses, binds = _project_stats_filters(project_ids, model_id)
-    stats_sql = text(
+    table_clauses = ""
+    run_clauses = ""
+    binds: Dict[str, Any] = {"period": period}
+    if project_ids is not None:
+        table_clauses += " AND project_id = ANY(CAST(:project_ids AS text[]))"
+        run_clauses += " AND er.project_id = ANY(CAST(:project_ids AS text[]))"
+        binds["project_ids"] = list(project_ids)
+    if model_id is not None:
+        table_clauses += " AND model_id = :model_id"
+        binds["model_id"] = model_id
+    cutoff = _period_cutoff(period)
+    if cutoff is not None:
+        run_clauses += " AND er.created_at >= :cutoff"
+        binds["cutoff"] = cutoff
+    return text(
         f"""
         WITH cells AS (
             SELECT
                 model_id, metric, n, total, m2, min_value, max_value, computed_at,
                 SUM(total) OVER w / SUM(n) OVER w AS merged_mean
             FROM llm_leaderboard_project_stats
-            WHERE period = :period{clauses}
+            WHERE period = :period{table_clauses}
             WINDOW w AS (PARTITION BY model_id, metric)
         )
         SELECT
+            'stat' AS kind,
             model_id,
             metric,
             SUM(n) AS n,
@@ -1615,42 +1621,68 @@ def _build_project_stats_merge_stmts(
             SUM(m2 + n * power(total / n - merged_mean, 2)) AS m2,
             MIN(min_value) AS min_v,
             MAX(max_value) AS max_v,
-            MIN(computed_at) AS computed_at
+            MIN(computed_at) AS computed_at,
+            NULL::bigint AS evaluation_count,
+            NULL::bigint AS generation_count,
+            NULL::bigint AS samples_evaluated,
+            NULL::timestamptz AS last_evaluated_at,
+            NULL::text AS run_id
         FROM cells
         GROUP BY model_id, metric
-        """
-    ).bindparams(period=period, **binds)
-    rollup_sql = text(
-        f"""
+
+        UNION ALL
+
         SELECT
-            model_id AS bucket,
-            SUM(evaluation_count)  AS evaluation_count,
-            SUM(generation_count)  AS generation_count,
-            SUM(samples_evaluated) AS samples_evaluated,
-            MAX(last_evaluated_at) AS last_evaluated_at
+            'rollup', model_id, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+            SUM(evaluation_count),
+            SUM(generation_count),
+            SUM(samples_evaluated),
+            MAX(last_evaluated_at),
+            NULL
         FROM llm_leaderboard_project_rollups
-        WHERE period = :period{clauses}
+        WHERE period = :period{table_clauses}
         GROUP BY model_id
+
+        UNION ALL
+
+        SELECT
+            'uncovered', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+            NULL, NULL, NULL, NULL,
+            er.id
+        FROM evaluation_runs er
+        WHERE er.status = 'completed'{run_clauses}
+          AND NOT EXISTS (
+              SELECT 1
+              FROM llm_leaderboard_project_rollups r
+              WHERE r.period = :period
+                AND r.project_id IS NOT DISTINCT FROM er.project_id
+          )
         """
-    ).bindparams(period=period, **binds)
-    return stats_sql, rollup_sql
+    ).bindparams(**binds)
 
 
-def _build_uncovered_run_ids_stmt(project_ids: Optional[List[str]], period: str):
-    """Completed runs in `period` of the requested projects (None = every
-    project) that the last recompute did not cover: their project has no
-    `llm_leaderboard_project_rollups` row for the period yet (evaluated after
-    the recompute, or no recompute ran). A covered project serves its
-    statistics as of the recompute, like the unfiltered leaderboard."""
-    covered = select(LLMLeaderboardProjectRollup.id).where(
-        LLMLeaderboardProjectRollup.period == period,
-        LLMLeaderboardProjectRollup.project_id.is_not_distinct_from(
-            EvaluationRun.project_id
-        ),
-    )
-    return _build_live_run_ids_stmt(project_ids, period, None).where(
-        ~covered.exists()
-    )
+def _split_project_merge_rows(rows) -> Tuple[List[Tuple], List[Tuple], List[str]]:
+    """Split the rows of `_build_project_merge_stmt` into the stat tuples
+    `(model_id, metric, n, total, m2, min, max, computed_at)`, the rollup
+    tuples `(model_id, evaluation_count, generation_count, samples_evaluated,
+    last_evaluated_at)` and the uncovered run ids."""
+    stats_rows: List[Tuple] = []
+    rollup_rows: List[Tuple] = []
+    uncovered_run_ids: List[str] = []
+    for row in rows:
+        if row.kind == "stat":
+            stats_rows.append((
+                row.model_id, row.metric, row.n, row.total, row.m2,
+                row.min_v, row.max_v, row.computed_at,
+            ))
+        elif row.kind == "rollup":
+            rollup_rows.append((
+                row.model_id, row.evaluation_count, row.generation_count,
+                row.samples_evaluated, row.last_evaluated_at,
+            ))
+        else:
+            uncovered_run_ids.append(row.run_id)
+    return stats_rows, rollup_rows, uncovered_run_ids
 
 
 def _merged_project_rows(
@@ -1705,12 +1737,11 @@ def _merged_project_rows(
         buckets[key] = (n, total, sd)
 
     meta: Dict[str, Dict[str, Any]] = {}
-    precomputed_rollups = [tuple(row) for row in rollup_rows]
     live_rollups_by_model = [
         (model_id, *counters) for model_id, _project_id, *counters in live_rollups
     ]
     for model_id, evaluation_count, generation_count, samples_evaluated, last in (
-        precomputed_rollups + live_rollups_by_model
+        list(rollup_rows) + live_rollups_by_model
     ):
         entry = meta.setdefault(model_id, _empty_bucket_meta())
         entry["evaluation_count"] += int(evaluation_count or 0)
@@ -1741,7 +1772,7 @@ def read_llm_leaderboard_project_rows(
     Returns the row shape of `live_aggregate_leaderboard` (one dict per
     (model, metric)) and the oldest snapshot time of the merged statistics
     (None when no requested project had any). Projects the last recompute
-    did not cover (`_build_uncovered_run_ids_stmt`) are aggregated live and
+    did not cover (`_build_project_merge_stmt`) are aggregated live and
     pooled in, so no requested project is left out; covered projects are as
     fresh as the hourly recompute. The numbers equal a live aggregation of
     the same projects at that time; only the order in which floating-point
@@ -1751,18 +1782,12 @@ def read_llm_leaderboard_project_rows(
     """
     if project_ids is not None and not project_ids:
         return [], None
-    stats_sql, rollup_sql = _build_project_stats_merge_stmts(
-        project_ids, period, model_id
+    stats_rows, rollup_rows, uncovered_run_ids = _split_project_merge_rows(
+        db.execute(_build_project_merge_stmt(project_ids, period, model_id)).all()
     )
-    uncovered_run_ids = [
-        row[0]
-        for row in db.execute(
-            _build_uncovered_run_ids_stmt(project_ids, period)
-        ).all()
-    ]
     return _merged_project_rows(
-        db.execute(stats_sql).all(),
-        db.execute(rollup_sql).all(),
+        stats_rows,
+        rollup_rows,
         _project_cells(db, uncovered_run_ids, model_id),
         period,
         aggregation,
@@ -1782,17 +1807,11 @@ async def read_llm_leaderboard_project_rows_async(
     a threadpool, on its own `SessionLocal()`."""
     if project_ids is not None and not project_ids:
         return [], None
-    stats_sql, rollup_sql = _build_project_stats_merge_stmts(
-        project_ids, period, model_id
-    )
-    stats_rows = (await db.execute(stats_sql)).all()
-    rollup_rows = (await db.execute(rollup_sql)).all()
-    uncovered_run_ids = [
-        row[0]
-        for row in (
-            await db.execute(_build_uncovered_run_ids_stmt(project_ids, period))
+    stats_rows, rollup_rows, uncovered_run_ids = _split_project_merge_rows(
+        (
+            await db.execute(_build_project_merge_stmt(project_ids, period, model_id))
         ).all()
-    ]
+    )
     live_cells: Tuple[List[Tuple], List[Tuple]] = ([], [])
     if uncovered_run_ids:
         from starlette.concurrency import run_in_threadpool
