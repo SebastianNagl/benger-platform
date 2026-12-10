@@ -25,8 +25,14 @@ import took 44 s against a timeout of 25 s; the pools at 1000m had none).
 A deployment checks its own values files, which merge key-by-key over
 ``workerPools`` of values.yaml, by passing them as arguments.
 
+The one worker of the test stack (``infra/docker-compose.test.yml``, where the
+Playwright E2E specs run) must consume every queue and state its fork count:
+without ``--concurrency`` Celery starts one fork per host CPU inside the
+container's 4G limit.
+
 Exit 0 = contract holds. Exit 1 = a queue is stranded, double-served, or unknown,
-or a pool is below the CPU floor.
+a pool is below the CPU floor, or the test-stack worker misses a queue or its
+fork count.
 """
 
 from __future__ import annotations
@@ -44,6 +50,7 @@ REPO_ROOT = _HERE.parents[3] if len(_HERE.parents) > 3 else _HERE.parent
 CHART = REPO_ROOT / "infra" / "helm" / "benger"
 VALUES = CHART / "values.yaml"
 SHARED = REPO_ROOT / "services" / "shared"
+TEST_COMPOSE = REPO_ROOT / "infra" / "docker-compose.test.yml"
 # What the exec probes of a worker pool need (see the module docstring).
 MIN_POOL_CPU_MILLIS = 1000
 
@@ -131,6 +138,40 @@ def cpu_floor_errors(limits_by_file: dict[str, dict[str, object]], floor: int = 
     return errors
 
 
+def e2e_worker_errors(compose: dict, queues: set[str]) -> list[str]:
+    """What is wrong with the one worker of the test stack
+    (``infra/docker-compose.test.yml``), which runs the Playwright E2E specs'
+    work: it must consume every queue in ``queues``, and it must set its
+    fork count, since without ``--concurrency`` Celery starts one fork per
+    host CPU inside the container's memory limit."""
+    worker = (compose.get("services") or {}).get("test-worker") or {}
+    command = worker.get("command")
+    if not isinstance(command, list) or not command:
+        return [
+            "docker-compose.test.yml: test-worker states no command list, so it runs the "
+            "image's CMD, which sets no --concurrency"
+        ]
+    args = [str(arg) for arg in command]
+    errors: list[str] = []
+    if not any(arg.startswith("--concurrency=") for arg in args):
+        errors.append(
+            "docker-compose.test.yml: test-worker has no --concurrency, so Celery starts one "
+            "fork per host CPU inside the 4G limit (16 forks on a developer machine, which "
+            "were OOM-killed in an all-metrics evaluation)"
+        )
+    consumed: set[str] = set()
+    for flag, value in zip(args, args[1:]):
+        if flag == "-Q":
+            consumed |= {q.strip() for q in value.split(",") if q.strip()}
+    missing = queues - consumed
+    if missing:
+        errors.append(
+            f"docker-compose.test.yml: test-worker does not consume {sorted(missing)}; "
+            "tasks routed there never run in the E2E stack"
+        )
+    return errors
+
+
 def main(overlays: list[str]) -> int:
     cq = _load_queue_contract()
     values = yaml.safe_load(VALUES.read_text())
@@ -187,6 +228,14 @@ def main(overlays: list[str]) -> int:
     for overlay in map(Path, overlays):
         limits_by_file[overlay.name] = pool_cpu_limits(yaml.safe_load(overlay.read_text()) or {})
     errors.extend(cpu_floor_errors(limits_by_file))
+
+    # 6. The test stack's single worker serves every queue with a set fork count.
+    errors.extend(
+        e2e_worker_errors(
+            yaml.safe_load(TEST_COMPOSE.read_text()) or {},
+            set(cq.QUEUES) | set(cq.LEGACY_QUEUES),
+        )
+    )
 
     if errors:
         print("QUEUE/POOL CONTRACT VIOLATED:\n")

@@ -254,7 +254,13 @@ SummaC-ZS scores its sentence pairs in batches of similar length, which
 saves padding and a third of the time; every pair gets the same
 probabilities as in upstream's order, and the test checks this against
 scoring each pair alone. QAGS asks the QA model each distinct question once
-per text.
+per text, and generates the questions of each distinct answer candidate once:
+a short answer has fewer than ten candidates, so they repeat, and beam search
+gives a repeated input the same ten questions again. On the 15 one-sentence
+answers of the QA full-workflow E2E spec (1 to 11 distinct candidates) this
+cut QAGS from 861 to 392 seconds on two CPU cores, with the same questions,
+answers and score for every answer; a long answer, with ten or more distinct
+candidates, gains nothing.
 
 ## Historical results
 
