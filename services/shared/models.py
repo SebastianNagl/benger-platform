@@ -3922,8 +3922,9 @@ class LLMLeaderboardScore(Base):
 
     id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
     model_id = Column(String, nullable=False)
-    # 'all' | 'public' | <project_id>. Unusual filter combinations
-    # (multi-project, evaluation_type filter) fall back to live aggregation.
+    # 'all' | 'public' | 'tum'. An explicit project filter reads
+    # `LLMLeaderboardProjectStat` instead; an evaluation_type filter falls
+    # back to live aggregation.
     project_scope_key = Column(String, nullable=False)
     period = Column(String, nullable=False)  # 'overall'|'monthly'|'weekly'
     metric = Column(String, nullable=False)
@@ -3943,6 +3944,83 @@ class LLMLeaderboardScore(Base):
             f"<LLMLeaderboardScore(model={self.model_id}, scope={self.project_scope_key}, "
             f"period={self.period}, metric={self.metric}, score={self.score})>"
         )
+
+
+class LLMLeaderboardProjectStat(Base):
+    """Precomputed per-(model, project, period, metric) summary statistics.
+
+    Unlike `LLMLeaderboardScore`, a row holds the mergeable statistics of one
+    project instead of a finished score: the value count, sum, sum of squared
+    deviations from the mean (`m2`), minimum and maximum. Rows of any set of
+    projects combine exactly into that set's count, mean and sample standard
+    deviation, so the leaderboard serves an explicit project filter (one
+    project or several, average or sum) without scanning task_evaluations.
+    The per-(model, project) counters live in `LLMLeaderboardProjectRollup`.
+
+    Rebuilt as a whole by the Celery task `recompute_aggregates`.
+    """
+
+    __tablename__ = "llm_leaderboard_project_stats"
+    __table_args__ = (
+        UniqueConstraint(
+            "period",
+            "project_id",
+            "model_id",
+            "metric",
+            name="uq_llps_cell",
+            postgresql_nulls_not_distinct=True,
+        ),
+    )
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    model_id = Column(String, nullable=False)
+    # NULL for runs without a project (legacy rows); only the unfiltered
+    # merge includes them, as the unfiltered live aggregation does.
+    project_id = Column(String, nullable=True)
+    period = Column(String, nullable=False)  # 'overall'|'monthly'|'weekly'
+    metric = Column(String, nullable=False)
+    n = Column(Integer, nullable=False)
+    total = Column(Float, nullable=False)
+    m2 = Column(Float, nullable=False)
+    min_value = Column(Float, nullable=False)
+    max_value = Column(Float, nullable=False)
+    computed_at = Column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class LLMLeaderboardProjectRollup(Base):
+    """Precomputed per-(model, project, period) leaderboard counters.
+
+    Distinct evaluation runs, distinct generations, TaskEvaluation rows and
+    the latest run completion of one model in one project. A run and its
+    generations belong to one project, so the counters of several projects
+    add up (the latest completion takes the maximum). Rebuilt with
+    `LLMLeaderboardProjectStat`.
+    """
+
+    __tablename__ = "llm_leaderboard_project_rollups"
+    __table_args__ = (
+        UniqueConstraint(
+            "period",
+            "project_id",
+            "model_id",
+            name="uq_llpr_cell",
+            postgresql_nulls_not_distinct=True,
+        ),
+    )
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    model_id = Column(String, nullable=False)
+    project_id = Column(String, nullable=True)  # NULL: runs without a project
+    period = Column(String, nullable=False)
+    evaluation_count = Column(Integer, nullable=False)
+    generation_count = Column(Integer, nullable=False)
+    samples_evaluated = Column(Integer, nullable=False)
+    last_evaluated_at = Column(DateTime(timezone=True), nullable=True)
+    computed_at = Column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
 
 
 class ProjectSummary(Base):

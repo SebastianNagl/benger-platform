@@ -17,7 +17,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
-from aggregate_summaries import SCOPES, _TUM_SCOPE_ORG_IDS
+from aggregate_summaries import _TUM_SCOPE_ORG_IDS
 from auth_module.dependencies import get_current_user
 from database import get_async_db
 from feature_flags.deps import require_leaderboards
@@ -510,10 +510,9 @@ def _is_statement_timeout(exc: DBAPIError) -> bool:
 def _project_scope_key_for_request(
     project_ids: Optional[List[str]], current_user
 ) -> Optional[str]:
-    """Map a request to a precomputed scope key, or return None for live.
+    """Map a request to a precomputed scope key of `llm_leaderboard_scores`.
 
     Returns:
-      - single-project id when exactly one project is in the filter
       - 'all' for any authenticated user with no filter — logged-in users see
         aggregate leaderboard scores across every project (the leaderboard is
         aggregate-only, never row-level data, so private-project rankings are
@@ -521,12 +520,12 @@ def _project_scope_key_for_request(
       - 'public' for anonymous visitors with no filter — the public web
         leaderboard stays scoped to is_public=True projects so private
         project rankings don't leak to the open internet
-      - None when no precomputed scope matches (multi-project explicit filter)
+      - None for an explicit project filter (one project or several): it is
+        served by merging the per-project statistics
+        (`read_llm_leaderboard_project_rows_async`)
     """
-    if project_ids and len(project_ids) == 1:
-        return project_ids[0]
     if project_ids:
-        return None  # multi-project filter → live fallback
+        return None
     if current_user is not None:
         return "all"
     return "public"
@@ -629,10 +628,11 @@ async def get_llm_leaderboard(
     ordered by the specified metric.
 
     Reads from the precomputed `llm_leaderboard_scores` table for the
-    standard filter combinations (no project filter, single-project, or
-    public). Falls back to a live (but bounded) SQL aggregation for the
-    rare unusual filter combinations (multi-project explicit, evaluation
-    type filter, sum aggregation).
+    default scopes (no project filter: 'tum', 'all' or 'public'), and merges
+    the precomputed per-project statistics for an explicit project filter
+    (one project or several) and for sum aggregation or a search. Only an
+    evaluation type filter, and within a project filter the projects
+    evaluated after the last recompute, aggregate task_evaluations live.
 
     **Ranking Metrics**:
     - average: Average of all available metrics
@@ -657,6 +657,7 @@ async def get_llm_leaderboard(
     from aggregate_summaries import (
         live_aggregate_leaderboard_async,
         read_llm_leaderboard_async,
+        read_llm_leaderboard_project_rows_async,
     )
 
     project_ids = await _filter_accessible_project_ids_async(
@@ -700,12 +701,11 @@ async def get_llm_leaderboard(
         scope_key in ("tum", "public") and not project_ids
     )
 
-    # Precomputed scores cover the common case (no per-request evaluation_type
-    # filter, average aggregation, no search). Anything outside falls through
-    # to live SQL — still bounded by yield_per streaming inside the helper.
-    # Min-sample thresholds are now honoured by read_llm_leaderboard at SQL
-    # level so they no longer force live aggregation; the default
-    # threshold-on TUM request now hits the precomputed path.
+    # Precomputed scores cover the common case (default scope, no
+    # per-request evaluation_type filter, average aggregation, no search).
+    # Min-sample thresholds are honoured by read_llm_leaderboard at SQL
+    # level; the default threshold-on TUM request hits this path. Everything
+    # else merges the per-project statistics below.
     use_precomputed = (
         scope_key is not None
         and not evaluation_types
@@ -713,7 +713,6 @@ async def get_llm_leaderboard(
         and not search
     )
 
-    served_from_snapshot_scope = use_precomputed and scope_key in SCOPES
     computed_at: Optional[datetime] = None
     entries: List[Dict[str, Any]]
     if use_precomputed:
@@ -735,14 +734,28 @@ async def get_llm_leaderboard(
             use_precomputed = False
             computed_at = None
     if not use_precomputed:
-        if default_scope_is_empty:
-            rows = []
-        else:
+        rows: List[Dict[str, Any]] = []
+        if not default_scope_is_empty:
             try:
-                rows = await live_aggregate_leaderboard_async(
-                    db, project_ids, period, evaluation_types,
-                    aggregation=aggregation,
-                )
+                if evaluation_types:
+                    # An evaluation type filter narrows the runs (and with
+                    # them the counters), so it aggregates live.
+                    rows = await live_aggregate_leaderboard_async(
+                        db, project_ids, period, evaluation_types,
+                        aggregation=aggregation,
+                    )
+                else:
+                    # Merge the per-project statistics of the hourly
+                    # recompute: a few indexed rows per project instead of a
+                    # scan of every TaskEvaluation, which runs past the
+                    # statement timeout for the largest projects. Only
+                    # projects evaluated after the last recompute are
+                    # scanned live.
+                    rows, computed_at = (
+                        await read_llm_leaderboard_project_rows_async(
+                            db, project_ids, period, aggregation=aggregation,
+                        )
+                    )
             except DBAPIError as exc:
                 if not _is_statement_timeout(exc):
                     raise
@@ -751,18 +764,17 @@ async def get_llm_leaderboard(
                     "timeout (period=%s, aggregation=%s, projects=%s)",
                     period, aggregation, len(project_ids) if project_ids else "all",
                 )
-                if served_from_snapshot_scope:
+                if not evaluation_types:
                     detail = (
-                        "The leaderboard for this filter is too large to "
-                        "compute live and has no precomputed snapshot yet; "
-                        "retry after the next hourly refresh."
+                        "This filter includes projects evaluated after the "
+                        "last hourly refresh that are too large to compute "
+                        "live; retry after the next hourly refresh."
                     )
                 else:
                     detail = (
                         "The leaderboard for this filter is too large to "
                         "compute live; narrow the filter (fewer projects, "
-                        "a shorter period, or average aggregation without "
-                        "evaluation type or search filters)."
+                        "a shorter period, or no evaluation type filter)."
                     )
                 raise HTTPException(status_code=503, detail=detail) from exc
         by_model: Dict[str, Dict[str, Any]] = {}
@@ -1127,8 +1139,10 @@ async def get_llm_model_details(
     """
     Get aggregated evaluation metrics for a specific LLM model.
 
-    Reads from the precomputed `llm_leaderboard_scores` table where
-    possible, falling back to live aggregation for multi-project filters.
+    Reads from the precomputed `llm_leaderboard_scores` table without a
+    project filter, and merges the precomputed per-project statistics for
+    an explicit project filter (projects evaluated after the last recompute
+    are aggregated live and pooled in).
 
     **Returns**:
     - model_info: Model metadata (name, provider)
@@ -1140,7 +1154,7 @@ async def get_llm_model_details(
     - computed_at: When the precomputed snapshot was built (null for live)
     """
     from aggregate_summaries import (
-        live_aggregate_leaderboard_async,
+        read_llm_leaderboard_project_rows_async,
         read_llm_model_aggregate_async,
     )
 
@@ -1155,18 +1169,16 @@ async def get_llm_model_details(
     if scope_key is not None:
         aggregate = await read_llm_model_aggregate_async(db, model_id, scope_key, period)
     else:
-        rows = [
-            r
-            for r in await live_aggregate_leaderboard_async(db, project_ids, period, None)
-            if r["model_id"] == model_id
-        ]
+        rows, computed_at = await read_llm_leaderboard_project_rows_async(
+            db, project_ids, period, model_id=model_id
+        )
         aggregate = {
             "metrics": {},
             "evaluation_count": 0,
             "samples_evaluated": 0,
             "generation_count": 0,
             "last_evaluated_at": None,
-            "computed_at": None,
+            "computed_at": computed_at,
         }
         for r in rows:
             if r["metric"] != "average":

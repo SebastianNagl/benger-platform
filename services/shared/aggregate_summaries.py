@@ -1,9 +1,13 @@
 """Precomputed aggregate summaries — write (from Celery) and read (from API).
 
-This module owns the SQL behind two summary tables introduced in migration
-051:
+This module owns the SQL behind the summary tables introduced in migrations
+051 and 186:
 
 * `llm_leaderboard_scores` — feeds /api/leaderboards/llm-models{,/{id},/compare}
+                             for the default scopes ('all', 'public', 'tum')
+* `llm_leaderboard_project_stats` + `llm_leaderboard_project_rollups` —
+                             per-(model, project) statistics that merge into
+                             the leaderboard of any explicit project set
 * `project_summaries`      — feeds /api/dashboard/stats and per-project tiles
 
 The recompute_* functions are called by the Celery task
@@ -14,10 +18,11 @@ summary tables. The read_* helpers turn API
 requests into single indexed lookups so the API pod never has to
 materialise the heavy data into Python.
 
-For unusual filter combinations that no precomputed scope covers (e.g.
-multi-project explicit project_ids list, or evaluation_type filter), use
+For filter combinations the precomputed rows cannot serve (an
+evaluation_type filter, or the projects evaluated after the last recompute
+within an explicit project filter), use
 `live_*` helpers — they run the same SQL the worker uses but with a tighter
-filter and bounded row count, so they stay safe in the API hot path.
+filter, so the database still does the aggregation.
 
 Lives in `/shared` so both the API and the worker can import it as a
 top-level module. The previous location (`services/api/services/`) was
@@ -31,12 +36,13 @@ Moved 2026-05-20.
 from __future__ import annotations
 
 import logging
+import math
 import os
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
-from sqlalchemy import cast, func, or_, select, text
+from sqlalchemy import cast, delete, func, insert, or_, select, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -45,6 +51,8 @@ from sqlalchemy.orm import Session
 from models import (
     EvaluationRun,
     Generation,
+    LLMLeaderboardProjectRollup,
+    LLMLeaderboardProjectStat,
     LLMLeaderboardScore,
     LLMModel,
     ProjectSummary,
@@ -547,26 +555,176 @@ def _upsert_project_summary(db: Session, row: Dict[str, Any]) -> None:
 # LLM leaderboard scores                                                      #
 # --------------------------------------------------------------------------- #
 
-def recompute_llm_leaderboard_scores(db: Session) -> int:
-    """Refresh every (model, scope, period, metric) row in `llm_leaderboard_scores`.
+# Key of the transaction-scoped advisory lock that serialises leaderboard
+# recomputes (the worker's Redis lock is skipped when Redis is down).
+_LEADERBOARD_RECOMPUTE_LOCK_KEY = 0x4C4C5352  # "LLSR"
 
-    Returns the number of rows UPSERTed.
+
+def recompute_llm_leaderboard_scores(db: Session) -> int:
+    """Refresh the precomputed LLM leaderboard in one transaction.
+
+    Rewrites every (model, scope, period, metric) row in
+    `llm_leaderboard_scores` and deletes the rows of each (scope, period)
+    that this run no longer produced (a model whose runs left the weekly
+    window, a relabelled metric), then rebuilds the per-project statistics
+    behind explicit project filters (`_recompute_llm_leaderboard_project_stats`).
+
+    Returns the number of rows written across both.
     """
     now = datetime.now(timezone.utc)
+    db.execute(
+        text("SELECT pg_advisory_xact_lock(:key)"),
+        {"key": _LEADERBOARD_RECOMPUTE_LOCK_KEY},
+    )
     upserts = 0
     for scope in SCOPES:
         if scope == "tum" and not _TUM_SCOPE_ORG_IDS:
             continue
         for period in PERIODS:
             run_ids = _eval_run_ids_for_scope(db, scope, _period_cutoff(period))
-            if not run_ids:
-                continue
-            rows = _aggregate_leaderboard_rows(db, run_ids, scope, period, now)
+            rows = (
+                _aggregate_leaderboard_rows(db, run_ids, scope, period, now)
+                if run_ids
+                else []
+            )
             for row in rows:
                 _upsert_leaderboard_score(db, row)
                 upserts += 1
+            db.execute(
+                delete(LLMLeaderboardScore).where(
+                    LLMLeaderboardScore.project_scope_key == scope,
+                    LLMLeaderboardScore.period == period,
+                    LLMLeaderboardScore.computed_at < now,
+                )
+            )
+    upserts += _recompute_llm_leaderboard_project_stats(db, now)
     db.commit()
     return upserts
+
+
+def _recompute_llm_leaderboard_project_stats(db: Session, computed_at: datetime) -> int:
+    """Rebuild `llm_leaderboard_project_stats` and
+    `llm_leaderboard_project_rollups` from every completed run.
+
+    One aggregation per period over all completed runs, grouped by
+    (model, project): the same SQL as the leaderboard, so a project's
+    statistics are exactly what a live aggregation of that project sums up.
+    Both tables are replaced as a whole inside the caller's transaction, so
+    readers see either the previous or the new set, never a mix, and rows of
+    deleted runs or projects disappear. Returns the number of rows written.
+    """
+    db.execute(delete(LLMLeaderboardProjectStat))
+    db.execute(delete(LLMLeaderboardProjectRollup))
+    written = 0
+    for period in PERIODS:
+        run_ids = _eval_run_ids_for_scope(db, "all", _period_cutoff(period))
+        stat_cells, rollup_cells = _project_cells(db, run_ids)
+        stats = [
+            {
+                "id": str(uuid.uuid4()),
+                "model_id": model_id,
+                "project_id": project_id,
+                "period": period,
+                "metric": metric,
+                "n": n,
+                "total": total,
+                "m2": m2,
+                "min_value": min_v,
+                "max_value": max_v,
+                "computed_at": computed_at,
+            }
+            for model_id, project_id, metric, n, total, m2, min_v, max_v in stat_cells
+        ]
+        rollups = [
+            {
+                "id": str(uuid.uuid4()),
+                "model_id": model_id,
+                "project_id": project_id,
+                "period": period,
+                "evaluation_count": evaluation_count,
+                "generation_count": generation_count,
+                "samples_evaluated": samples_evaluated,
+                "last_evaluated_at": last_evaluated_at,
+                "computed_at": computed_at,
+            }
+            for (
+                model_id, project_id, evaluation_count, generation_count,
+                samples_evaluated, last_evaluated_at,
+            ) in rollup_cells
+        ]
+        if stats:
+            db.execute(insert(LLMLeaderboardProjectStat), stats)
+        if rollups:
+            db.execute(insert(LLMLeaderboardProjectRollup), rollups)
+        written += len(stats) + len(rollups)
+    return written
+
+
+def _project_cells(
+    db: Session, run_ids: List[str], model_id: Optional[str] = None
+) -> Tuple[List[Tuple], List[Tuple]]:
+    """Per-(model, project) statistics and counters of `run_ids`, scanned
+    from task_evaluations with the leaderboard SQL.
+
+    Returns `(stat_cells, rollup_cells)`: stat cells are
+    `(model_id, project_id, metric, n, total, m2, min, max)`, rollup cells
+    `(model_id, project_id, evaluation_count, generation_count,
+    samples_evaluated, last_evaluated_at)`. The recompute stores them as the
+    per-project tables; a project-filter read pools them in for projects the
+    last recompute did not cover. `model_id` narrows the scan to one model.
+    """
+    if not run_ids:
+        return [], []
+    model_filter = model_id is not None
+    model_binds = {"model_id": model_id} if model_filter else {}
+    agg_sql = text(
+        _leaderboard_bucket_stats_sql(
+            _leaderboard_src_sql(
+                "g.model_id", model_filter=model_filter, by_project=True
+            ),
+            by_project=True,
+        )
+    ).bindparams(
+        run_ids=run_ids,
+        eval_types=None,
+        gp_bases=list(GRADE_POINT_LIFT_BASES),
+        **model_binds,
+    )
+    stat_cells = [
+        (
+            bucket,
+            project_id,
+            metric_key,
+            int(n),
+            float(total),
+            # Constant bucket: pin to 0 like `_collect_metric_buckets`
+            # pins its sd, so float noise cannot open a CI.
+            0.0 if min_v == max_v else max(float(m2), 0.0),
+            float(min_v),
+            float(max_v),
+        )
+        for bucket, project_id, metric_key, n, total, _sd, min_v, max_v, m2
+        in db.execute(agg_sql).all()
+        if bucket and _metric_key_is_real(metric_key)
+    ]
+    rollup_sql = text(
+        _leaderboard_rollup_sql(
+            "g.model_id", model_filter=model_filter, by_project=True
+        )
+    ).bindparams(run_ids=run_ids, **model_binds)
+    rollup_cells = [
+        (
+            row.bucket,
+            row.project_id,
+            int(row.evaluation_count or 0),
+            int(row.generation_count or 0),
+            int(row.samples_evaluated or 0),
+            row.last_evaluated_at,
+        )
+        for row in db.execute(rollup_sql).all()
+        if row.bucket
+    ]
+    return stat_cells, rollup_cells
 
 
 def _eval_run_ids_for_scope(
@@ -596,7 +754,9 @@ def _eval_run_ids_for_scope(
     return [row[0] for row in db.execute(stmt).all()]
 
 
-def _leaderboard_src_sql(bucket_expr: str, *, model_filter: bool = False) -> str:
+def _leaderboard_src_sql(
+    bucket_expr: str, *, model_filter: bool = False, by_project: bool = False
+) -> str:
     """Inner `src` subquery of the leaderboard aggregation: one row per
     (bucket, metric_key, raw jsonb value).
 
@@ -605,6 +765,8 @@ def _leaderboard_src_sql(bucket_expr: str, *, model_filter: bool = False) -> str
     per-model-across-projects view. `model_filter=True` adds
     `g.model_id = :model_id` to both branches (the `:model_id` bind only
     exists in that case, so callers must not bind it otherwise).
+    `by_project=True` also emits `er.project_id AS project_id`, for the
+    per-(model, project) statistics.
 
     The UNION ALL branch synthesises a `<base>_grade_points` triple per row
     from `metrics.<base>.details.grade_points`, for every base metric whose
@@ -638,9 +800,11 @@ def _leaderboard_src_sql(bucket_expr: str, *, model_filter: bool = False) -> str
         if model_filter
         else ""
     )
+    project_col = "er.project_id AS project_id," if by_project else ""
     return f"""
             SELECT
                 {bucket_expr} AS bucket,
+                {project_col}
                 kv.key   AS metric_key,
                 kv.value AS metric_val
             FROM task_evaluations te
@@ -662,6 +826,7 @@ def _leaderboard_src_sql(bucket_expr: str, *, model_filter: bool = False) -> str
 
             SELECT
                 {bucket_expr} AS bucket,
+                {project_col}
                 gp.base || '_grade_points' AS metric_key,
                 te.metrics::jsonb->gp.base->'details'->'grade_points' AS metric_val
             FROM task_evaluations te
@@ -680,9 +845,13 @@ def _leaderboard_src_sql(bucket_expr: str, *, model_filter: bool = False) -> str
     """
 
 
-def _leaderboard_bucket_stats_sql(src_sql: str) -> str:
+def _leaderboard_bucket_stats_sql(src_sql: str, *, by_project: bool = False) -> str:
     """Outer coercion + per-(bucket, metric_key) COUNT / SUM / STDDEV_SAMP /
     MIN / MAX over a `_leaderboard_src_sql` subquery.
+
+    `by_project=True` (with a `by_project` src) groups per (bucket,
+    project_id, metric_key) and appends `m2`, the sum of squared deviations
+    from the group mean, so groups can later be merged exactly.
 
     Coerces each value once (`OFFSET 0` keeps the planner from inlining the
     large coercion CASE into every aggregate argument) and aggregates per
@@ -691,18 +860,25 @@ def _leaderboard_bucket_stats_sql(src_sql: str) -> str:
     sums. The subquery alias must stay `src`: `_LEADERBOARD_VALUE_SQL` is
     built against `src.metric_val`.
     """
+    project_col = "project_id," if by_project else ""
+    src_project_col = "src.project_id," if by_project else ""
+    m2_col = (
+        ", COALESCE(VAR_SAMP(v) * (COUNT(*) - 1), 0) AS m2" if by_project else ""
+    )
     return f"""
         SELECT
             bucket,
+            {project_col}
             metric_key,
             COUNT(*)       AS n,
             SUM(v)         AS total,
             STDDEV_SAMP(v) AS sd,
             MIN(v)         AS min_v,
-            MAX(v)         AS max_v
+            MAX(v)         AS max_v{m2_col}
         FROM (
             SELECT
                 src.bucket,
+                {src_project_col}
                 src.metric_key,
                 {_LEADERBOARD_VALUE_SQL} AS v
             FROM (
@@ -711,19 +887,24 @@ def _leaderboard_bucket_stats_sql(src_sql: str) -> str:
             OFFSET 0
         ) AS coerced
         WHERE abs(v) < 'Infinity'::float8
-        GROUP BY bucket, metric_key
-        ORDER BY bucket, metric_key
+        GROUP BY bucket, {project_col} metric_key
+        ORDER BY bucket, {project_col} metric_key
         """
 
 
-def _leaderboard_rollup_sql(bucket_expr: str, *, model_filter: bool = False) -> str:
+def _leaderboard_rollup_sql(
+    bucket_expr: str, *, model_filter: bool = False, by_project: bool = False
+) -> str:
     """Per-bucket counters: distinct evaluation runs, distinct generations,
-    TaskEvaluation rows and the latest run completion. Same bucket / model
-    filter contract as `_leaderboard_src_sql`."""
+    TaskEvaluation rows and the latest run completion. Same bucket / model /
+    project contract as `_leaderboard_src_sql`."""
     model_clause = "AND g.model_id = :model_id" if model_filter else ""
+    project_col = "er.project_id AS project_id," if by_project else ""
+    project_group = ", er.project_id" if by_project else ""
     return f"""
         SELECT
             {bucket_expr}                     AS bucket,
+            {project_col}
             COUNT(DISTINCT te.evaluation_id)  AS evaluation_count,
             COUNT(DISTINCT g.id)              AS generation_count,
             COALESCE(COUNT(te.id), 0)         AS samples_evaluated,
@@ -734,7 +915,7 @@ def _leaderboard_rollup_sql(bucket_expr: str, *, model_filter: bool = False) -> 
         WHERE te.evaluation_id = ANY(:run_ids)
           AND te.generation_id IS NOT NULL
           {model_clause}
-        GROUP BY {bucket_expr}
+        GROUP BY {bucket_expr}{project_group}
         """
 
 
@@ -834,6 +1015,26 @@ def _aggregate_leaderboard_rows(
     )
     per_model_meta = _collect_bucket_meta(db, rollup_sql)
 
+    return _leaderboard_rows_from_buckets(
+        buckets, per_model_meta, scope, period, computed_at, aggregation
+    )
+
+
+def _leaderboard_rows_from_buckets(
+    buckets: Dict[Tuple[str, str], Tuple[int, float, Optional[float]]],
+    per_model_meta: Dict[str, Dict[str, Any]],
+    scope: str,
+    period: str,
+    computed_at: Optional[datetime],
+    aggregation: str = "average",
+) -> List[Dict[str, Any]]:
+    """Turn `(model_id, metric_key) -> (count, sum, sample sd)` buckets and
+    the per-model counters into leaderboard rows (score, t-CI, counters).
+
+    Shared by the scan of task_evaluations (`_aggregate_leaderboard_rows`)
+    and the merge of per-project statistics
+    (`read_llm_leaderboard_project_rows`), so both score alike.
+    """
     rows: List[Dict[str, Any]] = []
     # Per-metric rows. The previously-emitted cross-metric 'average' row was
     # dimensionally meaningless (it pooled values from 0–1, 0–18, and 0–100
@@ -1361,6 +1562,275 @@ async def read_llm_model_aggregate_async(
     return _rollup_llm_model_aggregate(rows)
 
 
+# --------------------------------------------------------------------------- #
+# Explicit project filters: merge the per-project statistics                  #
+# --------------------------------------------------------------------------- #
+
+
+def _build_project_merge_stmt(
+    project_ids: Optional[List[str]], period: str, model_id: Optional[str]
+):
+    """The one read behind `read_llm_leaderboard_project_rows`.
+
+    A single statement, so its three parts come from one snapshot and a
+    recompute committing meanwhile can never omit or double-count a project.
+    Every row carries a `kind`:
+
+    * 'stat': one per (model, metric) with the merged count, sum, sum of
+      squared deviations, minimum, maximum and oldest snapshot time. Merging
+      m2 uses the exact pooled formula: each project's own m2 plus its count
+      times the squared distance of its mean from the merged mean.
+    * 'rollup': one per model with the summed counters and the latest run
+      completion.
+    * 'uncovered': one per completed run in `period` of the requested
+      projects (None = every project) whose project has no rollup row for
+      the period yet (evaluated after the last recompute, or no recompute
+      ran). Those runs are scanned live; a covered project serves its
+      statistics as of the recompute, like the unfiltered leaderboard.
+    """
+    table_clauses = ""
+    run_clauses = ""
+    binds: Dict[str, Any] = {"period": period}
+    if project_ids is not None:
+        table_clauses += " AND project_id = ANY(CAST(:project_ids AS text[]))"
+        run_clauses += " AND er.project_id = ANY(CAST(:project_ids AS text[]))"
+        binds["project_ids"] = list(project_ids)
+    if model_id is not None:
+        table_clauses += " AND model_id = :model_id"
+        binds["model_id"] = model_id
+    cutoff = _period_cutoff(period)
+    if cutoff is not None:
+        run_clauses += " AND er.created_at >= :cutoff"
+        binds["cutoff"] = cutoff
+    return text(
+        f"""
+        WITH cells AS (
+            SELECT
+                model_id, metric, n, total, m2, min_value, max_value, computed_at,
+                SUM(total) OVER w / SUM(n) OVER w AS merged_mean
+            FROM llm_leaderboard_project_stats
+            WHERE period = :period{table_clauses}
+            WINDOW w AS (PARTITION BY model_id, metric)
+        )
+        SELECT
+            'stat' AS kind,
+            model_id,
+            metric,
+            SUM(n) AS n,
+            SUM(total) AS total,
+            SUM(m2 + n * power(total / n - merged_mean, 2)) AS m2,
+            MIN(min_value) AS min_v,
+            MAX(max_value) AS max_v,
+            MIN(computed_at) AS computed_at,
+            NULL::bigint AS evaluation_count,
+            NULL::bigint AS generation_count,
+            NULL::bigint AS samples_evaluated,
+            NULL::timestamptz AS last_evaluated_at,
+            NULL::text AS run_id
+        FROM cells
+        GROUP BY model_id, metric
+
+        UNION ALL
+
+        SELECT
+            'rollup', model_id, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+            SUM(evaluation_count),
+            SUM(generation_count),
+            SUM(samples_evaluated),
+            MAX(last_evaluated_at),
+            NULL
+        FROM llm_leaderboard_project_rollups
+        WHERE period = :period{table_clauses}
+        GROUP BY model_id
+
+        UNION ALL
+
+        SELECT
+            'uncovered', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+            NULL, NULL, NULL, NULL,
+            er.id
+        FROM evaluation_runs er
+        WHERE er.status = 'completed'{run_clauses}
+          AND NOT EXISTS (
+              SELECT 1
+              FROM llm_leaderboard_project_rollups r
+              WHERE r.period = :period
+                AND r.project_id IS NOT DISTINCT FROM er.project_id
+          )
+        """
+    ).bindparams(**binds)
+
+
+def _split_project_merge_rows(rows) -> Tuple[List[Tuple], List[Tuple], List[str]]:
+    """Split the rows of `_build_project_merge_stmt` into the stat tuples
+    `(model_id, metric, n, total, m2, min, max, computed_at)`, the rollup
+    tuples `(model_id, evaluation_count, generation_count, samples_evaluated,
+    last_evaluated_at)` and the uncovered run ids."""
+    stats_rows: List[Tuple] = []
+    rollup_rows: List[Tuple] = []
+    uncovered_run_ids: List[str] = []
+    for row in rows:
+        if row.kind == "stat":
+            stats_rows.append((
+                row.model_id, row.metric, row.n, row.total, row.m2,
+                row.min_v, row.max_v, row.computed_at,
+            ))
+        elif row.kind == "rollup":
+            rollup_rows.append((
+                row.model_id, row.evaluation_count, row.generation_count,
+                row.samples_evaluated, row.last_evaluated_at,
+            ))
+        else:
+            uncovered_run_ids.append(row.run_id)
+    return stats_rows, rollup_rows, uncovered_run_ids
+
+
+def _merged_project_rows(
+    stats_rows,
+    rollup_rows,
+    live_cells: Tuple[List[Tuple], List[Tuple]],
+    period: str,
+    aggregation: str,
+) -> Tuple[List[Dict[str, Any]], Optional[datetime]]:
+    """Pure-Python tail shared by both read twins: pools the merged
+    precomputed statistics with the live cells of uncovered projects
+    (`_project_cells`) and turns them into leaderboard rows
+    (`_leaderboard_rows_from_buckets`). Returns the rows and the oldest
+    precomputed snapshot time (None when nothing came from the snapshot)."""
+    pooled: Dict[Tuple[str, str], Tuple[int, float, float, float, float]] = {}
+
+    def pool(key, n, total, m2, min_v, max_v):
+        if key not in pooled:
+            pooled[key] = (n, total, m2, min_v, max_v)
+            return
+        n_a, total_a, m2_a, min_a, max_a = pooled[key]
+        n_ab = n_a + n
+        delta = total / n - total_a / n_a
+        pooled[key] = (
+            n_ab,
+            total_a + total,
+            m2_a + m2 + delta * delta * n_a * n / n_ab,
+            min(min_a, min_v),
+            max(max_a, max_v),
+        )
+
+    computed_at: Optional[datetime] = None
+    for model_id, metric, n, total, m2, min_v, max_v, row_computed_at in stats_rows:
+        pool(
+            (model_id, metric), int(n), float(total), float(m2),
+            float(min_v), float(max_v),
+        )
+        if row_computed_at and (computed_at is None or row_computed_at < computed_at):
+            computed_at = row_computed_at
+    live_stats, live_rollups = live_cells
+    for model_id, _project_id, metric, n, total, m2, min_v, max_v in live_stats:
+        pool((model_id, metric), n, total, m2, min_v, max_v)
+
+    buckets: Dict[Tuple[str, str], Tuple[int, float, Optional[float]]] = {}
+    for key, (n, total, m2, min_v, max_v) in pooled.items():
+        if n < 2:
+            sd: Optional[float] = None
+        elif min_v == max_v:
+            sd = 0.0
+        else:
+            sd = math.sqrt(max(m2, 0.0) / (n - 1))
+        buckets[key] = (n, total, sd)
+
+    meta: Dict[str, Dict[str, Any]] = {}
+    live_rollups_by_model = [
+        (model_id, *counters) for model_id, _project_id, *counters in live_rollups
+    ]
+    for model_id, evaluation_count, generation_count, samples_evaluated, last in (
+        list(rollup_rows) + live_rollups_by_model
+    ):
+        entry = meta.setdefault(model_id, _empty_bucket_meta())
+        entry["evaluation_count"] += int(evaluation_count or 0)
+        entry["generation_count"] += int(generation_count or 0)
+        entry["samples_evaluated"] += int(samples_evaluated or 0)
+        if last and (
+            entry["last_evaluated_at"] is None or last > entry["last_evaluated_at"]
+        ):
+            entry["last_evaluated_at"] = last
+
+    rows = _leaderboard_rows_from_buckets(
+        buckets, meta, "projects", period, computed_at, aggregation
+    )
+    return rows, computed_at
+
+
+def read_llm_leaderboard_project_rows(
+    db: Session,
+    project_ids: Optional[List[str]],
+    period: str,
+    *,
+    aggregation: str = "average",
+    model_id: Optional[str] = None,
+) -> Tuple[List[Dict[str, Any]], Optional[datetime]]:
+    """Leaderboard rows for a project set, merged from the precomputed
+    per-project statistics instead of scanning task_evaluations.
+
+    Returns the row shape of `live_aggregate_leaderboard` (one dict per
+    (model, metric)) and the oldest snapshot time of the merged statistics
+    (None when no requested project had any). Projects the last recompute
+    did not cover (`_build_project_merge_stmt`) are aggregated live and
+    pooled in, so no requested project is left out; covered projects are as
+    fresh as the hourly recompute. The numbers equal a live aggregation of
+    the same projects at that time; only the order in which floating-point
+    sums are added differs. `project_ids=None` merges every project. An
+    evaluation_type filter cannot be served this way: it narrows the runs,
+    and with them the counters, so callers aggregate it live.
+    """
+    if project_ids is not None and not project_ids:
+        return [], None
+    stats_rows, rollup_rows, uncovered_run_ids = _split_project_merge_rows(
+        db.execute(_build_project_merge_stmt(project_ids, period, model_id)).all()
+    )
+    return _merged_project_rows(
+        stats_rows,
+        rollup_rows,
+        _project_cells(db, uncovered_run_ids, model_id),
+        period,
+        aggregation,
+    )
+
+
+async def read_llm_leaderboard_project_rows_async(
+    db: AsyncSession,
+    project_ids: Optional[List[str]],
+    period: str,
+    *,
+    aggregation: str = "average",
+    model_id: Optional[str] = None,
+) -> Tuple[List[Dict[str, Any]], Optional[datetime]]:
+    """Async twin of `read_llm_leaderboard_project_rows`. The live scan of
+    uncovered projects runs like `live_aggregate_leaderboard_async`: sync, in
+    a threadpool, on its own `SessionLocal()`."""
+    if project_ids is not None and not project_ids:
+        return [], None
+    stats_rows, rollup_rows, uncovered_run_ids = _split_project_merge_rows(
+        (
+            await db.execute(_build_project_merge_stmt(project_ids, period, model_id))
+        ).all()
+    )
+    live_cells: Tuple[List[Tuple], List[Tuple]] = ([], [])
+    if uncovered_run_ids:
+        from starlette.concurrency import run_in_threadpool
+
+        from database import SessionLocal
+
+        def _heavy() -> Tuple[List[Tuple], List[Tuple]]:
+            sync_db = SessionLocal()
+            try:
+                return _project_cells(sync_db, uncovered_run_ids, model_id)
+            finally:
+                sync_db.close()
+
+        live_cells = await run_in_threadpool(_heavy)
+    return _merged_project_rows(
+        stats_rows, rollup_rows, live_cells, period, aggregation
+    )
+
+
 def live_aggregate_leaderboard(
     db: Session,
     project_ids: Optional[List[str]],
@@ -1618,20 +2088,3 @@ async def aggregate_model_project_rows_async(
             sync_db.close()
 
     return await run_in_threadpool(_heavy)
-
-
-def scope_key_for_project_ids(project_ids: Optional[List[str]]) -> Optional[str]:
-    """Map a request's project_ids filter onto a precomputed scope key.
-
-    Returns:
-      'all'         when project_ids is None/empty AND the caller wants every project
-                    (the caller has to decide; we just provide the key)
-      'public'      not auto-inferable from project_ids alone (caller decides)
-      single id     when exactly one project_id is supplied
-      None          when no precomputed scope matches — caller must use live SQL
-    """
-    if not project_ids:
-        return None  # caller chooses 'all' or 'public'
-    if len(project_ids) == 1:
-        return project_ids[0]
-    return None
