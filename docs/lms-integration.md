@@ -113,8 +113,9 @@ Klausurensammlung with one gradebook column per task. See
 
 | LMS | Version | Status |
 |---|---|---|
-| Moodle | 4.5 | Validated end to end on 4.5.12, including Dynamic Registration |
-| Moodle | 5.x | Reviewed against the 5.2 source. Not validated on a live system. |
+| Moodle | 4.5 | Validated end to end on 4.5.12 and 4.5.16, including Dynamic Registration |
+| Moodle | 5.3 | Validated end to end on 5.3.2: Dynamic Registration and manual registration, deep linking, launches, AI grading and grade return, held human grade, groups, and an in-place upgrade from 4.5.16 that keeps the connection |
+| Moodle | 5.0-5.2 | Expected to work, since 4.5 and 5.3 behave the same. Not validated on a live system. |
 | ILIAS | 10 | Validated end to end on 10.9 |
 | ILIAS | 9 | Expected to work. Not validated on a live system. |
 | OpenOlat | 21 | Validated end to end on 21.1.2: launch, grades, deep linking, roster |
@@ -295,8 +296,10 @@ note) and a signed custom parameter `benger_target`. The first launch of the
 new activity, by anyone, binds it to that exam with the same checks as the
 teacher's picker. Without deep linking the teacher binds the exam at the
 first launch ([§7](#7-course-setup-teacher)). Validated on OpenOlat 21.1.2
-and Moodle 4.5 (a tool registered by link announces deep linking, Moodle then
-switches on *Supports Deep Linking* by itself); on ILIAS not yet validated on
+and Moodle 4.5 and 5.3 (a tool registered by link announces deep linking, Moodle then
+switches on *Supports Deep Linking* by itself), on Moodle also for a manually
+registered tool with *Supports Deep Linking* ticked and the content URL left
+empty; on ILIAS not yet validated on
 a live system, so its setup keeps deep linking off.
 
 ### Scopes requested
@@ -403,7 +406,7 @@ creates the invite (see [§8.8](#88-compliance-tell-us-what-you-need)).
      ID. The tool appears as *Pending* (*Wartend*). Click **Activate**
      (*aktivieren*).
 4. **Moodle, tool settings.** Open the tool's settings with the edit icon on
-   its card and change three values. Moodle 4.5 gives every tool registered
+   its card and change three values. Moodle 4.5 and 5.3 give every tool registered
    by link the same values, and the tool cannot change them.
 
    | Setting (German Moodle) | Value after the registration | Set it to |
@@ -536,7 +539,7 @@ one, until the old account is anonymized.
    the gradebook** (German: *<Toolname> erlauben, Bewertungen
    hinzuzufügen*). Without the tick the activity has no grade.
 2. The tool must open in a **new window** (see
-   [§9](#9-requirements-on-your-lms)). In Moodle 4.5 teachers cannot choose
+   [§9](#9-requirements-on-your-lms)). In Moodle 4.5 and 5.3 teachers cannot choose
    this per activity. The activity uses the tool's default launch container,
    which the Moodle administration sets (see [§6a](#6a-one-link-registration-dynamic-registration)).
    In ILIAS, set the object's launch option to **New window**.
@@ -1051,7 +1054,7 @@ fixed retention period instead, name it and we record it in the contract.
   the tool in a new window, where the same launch continues (a single-use
   ticket, valid for two minutes); nothing is written before that. To skip the
   click, Moodle: set the tool's *Default launch container* to **New window**
-  (Moodle 4.5 sets *Embed, without blocks* for every tool registered by
+  (Moodle 4.5 and 5.3 set *Embed, without blocks* for every tool registered by
   link, and teachers cannot change it per activity); OpenOlat: set the
   element's *Anzeige* to *Neues Fenster öffnen*.
 - **Tool visible to teachers.** Moodle: set *Tool configuration usage* to
@@ -1093,7 +1096,8 @@ fixed retention period instead, name it and we record it in the contract.
   (`saltire.lti.app`): launch acceptance, account and activity creation, and
   negative cases. `alg:none` tokens, broken tokens and missing parameters all
   lead to a clean error page and no server error.
-- End-to-end validation was done on Moodle 4.5.12 and ILIAS 10.9, each through
+- End-to-end validation was done on Moodle 4.5.12, 4.5.16 and 5.3.2 and on ILIAS
+  10.9, each through
   the full loop: launch, consent, account, submission, correction, grade
   transfer, grade visible in the LMS.
 - **BenGER is not 1EdTech certified.** If certification is a procurement
@@ -1453,11 +1457,13 @@ we can reply with the documents instead of another round of questions.
 > Organisations-Admin. Das Panel zeigt sie beim Anlegen einer **Neuen
 > Anbindung** und später unter **Tool-Konfiguration**.
 >
-> - Tool-URL: `https://<tool-host>/api/lti/launch`
-> - Initiate-Login-URL: `https://<tool-host>/api/lti/login`
-> - Redirection-URI(s): `https://<tool-host>/api/lti/launch`
+> - Tool URL: `https://<tool-host>/api/lti/launch`
+> - Öffentlicher Schlüsseltyp: **Schlüsselsatz-URL**
+> - Öffentlicher Schlüsselsatz (Moodle 4.5) beziehungsweise Öffentliche
+>   Keyset-URL (Moodle 5.3): `https://<tool-host>/api/lti/jwks`
+> - Anmelde-URL: `https://<tool-host>/api/lti/login`
+> - Umleitungs-URI(s): `https://<tool-host>/api/lti/launch`
 >   (zeichengenau identisch)
-> - Öffentliches Schlüsselset: `https://<tool-host>/api/lti/jwks`
 > - LTI-Version: **1.3**
 > - Verwendung der Toolkonfiguration: **In Aktivitätsauswahl und als
 >   vorkonfiguriertes Tool anzeigen**
@@ -1465,14 +1471,16 @@ we can reply with the documents instead of another round of questions.
 > - Bewertungen aus dem Tool akzeptieren: **Immer**
 > - IMS LTI Aufgaben und Bewertung: **Service für die Synchronisation von
 >   Bewertungen und die Verwaltung der Spalten nutzen**
-> - Deep Linking (Inhaltsauswahl): **an**, dann wählen Lehrende die Klausur
->   schon beim Anlegen der Aktivität über „Inhalt auswählen“
+> - „Unterstützt Deep Linking (Content-Item Message)“: **an**, dann wählen
+>   Lehrende die Klausur schon beim Anlegen der Aktivität über „Inhalt
+>   auswählen“. Die „Inhalts-URL“ darf leer bleiben.
 > - Datenschutz: „Anwendername an Tool übergeben“ und „E-Mail des Anwenders
 >   an Tool übergeben“ auf **Immer**, für alle Personen. Die Konten tragen
 >   Name und E-Mail-Adresse aus Moodle, in der Anwendung erscheint ein
 >   Pseudonym.
 >
-> Anschließend die Tool-Details öffnen, **Client-ID** und **Deployment-ID**
+> Anschließend auf der Tool-Karte das Symbol „Konfigurationsdetails
+> anzeigen“ (Lupe) klicken, **Client-ID** und **Deployment-ID**
 > auslesen und an Ihren **Organisations-Admin** melden.
 >
 > **Bestehende Tools:** Beide Einstellungen stehen in der Konfiguration des
@@ -1489,7 +1497,7 @@ we can reply with the documents instead of another round of questions.
 > zurückgeschrieben werden. Steht das Tool noch auf „… an Dozierende
 > delegieren“, erscheint die Bewertung erst nach dem Haken bei **„<Toolname>
 > erlauben, Bewertungen hinzuzufügen“**. Den Startcontainer wählen Lehrende
-> in Moodle 4.5 nicht selbst. Er kommt aus den Einstellungen des Tools.
+> in Moodle 4.5 und 5.3 nicht selbst. Er kommt aus den Einstellungen des Tools.
 >
 > **Noten:** Die Spalte der Aktivität erhält die Endnote. Das ist die
 > Korrektur der Lehrenden, sonst die KI-Note, umgerechnet auf das Maximum der
@@ -1508,7 +1516,8 @@ we can reply with the documents instead of another round of questions.
 > Gewichtung setzen Sie die Gewichtung dieser Spalte ebenfalls auf 0. Wird
 > die Spalte neu angelegt, wiederholen Sie den Schritt.
 >
-> **Voraussetzungen:** Getestet ist Moodle 4.5. Moodle 5 ist anhand des
-> Quellcodes geprüft, aber nicht live getestet. Die JWKS-URL muss vom
+> **Voraussetzungen:** Getestet sind Moodle 4.5 (4.5.16) und Moodle 5.3
+> (5.3.2), auch das Upgrade von 4.5 auf 5.3 mit bestehender Anbindung. Nach
+> dem Upgrade ist nichts neu einzurichten. Die JWKS-URL muss vom
 > Moodle-Server aus über Port 443 erreichbar sein. Moodles ausgehende
 > curl-Sicherheit blockiert andere Ports standardmäßig.

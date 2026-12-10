@@ -1,6 +1,7 @@
 # Moodle-Administration: BenGER als LTI-Tool einbinden
 
-Für: die Moodle-Administration der Hochschule. Getestet mit Moodle 4.5.
+Für: die Moodle-Administration der Hochschule. Getestet mit Moodle 4.5 und 5.3; die
+Schritte sind in beiden Versionen gleich.
 Bezeichnungen in der deutschen Oberfläche, die englische steht in Klammern.
 Der Organisations-Admin schickt Ihnen einen Einladungslink. Er funktioniert
 einmal und gilt 14 Tage.
@@ -10,11 +11,12 @@ einmal und gilt 14 Tage.
 1. **Website-Administration** → **Plugins** → **Aktivitäten** → **Externes
    Tool** → **Tools verwalten** (*Site administration → Plugins → Activity
    modules → External tool → Manage tools*).
-2. Link bei **LTI Advantage hinzufügen** (*Add LTI Advantage*) einfügen →
-   **Hinzufügen**.
+2. Link in das Feld **Tool-URL** einfügen und auf **LTI Advantage
+   hinzufügen** (*Add LTI Advantage*) klicken. Nicht **Legacy LTI
+   hinzufügen**.
 3. Fragt Moodle nach einem vorhandenen Tool: **Als neues externes Tool
    registrieren** (*Register as a new external tool*).
-4. Das Tool erscheint als **Wartend** (*Pending*) → **Aktivieren**
+4. Das Tool erscheint als **Wartend** (*Pending*) → **aktivieren**
    (*Activate*).
 
 ## 2. Drei Einstellungen ändern
@@ -32,7 +34,7 @@ Prüfen, sonst nichts ändern:
 
 | Einstellung | Wert |
 |---|---|
-| Datenschutz: Name und E-Mail-Adresse an das Tool (*Share launcher's name with tool*, *Share launcher's email with tool*) | **Immer** (*Always*) |
+| Datenschutz: Anwendername an Tool übergeben, E-Mail des Anwenders an Tool übergeben (*Share launcher's name with tool*, *Share launcher's email with tool*) | **Immer** (*Always*) |
 | IMS LTI Aufgaben und Bewertung (*IMS LTI Assignment and Grade Services*) | **Service für die Synchronisation von Bewertungen und die Verwaltung der Spalten nutzen** (*Use this service for grade sync and column management*) |
 
 **Speichern**.
@@ -47,6 +49,13 @@ mit je einer Aktivität verknüpfen.
 
 **Fertig, wenn** der Organisations-Admin die Anbindung als **Anbindung
 aktiv** sieht. Weiter mit der [Anleitung für Lehrende](teacher.md).
+
+## Upgrade auf Moodle 5.3
+
+Die Anbindung bleibt beim Upgrade erhalten, solange die Moodle-Adresse gleich
+bleibt. Nichts neu registrieren. Wer das Tool manuell einrichten möchte,
+findet die Schritte in Variante 2 in
+[Anhang B der LMS-Dokumentation](../lms-integration.md#appendix-b-moodle-setup-sheet-german).
 
 ## Wenn etwas nicht klappt
 
