@@ -193,7 +193,7 @@ class CatalogModelCreate(_EntryFields):
         ...,
         description=(
             "The provider's API model id, sent as `model` with every call "
-            "(for example `Qwen/Qwen4-35B-A3B` on DeepInfra). Must not be in use "
+            "(for example `Qwen/Qwen4-Max` on DeepInfra). Must not be in use "
             "and must not start with `custom-`."
         ),
     )

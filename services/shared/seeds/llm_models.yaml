@@ -2344,6 +2344,34 @@ models:
         source: https://deepinfra.com/Qwen/Qwen4-Max
         retrieved: '2026-11-26'
 
+  - id: Qwen/Qwen4-35B-A3B
+    name: Qwen 4 35B
+    description: First open-weight Qwen4 model, 35B MoE / 3B activated with vision encoder, thinking on by default, 1M context
+    provider: DeepInfra
+    model_type: chat
+    capabilities: [text-generation, reasoning, coding, multimodal]
+    is_active: true
+    input_cost_per_million: 0.06
+    output_cost_per_million: 0.36
+    # No reasoning knob is declared: the model card controls thinking through
+    # chat_template_kwargs.reasoning_effort (xhigh, high, low, off; default
+    # high), and how DeepInfra maps a reasoning_effort field for this model
+    # is not verified yet. Calls run at the default (thinking, effort high);
+    # DeepInfra returns the thinking in reasoning_content, which the provider
+    # records as the generation's reasoning.
+    recommended_parameters:
+      default:
+        max_tokens: 8000
+      generation:
+        # Model card, thinking mode (the default): temperature 1.0, top_p
+        # 0.95, top_k 20; the DeepInfra provider sends only temperature.
+        temperature: 1.0
+      evaluation:
+        temperature: 0.0
+      provenance:
+        source: https://huggingface.co/Qwen/Qwen4-35B-A3B#best-practices
+        retrieved: '2026-12-11'
+
   - id: Qwen/Qwen3.8-Max
     name: Qwen3.8 Max
     description: Qwen3.8 flagship (GA 2026-08-02), 256K context

@@ -72,9 +72,9 @@ then pay for.
 curl -X POST "$BENGER/api/admin/llm-models/models" \
   -H "Authorization: Bearer $BENGER_KEY" -H "Content-Type: application/json" \
   -d '{
-    "id": "Qwen/Qwen4-35B-A3B",
-    "name": "Qwen 4 35B A3B",
-    "description": "Qwen 4 open-weight MoE, 35B / 3B active, 1M context",
+    "id": "example-org/Example-Model-35B",
+    "name": "Example Model 35B",
+    "description": "Open-weight MoE, 35B / 3B active, 1M context",
     "provider": "DeepInfra",
     "capabilities": ["text-generation", "reasoning"],
     "input_cost_per_million": 0.2,
