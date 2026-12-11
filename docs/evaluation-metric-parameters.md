@@ -467,7 +467,7 @@ score = evaluator._compute_text_similarity(
 ## Support
 
 For questions or issues:
-1. Check the How-To guide in the app (available in English and German)
+1. Check the How-To guide in the app (available in German, English and French)
 2. Review `METRIC_PARAMETER_CONFIG_DESIGN.md` for design details
 3. Open a GitHub issue for bugs or feature requests
 
