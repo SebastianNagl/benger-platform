@@ -95,6 +95,30 @@
         "where"
       ]
     },
+    "notification-settings": {
+      "title": "How do I choose what I am notified about?",
+      "summary": "In the [notification settings](/settings/notifications) you switch every kind of notification on or off separately for the app (the bell at the top right) and for e-mail. There are also quiet hours and an e-mail digest.",
+      "steps": [
+        "Open the [notification settings](/settings/notifications), also reachable from the account menu.",
+        "For each kind switch *In-App* and *Email* on or off, for example finished runs, invitations, gradings of your submissions, *Released grading* or *Peer feedback*.",
+        "*Quiet Hours*: no notifications arrive during this time.",
+        "*Email Digest*: one summary instead of single e-mails, at the frequency, time and weekdays you choose."
+      ],
+      "tips": [
+        "E-mail notifications also arrive when the in-app notification of the same kind is off.",
+        "All your notifications are listed under [Notifications](/notifications)."
+      ],
+      "pitfalls": ["E-mail notifications need a verified e-mail address."],
+      "keywords": [
+        "notifications",
+        "email",
+        "bell",
+        "quiet hours",
+        "digest",
+        "unsubscribe"
+      ],
+      "links": ["Notification settings", "Notifications"]
+    },
     "org-context": {
       "title": "Why can't I see a project? Organizations and visibility",
       "summary": "A project belongs to an organization or is private. You see every project you can access through any of your memberships, all in one list and without switching. If one is missing, usually the membership or the group is missing.",
@@ -184,6 +208,20 @@
         "department"
       ]
     },
+    "real-names-for-admins": {
+      "title": "How do admins see real names instead of pseudonyms?",
+      "summary": "With the switch *Real names for admins* of the organization or of a group. While it is on, its admins see their members' real names and e-mail addresses wherever a pseudonym would appear. Everyone else keeps seeing pseudonyms.",
+      "steps": [
+        "Organization: [Users & organizations](/users-organizations) → pick the organization → switch on *Real names for admins*.",
+        "Group: open the group in the group management of the same page → *Real names for admins*. The admins of that group then see the real names of its members.",
+        "Where a real name shows only because of this switch, a note next to it says so."
+      ],
+      "tips": [
+        "The switch is off by default. Every change is recorded with person and time."
+      ],
+      "keywords": ["real names", "pseudonym", "names", "admins", "privacy"],
+      "links": ["Users & organizations"]
+    },
     "create-project": {
       "title": "How do I create a new project?",
       "summary": "Go to **Projects → New project** to start the project wizard. Give the project a name and type, tick the functions it needs, and the wizard shows only the matching steps.",
@@ -198,13 +236,20 @@
       "tips": [
         "The step chips at the top are clickable, so you can jump back to any earlier step.",
         "Everything except the name can be changed later on the project page. An empty step is not an error.",
-        "An exam project automatically gets the *Klausurlösung* labeling template, the AI grading (two evaluation methods) and immediate evaluation. Nothing to configure."
+        "For an exam the wizard sets up the *Klausurlösung* labeling template and the grading you choose under *Grading* in the *Evaluation* step, see [Evaluation methods](/how-to#evaluation-methods).",
+        "The wizard saves an exam as a draft while you work. After a reload or on another device you continue under *Unfinished projects* on the [New project](/projects/create) page. The draft stays private until you click *Create project*."
       ],
       "pitfalls": [
         "Only the project name is validated. A project without data or without a labeling template can be created, it is simply empty.",
         "If one sub-step fails during creation (e.g. the data import), the project still exists. Fix the problem on the project page instead of finishing the wizard again, or you end up with a second project."
       ],
-      "keywords": ["wizard", "setup"],
+      "keywords": [
+        "wizard",
+        "setup",
+        "draft",
+        "unfinished projects",
+        "continue"
+      ],
       "links": ["New project", "Choosing the project type"]
     },
     "project-kind": {
@@ -273,6 +318,32 @@
         "An unassigned task is invisible to annotators (no error, it is simply missing). Exams that students should solve via *Entdecken* need the *Open* mode."
       ],
       "keywords": ["assign", "assignment", "annotators", "limit", "progress"]
+    },
+    "questionnaires": {
+      "title": "How do I give participants or graders a questionnaire?",
+      "summary": "The *Questionnaires* card on the project page shows questionnaires at three moments: *Before the task*, *After submission* and *During grading*. They use the same XML syntax as the annotation interface.",
+      "steps": [
+        "Project page → card *Questionnaires* → pick the moment → switch on *Show questionnaire*.",
+        "Under *Questionnaire (XML)* write the questions (e.g. Likert, Rating, Choices, Number, TextArea), upload an `.xml` file or insert a template. The *Preview* shows the questionnaire as participants see it. It is checked when you save.",
+        "*How often*: before the task once per project or before every task, after submission after every submission, once per task or once per project, during grading after every graded submission or once per project.",
+        "With *Must be answered* off, the whole questionnaire can be skipped. Mark single required questions with `required=\"true\"`.",
+        "Download the answers with *Answers as CSV*."
+      ],
+      "tips": [
+        "Before the task: a time limit only starts after the questionnaire, also in Safe Exam Browser.",
+        "During grading the questionnaire asks for the grader's own view. It only appears after the grading is saved and does not affect the grade."
+      ],
+      "pitfalls": [
+        "If you change a questionnaire while someone is answering it, that person has to answer the new version."
+      ],
+      "keywords": [
+        "questionnaire",
+        "questionnaires",
+        "survey",
+        "likert",
+        "before the task",
+        "after submission"
+      ]
     },
     "timer-and-window": {
       "title": "How do I set a time limit or an access window?",
@@ -588,13 +659,15 @@
         "**Concurrent requests**: how many requests a generation run sends to this endpoint at the same time (2 when left empty). If your server handles only a few requests at once, enter that number. Further jobs then wait in BenGER's queue instead of running into their time limit at your server.",
         "**Request timeout (seconds)**: how long the endpoint may stay silent, before the answer starts or between two parts of it, before BenGER cancels the request (300 when left empty, 30 to 1500). BenGER streams the answer, so a slow model that keeps sending is not cut off; a timed-out request is retried once at most.",
         "Optionally reasoning parameters and cost per million tokens (for cost reports). **Test**, then save.",
-        "Sharing: in the model list set the visibility to organization or public. Only the endpoint definition is shared. Everyone stores their own key."
+        "Sharing: in the model list set the visibility to organization or public. Only the endpoint definition is shared. Everyone stores their own key.",
+        "As a judge: in an evaluation method with an LLM judge, pick the model under *Judge Model* in the section *Custom models*. The method then carries your model's name."
       ],
       "pitfalls": [
         "Addresses on internal networks (localhost, private IP ranges) are blocked for security reasons. The endpoint must be publicly reachable.",
         "Over `http://` instead of `https://` the key travels in clear text with every request.",
         "Custom models are configured conservatively: no guaranteed structured output. The run's seed is sent unless the model is registered with `parameter_constraints.seed.supported: false`; only declare that for an endpoint that rejects the `seed` field. For exam grading (judges) catalog models are more reliable.",
-        "Deleting only deactivates the model if results already reference it. It stays visible in old runs."
+        "Deleting only deactivates the model if results already reference it. It stays visible in old runs.",
+        "Without a stored key, a custom model is locked as a judge (*Locked without an API key*). Store it with *Add key*."
       ],
       "keywords": [
         "custom model",
@@ -603,7 +676,10 @@
         "ollama",
         "vllm",
         "base url",
-        "community models"
+        "community models",
+        "custom judge model",
+        "judge",
+        "self-hosted"
       ]
     },
     "bewertungsbogen-upload-format": {
@@ -650,19 +726,20 @@
     },
     "evaluation-methods": {
       "title": "Which evaluation methods exist and how do I configure them?",
-      "summary": "In the wizard (step *Evaluation*) or on the project page under **Evaluation configuration → Evaluation methods**. You tick methods, map a **prediction field** (what is scored) and a **reference field** (model solution) and pick the judge model for LLM judges.",
+      "summary": "In the wizard (step *Evaluation*) or on the project page under **Evaluation configuration → Evaluation methods**. *Add Evaluation* opens a dialog: pick the method, map a **prediction field** (what is scored) and a **reference field** (model solution), and pick the *Judge Model* for LLM judges. The same dialog edits a method later.",
       "steps": [
         "**Lexical**: Exact Match, BLEU, ROUGE, METEOR, chrF. Fast, compare wording with the reference.",
         "**Semantic**: Semantic Similarity, BERTScore, MoverScore. Compare meaning via embeddings. In immediate evaluation their results arrive a little after the other methods'.",
         "**Classification**: Accuracy, Precision, Recall, F1 for choice tasks.",
         "**LLM-as-Judge**: *Classic* (predefined dimensions), *Custom* (your own prompt and criteria), *Falllösung* (10 legal dimensions with grade points 0 to 18), *LLM Custom Rubric* (a per-task auto-generated grading sheet).",
-        "**Human grading**: *Korrektur (classic)* with comments and highlights, *Korrektur (case solution)* and *Korrektur (grading sheet)* on the same scheme as the respective judge. They unlock the **Human grading** page in the project.",
+        "**Human grading**: *Korrektur (classic)* with comments and highlights, *Korrektur (free)* with margin notes, an overall comment and a grade without a scheme, *Korrektur (case solution)* and *Korrektur (grading sheet)* on the same scheme as the respective judge. They unlock the **Human grading** page in the project.",
         "For every method: **prediction field** (e.g. `loesung` or *All model outputs*) and **reference field** (e.g. `task.musterloesung`). With several references the best match counts."
       ],
       "tips": [
-        "Exam projects automatically get **two** case-solution judges on two different models (e.g. *Notenpunkte (gpt-6.1-terra)* and *Notenpunkte (gpt-5.4-mini)*). Immediate grading runs exactly one of them. Batch evaluation runs both. This is intended.",
+        "For an exam you choose at the top of the *Evaluation* step under *Grading*: *Grading sheet + AI* (default: a judge grades along each task's grading sheet, graders fill in the same sheet), *Case solution + AI* (two case-solution judges on different models, immediate grading runs one of them, batch evaluation both) or *Human only* (along a grading sheet, along the case-solution dimensions or *Free*). This choice is part of the extended edition.",
         "Advanced settings (judge model, temperature, thinking budget, several judges as an ensemble, runs per judge) are on the project page after creation.",
-        "A custom rubric is entered on the *Custom LLM Judge* as criteria with description and maximum score. With a maximum score the judge scores all criteria in one pass."
+        "A custom rubric is entered on the *Custom LLM Judge* as criteria with description and maximum score. With a maximum score the judge scores all criteria in one pass.",
+        "As *Judge Model* you can also pick your own models (section *Custom models*), see [Connecting your own model](/how-to#custom-models). The method then carries the model's name."
       ],
       "pitfalls": [
         "A method with the **Batch only** badge does not run in immediate evaluation, only in batch evaluation.",
@@ -678,7 +755,11 @@
         "rouge",
         "prediction field",
         "reference field",
-        "grade points"
+        "grade points",
+        "judge model",
+        "Korrektur (free)",
+        "grading sheet + AI",
+        "human only"
       ],
       "links": ["Setting up API keys"]
     },
@@ -716,16 +797,88 @@
         "re-evaluate"
       ]
     },
+    "analyses": {
+      "title": "How do I analyse a variant experiment (analyses)?",
+      "summary": "*Analyses* treat a project as a controlled variant experiment: every task is a cell of a variant design, and an analysis run computes estimates with confidence intervals, equivalence tests and p-values adjusted for multiple testing. You set them up in the evaluation configuration and read the results on the evaluations page.",
+      "steps": [
+        "Design: project page → *Evaluation Configuration* → *Analyses* → *Import design* (JSON). Every task names its place in the design in `task.meta.benger_variant`. *Check* runs the assignment, balance and invariance checks, *Freeze* records the content hash and makes the tasks read-only.",
+        "Plan: *New plan* takes an analysis specification (JSON). The engine checks it on saving and records its hash.",
+        "Run: *Start run* from a saved plan, or *Start analysis* with a pasted specification. All runs are listed under [Runs](/runs) on the *Analyses* tab.",
+        "Results: [Evaluations](/evaluations) → result type *Analyses*. Pick a run, filter by system, estimand and family, and view the estimates as a forest plot, bar chart or table. Every run also has a page of its own with the specification, hashes and download.",
+        "In the project report the *Analyses* section shows selected runs as forest plots and tables with your own titles and texts."
+      ],
+      "tips": [
+        "Answers can be coded first (regex sets, coders or a judge model's codes). The codes feed the analyses as measures."
+      ],
+      "pitfalls": [
+        "No analysis can run without an imported variant design. Import one first.",
+        "A changed specification gets a new hash. Runs that have already started keep their specification and hash."
+      ],
+      "keywords": [
+        "analysis",
+        "analyses",
+        "variant experiment",
+        "variant design",
+        "estimate",
+        "forest plot",
+        "equivalence test",
+        "p-value",
+        "analysis plan"
+      ]
+    },
     "korrektur-review": {
       "title": "How do humans grade submissions (human grading) and what is the review workflow?",
       "summary": "**Human grading** is the grading of submissions by people on the case-solution scheme, a custom rubric or with comments. It is enabled via the *Korrektur (…)* methods and used via the quick action **Human grading**. **Review** is a checking phase in which annotations are reviewed before finalization.",
       "steps": [
-        "Enable grading: pick the method *Korrektur (case solution)*, *Korrektur (grading sheet)* or *Korrektur (classic)*. Inside the method you set the queue (who grades what), blind grading (hide other assessments) and a time limit.",
+        "Enable grading: pick the method *Korrektur (case solution)*, *Korrektur (grading sheet)*, *Korrektur (free)* or *Korrektur (classic)*. *Korrektur (free)* needs no grading scheme: margin notes, an overall comment and one grade in grade points (0 to 18). Inside the method you set the queue (who grades what), blind grading (hide other assessments) and a time limit.",
         "Grade: project page → **Human grading** → next submission. Points per dimension, overall assessment and improvement tips, optional margin notes.",
         "Annotators see their grading under **My tasks**, students under *Feedback* in the exam. A human grade overrides the AI grade on the leaderboard and in the learning platform.",
         "Review: project page → *Annotation workflow & behavior* → **Enable review phase**, mode *Direct correction*, *Independent review* or *Both*. Used via the quick action **Review workflow**."
       ],
-      "keywords": ["grading", "human evaluation", "review", "feedback", "blind"]
+      "keywords": [
+        "grading",
+        "human evaluation",
+        "review",
+        "feedback",
+        "blind",
+        "Korrektur (free)",
+        "release",
+        "peer grading"
+      ],
+      "tips": [
+        "Whether a saved grading reaches participants at once or only after your release is a project setting, see [Holding back gradings](/how-to#grading-release).",
+        "Participants can also grade each other, see [Peer grading](/how-to#peer-grading). Those gradings do not count toward the grade."
+      ]
+    },
+    "grading-release": {
+      "title": "How do I hold back gradings until a teacher releases them?",
+      "summary": "For each project you decide whether AI gradings and human gradings reach participants at once or only after a teacher releases them. You review held AI gradings in *AI grading* and release held human gradings in *Human grading*.",
+      "steps": [
+        "Set it up: project page → *Evaluation Configuration* → *Evaluation Settings*, section *Release*. Under *AI gradings* pick *Release gradings immediately* or *Only after review by a teacher*. Under *Human grading* pick *Release immediately* or *Only after a teacher releases it (at the press of a button)*. The project wizard offers the same choices in the *Settings* step.",
+        "Review AI gradings: the quick action *AI grading* shows how many gradings are open. There you read each grading, change text and points if needed and use *Mark as checked*. *Release checked* or *Release all* sends them to the participants.",
+        "Release human gradings: in *Human grading* every saved grading that is still held shows *Waits for release*. Release it on its own with *Release* or together with *Release all*.",
+        "Once released, participants see the grading, get one notification (*Released grading*) and the grade goes to the learning platform if the exam is linked there."
+      ],
+      "tips": [
+        "While a re-grading waits for release, participants keep seeing the grading released last. Teachers see the draft next to it.",
+        "When a task's grading sheet or a method's grading scheme changes after grading, *AI grading* marks the affected gradings as outdated. *Re-grade* creates new drafts that you release again.",
+        "Participants decide themselves in their notification settings whether they are told about released gradings."
+      ],
+      "pitfalls": [
+        "Switching to *Release immediately* later does not release gradings that are already held. Release them in the grading view.",
+        "The review pages and release at the press of a button are part of the extended edition."
+      ],
+      "keywords": [
+        "release",
+        "hold back",
+        "draft",
+        "AI grading",
+        "review feedback",
+        "re-grade",
+        "outdated",
+        "waits for release"
+      ],
+      "links": ["Human grading", "Notification settings"]
     },
     "reports-learning-stats": {
       "title": "What do reports and learning statistics show?",
@@ -740,10 +893,21 @@
       "title": "What do the leaderboards show?",
       "summary": "**Leaderboards** rank LLMs, human annotators and AI co-creation.",
       "steps": [
-        "**Leaderboards** ([Leaderboards](/leaderboards)): tabs *Human annotators*, *AI co-creation* and *LLMs*. Metric and time frame selectable, default is grade points. The LLM list hides models with fewer than 50 generations or evaluations until you switch off *Statistical relevance*.",
+        "[Leaderboards](/leaderboards): tabs *Human Annotators*, *Co-Creation* and *LLMs*. The lists are updated every hour.",
+        "On the LLM list, *Filters* opens the choices: *All Projects* or single projects, *All Eval Types* or single ones, the metric (default grade points), the period and, for metrics that add up, *Average* or *Sum*. The search finds models and providers.",
+        "*Statistical relevance* hides models with too few generations or evaluations. With it off, *Catalog coverage* also shows catalog models without data.",
+        "Clicking a model opens its overview: per project and metric the mean with confidence interval and sample size, across every project you can see.",
         "Custom models only appear on the LLM leaderboard when they are public."
       ],
-      "keywords": ["leaderboard", "ranking"]
+      "keywords": [
+        "leaderboard",
+        "ranking",
+        "filters",
+        "project filter",
+        "evaluation type",
+        "statistical relevance",
+        "catalog coverage"
+      ]
     },
     "lti-setup": {
       "title": "How do I connect our organization to Moodle, ILIAS or OpenOlat (LTI)?",
@@ -1527,6 +1691,50 @@
         "Linking an exam collection",
         "Grades do not arrive in Moodle, ILIAS or OpenOlat",
         "Grades and the learning platform"
+      ]
+    },
+    "peer-grading": {
+      "title": "How do participants grade each other (peer grading)?",
+      "summary": "With *Peer grading*, participants grade other people's submissions right after their own, anonymously and on the project's grading form. The person graded sees it at once as a grading by a fellow student. It does not count toward the grade.",
+      "steps": [
+        "Switch it on: project page → section *Human grading* → *Turn on peer grading*. Only admins can do this.",
+        "*How participants get submissions*: choose themselves, get them assigned, or both. Also set *Submissions per person and task* and *Peers per submission at most*.",
+        "Participants first submit their own work and then grade other submissions. The person graded gets the *Peer feedback* notification.",
+        "Teachers see in the grading view how far participants are with their peer gradings and can adopt a peer grading for their own grading."
+      ],
+      "tips": ["A newer peer grading never hides a teacher's grade."],
+      "pitfalls": [
+        "Someone who has already graded other submissions can no longer withdraw their own submission. Only the teacher can do that then.",
+        "Peer grading is part of the extended edition."
+      ],
+      "keywords": [
+        "peer grading",
+        "peer review",
+        "grade each other",
+        "fellow students",
+        "peer feedback"
+      ],
+      "links": ["Human grading"]
+    },
+    "report-a-problem": {
+      "title": "How do I report a problem?",
+      "summary": "With *Report a problem* in the account menu, the footer or on the error page. Describe briefly what happened and attach a screenshot if you like. Technical details about the page go with it, and you see them before sending.",
+      "steps": [
+        "Open *Report a problem* and describe what went wrong and what you expected.",
+        "Optionally pick a screenshot or paste one with Ctrl+V (PNG, JPEG or WebP, up to 5 MB), and give an e-mail address if we may contact you about the report.",
+        "Under *What is attached* you see the technical details: page address without query values, browser, screen size, language, time zone, versions, active features, recent errors, failed requests and page changes. Then *Send report*."
+      ],
+      "tips": [
+        "Passwords, cookies and form contents are never sent.",
+        "Superadmins see every report under *Problem reports*, newest first."
+      ],
+      "keywords": [
+        "report a problem",
+        "bug",
+        "bug report",
+        "feedback",
+        "support",
+        "screenshot"
       ]
     }
   }

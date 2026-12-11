@@ -13,6 +13,7 @@ import {
   ALL_NETWORK_ENTRY_IDS,
   OUR_GROUP,
   OUR_PAPER_LINKS,
+  PUBLICATIONS_SECTION_IDS,
   RELATED_GROUPS,
   RELATED_PUBLICATIONS,
   SIMILAR_PROJECTS,
@@ -118,7 +119,14 @@ describe('PublicationsPage', () => {
   it('links every section from the table of contents', () => {
     render(<PublicationsPage />)
     const toc = screen.getByTestId('publications-toc')
-    for (const id of ['ours', 'related', 'projects', 'groups']) {
+    // The nav-bar search deep-links these ids (lib/search/sections.ts).
+    expect(PUBLICATIONS_SECTION_IDS).toEqual([
+      'ours',
+      'related',
+      'projects',
+      'groups',
+    ])
+    for (const id of PUBLICATIONS_SECTION_IDS) {
       expect(toc.querySelector(`a[href="#${id}"]`)).toBeInTheDocument()
       expect(screen.getByTestId(`publications-${id}`)).toHaveAttribute('id', id)
     }

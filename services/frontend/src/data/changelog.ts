@@ -16,6 +16,11 @@ import {
  */
 export const PLATFORM_CHANGELOG: ChangelogEntry[] = [
   {
+    id: '2026-12-11-search-all-content',
+    date: '2026-12-11',
+    audience: 'benger',
+  },
+  {
     id: '2026-12-04-wizard-instructions-switch',
     date: '2026-12-04',
     audience: 'benger',

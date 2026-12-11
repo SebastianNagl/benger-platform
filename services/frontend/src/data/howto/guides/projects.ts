@@ -27,6 +27,10 @@ export const PROJECT_GUIDES: HowToGuide[] = [
     category: 'projects',
   },
   {
+    id: 'questionnaires',
+    category: 'projects',
+  },
+  {
     id: 'timer-and-window',
     category: 'projects',
   },

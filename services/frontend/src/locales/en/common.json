@@ -5362,149 +5362,301 @@
       "administration": "Administration",
       "knowledge": "Knowledge",
       "howto": "Guide",
-      "organizations": "Organization"
+      "organizations": "Organization",
+      "legal": "Legal"
     },
     "pages": {
-      "landing": {
-        "title": "Landing Page",
-        "description": "BenGER - Benchmark for German Law"
-      },
       "dashboard": {
         "title": "Dashboard",
-        "description": "Your personal dashboard and overview"
-      },
-      "about": {
-        "title": "About",
-        "description": "Learn about BenGER and its mission for legal language models"
+        "description": "Your personal dashboard and overview",
+        "keywords": ["overview", "home", "start page"]
       },
       "architecture": {
-        "title": "Architecture",
-        "description": "Technical architecture and design of the BenGER project"
+        "description": "Technical architecture and design of the BenGER project",
+        "keywords": ["architecture", "technology", "system design"]
       },
       "publications": {
-        "title": "Publications & network",
-        "description": "Our publications, related legal benchmarks, similar projects and research groups"
+        "description": "Our publications, related legal benchmarks, similar projects and research groups",
+        "keywords": [
+          "publications",
+          "papers",
+          "network",
+          "research groups",
+          "related benchmarks"
+        ]
       },
       "projects": {
         "title": "Projects",
         "description": "Browse and manage annotation projects for legal text analysis",
-        "noDescription": "No description"
+        "noDescription": "No description",
+        "keywords": ["projects", "project", "exam", "flashcard deck"]
       },
       "createProject": {
         "title": "Create Project",
-        "description": "Create new annotation projects with custom configurations"
+        "description": "Create new annotation projects with custom configurations",
+        "keywords": ["new project", "create", "wizard", "exam", "draft"]
       },
       "dataManagement": {
         "title": "Data Management",
-        "description": "Manage uploads, view datasets, and generate synthetic data"
-      },
-      "dataFormats": {
-        "title": "Data Formats",
-        "description": "JSON structure guide for uploading data to BenGER tasks"
-      },
-      "evaluation": {
-        "title": "Evaluation",
-        "description": "View evaluation results and run model evaluations"
+        "description": "Manage uploads, view datasets, and generate synthetic data",
+        "keywords": ["data", "upload", "import", "export", "csv", "json"]
       },
       "evaluations": {
         "title": "Evaluations",
-        "description": "View and manage model evaluation results"
+        "description": "View and manage model evaluation results",
+        "keywords": [
+          "evaluation",
+          "metrics",
+          "judge",
+          "analyses",
+          "agreement",
+          "results"
+        ]
       },
       "profile": {
         "title": "User Profile",
-        "description": "Manage your profile and account settings"
+        "description": "Manage your profile and account settings",
+        "keywords": [
+          "profile",
+          "account",
+          "pseudonym",
+          "password",
+          "language",
+          "interface"
+        ]
       },
       "userManagement": {
         "title": "User Management",
-        "description": "Manage users, roles, and permissions"
+        "description": "Manage users, roles, and permissions",
+        "keywords": ["user management", "admin", "users"]
       },
       "reports": {
         "title": "Reports",
-        "description": "View and generate reports for annotation projects"
+        "description": "View and generate reports for annotation projects",
+        "keywords": [
+          "report",
+          "project report",
+          "pdf",
+          "csv",
+          "export",
+          "publish"
+        ]
       },
       "leaderboards": {
         "title": "Leaderboards",
-        "description": "View model performance rankings and comparisons"
+        "description": "View model performance rankings and comparisons",
+        "keywords": [
+          "leaderboard",
+          "ranking",
+          "annotators",
+          "llm",
+          "co-creation"
+        ]
       },
       "generations": {
         "title": "Generations",
-        "description": "Generate LLM responses for project data"
+        "description": "Generate LLM responses for project data",
+        "keywords": [
+          "generation",
+          "generations",
+          "llm",
+          "prompt",
+          "models",
+          "answers"
+        ]
       },
       "howTo": {
-        "title": "How-To",
-        "description": "Guides and tutorials for using BenGER effectively"
+        "description": "Guides and tutorials for using BenGER effectively",
+        "keywords": ["how-to", "help", "faq", "guide", "tutorial"]
       },
       "organizations": {
         "title": "Organizations",
-        "description": "Manage organizations and user assignments"
+        "description": "Manage organizations and user assignments",
+        "keywords": [
+          "manage organization",
+          "members",
+          "roles",
+          "groups",
+          "api keys",
+          "invitation",
+          "lti"
+        ]
       },
       "models": {
         "title": "LLM Models",
-        "description": "Browse available language models and their configurations"
+        "description": "Browse available language models and their configurations",
+        "keywords": [
+          "models",
+          "llm",
+          "model catalog",
+          "custom models",
+          "byom",
+          "prices"
+        ]
       },
       "runs": {
         "title": "Runs",
-        "description": "All generation and evaluation runs with status and progress"
+        "description": "All generation and evaluation runs with status and progress",
+        "keywords": [
+          "runs",
+          "generation",
+          "evaluation",
+          "analysis",
+          "status",
+          "progress"
+        ]
       },
       "learningStats": {
         "title": "My learning statistics",
-        "description": "Due flashcards, open exams, score history and retention"
+        "description": "Due flashcards, open exams, score history and retention",
+        "keywords": [
+          "learning statistics",
+          "statistics",
+          "due",
+          "flashcards",
+          "exams",
+          "grade history"
+        ]
       },
       "changelog": {
-        "title": "Changelog",
-        "description": "What changed recently on the platform"
+        "description": "What changed recently on the platform",
+        "keywords": [
+          "what's new",
+          "news",
+          "updates",
+          "release notes",
+          "version"
+        ]
       },
       "archivedProjects": {
         "title": "Archived projects",
-        "description": "View and restore archived projects"
+        "description": "View and restore archived projects",
+        "keywords": ["archive", "archived", "archived projects", "restore"]
       },
       "deletedProjects": {
         "title": "Deleted projects",
-        "description": "Restore or permanently delete projects"
+        "description": "Restore or permanently delete projects",
+        "keywords": ["deleted projects", "trash", "restore"]
       },
       "humanLikert": {
         "title": "Human evaluation (Likert)",
-        "description": "Rate answers on a scale"
+        "description": "Rate answers on a scale",
+        "keywords": ["human evaluation", "likert", "scale", "rating"]
       },
       "humanPreference": {
         "title": "Human evaluation (preference)",
-        "description": "Compare two answers side by side"
+        "description": "Compare two answers side by side",
+        "keywords": ["human evaluation", "preference", "comparison", "a/b"]
       },
       "notifications": {
         "title": "Notifications",
-        "description": "All messages about runs, invitations and projects"
+        "description": "All messages about runs, invitations and projects",
+        "keywords": ["notifications", "inbox", "messages"]
       },
       "notificationSettings": {
         "title": "Notification settings",
-        "description": "Choose what you are informed about by email or in the app"
+        "description": "Choose what you are informed about by email or in the app",
+        "keywords": ["notifications", "settings", "email"]
       },
       "modelSettings": {
         "title": "API keys & models",
-        "description": "Store your own API keys for AI providers and register custom models"
+        "description": "Store your own API keys for AI providers and register custom models",
+        "keywords": [
+          "api key",
+          "api keys",
+          "provider",
+          "openai",
+          "anthropic",
+          "models"
+        ]
       },
       "usersOrganizations": {
         "title": "Users & organizations",
-        "description": "Members, roles, groups and invitations of your organizations"
+        "description": "Members, roles, groups and invitations of your organizations",
+        "keywords": [
+          "users",
+          "organizations",
+          "members",
+          "invite",
+          "invitation",
+          "groups",
+          "roles"
+        ]
       },
       "adminUsersOrganizations": {
         "title": "Users & organizations (admin)",
-        "description": "Manage every user and organization on the platform"
+        "description": "Manage every user and organization on the platform",
+        "keywords": ["admin", "users", "organizations"]
       },
       "lti": {
         "title": "LTI integrations",
-        "description": "Register and check Moodle, ILIAS and OpenOlat connections"
+        "description": "Register and check Moodle, ILIAS and OpenOlat connections",
+        "keywords": [
+          "lti",
+          "moodle",
+          "ilias",
+          "openolat",
+          "learning platform",
+          "registration"
+        ]
       },
       "rubricGenerationJobs": {
         "title": "Grading sheet generation jobs",
-        "description": "Generation jobs of grading sheets and why they failed"
+        "description": "Generation jobs of grading sheets and why they failed",
+        "keywords": ["grading sheet", "rubric", "generation jobs", "failures"]
       },
       "emailVerification": {
         "title": "Email verification",
-        "description": "Verification status of user accounts"
+        "description": "Verification status of user accounts",
+        "keywords": ["email", "verification", "verify"]
       },
       "adminAccessKeys": {
         "title": "All API access keys",
-        "description": "Review and block the access keys of every organization and person"
+        "description": "Review and block the access keys of every organization and person",
+        "keywords": ["api access", "access keys", "token", "revoke", "usage"]
+      },
+      "notificationAnalytics": {
+        "keywords": ["statistics", "notifications", "analytics"]
+      },
+      "featureFlags": {
+        "keywords": [
+          "feature flags",
+          "features",
+          "extensions",
+          "switch on",
+          "switch off"
+        ]
+      },
+      "bugReports": {
+        "keywords": [
+          "report a problem",
+          "problem reports",
+          "bugs",
+          "bug reports"
+        ]
+      },
+      "testNotifications": {
+        "keywords": ["test", "notifications", "sample"]
+      },
+      "imprint": {
+        "description": "Provider, contact, representation and disclaimers of BenGER",
+        "keywords": [
+          "imprint",
+          "legal notice",
+          "provider",
+          "contact",
+          "disclaimer"
+        ]
+      },
+      "dataProtection": {
+        "description": "Which data BenGER processes, how long it is kept and which rights you have",
+        "keywords": [
+          "privacy",
+          "data protection",
+          "gdpr",
+          "cookies",
+          "personal data"
+        ]
       }
     },
     "noResults": "Nothing found for"

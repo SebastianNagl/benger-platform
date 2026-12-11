@@ -9,14 +9,15 @@ import { useI18n } from '@/contexts/I18nContext'
 import {
   OUR_GROUP,
   OUR_PAPER_LINKS,
+  PUBLICATIONS_SECTION_IDS,
   RELATED_GROUPS,
   RELATED_PUBLICATIONS,
   SIMILAR_PROJECTS,
   type NetworkLink,
+  type PublicationsSectionId,
   type RelatedPublication,
 } from '@/data/publicationsNetwork'
-
-const SECTION_IDS = ['ours', 'related', 'projects', 'groups'] as const
+import { useScrollToHash } from '@/hooks/useScrollToHash'
 
 const externalLink = {
   target: '_blank',
@@ -32,6 +33,8 @@ const externalLink = {
  */
 export default function PublicationsPage() {
   const { t } = useI18n()
+  // Deep links (/publications#related) from the nav-bar search or a reload.
+  useScrollToHash()
   const ourPublications = useNewsItems().filter(
     (item) => item.type === 'publication',
   )
@@ -95,7 +98,7 @@ export default function PublicationsPage() {
     </li>
   )
 
-  const sectionHeading = (id: (typeof SECTION_IDS)[number]) => (
+  const sectionHeading = (id: PublicationsSectionId) => (
     <>
       <h2 className="text-2xl font-bold tracking-tight text-zinc-900 dark:text-white">
         {t(`publicationsNetwork.sections.${id}.title`)}
@@ -131,7 +134,7 @@ export default function PublicationsPage() {
           data-testid="publications-toc"
         >
           <ul className="sticky top-24 space-y-1.5 border-l border-zinc-200 pl-3 text-sm dark:border-zinc-800">
-            {SECTION_IDS.map((id) => (
+            {PUBLICATIONS_SECTION_IDS.map((id) => (
               <li key={id}>
                 <a
                   href={`#${id}`}

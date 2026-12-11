@@ -3,6 +3,8 @@
  */
 
 import { render, screen, within } from '@testing-library/react'
+
+import { DATA_PROTECTION } from '@/data/legal'
 import DataProtectionPage from '../page'
 
 const mockTexts: Record<string, string> = {}
@@ -100,6 +102,21 @@ describe('DataProtectionPage', () => {
   it('should render lead paragraph', () => {
     render(<DataProtectionPage />)
     expect(screen.getByText('legal.dataProtection.lead')).toBeInTheDocument()
+  })
+
+  it('gives every heading the anchor the nav-bar search links to', () => {
+    const { container } = render(<DataProtectionPage />)
+    for (const section of DATA_PROTECTION.sections) {
+      const heading = container.querySelector(`#${section.id}`)
+      expect(heading?.tagName).toBe('H2')
+      expect(heading).toHaveTextContent(section.titleKey)
+      for (const block of section.blocks) {
+        if (!block.id) continue
+        const sub = container.querySelector(`#${block.id}`)
+        expect(sub?.tagName).toBe('H3')
+        expect(sub).toHaveTextContent(block.titleKey as string)
+      }
+    }
   })
 
   it('should wrap content in LegalPageWrapper', () => {

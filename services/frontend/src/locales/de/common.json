@@ -5363,149 +5363,311 @@
       "administration": "Verwaltung",
       "knowledge": "Wissen",
       "howto": "Anleitung",
-      "organizations": "Organisation"
+      "organizations": "Organisation",
+      "legal": "Rechtliches"
     },
     "pages": {
-      "landing": {
-        "title": "Startseite",
-        "description": "BenGER - Benchmark für Deutsches Recht"
-      },
       "dashboard": {
         "title": "Dashboard",
-        "description": "Dein persönliches Dashboard und Übersicht"
-      },
-      "about": {
-        "title": "Über uns",
-        "description": "Erfahre mehr über BenGER und seine Mission für juristische Sprachmodelle"
+        "description": "Dein persönliches Dashboard und Übersicht",
+        "keywords": ["Übersicht", "Startseite", "Start"]
       },
       "architecture": {
-        "title": "Architektur",
-        "description": "Technische Architektur und Design des BenGER-Projekts"
+        "description": "Technische Architektur und Design des BenGER-Projekts",
+        "keywords": ["Architektur", "Technik", "Aufbau", "Systemaufbau"]
       },
       "publications": {
-        "title": "Publikationen & Netzwerk",
-        "description": "Unsere Publikationen, verwandte Legal-Benchmarks, ähnliche Projekte und Forschungsgruppen"
+        "description": "Unsere Publikationen, verwandte Legal-Benchmarks, ähnliche Projekte und Forschungsgruppen",
+        "keywords": [
+          "Publikationen",
+          "Paper",
+          "Veröffentlichungen",
+          "Netzwerk",
+          "Forschungsgruppen",
+          "verwandte Benchmarks"
+        ]
       },
       "projects": {
         "title": "Projekte",
         "description": "Durchsuche und verwalte Annotationsprojekte für juristische Textanalyse",
-        "noDescription": "Keine Beschreibung"
+        "noDescription": "Keine Beschreibung",
+        "keywords": ["Projekte", "Projekt", "Klausur", "Kartenstapel"]
       },
       "createProject": {
         "title": "Projekt erstellen",
-        "description": "Erstelle neue Annotationsprojekte mit benutzerdefinierten Konfigurationen"
+        "description": "Erstelle neue Annotationsprojekte mit benutzerdefinierten Konfigurationen",
+        "keywords": [
+          "neues Projekt",
+          "anlegen",
+          "erstellen",
+          "Assistent",
+          "Klausur",
+          "Entwurf"
+        ]
       },
       "dataManagement": {
         "title": "Datenmanagement",
-        "description": "Verwalte Uploads, sieh Datensätze ein und generiere synthetische Daten"
-      },
-      "dataFormats": {
-        "title": "Datenformate",
-        "description": "JSON-Strukturleitfaden für das Hochladen von Daten zu BenGER-Aufgaben"
-      },
-      "evaluation": {
-        "title": "Evaluierung",
-        "description": "Sieh Evaluierungsergebnisse ein und führe Modell-Evaluierungen durch"
+        "description": "Verwalte Uploads, sieh Datensätze ein und generiere synthetische Daten",
+        "keywords": ["Daten", "hochladen", "Import", "Export", "CSV", "JSON"]
       },
       "evaluations": {
         "title": "Evaluierungen",
-        "description": "Evaluierungsergebnisse anzeigen und verwalten"
+        "description": "Evaluierungsergebnisse anzeigen und verwalten",
+        "keywords": [
+          "Evaluation",
+          "Evaluierung",
+          "Bewertung",
+          "Metriken",
+          "Judge",
+          "Analysen",
+          "Übereinstimmung"
+        ]
       },
       "profile": {
         "title": "Benutzerprofil",
-        "description": "Verwalte dein Profil und deine Kontoeinstellungen"
+        "description": "Verwalte dein Profil und deine Kontoeinstellungen",
+        "keywords": [
+          "Profil",
+          "Konto",
+          "Pseudonym",
+          "Passwort",
+          "Sprache",
+          "Oberfläche"
+        ]
       },
       "userManagement": {
         "title": "Benutzerverwaltung",
-        "description": "Verwalte Benutzer, Rollen und Berechtigungen"
+        "description": "Verwalte Benutzer, Rollen und Berechtigungen",
+        "keywords": ["Benutzerverwaltung", "Admin", "Benutzer"]
       },
       "reports": {
         "title": "Berichte",
-        "description": "Berichte für Annotierungsprojekte anzeigen und erstellen"
+        "description": "Berichte für Annotierungsprojekte anzeigen und erstellen",
+        "keywords": [
+          "Berichte",
+          "Bericht",
+          "Projektbericht",
+          "PDF",
+          "CSV",
+          "Export",
+          "veröffentlichen"
+        ]
       },
       "leaderboards": {
         "title": "Bestenlisten",
-        "description": "Modell-Performance-Rankings und Vergleiche anzeigen"
+        "description": "Modell-Performance-Rankings und Vergleiche anzeigen",
+        "keywords": [
+          "Bestenliste",
+          "Rangliste",
+          "Ranking",
+          "Annotierende",
+          "LLM",
+          "Co-Creation"
+        ]
       },
       "generations": {
         "title": "Generierungen",
-        "description": "LLM-Antworten für Projektdaten generieren"
+        "description": "LLM-Antworten für Projektdaten generieren",
+        "keywords": [
+          "Generierung",
+          "Generierungen",
+          "LLM",
+          "Prompt",
+          "Modelle",
+          "Antworten"
+        ]
       },
       "howTo": {
-        "title": "Anleitung",
-        "description": "Anleitungen und Tutorials zur effektiven Nutzung von BenGER"
+        "description": "Anleitungen und Tutorials zur effektiven Nutzung von BenGER",
+        "keywords": ["Anleitung", "Anleitungen", "Hilfe", "FAQ", "Tutorial"]
       },
       "organizations": {
         "title": "Organisationen",
-        "description": "Organisationen und Benutzerzuweisungen verwalten"
+        "description": "Organisationen und Benutzerzuweisungen verwalten",
+        "keywords": [
+          "Organisation verwalten",
+          "Mitglieder",
+          "Rollen",
+          "Gruppen",
+          "API-Schlüssel",
+          "Einladung",
+          "LTI"
+        ]
       },
       "models": {
         "title": "LLM Modelle",
-        "description": "Verfügbare Sprachmodelle und ihre Konfigurationen durchsuchen"
+        "description": "Verfügbare Sprachmodelle und ihre Konfigurationen durchsuchen",
+        "keywords": [
+          "Modelle",
+          "LLM",
+          "Modellkatalog",
+          "eigene Modelle",
+          "BYOM",
+          "Preise"
+        ]
       },
       "runs": {
         "title": "Läufe",
-        "description": "Alle Generierungs- und Evaluationsläufe mit Status und Fortschritt"
+        "description": "Alle Generierungs- und Evaluationsläufe mit Status und Fortschritt",
+        "keywords": [
+          "Läufe",
+          "Generierung",
+          "Evaluation",
+          "Analyse",
+          "Status",
+          "Fortschritt"
+        ]
       },
       "learningStats": {
         "title": "Meine Lernstatistik",
-        "description": "Fällige Karteikarten, offene Klausuren, Notenverlauf und Behaltensrate"
+        "description": "Fällige Karteikarten, offene Klausuren, Notenverlauf und Behaltensrate",
+        "keywords": [
+          "Lernstatistik",
+          "Statistik",
+          "fällig",
+          "Karteikarten",
+          "Klausuren",
+          "Notenverlauf"
+        ]
       },
       "changelog": {
-        "title": "Änderungen",
-        "description": "Was sich zuletzt auf der Plattform geändert hat"
+        "description": "Was sich zuletzt auf der Plattform geändert hat",
+        "keywords": ["Änderungen", "Neuigkeiten", "Neu", "Updates", "Version"]
       },
       "archivedProjects": {
         "title": "Archivierte Projekte",
-        "description": "Archivierte Projekte ansehen und wiederherstellen"
+        "description": "Archivierte Projekte ansehen und wiederherstellen",
+        "keywords": [
+          "Archiv",
+          "archiviert",
+          "archivierte Projekte",
+          "wiederherstellen"
+        ]
       },
       "deletedProjects": {
         "title": "Gelöschte Projekte",
-        "description": "Gelöschte Projekte wiederherstellen oder endgültig löschen"
+        "description": "Gelöschte Projekte wiederherstellen oder endgültig löschen",
+        "keywords": ["gelöschte Projekte", "Papierkorb", "wiederherstellen"]
       },
       "humanLikert": {
         "title": "Menschliche Bewertung (Likert)",
-        "description": "Antworten auf einer Skala bewerten"
+        "description": "Antworten auf einer Skala bewerten",
+        "keywords": ["menschliche Bewertung", "Likert", "Skala"]
       },
       "humanPreference": {
         "title": "Menschliche Bewertung (Präferenz)",
-        "description": "Zwei Antworten direkt vergleichen"
+        "description": "Zwei Antworten direkt vergleichen",
+        "keywords": ["menschliche Bewertung", "Präferenz", "Vergleich", "A/B"]
       },
       "notifications": {
         "title": "Benachrichtigungen",
-        "description": "Alle Mitteilungen zu Läufen, Einladungen und Projekten"
+        "description": "Alle Mitteilungen zu Läufen, Einladungen und Projekten",
+        "keywords": ["Benachrichtigungen", "Mitteilungen", "Posteingang"]
       },
       "notificationSettings": {
         "title": "Benachrichtigungseinstellungen",
-        "description": "Festlegen, worüber du per E-Mail oder in der App informiert wirst"
+        "description": "Festlegen, worüber du per E-Mail oder in der App informiert wirst",
+        "keywords": ["Benachrichtigungen", "Einstellungen", "E-Mail"]
       },
       "modelSettings": {
         "title": "API-Schlüssel & Modelle",
-        "description": "Eigene API-Schlüssel für KI-Anbieter hinterlegen und eigene Modelle registrieren"
+        "description": "Eigene API-Schlüssel für KI-Anbieter hinterlegen und eigene Modelle registrieren",
+        "keywords": [
+          "API-Schlüssel",
+          "Schlüssel",
+          "Anbieter",
+          "Modelle",
+          "eigene Modelle"
+        ]
       },
       "usersOrganizations": {
         "title": "Benutzer & Organisationen",
-        "description": "Mitglieder, Rollen, Gruppen und Einladungen deiner Organisationen"
+        "description": "Mitglieder, Rollen, Gruppen und Einladungen deiner Organisationen",
+        "keywords": [
+          "Benutzer",
+          "Organisationen",
+          "Mitglieder",
+          "einladen",
+          "Einladung",
+          "Gruppen",
+          "Rollen"
+        ]
       },
       "adminUsersOrganizations": {
         "title": "Benutzer & Organisationen (Admin)",
-        "description": "Alle Benutzer und Organisationen der Plattform verwalten"
+        "description": "Alle Benutzer und Organisationen der Plattform verwalten",
+        "keywords": ["Admin", "Benutzer", "Organisationen"]
       },
       "lti": {
         "title": "LTI-Integrationen",
-        "description": "Anbindungen an Moodle, ILIAS und OpenOlat registrieren und prüfen"
+        "description": "Anbindungen an Moodle, ILIAS und OpenOlat registrieren und prüfen",
+        "keywords": [
+          "LTI",
+          "Moodle",
+          "ILIAS",
+          "OpenOlat",
+          "Lernplattform",
+          "Registrierung"
+        ]
       },
       "rubricGenerationJobs": {
         "title": "Erzeugungsaufträge für Bewertungsbögen",
-        "description": "Erzeugungsaufträge für Bewertungsbögen und warum sie fehlschlugen"
+        "description": "Erzeugungsaufträge für Bewertungsbögen und warum sie fehlschlugen",
+        "keywords": ["Bewertungsbogen", "Erzeugung", "Aufträge", "Fehler"]
       },
       "emailVerification": {
         "title": "E-Mail-Verifizierung",
-        "description": "Verifizierungsstatus von Benutzerkonten"
+        "description": "Verifizierungsstatus von Benutzerkonten",
+        "keywords": ["E-Mail", "Verifizierung", "bestätigen"]
       },
       "adminAccessKeys": {
         "title": "Alle API-Zugänge",
-        "description": "Zugangsschlüssel aller Organisationen und Personen prüfen und sperren"
+        "description": "Zugangsschlüssel aller Organisationen und Personen prüfen und sperren",
+        "keywords": [
+          "API-Zugänge",
+          "Zugangsschlüssel",
+          "Token",
+          "widerrufen",
+          "Nutzung"
+        ]
+      },
+      "notificationAnalytics": {
+        "keywords": ["Statistik", "Benachrichtigungen", "Auswertung"]
+      },
+      "featureFlags": {
+        "keywords": [
+          "Feature Flags",
+          "Funktionen",
+          "Erweiterungen",
+          "einschalten",
+          "ausschalten"
+        ]
+      },
+      "bugReports": {
+        "keywords": ["Problem melden", "Problemmeldungen", "Fehler", "Bug"]
+      },
+      "testNotifications": {
+        "keywords": ["Test", "Benachrichtigungen", "Beispiel"]
+      },
+      "imprint": {
+        "description": "Anbieter, Kontakt, Vertretung und Haftungshinweise von BenGER",
+        "keywords": [
+          "Impressum",
+          "Anbieter",
+          "Kontakt",
+          "Haftung",
+          "rechtliche Hinweise"
+        ]
+      },
+      "dataProtection": {
+        "description": "Welche Daten BenGER verarbeitet, wie lange sie gespeichert werden und welche Rechte du hast",
+        "keywords": [
+          "Datenschutz",
+          "DSGVO",
+          "Cookies",
+          "personenbezogene Daten",
+          "Privatsphäre"
+        ]
       }
     }
   },

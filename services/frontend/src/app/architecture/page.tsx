@@ -5,6 +5,7 @@ import { Breadcrumb } from '@/components/shared/Breadcrumb'
 import { ResponsiveContainer } from '@/components/shared/ResponsiveContainer'
 import { useI18n } from '@/contexts/I18nContext'
 import { ARCHITECTURE_SECTIONS } from '@/data/architecture'
+import { useScrollToHash } from '@/hooks/useScrollToHash'
 
 /**
  * /architecture — the platform's technical architecture, rendered from
@@ -13,6 +14,8 @@ import { ARCHITECTURE_SECTIONS } from '@/data/architecture'
  */
 export default function ArchitecturePage() {
   const { t } = useI18n()
+  // Deep links (/architecture#workers) from the nav-bar search or a reload.
+  useScrollToHash()
   const bulletsOf = (id: string): string[] => {
     const value = t(`architecture.sections.${id}.bullets`)
     return Array.isArray(value) ? value : []

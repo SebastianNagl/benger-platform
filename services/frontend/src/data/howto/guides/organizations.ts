@@ -19,4 +19,9 @@ export const ORGANIZATION_GUIDES: HowToGuide[] = [
     id: 'org-groups',
     category: 'organizations',
   },
+  {
+    id: 'real-names-for-admins',
+    category: 'organizations',
+    links: ['/users-organizations'],
+  },
 ]
