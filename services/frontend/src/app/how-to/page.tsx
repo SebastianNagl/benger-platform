@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
 
 import { GuideCard } from '@/components/howto'
 import { Breadcrumb } from '@/components/shared/Breadcrumb'
@@ -8,6 +8,7 @@ import { Button } from '@/components/shared/Button'
 import { ResponsiveContainer } from '@/components/shared/ResponsiveContainer'
 import { useI18n } from '@/contexts/I18nContext'
 import { usePublicApiEnabled } from '@/hooks/usePublicApiEnabled'
+import { useScrollToHash } from '@/hooks/useScrollToHash'
 import { useFeatureFlagStatus } from '@/lib/featureFlags'
 import { LEADERBOARDS } from '@/lib/featureFlags/platformFlags'
 import {
@@ -37,7 +38,6 @@ export default function HowToPage() {
   }
   const guides = filterAvailableGuides(useHowToGuides(), availability)
   const [category, setCategory] = useState<CategoryFilter>('all')
-  const scrolledTo = useRef<string | null>(null)
 
   const visible = useMemo(
     () =>
@@ -62,16 +62,7 @@ export default function HowToPage() {
 
   // Deep link (#guide-id): scroll once the guide exists. Extended guides
   // register after the first paint, so this waits for them too.
-  useEffect(() => {
-    if (typeof window === 'undefined') return
-    const hash = window.location.hash.replace(/^#/, '')
-    if (!hash || scrolledTo.current === hash) return
-    const el = document.getElementById(hash)
-    if (el) {
-      scrolledTo.current = hash
-      el.scrollIntoView({ block: 'start' })
-    }
-  }, [guides])
+  useScrollToHash(guides)
 
   return (
     <ResponsiveContainer size="xl" className="pt-8 pb-16">

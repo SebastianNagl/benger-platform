@@ -5,11 +5,10 @@ import {
   buildGuideIndex,
   buildPageIndex,
   buildSearchIndex,
+  buildSectionIndex,
   expandQuery,
   rankSearchResults,
 } from '../index'
-
-const t = (key: string, _vars?: Record<string, unknown>) => key
 
 // The guide's copy comes from the catalog, registered here under a test id.
 const guide: HowToGuide = { id: 'search-test-api-keys', category: 'generation' }
@@ -20,7 +19,7 @@ registerTranslations('search-index-test', {
       'search-test-api-keys': {
         title: 'Wie hinterlege ich einen API-Schlüssel?',
         summary: 'Unter **Einstellungen** → `Modelle`.',
-        keywords: ['OpenAI', 'Mistral'],
+        keywords: ['OpenAI', 'Quokkamodell'],
       },
     },
   },
@@ -39,7 +38,6 @@ registerTranslations('search-index-test', {
 describe('buildPageIndex', () => {
   it('shows core pages and hides role-gated pages for a plain user', () => {
     const urls = buildPageIndex({
-      t,
       locale: 'de',
       user: {},
       organizations: [],
@@ -64,7 +62,6 @@ describe('buildPageIndex', () => {
 
   it('shows /organizations to org admins and admin pages to superadmins', () => {
     const orgAdmin = buildPageIndex({
-      t,
       locale: 'de',
       user: {},
       organizations: [{ role: 'ORG_ADMIN' }],
@@ -72,7 +69,6 @@ describe('buildPageIndex', () => {
     expect(orgAdmin).toContain('/organizations')
     expect(orgAdmin).not.toContain('/users-organizations?tab=users')
     const superadmin = buildPageIndex({
-      t,
       locale: 'de',
       user: { is_superadmin: true },
       organizations: [],
@@ -88,14 +84,48 @@ describe('buildPageIndex', () => {
       ]),
     )
     expect(superadmin).not.toContain('/admin/users')
-    // The flags admin lives in the extended edition and is not searchable.
-    expect(superadmin).not.toContain('/admin/feature-flags')
+    // The flag console is platform code (superadmins only).
+    expect(superadmin).toContain('/admin/feature-flags')
+    expect(orgAdmin).not.toContain('/admin/feature-flags')
+  })
+
+  it('lists the problem reports only when their flag is on', () => {
+    const urls = (bugReports?: boolean) =>
+      buildPageIndex({
+        locale: 'de',
+        user: { is_superadmin: true },
+        organizations: [],
+        bugReports,
+      }).map((p) => p.url)
+    expect(urls(true)).toContain('/admin/bug-reports')
+    expect(urls(false)).not.toContain('/admin/bug-reports')
+    expect(urls(undefined)).not.toContain('/admin/bug-reports')
+  })
+
+  it('lists the legal pages for everyone', () => {
+    const urls = buildPageIndex({
+      locale: 'fr',
+      user: {},
+      organizations: [],
+    }).map((p) => p.url)
+    expect(urls).toEqual(
+      expect.arrayContaining(['/about/imprint', '/about/data-protection']),
+    )
+  })
+
+  it('takes a page title from the page heading when it has one', () => {
+    const changelog = (locale: string) =>
+      buildPageIndex({ locale, user: {}, organizations: [] }).find(
+        (p) => p.url === '/changelog',
+      )?.title
+    // The same words as the page itself shows in its heading.
+    expect(changelog('fr')).toBe('Journal des modifications')
+    expect(changelog('en')).toBe('Changelog')
   })
 
   it('lists the access-key overview only when the public API is on', () => {
     const urls = (publicApi?: boolean) =>
       buildPageIndex({
-        t,
         locale: 'de',
         user: { is_superadmin: true },
         organizations: [],
@@ -107,7 +137,6 @@ describe('buildPageIndex', () => {
     // Still superadmin-only.
     expect(
       buildPageIndex({
-        t,
         locale: 'de',
         user: {},
         organizations: [{ role: 'ORG_ADMIN' }],
@@ -119,7 +148,6 @@ describe('buildPageIndex', () => {
   it('lists the leaderboards unless their flag is off', () => {
     const urls = (leaderboards?: boolean) =>
       buildPageIndex({
-        t,
         locale: 'de',
         user: {},
         organizations: [],
@@ -132,20 +160,20 @@ describe('buildPageIndex', () => {
 
   it('omits signed-in-only pages for anonymous visitors', () => {
     const urls = buildPageIndex({
-      t,
       locale: 'de',
       user: null,
       organizations: null,
     }).map((p) => p.url)
     expect(urls).not.toContain('/runs')
-    expect(urls).toContain('/')
+    expect(urls).toContain('/dashboard')
+    // The landing page sends signed-in users to the dashboard: not listed.
+    expect(urls).not.toContain('/')
   })
 })
 
 describe('buildGuideIndex / buildSearchIndex', () => {
   it('turns guides into deep links with the localized title and summary', () => {
     const [entry] = buildGuideIndex({
-      t,
       locale: 'en',
       user: {},
       organizations: [],
@@ -154,7 +182,7 @@ describe('buildGuideIndex / buildSearchIndex', () => {
     expect(entry.url).toBe('/how-to#search-test-api-keys')
     expect(entry.title).toBe('How do I add an API key?')
     expect(entry.description).toBe('Under Settings → Models.')
-    expect(entry.category).toBe('search.categories.howto')
+    expect(entry.category).toBe('Guide')
   })
 
   it('hides guides that require the public API unless it is on', () => {
@@ -165,7 +193,6 @@ describe('buildGuideIndex / buildSearchIndex', () => {
     }
     const urls = (publicApi?: boolean) =>
       buildGuideIndex({
-        t,
         locale: 'en',
         user: {},
         organizations: [],
@@ -183,7 +210,6 @@ describe('buildGuideIndex / buildSearchIndex', () => {
   it('hides the registered api-zugaenge guide while the public API is off', () => {
     const urls = (publicApi: boolean) =>
       buildGuideIndex({
-        t,
         locale: 'de',
         user: {},
         organizations: [],
@@ -196,7 +222,6 @@ describe('buildGuideIndex / buildSearchIndex', () => {
   it('hides the leaderboards guide only when their flag is off', () => {
     const urls = (leaderboards?: boolean) =>
       buildGuideIndex({
-        t,
         locale: 'de',
         user: {},
         organizations: [],
@@ -210,7 +235,6 @@ describe('buildGuideIndex / buildSearchIndex', () => {
 
   it('keeps the reports guide free of leaderboard search terms', () => {
     const entries = buildGuideIndex({
-      t,
       locale: 'de',
       user: {},
       organizations: [],
@@ -227,7 +251,6 @@ describe('buildGuideIndex / buildSearchIndex', () => {
 
   it('combines pages and guides', () => {
     const all = buildSearchIndex({
-      t,
       locale: 'de',
       user: {},
       organizations: [],
@@ -238,9 +261,61 @@ describe('buildGuideIndex / buildSearchIndex', () => {
   })
 })
 
+describe('buildSectionIndex', () => {
+  const sections = (locale: string) =>
+    buildSectionIndex({ locale, user: {}, organizations: [] })
+
+  it('deep-links the sections of the content pages in the user language', () => {
+    const fr = new Map(sections('fr').map((e) => [e.url, e]))
+    expect(fr.get('/architecture#storage')?.title).toBe('Stockage des données')
+    expect(fr.get('/architecture#storage')?.pageTitle).toBe('Architecture')
+    expect(fr.get('/publications#related')).toBeDefined()
+    expect(fr.get('/about/data-protection#cookies')?.title).toBe(
+      'Cookies et technologies similaires',
+    )
+    expect(fr.get('/about/imprint#provider')?.title).toBe('Éditeur')
+    expect(fr.get('/how-to#howto-integrations')?.pageTitle).toBe(
+      'Guides pratiques',
+    )
+  })
+
+  it('shows a plain one-line summary without markup', () => {
+    for (const entry of sections('de')) {
+      expect(entry.description).not.toMatch(/\*\*|`|\n/)
+    }
+  })
+
+  it('finds a section by a term from its text or its entries', () => {
+    const index = buildSearchIndex({
+      locale: 'en',
+      user: {},
+      organizations: [],
+    })
+    const top = (query: string) =>
+      rankSearchResults(index, query, 3).map((r) => r.url)
+    expect(top('celery')).toContain('/architecture#workers')
+    expect(top('lexam')).toContain('/publications#related')
+    expect(top('dsgvo')).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/^\/about\/data-protection/),
+      ]),
+    )
+  })
+
+  it('finds a section by its title in another language', () => {
+    const index = buildSearchIndex({
+      locale: 'en',
+      user: {},
+      organizations: [],
+    })
+    expect(
+      rankSearchResults(index, 'Datenhaltung', 3).map((r) => r.url),
+    ).toContain('/architecture#storage')
+  })
+})
+
 describe('ranking', () => {
   const entries = buildSearchIndex({
-    t,
     locale: 'de',
     user: {},
     organizations: [],
@@ -248,12 +323,11 @@ describe('ranking', () => {
   })
 
   it('finds a guide via a keyword that is not in its title', () => {
-    const results = rankSearchResults(entries, 'mistral')
+    const results = rankSearchResults(entries, 'quokkamodell')
     expect(results[0]?.url).toBe('/how-to#search-test-api-keys')
   })
 
-  it('finds pages through the static keyword list (German synonym for an English title key)', () => {
-    // Titles are raw keys in this test; the keyword list still matches.
+  it('finds pages through their keywords in any language', () => {
     const results = rankSearchResults(entries, 'bestenliste')
     expect(results.map((r) => r.url)).toContain('/leaderboards')
     expect(

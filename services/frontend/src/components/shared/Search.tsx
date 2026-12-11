@@ -29,7 +29,7 @@ import { useI18n } from '@/contexts/I18nContext'
 import { usePublicApiEnabled } from '@/hooks/usePublicApiEnabled'
 import { projectsAPI } from '@/lib/api/projects'
 import { useFeatureFlagStatus } from '@/lib/featureFlags'
-import { LEADERBOARDS } from '@/lib/featureFlags/platformFlags'
+import { BUG_REPORTS, LEADERBOARDS } from '@/lib/featureFlags/platformFlags'
 import { useHowToGuides } from '@/lib/howto'
 import { buildSearchIndex, rankSearchResults } from '@/lib/search'
 import type { Project } from '@/types/labelStudio'
@@ -80,24 +80,38 @@ function useAutocomplete({ onNavigate }: { onNavigate: () => void }) {
   const guides = useHowToGuides()
   const publicApi = usePublicApiEnabled() === true
   const leaderboards = useFeatureFlagStatus(LEADERBOARDS) !== 'off'
+  const bugReports = useFeatureFlagStatus(BUG_REPORTS) === 'on'
 
-  // Get localized search results: the static page index (roles applied)
-  // plus the how-to guides; see lib/search for the list.
+  // Get localized search results: the static pages (roles applied), the
+  // sections of the content pages and the how-to guides; see lib/search.
   const getLocalizedResults = useCallback(() => {
     // Wait for translations to be ready to avoid displaying raw translation keys
     if (!isReady) {
       return []
     }
     return buildSearchIndex({
-      t,
       locale,
       user,
       organizations,
       guides,
       publicApi,
       leaderboards,
+      bugReports,
     })
-  }, [t, locale, user, organizations, isReady, guides, publicApi, leaderboards])
+    // t: new identity after an extension registers copy, so the index is
+    // rebuilt from the updated catalog.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    t,
+    locale,
+    user,
+    organizations,
+    isReady,
+    guides,
+    publicApi,
+    leaderboards,
+    bugReports,
+  ])
 
   // Memoize the localized results to prevent unnecessary re-translations
   const localizedResults = useMemo(() => {
@@ -156,7 +170,6 @@ function useAutocomplete({ onNavigate }: { onNavigate: () => void }) {
     [user, t],
   )
 
-  // eslint-disable-next-line react-hooks/refs -- Valid: one-time ref initialization in useState initializer
   let [autocomplete] = useState<Autocomplete>(() => {
     const instance = createAutocomplete<
       Result,
@@ -329,9 +342,14 @@ function SearchResult({
     (x): x is string => typeof x === 'string',
   )
 
-  // Use category from search result or fall back to navigation hierarchy
+  // Category from the search result (plus the page a section belongs to),
+  // else the navigation hierarchy.
   let category = result.category || sectionTitle
-  let displayHierarchy = category ? [category] : hierarchy
+  let displayHierarchy = category
+    ? [category, result.pageTitle].filter(
+        (x): x is string => typeof x === 'string' && x !== '',
+      )
+    : hierarchy
 
   return (
     <li
