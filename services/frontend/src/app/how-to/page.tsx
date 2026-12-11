@@ -10,7 +10,11 @@ import { useI18n } from '@/contexts/I18nContext'
 import { usePublicApiEnabled } from '@/hooks/usePublicApiEnabled'
 import { useScrollToHash } from '@/hooks/useScrollToHash'
 import { useFeatureFlagStatus } from '@/lib/featureFlags'
-import { LEADERBOARDS } from '@/lib/featureFlags/platformFlags'
+import {
+  BUG_REPORTS,
+  LEADERBOARDS,
+  VARIANT_EXPERIMENTS,
+} from '@/lib/featureFlags/platformFlags'
 import {
   HOWTO_CATEGORIES,
   categoryText,
@@ -35,6 +39,8 @@ export default function HowToPage() {
   const availability: HowToAvailability = {
     publicApi: usePublicApiEnabled() === true,
     leaderboards: useFeatureFlagStatus(LEADERBOARDS) !== 'off',
+    bugReports: useFeatureFlagStatus(BUG_REPORTS) === 'on',
+    variantExperiments: useFeatureFlagStatus(VARIANT_EXPERIMENTS) === 'on',
   }
   const guides = filterAvailableGuides(useHowToGuides(), availability)
   const [category, setCategory] = useState<CategoryFilter>('all')

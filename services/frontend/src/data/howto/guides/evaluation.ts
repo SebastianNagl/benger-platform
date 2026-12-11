@@ -21,8 +21,23 @@ export const EVALUATION_GUIDES: HowToGuide[] = [
     category: 'evaluation',
   },
   {
+    id: 'analyses',
+    category: 'evaluation',
+    requires: 'variantExperiments',
+  },
+  {
     id: 'korrektur-review',
     category: 'evaluation',
+  },
+  {
+    id: 'grading-release',
+    category: 'evaluation',
+    links: ['/how-to#korrektur-review', '/settings/notifications'],
+  },
+  {
+    id: 'peer-grading',
+    category: 'evaluation',
+    links: ['/how-to#korrektur-review'],
   },
   {
     id: 'reports-learning-stats',

@@ -219,6 +219,30 @@ describe('buildGuideIndex / buildSearchIndex', () => {
     expect(urls(true)).toContain('/how-to#api-zugaenge')
   })
 
+  it('hides the problem-report and analyses guides until their flags are on', () => {
+    const urls = (on?: boolean) =>
+      buildGuideIndex({
+        locale: 'fr',
+        user: {},
+        organizations: [],
+        bugReports: on,
+        variantExperiments: on,
+      }).map((e) => e.url)
+    for (const gated of ['/how-to#report-a-problem', '/how-to#analyses']) {
+      expect(urls(undefined)).not.toContain(gated)
+      expect(urls(false)).not.toContain(gated)
+      expect(urls(true)).toContain(gated)
+    }
+    // Ungated new guides are always there.
+    expect(urls(undefined)).toEqual(
+      expect.arrayContaining([
+        '/how-to#grading-release',
+        '/how-to#questionnaires',
+        '/how-to#notification-settings',
+      ]),
+    )
+  })
+
   it('hides the leaderboards guide only when their flag is off', () => {
     const urls = (leaderboards?: boolean) =>
       buildGuideIndex({

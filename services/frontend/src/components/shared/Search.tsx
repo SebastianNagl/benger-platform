@@ -29,7 +29,11 @@ import { useI18n } from '@/contexts/I18nContext'
 import { usePublicApiEnabled } from '@/hooks/usePublicApiEnabled'
 import { projectsAPI } from '@/lib/api/projects'
 import { useFeatureFlagStatus } from '@/lib/featureFlags'
-import { BUG_REPORTS, LEADERBOARDS } from '@/lib/featureFlags/platformFlags'
+import {
+  BUG_REPORTS,
+  LEADERBOARDS,
+  VARIANT_EXPERIMENTS,
+} from '@/lib/featureFlags/platformFlags'
 import { useHowToGuides } from '@/lib/howto'
 import { buildSearchIndex, rankSearchResults } from '@/lib/search'
 import type { Project } from '@/types/labelStudio'
@@ -81,6 +85,7 @@ function useAutocomplete({ onNavigate }: { onNavigate: () => void }) {
   const publicApi = usePublicApiEnabled() === true
   const leaderboards = useFeatureFlagStatus(LEADERBOARDS) !== 'off'
   const bugReports = useFeatureFlagStatus(BUG_REPORTS) === 'on'
+  const variantExperiments = useFeatureFlagStatus(VARIANT_EXPERIMENTS) === 'on'
 
   // Get localized search results: the static pages (roles applied), the
   // sections of the content pages and the how-to guides; see lib/search.
@@ -97,6 +102,7 @@ function useAutocomplete({ onNavigate }: { onNavigate: () => void }) {
       publicApi,
       leaderboards,
       bugReports,
+      variantExperiments,
     })
     // t: new identity after an extension registers copy, so the index is
     // rebuilt from the updated catalog.
@@ -111,6 +117,7 @@ function useAutocomplete({ onNavigate }: { onNavigate: () => void }) {
     publicApi,
     leaderboards,
     bugReports,
+    variantExperiments,
   ])
 
   // Memoize the localized results to prevent unnecessary re-translations

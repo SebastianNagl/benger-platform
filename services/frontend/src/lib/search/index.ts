@@ -61,6 +61,11 @@ export interface SearchIndexContext {
    * superadmin list of reports.
    */
   bugReports?: boolean
+  /**
+   * Analyses of variant experiments (feature flag `variant_experiments`).
+   * Off or unknown hides their guide.
+   */
+  variantExperiments?: boolean
   /** Injected for tests; defaults to the registry. */
   guides?: HowToGuide[]
 }
@@ -213,6 +218,8 @@ function availableGuides(ctx: SearchIndexContext): HowToGuide[] {
   return filterAvailableGuides(ctx.guides ?? getHowToGuides(), {
     publicApi: ctx.publicApi === true,
     leaderboards: ctx.leaderboards !== false,
+    bugReports: ctx.bugReports === true,
+    variantExperiments: ctx.variantExperiments === true,
   })
 }
 

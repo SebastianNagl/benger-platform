@@ -100,6 +100,33 @@
         "wo finde ich"
       ]
     },
+    "notification-settings": {
+      "title": "Wie stelle ich ein, worüber ich benachrichtigt werde?",
+      "summary": "Unter [Benachrichtigungseinstellungen](/settings/notifications) schaltest du jede Art von Benachrichtigung getrennt für die App (Glocke oben rechts) und für E-Mail ein oder aus. Dazu kommen Ruhezeiten und eine E-Mail-Zusammenfassung.",
+      "steps": [
+        "Öffne die [Benachrichtigungseinstellungen](/settings/notifications), auch erreichbar über das Kontomenü.",
+        "Schalte je Art *In-App* und *E-Mail* ein oder aus, zum Beispiel für fertige Läufe, Einladungen, Bewertungen deiner Abgaben, *Freigegebene Korrektur* oder *Peer-Feedback*.",
+        "*Ruhezeiten*: In diesem Zeitraum kommen keine Benachrichtigungen.",
+        "*E-Mail-Zusammenfassung*: statt einzelner E-Mails eine Zusammenfassung zu Häufigkeit, Uhrzeit und Wochentagen deiner Wahl."
+      ],
+      "tips": [
+        "E-Mail-Benachrichtigungen kommen auch dann, wenn die App-Benachrichtigung derselben Art aus ist.",
+        "Alle Benachrichtigungen findest du unter [Benachrichtigungen](/notifications)."
+      ],
+      "pitfalls": [
+        "E-Mail-Benachrichtigungen brauchen eine bestätigte E-Mail-Adresse."
+      ],
+      "keywords": [
+        "Benachrichtigungen",
+        "E-Mail",
+        "Glocke",
+        "Ruhezeiten",
+        "Zusammenfassung",
+        "abbestellen",
+        "Mitteilungen"
+      ],
+      "links": ["Benachrichtigungseinstellungen", "Benachrichtigungen"]
+    },
     "org-context": {
       "title": "Warum sehe ich ein Projekt nicht? Organisationen und Sichtbarkeit",
       "summary": "Ein Projekt gehört einer Organisation oder ist privat. Du siehst jedes Projekt, auf das du über eine deiner Mitgliedschaften Zugriff hast, alle auf einer Liste und ohne Umschalten. Fehlt eines, fehlt meist die Mitgliedschaft oder die Gruppe.",
@@ -197,6 +224,26 @@
         "Untergruppe"
       ]
     },
+    "real-names-for-admins": {
+      "title": "Wie sehen Admins die Klarnamen statt der Pseudonyme?",
+      "summary": "Mit dem Schalter *Klarnamen für Admins* der Organisation oder einer Gruppe. Ist er an, sehen deren Admins überall, wo sonst ein Pseudonym steht, Klarnamen und E-Mail-Adressen ihrer Mitglieder. Alle anderen sehen weiter Pseudonyme.",
+      "steps": [
+        "Organisation: [Benutzer & Organisationen](/users-organizations) → Organisation wählen → *Klarnamen für Admins* einschalten.",
+        "Gruppe: in der Gruppenverwaltung derselben Seite die Gruppe öffnen → *Klarnamen für Admins*. Dann sehen die Admins dieser Gruppe die Klarnamen der Gruppenmitglieder.",
+        "Wo ein Klarname nur wegen dieses Schalters zu sehen ist, steht ein Hinweis daneben."
+      ],
+      "tips": [
+        "Der Schalter ist standardmäßig aus. Jede Änderung wird mit Person und Zeit festgehalten."
+      ],
+      "keywords": [
+        "Klarnamen",
+        "Pseudonym",
+        "echte Namen",
+        "Admins",
+        "Datenschutz"
+      ],
+      "links": ["Benutzer & Organisationen"]
+    },
     "create-project": {
       "title": "Wie lege ich ein neues Projekt an?",
       "summary": "Über **Projekte → Neues Projekt** startet der Projekt-Assistent. Du gibst Name und Projekttyp an, wählst die Funktionen, die das Projekt braucht, und der Assistent zeigt nur die dazu passenden Schritte.",
@@ -211,7 +258,8 @@
       "tips": [
         "Die Schritt-Chips oben sind klickbar. Du kannst jederzeit zu einem früheren Schritt springen.",
         "Alles außer dem Namen lässt sich später auf der Projektseite ändern. Ein leerer Schritt ist kein Fehler.",
-        "Ein Klausur-Projekt bekommt automatisch die Annotationsvorlage *Klausurlösung*, die KI-Korrektur (zwei Bewertungsverfahren) und die Sofort-Evaluation. Du musst dafür nichts einstellen."
+        "Bei einer Klausur richtet der Assistent die Annotationsvorlage *Klausurlösung* ein und die Bewertung nach deiner Wahl unter *Bewertung* im Schritt *Evaluation*, siehe [Bewertungsmethoden](/how-to#evaluation-methods).",
+        "Eine Klausur speichert der Assistent beim Arbeiten als Entwurf. Nach einem Neuladen oder auf einem anderen Gerät machst du unter *Unfertige Projekte* auf der Seite [Neues Projekt](/projects/create) weiter. Der Entwurf bleibt privat, bis du *Projekt erstellen* klickst."
       ],
       "pitfalls": [
         "Nur der Projektname wird geprüft. Ein Projekt ohne Daten oder ohne Annotationsvorlage lässt sich anlegen, ist dann aber leer.",
@@ -222,7 +270,10 @@
         "Wizard",
         "anlegen",
         "erstellen",
-        "Neues Projekt"
+        "Neues Projekt",
+        "Entwurf",
+        "Unfertige Projekte",
+        "weitermachen"
       ],
       "links": ["Neues Projekt", "Projekttyp wählen"]
     },
@@ -315,6 +366,33 @@
         "Annotatoren",
         "Limit",
         "Fortschritt"
+      ]
+    },
+    "questionnaires": {
+      "title": "Wie stelle ich Teilnehmenden oder Korrigierenden einen Fragebogen?",
+      "summary": "Die Karte *Fragebögen* auf der Projektseite zeigt Fragebögen zu drei Zeitpunkten: *Vor der Aufgabe*, *Nach der Abgabe* und *Bei der Korrektur*. Sie verwenden dieselbe XML-Syntax wie die Annotationsoberfläche.",
+      "steps": [
+        "Projektseite → Karte *Fragebögen* → Zeitpunkt wählen → *Fragebogen anzeigen* einschalten.",
+        "Unter *Fragebogen (XML)* schreibst du die Fragen (z. B. Likert, Rating, Choices, Number, TextArea), lädst eine `.xml`-Datei hoch oder fügst eine Vorlage ein. Die *Vorschau* zeigt den Fragebogen so, wie Teilnehmende ihn sehen. Beim Speichern wird er geprüft.",
+        "*Wie oft*: vor der Aufgabe einmal pro Projekt oder vor jeder Aufgabe, nach der Abgabe nach jeder Abgabe, einmal pro Aufgabe oder einmal pro Projekt, bei der Korrektur nach jeder bewerteten Abgabe oder einmal pro Projekt.",
+        "Ist *Muss beantwortet werden* aus, lässt sich der ganze Fragebogen überspringen. Einzelne Pflichtfragen markierst du mit `required=\"true\"`.",
+        "Die Antworten lädst du mit *Antworten als CSV* herunter."
+      ],
+      "tips": [
+        "Vor der Aufgabe: Ein Zeitlimit beginnt erst nach dem Fragebogen, auch im Safe Exam Browser.",
+        "Bei der Korrektur fragt der Fragebogen nach der Einschätzung der korrigierenden Person. Er erscheint erst nach dem Speichern der Korrektur und beeinflusst die Bewertung nicht."
+      ],
+      "pitfalls": [
+        "Änderst du einen Fragebogen, während jemand ihn beantwortet, muss die Person die neue Fassung beantworten."
+      ],
+      "keywords": [
+        "Fragebogen",
+        "Fragebögen",
+        "Umfrage",
+        "Befragung",
+        "Likert",
+        "vor der Aufgabe",
+        "nach der Abgabe"
       ]
     },
     "timer-and-window": {
@@ -666,13 +744,15 @@
         "**Gleichzeitige Anfragen**: wie viele Anfragen ein Generierungslauf gleichzeitig an diesen Endpunkt schickt (leer gelassen 2). Verarbeitet dein Server nur wenige Anfragen auf einmal, trag genau diese Zahl ein. Weitere Aufgaben warten dann in der Warteschlange von BenGER, statt bei deinem Server in ihr Zeitlimit zu laufen.",
         "**Zeitlimit pro Anfrage (Sekunden)**: wie lange der Endpunkt schweigen darf, vor Beginn der Antwort oder zwischen zwei Teilen davon, bevor BenGER die Anfrage abbricht (ohne Angabe 300, erlaubt 30 bis 1500). BenGER streamt die Antwort, ein langsames Modell, das weiter sendet, wird also nicht abgeschnitten; eine Anfrage mit Zeitüberschreitung wird höchstens einmal wiederholt.",
         "Optional Reasoning-Parameter und Kosten pro Million Tokens (für Kostenberichte). **Testen**, dann speichern.",
-        "Teilen: In der Modellliste die Sichtbarkeit auf Organisation oder öffentlich setzen. Geteilt wird nur die Endpunkt-Definition. Jede Person hinterlegt ihren eigenen Schlüssel."
+        "Teilen: In der Modellliste die Sichtbarkeit auf Organisation oder öffentlich setzen. Geteilt wird nur die Endpunkt-Definition. Jede Person hinterlegt ihren eigenen Schlüssel.",
+        "Als Judge: In einer Evaluierungsmethode mit LLM-Judge wählst du das Modell unter *Richter-Modell* im Abschnitt *Eigene Modelle*. Die Methode trägt dann den Namen deines Modells."
       ],
       "pitfalls": [
         "Adressen im internen Netz (localhost, private IP-Bereiche) sind aus Sicherheitsgründen gesperrt. Der Endpunkt muss öffentlich erreichbar sein.",
         "Über `http://` statt `https://` wird der Schlüssel bei jeder Anfrage im Klartext übertragen.",
         "Eigene Modelle sind konservativ eingestellt: keine garantierte strukturierte Ausgabe. Der Seed des Laufs wird gesendet, außer das Modell ist mit `parameter_constraints.seed.supported: false` registriert; das nur für einen Endpunkt angeben, der das Feld `seed` ablehnt. Für Klausur-Bewertungen (Judges) sind Katalogmodelle zuverlässiger.",
-        "Löschen deaktiviert das Modell nur, wenn es bereits in Ergebnissen referenziert wird. Es bleibt in alten Läufen sichtbar."
+        "Löschen deaktiviert das Modell nur, wenn es bereits in Ergebnissen referenziert wird. Es bleibt in alten Läufen sichtbar.",
+        "Ohne hinterlegten Schlüssel ist ein eigenes Modell als Judge gesperrt (*Ohne API-Schlüssel gesperrt*). Hinterlege ihn mit *Schlüssel hinterlegen*."
       ],
       "keywords": [
         "eigenes Modell",
@@ -681,7 +761,10 @@
         "Ollama",
         "vLLM",
         "Basis-URL",
-        "Community-Modelle"
+        "Community-Modelle",
+        "eigenes Richter-Modell",
+        "Judge",
+        "selbst gehostet"
       ]
     },
     "bewertungsbogen-upload-format": {
@@ -731,19 +814,20 @@
     },
     "evaluation-methods": {
       "title": "Welche Bewertungsverfahren gibt es und wie stelle ich sie ein?",
-      "summary": "Im Assistenten (Schritt *Evaluation*) oder auf der Projektseite unter **Evaluierungskonfiguration → Evaluierungsmethoden**. Du wählst Verfahren an, ordnest ein **Vorhersagefeld** (was bewertet wird) und ein **Referenzfeld** (Musterlösung) zu und wählst bei LLM-Judges das Bewertungsmodell.",
+      "summary": "Im Assistenten (Schritt *Evaluation*) oder auf der Projektseite unter **Evaluierungskonfiguration → Evaluierungsmethoden**. *Evaluierung hinzufügen* öffnet einen Dialog: Du wählst das Verfahren, ordnest ein **Vorhersagefeld** (was bewertet wird) und ein **Referenzfeld** (Musterlösung) zu und wählst bei LLM-Judges das *Richter-Modell*. Im selben Dialog bearbeitest du ein Verfahren später.",
       "steps": [
         "**Lexikalisch**: Exact Match, BLEU, ROUGE, METEOR, chrF. Schnell, vergleichen Wortlaut mit der Referenz.",
         "**Semantisch**: Semantic Similarity, BERTScore, MoverScore. Vergleichen Bedeutung über Embeddings. In der Sofort-Evaluation kommen ihre Ergebnisse etwas nach denen der anderen Verfahren.",
         "**Klassifikation**: Accuracy, Precision, Recall, F1 für Auswahlaufgaben.",
         "**LLM-as-Judge**: *Classic* (vordefinierte Dimensionen), *Custom* (eigener Prompt und eigene Kriterien), *Falllösung* (10 juristische Dimensionen mit Notenpunkten 0 bis 18), *LLM Custom Rubric* (pro Aufgabe automatisch erzeugter Bewertungsbogen).",
-        "**Menschliche Korrektur**: *Korrektur (Classic)* mit Kommentaren und Markierungen, *Korrektur (Falllösung)* und *Korrektur (Bewertungsbogen)* nach demselben Schema wie der jeweilige Judge. Du schaltest die Seite **Menschliche Korrektur** im Projekt frei.",
+        "**Menschliche Korrektur**: *Korrektur (Classic)* mit Kommentaren und Markierungen, *Korrektur (frei)* mit Randbemerkungen, Gesamtkommentar und einer Note ohne Schema, *Korrektur (Falllösung)* und *Korrektur (Bewertungsbogen)* nach demselben Schema wie der jeweilige Judge. Du schaltest die Seite **Menschliche Korrektur** im Projekt frei.",
         "Für jedes Verfahren: **Vorhersagefeld** (z.B. `loesung` oder *Alle Modellausgaben*) und **Referenzfeld** (z.B. `task.musterloesung`). Bei mehreren Referenzen zählt der beste Treffer."
       ],
       "tips": [
-        "Klausur-Projekte bekommen automatisch **zwei** Falllösungs-Judges auf zwei verschiedenen Modellen (z. B. *Notenpunkte (gpt-6.1-terra)* und *Notenpunkte (gpt-5.4-mini)*). Bei der Sofort-Korrektur läuft genau einer davon. Die Batch-Evaluation führt beide aus. Das ist gewollt.",
+        "Bei einer Klausur wählst du oben im Schritt *Evaluation* unter *Bewertung*: *Bewertungsbogen + KI* (Vorgabe: ein Judge bewertet nach dem Bewertungsbogen jeder Aufgabe, Korrigierende füllen denselben Bogen aus), *Falllösung + KI* (zwei Falllösungs-Judges auf verschiedenen Modellen, die Sofort-Korrektur führt einen davon aus, die Batch-Evaluation beide) oder *Nur menschlich* (nach Bewertungsbogen, nach den Falllösungs-Dimensionen oder *Frei*). Diese Auswahl gehört zur Extended Edition.",
         "Erweiterte Einstellungen (Judge-Modell, Temperatur, Denkbudget, mehrere Judges als Ensemble, Läufe pro Judge) findest du nach dem Anlegen auf der Projektseite.",
-        "Eine eigene Rubrik gibst du beim *Custom LLM Judge* als Kriterien mit Beschreibung und Maximalpunktzahl an. Mit Maximalpunktzahl bewertet der Judge alle Kriterien in einem Durchgang."
+        "Eine eigene Rubrik gibst du beim *Custom LLM Judge* als Kriterien mit Beschreibung und Maximalpunktzahl an. Mit Maximalpunktzahl bewertet der Judge alle Kriterien in einem Durchgang.",
+        "Als *Richter-Modell* kannst du auch eigene Modelle wählen (Abschnitt *Eigene Modelle*), siehe [Eigenes Modell anbinden](/how-to#custom-models). Das Verfahren trägt dann den Namen des Modells."
       ],
       "pitfalls": [
         "Ein Verfahren mit dem Badge **Nur Batch** läuft nicht in der Sofort-Evaluation, nur in der Batch-Evaluation.",
@@ -763,7 +847,11 @@
         "ROUGE",
         "Vorhersagefeld",
         "Referenzfeld",
-        "Notenpunkte"
+        "Notenpunkte",
+        "Richter-Modell",
+        "Korrektur (frei)",
+        "Bewertungsbogen + KI",
+        "Nur menschlich"
       ],
       "links": ["API-Schlüssel einrichten"]
     },
@@ -808,11 +896,40 @@
         "neu evaluieren"
       ]
     },
+    "analyses": {
+      "title": "Wie werte ich ein Variantenexperiment aus (Analysen)?",
+      "summary": "*Analysen* behandeln ein Projekt als kontrolliertes Variantenexperiment: Jede Aufgabe ist eine Zelle eines Variantendesigns, und ein Analyselauf berechnet Schätzgrößen mit Konfidenzintervallen, Äquivalenztests und für Mehrfachtests adjustierten p-Werten. Du richtest sie in der Evaluierungskonfiguration ein und liest die Ergebnisse auf der Evaluierungsseite.",
+      "steps": [
+        "Design: Projektseite → *Evaluierungskonfiguration* → *Analysen* → *Design importieren* (JSON). Jede Aufgabe nennt ihren Platz im Design in `task.meta.benger_variant`. *Prüfen* führt die Zuordnungs-, Balance- und Invarianzprüfungen aus, *Einfrieren* hält den Inhalts-Hash fest und macht die Aufgaben schreibgeschützt.",
+        "Plan: *Neuer Plan* nimmt eine Analysespezifikation (JSON) auf. Die Engine prüft sie beim Speichern und merkt sich ihren Hash.",
+        "Lauf: *Lauf starten* aus einem gespeicherten Plan oder *Analyse starten* mit einer eingefügten Spezifikation. Alle Läufe stehen unter [Läufe](/runs) im Reiter *Analysen*.",
+        "Ergebnisse: [Evaluierungen](/evaluations) → Ergebnisart *Analysen*. Du wählst einen Lauf, filterst nach System, Schätzgröße und Familie und siehst die Schätzungen als Forest-Plot, Balkendiagramm oder Tabelle. Jeder Lauf hat außerdem eine eigene Seite mit Spezifikation, Hashes und Download.",
+        "Im Projektbericht zeigt der Abschnitt *Analysen* ausgewählte Läufe als Forest-Plots und Tabellen mit eigenen Titeln und Texten."
+      ],
+      "tips": [
+        "Antworten lassen sich vorher codieren (Regex-Sets, Coder oder die Codes eines Richter-Modells). Die Codes fließen als Messgrößen in die Analysen ein."
+      ],
+      "pitfalls": [
+        "Ohne importiertes Variantendesign kann keine Analyse laufen. Importiere zuerst eines.",
+        "Eine geänderte Spezifikation bekommt einen neuen Hash. Läufe, die schon gestartet wurden, behalten ihre Spezifikation und ihren Hash."
+      ],
+      "keywords": [
+        "Analyse",
+        "Analysen",
+        "Variantenexperiment",
+        "Variantendesign",
+        "Schätzung",
+        "Forest-Plot",
+        "Äquivalenztest",
+        "p-Wert",
+        "Analyseplan"
+      ]
+    },
     "korrektur-review": {
       "title": "Wie korrigieren Menschen Abgaben (menschliche Korrektur) und was ist der Review-Workflow?",
       "summary": "**Menschliche Korrektur** ist die Bewertung von Abgaben durch Menschen nach dem Falllösungsschema, einer eigenen Rubrik oder mit Kommentaren. Sie wird über die Verfahren *Korrektur (…)* aktiviert und über die Schnellaktion **Menschl. Korrektur** bedient. **Review** ist eine Prüfphase, in der Annotationen vor der Finalisierung geprüft werden.",
       "steps": [
-        "Korrektur aktivieren: Verfahren *Korrektur (Falllösung)*, *Korrektur (Bewertungsbogen)* oder *Korrektur (Classic)* auswählen. Im Verfahren stellst du Warteschlange (wer korrigiert was), blinde Korrektur (fremde Bewertungen verbergen) und Zeitlimit ein.",
+        "Korrektur aktivieren: Verfahren *Korrektur (Falllösung)*, *Korrektur (Bewertungsbogen)*, *Korrektur (frei)* oder *Korrektur (Classic)* auswählen. *Korrektur (frei)* braucht kein Bewertungsschema: Randbemerkungen, ein Gesamtkommentar und eine Note in Notenpunkten (0 bis 18). Im Verfahren stellst du Warteschlange (wer korrigiert was), blinde Korrektur (fremde Bewertungen verbergen) und Zeitlimit ein.",
         "Korrigieren: Projektseite → **Menschl. Korrektur** → nächste Abgabe. Punkte je Dimension, Gesamtwürdigung und Verbesserungstipps, optional Randbemerkungen.",
         "Annotierende sehen ihre Korrektur unter **Meine Aufgaben** bzw. Studierende unter *Feedback* in der Klausur. Eine menschliche Note überschreibt die KI-Note in der Bestenliste und in der Lernplattform.",
         "Review: Projektseite → *Annotationsablauf & -verhalten* → **Überprüfungsphase aktivieren**, Modus *Direkte Korrektur*, *Unabhängige Überprüfung* oder *Beides*. Bedienung über die Schnellaktion **Review-Workflow**."
@@ -825,8 +942,46 @@
         "Überprüfung",
         "Randbemerkung",
         "Feedback",
-        "blind"
+        "blind",
+        "Korrektur (frei)",
+        "Freigabe",
+        "Peer-Korrektur"
+      ],
+      "tips": [
+        "Ob eine gespeicherte Korrektur sofort bei den Teilnehmenden ankommt oder erst nach deiner Freigabe, legst du im Projekt fest, siehe [Bewertungen zurückhalten](/how-to#grading-release).",
+        "Teilnehmende können sich auch gegenseitig bewerten, siehe [Peer-Korrektur](/how-to#peer-grading). Diese Bewertungen zählen nicht zur Note."
       ]
+    },
+    "grading-release": {
+      "title": "Wie halte ich Bewertungen zurück, bis eine Lehrkraft sie freigibt?",
+      "summary": "Für jedes Projekt legst du fest, ob KI-Bewertungen und menschliche Korrekturen sofort bei den Teilnehmenden ankommen oder erst, wenn eine Lehrkraft sie freigibt. Zurückgehaltene KI-Bewertungen prüfst du in der *KI-Korrektur*, zurückgehaltene Korrekturen gibst du in der *Menschl. Korrektur* frei.",
+      "steps": [
+        "Einstellen: Projektseite → *Evaluierungskonfiguration* → *Evaluierungseinstellungen*, Bereich *Freigabe*. Bei *KI-Bewertungen* wählst du *Bewertungen sofort freigeben* oder *Erst nach Prüfung durch eine Lehrkraft*. Bei *Menschliche Korrektur* wählst du *Sofort freigeben* oder *Erst nach Freigabe durch eine Lehrkraft (auf Knopfdruck)*. Im Projekt-Assistenten stehen dieselben Optionen im Schritt *Einstellungen*.",
+        "KI-Bewertungen prüfen: Die Schnellaktion *KI-Korrektur* zeigt, wie viele Bewertungen offen sind. Dort liest du jede Bewertung, änderst bei Bedarf Text und Punkte und setzt *Als geprüft markieren*. Mit *Geprüfte freigeben* oder *Alle freigeben* gehen sie an die Teilnehmenden.",
+        "Menschliche Korrekturen freigeben: In der *Menschl. Korrektur* trägt jede gespeicherte, noch zurückgehaltene Korrektur den Hinweis *Wartet auf Freigabe*. Du gibst sie einzeln mit *Freigeben* oder gesammelt mit *Alle freigeben* frei.",
+        "Mit der Freigabe sehen die Teilnehmenden die Bewertung, bekommen einmal eine Benachrichtigung (*Freigegebene Korrektur*) und die Note geht an die Lernplattform, falls die Klausur dort verknüpft ist."
+      ],
+      "tips": [
+        "Wartet eine Neubewertung auf die Freigabe, sehen die Teilnehmenden bis dahin die zuletzt freigegebene Bewertung. Lehrende sehen den Entwurf daneben.",
+        "Ändern sich der Bewertungsbogen einer Aufgabe oder das Bewertungsschema einer Methode nach der Bewertung, zeigt die *KI-Korrektur* die betroffenen Bewertungen als veraltet. *Neu bewerten* erzeugt neue Entwürfe, die du wieder freigibst.",
+        "Ob sie über freigegebene Korrekturen informiert werden, stellen die Teilnehmenden selbst in den Benachrichtigungseinstellungen ein."
+      ],
+      "pitfalls": [
+        "Stellst du später auf *Sofort freigeben* um, bleiben schon zurückgehaltene Korrekturen zurückgehalten. Gib sie in der Korrektur frei.",
+        "Die Prüfseiten und die Freigabe auf Knopfdruck gehören zur Extended Edition."
+      ],
+      "keywords": [
+        "Freigabe",
+        "freigeben",
+        "zurückhalten",
+        "Entwurf",
+        "KI-Korrektur",
+        "Feedback prüfen",
+        "Neubewertung",
+        "veraltet",
+        "Wartet auf Freigabe"
+      ],
+      "links": ["Menschliche Korrektur", "Benachrichtigungseinstellungen"]
     },
     "reports-learning-stats": {
       "title": "Was zeigen Berichte und die Lernstatistik?",
@@ -847,10 +1002,22 @@
       "title": "Was zeigen die Bestenlisten?",
       "summary": "**Bestenlisten** ranken LLMs, menschliche Annotator:innen und KI-Zusammenarbeit.",
       "steps": [
-        "**Bestenlisten** ([Bestenlisten](/leaderboards)): Tabs *Menschliche Annotatoren*, *KI-Zusammenarbeit* und *LLMs*. Metrik und Zeitraum wählbar, Vorgabe sind Notenpunkte. Die LLM-Liste blendet Modelle mit weniger als 50 Generierungen oder Evaluationen aus, bis du *Statistische Relevanz* ausschaltest.",
+        "[Bestenlisten](/leaderboards): Tabs *Menschliche Annotatoren*, *KI-Zusammenarbeit* und *LLMs*. Die Listen werden stündlich aktualisiert.",
+        "In der LLM-Liste öffnet *Filter* die Auswahl: *Alle Projekte* oder einzelne Projekte, *Alle Evaluierungstypen* oder einzelne, die Metrik (Vorgabe Notenpunkte), der Zeitraum und bei summierbaren Metriken *Durchschnitt* oder *Summe*. Die Suche findet Modelle und Anbieter.",
+        "*Statistische Relevanz* blendet Modelle mit zu wenigen Generierungen oder Evaluierungen aus. Ist sie aus, zeigt *Katalogabdeckung* auch Katalogmodelle ohne Daten.",
+        "Ein Klick auf ein Modell öffnet seine Übersicht: je Projekt und Metrik der Mittelwert mit Konfidenzintervall und Stichprobengröße, über alle Projekte, die du sehen kannst.",
         "Eigene Modelle erscheinen in der LLM-Bestenliste nur, wenn sie öffentlich sind."
       ],
-      "keywords": ["Bestenliste", "Rangliste", "Leaderboard"]
+      "keywords": [
+        "Bestenliste",
+        "Rangliste",
+        "Leaderboard",
+        "Filter",
+        "Projektfilter",
+        "Evaluierungstyp",
+        "Statistische Relevanz",
+        "Katalogabdeckung"
+      ]
     },
     "lti-setup": {
       "title": "Wie verbinde ich unsere Organisation mit Moodle, ILIAS oder OpenOlat (LTI)?",
@@ -1647,6 +1814,53 @@
         "Klausurensammlung verknüpfen",
         "Noten kommen nicht in Moodle, ILIAS oder OpenOlat an",
         "Noten aus der Lernplattform"
+      ]
+    },
+    "peer-grading": {
+      "title": "Wie bewerten Teilnehmende sich gegenseitig (Peer-Korrektur)?",
+      "summary": "Mit der *Peer-Korrektur* bewerten Teilnehmende direkt nach ihrer eigenen Abgabe die Abgaben anderer, anonym und mit dem Korrekturbogen des Projekts. Die bewertete Person sieht die Bewertung sofort als Bewertung durch Mitstudierende. Sie zählt nicht zur Note.",
+      "steps": [
+        "Einschalten: Projektseite → Bereich *Menschliche Korrektur* → *Peer-Korrektur einschalten*. Das dürfen nur Admins.",
+        "*Wie Teilnehmende Abgaben bekommen*: *Selbst wählen oder zugewiesen*, *Nur selbst wählen* oder *Nur zugewiesen*. Dazu *Abgaben je Person und Aufgabe* und *Höchstens Peers je Abgabe*.",
+        "Teilnehmende geben zuerst selbst ab und bewerten dann die Abgaben anderer. Wer bewertet wurde, bekommt die Benachrichtigung *Peer-Feedback*.",
+        "Lehrende sehen im Korrekturbereich, wie weit die Teilnehmenden mit ihren Peer-Bewertungen sind, und können eine Peer-Bewertung für ihre eigene Korrektur übernehmen."
+      ],
+      "tips": [
+        "Eine neuere Peer-Bewertung verdeckt nie die Note einer Lehrkraft."
+      ],
+      "pitfalls": [
+        "Wer schon Abgaben anderer bewertet hat, kann die eigene Abgabe nicht mehr selbst zurückziehen. Das kann dann nur die Lehrkraft.",
+        "Die Peer-Korrektur gehört zur Extended Edition."
+      ],
+      "keywords": [
+        "Peer-Korrektur",
+        "Peer Review",
+        "gegenseitig bewerten",
+        "Mitstudierende",
+        "Peer-Feedback"
+      ],
+      "links": ["Menschliche Korrektur"]
+    },
+    "report-a-problem": {
+      "title": "Wie melde ich ein Problem?",
+      "summary": "Über *Problem melden* im Kontomenü, in der Fußzeile oder auf der Fehlerseite. Du beschreibst kurz, was passiert ist, und hängst bei Bedarf einen Screenshot an. Technische Angaben zur Seite gehen mit, und du siehst sie vor dem Senden.",
+      "steps": [
+        "*Problem melden* öffnen und beschreiben, was schiefgelaufen ist und was du erwartet hättest.",
+        "Optional einen Screenshot wählen oder mit Strg+V einfügen (PNG, JPEG oder WebP, bis 5 MB) und eine E-Mail-Adresse angeben, falls wir dich zu der Meldung kontaktieren dürfen.",
+        "Unter *Was mitgeschickt wird* siehst du die technischen Angaben: Seitenadresse ohne Abfragewerte, Browser, Bildschirmgröße, Sprache, Zeitzone, Versionen, aktive Funktionen, letzte Fehler, fehlgeschlagene Anfragen und Seitenwechsel. *Meldung senden*."
+      ],
+      "tips": [
+        "Passwörter, Cookies und Formularinhalte werden nie mitgeschickt.",
+        "Superadmins sehen alle Meldungen unter *Problemmeldungen*, die neuesten zuerst."
+      ],
+      "keywords": [
+        "Problem melden",
+        "Fehler melden",
+        "Bug",
+        "Fehlerbericht",
+        "Feedback",
+        "Support",
+        "Screenshot"
       ]
     }
   }

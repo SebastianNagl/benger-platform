@@ -55,6 +55,7 @@ const EVERYTHING: Omit<SearchIndexContext, 'locale'> = {
   publicApi: true,
   leaderboards: true,
   bugReports: true,
+  variantExperiments: true,
 }
 
 describe('every static route is searchable or excluded on purpose', () => {
