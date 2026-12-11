@@ -65,6 +65,32 @@
         "où se trouve"
       ]
     },
+    "notification-settings": {
+      "title": "Comment choisir les notifications que je reçois ?",
+      "summary": "Dans les [paramètres de notification](/settings/notifications), vous activez ou désactivez chaque type de notification séparément pour l'application (la cloche en haut à droite) et pour l'e-mail. S'y ajoutent des heures calmes et un résumé par e-mail.",
+      "steps": [
+        "Ouvrez les [paramètres de notification](/settings/notifications), accessibles aussi depuis le menu du compte.",
+        "Pour chaque type, activez ou désactivez *Dans l'application* et *E-mail*, par exemple pour les exécutions terminées, les invitations, les évaluations de vos copies, *Correction transmise* ou *Évaluation par un pair*.",
+        "*Heures calmes* : aucune notification n'arrive pendant cette période.",
+        "*Résumé par e-mail* : un résumé au lieu d'e-mails isolés, à la fréquence, à l'heure et les jours de votre choix."
+      ],
+      "tips": [
+        "Les notifications par e-mail arrivent même si la notification dans l'application du même type est désactivée.",
+        "Toutes vos notifications figurent sous [Notifications](/notifications)."
+      ],
+      "pitfalls": [
+        "Les notifications par e-mail nécessitent une adresse e-mail vérifiée."
+      ],
+      "keywords": [
+        "notifications",
+        "e-mail",
+        "cloche",
+        "heures calmes",
+        "résumé",
+        "désabonner"
+      ],
+      "links": ["Paramètres de notification", "Notifications"]
+    },
     "org-context": {
       "title": "Pourquoi je ne vois pas un projet ? Organisations et visibilité",
       "summary": "Un projet appartient à une organisation ou est privé. Vous voyez tous les projets auxquels l'une de vos adhésions vous donne accès, dans une seule liste et sans rien changer. S'il en manque un, il manque généralement l'adhésion ou le groupe.",
@@ -165,6 +191,25 @@
         "rôle dans le groupe"
       ]
     },
+    "real-names-for-admins": {
+      "title": "Comment les administrateurs voient-ils les noms réels au lieu des pseudonymes ?",
+      "summary": "Avec l'interrupteur *Noms réels pour les administrateurs* de l'organisation ou d'un groupe. S'il est activé, ses administrateurs voient les noms réels et les adresses e-mail de leurs membres partout où figurerait un pseudonyme. Tous les autres continuent de voir des pseudonymes.",
+      "steps": [
+        "Organisation : [Utilisateurs et organisations](/users-organizations) → choisissez l'organisation → activez *Noms réels pour les administrateurs*.",
+        "Groupe : ouvrez le groupe dans la gestion des groupes de la même page → *Noms réels pour les administrateurs*. Les administrateurs de ce groupe voient alors les noms réels de ses membres.",
+        "Là où un nom réel n'apparaît qu'en raison de cet interrupteur, une mention l'indique à côté."
+      ],
+      "tips": [
+        "L'interrupteur est désactivé par défaut. Chaque modification est enregistrée avec la personne et l'heure."
+      ],
+      "keywords": [
+        "noms réels",
+        "pseudonyme",
+        "administrateurs",
+        "confidentialité"
+      ],
+      "links": ["Utilisateurs et organisations"]
+    },
     "create-project": {
       "title": "Comment créer un nouveau projet ?",
       "summary": "**Projets → Nouveau projet** lance l'assistant de projet. Vous indiquez le nom et le type de projet, choisissez les fonctionnalités dont le projet a besoin, et l'assistant n'affiche que les étapes correspondantes.",
@@ -179,7 +224,8 @@
       "tips": [
         "Les pastilles d'étapes en haut sont cliquables. Vous pouvez revenir à tout moment à une étape précédente.",
         "Tout, sauf le nom, peut être modifié plus tard sur la page du projet. Une étape vide n'est pas une erreur.",
-        "Un projet de type examen reçoit automatiquement le modèle d'annotation *Copie d'examen*, la correction par IA (deux méthodes d'évaluation) et l'évaluation immédiate. Vous n'avez rien à configurer pour cela."
+        "Pour un examen, l'assistant configure le modèle d'annotation *Copie d'examen* et la notation que vous choisissez sous *Notation* à l'étape *Évaluation*, voir [Méthodes d'évaluation](/how-to#evaluation-methods).",
+        "L'assistant enregistre un examen comme brouillon pendant que vous travaillez. Après un rechargement ou sur un autre appareil, vous reprenez sous *Projets inachevés* sur la page [Nouveau projet](/projects/create). Le brouillon reste privé jusqu'à ce que vous cliquiez sur *Créer le projet*."
       ],
       "pitfalls": [
         "Seul le nom du projet est vérifié. Un projet sans données ou sans modèle d'annotation peut être créé, mais il est alors vide.",
@@ -191,7 +237,10 @@
         "créer",
         "nouveau projet",
         "ajouter un projet",
-        "Neues Projekt"
+        "Neues Projekt",
+        "brouillon",
+        "projets inachevés",
+        "reprendre"
       ],
       "links": ["Nouveau projet", "Choisir le type de projet"]
     },
@@ -290,6 +339,33 @@
         "mode d'attribution",
         "répartir les tâches",
         "Zuweisung"
+      ]
+    },
+    "questionnaires": {
+      "title": "Comment proposer un questionnaire aux participants ou aux correcteurs ?",
+      "summary": "La carte *Questionnaires* de la page du projet affiche des questionnaires à trois moments : *Avant la tâche*, *Après la remise* et *Lors de la correction*. Ils utilisent la même syntaxe XML que l'interface d'annotation.",
+      "steps": [
+        "Page du projet → carte *Questionnaires* → choisissez le moment → activez *Afficher le questionnaire*.",
+        "Sous *Questionnaire (XML)*, écrivez les questions (p. ex. Likert, Rating, Choices, Number, TextArea), téléversez un fichier `.xml` ou insérez un modèle. L'*Aperçu* montre le questionnaire tel que les participants le voient. Il est vérifié à l'enregistrement.",
+        "*Fréquence* : avant la tâche une fois par projet ou avant chaque tâche, après la remise après chaque remise, une fois par tâche ou une fois par projet, lors de la correction après chaque copie corrigée ou une fois par projet.",
+        "Si *Réponse obligatoire* est désactivé, le questionnaire entier peut être passé. Marquez les questions obligatoires une à une avec `required=\"true\"`.",
+        "Téléchargez les réponses avec *Réponses en CSV*."
+      ],
+      "tips": [
+        "Avant la tâche : une limite de temps ne commence qu'après le questionnaire, y compris dans Safe Exam Browser.",
+        "Lors de la correction, le questionnaire porte sur l'avis du correcteur. Il n'apparaît qu'après l'enregistrement de la correction et n'influence pas la note."
+      ],
+      "pitfalls": [
+        "Si vous modifiez un questionnaire pendant que quelqu'un y répond, cette personne doit répondre à la nouvelle version."
+      ],
+      "keywords": [
+        "questionnaire",
+        "questionnaires",
+        "enquête",
+        "sondage",
+        "likert",
+        "avant la tâche",
+        "après la remise"
       ]
     },
     "timer-and-window": {
@@ -662,13 +738,15 @@
         "**Requêtes simultanées** : combien de requêtes une exécution de génération envoie en même temps à ce point de terminaison (2 si le champ reste vide). Si votre serveur ne traite que quelques requêtes à la fois, saisissez ce nombre. Les tâches suivantes attendent alors dans la file de BenGER au lieu d'atteindre leur limite de temps sur votre serveur.",
         "**Délai par requête (secondes)** : durée pendant laquelle le point de terminaison peut rester silencieux, avant le début de la réponse ou entre deux de ses parties, avant que BenGER annule la requête (300 sans indication, de 30 à 1500). BenGER reçoit la réponse en continu : un modèle lent qui continue d’envoyer n’est donc pas interrompu ; une requête expirée est relancée une fois au plus.",
         "Facultatif : paramètres de raisonnement et coût par million de tokens (pour les rapports de coûts). **Tester**, puis enregistrer.",
-        "Partager : dans la liste des modèles, réglez la visibilité sur organisation ou public. Seule la définition du point de terminaison est partagée. Chaque personne enregistre sa propre clé."
+        "Partager : dans la liste des modèles, réglez la visibilité sur organisation ou public. Seule la définition du point de terminaison est partagée. Chaque personne enregistre sa propre clé.",
+        "Comme juge : dans une méthode d'évaluation avec juge LLM, choisissez le modèle sous *Modèle juge*, dans la section *Modèles personnalisés*. La méthode porte alors le nom de votre modèle."
       ],
       "pitfalls": [
         "Les adresses du réseau interne (localhost, plages d'IP privées) sont bloquées pour des raisons de sécurité. Le point de terminaison doit être accessible publiquement.",
         "Avec `http://` au lieu de `https://`, la clé est transmise en clair à chaque requête.",
         "Les modèles personnalisés sont réglés de façon prudente : pas de sortie structurée garantie. Le seed de l’exécution est envoyé, sauf si le modèle est enregistré avec `parameter_constraints.seed.supported: false` ; ne l’indiquez que pour un point de terminaison qui refuse le champ `seed`. Pour la notation d'examens (juges), les modèles du catalogue sont plus fiables.",
-        "La suppression ne fait que désactiver le modèle s'il est déjà référencé dans des résultats. Il reste visible dans les anciennes exécutions."
+        "La suppression ne fait que désactiver le modèle s'il est déjà référencé dans des résultats. Il reste visible dans les anciennes exécutions.",
+        "Sans clé enregistrée, un modèle personnalisé est verrouillé comme juge (*Verrouillés faute de clé API*). Enregistrez-la avec *Enregistrer une clé*."
       ],
       "keywords": [
         "modèle personnalisé",
@@ -679,7 +757,10 @@
         "vLLM",
         "URL de base",
         "modèles de la communauté",
-        "compatible OpenAI"
+        "compatible OpenAI",
+        "modèle juge personnalisé",
+        "juge",
+        "auto-hébergé"
       ]
     },
     "bewertungsbogen-upload-format": {
@@ -733,19 +814,20 @@
     },
     "evaluation-methods": {
       "title": "Quelles méthodes d'évaluation existent et comment les configurer ?",
-      "summary": "Dans l'assistant (étape *Évaluation*) ou sur la page du projet sous **Configuration de l'évaluation → Méthodes d'évaluation**. Vous sélectionnez des méthodes, leur associez un **Champ de prédiction** (ce qui est évalué) et un **Champ de référence** (corrigé type) et, pour les juges LLM, choisissez le modèle d'évaluation.",
+      "summary": "Dans l'assistant (étape *Évaluation*) ou sur la page du projet sous **Configuration de l'évaluation → Méthodes d'évaluation**. *Ajouter une évaluation* ouvre une boîte de dialogue : choisissez la méthode, associez un **Champ de prédiction** (ce qui est évalué) et un **Champ de référence** (corrigé type) et, pour les juges LLM, choisissez le *Modèle juge*. La même boîte de dialogue sert ensuite à modifier une méthode.",
       "steps": [
         "**Lexicales** : Exact Match, BLEU, ROUGE, METEOR, chrF. Rapides, elles comparent la formulation avec la référence.",
         "**Sémantiques** : Semantic Similarity, BERTScore, MoverScore. Elles comparent le sens à l'aide d'embeddings. Dans l'évaluation immédiate, leurs résultats arrivent un peu après ceux des autres méthodes.",
         "**Classification** : Accuracy, Precision, Recall, F1 pour les tâches à choix.",
         "**LLM-as-Judge** : *Classic* (dimensions prédéfinies), *Custom* (prompt et critères propres), *Résolution de cas* (10 dimensions juridiques avec des points de note de 0 à 18), *LLM Custom Rubric* (grille d'évaluation générée automatiquement pour chaque tâche).",
-        "**Correction humaine** : *Correction (classique)* avec commentaires et annotations, *Correction (résolution de cas)* et *Correction (grille d'évaluation)* selon le même schéma que le juge correspondant. Elles activent la page **Correction humaine** dans le projet.",
+        "**Correction humaine** : *Correction (classique)* avec commentaires et annotations, *Correction (libre)* avec annotations en marge, commentaire général et une note sans barème, *Correction (résolution de cas)* et *Correction (grille d'évaluation)* selon le même schéma que le juge correspondant. Elles activent la page **Correction humaine** dans le projet.",
         "Pour chaque méthode : **Champ de prédiction** (par ex. `loesung` ou *Toutes les sorties des modèles*) et **Champ de référence** (par ex. `task.musterloesung`). En cas de plusieurs références, la meilleure correspondance compte."
       ],
       "tips": [
-        "Les projets d'examen reçoivent automatiquement **deux** juges de résolution de cas sur deux modèles différents (par ex. *Notenpunkte (gpt-6.1-terra)* et *Notenpunkte (gpt-5.4-mini)*). La correction immédiate en exécute exactement un. L'évaluation par lot exécute les deux. C'est voulu.",
+        "Pour un examen, vous choisissez en haut de l'étape *Évaluation*, sous *Notation* : *Grille d'évaluation + IA* (par défaut : un juge note selon la grille de chaque exercice, les correcteurs remplissent la même grille), *Résolution de cas + IA* (deux juges de résolution de cas sur des modèles différents, la correction immédiate en exécute un, l'évaluation par lot les deux) ou *Humain uniquement* (selon une grille, selon les dimensions de résolution de cas ou *Libre*). Ce choix fait partie de l'édition étendue.",
         "Les paramètres avancés (modèle du juge, température, budget de réflexion, plusieurs juges en ensemble, exécutions par juge) se trouvent sur la page du projet après sa création.",
-        "Pour le *Custom LLM Judge*, vous indiquez votre propre grille sous forme de critères avec description et nombre maximal de points. Avec un nombre maximal de points, le juge évalue tous les critères en un seul passage."
+        "Pour le *Custom LLM Judge*, vous indiquez votre propre grille sous forme de critères avec description et nombre maximal de points. Avec un nombre maximal de points, le juge évalue tous les critères en un seul passage.",
+        "Comme *Modèle juge*, vous pouvez aussi choisir vos propres modèles (section *Modèles personnalisés*), voir [Connecter un modèle personnalisé](/how-to#custom-models). La méthode porte alors le nom du modèle."
       ],
       "pitfalls": [
         "Une méthode portant le badge **Par lot uniquement** ne s'exécute pas dans l'évaluation immédiate, seulement dans l'évaluation par lot.",
@@ -765,7 +847,11 @@
         "ROUGE",
         "champ de prédiction",
         "champ de référence",
-        "points de note"
+        "points de note",
+        "modèle juge",
+        "correction (libre)",
+        "grille d'évaluation + IA",
+        "humain uniquement"
       ],
       "links": ["Configurer les clés API"]
     },
@@ -812,11 +898,39 @@
         "réévaluer"
       ]
     },
+    "analyses": {
+      "title": "Comment analyser une expérience à variantes (analyses) ?",
+      "summary": "Les *Analyses* traitent un projet comme une expérience contrôlée à variantes : chaque tâche est une cellule d'un plan d'expérience, et une analyse calcule des estimations avec intervalles de confiance, tests d'équivalence et valeurs p ajustées pour les tests multiples. Vous les configurez dans la configuration de l'évaluation et lisez les résultats sur la page des évaluations.",
+      "steps": [
+        "Plan d'expérience : page du projet → *Configuration de l'évaluation* → *Analyses* → *Importer un plan* (JSON). Chaque tâche indique sa place dans le plan dans `task.meta.benger_variant`. *Vérifier* lance les contrôles d'affectation, d'équilibre et d'invariance, *Figer* enregistre le hash du contenu et met les tâches en lecture seule.",
+        "Plan d'analyse : *Nouveau plan* accueille une spécification d'analyse (JSON). Le moteur la vérifie à l'enregistrement et retient son hash.",
+        "Exécution : *Lancer l'analyse* depuis un plan enregistré, ou *Lancer une analyse* avec une spécification collée. Toutes les exécutions figurent sous [Exécutions](/runs), dans l'onglet *Analyses*.",
+        "Résultats : [Évaluations](/evaluations) → type de résultat *Analyses*. Choisissez une exécution, filtrez par système, estimande et famille, et affichez les estimations en forest plot, en diagramme à barres ou en tableau. Chaque exécution a aussi sa propre page avec la spécification, les hashs et le téléchargement.",
+        "Dans le rapport du projet, la section *Analyses* présente les exécutions choisies sous forme de forest plots et de tableaux, avec vos propres titres et textes."
+      ],
+      "tips": [
+        "Les réponses peuvent d'abord être codées (jeux d'expressions régulières, codeurs ou codes d'un modèle juge). Les codes alimentent les analyses comme mesures."
+      ],
+      "pitfalls": [
+        "Aucune analyse ne peut tourner sans plan d'expérience importé. Importez-en un d'abord.",
+        "Une spécification modifiée reçoit un nouveau hash. Les exécutions déjà lancées gardent leur spécification et leur hash."
+      ],
+      "keywords": [
+        "analyse",
+        "analyses",
+        "expérience à variantes",
+        "plan d'expérience",
+        "estimation",
+        "forest plot",
+        "test d'équivalence",
+        "valeur p"
+      ]
+    },
     "korrektur-review": {
       "title": "Comment des personnes corrigent-elles les remises (correction humaine) et qu'est-ce que le processus de relecture ?",
       "summary": "La **Correction humaine** est la notation des remises par des personnes selon le schéma de résolution de cas, une grille propre ou avec des commentaires. Elle s'active via les méthodes *Correction (…)* et s'utilise via l'action rapide **Correction humaine**. La **Relecture** est une phase de vérification au cours de laquelle les annotations sont contrôlées avant leur finalisation.",
       "steps": [
-        "Activer la correction : sélectionnez la méthode *Correction (résolution de cas)*, *Correction (grille d'évaluation)* ou *Correction (classique)*. Dans la méthode, vous réglez la file d'attente (qui corrige quoi), la correction à l'aveugle (masquer les notes des autres) et la limite de temps.",
+        "Activer la correction : sélectionnez la méthode *Correction (résolution de cas)*, *Correction (grille d'évaluation)*, *Correction (libre)* ou *Correction (classique)*. *Correction (libre)* se passe de barème : annotations en marge, un commentaire général et une note en points de note (0 à 18). Dans la méthode, vous réglez la file d'attente (qui corrige quoi), la correction à l'aveugle (masquer les notes des autres) et la limite de temps.",
         "Corriger : page du projet → **Correction humaine** → remise suivante. Points par dimension, appréciation globale et conseils d'amélioration, éventuellement des annotations en marge.",
         "Les annotateurs voient leur correction sous **Mes tâches**, les étudiants sous *Retour* dans l'examen. Une note humaine remplace la note IA dans le classement et dans la plateforme d'apprentissage.",
         "Relecture : page du projet → *Déroulement et comportement de l'annotation* → **Activer la phase de relecture**, mode *Correction directe*, *Relecture indépendante* ou *Les deux*. Utilisation via l'action rapide **Processus de relecture**."
@@ -829,8 +943,45 @@
         "vérification",
         "annotation en marge",
         "retour",
-        "à l'aveugle"
+        "à l'aveugle",
+        "correction (libre)",
+        "publication",
+        "correction par les pairs"
+      ],
+      "tips": [
+        "Qu'une correction enregistrée arrive tout de suite chez les participants ou seulement après votre publication se règle dans le projet, voir [Retenir les évaluations](/how-to#grading-release).",
+        "Les participants peuvent aussi se corriger entre eux, voir [Correction par les pairs](/how-to#peer-grading). Ces corrections ne comptent pas dans la note."
       ]
+    },
+    "grading-release": {
+      "title": "Comment retenir les évaluations jusqu'à ce qu'un enseignant les publie ?",
+      "summary": "Pour chaque projet, vous décidez si les évaluations par IA et les corrections humaines arrivent tout de suite chez les participants ou seulement après leur publication par un enseignant. Vous relisez les évaluations IA retenues dans *Correction IA* et publiez les corrections humaines retenues dans *Correction humaine*.",
+      "steps": [
+        "Régler : page du projet → *Configuration de l'évaluation* → *Paramètres d'évaluation*, section *Publication*. Sous *Évaluations par IA*, choisissez *Publier les évaluations immédiatement* ou *Seulement après vérification par un enseignant*. Sous *Correction humaine*, choisissez *Publier immédiatement* ou *Seulement après publication par un enseignant (d'un clic)*. L'assistant de projet propose les mêmes options à l'étape *Paramètres*.",
+        "Relire les évaluations IA : l'action rapide *Correction IA* indique combien d'évaluations sont en attente. Vous y lisez chaque évaluation, modifiez le texte et les points si besoin et choisissez *Marquer comme relu*. *Transmettre les relus* ou *Tout transmettre* les envoie aux participants.",
+        "Publier les corrections humaines : dans *Correction humaine*, chaque correction enregistrée mais encore retenue porte la mention *Attend sa publication*. Publiez-la seule avec *Publier* ou toutes ensemble avec *Tout publier*.",
+        "Une fois publiée, l'évaluation est visible pour les participants, ils reçoivent une seule notification (*Correction transmise*) et la note part vers la plateforme d'apprentissage si l'examen y est relié."
+      ],
+      "tips": [
+        "Tant qu'une nouvelle évaluation attend sa publication, les participants voient la dernière évaluation publiée. Les enseignants voient le brouillon à côté.",
+        "Si la grille d'évaluation d'un exercice ou le barème d'une méthode change après la notation, *Correction IA* signale les évaluations concernées comme obsolètes. *Corriger à nouveau* crée de nouveaux brouillons, que vous publiez à nouveau.",
+        "Les participants choisissent eux-mêmes, dans leurs paramètres de notification, s'ils sont informés des corrections transmises."
+      ],
+      "pitfalls": [
+        "Passer plus tard à *Publier immédiatement* ne publie pas les corrections déjà retenues. Publiez-les dans la correction.",
+        "Les pages de relecture et la publication d'un clic font partie de l'édition étendue."
+      ],
+      "keywords": [
+        "publication",
+        "publier",
+        "retenir",
+        "brouillon",
+        "correction IA",
+        "relire le retour",
+        "nouvelle évaluation",
+        "obsolète"
+      ],
+      "links": ["Correction humaine", "Paramètres de notification"]
     },
     "reports-learning-stats": {
       "title": "Que montrent les rapports et les statistiques d'apprentissage ?",
@@ -851,10 +1002,22 @@
       "title": "Que montrent les classements ?",
       "summary": "Les **Classements** classent les LLM, les annotateurs humains et la collaboration avec l'IA.",
       "steps": [
-        "**Classements** ([Classements](/leaderboards)) : onglets *Annotateurs humains*, *Collaboration avec l'IA* et *LLM*. La métrique et la période sont au choix ; par défaut, ce sont les points de note. La liste des LLM masque les modèles ayant moins de 50 générations ou évaluations, jusqu'à ce que vous désactiviez *Pertinence statistique*.",
+        "[Classements](/leaderboards) : onglets *Annotateurs humains*, *Collaboration avec l'IA* et *LLM*. Les listes sont mises à jour toutes les heures.",
+        "Dans la liste des LLM, *Filtres* ouvre les choix : *Tous les projets* ou certains projets, *Tous les types d'évaluation* ou certains types, la métrique (par défaut les points de note), la période et, pour les métriques qui s'additionnent, *Moyenne* ou *Somme*. La recherche trouve les modèles et les fournisseurs.",
+        "*Pertinence statistique* masque les modèles ayant trop peu de générations ou d'évaluations. Désactivée, elle permet à *Couverture du catalogue* d'afficher aussi les modèles du catalogue sans données.",
+        "Un clic sur un modèle ouvre sa vue d'ensemble : pour chaque projet et métrique, la moyenne avec intervalle de confiance et taille d'échantillon, sur tous les projets que vous pouvez voir.",
         "Vos propres modèles n'apparaissent dans le classement des LLM que s'ils sont publics."
       ],
-      "keywords": ["classement", "palmarès", "leaderboard"]
+      "keywords": [
+        "classement",
+        "palmarès",
+        "leaderboard",
+        "filtres",
+        "filtre par projet",
+        "type d'évaluation",
+        "pertinence statistique",
+        "couverture du catalogue"
+      ]
     },
     "lti-setup": {
       "title": "Comment connecter notre organisation à Moodle, ILIAS ou OpenOlat (LTI) ?",
@@ -1689,6 +1852,51 @@
         "Lier un recueil d'examens",
         "Les notes n'arrivent pas dans Moodle, ILIAS ou OpenOlat",
         "Notes depuis la plateforme d'apprentissage"
+      ]
+    },
+    "peer-grading": {
+      "title": "Comment les participants se corrigent-ils entre eux (correction par les pairs) ?",
+      "summary": "Avec la *Correction par les pairs*, les participants corrigent les copies des autres juste après avoir remis la leur, de façon anonyme et avec la grille de correction du projet. La personne corrigée voit la correction tout de suite, comme une correction par un pair. Elle ne compte pas dans la note.",
+      "steps": [
+        "Activer : page du projet → section *Correction humaine* → *Activer la correction par les pairs*. Seuls les administrateurs peuvent le faire.",
+        "*Comment les participants reçoivent des copies* : ils les choisissent eux-mêmes, elles leur sont attribuées, ou les deux. Réglez aussi *Copies par personne et par exercice* et *Pairs par copie au maximum*.",
+        "Les participants remettent d'abord leur propre copie, puis corrigent celles des autres. La personne corrigée reçoit la notification *Évaluation par un pair*.",
+        "Les enseignants voient dans la correction où en sont les participants avec leurs corrections par les pairs et peuvent reprendre une correction par un pair pour leur propre correction."
+      ],
+      "tips": [
+        "Une correction par un pair plus récente ne masque jamais la note d'un enseignant."
+      ],
+      "pitfalls": [
+        "Une personne qui a déjà corrigé des copies d'autres participants ne peut plus retirer elle-même sa propre copie. Seul l'enseignant le peut alors.",
+        "La correction par les pairs fait partie de l'édition étendue."
+      ],
+      "keywords": [
+        "correction par les pairs",
+        "évaluation par les pairs",
+        "peer review",
+        "se corriger entre pairs"
+      ],
+      "links": ["Correction humaine"]
+    },
+    "report-a-problem": {
+      "title": "Comment signaler un problème ?",
+      "summary": "Avec *Signaler un problème* dans le menu du compte, dans le pied de page ou sur la page d'erreur. Décrivez brièvement ce qui s'est passé et joignez une capture d'écran si vous le souhaitez. Des informations techniques sur la page sont jointes, et vous les voyez avant l'envoi.",
+      "steps": [
+        "Ouvrez *Signaler un problème* et décrivez ce qui n'a pas fonctionné et ce que vous attendiez.",
+        "Facultatif : choisissez une capture d'écran ou collez-la avec Ctrl+V (PNG, JPEG ou WebP, jusqu'à 5 Mo), et indiquez une adresse e-mail si nous pouvons vous contacter au sujet du signalement.",
+        "Sous *Ce qui est joint*, vous voyez les informations techniques : adresse de la page sans paramètres, navigateur, taille d'écran, langue, fuseau horaire, versions, fonctionnalités actives, erreurs récentes, requêtes échouées et changements de page. Puis *Envoyer le signalement*."
+      ],
+      "tips": [
+        "Les mots de passe, les cookies et le contenu des formulaires ne sont jamais envoyés.",
+        "Les superadministrateurs voient tous les signalements sous *Signalements*, les plus récents en premier."
+      ],
+      "keywords": [
+        "signaler un problème",
+        "bogue",
+        "rapport de bogue",
+        "retour",
+        "assistance",
+        "capture d'écran"
       ]
     }
   },

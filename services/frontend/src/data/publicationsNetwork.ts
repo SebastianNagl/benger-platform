@@ -16,6 +16,20 @@
  * checked at the link you give.
  */
 
+/**
+ * The page's sections in order, also its anchors (/publications#related).
+ * Copy: `publicationsNetwork.sections.<id>.{title,intro}`. The nav-bar search
+ * indexes every section with the entries listed in it.
+ */
+export const PUBLICATIONS_SECTION_IDS = [
+  'ours',
+  'related',
+  'projects',
+  'groups',
+] as const
+
+export type PublicationsSectionId = (typeof PUBLICATIONS_SECTION_IDS)[number]
+
 /** Jurisdiction label key: `publicationsNetwork.jurisdictions.<code>`. */
 export type Jurisdiction =
   'ch' | 'cn' | 'de' | 'eu' | 'in' | 'intl' | 'kr' | 'us'

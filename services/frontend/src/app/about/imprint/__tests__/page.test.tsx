@@ -3,6 +3,8 @@
  */
 
 import { render, screen } from '@testing-library/react'
+
+import { IMPRINT } from '@/data/legal'
 import ImprintPage from '../page'
 
 jest.mock('@/contexts/I18nContext', () => ({
@@ -65,6 +67,21 @@ describe('ImprintPage', () => {
   it('should render lead paragraph', () => {
     render(<ImprintPage />)
     expect(screen.getByText('legal.imprint.lead')).toBeInTheDocument()
+  })
+
+  it('gives every heading the anchor the nav-bar search links to', () => {
+    const { container } = render(<ImprintPage />)
+    for (const section of IMPRINT.sections) {
+      const heading = container.querySelector(`#${section.id}`)
+      expect(heading?.tagName).toBe('H2')
+      expect(heading).toHaveTextContent(section.titleKey)
+      for (const block of section.blocks) {
+        if (!block.id) continue
+        const sub = container.querySelector(`#${block.id}`)
+        expect(sub?.tagName).toBe('H3')
+        expect(sub).toHaveTextContent(block.titleKey as string)
+      }
+    }
   })
 
   it('should wrap content in LegalPageWrapper', () => {

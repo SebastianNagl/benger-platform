@@ -1,13 +1,19 @@
 /**
- * Nav-bar search index: every page a user can reach plus every how-to
- * guide, with the ranking that turns a free-text query into results.
+ * Nav-bar search index: every static page a user can reach, the sections of
+ * the content pages, the how-to categories and every how-to guide, in the
+ * user's language, plus the ranking that turns a free-text query into
+ * results.
  *
- * Kept outside the Search component so the page list has one place to be
- * maintained and can be unit-tested without the autocomplete plumbing.
- * Add a route here whenever a user-facing page is added.
+ * Kept outside the Search component so the index can be unit-tested without
+ * the autocomplete plumbing. The pages are listed in ./staticPages.ts (a test
+ * fails for an app route in neither of its lists), their sections come from
+ * the data the pages render (./sections.ts), and all copy comes from the
+ * locale catalogs, so every language is covered by the same entries.
  */
 
 import {
+  HOWTO_CATEGORIES,
+  categoryText,
   filterAvailableGuides,
   getHowToGuides,
   guideSearchText,
@@ -16,16 +22,27 @@ import {
   stripInlineMarkup,
   type HowToGuide,
 } from '@/lib/howto'
+import { lookup } from '@/lib/i18n/catalog'
+import { LOCALES, toLocale, type Locale } from '@/lib/i18n/locales'
 import type { Result } from '@/types/search'
+
+import {
+  catalogText,
+  contentSections,
+  sectionBody,
+  sectionSummary,
+  type ContentSection,
+} from './sections'
+import { STATIC_PAGES, type StaticPage } from './staticPages'
 
 // Side-effect import: registers the platform guides so the index is complete
 // even before /how-to was ever visited.
 import '@/data/howto/guides'
 
-type Translate = (key: string, vars?: Record<string, unknown>) => string
+export { STATIC_PAGES, UNINDEXED_ROUTES } from './staticPages'
+export type { PageAccess, PageCategory, StaticPage } from './staticPages'
 
 export interface SearchIndexContext {
-  t: Translate
   locale: string
   user: { is_superadmin?: boolean } | null | undefined
   organizations: Array<{ role?: string }> | null | undefined
@@ -39,6 +56,16 @@ export interface SearchIndexContext {
    * `false` hides their page and guide.
    */
   leaderboards?: boolean
+  /**
+   * Problem reports (feature flag `bug_reports`). Off or unknown hides the
+   * superadmin list of reports.
+   */
+  bugReports?: boolean
+  /**
+   * Analyses of variant experiments (feature flag `variant_experiments`).
+   * Off or unknown hides their guide.
+   */
+  variantExperiments?: boolean
   /** Injected for tests; defaults to the registry. */
   guides?: HowToGuide[]
 }
@@ -48,312 +75,159 @@ export interface SearchEntry extends Result {
   keywords?: string
 }
 
-function page(
-  t: Translate,
-  url: string,
-  key: string,
-  category: string,
-  keywords?: string,
-): SearchEntry {
-  return {
-    url,
-    title: t(`search.pages.${key}.title`),
-    description: t(`search.pages.${key}.description`),
-    category,
-    keywords: keywords ? normalizeForSearch(keywords) : undefined,
+/** Copy of a list in a locale (missing → empty). */
+function catalogList(locale: Locale, key: string): string[] {
+  const value = lookup(locale, key)
+  return Array.isArray(value) ? value.map(String) : []
+}
+
+/** Catalog text as one plain line: no markup, no list markers or breaks. */
+function plainText(text: string): string {
+  return stripInlineMarkup(text)
+    .replace(/^- /gm, '')
+    .replace(/\s*\n\s*/g, ' ')
+    .trim()
+}
+
+function others(locale: Locale): Locale[] {
+  return LOCALES.filter((l) => l !== locale)
+}
+
+/** Whether the user may open the page and its feature is on. */
+export function isPageVisible(
+  page: StaticPage,
+  ctx: SearchIndexContext,
+): boolean {
+  const isSuperadmin = Boolean(ctx.user?.is_superadmin)
+  const isOrgAdmin =
+    isSuperadmin ||
+    Boolean(ctx.organizations?.some((org) => org.role === 'ORG_ADMIN'))
+  const allowed = {
+    everyone: true,
+    signedIn: Boolean(ctx.user),
+    orgAdmin: isOrgAdmin,
+    superadmin: isSuperadmin,
+  }[page.access]
+  if (!allowed) return false
+  switch (page.requires) {
+    case 'publicApi':
+      return ctx.publicApi === true
+    case 'leaderboards':
+      return ctx.leaderboards !== false
+    case 'bugReports':
+      return ctx.bugReports === true
+    default:
+      return true
   }
 }
 
-/** Static pages the current user may open, honoring roles. */
+/** A page's title in a locale: its own heading, else its search title. */
+export function pageTitle(page: StaticPage, locale: Locale): string {
+  return catalogText(locale, page.titleKey ?? `search.pages.${page.key}.title`)
+}
+
+/** A page's one-line description in a locale. */
+export function pageDescription(page: StaticPage, locale: Locale): string {
+  return catalogText(
+    locale,
+    page.descriptionKey ?? `search.pages.${page.key}.description`,
+  )
+}
+
+function pageEntry(page: StaticPage, locale: Locale): SearchEntry {
+  // Keywords of every language count, and so do the other languages'
+  // titles: users mix languages.
+  const terms = LOCALES.flatMap((l) =>
+    catalogList(l, `search.pages.${page.key}.keywords`),
+  )
+  for (const other of others(locale)) terms.push(pageTitle(page, other))
+  return {
+    url: page.url,
+    title: pageTitle(page, locale),
+    description: pageDescription(page, locale),
+    category: catalogText(locale, `search.categories.${page.category}`),
+    keywords: normalizeForSearch(terms.join(' ')),
+  }
+}
+
+/** Static pages the current user may open, honoring roles and features. */
 export function buildPageIndex(ctx: SearchIndexContext): SearchEntry[] {
-  const { t, user, organizations } = ctx
-  const publicApi = ctx.publicApi === true
-  const cat = {
-    benger: t('search.categories.benger'),
-    projects: t('search.categories.projectsAndData'),
-    knowledge: t('search.categories.knowledge'),
-    user: t('search.categories.user'),
-    org: t('search.categories.organizations'),
-    admin: t('search.categories.administration'),
-  }
-  const isSuperadmin = Boolean(user?.is_superadmin)
-  const isOrgAdmin =
-    isSuperadmin ||
-    Boolean(organizations?.some((org) => org.role === 'ORG_ADMIN'))
+  const locale = toLocale(ctx.locale)
+  return STATIC_PAGES.filter((page) => isPageVisible(page, ctx)).map((page) =>
+    pageEntry(page, locale),
+  )
+}
 
-  const pages: SearchEntry[] = [
-    page(t, '/', 'landing', cat.benger, 'start home landing startseite'),
-    page(t, '/dashboard', 'dashboard', cat.benger, 'übersicht overview home'),
+function sectionEntry(
+  section: ContentSection,
+  page: StaticPage,
+  locale: Locale,
+): SearchEntry {
+  const terms = [
+    ...sectionBody(section, locale),
+    ...others(locale).map((l) => catalogText(l, section.titleKey)),
   ]
-  pages.push(
-    page(
-      t,
-      '/reports',
-      'reports',
-      cat.benger,
-      'berichte report pdf csv export',
-    ),
-  )
-  if (ctx.leaderboards !== false) {
-    pages.push(
-      page(
-        t,
-        '/leaderboards',
-        'leaderboards',
-        cat.benger,
-        'bestenliste rangliste ranking annotatoren llm co-creation',
-      ),
-    )
+  return {
+    url: section.url,
+    title: catalogText(locale, section.titleKey),
+    description: plainText(sectionSummary(section, locale)),
+    category: catalogText(locale, `search.categories.${page.category}`),
+    pageTitle: pageTitle(page, locale),
+    keywords: normalizeForSearch(plainText(terms.join('\n'))),
   }
-  if (user) {
-    pages.push(
-      page(
-        t,
-        '/runs',
-        'runs',
-        cat.benger,
-        'läufe runs generierung evaluation status fortschritt',
-      ),
-    )
-    pages.push(
-      page(
-        t,
-        '/learning-stats',
-        'learningStats',
-        cat.benger,
-        'lernstatistik statistik fällig karteikarten klausuren notenverlauf',
-      ),
-    )
-  }
-  pages.push(
-    page(
-      t,
-      '/architecture',
-      'architecture',
-      cat.benger,
-      'architektur technik aufbau',
-    ),
-  )
-  pages.push(
-    page(
-      t,
-      '/changelog',
-      'changelog',
-      cat.benger,
-      'änderungen neuigkeiten changelog updates version',
-    ),
-  )
+}
 
-  pages.push(
-    page(
-      t,
-      '/projects',
-      'projects',
-      cat.projects,
-      'projekte projekt klausur kartenstapel',
-    ),
-    page(
-      t,
-      '/projects/create',
-      'createProject',
-      cat.projects,
-      'neues projekt anlegen erstellen assistent wizard klausur',
-    ),
-    page(
-      t,
-      '/projects/archived',
-      'archivedProjects',
-      cat.projects,
-      'archiv archiviert archivierte projekte',
-    ),
+/**
+ * The sections of the content pages (architecture, publications, legal
+ * pages) and the how-to categories, each deep-linked to its anchor.
+ */
+export function buildSectionIndex(ctx: SearchIndexContext): SearchEntry[] {
+  const locale = toLocale(ctx.locale)
+  const visible = new Map(
+    STATIC_PAGES.filter((page) => isPageVisible(page, ctx)).map((page) => [
+      page.key,
+      page,
+    ]),
   )
-  pages.push(
-    page(
-      t,
-      '/data',
-      'dataManagement',
-      cat.projects,
-      'daten upload import export csv json',
-    ),
-  )
-  pages.push(
-    page(
-      t,
-      '/generations',
-      'generations',
-      cat.projects,
-      'generierung generierungen llm prompt modelle',
-    ),
-  )
-  pages.push(
-    page(
-      t,
-      '/evaluations',
-      'evaluations',
-      cat.projects,
-      'evaluation evaluierung bewertung metriken judge',
-    ),
-    page(
-      t,
-      '/evaluations/human/likert',
-      'humanLikert',
-      cat.projects,
-      'menschliche bewertung likert skala human evaluation',
-    ),
-    page(
-      t,
-      '/evaluations/human/preference',
-      'humanPreference',
-      cat.projects,
-      'menschliche bewertung präferenz vergleich a/b human evaluation',
-    ),
-  )
+  const sections = contentSections().flatMap((section) => {
+    const page = visible.get(section.page)
+    return page ? [sectionEntry(section, page, locale)] : []
+  })
 
-  pages.push(
-    page(
-      t,
-      '/how-to',
-      'howTo',
-      cat.knowledge,
-      'anleitung anleitungen hilfe help faq guide tutorial',
-    ),
+  const howTo = visible.get('howTo')
+  if (!howTo) return sections
+  const shown = new Set(availableGuides(ctx).map((g) => g.category))
+  const categories = HOWTO_CATEGORIES.filter((c) => shown.has(c.id)).map(
+    ({ id }) => {
+      const copy = categoryText(id, locale)
+      const terms = others(locale).map((l) => categoryText(id, l).title)
+      return {
+        url: `/how-to#howto-${id}`,
+        title: copy.title,
+        description: copy.blurb,
+        category: catalogText(locale, 'search.categories.howto'),
+        pageTitle: pageTitle(howTo, locale),
+        keywords: normalizeForSearch(terms.join(' ')),
+      }
+    },
   )
-  pages.push(
-    page(
-      t,
-      '/publications',
-      'publications',
-      cat.knowledge,
-      'publikationen paper veröffentlichungen netzwerk forschungsgruppen verwandte benchmarks projekte publications network',
-    ),
-  )
-  pages.push(
-    page(
-      t,
-      '/models',
-      'models',
-      cat.knowledge,
-      'modelle llm modellkatalog eigene modelle byom custom model preise',
-    ),
-  )
+  return [...sections, ...categories]
+}
 
-  pages.push(
-    page(
-      t,
-      '/profile',
-      'profile',
-      cat.user,
-      'profil konto account pseudonym passwort sprache oberfläche',
-    ),
-    page(
-      t,
-      '/settings/notifications',
-      'notificationSettings',
-      cat.user,
-      'benachrichtigungen einstellungen e-mail',
-    ),
-    page(
-      t,
-      '/notifications',
-      'notifications',
-      cat.user,
-      'benachrichtigungen mitteilungen inbox',
-    ),
-    page(
-      t,
-      '/settings/models',
-      'modelSettings',
-      cat.user,
-      'api-schlüssel api key openai anthropic provider schlüssel modelle',
-    ),
-    page(
-      t,
-      '/users-organizations',
-      'usersOrganizations',
-      cat.org,
-      'benutzer organisationen mitglieder einladen einladung gruppen rollen',
-    ),
-  )
-  if (isOrgAdmin) {
-    pages.push(
-      page(
-        t,
-        '/organizations',
-        'organizations',
-        cat.org,
-        'organisation verwalten mitglieder rollen gruppen api-schlüssel einladung lti',
-      ),
-    )
-  }
-  if (isSuperadmin) {
-    pages.push(
-      page(
-        t,
-        '/users-organizations?tab=users',
-        'userManagement',
-        cat.admin,
-        'benutzerverwaltung admin users',
-      ),
-      page(
-        t,
-        '/admin/users-organizations',
-        'adminUsersOrganizations',
-        cat.admin,
-        'admin benutzer organisationen',
-      ),
-      page(
-        t,
-        '/admin/lti',
-        'lti',
-        cat.admin,
-        'lti moodle ilias integration registrierung',
-      ),
-      page(
-        t,
-        '/admin/rubric-generation-jobs',
-        'rubricGenerationJobs',
-        cat.admin,
-        'bewertungsbogen erzeugung aufträge fehler grading sheet generation jobs failures',
-      ),
-      ...(publicApi
-        ? [
-            page(
-              t,
-              '/admin/access-keys',
-              'adminAccessKeys',
-              cat.admin,
-              'api-zugänge zugangsschlüssel api keys access keys token widerrufen nutzung',
-            ),
-          ]
-        : []),
-      page(
-        t,
-        '/admin/email-verification',
-        'emailVerification',
-        cat.admin,
-        'e-mail verifizierung admin',
-      ),
-      page(
-        t,
-        '/projects/deleted',
-        'deletedProjects',
-        cat.admin,
-        'gelöschte projekte papierkorb wiederherstellen',
-      ),
-    )
-  }
-  return pages
+function availableGuides(ctx: SearchIndexContext): HowToGuide[] {
+  return filterAvailableGuides(ctx.guides ?? getHowToGuides(), {
+    publicApi: ctx.publicApi === true,
+    leaderboards: ctx.leaderboards !== false,
+    bugReports: ctx.bugReports === true,
+    variantExperiments: ctx.variantExperiments === true,
+  })
 }
 
 /** Every registered how-to guide as a deep-linked result. */
 export function buildGuideIndex(ctx: SearchIndexContext): SearchEntry[] {
-  const { t, locale } = ctx
-  const guides = filterAvailableGuides(ctx.guides ?? getHowToGuides(), {
-    publicApi: ctx.publicApi === true,
-    leaderboards: ctx.leaderboards !== false,
-  })
-  const category = t('search.categories.howto')
-  return guides.map((g) => {
+  const locale = toLocale(ctx.locale)
+  const category = catalogText(locale, 'search.categories.howto')
+  return availableGuides(ctx).map((g) => {
     const copy = guideText(g, locale)
     return {
       url: `/how-to#${g.id}`,
@@ -366,7 +240,11 @@ export function buildGuideIndex(ctx: SearchIndexContext): SearchEntry[] {
 }
 
 export function buildSearchIndex(ctx: SearchIndexContext): SearchEntry[] {
-  return [...buildPageIndex(ctx), ...buildGuideIndex(ctx)]
+  return [
+    ...buildPageIndex(ctx),
+    ...buildSectionIndex(ctx),
+    ...buildGuideIndex(ctx),
+  ]
 }
 
 // ---------------------------------------------------------------------------

@@ -16,4 +16,9 @@ export const START_GUIDES: HowToGuide[] = [
     id: 'navigation-overview',
     category: 'start',
   },
+  {
+    id: 'notification-settings',
+    category: 'start',
+    links: ['/settings/notifications', '/notifications'],
+  },
 ]

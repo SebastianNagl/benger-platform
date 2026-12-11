@@ -81,8 +81,9 @@ Evaluation card, the analysis results views and counts (profiles,
 strengths, examples, the unit and request views), import provenance,
 annotator agreement, the Agreement and validity block (judge agreement on
 the evaluations page, code validations of the analysis runs' codes in runs
-and reports) and, inside reports, the Analyses section, the analysis count
-and the values the paper's parts take from these features.
+and reports), the how-to guide on analyses (hidden on /how-to and in the
+nav-bar search) and, inside reports, the Analyses section, the analysis
+count and the values the paper's parts take from these features.
 
 Annotator agreement stays behind this flag although it is computed from
 annotations alone: the agreement on the evaluations page, the snapshot's
@@ -161,7 +162,8 @@ needs the overlay's master flag `extension.compliance`.
 Covers "Report a problem" (account menu, footer, error pages), the report
 endpoint `POST /api/bug-reports`, the superadmin list at
 `/admin/bug-reports` with its routes, the recorder of recent errors, failed
-requests and page changes, and the changelog entry. Off: the entries are
+requests and page changes, the how-to guide and the search entry of the
+list, and the changelog entry. Off: the entries are
 gone, the recorder stops and drops what it held since page load, and every
 route answers 404 `feature_disabled`; stored reports stay. A report sent
 without a session counts as anonymous, so the flag reaches visitors only in

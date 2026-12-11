@@ -63,4 +63,9 @@ export const TROUBLESHOOTING_GUIDES: HowToGuide[] = [
       '/how-to#lti-grades',
     ],
   },
+  {
+    id: 'report-a-problem',
+    category: 'troubleshooting',
+    requires: 'bugReports',
+  },
 ]
