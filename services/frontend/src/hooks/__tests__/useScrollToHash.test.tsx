@@ -48,6 +48,20 @@ describe('useScrollToHash', () => {
     expect(scrollIntoView).toHaveBeenCalledTimes(1)
   })
 
+  it('decodes percent-escaped hashes', () => {
+    window.history.replaceState(null, '', '/about/imprint#h%C3%B6he')
+    render(<Page ids={['höhe']} />)
+    expect(scrollIntoView).toHaveBeenCalledTimes(1)
+    expect(scrollIntoView.mock.contexts[0]).toHaveProperty('id', 'höhe')
+  })
+
+  it('keeps the raw hash when it is not a valid percent-escape', () => {
+    window.history.replaceState(null, '', '/how-to#%E0')
+    expect(() => render(<Page ids={['%E0']} />)).not.toThrow()
+    expect(scrollIntoView).toHaveBeenCalledTimes(1)
+    expect(scrollIntoView.mock.contexts[0]).toHaveProperty('id', '%E0')
+  })
+
   it('does nothing without a hash', () => {
     render(<Page ids={['overview']} />)
     expect(scrollIntoView).not.toHaveBeenCalled()

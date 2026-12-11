@@ -15,7 +15,11 @@ export function useScrollToHash(contentKey?: unknown): void {
 
   useEffect(() => {
     if (typeof window === 'undefined') return
-    const hash = decodeURIComponent(window.location.hash.replace(/^#/, ''))
+    const raw = window.location.hash.replace(/^#/, '')
+    let hash = raw
+    try {
+      hash = decodeURIComponent(raw)
+    } catch {}
     if (!hash || scrolledTo.current === hash) return
     const element = document.getElementById(hash)
     if (element) {
