@@ -42,15 +42,17 @@ from tests.fixtures.v1 import bearer, v1_auth
 pytestmark = pytest.mark.asyncio
 
 BASE = "/api/admin/llm-models"
-MODEL_ID = "Qwen/Qwen4-35B-A3B"
+# A made-up id: llm_models.yaml must never list it, or the API refuses it
+# (model_in_yaml_catalog) and every test here fails with 409.
+MODEL_ID = "example-org/Runtime-Model-35B"
 ORG_DEEPINFRA_KEY = "di-org-" + "k" * 24
 
 
 def _entry(**overrides):
     entry = {
         "id": MODEL_ID,
-        "name": "Qwen 4 35B A3B",
-        "description": "Qwen 4 open-weight MoE, 35B / 3B active, 1M context",
+        "name": "Runtime Model 35B",
+        "description": "Open-weight MoE, 35B / 3B active, 1M context",
         "provider": "DeepInfra",
         "model_type": "chat",
         "capabilities": ["text-generation", "reasoning"],
@@ -69,7 +71,7 @@ def _entry(**overrides):
         "constraints": {"seed": {"supported": True}, "max_tokens": {"default": 8000}},
         "recommended_parameters": {
             "default": {"max_tokens": 8000},
-            "provenance": {"source": "https://deepinfra.com/Qwen/Qwen4-35B-A3B", "retrieved": "2026-12-04"},
+            "provenance": {"source": "https://deepinfra.com/example-org/Runtime-Model-35B", "retrieved": "2026-12-04"},
         },
     }
     entry.update(overrides)
