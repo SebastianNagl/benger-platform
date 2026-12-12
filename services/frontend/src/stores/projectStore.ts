@@ -59,6 +59,9 @@ interface ProjectStore {
   // `exam_not_ready` (a participant of an exam not released yet), else null.
   // The labeling page shows a notice for it instead of "no tasks".
   examNotReadyProjectId: string | null
+  // Tasks the user annotated, from the last /next answer that had no task
+  // left for them (else null): 0 means they were given no work, not done.
+  nextTaskUserCompleted: number | null
   // Pagination state
   currentPage: number
   pageSize: number
@@ -163,6 +166,7 @@ export const useProjectStore = create<ProjectStore>()(
       // Annotation completion
       allTasksCompleted: false,
       examNotReadyProjectId: null,
+      nextTaskUserCompleted: null,
       currentPage: 1,
       pageSize: 50,
       totalProjects: 0,
@@ -477,7 +481,12 @@ export const useProjectStore = create<ProjectStore>()(
       },
 
       getNextTask: async (projectId: string) => {
-        set({ loading: true, error: null, examNotReadyProjectId: null })
+        set({
+          loading: true,
+          error: null,
+          examNotReadyProjectId: null,
+          nextTaskUserCompleted: null,
+        })
         try {
           const state = get()
           const project = state.currentProject
@@ -541,6 +550,7 @@ export const useProjectStore = create<ProjectStore>()(
               currentTaskPosition: null,
               currentTaskTotal: null,
               loading: false,
+              nextTaskUserCompleted: result.user_completed_tasks ?? null,
             })
             toast(t('store.project.noMoreTasks'), 'info')
             return null

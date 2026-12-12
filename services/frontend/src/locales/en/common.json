@@ -1346,6 +1346,7 @@
       "title": "Quick Actions",
       "startLabeling": "Start task",
       "allTasksAnnotated": "All Tasks Annotated",
+      "noTasksForYou": "No tasks are currently available for you",
       "projectData": "Project Data",
       "myTasks": "My Tasks",
       "generation": "Generation",

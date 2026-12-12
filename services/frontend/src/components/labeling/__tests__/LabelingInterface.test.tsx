@@ -153,7 +153,9 @@ jest.mock('date-fns', () => ({
 
 // Mock the project store
 jest.mock('@/stores/projectStore', () => ({
-  useProjectStore: jest.fn(),
+  useProjectStore: Object.assign(jest.fn(), {
+    getState: () => ({ error: null }),
+  }),
 }))
 
 // Catalog-backed I18n context
