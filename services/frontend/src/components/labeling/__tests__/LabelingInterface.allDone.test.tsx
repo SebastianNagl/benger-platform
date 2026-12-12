@@ -62,6 +62,7 @@ describe('LabelingInterface: nothing left for this user', () => {
       detail: 'No more tasks to label',
       task: null,
       remaining: 0,
+      user_completed_tasks: 1,
     })
   })
 
@@ -80,6 +81,31 @@ describe('LabelingInterface: nothing left for this user', () => {
         'No tasks are available for annotation in this project.',
       ),
     ).not.toBeInTheDocument()
+    fireEvent.click(screen.getByText('Back to Project'))
+    expect(mockPush).toHaveBeenCalledWith('/projects/exam-1')
+  })
+
+  it('says no task is available, not "completed", to a user who annotated nothing', async () => {
+    // Manual mode without an assignment, or auto mode with every open task
+    // reserved by others.
+    ;(projectsAPI.get as jest.Mock).mockResolvedValue({
+      ...PROJECT,
+      task_count: 1,
+    })
+    ;(projectsAPI.getNextTask as jest.Mock).mockResolvedValue({
+      detail: 'No more assigned tasks',
+      task: null,
+      remaining: 0,
+      user_completed_tasks: 0,
+    })
+
+    render(<LabelingInterface projectId="exam-1" />)
+
+    expect(
+      await screen.findByText('No tasks are currently available for you'),
+    ).toBeInTheDocument()
+    expect(screen.queryByText('All tasks completed!')).not.toBeInTheDocument()
+    expect(screen.queryByText('Initialization Error')).not.toBeInTheDocument()
     fireEvent.click(screen.getByText('Back to Project'))
     expect(mockPush).toHaveBeenCalledWith('/projects/exam-1')
   })

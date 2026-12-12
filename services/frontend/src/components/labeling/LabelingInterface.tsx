@@ -103,6 +103,7 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
     allTasksCompleted,
     resetAnnotationCompletion,
     examNotReadyProjectId,
+    nextTaskUserCompleted,
   } = useProjectStore()
   // Modern exam layout (extended, per-user preference): widens the content
   // column and opts the interface into the ModernExamLayout slot. Inactive
@@ -505,8 +506,9 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
           // Clear stale saved task so re-entry doesn't loop back
           localStorage.removeItem(TASK_ID_KEY)
           localStorage.removeItem(TASK_POSITION_KEY)
-          // A project with tasks but none left for this user: they are done,
-          // which the "all tasks completed" view below says. A failed /next
+          // A project with tasks but none left for this user: the view below
+          // says they are done, or that none is available to them if they
+          // annotated nothing. A failed /next
           // or a project without any task is an error here.
           if (useProjectStore.getState().error || !loadedProject?.task_count) {
             setInitializationError(t('annotation.errors.noTasksAvailable'))
@@ -897,13 +899,21 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
       <div className="container mx-auto px-4 py-8">
         <Card className="mx-auto max-w-2xl">
           <div className="py-12 text-center">
-            <CheckIcon className="mx-auto mb-4 h-12 w-12 text-emerald-500" />
-            <h2 className="mb-2 text-2xl font-bold">
-              {t('annotation.allTasksCompleted')}
-            </h2>
-            <p className="mb-6 text-zinc-500 dark:text-zinc-400">
-              {t('annotation.allTasksCompletedDescription')}
-            </p>
+            {nextTaskUserCompleted === 0 ? (
+              <h2 className="mb-6 text-2xl font-bold">
+                {t('project.quickActions.noTasksForYou')}
+              </h2>
+            ) : (
+              <>
+                <CheckIcon className="mx-auto mb-4 h-12 w-12 text-emerald-500" />
+                <h2 className="mb-2 text-2xl font-bold">
+                  {t('annotation.allTasksCompleted')}
+                </h2>
+                <p className="mb-6 text-zinc-500 dark:text-zinc-400">
+                  {t('annotation.allTasksCompletedDescription')}
+                </p>
+              </>
+            )}
             <Button onClick={() => router.push(`/projects/${projectId}`)}>
               {t('annotation.backToProject')}
             </Button>
