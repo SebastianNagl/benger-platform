@@ -580,6 +580,10 @@ describe('ProjectDetailPage — delete permission of org admins', () => {
 
 describe('ProjectDetailPage — sidebar quick actions', () => {
   it('Start Labeling routes to the label page', async () => {
+    ;(apiClient.get as jest.Mock).mockResolvedValue({
+      task: { id: 't1' },
+      remaining: 1,
+    })
     render(<ProjectDetailPage params={params()} />)
     await screen.findByText('proj-1')
     fireEvent.click(screen.getByText('project.quickActions.startLabeling'))
@@ -622,6 +626,9 @@ describe('ProjectDetailPage — sidebar quick actions', () => {
         screen.getByText('project.quickActions.allTasksAnnotated'),
       ).toBeInTheDocument()
     })
+    // Nothing left to open: the start action would lead to an empty
+    // labeling page.
+    expect(screen.getByTestId('project-start-labeling')).toBeDisabled()
   })
 
   it('shows the quick actions once the per-user task check answered, banner and all', async () => {
@@ -670,6 +677,7 @@ describe('ProjectDetailPage — sidebar quick actions', () => {
     expect(
       screen.queryByText('project.quickActions.allTasksAnnotated'),
     ).not.toBeInTheDocument()
+    expect(screen.getByTestId('project-start-labeling')).toBeEnabled()
   })
 
   it('renders My Tasks for a non-superadmin and hides it for a superadmin', async () => {

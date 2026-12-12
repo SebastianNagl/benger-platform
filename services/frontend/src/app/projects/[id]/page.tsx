@@ -1081,6 +1081,14 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
     }
   }
 
+  const canStartLabeling =
+    currentProject?.enable_annotation !== false &&
+    canSeeQuickAction('startLabeling')
+  // The solver extras (extended: the viewer's own result, exam print) go
+  // with "Start labeling", and also to an attempted viewer: they may no
+  // longer start work but still reach their own submission and its grading.
+  const showSolverActions = canStartLabeling || (isAttempted && !isDeletedView)
+
   // Analysis runs of variant experiments open in the evaluations page's
   // Analyses view. The Evaluations quick action goes there directly when the
   // project has analysis runs or variant designs but no metric configs.
@@ -2901,42 +2909,46 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
               {t('project.quickActions.title')}
             </h2>
             <div className="space-y-3">
-              {currentProject.enable_annotation !== false &&
-                canSeeQuickAction('startLabeling') && (
-                  <>
-                    {userCompletedAllTasks && (
-                      <div className="flex w-full items-center justify-center gap-2 rounded-md bg-emerald-50 px-4 py-2.5 text-emerald-700 dark:bg-emerald-900/20 dark:text-emerald-400">
-                        <CheckCircleIcon className="h-5 w-5" />
-                        <span className="font-medium">
-                          {t('project.quickActions.allTasksAnnotated')}
-                        </span>
-                      </div>
-                    )}
-                    <Button
-                      onClick={handleStartLabeling}
-                      variant="primary"
-                      className="w-full"
-                      disabled={currentProject.task_count === 0 || examNotReady}
-                      title={
-                        examNotReady
-                          ? t('annotation.examNotReady.description')
-                          : undefined
-                      }
-                      data-testid="project-start-labeling"
-                    >
-                      <PlayIcon className="mr-2 h-4 w-4" />
-                      {t('project.quickActions.startLabeling')}
-                    </Button>
-                    {ProjectSolverActions && (
-                      <div
-                        data-testid="project-solver-actions"
-                        className="empty:hidden"
-                      >
-                        <ProjectSolverActions project={currentProject} />
-                      </div>
-                    )}
-                  </>
-                )}
+              {canStartLabeling && (
+                <>
+                  {userCompletedAllTasks && (
+                    <div className="flex w-full items-center justify-center gap-2 rounded-md bg-emerald-50 px-4 py-2.5 text-emerald-700 dark:bg-emerald-900/20 dark:text-emerald-400">
+                      <CheckCircleIcon className="h-5 w-5" />
+                      <span className="font-medium">
+                        {t('project.quickActions.allTasksAnnotated')}
+                      </span>
+                    </div>
+                  )}
+                  <Button
+                    onClick={handleStartLabeling}
+                    variant="primary"
+                    className="w-full"
+                    disabled={
+                      currentProject.task_count === 0 ||
+                      examNotReady ||
+                      userCompletedAllTasks
+                    }
+                    title={
+                      examNotReady
+                        ? t('annotation.examNotReady.description')
+                        : undefined
+                    }
+                    data-testid="project-start-labeling"
+                  >
+                    <PlayIcon className="mr-2 h-4 w-4" />
+                    {t('project.quickActions.startLabeling')}
+                  </Button>
+                </>
+              )}
+
+              {ProjectSolverActions && showSolverActions && (
+                <div
+                  data-testid="project-solver-actions"
+                  className="empty:hidden"
+                >
+                  <ProjectSolverActions project={currentProject} />
+                </div>
+              )}
 
               {canSeeQuickAction('projectData') && (
                 <Button

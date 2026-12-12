@@ -589,6 +589,32 @@ class TestNextTask:
         assert r.status_code == 200, r.text
         assert r.json()["task"] is None
         assert r.json()["detail"] == "No more tasks to label"
+        assert r.json()["remaining"] == 0
+
+    @pytest.mark.asyncio
+    async def test_open_mode_member_who_handed_in_everything_is_done(
+        self, async_test_client, async_test_db
+    ):
+        """A student (org ANNOTATOR) who handed in every task gets
+        ``remaining`` 0, the signal for the project page to say they are done
+        instead of offering a labeling page with nothing on it."""
+        owner = await _mk_user(async_test_db)
+        student = await _mk_user(async_test_db, superadmin=False)
+        org = await _mk_org(async_test_db)
+        await _mk_membership(async_test_db, student, org, OrganizationRole.ANNOTATOR)
+        p = await _mk_project(async_test_db, owner, is_private=False, assignment_mode="open")
+        await _link_org(async_test_db, p, org, owner)
+        for inner_id in (1, 2):
+            t = await _mk_task(async_test_db, p, inner_id=inner_id)
+            await _mk_annotation(async_test_db, t, student)
+        await async_test_db.commit()
+
+        with _as_user(student):
+            r = await async_test_client.get(f"{PROJECTS}/{p.id}/next")
+        assert r.status_code == 200, r.text
+        body = r.json()
+        assert body["task"] is None
+        assert body["remaining"] == 0
 
     @pytest.mark.asyncio
     async def test_open_mode_resumes_draft(self, async_test_client, async_test_db):
@@ -678,6 +704,7 @@ class TestNextTask:
         assert r.status_code == 200, r.text
         assert r.json()["task"] is None
         assert r.json()["detail"] == "No more assigned tasks"
+        assert r.json()["remaining"] == 0
 
     @pytest.mark.asyncio
     async def test_auto_mode_autoassigns_new_task(self, async_test_client, async_test_db):

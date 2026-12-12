@@ -505,7 +505,12 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
           // Clear stale saved task so re-entry doesn't loop back
           localStorage.removeItem(TASK_ID_KEY)
           localStorage.removeItem(TASK_POSITION_KEY)
-          setInitializationError(t('annotation.errors.noTasksAvailable'))
+          // A project with tasks but none left for this user: they are done,
+          // which the "all tasks completed" view below says. Only a project
+          // without any task is an error here.
+          if (!loadedProject?.task_count) {
+            setInitializationError(t('annotation.errors.noTasksAvailable'))
+          }
           return
         }
       } catch (error) {

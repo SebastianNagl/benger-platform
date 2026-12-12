@@ -327,7 +327,11 @@ describe('ProjectDetailPage — participant tier', () => {
     expect(screen.getByTestId('project-participant-badge')).toBeInTheDocument()
   })
 
-  it('attempted tier: past-submission badge, no start button, my-tasks kept, card via attempted', async () => {
+  it('attempted tier: past-submission badge, no start button, solver slot and my-tasks kept, card via attempted', async () => {
+    const { registerSlot } = jest.requireActual('@/lib/extensions/slots')
+    registerSlot('project-solver-actions', ({ project: p }: any) => (
+      <div data-testid="solver-actions-stub">{p.id}</div>
+    ))
     setup({
       access_tier: 'attempted',
       participant_via: 'attempted',
@@ -341,13 +345,15 @@ describe('ProjectDetailPage — participant tier', () => {
     const badge = await screen.findByTestId('project-participant-badge')
     expect(badge).toHaveTextContent('projects.list.attemptedBadge')
     expect(badge).not.toHaveTextContent('projects.list.participantBadge')
-    // No new work: neither the start button nor the extended solver slot.
+    // No new work: no start button.
     expect(
       screen.queryByText('project.quickActions.startLabeling'),
     ).not.toBeInTheDocument()
-    expect(
-      screen.queryByTestId('project-solver-actions'),
-    ).not.toBeInTheDocument()
+    // The extended solver slot stays: it shows the viewer's own result.
+    expect(screen.getByTestId('project-solver-actions')).toContainElement(
+      screen.getByTestId('solver-actions-stub'),
+    )
+    registerSlot('project-solver-actions', null as any)
     // The own submissions stay reachable.
     expect(screen.getByText('project.quickActions.myTasks')).toBeInTheDocument()
     expect(screen.getByTestId('participant-card-stub')).toHaveAttribute(
