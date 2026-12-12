@@ -119,8 +119,11 @@ def test_delivery_creates_the_issue_and_records_it(test_db, target):
     body = payload["body"]
     # The reporter's text is fenced so no backtick run inside can close it.
     assert "````text\nSteps: click save.\n```\nstill text\n```\n@octocat please look\n````" in body
-    assert f"Reporter: user {row.reporter_id}" in body
-    assert "Visible Name" not in body and "@example.com" not in body
+    user = test_db.get(User, row.reporter_id)
+    # The target is private, so the reporter is named next to the id, but
+    # never with the e-mail address.
+    assert f"Reporter: Visible Name (@{user.username}), user {row.reporter_id}" in body
+    assert user.email not in body and "@example.com" not in body
     assert "Page: /projects/0b7e5a51-1d41-4b8e-9d6c-4b0d0a6c1f11/tasks" in body
     assert "Viewport: 1280x800 @2x" in body
     assert "GET /api/projects/1 -> 500 request-id r-1" in body
@@ -168,6 +171,22 @@ def test_permanent_errors_fail_at_once_without_leaking_the_token(test_db, target
     test_db.refresh(row)
     assert row.delivery_error == "GitHub answered 401: Bad credentials"
     assert "secret-token-value" not in row.delivery_error
+
+
+def test_render_without_identity_keeps_the_id_only_line(test_db):
+    row = _stored_report(test_db)
+    _, body = reports.render_issue(row, frontend_url="https://app.example")
+    assert f"Reporter: user {row.reporter_id}\n" in body
+    assert "Visible Name" not in body
+
+
+def test_reporter_identity_label():
+    ident = reports.ReporterIdentity
+    assert ident("Ann Lee", "ann").label() == "Ann Lee (@ann)"
+    assert ident("ann", "ann").label() == "@ann"
+    assert ident(None, "ann").label() == "@ann"
+    assert ident("Ann\nLee", None).label() == "Ann Lee"
+    assert reports.reporter_identity(None, None) is None
 
 
 @pytest.mark.parametrize("repo_answer", [{"private": False}, {"full_name": "o/r"}, {"private": "true"}])

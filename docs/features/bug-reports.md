@@ -89,10 +89,14 @@ sends them once a target is configured.
 The summary as title; the reporter's texts and the context in fenced blocks
 (so nothing in them renders as markup, links or mentions); recent errors,
 failed requests and page changes in collapsed sections; links to the report
-in the admin list and to the screenshot. The reporter appears only as an
-internal user id (or "not signed in"); no name, e-mail or contact address and
-no project or task titles. The issues API takes no attachments, so the
-screenshot stays in the platform: its link is the superadmin route
+in the admin list and to the screenshot. A signed-in reporter appears
+with display name, username and internal user id, for example
+`Reporter: Ann Lee (@ann), user <id> (org roles: ANNOTATOR)`, or as "not
+signed in". The name is safe to send because an issue is only created after
+the GitHub API confirms the target repository is private; a public repository
+gets no issue. No e-mail or contact address and no project or task titles.
+The issues API takes no attachments, so the screenshot stays in the
+platform: its link is the superadmin route
 `/api/bug-reports/{id}/screenshot`, never a public URL.
 
 ## Superadmin view
