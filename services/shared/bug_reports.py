@@ -27,12 +27,15 @@ Delivery target
 
 What leaves the platform
     The issue carries the reporter's text and the technical context, the
-    reporter only as an internal user id, and links into the platform (the
-    report in the admin list, the screenshot behind the superadmin route).
-    No name, no e-mail address, no contact address, no project or task
-    title: the context holds ids only, and the screenshot never leaves the
-    platform (the issues API takes no attachments, and a public link would
-    expose it).
+    signed-in reporter as user id plus display name and username, and links
+    into the platform (the report in the admin list, the screenshot behind
+    the superadmin route). The name and username are only sent because the
+    issue is only ever created in a repository confirmed private by the
+    GitHub API at filing time (see ``create_github_issue``); a public
+    repository gets no issue at all. No e-mail address, no contact address,
+    no project or task title: the context holds ids only, and the
+    screenshot never leaves the platform (the issues API takes no
+    attachments, and a public link would expose it).
 """
 
 from __future__ import annotations
@@ -409,7 +412,40 @@ def screenshot_admin_url(frontend_url: str, report_id: str) -> str:
     return f"{frontend_url.rstrip('/')}/api/bug-reports/{report_id}/screenshot"
 
 
-def _facts(report, ctx: Dict[str, Any], server: Dict[str, Any]) -> str:
+@dataclass(frozen=True)
+class ReporterIdentity:
+    """Readable identity of a signed-in reporter for the issue (never the
+    e-mail address)."""
+
+    name: Optional[str]
+    username: Optional[str]
+
+    def label(self) -> str:
+        name = _single_line(self.name or "", 100)
+        username = _single_line(self.username or "", 100)
+        if name and username:
+            return f"{name} (@{username})" if name != username else f"@{username}"
+        return f"@{username}" if username else name
+
+
+def reporter_identity(db, reporter_id: Optional[str]) -> Optional[ReporterIdentity]:
+    """Name and username of the reporter, or None (anonymous or deleted)."""
+    if not reporter_id:
+        return None
+    from sqlalchemy import select
+
+    from models import User
+
+    row = db.execute(select(User.name, User.username).where(User.id == reporter_id)).first()
+    return ReporterIdentity(name=row.name, username=row.username) if row else None
+
+
+def _facts(
+    report,
+    ctx: Dict[str, Any],
+    server: Dict[str, Any],
+    reporter: Optional[ReporterIdentity] = None,
+) -> str:
     lines: List[str] = []
 
     def line(label: str, value: Any) -> None:
@@ -452,7 +488,13 @@ def _facts(report, ctx: Dict[str, Any], server: Dict[str, Any]) -> str:
     if report.reporter_id:
         role = "superadmin" if server.get("reporter_is_superadmin") else "user"
         roles = ", ".join(ctx.get("org_roles") or [])
-        line("Reporter", f"{role} {report.reporter_id}" + (f" (org roles: {roles})" if roles else ""))
+        who = reporter.label() if reporter else ""
+        line(
+            "Reporter",
+            (f"{who}, " if who else "")
+            + f"{role} {report.reporter_id}"
+            + (f" (org roles: {roles})" if roles else ""),
+        )
     else:
         line(
             "Reporter",
@@ -461,8 +503,12 @@ def _facts(report, ctx: Dict[str, Any], server: Dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def render_issue(report, *, frontend_url: str) -> Tuple[str, str]:
-    """Title and Markdown body of the issue for ``report``."""
+def render_issue(
+    report, *, frontend_url: str, reporter: Optional[ReporterIdentity] = None
+) -> Tuple[str, str]:
+    """Title and Markdown body of the issue for ``report``. ``reporter``
+    adds the readable identity to the Reporter line; pass it only for a
+    private target repository."""
     ctx = report.context or {}
     server = ctx.get("server") or {}
     title = _single_line(report.title, MAX_TITLE_CHARS) or "Problem report"
@@ -472,7 +518,7 @@ def render_issue(report, *, frontend_url: str) -> Tuple[str, str]:
     ]
     if report.expected and report.expected.strip():
         parts += ["### What was expected", _fenced(report.expected.strip(), "text")]
-    parts += ["### Context", _fenced(_facts(report, ctx, server), "text")]
+    parts += ["### Context", _fenced(_facts(report, ctx, server, reporter), "text")]
 
     if report.screenshot_key:
         parts += [
@@ -754,7 +800,11 @@ def deliver_report(
         from public_hosts import main_frontend_url
 
         frontend_url = main_frontend_url()
-    title, body = render_issue(report, frontend_url=frontend_url)
+    # create_issue refuses a repository that is not private before posting,
+    # so the readable identity only ever reaches a private repository.
+    title, body = render_issue(
+        report, frontend_url=frontend_url, reporter=reporter_identity(db, report.reporter_id)
+    )
     report.delivery_attempts = (report.delivery_attempts or 0) + 1
     try:
         number, html_url = create_issue(target, title, body)
