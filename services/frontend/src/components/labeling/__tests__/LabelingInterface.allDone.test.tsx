@@ -99,4 +99,20 @@ describe('LabelingInterface: nothing left for this user', () => {
     ).toBeInTheDocument()
     expect(screen.getByText('Initialization Error')).toBeInTheDocument()
   })
+
+  it('keeps the initialization error with "Try again" when /next fails', async () => {
+    ;(projectsAPI.get as jest.Mock).mockResolvedValue({
+      ...PROJECT,
+      task_count: 1,
+    })
+    ;(projectsAPI.getNextTask as jest.Mock).mockRejectedValue(
+      new Error('HTTP error! status: 500'),
+    )
+
+    render(<LabelingInterface projectId="exam-1" />)
+
+    expect(await screen.findByText('Initialization Error')).toBeInTheDocument()
+    expect(screen.getByText('Try Again')).toBeInTheDocument()
+    expect(screen.queryByText('All tasks completed!')).not.toBeInTheDocument()
+  })
 })

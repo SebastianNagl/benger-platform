@@ -615,10 +615,11 @@ describe('ProjectDetailPage — sidebar quick actions', () => {
   })
 
   it('shows the "all tasks annotated" banner when the user finished every task', async () => {
-    // /next returns no task + 0 remaining → userCompletedAllTasks true.
+    // /next: no task, 0 remaining, and the user annotated 2 tasks.
     ;(apiClient.get as jest.Mock).mockResolvedValue({
       task: null,
       remaining: 0,
+      user_completed_tasks: 2,
     })
     render(<ProjectDetailPage params={params()} />)
     await waitFor(() => {
@@ -626,8 +627,29 @@ describe('ProjectDetailPage — sidebar quick actions', () => {
         screen.getByText('project.quickActions.allTasksAnnotated'),
       ).toBeInTheDocument()
     })
+    expect(
+      screen.queryByText('project.quickActions.noTasksForYou'),
+    ).not.toBeInTheDocument()
     // Nothing left to open: the start action would lead to an empty
     // labeling page.
+    expect(screen.getByTestId('project-start-labeling')).toBeDisabled()
+  })
+
+  it('says no tasks are available, not "all annotated", to a user who annotated nothing', async () => {
+    // Manual mode without an assignment, or auto mode with every open task
+    // reserved by others: nothing left, but nothing annotated either.
+    ;(apiClient.get as jest.Mock).mockResolvedValue({
+      task: null,
+      remaining: 0,
+      user_completed_tasks: 0,
+    })
+    render(<ProjectDetailPage params={params()} />)
+    expect(
+      await screen.findByText('project.quickActions.noTasksForYou'),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByText('project.quickActions.allTasksAnnotated'),
+    ).not.toBeInTheDocument()
     expect(screen.getByTestId('project-start-labeling')).toBeDisabled()
   })
 
@@ -648,7 +670,7 @@ describe('ProjectDetailPage — sidebar quick actions', () => {
     expect(screen.getByText('project.loading')).toBeInTheDocument()
     expect(screen.queryByTestId('project-start-labeling')).toBeNull()
     await act(async () => {
-      answerNext({ task: null, remaining: 0 })
+      answerNext({ task: null, remaining: 0, user_completed_tasks: 1 })
     })
     // First frame of the panel: the start action and its notice together.
     expect(

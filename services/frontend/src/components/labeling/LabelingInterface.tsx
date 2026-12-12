@@ -506,9 +506,9 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
           localStorage.removeItem(TASK_ID_KEY)
           localStorage.removeItem(TASK_POSITION_KEY)
           // A project with tasks but none left for this user: they are done,
-          // which the "all tasks completed" view below says. Only a project
-          // without any task is an error here.
-          if (!loadedProject?.task_count) {
+          // which the "all tasks completed" view below says. A failed /next
+          // or a project without any task is an error here.
+          if (useProjectStore.getState().error || !loadedProject?.task_count) {
             setInitializationError(t('annotation.errors.noTasksAvailable'))
           }
           return

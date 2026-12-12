@@ -1346,6 +1346,7 @@
       "title": "Schnellaktionen",
       "startLabeling": "Aufgabe starten",
       "allTasksAnnotated": "Alle Aufgaben annotiert",
+      "noTasksForYou": "Derzeit sind keine Aufgaben für dich verfügbar",
       "projectData": "Projektdaten",
       "myTasks": "Meine Aufgaben",
       "generation": "Generierung",

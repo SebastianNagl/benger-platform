@@ -615,6 +615,8 @@ class TestNextTask:
         body = r.json()
         assert body["task"] is None
         assert body["remaining"] == 0
+        # Two tasks annotated: done, not merely given no work.
+        assert body["user_completed_tasks"] == 2
 
     @pytest.mark.asyncio
     async def test_open_mode_resumes_draft(self, async_test_client, async_test_db):
@@ -705,6 +707,8 @@ class TestNextTask:
         assert r.json()["task"] is None
         assert r.json()["detail"] == "No more assigned tasks"
         assert r.json()["remaining"] == 0
+        # Never assigned anything, so nothing annotated: not "all done".
+        assert r.json()["user_completed_tasks"] == 0
 
     @pytest.mark.asyncio
     async def test_auto_mode_autoassigns_new_task(self, async_test_client, async_test_db):
@@ -734,6 +738,32 @@ class TestNextTask:
         ).scalars().all()
         assert len(rows) == 1
         assert rows[0].status == "in_progress"
+
+    @pytest.mark.asyncio
+    async def test_auto_mode_every_task_reserved_by_others(self, async_test_client, async_test_db):
+        """The only task is held by another user's in-progress assignment and
+        takes one annotation: nothing left for this worker, who annotated
+        nothing."""
+        owner = await _mk_user(async_test_db)
+        worker = await _mk_user(async_test_db, superadmin=False)
+        other = await _mk_user(async_test_db, superadmin=False)
+        org = await _mk_org(async_test_db)
+        await _mk_membership(async_test_db, worker, org, OrganizationRole.ANNOTATOR)
+        p = await _mk_project(
+            async_test_db, owner, is_private=False, assignment_mode="auto", maximum_annotations=1,
+        )
+        await _link_org(async_test_db, p, org, owner)
+        t = await _mk_task(async_test_db, p, inner_id=1)
+        await _mk_assignment(async_test_db, t, other, owner, status="in_progress")
+        await async_test_db.commit()
+
+        with _as_user(worker):
+            r = await async_test_client.get(f"{PROJECTS}/{p.id}/next")
+        assert r.status_code == 200, r.text
+        body = r.json()
+        assert body["task"] is None
+        assert body["remaining"] == 0
+        assert body["user_completed_tasks"] == 0
 
     @pytest.mark.asyncio
     async def test_auto_mode_resumes_existing_assignment(self, async_test_client, async_test_db):

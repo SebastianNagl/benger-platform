@@ -64,6 +64,7 @@ import { SubSection } from '@/components/projects/SubSection'
 import { IconPickerModal } from '@/components/projects/wizard/ProjectTypeAndIcon'
 import { QuestionnairesSettings } from '@/components/questionnaires/QuestionnairesSettings'
 import { PublicationToggle } from '@/components/reports/PublicationToggle'
+import { Alert } from '@/components/shared/Alert'
 import { AppLoadingScreen } from '@/components/shared/AppLoadingScreen'
 import { useAutoSaveBuffer } from '@/components/shared/AutoSave'
 import { Button } from '@/components/shared/Button'
@@ -235,7 +236,10 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
   const accessTierKnown = currentProject?.id === projectId
 
   const [tasks, setTasks] = useState([])
-  const [userCompletedAllTasks, setUserCompletedAllTasks] = useState(false)
+  // /next has no task left for the caller: 'done' when they annotated
+  // tasks, 'none' when they were given none (unassigned, or every open task
+  // reserved by others).
+  const [noTaskLeft, setNoTaskLeft] = useState<'done' | 'none' | null>(null)
   // The caller's next-task read was refused with 403 `exam_not_ready`: the
   // exam is held until its grading sheet is checked, so starting it would
   // only lead to the "not released yet" card.
@@ -615,21 +619,33 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
     nextAskedRef.current = { projectId, counts, request }
     const isLatest = () => nextAskedRef.current?.request === request
     if (taskCount === 0) {
-      setUserCompletedAllTasks(false)
+      setNoTaskLeft(null)
       setExamNotReady(false)
       setNextCheckedFor(projectId)
       return
     }
     apiClient
       .get(`/projects/${projectId}/next`)
-      .then((result: { task?: unknown; remaining?: number }) => {
-        if (!isLatest()) return
-        setUserCompletedAllTasks(!result.task && result.remaining === 0)
-        setExamNotReady(false)
-      })
+      .then(
+        (result: {
+          task?: unknown
+          remaining?: number
+          user_completed_tasks?: number
+        }) => {
+          if (!isLatest()) return
+          setNoTaskLeft(
+            !result.task && result.remaining === 0
+              ? result.user_completed_tasks
+                ? 'done'
+                : 'none'
+              : null,
+          )
+          setExamNotReady(false)
+        },
+      )
       .catch((error: unknown) => {
         if (!isLatest()) return
-        setUserCompletedAllTasks(false)
+        setNoTaskLeft(null)
         setExamNotReady(isExamNotReadyError(error))
       })
       .finally(() => {
@@ -2911,13 +2927,18 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
             <div className="space-y-3">
               {canStartLabeling && (
                 <>
-                  {userCompletedAllTasks && (
+                  {noTaskLeft === 'done' && (
                     <div className="flex w-full items-center justify-center gap-2 rounded-md bg-emerald-50 px-4 py-2.5 text-emerald-700 dark:bg-emerald-900/20 dark:text-emerald-400">
                       <CheckCircleIcon className="h-5 w-5" />
                       <span className="font-medium">
                         {t('project.quickActions.allTasksAnnotated')}
                       </span>
                     </div>
+                  )}
+                  {noTaskLeft === 'none' && (
+                    <Alert variant="info">
+                      {t('project.quickActions.noTasksForYou')}
+                    </Alert>
                   )}
                   <Button
                     onClick={handleStartLabeling}
@@ -2926,7 +2947,7 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
                     disabled={
                       currentProject.task_count === 0 ||
                       examNotReady ||
-                      userCompletedAllTasks
+                      noTaskLeft !== null
                     }
                     title={
                       examNotReady
