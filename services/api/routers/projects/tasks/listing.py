@@ -559,6 +559,27 @@ async def _nothing_left(db: AsyncSession, project_id: str, user_id, detail: str)
     }
 
 
+async def _sees_assigned_only(db: AsyncSession, current_user, project) -> bool:
+    """Whether the task listing narrows this caller to their assignments,
+    by the same role rule as ``list_project_tasks``."""
+    if current_user.is_superadmin:
+        return False
+    user = await get_user_with_memberships_async(db, current_user.id)
+    if not user or not user.organization_memberships:
+        return False
+    from org_groups import (
+        get_attachment_group_map_async,
+        get_user_group_context_async,
+    )
+
+    role = listing_org_role(
+        user.organization_memberships,
+        await get_attachment_group_map_async(db, project.id),
+        await get_user_group_context_async(db, str(current_user.id)),
+    )
+    return annotator_sees_assigned_only(role, project)
+
+
 @router.get("/{project_id}/next")
 async def get_next_task(
     project_id: str,
@@ -652,6 +673,11 @@ async def get_next_task(
         ).scalars().first()
 
         if not assignment:
+            if not await _sees_assigned_only(db, current_user, project):
+                # The labeling page fills its queue from the task listing,
+                # which offers this caller unassigned tasks too, so /next
+                # cannot say nothing is left for them.
+                return {"detail": "No more assigned tasks", "task": None}
             return await _nothing_left(db, project_id, current_user.id, "No more assigned tasks")
 
         next_task = (

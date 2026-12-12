@@ -711,6 +711,35 @@ class TestNextTask:
         assert r.json()["user_completed_tasks"] == 0
 
     @pytest.mark.asyncio
+    async def test_manual_mode_unassigned_contributor_is_not_told_nothing_left(
+        self, async_test_client, async_test_db
+    ):
+        """An org CONTRIBUTOR without assignments in a manual-mode project is
+        still offered the unassigned tasks by the task listing, which fills the
+        labeling page's queue. /next must not report ``remaining`` 0, or the
+        project page disables Start although the labeling page has work."""
+        owner = await _mk_user(async_test_db)
+        contributor = await _mk_user(async_test_db, superadmin=False)
+        org = await _mk_org(async_test_db)
+        await _mk_membership(async_test_db, contributor, org, OrganizationRole.CONTRIBUTOR)
+        p = await _mk_project(async_test_db, owner, is_private=False, assignment_mode="manual")
+        await _link_org(async_test_db, p, org, owner)
+        await _mk_task(async_test_db, p, inner_id=1)
+        await _mk_task(async_test_db, p, inner_id=2)
+        await async_test_db.commit()
+
+        with _as_user(contributor):
+            listed = await async_test_client.get(
+                f"{PROJECTS}/{p.id}/tasks", params={"exclude_my_annotations": True}
+            )
+            r = await async_test_client.get(f"{PROJECTS}/{p.id}/next")
+        assert listed.status_code == 200, listed.text
+        assert len(listed.json()["items"]) == 2
+        assert r.status_code == 200, r.text
+        assert r.json()["task"] is None
+        assert r.json().get("remaining") != 0
+
+    @pytest.mark.asyncio
     async def test_auto_mode_autoassigns_new_task(self, async_test_client, async_test_db):
         owner = await _mk_user(async_test_db)
         worker = await _mk_user(async_test_db, superadmin=False)
