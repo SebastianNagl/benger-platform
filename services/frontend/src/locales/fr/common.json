@@ -1346,6 +1346,7 @@
       "title": "Actions rapides",
       "startLabeling": "Commencer la tâche",
       "allTasksAnnotated": "Toutes les tâches sont annotées",
+      "noTasksForYou": "Aucune tâche n'est actuellement disponible pour vous",
       "projectData": "Données du projet",
       "myTasks": "Mes tâches",
       "generation": "Génération",

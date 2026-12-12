@@ -516,6 +516,7 @@ async def test_task_endpoints_scoped_to_own_submission(async_test_client, async_
         r = await async_test_client.get(f"/api/projects/{p.id}/next")
         assert r.status_code == 200, r.text
         assert r.json()["task"] is None
+        assert r.json()["remaining"] == 0
 
         r = await async_test_client.get(
             f"/api/projects/tasks/{mine.id}/annotations", params={"all_users": "true"}

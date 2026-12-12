@@ -650,6 +650,7 @@ export const projectsAPI = {
     remaining: number
     current_position?: number
     total_tasks?: number
+    user_completed_tasks?: number
   }> => {
     const response = await apiClient.get(`/projects/${projectId}/next`)
     return response

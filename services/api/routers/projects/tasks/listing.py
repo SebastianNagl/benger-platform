@@ -538,6 +538,48 @@ def _next_task_order(project, current_user) -> tuple:
     return (Task.created_at, Task.inner_id, Task.id)
 
 
+async def _nothing_left(db: AsyncSession, project_id: str, user_id, detail: str) -> dict:
+    """/next answer when this user has no task left to take: ``remaining`` 0
+    tells the project page not to offer a labeling page with nothing on it,
+    and ``user_completed_tasks`` (tasks the user annotated) tells a user who
+    is done apart from one who was given no work."""
+    annotated = (
+        await db.execute(
+            select(func.count(Task.id)).where(
+                Task.project_id == project_id,
+                own_active_annotation_exists(user_id),
+            )
+        )
+    ).scalar() or 0
+    return {
+        "detail": detail,
+        "task": None,
+        "remaining": 0,
+        "user_completed_tasks": annotated,
+    }
+
+
+async def _sees_assigned_only(db: AsyncSession, current_user, project) -> bool:
+    """Whether the task listing narrows this caller to their assignments,
+    by the same role rule as ``list_project_tasks``."""
+    if current_user.is_superadmin:
+        return False
+    user = await get_user_with_memberships_async(db, current_user.id)
+    if not user or not user.organization_memberships:
+        return False
+    from org_groups import (
+        get_attachment_group_map_async,
+        get_user_group_context_async,
+    )
+
+    role = listing_org_role(
+        user.organization_memberships,
+        await get_attachment_group_map_async(db, project.id),
+        await get_user_group_context_async(db, str(current_user.id)),
+    )
+    return annotator_sees_assigned_only(role, project)
+
+
 @router.get("/{project_id}/next")
 async def get_next_task(
     project_id: str,
@@ -574,7 +616,7 @@ async def get_next_task(
         raise HTTPException(status_code=403, detail="Access denied")
     if tier == TIER_ATTEMPTED:
         # Read-only submission: nothing new to hand out.
-        return {"detail": "No tasks available", "task": None}
+        return await _nothing_left(db, project_id, current_user.id, "No tasks available")
 
     # Timed access window: no next task to hand out before the window opens
     # (editors exempt).
@@ -607,7 +649,7 @@ async def get_next_task(
             await db.execute(select(func.count(Task.id)).where(*own_work, finished))
         ).scalar() or 0
         if total and done >= total:
-            return {"detail": "No tasks available", "task": None}
+            return await _nothing_left(db, project_id, current_user.id, "No tasks available")
         await enforce_seb_async(db, current_user, project, request, tier=tier)
 
     # Find next task based on assignment mode
@@ -631,7 +673,12 @@ async def get_next_task(
         ).scalars().first()
 
         if not assignment:
-            return {"detail": "No more assigned tasks", "task": None}
+            if not await _sees_assigned_only(db, current_user, project):
+                # The labeling page fills its queue from the task listing,
+                # which offers this caller unassigned tasks too, so /next
+                # cannot say nothing is left for them.
+                return {"detail": "No more assigned tasks", "task": None}
+            return await _nothing_left(db, project_id, current_user.id, "No more assigned tasks")
 
         next_task = (
             await db.execute(select(Task).where(Task.id == assignment.task_id))
@@ -847,7 +894,7 @@ async def get_next_task(
             ).scalars().first()
 
     if not next_task:
-        return {"detail": "No more tasks to label", "task": None}
+        return await _nothing_left(db, project_id, current_user.id, "No more tasks to label")
 
     # Calculate user-specific completion metrics
     total_tasks = (

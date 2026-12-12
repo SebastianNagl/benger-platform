@@ -315,6 +315,7 @@ async def test_next_after_everything_submitted_is_done_not_403(async_test_db, as
         r = await async_test_client.get(f"/api/projects/{w['project'].id}/next")
     assert r.status_code == 200
     assert r.json()["task"] is None
+    assert r.json()["remaining"] == 0
 
 
 @pytest.mark.asyncio
@@ -583,6 +584,7 @@ async def test_next_done_counts_only_assigned_tasks(async_test_db, async_test_cl
         r = await async_test_client.get(f"/api/projects/{p.id}/next")
     assert r.status_code == 200, r.text
     assert r.json()["task"] is None
+    assert r.json()["remaining"] == 0
 
 
 @pytest.mark.parametrize("seb_required", [True, False])
@@ -617,6 +619,7 @@ async def test_next_done_counts_skipped_tasks(async_test_db, async_test_client):
         r = await async_test_client.get(f"/api/projects/{p.id}/next")
         assert r.status_code == 200, r.text
         assert r.json()["task"] is None
+        assert r.json()["remaining"] == 0
         # The skipped task itself stays behind the gate.
         r = await async_test_client.get(f"/api/projects/tasks/{skipped.id}")
         assert r.status_code == 403
