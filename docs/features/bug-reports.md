@@ -94,8 +94,9 @@ with display name, username and internal user id, for example
 `Reporter: Ann Lee (@ann), user <id> (org roles: ANNOTATOR)`, or as "not
 signed in". The name is safe to send because an issue is only created after
 the GitHub API confirms the target repository is private; a public repository
-gets no issue. No e-mail or contact address and no project or task titles. The issues API takes no attachments, so the
-screenshot stays in the platform: its link is the superadmin route
+gets no issue. No e-mail or contact address and no project or task titles.
+The issues API takes no attachments, so the screenshot stays in the
+platform: its link is the superadmin route
 `/api/bug-reports/{id}/screenshot`, never a public URL.
 
 ## Superadmin view
