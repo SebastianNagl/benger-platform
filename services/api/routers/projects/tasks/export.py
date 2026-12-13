@@ -16,8 +16,13 @@ def bulk_export_tasks(
 ):
     """Bulk export tasks from a project.
 
-    Streams the response chunk-by-chunk and uses `yield_per` on the heavy
-    queries so peak memory stays bounded regardless of project size.
+    Streams the response chunk-by-chunk, one bounded task batch at a time
+    (``iter_bounded_batches``: at most BATCH_SIZE tasks, MAX_BATCH_TASK_EVALS
+    evaluations and MAX_BATCH_PAYLOAD_BYTES of row payload), so peak memory
+    stays bounded regardless of project size or of how heavy its tasks are.
+    Batching by task count alone OOMKilled both 3Gi API pods on 2026-12-13:
+    a 50-task batch of a project with many long generations per task held
+    hundreds of MB.
     Previously the handler loaded every task / annotation / generation /
     evaluation row into Python with `.all()`, built one nested dict, and
     `json.dumps(...)`-ed it with `indent=2` — that OOMKilled the API pod on
@@ -63,8 +68,8 @@ def bulk_export_tasks(
     filename_ts = datetime.now().strftime("%Y%m%d_%H%M%S")
 
     from routers.projects._export_stream import (
-        BATCH_SIZE as _BATCH_SIZE,
         build_batch_objs as _build_batch_objs_shared,
+        iter_bounded_batches as _iter_bounded_batches,
         stream_export_json,
     )
     from routers.projects.serializers import build_judge_model_lookup
@@ -136,15 +141,12 @@ def bulk_export_tasks(
             buf.truncate()
             return chunk
 
-        batch: list = []
-        for task in task_q.yield_per(_BATCH_SIZE):
-            batch.append(task)
-            if len(batch) >= _BATCH_SIZE:
-                for obj in _build_batch_objs(batch, eval_run_by_id, judge_model_lookup):
-                    yield _write_obj(obj)
-                batch = []
-        for obj in _build_batch_objs(batch, eval_run_by_id, judge_model_lookup):
-            yield _write_obj(obj)
+        # Same bounded batches as the JSON path: a batch is capped by tasks,
+        # evaluations and payload bytes, so a project with many long
+        # generations per task cannot pull hundreds of MB in at once.
+        for batch in _iter_bounded_batches(db, task_q, list(eval_run_by_id)):
+            for obj in _build_batch_objs(batch, eval_run_by_id, judge_model_lookup):
+                yield _write_obj(obj)
 
     from fastapi.responses import StreamingResponse
 
