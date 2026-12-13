@@ -9,8 +9,10 @@ peaked at ~3x the row-set's RAM and OOMKilled the API pod on 2026-05-31
 when the Benchathon project (~8k task_evaluations / 400 MB of JSON) was
 exported.
 
-The generators below stream the same JSON tree out chunk-by-chunk. Two
-things keep peak memory bounded by BATCH_SIZE regardless of project size:
+The generators below stream the same JSON tree out chunk-by-chunk. Peak
+memory is bounded by one task batch regardless of project size, and
+`iter_bounded_batches` caps a batch by tasks, evaluations and payload bytes so
+one batch stays small however heavy the tasks are. Within that,
 `yield_per` bounds how many rows the DBAPI cursor buffers, and an explicit
 `Session.expunge` of each batch's ORM rows keeps the Session identity map
 from growing. The expunge is the load-bearing half — `yield_per` alone does
@@ -30,11 +32,14 @@ from __future__ import annotations
 import csv
 import io
 import json
+import operator
 import uuid
 from datetime import datetime
+from functools import reduce
 from itertools import chain
 from typing import Any, Callable, Iterable, Iterator, List, Optional
 
+from sqlalchemy import JSON, String, select
 from sqlalchemy.orm import Session
 
 import current_scores
@@ -132,6 +137,37 @@ BATCH_SIZE = 50
 # measured at ~0.5 GB peak; eval-light projects still form full BATCH_SIZE
 # batches, preserving the batched-IN-query round-trip savings.
 MAX_BATCH_TASK_EVALS = 1000
+
+# Cap a batch by the payload bytes it pulls into memory as well. Counting tasks
+# and evaluations missed the generations: a 50-task batch of a project with
+# many long generations per task (a dozen models, 100k-char reasoning traces,
+# the prompt repeated in case_data and request_record) is hundreds of MB of
+# ORM rows plus their serialized dicts, and the POST /tasks/bulk-export of
+# such a project OOMKilled both 3Gi API pods (4 workers each) on 2026-12-13.
+# With 32 MB one export measured 75-110 MB of peak RSS above the worker's
+# baseline on 50-task projects of 4-8.5 MB per task (450-910 MB before), and
+# that no longer grows with the project; a single task above the budget forms
+# its own batch, so the bound is the budget or the largest task.
+MAX_BATCH_PAYLOAD_BYTES = 32 * 1024 * 1024
+
+
+def _payload_size(model):
+    """SQL expression: the payload of one ``model`` row in bytes.
+
+    Text columns count their length and JSON columns their stored size. Both
+    read only the value's header, never the detoasted value, so the prepass
+    over a project's generations costs milliseconds even when they hold GBs.
+    The stored size of a compressed JSON value understates its in-memory
+    size; ``MAX_BATCH_TASK_EVALS`` still caps the JSON-heavy evaluation rows.
+    Derived from the model's columns so a new column is counted as well.
+    """
+    terms = []
+    for column in model.__table__.columns:
+        if isinstance(column.type, String):
+            terms.append(sa_func.coalesce(sa_func.octet_length(column), 0))
+        elif isinstance(column.type, JSON):
+            terms.append(sa_func.coalesce(sa_func.pg_column_size(column), 0))
+    return reduce(operator.add, terms)
 
 
 class CurrentMarkers:
@@ -326,44 +362,69 @@ def _grading_review_events_query(db: Session, project_id: str):
     )
 
 
-def iter_eval_bounded_batches(
+def iter_bounded_batches(
     db: Session,
     task_q,
     eval_run_ids,
 ) -> Iterator[list]:
-    """Yield task batches bounded by BOTH BATCH_SIZE tasks and
-    MAX_BATCH_TASK_EVALS task_evaluations.
+    """Yield task batches bounded by BATCH_SIZE tasks, MAX_BATCH_TASK_EVALS
+    task_evaluations and MAX_BATCH_PAYLOAD_BYTES of payload.
 
-    A cheap GROUP BY prepass counts each task's evaluations (over the same
-    `evaluation_id IN (...)` filter `build_batch_objs` applies), then tasks are
-    accumulated until either cap is hit. A single task whose eval count already
-    exceeds the cap still gets its own batch so the stream always makes
-    progress. When `eval_run_ids` is empty the eval cap is inert and batching
-    falls back to pure BATCH_SIZE behaviour.
+    Cheap GROUP BY prepasses size each task before any heavy row is read:
+    its evaluation count (over the same ``evaluation_id IN (...)`` filter
+    ``build_batch_objs`` applies) and the payload of everything
+    ``build_batch_objs`` loads for it (the task row, its annotations,
+    generations and those evaluations). Tasks are then accumulated until a
+    cap would be exceeded. A single task already over a cap still gets its own
+    batch so the stream always makes progress. Batching never changes the
+    output, only how many tasks are in memory at once.
     """
     eval_counts: dict = {}
+    payload: dict = {}
+
+    def _add_payload(rows):
+        for tid, size in rows:
+            payload[tid] = payload.get(tid, 0) + int(size or 0)
+
+    _add_payload(task_q.with_entities(Task.id, _payload_size(Task)).order_by(None))
+    task_ids = task_q.with_entities(Task.id).order_by(None).subquery()
+    for model in (Annotation, Generation):
+        _add_payload(
+            db.query(model.task_id, sa_func.sum(_payload_size(model)))
+            .filter(model.task_id.in_(select(task_ids.c.id)))
+            .group_by(model.task_id)
+        )
     if eval_run_ids:
-        for tid, n in (
-            db.query(TaskEvaluation.task_id, sa_func.count(TaskEvaluation.id))
+        for tid, n, size in (
+            db.query(
+                TaskEvaluation.task_id,
+                sa_func.count(TaskEvaluation.id),
+                sa_func.sum(_payload_size(TaskEvaluation)),
+            )
             .filter(TaskEvaluation.evaluation_id.in_(eval_run_ids))
             .group_by(TaskEvaluation.task_id)
-            .all()
         ):
             eval_counts[tid] = n
+            payload[tid] = payload.get(tid, 0) + int(size or 0)
 
     batch: list = []
     batch_evals = 0
+    batch_bytes = 0
     for task in task_q.yield_per(BATCH_SIZE):
         t_evals = eval_counts.get(task.id, 0)
+        t_bytes = payload.get(task.id, 0)
         if batch and (
             len(batch) >= BATCH_SIZE
             or batch_evals + t_evals > MAX_BATCH_TASK_EVALS
+            or batch_bytes + t_bytes > MAX_BATCH_PAYLOAD_BYTES
         ):
             yield batch
             batch = []
             batch_evals = 0
+            batch_bytes = 0
         batch.append(task)
         batch_evals += t_evals
+        batch_bytes += t_bytes
     if batch:
         yield batch
 
@@ -552,7 +613,7 @@ def stream_export_json(
 
     streamed_task_ids: list = []
     eval_run_ids = list(eval_run_by_id.keys())
-    for batch in iter_eval_bounded_batches(db, task_q, eval_run_ids):
+    for batch in iter_bounded_batches(db, task_q, eval_run_ids):
         streamed_task_ids.extend(t.id for t in batch)
         for obj in build_batch_objs(db, batch, eval_run_by_id, judge_model_lookup):
             yield ("" if first else ",") + json.dumps(obj)
@@ -637,9 +698,9 @@ def stream_export_flat_csv(
     Mirrors the legacy `GET /{project_id}/export?format=csv|tsv` shape:
     one header row, then max(N_anns, N_gens, N_evals, 1) rows per task,
     columns lined up positionally so each row carries at most one of each
-    sub-entity. Uses the same batched IN-queries and eval-bounded batching
-    (`iter_eval_bounded_batches`) as the JSON stream so peak memory stays
-    bounded regardless of project size or eval density.
+    sub-entity. Uses the same batched IN-queries and bounded batching
+    (`iter_bounded_batches`) as the JSON stream so peak memory stays
+    bounded regardless of project size, eval density or generation volume.
     """
     eval_runs = db.query(EvaluationRun).filter(
         EvaluationRun.project_id == project_id
@@ -691,7 +752,7 @@ def stream_export_flat_csv(
 
     task_q = _tasks_in_order(db, project_id)
     eval_run_ids = list(eval_run_by_id.keys())
-    for batch in iter_eval_bounded_batches(db, task_q, eval_run_ids):
+    for batch in iter_bounded_batches(db, task_q, eval_run_ids):
         objs = build_batch_objs(db, batch, eval_run_by_id, judge_model_lookup)
         model_names = rubric_model_names(
             db,
@@ -974,7 +1035,7 @@ def stream_export_txt(
 
     task_q = _tasks_in_order(db, project_id)
     eval_run_ids = list(eval_run_by_id.keys())
-    for batch in iter_eval_bounded_batches(db, task_q, eval_run_ids):
+    for batch in iter_bounded_batches(db, task_q, eval_run_ids):
         for obj in build_batch_objs(db, batch, eval_run_by_id, judge_model_lookup):
             yield _format_task_txt(obj)
 

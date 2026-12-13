@@ -86,7 +86,29 @@ class MoverScoreComputer:
 
     def _tokens(self, text):
         limit = self._config.max_position_embeddings - 2
-        return ["[CLS]", *self._tokenizer.tokenize(text)[:limit], "[SEP]"]
+        return ["[CLS]", *self._leading_tokens(text, limit), "[SEP]"]
+
+    def _leading_tokens(self, text, limit):
+        """``tokenize(text)[:limit]`` without tokenizing all of a long text.
+
+        BERT's tokenizer splits on whitespace before anything else, and every
+        later step (lower-casing, accent stripping, punctuation and CJK
+        splitting, WordPiece) works within one whitespace-separated word. A
+        prefix cut at a space therefore tokenizes to exactly the leading
+        tokens of the whole text, so once such a prefix yields ``limit``
+        tokens, those are the ones the reference keeps. Only the first 510
+        tokens are scored, while a ZJS answer runs to tens of thousands of
+        characters and the run's IDF corpus pools every answer.
+        """
+        size = 8 * limit
+        while size < len(text):
+            cut = text.rfind(" ", 0, size)
+            if cut > 0:
+                tokens = self._tokenizer.tokenize(text[:cut])
+                if len(tokens) >= limit:
+                    return tokens[:limit]
+            size *= 2
+        return self._tokenizer.tokenize(text)[:limit]
 
     def get_idf_dict(self, texts):
         """Reference log((N+1)/(document_frequency+1)), separately per side."""

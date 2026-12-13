@@ -342,3 +342,25 @@ def test_rescoring_adds_cells_that_run_only_the_stale_configs():
         "gen-b": ["bleu", "mover"],
         "gen-c": ["mover", "bleu"],
     }
+
+
+@pytest.mark.parametrize(
+    "texts",
+    [
+        ["a b", "c d"],
+        ["Gläubiger „gemäß“ § 433", 'quote " and \\ backslash', "line\nbreak\ttab"],
+        ["请求权 合同", "emoji 😀 outside the BMP", "\x00\x1f control", ""],
+    ],
+)
+def test_streamed_idf_version_is_the_hash_of_the_joined_dump(texts):
+    """``idf_version`` keys stored scores: hashing piece by piece must give
+    the old digest, or every stored MoverScore would count as stale."""
+    from hashlib import sha256
+
+    from evaluation.moverscore_corpus import corpus_version
+
+    identity = {"model_name": "m", "revision": "r", "checkpoint_sha256": None}
+    corpus = {"references": texts[:2], "hypotheses": texts}
+    assert corpus_version(identity, corpus) == sha256(
+        json.dumps([identity, corpus], ensure_ascii=False).encode()
+    ).hexdigest()
