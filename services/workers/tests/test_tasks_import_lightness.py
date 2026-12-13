@@ -19,17 +19,21 @@ computed.
 These tests run ``import tasks`` in a FRESH interpreter (so imports from other
 tests in this process can't mask the regression): none of the heavy libs may be
 pulled in, and the import's peak RSS must stay within the budget the beat
-container's memory limit is checked against
-(``scripts/check_celery_queue_pools.py``, ``BEAT_APP_IMPORT_BUDGET_MIB``).
+container's memory limit leaves room for
+(``beat.resources.limits.memory`` in ``infra/helm/benger/values.yaml``).
 """
 
-import importlib.util
 import os
 import subprocess
 import sys
-from pathlib import Path
 
 HEAVY = ("torch", "spacy", "transformers", "sentence_transformers", "bert_score")
+
+# The beat container is limited to 384Mi in infra/helm/benger/values.yaml
+# (beat.resources.limits.memory) and holds one import of the app. A fresh
+# `import tasks` peaked at ~192-200 MiB on 2026-12-13, and at 380 MiB with
+# torch pulled in.
+BEAT_APP_IMPORT_BUDGET_MIB = 288
 
 
 def _fresh_import(code: str) -> subprocess.CompletedProcess:
@@ -60,19 +64,11 @@ def test_import_tasks_does_not_eagerly_load_neural_ml():
     )
 
 
-def _beat_import_budget_mib() -> int:
-    path = Path(__file__).resolve().parents[1] / "scripts" / "check_celery_queue_pools.py"
-    spec = importlib.util.spec_from_file_location("check_celery_queue_pools", path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module.BEAT_APP_IMPORT_BUDGET_MIB
-
-
 def test_import_tasks_stays_within_the_beat_memory_budget():
     """Beat holds one import of the app in its 384Mi limit (~200 MiB peak RSS
     on 2026-12-13, with both overlays). A module that makes the import much
     heavier leaves beat too little room and gets it OOM-killed."""
-    budget = _beat_import_budget_mib()
+    budget = BEAT_APP_IMPORT_BUDGET_MIB
     code = (
         "import resource, tasks; "
         "print('PEAK_MIB=%d' % (resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024))"
@@ -82,7 +78,7 @@ def test_import_tasks_stays_within_the_beat_memory_budget():
     peak = int(result.stdout.rsplit("PEAK_MIB=", 1)[1].split()[0])
     assert peak <= budget, (
         f"`import tasks` peaked at {peak} MiB RSS, above the {budget} MiB the beat container "
-        "is sized for (BEAT_APP_IMPORT_BUDGET_MIB in scripts/check_celery_queue_pools.py). "
-        "Keep the new import lazy (inside the task body), or raise the budget together with "
-        "beat.resources.limits.memory in infra/helm/benger/values.yaml."
+        "is sized for (beat.resources.limits.memory in infra/helm/benger/values.yaml). "
+        "Keep the new import lazy (inside the task body), or raise this budget together with "
+        "that limit."
     )
