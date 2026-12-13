@@ -38,8 +38,6 @@ os.environ.pop("E2E_TEST_MODE", None)
 import json  # noqa: E402
 from unittest.mock import MagicMock  # noqa: E402
 
-import pytest  # noqa: E402
-
 from ai_services import reasoning as reasoning_mod  # noqa: E402
 from ai_services.anthropic_service import AnthropicService  # noqa: E402
 from ai_services.cohere_service import CohereService  # noqa: E402

@@ -13,7 +13,7 @@ import contextlib
 import json
 import pathlib
 from collections.abc import Callable, Iterator
-from typing import Any
+from typing import Any, ClassVar
 from unittest.mock import patch
 
 FIXTURES = pathlib.Path(__file__).parent / "fixtures" / "provider_reasoning"
