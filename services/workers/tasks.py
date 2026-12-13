@@ -1883,7 +1883,7 @@ def run_evaluation(
             from sqlalchemy import func as _sql_func
             from sqlalchemy.orm.attributes import flag_modified
 
-            from orphaned_evaluation_runs import STARTED_KEY
+            from orphaned_evaluation_runs import DISPATCHED_KEY, STARTED_KEY
 
             evaluation.status = "running"
             evaluation.eval_metadata = {
@@ -2498,8 +2498,11 @@ def run_evaluation(
                 _attach_subject_counts(match_records, subject_counts)
 
             evaluation.eval_metadata = {
-                **(evaluation.eval_metadata or {}),
-                "dispatched_at": dispatched_at,
+                **{
+                    key: value
+                    for key, value in (evaluation.eval_metadata or {}).items()
+                    if key != DISPATCHED_KEY
+                },
                 MOVERSCORE_CORPORA_KEY: moverscore_corpora or {},
                 "cells_dispatched": cells_dispatched,
                 "cells_graded_before_dispatch": cells_graded_before_dispatch,
@@ -2535,6 +2538,7 @@ def run_evaluation(
                 label_run_from_rows(db, evaluation)
                 eval_meta_after = evaluation.eval_metadata or {}
                 eval_meta_after.update({
+                    DISPATCHED_KEY: dispatched_at,
                     "samples_passed": 0,
                     "samples_failed": 0,
                     "pass_rate": 0,
@@ -2679,6 +2683,14 @@ def run_evaluation(
             )
 
             chord_result = chord(header_sigs)(callback_sig)
+
+            db.refresh(evaluation, with_for_update=True)
+            evaluation.eval_metadata = {
+                **(evaluation.eval_metadata or {}),
+                DISPATCHED_KEY: dispatched_at,
+            }
+            flag_modified(evaluation, "eval_metadata")
+            db.commit()
 
             logger.info(
                 f"✅ Dispatched {len(header_sigs)} eval cell sub-tasks for evaluation "

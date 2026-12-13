@@ -14,7 +14,7 @@ the reaper leaves them alone; this command handles those.
 The default is a dry run: it lists every ``running`` batch run that never
 dispatched cells in its latest attempt, with its project, age, scored rows and
 judge runs, and writes nothing. A run without the stamp is listed once it is
-older than ``--min-age-hours`` (24 by default), well past any orchestrator's
+older than 24 hours (``UNSTAMPED_MIN_AGE``), well past any orchestrator's
 time limit. ``--apply --run-id ID`` marks only the named runs failed, with the
 reaper's error message, and their ``running`` judge runs failed, in one
 transaction. It refuses, and writes nothing, when a named run is not listed or
@@ -41,6 +41,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
+UNSTAMPED_MIN_AGE = timedelta(hours=24)
+
 
 def _bootstrap_path() -> None:
     here = os.path.dirname(os.path.abspath(__file__))
@@ -66,7 +68,7 @@ class Candidate:
     judge_runs: tuple[str, ...]
 
 
-def _undispatched_unstamped(meta, created_at, now, min_age) -> bool:
+def _undispatched_unstamped(meta, created_at, now) -> bool:
     from orphaned_evaluation_runs import DISPATCHED_KEY, STARTED_KEY
 
     meta = meta if isinstance(meta, dict) else {}
@@ -74,11 +76,11 @@ def _undispatched_unstamped(meta, created_at, now, min_age) -> bool:
         STARTED_KEY not in meta
         and DISPATCHED_KEY not in meta
         and meta.get("evaluation_type") != "immediate"
-        and now - created_at > min_age
+        and now - created_at > UNSTAMPED_MIN_AGE
     )
 
 
-def find_candidates(db, min_age: timedelta) -> list[Candidate]:
+def find_candidates(db) -> list[Candidate]:
     """``running`` batch runs with no cells dispatched in their latest attempt."""
     from models import EvaluationJudgeRun, EvaluationRun, TaskEvaluation
     from orphaned_evaluation_runs import STARTED_KEY, is_orphaned
@@ -97,7 +99,7 @@ def find_candidates(db, min_age: timedelta) -> list[Candidate]:
         meta = run.eval_metadata if isinstance(run.eval_metadata, dict) else {}
         if not (
             is_orphaned(meta, now)
-            or _undispatched_unstamped(meta, run.created_at, now, min_age)
+            or _undispatched_unstamped(meta, run.created_at, now)
         ):
             continue
         found.append(
@@ -179,12 +181,6 @@ def main(argv: Sequence[str] | None = None, db=None) -> int:
         default=[],
         help="a listed run to mark failed with --apply; repeat for several",
     )
-    parser.add_argument(
-        "--min-age-hours",
-        type=float,
-        default=24.0,
-        help="list a run without a start stamp only once it is this old",
-    )
     args = parser.parse_args(argv)
     if args.apply and not args.run_id:
         parser.error("--apply needs at least one --run-id from the dry run")
@@ -197,7 +193,7 @@ def main(argv: Sequence[str] | None = None, db=None) -> int:
     try:
         if not args.apply:
             print("=== DRY RUN (nothing is written; --apply --run-id ID writes) ===")
-        candidates = find_candidates(db, timedelta(hours=args.min_age_hours))
+        candidates = find_candidates(db)
         report(candidates)
         if not args.apply:
             db.rollback()

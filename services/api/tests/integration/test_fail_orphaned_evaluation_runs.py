@@ -123,7 +123,7 @@ def _statuses(test_db, ids):
 def test_lists_running_runs_that_never_dispatched(test_db, stored):
     mine = {run_id: key for key, run_id in stored.items()}
     found = {
-        mine[c.id]: c for c in find_candidates(test_db, timedelta(hours=24)) if c.id in mine
+        mine[c.id]: c for c in find_candidates(test_db) if c.id in mine
     }
     assert set(found) == LISTED
     assert found["legacy_with_rows"].scored_rows == 1

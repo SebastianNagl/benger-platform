@@ -51,8 +51,37 @@ def _orchestrate_and_die(run_id, project_id):
     os._exit(0)  # pragma: no cover - only if the kill did not happen
 
 
+EXACT_MATCH = {
+    "id": "exact",
+    "metric": "exact_match",
+    "prediction_fields": ["__all_model__"],
+    "reference_fields": ["task.solution"],
+    "metric_parameters": {},
+    "enabled": True,
+}
+
+
+def _orchestrate_and_die_at_dispatch(run_id, project_id):
+    """Child process: the real orchestrator, killed once it has built the
+    cell signatures and before the chord is published."""
+    import celery
+
+    database.engine.dispose(close=False)
+
+    def oom_kill(header, *_args, **_kwargs):
+        if not list(header):
+            os._exit(3)
+        os.kill(os.getpid(), signal.SIGKILL)
+
+    celery.chord = oom_kill
+    tasks.run_evaluation(
+        evaluation_id=run_id, project_id=project_id, evaluation_configs=[EXACT_MATCH]
+    )
+    os._exit(0)  # pragma: no cover - only if the kill did not happen
+
+
 def _killed_run(db_conn, make_user, make_llm_model, make_project, make_task,
-                make_generation, make_evaluation_run):
+                make_generation, make_evaluation_run, target=_orchestrate_and_die):
     user = make_user()
     model = make_llm_model(provider="OpenAI")
     project = make_project(created_by=user.id)
@@ -66,7 +95,7 @@ def _killed_run(db_conn, make_user, make_llm_model, make_project, make_task,
         )
     run = make_evaluation_run(project.id, user.id, model_id="moverscore-run")
     child = multiprocessing.get_context("fork").Process(
-        target=_orchestrate_and_die, args=(run.id, project.id)
+        target=target, args=(run.id, project.id)
     )
     child.start()
     child.join(120)
@@ -147,3 +176,24 @@ def test_dispatched_and_legacy_runs_are_left_alone(
     assert run.id not in tasks.reap_orphaned_evaluation_runs()["failed"]
     db_conn.expire_all()
     assert run.status == "running"
+
+
+def test_run_killed_before_its_chord_is_published_is_failed_once_its_lease_passes(
+    db_conn, make_user, make_llm_model, make_project, make_task,
+    make_generation, make_evaluation_run,
+):
+    run = _killed_run(
+        db_conn, make_user, make_llm_model, make_project, make_task,
+        make_generation, make_evaluation_run, target=_orchestrate_and_die_at_dispatch,
+    )
+    # The plan was saved, but no chord exists: the run counts as undispatched.
+    assert run.status == "running"
+    assert run.eval_metadata["cells_dispatched"] == 2
+    assert "dispatched_at" not in run.eval_metadata
+
+    assert run.id not in tasks.reap_orphaned_evaluation_runs()["failed"]
+    _age(db_conn, run, lease() + timedelta(minutes=1))
+    assert run.id in tasks.reap_orphaned_evaluation_runs()["failed"]
+    db_conn.expire_all()
+    assert run.status == "failed"
+    assert run.error_message == ERROR_MESSAGE

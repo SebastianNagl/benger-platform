@@ -2,7 +2,8 @@
 
 ``tasks.run_evaluation`` sets its run to ``running`` when it starts and hands
 the work to the cell chord only after its setup (judge runs, the cell plan,
-the MoverScore corpus), stamping ``eval_metadata.dispatched_at`` just before.
+the MoverScore corpus), stamping ``eval_metadata.dispatched_at`` once the
+chord is published.
 Its message is acknowledged when a worker receives it, so a process killed in
 between (by the kernel OOM killer, the hard time limit, or a pod deleted
 without a warm shutdown) leaves a ``running`` row that nothing will finish:
