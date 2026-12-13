@@ -69,9 +69,13 @@ def test_import_tasks_stays_within_the_beat_memory_budget():
     on 2026-12-13, with both overlays). A module that makes the import much
     heavier leaves beat too little room and gets it OOM-killed."""
     budget = BEAT_APP_IMPORT_BUDGET_MIB
+    # VmHWM is the peak RSS of this interpreter's own address space. Not
+    # ru_maxrss: Linux carries the forking parent's peak across fork+exec, so
+    # it would report the pytest process's RSS instead of the import's.
     code = (
-        "import resource, tasks; "
-        "print('PEAK_MIB=%d' % (resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024))"
+        "import tasks; "
+        "hwm = next(l for l in open('/proc/self/status') if l.startswith('VmHWM:')); "
+        "print('PEAK_MIB=%d' % (int(hwm.split()[1]) // 1024))"
     )
     result = _fresh_import(code)
     assert result.returncode == 0, f"stdout: {result.stdout}\nstderr: {result.stderr[-2000:]}"
