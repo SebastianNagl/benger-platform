@@ -251,3 +251,13 @@ def mock_api_client():
         mock_api_client.get.return_value.json.return_value = {"results": []}
     """
     return MagicMock()
+
+
+@pytest.fixture
+def fake_http(monkeypatch):
+    """Serve a recorded response body to every aiohttp-based AI service
+    (custom endpoints, DeepInfra, Grok); see ``provider_fakes``."""
+    from provider_fakes import patched_http
+
+    with patched_http(monkeypatch) as serve:
+        yield serve

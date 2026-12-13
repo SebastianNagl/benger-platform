@@ -656,8 +656,9 @@ class OpenAIService(BaseAIService):
             "input": (
                 [{"role": "user", "content": prompt}, *turns] if turns else prompt
             ),
-            # max_output_tokens caps the *visible* answer; reasoning
-            # tokens are billed separately and don't count toward it.
+            # max_output_tokens caps reasoning and visible answer
+            # together: a call that spends it all on reasoning ends
+            # incomplete (reason "max_output_tokens") with no text.
             "max_output_tokens": max_tokens,
         }
         if system_prompt:

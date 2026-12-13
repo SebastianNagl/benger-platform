@@ -21,9 +21,10 @@ logger = logging.getLogger(__name__)
 # provider populates the four fields (seed/refusal/truncated/error_type)
 # the same way and a researcher can compare runs across providers.
 TRUNCATED_FINISH_REASONS = frozenset({
-    "length",          # OpenAI / Cohere / Mistral
-    "max_tokens",      # Anthropic
-    "MAX_TOKENS",      # Google (genai SDK uppercases enum names)
+    "length",             # OpenAI chat / DeepInfra / Custom / Mistral / Grok
+    "max_tokens",         # Anthropic
+    "MAX_TOKENS",         # Google (genai SDK uppercases enum names), Cohere
+    "max_output_tokens",  # OpenAI Responses API (incomplete_details.reason)
 })
 
 
@@ -42,11 +43,66 @@ def require_model_name(model_name: Optional[str], provider: str) -> str:
     return model_name
 
 
-def derive_truncated(finish_reason: Optional[str]) -> bool:
-    """True if the model stopped because it hit the output-token limit."""
-    if not finish_reason:
+def effective_output_tokens(usage: Optional[Dict[str, Any]]) -> Optional[int]:
+    """Tokens one call generated against its ``max_tokens``, reasoning included.
+
+    Most providers count reasoning inside ``completion_tokens``. Gemini does
+    not: its ``completion_tokens`` is ``candidates_token_count`` (the visible
+    answer), while ``total_tokens`` also holds the thinking tokens that count
+    against ``max_output_tokens``. The larger of ``completion_tokens`` and
+    ``total_tokens - prompt_tokens`` is therefore the output of every
+    provider. ``None`` when the usage carries no token counts.
+    """
+    if not isinstance(usage, dict):
+        return None
+
+    def _count(key: str) -> Optional[float]:
+        value = usage.get(key)
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return None
+        return value
+
+    completion = _count("completion_tokens")
+    total, prompt = _count("total_tokens"), _count("prompt_tokens")
+    candidates = [completion] if completion is not None else []
+    if total is not None:
+        candidates.append(total - (prompt or 0))
+    if not candidates:
+        return None
+    return int(max(candidates))
+
+
+def reached_token_limit(usage: Optional[Dict[str, Any]], max_tokens: Any) -> bool:
+    """True if a call's output used up its whole ``max_tokens`` budget.
+
+    Some providers report a normal stop when the budget ran out:
+    DeepInfra's Qwen3.5-122B-A10B returned its unclosed reasoning as the
+    answer with ``finish_reason="stop"`` at exactly ``max_tokens``. An
+    output that reaches the limit is treated as cut off whatever the
+    finish reason says.
+    """
+    if isinstance(max_tokens, bool) or not isinstance(max_tokens, (int, float)):
         return False
-    return finish_reason in TRUNCATED_FINISH_REASONS
+    if max_tokens <= 0:
+        return False
+    output = effective_output_tokens(usage)
+    return output is not None and output >= max_tokens
+
+
+def derive_truncated(
+    finish_reason: Optional[str],
+    usage: Optional[Dict[str, Any]] = None,
+    max_tokens: Any = None,
+) -> bool:
+    """True if the model stopped because it hit the output-token limit.
+
+    The finish reason decides when it names the limit; with ``usage`` and
+    ``max_tokens`` an output that reached ``max_tokens`` counts as well
+    (``reached_token_limit``).
+    """
+    if finish_reason and finish_reason in TRUNCATED_FINISH_REASONS:
+        return True
+    return reached_token_limit(usage, max_tokens)
 
 
 # Content-policy / safety refusal finish_reasons. Conservative: only the
@@ -762,6 +818,19 @@ class BaseAIService(ABC):
 
         # Add any additional data
         response.update(additional_data)
+
+        # Each provider sets ``truncated`` from its finish reason; this adds
+        # the output that used up ``max_tokens`` under a normal stop
+        # (``derive_truncated`` with the call's usage and limit).
+        metadata = response.get("metadata")
+        if (
+            isinstance(metadata, dict)
+            and not metadata.get("truncated")
+            and derive_truncated(
+                metadata.get("finish_reason"), usage, metadata.get("max_tokens")
+            )
+        ):
+            metadata["truncated"] = True
 
         return response
 
