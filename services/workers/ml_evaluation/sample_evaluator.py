@@ -76,8 +76,9 @@ JSONSCHEMA_AVAILABLE = True
 # backends/torch_backend.py, backends/moverscore_impl.py and the factuality
 # backends through backends/hf_models.py). Rationale: `import tasks` must stay
 # cheap (~1.7s, no ML). The beat scheduler and the api import the Celery app
-# but never compute neural metrics; an eager ~7s/500Mi ML load here breaks the
-# beat's 15s startup probe and slows every deploy.
+# but never compute neural metrics; an eager ~7s/500Mi ML load here overruns
+# the beat's 384Mi memory limit and the worker probes, and slows every deploy
+# (guarded by tests/test_tasks_import_lightness.py).
 BERTSCORE_AVAILABLE = True
 
 # Backend selector for platform-aware metric computation (MoverScore via POT)
