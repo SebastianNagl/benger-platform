@@ -1780,6 +1780,42 @@ def generate_response(
 # =============================================================================
 
 
+DISPATCH_STAMP_ATTEMPTS = 3
+
+
+def _stamp_dispatched(db, evaluation, dispatched_at) -> bool:
+    """Merge ``dispatched_at`` into the run's current metadata once its chord
+    is published. The cells are live by then, so a database error here must
+    not fail the run: it is retried, then logged."""
+    from sqlalchemy.orm.attributes import flag_modified
+
+    from orphaned_evaluation_runs import DISPATCHED_KEY
+
+    for attempt in range(1, DISPATCH_STAMP_ATTEMPTS + 1):
+        try:
+            db.refresh(evaluation, with_for_update=True)
+            evaluation.eval_metadata = {
+                **(evaluation.eval_metadata or {}),
+                DISPATCHED_KEY: dispatched_at,
+            }
+            flag_modified(evaluation, "eval_metadata")
+            db.commit()
+            return True
+        except DBAPIError:
+            db.rollback()
+            logger.warning(
+                f"[evaluation {evaluation.id}] could not stamp {DISPATCHED_KEY} "
+                f"(attempt {attempt}/{DISPATCH_STAMP_ATTEMPTS})",
+                exc_info=True,
+            )
+    logger.error(
+        f"[evaluation {evaluation.id}] its chord is published but "
+        f"{DISPATCHED_KEY} could not be stored; the orphaned-run reaper will "
+        "treat it as undispatched once its orchestrator lease has passed."
+    )
+    return False
+
+
 @app.task(name="tasks.run_evaluation")
 def run_evaluation(
     evaluation_id: str,
@@ -2684,13 +2720,7 @@ def run_evaluation(
 
             chord_result = chord(header_sigs)(callback_sig)
 
-            db.refresh(evaluation, with_for_update=True)
-            evaluation.eval_metadata = {
-                **(evaluation.eval_metadata or {}),
-                DISPATCHED_KEY: dispatched_at,
-            }
-            flag_modified(evaluation, "eval_metadata")
-            db.commit()
+            _stamp_dispatched(db, evaluation, dispatched_at)
 
             logger.info(
                 f"✅ Dispatched {len(header_sigs)} eval cell sub-tasks for evaluation "

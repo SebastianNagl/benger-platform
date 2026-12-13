@@ -20,6 +20,8 @@ import pytest
 import tasks
 from models import EvaluationJudgeRun, EvaluationRun
 from orphaned_evaluation_runs import ERROR_MESSAGE, STARTED_KEY, lease
+from sqlalchemy import event
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm.attributes import flag_modified
 
 pytestmark = [pytest.mark.integration, pytest.mark.database]
@@ -80,8 +82,8 @@ def _orchestrate_and_die_at_dispatch(run_id, project_id):
     os._exit(0)  # pragma: no cover - only if the kill did not happen
 
 
-def _killed_run(db_conn, make_user, make_llm_model, make_project, make_task,
-                make_generation, make_evaluation_run, target=_orchestrate_and_die):
+def _stored_run(make_user, make_llm_model, make_project, make_task,
+                make_generation, make_evaluation_run):
     user = make_user()
     model = make_llm_model(provider="OpenAI")
     project = make_project(created_by=user.id)
@@ -93,7 +95,15 @@ def _killed_run(db_conn, make_user, make_llm_model, make_project, make_task,
             project.id, task.id, model.id, user.id,
             response_content=f"Der Anspruch ist gegeben {index}.",
         )
-    run = make_evaluation_run(project.id, user.id, model_id="moverscore-run")
+    return make_evaluation_run(project.id, user.id, model_id="moverscore-run"), project
+
+
+def _killed_run(db_conn, make_user, make_llm_model, make_project, make_task,
+                make_generation, make_evaluation_run, target=_orchestrate_and_die):
+    run, project = _stored_run(
+        make_user, make_llm_model, make_project, make_task,
+        make_generation, make_evaluation_run,
+    )
     child = multiprocessing.get_context("fork").Process(
         target=target, args=(run.id, project.id)
     )
@@ -197,3 +207,56 @@ def test_run_killed_before_its_chord_is_published_is_failed_once_its_lease_passe
     db_conn.expire_all()
     assert run.status == "failed"
     assert run.error_message == ERROR_MESSAGE
+
+
+@pytest.mark.parametrize("failing_stamps", [1, tasks.DISPATCH_STAMP_ATTEMPTS])
+def test_database_error_on_the_dispatch_stamp_does_not_fail_a_dispatched_run(
+    failing_stamps, db_conn, monkeypatch, make_user, make_llm_model, make_project,
+    make_task, make_generation, make_evaluation_run,
+):
+    """Once the chord is published its cells are live: a database error while
+    the orchestrator stores ``dispatched_at`` must not fail the run."""
+    import celery
+
+    run, project = _stored_run(
+        make_user, make_llm_model, make_project, make_task,
+        make_generation, make_evaluation_run,
+    )
+    published = []
+    notified = []
+    failures = {"left": 0}
+
+    class _Result:
+        id = "chord-id"
+
+    def fake_chord(header):
+        published.append(len(list(header)))
+        failures["left"] = failing_stamps
+        return lambda _callback: _Result()
+
+    def lock_timeout(_conn, _cursor, statement, *_args):
+        if failures["left"] and "FOR UPDATE" in statement and "evaluation_runs" in statement:
+            failures["left"] -= 1
+            raise OperationalError(statement, {}, Exception("lock timeout"))
+
+    monkeypatch.setattr(celery, "chord", fake_chord)
+    monkeypatch.setattr(
+        tasks, "_notify_evaluation_failed", lambda *a, **k: notified.append(a)
+    )
+    event.listen(database.engine, "before_cursor_execute", lock_timeout)
+    try:
+        result = tasks.run_evaluation(
+            evaluation_id=run.id, project_id=project.id, evaluation_configs=[EXACT_MATCH]
+        )
+    finally:
+        event.remove(database.engine, "before_cursor_execute", lock_timeout)
+
+    assert published == [2]
+    assert failures["left"] == 0
+    assert result["status"] == "dispatched"
+    assert notified == []
+    db_conn.expire_all()
+    run = db_conn.get(EvaluationRun, run.id)
+    assert run.status == "running"
+    stored = failing_stamps < tasks.DISPATCH_STAMP_ATTEMPTS
+    assert ("dispatched_at" in run.eval_metadata) is stored
