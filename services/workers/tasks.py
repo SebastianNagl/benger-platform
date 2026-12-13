@@ -7,7 +7,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import redis
 from dotenv import load_dotenv
-from sqlalchemy.exc import DBAPIError, OperationalError
+from sqlalchemy.exc import DBAPIError, OperationalError, SQLAlchemyError
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -1780,6 +1780,47 @@ def generate_response(
 # =============================================================================
 
 
+DISPATCH_STAMP_ATTEMPTS = 3
+
+
+def _stamp_dispatched(db, evaluation, evaluation_id, dispatched_at) -> bool:
+    """Merge ``dispatched_at`` into the run's current metadata once its chord
+    is published. The cells are live by then, so a database error here must
+    not fail the run: it is retried, then logged."""
+    from sqlalchemy.orm.attributes import flag_modified
+
+    from orphaned_evaluation_runs import DISPATCHED_KEY
+
+    for attempt in range(1, DISPATCH_STAMP_ATTEMPTS + 1):
+        try:
+            db.refresh(evaluation, with_for_update=True)
+            evaluation.eval_metadata = {
+                **(evaluation.eval_metadata or {}),
+                DISPATCHED_KEY: dispatched_at,
+            }
+            flag_modified(evaluation, "eval_metadata")
+            db.commit()
+            return True
+        except SQLAlchemyError:
+            logger.warning(
+                f"[evaluation {evaluation_id}] could not stamp {DISPATCHED_KEY} "
+                f"(attempt {attempt}/{DISPATCH_STAMP_ATTEMPTS})",
+                exc_info=True,
+            )
+            try:
+                db.rollback()
+            except SQLAlchemyError:
+                logger.warning(
+                    f"[evaluation {evaluation_id}] rollback failed", exc_info=True
+                )
+    logger.error(
+        f"[evaluation {evaluation_id}] its chord is published but "
+        f"{DISPATCHED_KEY} could not be stored; the orphaned-run reaper will "
+        "treat it as undispatched once its orchestrator lease has passed."
+    )
+    return False
+
+
 @app.task(name="tasks.run_evaluation")
 def run_evaluation(
     evaluation_id: str,
@@ -1875,7 +1916,22 @@ def run_evaluation(
                     "evaluation_id": evaluation_id,
                 }
 
+            # The start, from the database clock like `dispatched_at`, is
+            # this orchestrator's lease: a run still undispatched once the
+            # hard time limit has passed since then lost its worker process
+            # (OOM kill, hard limit), and the beat reaper fails it
+            # (shared/orphaned_evaluation_runs.py).
+            from sqlalchemy import func as _sql_func
+            from sqlalchemy.orm.attributes import flag_modified
+
+            from orphaned_evaluation_runs import DISPATCHED_KEY, STARTED_KEY
+
             evaluation.status = "running"
+            evaluation.eval_metadata = {
+                **(evaluation.eval_metadata or {}),
+                STARTED_KEY: db.query(_sql_func.clock_timestamp()).scalar().isoformat(),
+            }
+            flag_modified(evaluation, "eval_metadata")
             db.commit()
 
             # Load project (soft-deleted projects don't run queued jobs).
@@ -2406,10 +2462,7 @@ def run_evaluation(
             cells_graded_before_dispatch = len(graded_gen_ids - dispatched_gen_ids) + len(
                 graded_ann_ids - dispatched_ann_ids
             )
-            from sqlalchemy import func as _sql_func
-
             dispatched_at = db.query(_sql_func.clock_timestamp()).scalar().isoformat()
-            from sqlalchemy.orm.attributes import flag_modified
 
             # Raw pool counts distinguish "the filters excluded everything"
             # from "there was nothing there". Only queried when a side
@@ -2486,8 +2539,11 @@ def run_evaluation(
                 _attach_subject_counts(match_records, subject_counts)
 
             evaluation.eval_metadata = {
-                **(evaluation.eval_metadata or {}),
-                "dispatched_at": dispatched_at,
+                **{
+                    key: value
+                    for key, value in (evaluation.eval_metadata or {}).items()
+                    if key != DISPATCHED_KEY
+                },
                 MOVERSCORE_CORPORA_KEY: moverscore_corpora or {},
                 "cells_dispatched": cells_dispatched,
                 "cells_graded_before_dispatch": cells_graded_before_dispatch,
@@ -2523,6 +2579,7 @@ def run_evaluation(
                 label_run_from_rows(db, evaluation)
                 eval_meta_after = evaluation.eval_metadata or {}
                 eval_meta_after.update({
+                    DISPATCHED_KEY: dispatched_at,
                     "samples_passed": 0,
                     "samples_failed": 0,
                     "pass_rate": 0,
@@ -2667,6 +2724,8 @@ def run_evaluation(
             )
 
             chord_result = chord(header_sigs)(callback_sig)
+
+            _stamp_dispatched(db, evaluation, evaluation_id, dispatched_at)
 
             logger.info(
                 f"✅ Dispatched {len(header_sigs)} eval cell sub-tasks for evaluation "
@@ -5800,6 +5859,34 @@ def cleanup_api_key_usage_events(self, retention_days: Optional[int] = None):
         db.rollback()
         logger.error(f"cleanup_api_key_usage_events failed: {e}")
         raise
+    finally:
+        db.close()
+
+
+@app.task(name="tasks.reap_orphaned_evaluation_runs", bind=True)
+def reap_orphaned_evaluation_runs(self) -> Dict[str, Any]:
+    """Fail batch runs whose orchestrator was killed before it dispatched.
+
+    A killed ``run_evaluation`` (OOM kill, hard time limit) runs no handler
+    and is not redelivered, so its run stayed ``running`` forever
+    (shared/orphaned_evaluation_runs.py). Each run this fails is settled
+    like a run whose finalize crashed: its judge runs from their rows, its
+    batch rows, and a failure notification.
+    """
+    from orphaned_evaluation_runs import reap
+
+    db = SessionLocal()
+    try:
+        runs = reap(db)
+        for run in runs:
+            try:
+                _finalize_judge_runs_by_rows(db, run.id)
+            except Exception:
+                db.rollback()
+                logger.exception(f"judge runs of orphaned run {run.id} not settled")
+            _settle_batch_rows_of_ended_run(db, run.id)
+            _notify_evaluation_failed(db, run)
+        return {"failed": [run.id for run in runs]}
     finally:
         db.close()
 

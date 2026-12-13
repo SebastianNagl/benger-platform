@@ -82,6 +82,22 @@ than fitting IDF to itself. Other metrics do not load this context. If a
 config's model cannot load (for example on ARM), only that config's cells fail,
 with the cause; the run's other metrics still run.
 
+The run's orchestrator builds the corpus before it dispatches any cell, so its
+memory and time grow with the project, not with the run's own filters. It
+reads only the answer columns (`response_content`, `parsed_annotation`, an
+annotation's `result`), 500 subjects per query, never a generation's prompt,
+reasoning or request record, and hashes `idf_version` piece by piece instead
+of building one string of every answer. Tokenization stops once a text's
+first 510 tokens are known: BERT splits on whitespace before every other step,
+so a prefix cut at a space tokenizes to exactly the reference's leading
+tokens, and long answers cost no more than short ones. One cell scores one
+pair truncated to 510 tokens, so its memory does not depend on answer length
+(about 1 GiB per worker process with the default model). Before these bounds,
+the orchestrator of the Qwen4 ZJS Fälle MoverScore run loaded every whole
+generation of the project at once, was OOM-killed at the 6 Gi pod limit, and
+left its run `running`; such runs are now failed by the beat reaper
+(`shared/orphaned_evaluation_runs.py`).
+
 A single document per side gives every observed token zero IDF. BenGER reports
 this as an error instead of returning the reference code's misleading perfect
 score. A text whose tokens are all punctuation, stop words or subwords fails

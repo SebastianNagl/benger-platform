@@ -112,6 +112,7 @@ TASK_QUEUES: dict[str, str] = {
     # --- maintenance: periodic housekeeping, nobody is blocked ---
     "tasks.recompute_aggregates": MAINTENANCE,
     "tasks.sweep_missing_immediate_evals": MAINTENANCE,
+    "tasks.reap_orphaned_evaluation_runs": MAINTENANCE,
     "tasks.cleanup_project_data": MAINTENANCE,
     "tasks.cleanup_api_key_usage_events": MAINTENANCE,
     "tasks.purge_stale_wizard_drafts": MAINTENANCE,
