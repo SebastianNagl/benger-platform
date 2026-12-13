@@ -1875,7 +1875,22 @@ def run_evaluation(
                     "evaluation_id": evaluation_id,
                 }
 
+            # The start, from the database clock like `dispatched_at`, is
+            # this orchestrator's lease: a run still undispatched once the
+            # hard time limit has passed since then lost its worker process
+            # (OOM kill, hard limit), and the beat reaper fails it
+            # (shared/orphaned_evaluation_runs.py).
+            from sqlalchemy import func as _sql_func
+            from sqlalchemy.orm.attributes import flag_modified
+
+            from orphaned_evaluation_runs import STARTED_KEY
+
             evaluation.status = "running"
+            evaluation.eval_metadata = {
+                **(evaluation.eval_metadata or {}),
+                STARTED_KEY: db.query(_sql_func.clock_timestamp()).scalar().isoformat(),
+            }
+            flag_modified(evaluation, "eval_metadata")
             db.commit()
 
             # Load project (soft-deleted projects don't run queued jobs).
@@ -2406,10 +2421,7 @@ def run_evaluation(
             cells_graded_before_dispatch = len(graded_gen_ids - dispatched_gen_ids) + len(
                 graded_ann_ids - dispatched_ann_ids
             )
-            from sqlalchemy import func as _sql_func
-
             dispatched_at = db.query(_sql_func.clock_timestamp()).scalar().isoformat()
-            from sqlalchemy.orm.attributes import flag_modified
 
             # Raw pool counts distinguish "the filters excluded everything"
             # from "there was nothing there". Only queried when a side
@@ -5800,6 +5812,34 @@ def cleanup_api_key_usage_events(self, retention_days: Optional[int] = None):
         db.rollback()
         logger.error(f"cleanup_api_key_usage_events failed: {e}")
         raise
+    finally:
+        db.close()
+
+
+@app.task(name="tasks.reap_orphaned_evaluation_runs", bind=True)
+def reap_orphaned_evaluation_runs(self) -> Dict[str, Any]:
+    """Fail batch runs whose orchestrator was killed before it dispatched.
+
+    A killed ``run_evaluation`` (OOM kill, hard time limit) runs no handler
+    and is not redelivered, so its run stayed ``running`` forever
+    (shared/orphaned_evaluation_runs.py). Each run this fails is settled
+    like a run whose finalize crashed: its judge runs from their rows, its
+    batch rows, and a failure notification.
+    """
+    from orphaned_evaluation_runs import reap
+
+    db = SessionLocal()
+    try:
+        runs = reap(db)
+        for run in runs:
+            try:
+                _finalize_judge_runs_by_rows(db, run.id)
+            except Exception:
+                db.rollback()
+                logger.exception(f"judge runs of orphaned run {run.id} not settled")
+            _settle_batch_rows_of_ended_run(db, run.id)
+            _notify_evaluation_failed(db, run)
+        return {"failed": [run.id for run in runs]}
     finally:
         db.close()
 

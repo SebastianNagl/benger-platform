@@ -15,6 +15,7 @@ import json
 import logging
 from collections import defaultdict
 from hashlib import sha256
+from itertools import chain
 
 from annotation_utils import extract_all_field_values, extract_field_value
 from eval_field_classification import classify_pred_fields
@@ -98,6 +99,17 @@ def collect_corpora(configs, subjects, task_data, reference_annotations):
     }
 
 
+def corpus_version(identity, corpus):
+    """SHA-256 of ``json.dumps([identity, corpus], ensure_ascii=False)``,
+    hashed piece by piece. The joined dump of a project's pooled answers
+    would be one string as large as all of them together, and four times
+    that when one answer holds a character outside the BMP."""
+    digest = sha256()
+    for chunk in json.JSONEncoder(ensure_ascii=False).iterencode([identity, corpus]):
+        digest.update(chunk.encode())
+    return digest.hexdigest()
+
+
 def freeze_corpora(corpora, configs):
     """Fit IDF per config; a config whose model cannot load fails alone.
 
@@ -134,9 +146,7 @@ def freeze_corpora(corpora, configs):
                     "revision": computer.revision,
                     "checkpoint_sha256": computer.checkpoint_sha256,
                 }
-                version = sha256(
-                    json.dumps([identity, corpus], ensure_ascii=False).encode()
-                ).hexdigest()
+                version = corpus_version(identity, corpus)
                 frozen[key] = {
                     **identity,
                     **sides,
@@ -167,32 +177,48 @@ def corpus_plan(db, project_id, configs):
     )
 
 
+#: Subjects loaded per query while the corpus is collected.
+SUBJECT_CHUNK = 500
+
+
+def _subjects(db, side, cells, columns):
+    """(side, task id, subject) per cell in plan order, read ``SUBJECT_CHUNK``
+    rows at a time and only the columns :func:`collect_corpora` reads. A
+    project's generations carry the prompt, the reasoning and the request
+    record besides the answer; loading them whole for every answer of every
+    model at once is what ran a worker out of memory on ZJS Fälle."""
+    for start in range(0, len(cells), SUBJECT_CHUNK):
+        chunk = cells[start : start + SUBJECT_CHUNK]
+        rows = {
+            row.id: row
+            for row in db.query(*columns).filter(columns[0].in_([s for _t, s, _d in chunk]))
+        }
+        for task_id, subject_id, _done in chunk:
+            if subject_id in rows:
+                yield side, task_id, rows[subject_id]
+
+
 def prepare_run_corpora(db, plan, configs):
     from models import Generation
     from project_models import Annotation, Task
 
     if not any(config.get("metric") == "moverscore" for config in configs):
         return {}
-    data = {t.id: t.data for t in db.query(Task).filter(Task.id.in_(plan.task_ids))}
+    data = dict(db.query(Task.id, Task.data).filter(Task.id.in_(plan.task_ids)))
     refs = {}
-    for annotation in db.query(Annotation).filter(
+    for task_id, result in db.query(Annotation.task_id, Annotation.result).filter(
         Annotation.task_id.in_(plan.task_ids), Annotation.was_cancelled.is_(False)
     ):
-        refs.setdefault(annotation.task_id, annotation.result or [])
-    generations = {
-        g.id: g
-        for g in db.query(Generation).filter(
-            Generation.id.in_([g for _t, g, _done in plan.gen_cells])
-        )
-    }
-    annotations = {
-        a.id: a
-        for a in db.query(Annotation).filter(
-            Annotation.id.in_([a for _t, a, _done in plan.ann_cells])
-        )
-    }
-    subjects = [("model", tid, generations[gid]) for tid, gid, _done in plan.gen_cells]
-    subjects += [("human", tid, annotations[aid]) for tid, aid, _done in plan.ann_cells]
+        refs.setdefault(task_id, result or [])
+    subjects = chain(
+        _subjects(
+            db,
+            "model",
+            plan.gen_cells,
+            (Generation.id, Generation.response_content, Generation.parsed_annotation),
+        ),
+        _subjects(db, "human", plan.ann_cells, (Annotation.id, Annotation.result)),
+    )
     return freeze_corpora(collect_corpora(configs, subjects, data, refs), configs)
 
 

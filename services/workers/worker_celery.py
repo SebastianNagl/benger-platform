@@ -78,6 +78,15 @@ app.conf.beat_schedule = {
         "args": (),
         "kwargs": {},
     },
+    # Batch evaluation runs whose orchestrator was killed (OOM, hard time
+    # limit) before it dispatched; without this they stay `running` forever
+    # (shared/orphaned_evaluation_runs.py).
+    "reap-orphaned-evaluation-runs": {
+        "task": "tasks.reap_orphaned_evaluation_runs",
+        "schedule": crontab(minute="*/5"),
+        "args": (),
+        "kwargs": {},
+    },
     # Problem reports whose delivery was never queued (broker down at submit).
     "sweep-pending-bug-reports": {
         "task": "tasks.sweep_pending_bug_reports",
