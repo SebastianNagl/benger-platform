@@ -52,21 +52,26 @@ spec:
           # server-side-apply / kubectl patch can't preserve a stray args
           # array that would duplicate the celery invocation.
           args: []
-          # Confirms the Celery app imports cleanly on boot; a hard import
-          # failure exits PID 1 and K8s restarts the pod with a clear status.
+          # Started once beat itself has loaded the Celery app and opened its
+          # schedule: the scheduler creates the schedule file only then, and
+          # /tmp is the container's own (no volume), so a restarted container
+          # never sees the previous one's file. A hard import failure exits
+          # PID 1 and K8s restarts the pod with a clear status.
+          #
+          # The probe must not import the app itself. It used to run
+          # `python -c 'from tasks import app'`, a second interpreter as large
+          # as beat (~170 MiB) beside it in the same 384Mi limit: beat ~185 MiB
+          # plus that import peaked at ~355 MiB, and on staging the beat was
+          # OOM-killed during startup (2026-12-13). The schedule-file check
+          # costs nothing.
           startupProbe:
             exec:
-              command:
-                - /bin/sh
-                - -c
-                - "python -c 'from tasks import app; print(\"Celery beat app initialized\")'"
+              command: ["/bin/sh", "-c", "test -s /tmp/celerybeat-schedule"]
             initialDelaySeconds: 30
             periodSeconds: 20
-            # 120s (was 15s): the Celery app now imports lazily (~1.7s, no neural
-            # ML — see workers/tests/test_tasks_import_lightness.py), but a
-            # generous startup timeout is a safety net so a slow first import can
-            # never again wedge a deploy (helm --wait blocks on pod readiness).
-            timeoutSeconds: 120
+            timeoutSeconds: 10
+            # Up to 10 minutes for beat's import of the Celery app on a slow,
+            # freshly pulled node; helm --wait blocks on the pod becoming Ready.
             failureThreshold: 30
           env:
             # Image tag of this deployment, stored as provenance by the rows
