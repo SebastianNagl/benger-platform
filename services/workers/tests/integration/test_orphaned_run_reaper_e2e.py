@@ -224,7 +224,7 @@ def test_database_error_on_the_dispatch_stamp_does_not_fail_a_dispatched_run(
     )
     published = []
     notified = []
-    failures = {"left": 0}
+    failures = {"left": 0, "plain_select": 0}
 
     class _Result:
         id = "chord-id"
@@ -232,12 +232,22 @@ def test_database_error_on_the_dispatch_stamp_does_not_fail_a_dispatched_run(
     def fake_chord(header):
         published.append(len(list(header)))
         failures["left"] = failing_stamps
+        failures["plain_select"] = 1
         return lambda _callback: _Result()
 
     def lock_timeout(_conn, _cursor, statement, *_args):
-        if failures["left"] and "FOR UPDATE" in statement and "evaluation_runs" in statement:
+        if "evaluation_runs" not in statement:
+            return
+        if failures["left"] and "FOR UPDATE" in statement:
             failures["left"] -= 1
             raise OperationalError(statement, {}, Exception("lock timeout"))
+        if (
+            failures["plain_select"]
+            and statement.lstrip().upper().startswith("SELECT")
+            and "FOR UPDATE" not in statement
+        ):
+            failures["plain_select"] -= 1
+            raise OperationalError(statement, {}, Exception("connection lost"))
 
     monkeypatch.setattr(celery, "chord", fake_chord)
     monkeypatch.setattr(
