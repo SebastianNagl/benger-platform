@@ -32,6 +32,12 @@ On production, once this code is deployed, the dry run is
       python /app/scripts/mark_token_limit_truncations.py
 ``--apply`` changes stored benchmark data: run it only once the dry-run
 counts are reviewed and the change is approved.
+
+The rule is general: ``--apply`` flags every row the dry run lists, across
+the whole database and all models, not only ``Qwen/Qwen3.5-122B-A10B``. On
+production about 142 rows are expected: about 141 Qwen3.5-122B cells (ZJS
+and Grundprinzipien) plus 1 ``claude-sonnet-4-6`` cell. The dry-run table is
+what gets reviewed and approved before ``--apply`` is run.
 """
 
 from __future__ import annotations
@@ -220,7 +226,10 @@ def main(argv: Sequence[str] | None = None, db=None) -> int:
     parser.add_argument(
         "--apply",
         action="store_true",
-        help="flag the rows (default: dry run, report only)",
+        help=(
+            "flag every row the dry run lists, all models and projects "
+            "(default: dry run, report only)"
+        ),
     )
     args = parser.parse_args(argv)
 
