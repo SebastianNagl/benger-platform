@@ -30,13 +30,24 @@ Playwright E2E specs run) must consume every queue and state its fork count:
 without ``--concurrency`` Celery starts one fork per host CPU inside the
 container's 4G limit.
 
+The beat container (``templates/deployment-beat.yaml``) holds exactly one
+import of the Celery app, beat's own: no probe of it may start a second
+interpreter that imports the app, and its memory limit must leave a quarter of
+itself above ``BEAT_APP_IMPORT_BUDGET_MIB``, the most a fresh ``import tasks``
+may take (``workers/tests/test_tasks_import_lightness.py``). Its startup probe
+used to run ``python -c 'from tasks import app'``, which doubled the container's
+memory during startup (~355 of 384 MiB) and got beat OOM-killed on staging on
+2026-12-13.
+
 Exit 0 = contract holds. Exit 1 = a queue is stranded, double-served, or unknown,
-a pool is below the CPU floor, or the test-stack worker misses a queue or its
-fork count.
+a pool is below the CPU floor, the test-stack worker misses a queue or its
+fork count, or the beat container could hold a second app import or has too
+little memory for its one.
 """
 
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 
@@ -51,8 +62,19 @@ CHART = REPO_ROOT / "infra" / "helm" / "benger"
 VALUES = CHART / "values.yaml"
 SHARED = REPO_ROOT / "services" / "shared"
 TEST_COMPOSE = REPO_ROOT / "infra" / "docker-compose.test.yml"
+BEAT_TEMPLATE = CHART / "templates" / "deployment-beat.yaml"
 # What the exec probes of a worker pool need (see the module docstring).
 MIN_POOL_CPU_MILLIS = 1000
+# The most a fresh `import tasks` may take in peak RSS (measured 2026-12-13:
+# ~200 MiB with both overlays loaded), and the memory beat's limit must at
+# least have: the budget plus a third of it for the schedule, the page cache
+# of the code it read and the broker connection (see the module docstring).
+BEAT_APP_IMPORT_BUDGET_MIB = 288
+MIN_BEAT_MEMORY_MIB = BEAT_APP_IMPORT_BUDGET_MIB * 4 // 3
+# What in a probe of the beat container starts or imports the app: an
+# interpreter, the celery CLI, an import or the app module, as whole words
+# (the schedule file `celerybeat-schedule` is none of them).
+_APP_IMPORT = re.compile(r"\b(python[0-9.]*|celery|import|tasks)\b")
 
 
 def _load_queue_contract():
@@ -135,6 +157,93 @@ def cpu_floor_errors(limits_by_file: dict[str, dict[str, object]], floor: int = 
                     "probes need: `celery inspect ping` re-imports tasks.py in the pod, and below "
                     "the floor the liveness probe times out and restarts the pod after deploys"
                 )
+    return errors
+
+
+_MEMORY_UNITS = {
+    "Ki": 1 / 1024, "Mi": 1.0, "Gi": 1024.0,
+    "k": 1000 / 1024**2, "M": 1000**2 / 1024**2, "G": 1000**3 / 1024**2,
+}
+
+
+def memory_mib(value) -> float | None:
+    """A Kubernetes memory quantity in MiB (``"384Mi"`` -> 384, ``"1Gi"`` ->
+    1024, ``"400M"`` -> 381.5, bytes as a number), or None for anything else."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return float(value) / 1024**2
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    for unit, factor in _MEMORY_UNITS.items():
+        if text.endswith(unit):
+            text, scale = text[: -len(unit)], factor
+            break
+    else:
+        scale = 1 / 1024**2
+    try:
+        return float(text) * scale
+    except ValueError:
+        return None
+
+
+def beat_memory_errors(limits_by_file: dict[str, object], floor: int = MIN_BEAT_MEMORY_MIB) -> list[str]:
+    """One message per values file whose ``beat.resources.limits.memory`` is
+    below ``floor`` MiB or cannot be read. Files that do not size beat are left
+    out of ``limits_by_file`` by the caller."""
+    errors: list[str] = []
+    for file_name, raw in limits_by_file.items():
+        mib = memory_mib(raw)
+        if mib is None:
+            errors.append(f"{file_name}: beat states no readable memory limit ({raw!r}); it needs at least {floor}Mi")
+        elif mib < floor:
+            errors.append(
+                f"{file_name}: beat is limited to {raw} memory, below the {floor}Mi it needs: its one "
+                f"import of the Celery app may take {BEAT_APP_IMPORT_BUDGET_MIB} MiB "
+                "(test_tasks_import_lightness.py) and the rest holds the schedule and page cache"
+            )
+    return errors
+
+
+def beat_memory_limit(values: dict) -> tuple[bool, object]:
+    """Whether a values document sizes beat's memory limit, and the value."""
+    resources = (values.get("beat") or {}).get("resources")
+    if not isinstance(resources, dict) or "limits" not in resources:
+        return False, None
+    return True, (resources.get("limits") or {}).get("memory")
+
+
+def beat_probe_errors(template: str) -> list[str]:
+    """One message per probe in the beat template whose command starts an
+    interpreter or names the app: such a probe holds a second import of the
+    Celery app beside beat's own in the container's memory limit."""
+    errors: list[str] = []
+    probe, indent, body = None, 0, []
+
+    def close():
+        found = sorted(set(_APP_IMPORT.findall(" ".join(body))))
+        if probe and found:
+            errors.append(
+                f"deployment-beat.yaml: the {probe} starts a second import of the Celery app "
+                f"({', '.join(found)}) beside beat's own in its memory limit; check something "
+                "beat itself writes instead (its schedule file)"
+            )
+
+    for line in template.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        current = len(line) - len(line.lstrip())
+        if probe and current <= indent:
+            close()
+            probe, body = None, []
+        name = stripped.split(":", 1)[0]
+        if name in ("startupProbe", "livenessProbe", "readinessProbe"):
+            probe, indent, body = name, current, []
+        elif probe:
+            body.append(stripped)
+    close()
     return errors
 
 
@@ -236,6 +345,16 @@ def main(overlays: list[str]) -> int:
             set(cq.QUEUES) | set(cq.LEGACY_QUEUES),
         )
     )
+
+    # 7. The beat container holds one import of the app, with room for it.
+    errors.extend(beat_probe_errors(BEAT_TEMPLATE.read_text()))
+    beat_limits = {}
+    for path in [VALUES, *map(Path, overlays)]:
+        document = values if path == VALUES else (yaml.safe_load(path.read_text()) or {})
+        sized, raw = beat_memory_limit(document)
+        if sized or path == VALUES:
+            beat_limits[path.name] = raw
+    errors.extend(beat_memory_errors(beat_limits))
 
     if errors:
         print("QUEUE/POOL CONTRACT VIOLATED:\n")
