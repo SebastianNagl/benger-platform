@@ -688,10 +688,9 @@ describe('questionnaire time never counts toward task or exam time', () => {
       false,
     )
     await waitFor(() =>
-      expect(screen.getByTestId('dynamic-annotation-interface')).toHaveAttribute(
-        'data-start-time',
-        '4020000',
-      ),
+      expect(
+        screen.getByTestId('dynamic-annotation-interface'),
+      ).toHaveAttribute('data-start-time', '4020000'),
     )
 
     // 30 seconds on the second task, then submit it.

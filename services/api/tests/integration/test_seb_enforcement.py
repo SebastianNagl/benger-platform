@@ -804,6 +804,7 @@ async def test_after_submit_questionnaire_is_gated(async_test_db, async_test_cli
         r = await async_test_client.get(status, headers=_proof(status))
         assert r.json()["due"] is False
 
+
 def _public_contributor_project(w):
     visitor = User(
         id=_uid(), username=f"v-{_uid()[:8]}", email=f"{_uid()[:8]}@example.com", name="V"
