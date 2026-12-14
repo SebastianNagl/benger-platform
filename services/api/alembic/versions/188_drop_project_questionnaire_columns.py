@@ -20,8 +20,8 @@ Downgrade recreates both columns as migration 015 and 173 left them
 ``questionnaire_config`` nullable TEXT) and fills them from each project's
 ``after_submit`` questionnaire, which the API kept them in step with.
 
-Revision ID: 187_drop_project_questionnaire_columns
-Revises: 186_llm_leaderboard_project_stats
+Revision ID: 188_drop_project_questionnaire_columns
+Revises: 187_legacy_grading_origin
 Create Date: 2026-12-14
 """
 
@@ -31,8 +31,8 @@ from alembic import op
 import sqlalchemy as sa
 
 
-revision = "187_drop_project_questionnaire_columns"
-down_revision = "186_llm_leaderboard_project_stats"
+revision = "188_drop_project_questionnaire_columns"
+down_revision = "187_legacy_grading_origin"
 branch_labels = None
 depends_on = None
 
@@ -74,7 +74,7 @@ def upgrade() -> None:
     missing = bind.execute(text(query)).scalar()
     if missing:
         raise RuntimeError(
-            "187_drop_project_questionnaire_columns: refusing to drop "
+            "188_drop_project_questionnaire_columns: refusing to drop "
             f"projects.questionnaire_enabled/questionnaire_config: {missing} "
             "project(s) have a legacy questionnaire but no after_submit row in "
             "project_questionnaires (migration 165 copies them). Copy or clear "

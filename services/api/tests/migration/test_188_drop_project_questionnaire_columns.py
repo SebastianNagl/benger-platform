@@ -1,4 +1,4 @@
-"""Migration 187: drop projects.questionnaire_enabled and questionnaire_config.
+"""Migration 188: drop projects.questionnaire_enabled and questionnaire_config.
 
 The shared test DB (``create_all`` plus the drift fixup in
 tests/fixtures/database.py) has neither column, as production has after this
@@ -28,7 +28,7 @@ MIGRATION_PATH = os.path.normpath(
         "..",
         "alembic",
         "versions",
-        "187_drop_project_questionnaire_columns.py",
+        "188_drop_project_questionnaire_columns.py",
     )
 )
 
@@ -37,7 +37,7 @@ CONFIG = '<View><Rating name="confidence" toName="confidence" maxRating="5"/></V
 
 
 def _load_migration():
-    spec = importlib.util.spec_from_file_location("mig_187", MIGRATION_PATH)
+    spec = importlib.util.spec_from_file_location("mig_188", MIGRATION_PATH)
     module = importlib.util.module_from_spec(spec)  # type: ignore[arg-type]
     spec.loader.exec_module(module)  # type: ignore[union-attr]
     return module
@@ -80,7 +80,7 @@ def _project(db: Session, *, questionnaire: bool) -> str:
     )
     db.add(user)
     db.flush()
-    project = Project(id=_uid(), title="Migration 187", created_by=user.id)
+    project = Project(id=_uid(), title="Migration 188", created_by=user.id)
     db.add(project)
     db.flush()
     if questionnaire:
@@ -103,11 +103,11 @@ def _legacy_row(conn, project_id: str) -> tuple:
     )
 
 
-class TestMigration187:
-    def test_revision_chains_after_186(self):
+class TestMigration188:
+    def test_revision_chains_after_187(self):
         mig = _load_migration()
-        assert mig.revision == "187_drop_project_questionnaire_columns"
-        assert mig.down_revision == "186_llm_leaderboard_project_stats"
+        assert mig.revision == "188_drop_project_questionnaire_columns"
+        assert mig.down_revision == "187_legacy_grading_origin"
 
     def test_models_no_longer_declare_them(self):
         from project_models import Project

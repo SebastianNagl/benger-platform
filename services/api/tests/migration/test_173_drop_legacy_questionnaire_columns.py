@@ -2,8 +2,8 @@
 keep the unmapped #1208 questionnaire columns for one more release.
 
 The shared test DB (``create_all`` plus the drift fixup in
-tests/fixtures/database.py) has none of them, since migration 187 dropped the
-two questionnaire columns; an autouse fixture runs 187's downgrade, so each
+tests/fixtures/database.py) has none of them, since migration 188 dropped the
+two questionnaire columns; an autouse fixture runs 188's downgrade, so each
 test starts from the schema 173 left: the two questionnaire columns and
 neither ``is_published`` nor the table. ``upgrade()`` must change nothing
 there, twice. ``downgrade()`` brings ``is_published`` and the table
@@ -67,14 +67,14 @@ def _run(conn, *steps):
 
 
 @pytest.fixture(autouse=True)
-def _schema_before_187(test_db: Session):
-    """Migration 187 dropped the two questionnaire columns this revision
+def _schema_before_188(test_db: Session):
+    """Migration 188 dropped the two questionnaire columns this revision
     keeps; its downgrade brings them back for the test (the ``test_db``
     transaction rolls them back)."""
     path = os.path.join(
-        os.path.dirname(MIGRATION_PATH), "187_drop_project_questionnaire_columns.py"
+        os.path.dirname(MIGRATION_PATH), "188_drop_project_questionnaire_columns.py"
     )
-    spec = importlib.util.spec_from_file_location("mig_187_for_173", path)
+    spec = importlib.util.spec_from_file_location("mig_188_for_173", path)
     module = importlib.util.module_from_spec(spec)  # type: ignore[arg-type]
     spec.loader.exec_module(module)  # type: ignore[union-attr]
     with _op_context(test_db.get_bind()):

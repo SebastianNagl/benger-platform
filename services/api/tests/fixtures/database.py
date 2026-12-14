@@ -556,12 +556,12 @@ def _create_tables():
             # trigger and CHECK (create_all never adds a column to an
             # existing table); guarded, so a no-op otherwise.
             _run_migration(conn, "169_grading_review_event_people")
-            # Migrations 173 and 187 drop projects.is_published,
+            # Migrations 173 and 188 drop projects.is_published,
             # post_annotation_responses and the two #1208 questionnaire
             # columns (create_all never drops what the models no longer
             # declare); guarded, so a no-op on a fresh DB.
             _run_migration(conn, "173_drop_legacy_questionnaire_columns")
-            _run_migration(conn, "187_drop_project_questionnaire_columns")
+            _run_migration(conn, "188_drop_project_questionnaire_columns")
     except Exception as e:
         pytest.exit(
             f"Cannot connect to test PostgreSQL ({os.environ.get('DATABASE_URL')}). "
