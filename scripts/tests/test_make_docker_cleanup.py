@@ -108,6 +108,10 @@ def _run_make(
     }
     env["PATH"] = f"{bin_dir}{os.pathsep}{env.get('PATH', '')}"
     env["FAKE_DOCKER_LOG"] = str(log)
+    # As if already inside a heavy-job wrapper: on a host that has
+    # ltvm2-heavy-run, the heavy targets must not hand themselves to the real
+    # one (test_make_heavy_run.py covers that wrapping).
+    env["LTVM2_HEAVY_RUN"] = "1"
     if compose_project_name is not None:
         env["COMPOSE_PROJECT_NAME"] = compose_project_name
     env.update(extra_env or {})
