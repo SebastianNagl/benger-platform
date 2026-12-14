@@ -156,3 +156,35 @@ def mistral_content(content: Any) -> Tuple[str, Optional[str]]:
             if isinstance(text, str):
                 answer_parts.append(text)
     return "".join(answer_parts), join_reasoning(reasoning_parts)
+
+
+def reasoning_token_count(usage: Any) -> Optional[int]:
+    """Reasoning tokens a provider reports in a call's usage, or ``None``.
+
+    The reasoning share of the output is research data in its own right: a
+    call that ends with no answer because the model reasoned until
+    ``max_tokens`` shows it, and so does the share of reasoning in an answer.
+
+    * OpenAI-compatible chat completions (OpenAI, DeepInfra, vLLM):
+      ``usage.completion_tokens_details.reasoning_tokens``.
+    * OpenAI Responses API: ``usage.output_tokens_details.reasoning_tokens``.
+    * Google Gemini: ``usage_metadata.thoughts_token_count``.
+
+    Works on dicts and SDK objects alike; ``0`` is a real count.
+    """
+    for details_name in ("completion_tokens_details", "output_tokens_details"):
+        value = _field(_field(usage, details_name), "reasoning_tokens")
+        if isinstance(value, int) and not isinstance(value, bool):
+            return value
+    value = _field(usage, "thoughts_token_count")
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value
+    return None
+
+
+def with_reasoning_tokens(counts: dict, raw_usage: Any) -> dict:
+    """``counts`` plus ``reasoning_tokens`` when ``raw_usage`` reports them."""
+    reasoning_tokens = reasoning_token_count(raw_usage)
+    if reasoning_tokens is not None:
+        counts["reasoning_tokens"] = reasoning_tokens
+    return counts

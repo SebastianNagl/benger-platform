@@ -86,7 +86,7 @@ from .call_deadline import (  # noqa: F401 (MAX_STREAM_SECONDS, MIN_CALL_SECONDS
 )
 from .chat_stream import ChatCompletionStream
 from .deepinfra_service import async_retry_with_exponential_backoff
-from .reasoning import chat_completion_reasoning
+from .reasoning import chat_completion_reasoning, with_reasoning_tokens
 from .request_capture import record_request
 from .response_validator import ResponseValidator
 
@@ -521,11 +521,14 @@ class OpenAICompatibleService(BaseAIService):
         return self._create_response_dict(
             content=response_text,
             model=api_model_name,
-            usage={
-                "prompt_tokens": input_tokens,
-                "completion_tokens": output_tokens,
-                "total_tokens": total_tokens,
-            },
+            usage=with_reasoning_tokens(
+                {
+                    "prompt_tokens": input_tokens,
+                    "completion_tokens": output_tokens,
+                    "total_tokens": total_tokens,
+                },
+                usage,
+            ),
             metadata={
                 "temperature": temperature,
                 "max_tokens": max_tokens,

@@ -52,6 +52,12 @@ interface PerModelCost {
   total_usd: number
   pricing_known: boolean
   cells_to_generate?: number
+  /** Generation: output tokens priced per call and what they rest on (the
+   *  mean of the model's earlier calls on this project or any project, or a
+   *  share of max_tokens). */
+  output_tokens_per_call?: number | null
+  output_basis?: 'history_project' | 'history_all' | 'utilization' | null
+  output_history_count?: number
 }
 
 /**
@@ -101,7 +107,8 @@ interface CostEstimateResponse {
   encoding?: string
   input_basis?: 'task_data' | 'generation_outputs' | 'rendered_judge_prompt'
   output_utilization_percent?: number | null
-  output_basis?: 'utilization' | 'judge_steps' | 'judge_profile'
+  output_basis?:
+    'utilization' | 'judge_steps' | 'judge_profile' | 'model_history'
   missing_only?: boolean
   outdated_only?: boolean
   per_judge_cells?: boolean
@@ -140,7 +147,9 @@ function estimateNote(estimate: CostEstimateResponse, t: Translate): string {
           ? fill(t('costEstimate.note.outputJudge'), {
               percent: estimate.output_utilization_percent ?? 15,
             })
-          : String(t('costEstimate.note.outputGeneration')),
+          : estimate.output_basis === 'model_history'
+            ? String(t('costEstimate.note.outputGenerationHistory'))
+            : String(t('costEstimate.note.outputGeneration')),
     fill(t('costEstimate.note.encoding'), { encoding }),
   ]
   if (estimate.outdated_only) {
@@ -154,6 +163,23 @@ function estimateNote(estimate: CostEstimateResponse, t: Translate): string {
     parts.push(String(t('costEstimate.note.perJudgeCells')))
   }
   return parts.join(' ')
+}
+
+/** What a model's per-call price assumes as output (generation), for the
+ *  tooltip of its per-call cell. */
+function outputPerCallHint(
+  m: PerModelCost,
+  t: Translate,
+  locale: string,
+): string | undefined {
+  if (m.output_tokens_per_call == null || !m.output_basis) return undefined
+  const tokens = formatDecimal(m.output_tokens_per_call, locale)
+  return m.output_basis === 'utilization'
+    ? fill(t('costEstimate.outputPerCallShare'), { tokens })
+    : fill(t('costEstimate.outputPerCallHistory'), {
+        tokens,
+        count: m.output_history_count ?? 0,
+      })
 }
 
 /**
@@ -372,7 +398,10 @@ export function CostEstimatePanel({
                       >
                         {m.model_name || m.model_id}
                       </td>
-                      <td className="px-3 py-2 text-right">
+                      <td
+                        className="px-3 py-2 text-right"
+                        title={outputPerCallHint(m, t, locale)}
+                      >
                         {m.pricing_known
                           ? `$${formatDecimal(m.per_call_usd, locale, 4)}`
                           : '—'}

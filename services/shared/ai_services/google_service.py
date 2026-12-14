@@ -24,7 +24,7 @@ from .base_service import (
     retry_provider_call,
 )
 from .request_capture import record_request
-from .reasoning import google_thoughts
+from .reasoning import google_thoughts, with_reasoning_tokens
 from .provider_capabilities import calculate_cost
 from .response_validator import ResponseValidator
 from .sdk_stream import read_stream
@@ -500,13 +500,19 @@ class GoogleService(BaseAIService):
             return self._create_response_dict(
                 content="",
                 model=model_name,
-                usage={
-                    "prompt_tokens": input_tokens,
-                    "completion_tokens": output_tokens,
-                    "total_tokens": total_tokens,
-                },
+                usage=with_reasoning_tokens(
+                    {
+                        "prompt_tokens": input_tokens,
+                        "completion_tokens": output_tokens,
+                        "total_tokens": total_tokens,
+                    },
+                    getattr(response, "usage_metadata", None),
+                ),
                 metadata={
                     "provider": "Google",
+                    # The limit the empty answer may have run into: thinking
+                    # tokens count against max_output_tokens.
+                    "max_tokens": max_tokens,
                     "finish_reason": finish_reason,
                     "truncated": derive_truncated(finish_reason),
                     "refusal": refusal,
@@ -530,11 +536,14 @@ class GoogleService(BaseAIService):
         return self._create_response_dict(
             content=response_text,
             model=model_name,
-            usage={
-                "prompt_tokens": input_tokens,
-                "completion_tokens": output_tokens,
-                "total_tokens": total_tokens,
-            },
+            usage=with_reasoning_tokens(
+                {
+                    "prompt_tokens": input_tokens,
+                    "completion_tokens": output_tokens,
+                    "total_tokens": total_tokens,
+                },
+                getattr(response, "usage_metadata", None),
+            ),
             metadata={
                 "temperature": temperature,
                 "max_tokens": max_tokens,
@@ -806,11 +815,14 @@ class GoogleService(BaseAIService):
         return self._create_response_dict(
             content=content,
             model=model_name,
-            usage={
-                "prompt_tokens": input_tokens,
-                "completion_tokens": output_tokens,
-                "total_tokens": total_tokens,
-            },
+            usage=with_reasoning_tokens(
+                {
+                    "prompt_tokens": input_tokens,
+                    "completion_tokens": output_tokens,
+                    "total_tokens": total_tokens,
+                },
+                getattr(response, "usage_metadata", None),
+            ),
             metadata=result_metadata,
             success=True,
             reasoning=reasoning,

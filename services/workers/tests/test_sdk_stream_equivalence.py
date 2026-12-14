@@ -183,7 +183,13 @@ def test_google_streamed_equals_whole(structured):
     assert result["success"] is True, result.get("error")
     assert _comparable(result) == _comparable(expected)
     assert result["reasoning"] == body["candidates"][0]["content"]["parts"][0]["text"]
-    assert result["usage"] == {"prompt_tokens": 150, "completion_tokens": 12, "total_tokens": 420}
+    assert result["usage"] == {
+        "prompt_tokens": 150,
+        "completion_tokens": 12,
+        "total_tokens": 420,
+        # The thinking tokens Gemini reports beside the answer.
+        "reasoning_tokens": 258,
+    }
 
 
 def test_google_prompt_block_in_a_stream_is_still_a_content_filter_error():

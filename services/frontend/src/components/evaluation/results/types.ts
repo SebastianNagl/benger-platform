@@ -132,8 +132,33 @@ export interface TaskModelData {
     /** Per column, the grading that waits for a teacher's release: shown
      *  next to the score as a draft, never instead of it. */
     drafts?: Record<string, CellDraft>
+    /** Model columns without a score whose newest generation failed: the
+     *  model gave no answer. */
+    failed_generations?: Record<string, FailedGenerationCell>
+    /** Model columns whose scored answer was cut off at max_tokens. */
+    truncated_models?: string[]
   }>
-  summary: Record<string, { avg: number; count: number; model_name: string }>
+  summary: Record<
+    string,
+    {
+      avg: number
+      count: number
+      model_name: string
+      /** Tasks without a score because the model gave no answer. */
+      no_answer?: number
+      /** Scored answers cut off at max_tokens. */
+      truncated?: number
+    }
+  >
+}
+
+/** A model column's cell whose newest generation failed. */
+export interface FailedGenerationCell {
+  error_message: string | null
+  structure_key: string | null
+  finish_reason?: string | null
+  /** The failed call used up max_tokens (null for older rows). */
+  truncated?: boolean | null
 }
 
 /** Generation-result rows shown in the modal's Generation tab. */
@@ -147,6 +172,9 @@ export type GenerationData = Array<{
     reasoning?: string | null
     created_at?: string
     usage_stats?: Record<string, any>
+    /** The answer was cut off at max_tokens. */
+    truncated?: boolean
+    finish_reason?: string | null
     fields?: Record<string, any>
   }
   generated_at?: string

@@ -1,5 +1,10 @@
 'use client'
 
+import {
+  GenerationFailureInfo,
+  TruncatedAnswerNotice,
+  type GenerationFailureDetails,
+} from '@/components/generation/GenerationOutcome'
 import { GenerationReasoning } from '@/components/generation/GenerationReasoning'
 import { Alert } from '@/components/shared/Alert'
 import { Card } from '@/components/shared/Card'
@@ -35,6 +40,8 @@ interface GenerationResult {
   prompt_used?: string
   parameters?: Record<string, any>
   error_message?: string
+  failure_details?: GenerationFailureDetails | null
+  failure_reasoning?: string | null
   structure_key?: string
   created_by?: string
   created_by_name?: string
@@ -190,6 +197,7 @@ export function TaskGenerationComparisonModal({
 
       {result.status === 'completed' && result.result ? (
         <div className="space-y-3">
+          <TruncatedAnswerNotice result={result.result} />
           <div className="rounded-lg bg-zinc-50 p-3 dark:bg-zinc-800">
             {/* A long answer starts clamped with "Mehr anzeigen" under it
                 rather than in a fixed-height scroll box, whose hidden
@@ -203,11 +211,19 @@ export function TaskGenerationComparisonModal({
           <GenerationReasoning result={result.result} />
         </div>
       ) : result.error_message ? (
-        <Alert variant="error">
-          <p className="text-sm text-red-600 dark:text-red-400">
-            {result.error_message}
-          </p>
-        </Alert>
+        <div className="space-y-3">
+          <Alert variant="error">
+            <p className="text-sm text-red-600 dark:text-red-400">
+              {result.error_message}
+            </p>
+          </Alert>
+          {result.status === 'failed' && (
+            <GenerationFailureInfo
+              details={result.failure_details}
+              reasoning={result.failure_reasoning}
+            />
+          )}
+        </div>
       ) : (
         <p className="text-sm text-zinc-500 dark:text-zinc-400">
           {t('generation.comparison.modal.noResult')}

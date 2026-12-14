@@ -12,6 +12,7 @@
 
 'use client'
 
+import { TruncatedAnswerNotice } from '@/components/generation/GenerationOutcome'
 import { GenerationReasoning } from '@/components/generation/GenerationReasoning'
 import { Card } from '@/components/shared/Card'
 import { Collapsible } from '@/components/shared/Collapsible'
@@ -264,6 +265,7 @@ export function ResultsTabs({
               if (!selectedGen) return null
               return (
                 <>
+                  <TruncatedAnswerNotice result={selectedGen.result} />
                   {/* Generated Text Section */}
                   {selectedGen.result?.generated_text && (
                     <div>

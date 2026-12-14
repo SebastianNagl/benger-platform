@@ -1693,6 +1693,16 @@ export function EvaluationResults({
                               const hasClickableData = isAnnotatorModel
                                 ? task.annotator_columns?.includes(modelId)
                                 : task.generation_models?.includes(modelId)
+                              // The model gave no answer (its newest
+                              // generation failed), or its scored answer was
+                              // cut off at max_tokens.
+                              const failedCell = isAnnotatorModel
+                                ? undefined
+                                : task.failed_generations?.[modelId]
+                              const cutOff =
+                                hasScore &&
+                                !isAnnotatorModel &&
+                                !!task.truncated_models?.includes(modelId)
                               // A grading waiting for a teacher's release:
                               // shown under the score, never instead of it.
                               const draft = task.drafts?.[modelId]
@@ -1730,6 +1740,25 @@ export function EvaluationResults({
                                     >
                                       {formatScore(score)}
                                     </span>
+                                  ) : failedCell ? (
+                                    <span
+                                      className="text-xs text-red-600 dark:text-red-400"
+                                      title={t(
+                                        'evaluation.multiFieldResults.noAnswerHint',
+                                        {
+                                          error:
+                                            failedCell.error_message ||
+                                            t(
+                                              'evaluation.multiFieldResults.noAnswerUnknown',
+                                            ),
+                                        },
+                                      )}
+                                      data-testid="cell-no-answer"
+                                    >
+                                      {t(
+                                        'evaluation.multiFieldResults.noAnswer',
+                                      )}
+                                    </span>
                                   ) : hasClickableData ? (
                                     <span
                                       className="cursor-pointer text-emerald-600 underline hover:text-emerald-700 dark:text-emerald-400 dark:hover:text-emerald-300"
@@ -1742,6 +1771,17 @@ export function EvaluationResults({
                                   ) : (
                                     <span className="text-zinc-400 dark:text-zinc-500">
                                       n/a
+                                    </span>
+                                  )}
+                                  {cutOff && (
+                                    <span
+                                      className="block text-xs font-normal text-amber-700 dark:text-amber-400"
+                                      title={t(
+                                        'evaluation.multiFieldResults.cutOffHint',
+                                      )}
+                                      data-testid="cell-cut-off"
+                                    >
+                                      {t('evaluation.multiFieldResults.cutOff')}
                                     </span>
                                   )}
                                   {draftBadge}
@@ -1808,6 +1848,34 @@ export function EvaluationResults({
                                       )}
                                     >
                                       {runsLine}
+                                    </span>
+                                  )}
+                                  {!!summary.no_answer && (
+                                    <span
+                                      className="text-xs font-normal text-red-600 dark:text-red-400"
+                                      title={t(
+                                        'evaluation.multiFieldResults.summaryNoAnswerHint',
+                                      )}
+                                      data-testid="summary-no-answer"
+                                    >
+                                      {t(
+                                        'evaluation.multiFieldResults.summaryNoAnswer',
+                                        { count: summary.no_answer },
+                                      )}
+                                    </span>
+                                  )}
+                                  {!!summary.truncated && (
+                                    <span
+                                      className="text-xs font-normal text-amber-700 dark:text-amber-400"
+                                      title={t(
+                                        'evaluation.multiFieldResults.cutOffHint',
+                                      )}
+                                      data-testid="summary-cut-off"
+                                    >
+                                      {t(
+                                        'evaluation.multiFieldResults.summaryCutOff',
+                                        { count: summary.truncated },
+                                      )}
                                     </span>
                                   )}
                                 </div>

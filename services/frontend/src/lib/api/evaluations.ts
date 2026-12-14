@@ -1381,6 +1381,18 @@ export class EvaluationsClient extends BaseApiClient {
       scores: Record<string, number>
       has_annotation?: boolean
       generation_models?: string[]
+      /** Model columns without a score whose newest generation failed. */
+      failed_generations?: Record<
+        string,
+        {
+          error_message: string | null
+          structure_key: string | null
+          finish_reason?: string | null
+          truncated?: boolean | null
+        }
+      >
+      /** Model columns whose scored answer was cut off at max_tokens. */
+      truncated_models?: string[]
     }>
     summary: Record<
       string,
@@ -1388,6 +1400,10 @@ export class EvaluationsClient extends BaseApiClient {
         avg: number
         count: number
         model_name: string
+        /** Tasks without a score because the model gave no answer. */
+        no_answer?: number
+        /** Scored answers cut off at max_tokens. */
+        truncated?: number
       }
     >
   }> {

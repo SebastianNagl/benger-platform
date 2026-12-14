@@ -911,6 +911,14 @@ class BaseAIService(ABC):
         # Classify on the ORIGINAL exception (name/message signals intact),
         # then scrub the persisted text via the provider hook.
         error_str = self._sanitize_error_text(str(error))
+        if not error_str.strip():
+            # An exception without a message (an aiohttp or asyncio timeout)
+            # was recorded as "Unknown AI service error"; say what it was.
+            error_str = (
+                f"{service_name} call timed out"
+                if is_timeout_error(error)
+                else f"{service_name} call failed ({type(error).__name__})"
+            )
         error_type = classify_error_type(error)
 
         logger.error(f"❌ {service_name} API Error ({error_type}): {error_str}")

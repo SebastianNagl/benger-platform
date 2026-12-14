@@ -40,7 +40,7 @@ from itertools import chain
 from typing import Any, Callable, Iterable, Iterator, List, Optional
 
 from sqlalchemy import JSON, String, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, undefer
 
 import current_scores
 import evaluation_methods
@@ -1201,8 +1201,10 @@ def stream_comprehensive_project_data_json(
     # --- response_generations (medium) ---
     yield '"response_generations": ['
     first = True
-    rg_q = db.query(ResponseGeneration).filter(
-        ResponseGeneration.task_id.in_(task_id_subq)
+    rg_q = (
+        db.query(ResponseGeneration)
+        .options(undefer(ResponseGeneration.failure_reasoning))
+        .filter(ResponseGeneration.task_id.in_(task_id_subq))
     )
     for rg in _drain(rg_q):
         yield ("" if first else ",") + json.dumps(
@@ -1634,7 +1636,9 @@ def stream_export_ndjson(
 
     # --- response_generations (medium) ---
     for rg in _drain(
-        db.query(ResponseGeneration).filter(ResponseGeneration.task_id.in_(task_id_subq))
+        db.query(ResponseGeneration)
+        .options(undefer(ResponseGeneration.failure_reasoning))
+        .filter(ResponseGeneration.task_id.in_(task_id_subq))
     ):
         yield _emit("response_generation", serialize_response_generation_row(rg))
 
