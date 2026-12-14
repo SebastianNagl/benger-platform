@@ -696,6 +696,63 @@ describe('EvaluationResults - modal and handler coverage', () => {
     })
   })
 
+  it('marks a cell without answer and a cut-off answer, and counts both', async () => {
+    mockGetProjectResultsByTaskModel.mockResolvedValue({
+      evaluation_id: 'eval-001',
+      models: ['gpt-4'],
+      model_names: { 'gpt-4': 'GPT-4' },
+      tasks: [
+        {
+          task_id: 'task-111',
+          task_preview: 'Cut off',
+          scores: { 'gpt-4': 0.3 },
+          generation_models: ['gpt-4'],
+          truncated_models: ['gpt-4'],
+          failed_generations: {},
+        },
+        {
+          task_id: 'task-222',
+          task_preview: 'No answer',
+          scores: {},
+          generation_models: [],
+          truncated_models: [],
+          failed_generations: {
+            'gpt-4': {
+              error_message: 'the model returned only reasoning',
+              structure_key: 'fallloesung',
+              finish_reason: 'length',
+              truncated: true,
+            },
+          },
+        },
+      ],
+      summary: {
+        'gpt-4': {
+          avg: 0.3,
+          count: 1,
+          model_name: 'GPT-4',
+          no_answer: 1,
+          truncated: 1,
+        },
+      },
+    })
+    await renderDataView()
+
+    expect(screen.getByTestId('cell-cut-off')).toHaveTextContent(
+      'evaluation.multiFieldResults.cutOff',
+    )
+    const noAnswer = screen.getByTestId('cell-no-answer')
+    expect(noAnswer).toHaveTextContent('evaluation.multiFieldResults.noAnswer')
+    // The no-answer cell replaces the plain "n/a".
+    expect(screen.queryByText('n/a')).not.toBeInTheDocument()
+    expect(screen.getByTestId('summary-no-answer')).toHaveTextContent(
+      'evaluation.multiFieldResults.summaryNoAnswer',
+    )
+    expect(screen.getByTestId('summary-cut-off')).toHaveTextContent(
+      'evaluation.multiFieldResults.summaryCutOff',
+    )
+  })
+
   it('shows a waiting draft next to the released grade, in the cell and the modal', async () => {
     mockGetProjectResultsByTaskModel.mockResolvedValue({
       evaluation_id: 'eval-001',

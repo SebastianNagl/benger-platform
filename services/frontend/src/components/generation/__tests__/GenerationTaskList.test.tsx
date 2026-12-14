@@ -580,6 +580,37 @@ describe('GenerationTaskList', () => {
       const grayIcons = document.querySelectorAll('.text-zinc-400')
       expect(grayIcons.length).toBeGreaterThan(0)
     })
+
+    it('marks a completed cell whose answer was cut off at max_tokens', async () => {
+      const { apiClient } = require('@/lib/api/client')
+      apiClient.get.mockResolvedValueOnce({
+        tasks: [
+          {
+            id: 'task-1',
+            data: { text: 'Test' },
+            created_at: '2025-01-01',
+            generation_status: {
+              cut: [{ status: 'completed', truncated: true }],
+              whole: [{ status: 'completed', truncated: false }],
+            },
+          },
+        ],
+        total: 1,
+        page: 1,
+        page_size: 50,
+        total_pages: 1,
+        models: ['cut', 'whole'],
+      })
+
+      render(<GenerationTaskList projectId="test-project" />)
+
+      const marker = await screen.findByTestId('cell-cut-off')
+      expect(marker).toHaveTextContent('generation.taskList.cutOff')
+      expect(screen.getAllByTestId('cell-cut-off')).toHaveLength(1)
+      expect(marker.closest('td')?.querySelector('button')?.title).toContain(
+        'generation.taskList.cutOffHint',
+      )
+    })
   })
 
   describe('Status Click Handling', () => {

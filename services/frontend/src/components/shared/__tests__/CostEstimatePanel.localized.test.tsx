@@ -160,6 +160,63 @@ describe('CostEstimatePanel localized note', () => {
     expect(note).not.toHaveTextContent('Zellen pro Judge')
   })
 
+  it('names the model history as the output basis and shows it per model', async () => {
+    mockPost.mockResolvedValue({
+      ...baseEstimate,
+      mode: 'generation',
+      accuracy_percent: 20,
+      encoding: 'cl100k_base',
+      input_basis: 'task_data',
+      output_utilization_percent: null,
+      output_basis: 'model_history',
+      per_model: [
+        {
+          model_id: 'Qwen/Qwen4-35B-A3B',
+          per_call_usd: 0.015,
+          per_run_usd: 8.7,
+          total_usd: 8.7,
+          pricing_known: true,
+          output_tokens_per_call: 41619,
+          output_basis: 'history_project',
+          output_history_count: 581,
+        },
+        {
+          model_id: 'gpt-5-mini',
+          per_call_usd: 0.01,
+          per_run_usd: 5.8,
+          total_usd: 5.8,
+          pricing_known: true,
+          output_tokens_per_call: 2400,
+          output_basis: 'utilization',
+          output_history_count: 0,
+        },
+      ],
+      missing_only: false,
+      per_judge_cells: false,
+    })
+    render(
+      <CostEstimatePanel
+        projectId="p1"
+        mode="generation"
+        modelIds={['Qwen/Qwen4-35B-A3B', 'gpt-5-mini']}
+        runsPerCall={1}
+      />,
+    )
+
+    const note = await screen.findByText(/Genauigkeit der Schätzung/)
+    expect(note).toHaveTextContent('Mittelwert der bisherigen Aufrufe')
+    expect(
+      screen.getByTitle(
+        '41.619 Output-Tokens pro Aufruf, Mittelwert aus 581 bisherigen Aufrufen',
+      ),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByTitle(
+        '2.400 Output-Tokens pro Aufruf, ein Anteil von max_tokens',
+      ),
+    ).toBeInTheDocument()
+  })
+
   it('prices a re-grade and says it counts only outdated gradings', async () => {
     mockPost.mockResolvedValue({
       ...baseEstimate,
