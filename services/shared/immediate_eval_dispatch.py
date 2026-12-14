@@ -1055,8 +1055,9 @@ def record_missing_judge_key(
 
 def unmark_judge_key_notified(db, run_id: str, judge_model: str) -> None:
     """Take ``judge_model`` off the judges run ``run_id`` reported to the
-    project owner, after the notice could not be sent, so a later grading
-    of the project reports it again. Commits."""
+    project owner, after the notice could not be sent, and clear the run's
+    ``only_cause`` so the sweep retries the answer (within its attempt cap)
+    and each retry tries the notice again. Commits."""
     from sqlalchemy.orm.attributes import flag_modified
 
     run = db.query(EvaluationRun).filter(EvaluationRun.id == run_id).first()
@@ -1066,6 +1067,7 @@ def unmark_judge_key_notified(db, run_id: str, judge_model: str) -> None:
     meta = dict(run.eval_metadata)
     meta[JUDGE_KEY_MISSING_KEY] = {
         **marker,
+        "only_cause": False,
         "notified": [m for m in marker["notified"] if m != judge_model],
     }
     run.eval_metadata = meta

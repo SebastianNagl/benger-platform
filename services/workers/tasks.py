@@ -3704,7 +3704,7 @@ def _report_missing_judge_keys(
                 continue
             logger.warning(
                 "[SingleSampleEval] missing-key notice for %s on project %s was not "
-                "stored; a later grading reports it again",
+                "stored; the sweep retries the answer and the notice",
                 model,
                 getattr(project, "id", None),
             )

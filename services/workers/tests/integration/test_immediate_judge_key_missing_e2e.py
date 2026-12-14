@@ -333,8 +333,8 @@ def test_failed_notice_is_reported_again_later(
 ):
     """When the owner's notice is not stored (the notification service
     swallows its failed commit and returns nothing), the judge is not left
-    marked as reported: the next grading of the project (here a manual
-    retrigger) tells the owner."""
+    marked as reported and the sweep keeps retrying the answer, so the next
+    sweep hour tells the owner; after that the sweep leaves it alone."""
     monkeypatch.setattr(
         orchestration,
         "resolve_inline_judge",
@@ -361,22 +361,24 @@ def test_failed_notice_is_reported_again_later(
             del db.commit
 
     monkeypatch.setattr(NotificationService, "create_notification", _commit_fails)
-    _sweep_hours(2)
+    _sweep_hours(1)
 
     assert _owner_notices(db_conn, owner.id) == []
     (run,) = _runs(db_conn, project.id)
-    assert run.eval_metadata["judge_key_missing"]["only_cause"] is True
     assert run.eval_metadata["judge_key_missing"]["notified"] == []
-    task, annotation = submissions[0]
+    _, annotation = submissions[0]
+    assert ied.judge_key_missing_annotations(db_conn, project.id, [annotation.id]) == set()
+    assert ied.grading_retry_state(db_conn, project, annotation)["state"] == ied.RETRY_SWEEP
+
+    monkeypatch.setattr(NotificationService, "create_notification", harness.real_create)
+    _sweep_hours(1)
+
+    (notice,) = _owner_notices(db_conn, owner.id)
+    assert notice.data["judge_model"] == JUDGE
     assert ied.judge_key_missing_annotations(db_conn, project.id, [annotation.id]) == {
         annotation.id
     }
-    assert ied.judge_key_missing_annotations(db_conn, project.id, []) == set()
-
-    monkeypatch.setattr(NotificationService, "create_notification", harness.real_create)
-    ied.ensure_immediate_evaluation_outcome(
-        db_conn, project, task, annotation, trigger="manual_retrigger"
-    )
-    (notice,) = _owner_notices(db_conn, owner.id)
-    assert notice.data["judge_model"] == JUDGE
+    _sweep_hours(1)
+    assert len([k for k in harness.sent if k["project_id"] == project.id]) == 2
+    assert len(_owner_notices(db_conn, owner.id)) == 1
     assert notice.data["project_id"] == project.id
