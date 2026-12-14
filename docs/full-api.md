@@ -251,12 +251,35 @@ by the trial id alone. Project
 exports carry both; importing an export keeps every generation column,
 the job's `structure_key` and each answer's `run_index`.
 
+A call that produced no answer (an error, or a model that reasoned until
+`max_tokens` and returned no answer text) writes no generation row. Its job
+keeps what the provider reported instead: `GET
+/api/generation-tasks/generation-result` returns, beside `error_message`,
+`failure_details` (`finish_reason`, `truncated`, `max_tokens`, `usage` with
+the prompt, completion, total and, where the provider reports them,
+reasoning tokens and `cost_usd`, `reasoning_chars`, `error_type`,
+`response_time_ms`, `run_index`) and `failure_reasoning`, the reasoning the
+call returned. Each answer in its `result` carries `finish_reason` and
+`truncated` (cut off at `max_tokens`), and the generation grid
+(`/projects/{id}/task-status`) marks a cell with `truncated`. The project
+results grid (`GET /api/evaluations/projects/{id}/results/by-task-model`)
+names per task the model columns without an answer (`failed_generations`)
+and the scored answers that were cut off (`truncated_models`), and per model
+their counts (`summary.no_answer`, `summary.truncated`); the average covers
+scored answers only. Exports carry both failure columns.
+
 `POST /api/llm-models/cost-estimate` (scope `runs:read`) takes
 `project_id`, `mode` (`generation` or `evaluation`), `model_ids` and, to
 match what the run will queue, `generation_mode` and `structure_keys`; for
 an evaluation also `evaluation_configs`, `judge_models` and
 `annotator_user_ids`. It returns `total_usd`, `per_model` and the counts it
-priced (`tasks_total`, `subject_count`).
+priced (`tasks_total`, `subject_count`). For a generation, each `per_model`
+entry names the output tokens it priced per call (`output_tokens_per_call`)
+and their basis (`output_basis`): the mean output of the model's earlier
+calls on this project (`history_project`) or on any project (`history_all`),
+reasoning tokens and calls that ended without an answer included and capped
+at `max_tokens`, or, with fewer than 5 earlier calls, a share of
+`max_tokens` (`utilization`: 90 % for reasoning models, 60 % otherwise).
 
 The generate call (`POST /api/generation-tasks/projects/{id}/generate`)
 takes, besides `mode` and `model_ids`:
