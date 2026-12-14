@@ -537,7 +537,7 @@ workerPools:
     concurrency: 2
     prefetchMultiplier: 4
     maxTasksPerChild: 200
-    maxMemoryPerChildKb: 350000  # ~340 MB; 200 + 2*(340+50) + 360 = ~1340 MB
+    maxMemoryPerChildKb: 350000  # ~340 MB; 200 + 2*(340+50) = ~980 MB
     # CPU limit 1000m, not 500m: when both probes still spawned `celery
     # inspect ping`, a fresh import of tasks.py inside this cgroup, one such
     # import took 44 s on prod at 500m (2026-11-11, against 5 s in the `fast`
@@ -559,7 +559,7 @@ workerPools:
   # pool so an end-of-exam burst of uploads never occupies the `fast` slots
   # that instant grading needs. Page decoding (Pillow/pdfium) is the memory
   # peak: one 12 MP photo is ~40 MB decoded, a job decodes one page at a time.
-  # Budget: 200 + 3 * (350 + 50) + 360 = ~1760 MB against 2Gi.
+  # Budget: 200 + 3 * (350 + 50) = ~1400 MB against 2Gi.
   ocr:
     enabled: true
     queues: [ocr]
@@ -583,7 +583,7 @@ workerPools:
   # took invitation mail down with it. A maintenance OOM can no longer stop
   # mail. Concurrency 1 keeps the budget small; the beat tasks are short apart
   # from recompute_aggregates (~5 min), and nothing here has a user waiting.
-  # Budget: 200 + (400 + 150) + 360 = ~1110 MB against 1536Mi.
+  # Budget: 200 + (400 + 150) = ~750 MB against 1536Mi.
   maintenance:
     enabled: true
     queues: [maintenance]
