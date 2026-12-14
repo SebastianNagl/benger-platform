@@ -3068,3 +3068,22 @@ API client.
     job-creating requests such as an exam photo upload need, because a 503
     there can mean the job was stored but not dispatched and a repeat only
     reports a conflict.
+
+2.123 (2026-12-14): extension values on the rows of a run's sample table,
+so a metric cell can show what only an overlay can compute.
+  - New optional hook key `sample_row_annotations` (DICT_FIRST_WINS per row
+    and key, GATED), called as `hook(db, run, rows)` through
+    `extensions.sample_row_annotations` by `GET
+    /api/evaluations/{evaluation_id}/samples`, with the `EvaluationRun` and
+    the `TaskEvaluation` rows of the page on the sync side of the session.
+    It returns `{row_id: {key: value}}`; the endpoint passes each row's dict
+    through unchanged as the new optional field `extensions` of
+    `SampleEvaluationResult` (null when no package answers for the row, and
+    when the hook fails). The extended grading review answers
+    `{"review_state": ...}` there, so the results table shows the state the
+    review page shows. It is part of `OPTIONAL_HOOK_KEYS`.
+  - Frontend `MetricCellRenderer` (`@/lib/extensions/metricRenderers`)
+    takes an optional second argument, the sample row (`passed`,
+    `error_message`, `extensions`, ...); `SampleResultsTable` passes it in
+    the table cell and in the expanded grid. A renderer written for the
+    one-argument form keeps working.

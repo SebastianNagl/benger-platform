@@ -354,6 +354,16 @@ async def get_evaluation_samples(
             samples,
             current_scores.configs_by_id(getattr(sample_project, "evaluation_config", None)),
         )
+        # Values extension packages add per row (e.g. the review state of
+        # the extended grading review), read on the sync side of the session.
+        import extensions as extension_hooks
+        from extension_activation import use_context as use_extension_context
+
+        def _annotations(sync_db):
+            with use_extension_context(project_id=evaluation.project_id):
+                return extension_hooks.sample_row_annotations(sync_db, evaluation, samples)
+
+        annotations = await db.run_sync(_annotations) if samples else {}
         sample_results = []
         for s in samples:
             model_id = model_by_generation.get(s.generation_id)
@@ -362,6 +372,7 @@ async def get_evaluation_samples(
                     update={
                         "model_id": model_id,
                         "model_name": model_names.get(model_id),
+                        "extensions": annotations.get(str(s.id)),
                         **full_texts.get(str(s.id), {}),
                     }
                 )
