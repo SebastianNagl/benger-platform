@@ -102,19 +102,30 @@ async def load_result_judges_async(db, project_id: str) -> ResultJudges:
 async def load_current_result_judges_async(
     db, project_id: str, configs_by_id: Mapping[str, Mapping[str, Any]]
 ) -> ResultJudges:
-    """:func:`group_result_judges` of the current rows with a result of a
-    project's cells (``current_scores``), the rows the results grid shows,
-    on an async session. ``configs_by_id`` are the project's configs
+    """:func:`group_result_judges` of the rows the results grid shows, on
+    an async session: the current row with a result of each cell
+    (``current_scores``) of the current generations
+    (``current_scores.sql_current_generation_ids``) and the newest
+    submissions (``current_scores.sql_latest_annotation_ids``).
+    ``configs_by_id`` are the project's configs
     (``current_scores.configs_by_id``)."""
     from sqlalchemy import func, select
 
     import current_scores
     from models import EvaluationJudgeRun as JR
-    from models import EvaluationRun
+    from models import EvaluationRun, Generation
     from models import TaskEvaluation as TE
     from models import TaskEvaluationMetricKeys as MK
+    from project_models import Annotation, Task
 
     project_runs = select(EvaluationRun.id).where(EvaluationRun.project_id == project_id)
+    project_tasks = select(Task.id).where(Task.project_id == project_id)
+    current_generations = current_scores.sql_current_generation_ids(
+        Generation.task_id.in_(project_tasks)
+    )
+    latest_annotations = current_scores.sql_latest_annotation_ids(
+        Annotation.task_id.in_(project_tasks)
+    )
     ranked = (
         select(
             MK.task_evaluation_id.label("id"),
@@ -141,7 +152,8 @@ async def load_current_result_judges_async(
             )
             .label("rn"),
         )
-        .where(MK.evaluation_id.in_(project_runs), MK.generation_id.isnot(None))
+        .join(current_generations, current_generations.c.gen_id == MK.generation_id)
+        .where(MK.evaluation_id.in_(project_runs))
         .subquery()
     )
     generation_rows = (
@@ -179,13 +191,10 @@ async def load_current_result_judges_async(
                 MK.grading_origin,
                 JR.judge_model_id,
             )
+            .join(latest_annotations, latest_annotations.c.ann_id == MK.annotation_id)
             .join(TE, TE.id == MK.task_evaluation_id)
             .outerjoin(JR, JR.id == TE.judge_run_id)
-            .where(
-                MK.evaluation_id.in_(project_runs),
-                MK.generation_id.is_(None),
-                MK.annotation_id.isnot(None),
-            )
+            .where(MK.evaluation_id.in_(project_runs), MK.generation_id.is_(None))
         )
     ).all()
     counts: Counter = Counter()

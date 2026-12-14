@@ -61,14 +61,16 @@ async def _judge(db, eval_run, judge_model):
 
 async def _seed(
     db, *, with_new_judge=False, with_failed_luna=False, with_cancelled_luna=False,
-    with_luna_regrade=False,
+    with_luna_regrade=False, with_new_answers=None,
 ):
     """A submission and a model answer, both graded by gpt-5-nano under the
     config that now names gpt-6-luna; optionally one more model answer
     graded by gpt-6-luna after the move, a completed gpt-6-luna run whose
     judge call failed on the submission (no result), a gpt-6-luna run
     cancelled after it regraded the submission, or a full regrade of both
-    answers by gpt-6-luna."""
+    answers by gpt-6-luna. ``with_new_answers`` regenerates the model answer
+    and resubmits the submission (the first one withdrawn), both graded by gpt-6-luna ("graded") or
+    not graded yet ("ungraded")."""
     owner = await _make_owner(db)
     org = await _make_org(db)
     project, tasks = await _setup_project(db, owner, org, num_tasks=2)
@@ -133,6 +135,27 @@ async def _seed(
             created_at=graded_at + timedelta(days=3),
             evaluation_config_id=CFG, metrics=metric(0.3),
         )
+    if with_new_answers:
+        later = datetime.now(timezone.utc) + timedelta(days=1)
+        new_gen, _ = await _make_generation(db, tasks[0], model_id="gpt-4", created_at=later)
+        ann.was_cancelled = True
+        await db.flush()
+        new_ann = await _make_annotation(db, tasks[0], project, student.id)
+        new_ann.created_at = later
+        await db.flush()
+        if with_new_answers == "graded":
+            new_run = await _make_eval_run(db, project, model_id="gpt-4")
+            new_jr = await _judge(db, new_run, "gpt-6-luna")
+            await _make_task_evaluation(
+                db, new_run, tasks[0], annotation=new_ann, judge_run=new_jr,
+                field_name=submission_field, created_at=later,
+                evaluation_config_id=CFG, metrics=metric(0.5),
+            )
+            await _make_task_evaluation(
+                db, new_run, tasks[0], generation=new_gen, judge_run=new_jr,
+                field_name=f"{CFG}|__all_model__|task.musterloesung",
+                created_at=later, evaluation_config_id=CFG, metrics=metric(0.3),
+            )
     await db.commit()
     return {"owner": owner, "project": project, "tasks": tasks, "student": student}
 
@@ -230,6 +253,35 @@ class TestResultJudgesEndpoint:
         assert [float(r[col]) for r in rows[1:] if r[col]] == [0.5]
         assert methods_resp.status_code == 200, methods_resp.text
         assert "gpt-5-nano" not in methods_resp.text
+
+    @pytest.mark.asyncio
+    async def test_new_answers_graded_by_the_new_judge_name_it_alone(
+        self, async_test_client, async_test_db
+    ):
+        s = await _seed(async_test_db, with_new_answers="graded")
+        with _as_user(s["owner"]):
+            resp = await async_test_client.get(
+                f"{BASE}/projects/{s['project'].id}/result-judges"
+            )
+            methods_resp = await async_test_client.get(
+                f"{BASE}/projects/{s['project'].id}/results/methods"
+            )
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["configs"] == {
+            CFG: [{"judge_model_id": "gpt-6-luna", "rows": 2}]
+        }
+        assert methods_resp.status_code == 200, methods_resp.text
+        assert "gpt-5-nano" not in methods_resp.text
+
+    @pytest.mark.asyncio
+    async def test_ungraded_new_answers_name_no_judge(self, async_test_client, async_test_db):
+        s = await _seed(async_test_db, with_new_answers="ungraded")
+        with _as_user(s["owner"]):
+            resp = await async_test_client.get(
+                f"{BASE}/projects/{s['project'].id}/result-judges"
+            )
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["configs"] == {}
 
     @pytest.mark.asyncio
     async def test_the_config_keeps_its_replacement_judge(self, async_test_client, async_test_db):
