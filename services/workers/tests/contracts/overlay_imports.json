@@ -167,6 +167,13 @@
     },
     {
       "module": "annotation_submission",
+      "name": "SubmissionAlreadyWithdrawn",
+      "importers": [
+        "benger_extended/api/routers/korrektur_items.py"
+      ]
+    },
+    {
+      "module": "annotation_submission",
       "name": "complete_assignment",
       "importers": [
         "benger_extended/ocr_submission.py"
@@ -177,6 +184,13 @@
       "name": "persist_submission",
       "importers": [
         "benger_extended/ocr_submission.py"
+      ]
+    },
+    {
+      "module": "annotation_submission",
+      "name": "withdraw_submission",
+      "importers": [
+        "benger_extended/api/routers/korrektur_items.py"
       ]
     },
     {
@@ -557,9 +571,23 @@
     },
     {
       "module": "extensions",
+      "name": "before_annotation_withdraw",
+      "importers": [
+        "benger_extended/api/routers/korrektur_items.py"
+      ]
+    },
+    {
+      "module": "extensions",
       "name": "before_annotation_write",
       "importers": [
         "benger_extended/api/routers/submission_uploads.py"
+      ]
+    },
+    {
+      "module": "extensions",
+      "name": "on_annotation_withdrawn",
+      "importers": [
+        "benger_extended/api/routers/korrektur_items.py"
       ]
     },
     {
@@ -1556,6 +1584,13 @@
       "importers": [
         "benger_extended/api/routers/feedback_review.py",
         "benger_extended/korrektur_grading.py"
+      ]
+    },
+    {
+      "module": "notification_service",
+      "name": "notify_submission_returned",
+      "importers": [
+        "benger_extended/api/routers/korrektur_items.py"
       ]
     },
     {
@@ -2716,6 +2751,13 @@
       "importers": [
         "benger_extended/api/routers/handwriting_ocr.py",
         "benger_extended/api/routers/submission_uploads.py"
+      ]
+    },
+    {
+      "module": "services.annotation_service",
+      "name": "queue_report_refresh",
+      "importers": [
+        "benger_extended/api/routers/korrektur_items.py"
       ]
     },
     {
