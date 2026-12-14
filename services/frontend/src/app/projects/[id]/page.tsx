@@ -242,6 +242,8 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
   // LMS slot carries the session guard that blocks the page once the
   // session stops matching (a second launch on a shared computer), and that
   // session may well be a participant's, so the slot stays mounted then.
+  // It gets `isStaff` so that only staff fetch the LMS resource links while
+  // the guard runs for every LMS landing.
   const ltiLanding = Boolean(useSearchParams()?.get('lti_u'))
 
   const [tasks, setTasks] = useState([])
@@ -3088,7 +3090,10 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
           </Card>
 
           {ProjectLmsActivities && (staffView || ltiLanding) && (
-            <ProjectLmsActivities projectId={currentProject.id} />
+            <ProjectLmsActivities
+              projectId={currentProject.id}
+              isStaff={staffView}
+            />
           )}
 
           {/* Participation: how the user got in, leaving, the cohort. Below

@@ -601,8 +601,10 @@ describe('ProjectDetailPage — participant tier', () => {
       registerSlot('project-statistics-extended', ({ project: p }: any) => (
         <div data-testid="statistics-extended-stub">{p.id}</div>
       ))
-      registerSlot('project-lms-activities', ({ projectId }: any) => (
-        <div data-testid="lms-activities-stub">{projectId}</div>
+      registerSlot('project-lms-activities', ({ projectId, isStaff }: any) => (
+        <div data-testid="lms-activities-stub" data-is-staff={String(isStaff)}>
+          {projectId}
+        </div>
       ))
     })
     afterEach(() => {
@@ -664,6 +666,10 @@ describe('ProjectDetailPage — participant tier', () => {
       expect(screen.getByTestId('lms-activities-stub')).toHaveTextContent(
         'test-project-123',
       )
+      expect(screen.getByTestId('lms-activities-stub')).toHaveAttribute(
+        'data-is-staff',
+        'true',
+      )
       expect(screen.getByTestId('generation-modal-stub')).toBeInTheDocument()
       expect(screen.getByTestId('evaluation-modal-stub')).toBeInTheDocument()
     })
@@ -685,9 +691,11 @@ describe('ProjectDetailPage — participant tier', () => {
           params={Promise.resolve({ id: 'test-project-123' })}
         />,
       )
+      // The guard stays, but the slot is told the viewer is not staff, so it
+      // must not fetch the resource links.
       expect(
         await screen.findByTestId('lms-activities-stub'),
-      ).toBeInTheDocument()
+      ).toHaveAttribute('data-is-staff', 'false')
       expect(
         screen.queryByTestId('statistics-extended-stub'),
       ).not.toBeInTheDocument()
