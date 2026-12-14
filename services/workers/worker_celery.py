@@ -185,6 +185,13 @@ app.conf.worker_prefetch_multiplier = 1
 # visibility window and get delivered a second time while still running.
 app.conf.broker_transport_options = {"visibility_timeout": 7200}
 
+# Redis sockets that time out, so a Redis pod replaced without closing its
+# connections costs a reconnect instead of a main loop blocked in recv() (all
+# pools and beat import this app); see shared/celery_redis.py.
+from celery_redis import apply_redis_socket_bounds  # noqa: E402  (/shared)
+
+apply_redis_socket_bounds(app)
+
 # Build Redis URLs - prefer REDIS_URI for production compatibility
 redis_uri = os.getenv("REDIS_URI")
 

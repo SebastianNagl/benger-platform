@@ -266,7 +266,12 @@ worker's main event loop, the loop that used to answer `celery inspect ping`.
 It removes the file when the worker boots, creates it only once the broker
 connection and the task consumer are up, and removes it again when the broker
 connection is lost. Prefork children run the tasks, so a long task never
-delays the touch; a wedged main loop or a lost broker connection does.
+delays the touch; a wedged main loop or a lost broker connection does. The
+worker's Redis sockets time out (services/shared/celery_redis.py) and the
+step drops a broker connection whose BRPOP Redis stopped answering, so a Redis
+pod replaced without closing its connections costs a reconnect within about
+40 s instead of a stuck consumer that only the liveness kill and the full
+termination grace removed.
 
 The probes used to run `celery -A tasks inspect ping`, a fresh import of
 tasks.py in the pod's cgroup on every probe: several CPU-seconds and a few
