@@ -74,8 +74,8 @@ spec:
           image: {{ include "benger.image" (dict "image" $.Values.workers.image "root" $) | quote }}
           imagePullPolicy: {{ $.Values.workers.image.pullPolicy }}
           {{- include "benger.containerSecurityContext" (dict "root" $ "component" ($pool.securityContext | default $.Values.workers.securityContext)) | nindent 10 }}
-          # -n gives this pool a FIXED nodename prefix so the probes below can
-          # name their own worker (see the probe comment).
+          # -n gives this pool a FIXED nodename prefix, so a manual
+          # `celery inspect ping -d <pool>@<pod>` reaches this pod only.
           command:
             - celery
             - -A
@@ -97,45 +97,7 @@ spec:
           # in deployment-workers.yaml -- it caused a duplicated celery
           # invocation failing with "-A as worker option").
           args: []
-          # `-d` scopes the probe to THIS pod. A bare `celery -A tasks inspect
-          # ping` broadcasts to every worker on the broker and succeeds if ANY
-          # of them replies, so a wedged pod would stay Ready as long as a
-          # sibling (or another pool entirely) answered.
-          livenessProbe:
-            exec:
-              command:
-                - /bin/sh
-                - -c
-                - "celery -A tasks inspect ping -d {{ $poolName }}@$HOSTNAME --timeout=15"
-            initialDelaySeconds: 90
-            periodSeconds: 60
-            timeoutSeconds: 25
-            failureThreshold: 5
-          readinessProbe:
-            exec:
-              command:
-                - /bin/sh
-                - -c
-                - "celery -A tasks inspect ping -d {{ $poolName }}@$HOSTNAME --timeout=10"
-            initialDelaySeconds: 45
-            periodSeconds: 30
-            timeoutSeconds: 20
-            failureThreshold: 5
-            successThreshold: 1
-          # `from tasks import app` is ~1.7s and pulls no neural ML (guarded by
-          # workers/tests/test_tasks_import_lightness.py). The generous ceiling
-          # is a deploy safety net: helm upgrade --wait rolls the release back if
-          # any pod misses Ready.
-          startupProbe:
-            exec:
-              command:
-                - /bin/sh
-                - -c
-                - "python -c 'from tasks import app; print(\"Celery app initialized\")'"
-            initialDelaySeconds: 15
-            periodSeconds: 10
-            timeoutSeconds: 120
-            failureThreshold: 30
+          {{- include "benger.workerProbes" $ | nindent 10 }}
           env:
             - name: BENGER_WORKER_POOL
               value: {{ $poolName | quote }}

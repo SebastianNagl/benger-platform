@@ -43,50 +43,15 @@ spec:
           # so the queue<->pool contract is parseable by
           # services/workers/scripts/check_celery_queue_pools.py, which asserts
           # every queue in celery_queues.QUEUES has exactly one consuming pool.
-          # `-n bulk@%h` fixes the nodename so the probes below can scope to
-          # this pod (a bare `inspect ping` broadcasts to every worker on the
-          # broker and passes whenever ANY of them replies).
-          command: ["celery", "-A", "tasks", "worker", "--loglevel=info", "-n", "bulk@%h", "--concurrency={{ .Values.workers.concurrency | default 4 }}", "--prefetch-multiplier={{ .Values.workers.prefetchMultiplier | default 1 }}", "--max-tasks-per-child={{ .Values.workers.maxTasksPerChild | default 50 }}", "-Q", "{{ join "," .Values.workers.queues }}"]
+          # `-n bulk@%h` fixes the nodename, so a manual
+          # `celery inspect ping -d bulk@<pod>` reaches this pod only.
+          command: ["celery", "-A", "tasks", "worker", "--loglevel=info", "-n", "bulk@%h", "--concurrency={{ .Values.workers.concurrency | default 4 }}", "--prefetch-multiplier={{ .Values.workers.prefetchMultiplier | default 1 }}", "--max-tasks-per-child={{ .Values.workers.maxTasksPerChild | default 50 }}",{{ with .Values.workers.maxMemoryPerChildKb }} "--max-memory-per-child={{ . }}",{{ end }} "-Q", "{{ join "," .Values.workers.queues }}"]
           # Explicit empty args prevents server-side apply from preserving
           # an `args:` array set out-of-band via `kubectl patch`. Without
           # this, the container ran command + args (the same celery
           # invocation duplicated), failing with "-A as worker option".
           args: []
-          livenessProbe:
-            exec:
-              command:
-                - /bin/sh
-                - -c
-                - "celery -A tasks inspect ping -d bulk@$HOSTNAME --timeout=15"
-            initialDelaySeconds: 240
-            periodSeconds: 90
-            timeoutSeconds: 30
-            failureThreshold: 5
-          readinessProbe:
-            exec:
-              command:
-                - /bin/sh
-                - -c
-                - "celery -A tasks inspect ping -d bulk@$HOSTNAME --timeout=10"
-            initialDelaySeconds: 180
-            periodSeconds: 30
-            timeoutSeconds: 20
-            failureThreshold: 5
-            successThreshold: 1
-          startupProbe:
-            exec:
-              command:
-                - /bin/sh
-                - -c
-                - "python -c 'from tasks import app; print(\"Celery app initialized\")'"
-            initialDelaySeconds: 90
-            periodSeconds: 20
-            # 120s (was 15s): `from tasks import app` now imports lazily (~1.7s,
-            # no neural ML — see workers/tests/test_tasks_import_lightness.py); the
-            # generous timeout is a safety net so a slow first import can never
-            # wedge a deploy.
-            timeoutSeconds: 120
-            failureThreshold: 30
+          {{- include "benger.workerProbes" . | nindent 10 }}
           env:
             # Image tag of this deployment, stored as provenance by the rows
             # that record how something was made (shared/app_version.py).

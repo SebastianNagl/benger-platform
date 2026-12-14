@@ -11,14 +11,16 @@ only mounts ``services/workers`` and ``services/shared`` -- ``infra/helm`` is no
 reachable from inside it. This runs in the "Python Lint" CI job, which has the
 full repo checked out, and via ``make check-queue-pools``.
 
-It also asserts the CPU floor of the probes: every worker pool, in values.yaml
-and in every environment values file given as an argument, must be allowed at
-least ``MIN_POOL_CPU_MILLIS`` of CPU. Both
-probes of a pool run ``celery inspect ping``, a fresh import of ``tasks.py``
-inside the pod's cgroup. Below that floor the import does not finish within the
-probe timeout, and the pod is restarted by its liveness probe after most
-deploys (prod ``aux`` at 500m: 18 restarts in 7 days up to 2026-11-11, one
-import took 44 s against a timeout of 25 s; the pools at 1000m had none).
+It also asserts a CPU floor: every worker pool, in values.yaml and in every
+environment values file given as an argument, must be allowed at least
+``MIN_POOL_CPU_MILLIS`` of CPU. The probes read a heartbeat file the worker's
+main loop touches every 10 s (``benger.workerProbes`` in the chart's
+_helpers.tpl), so they cost almost nothing; the floor keeps the worker's own
+boot (the import of ``tasks.py``, about 1.7 CPU-seconds) and that main loop
+from starving under the CFS quota. It was 1000m while both probes still ran
+``celery inspect ping``, a fresh import of ``tasks.py`` per probe: prod
+``aux`` at 500m was restarted after most deploys (18 restarts in 7 days up to
+2026-11-11, one import took 44 s against a timeout of 25 s).
 
     check_celery_queue_pools.py [<environment values file>...]
 
@@ -51,8 +53,9 @@ CHART = REPO_ROOT / "infra" / "helm" / "benger"
 VALUES = CHART / "values.yaml"
 SHARED = REPO_ROOT / "services" / "shared"
 TEST_COMPOSE = REPO_ROOT / "infra" / "docker-compose.test.yml"
-# What the exec probes of a worker pool need (see the module docstring).
-MIN_POOL_CPU_MILLIS = 1000
+# What a worker pool needs to boot and keep its heartbeat fresh (see the
+# module docstring).
+MIN_POOL_CPU_MILLIS = 200
 
 
 def _load_queue_contract():
@@ -127,13 +130,13 @@ def cpu_floor_errors(limits_by_file: dict[str, dict[str, object]], floor: int = 
             if millis is None:
                 errors.append(
                     f"{file_name}: pool {pool!r} states no readable CPU limit ({raw!r}); "
-                    f"its probes need at least {floor}m"
+                    f"it needs at least {floor}m"
                 )
             elif millis < floor:
                 errors.append(
-                    f"{file_name}: pool {pool!r} is limited to {raw} CPU, below the {floor}m its "
-                    "probes need: `celery inspect ping` re-imports tasks.py in the pod, and below "
-                    "the floor the liveness probe times out and restarts the pod after deploys"
+                    f"{file_name}: pool {pool!r} is limited to {raw} CPU, below the {floor}m it "
+                    "needs: below the floor the worker's boot (the import of tasks.py) and the "
+                    "heartbeat its probes read can starve, and the probes restart the pod"
                 )
     return errors
 
@@ -223,7 +226,7 @@ def main(overlays: list[str]) -> int:
             "either a typo, or a queue that needs adding to QUEUES"
         )
 
-    # 5. Every pool gets the CPU its probes need, in every environment given.
+    # 5. Every pool gets the CPU floor, in every environment given.
     limits_by_file = {VALUES.name: pool_cpu_limits(values)}
     for overlay in map(Path, overlays):
         limits_by_file[overlay.name] = pool_cpu_limits(yaml.safe_load(overlay.read_text()) or {})

@@ -111,7 +111,9 @@ export async function GET(request: NextRequest) {
 
         // Start backend connection
         try {
-          const backendUrl = `${apiBaseUrl}/api/notifications/stream/`
+          // The API route has no trailing slash; with one, every (re)connect
+          // cost an extra 307 round trip to the API.
+          const backendUrl = `${apiBaseUrl}/api/notifications/stream`
           const response = await fetch(backendUrl, {
             headers,
             signal: abortController.signal,

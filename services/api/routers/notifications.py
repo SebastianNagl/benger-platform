@@ -113,7 +113,12 @@ class NotificationSummaryResponse(BaseModel):
 # API Endpoints
 
 
-@router.get("/", response_model=List[NotificationResponse])
+# Both paths answer directly. The browser reaches this through the Next.js
+# proxy, which 308-redirects any trailing slash away, so `""` is what it
+# calls; with only "/" registered every poll took a 307 back here first (a
+# quarter of all API requests). "/" stays for API clients that use it.
+@router.get("", response_model=List[NotificationResponse])
+@router.get("/", response_model=List[NotificationResponse], include_in_schema=False)
 def get_notifications(
     current_user: User = Depends(require_user),
     db: Session = Depends(get_db),

@@ -265,7 +265,7 @@ export class BaseApiClient {
     }
 
     // Notification mark-as-read / bulk mutations affect both the list
-    // (`/notifications/`) and the unread-count badge. Without this, the
+    // (`/notifications`) and the unread-count badge. Without this, the
     // post-mutation refetch in useNotifications.markAllAsRead cache-hits
     // the 30s GET entries and overwrites the optimistic update, so the
     // dropdown + bell badge stay stale until the page is reloaded.
@@ -275,8 +275,9 @@ export class BaseApiClient {
       mutationEndpoint === '/notifications/bulk/mark-read' ||
       mutationEndpoint === '/notifications/bulk/delete'
     ) {
-      patterns.push('/notifications/')
-      patterns.push('/notifications/unread-count')
+      // Prefix match: the list (`/notifications?limit=...`), the
+      // unread-count badge and the grouped and summary views.
+      patterns.push('/notifications')
     }
 
     // Custom-model (BYOM) writes: edits, visibility, deletes and credential

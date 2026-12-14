@@ -169,6 +169,42 @@ class TestNotificationsRouter:
         response = client.get("/api/notifications")
         assert response.status_code == status.HTTP_401_UNAUTHORIZED
 
+    @pytest.mark.parametrize(
+        "path",
+        ["/api/notifications", "/api/notifications/", "/api/notifications?limit=5"],
+    )
+    def test_the_list_answers_both_paths_without_a_redirect(
+        self, client, mock_user, mock_notifications, path
+    ):
+        """The Next.js proxy strips trailing slashes, so the browser calls the
+        slashless path; with only "/" routed, every poll took a 307 first."""
+        from database import get_db
+        from routers.notifications import require_user
+
+        app.dependency_overrides[require_user] = lambda: mock_user
+        app.dependency_overrides[get_db] = lambda: Mock(spec=Session)
+        try:
+            with patch(
+                "notification_service.NotificationService.get_user_notifications",
+                return_value=mock_notifications,
+            ):
+                response = client.get(path, follow_redirects=False)
+            assert response.status_code == status.HTTP_200_OK
+            assert [n["id"] for n in response.json()] == ["notif-1", "notif-2"]
+        finally:
+            app.dependency_overrides.clear()
+
+    def test_the_stream_is_routed_without_a_trailing_slash(self, client):
+        """The SSE proxy (frontend api/notifications/stream/route.ts) calls
+        this exact path; a 401 rather than a 307 shows it is the route."""
+        response = client.get("/api/notifications/stream", follow_redirects=False)
+        assert response.status_code == status.HTTP_401_UNAUTHORIZED
+
+    def test_only_the_slashless_list_is_documented(self):
+        paths = app.openapi()["paths"]
+        assert "/api/notifications" in paths
+        assert "/api/notifications/" not in paths
+
 
 @pytest.mark.integration
 class TestNotificationsRouterIntegration:

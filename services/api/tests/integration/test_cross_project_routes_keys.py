@@ -70,6 +70,7 @@ REFUSED = [
     ("GET", "/api/reports", None),
     ("GET", "/api/leaderboards/llm-models/gpt-4o", None),
     ("GET", "/api/leaderboards/llm-models/gpt-4o/projects", None),
+    ("GET", "/api/notifications", None),
     ("GET", "/api/notifications/", None),
     ("GET", "/api/notifications/groups", None),
     ("GET", "/api/notifications/stream", None),
