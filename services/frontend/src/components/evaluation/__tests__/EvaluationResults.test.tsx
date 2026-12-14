@@ -130,6 +130,7 @@ const mockApiClientGet = jest.fn()
 const mockGetProjectEvaluationMethods = jest.fn()
 const mockDownloadResultsBySubmission = jest.fn()
 const NO_METHOD_GROUPS = { groups: [], research_config_ids: [] }
+const mockGetResultJudges = jest.fn()
 
 jest.mock('@/contexts/AuthContext', () => ({
   useAuth: () => ({ user: null }),
@@ -151,6 +152,7 @@ jest.mock('@/lib/api/client', () => ({
       computeStatistics: jest.fn(),
       getProjectEvaluationMethods: (...args: any[]) =>
         mockGetProjectEvaluationMethods(...args),
+      getResultJudges: (...args: any[]) => mockGetResultJudges(...args),
       downloadResultsBySubmission: (...args: any[]) =>
         mockDownloadResultsBySubmission(...args),
     },
@@ -369,6 +371,10 @@ const DATA_VIEW_PROPS = {
 beforeEach(() => {
   jest.clearAllMocks()
   mockGetProjectEvaluationMethods.mockResolvedValue(NO_METHOD_GROUPS)
+  mockGetResultJudges.mockResolvedValue({
+    project_id: 'project-123',
+    configs: {},
+  })
 })
 
 describe('EvaluationResults', () => {
@@ -2018,6 +2024,93 @@ describe('EvaluationResults', () => {
         const matches = screen.getAllByText(/Human Agreement/)
         expect(matches.length).toBeGreaterThanOrEqual(1)
       })
+    })
+  })
+
+  // A config whose judge was moved to a replacement model after it graded
+  // (migration 161_retired_model_references): its stored results stay on
+  // the model that produced them, and the grid must name that model.
+  describe('Judge of the stored results', () => {
+    const movedConfig = {
+      id: 'llm_judge_falloesung-moved',
+      metric: 'llm_judge_falloesung',
+      display_name: 'Falllösung LLM Judge (gpt-6-luna)',
+      metric_parameters: { judge_model: 'gpt-6-luna' },
+      prediction_fields: ['answer'],
+      reference_fields: ['gold_answer'],
+      enabled: true,
+    }
+    const renderMoved = (resultJudges?: Record<string, any>) => {
+      setupCompletedEvaluation({ evaluation_configs: [movedConfig] })
+      return render(
+        <EvaluationResults
+          projectId="project-123"
+          viewType="data"
+          selectedConfigIds={[movedConfig.id]}
+          evaluationConfigs={[movedConfig]}
+          resultJudges={resultJudges}
+        />,
+      )
+    }
+
+    it('names the judge that graded instead of the moved one', async () => {
+      renderMoved({
+        [movedConfig.id]: [{ judge_model_id: 'gpt-5-nano', rows: 9638 }],
+      })
+
+      expect(
+        (await screen.findAllByText('Falllösung LLM Judge (gpt-5-nano)'))
+          .length,
+      ).toBeGreaterThan(0)
+      expect(
+        screen.queryByText('Falllösung LLM Judge (gpt-6-luna)'),
+      ).not.toBeInTheDocument()
+      // The caller's judges are used as they are.
+      expect(mockGetResultJudges).not.toHaveBeenCalled()
+    })
+
+    it('marks a config graded by the old and the new judge as mixed', async () => {
+      renderMoved({
+        [movedConfig.id]: [
+          { judge_model_id: 'gpt-5-nano', rows: 9638 },
+          { judge_model_id: 'gpt-6-luna', rows: 12 },
+        ],
+      })
+
+      expect(
+        (
+          await screen.findAllByText(
+            'Falllösung LLM Judge (gpt-5-nano / gpt-6-luna, evaluation.results.mixedJudges)',
+          )
+        ).length,
+      ).toBeGreaterThan(0)
+    })
+
+    it('fetches the judges of the results when the caller has none', async () => {
+      mockGetResultJudges.mockResolvedValue({
+        project_id: 'project-123',
+        configs: {
+          [movedConfig.id]: [{ judge_model_id: 'gpt-5-nano', rows: 3 }],
+        },
+      })
+      renderMoved()
+
+      expect(
+        (await screen.findAllByText('Falllösung LLM Judge (gpt-5-nano)'))
+          .length,
+      ).toBeGreaterThan(0)
+      expect(mockGetResultJudges).toHaveBeenCalledWith('project-123')
+    })
+
+    it('keeps the name while its own judge graded the results', async () => {
+      renderMoved({
+        [movedConfig.id]: [{ judge_model_id: 'gpt-6-luna', rows: 5 }],
+      })
+
+      expect(
+        (await screen.findAllByText('Falllösung LLM Judge (gpt-6-luna)'))
+          .length,
+      ).toBeGreaterThan(0)
     })
   })
 })

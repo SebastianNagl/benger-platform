@@ -46,7 +46,11 @@ import { apiClient } from '@/lib/api/client'
 import { METRIC_ORDER } from '@/lib/api/evaluation-types'
 import { projectsAPI } from '@/lib/api/projects'
 import { Task } from '@/lib/api/types'
-import { localizedEvalConfigName } from '@/lib/evaluation/evalName'
+import {
+  localizedEvalConfigName,
+  resultEvalConfigName,
+  type ResultJudgesByConfig,
+} from '@/lib/evaluation/evalName'
 import { EMPTY_VALUE, formatDecimal } from '@/lib/i18n/locales'
 import { annotatorLabel } from '@/lib/utils/displayName'
 import { Task as LabelStudioTask } from '@/types/labelStudio'
@@ -120,6 +124,9 @@ interface EvaluationResultsProps {
     reference_fields: string[]
     enabled: boolean
   }>
+  /** The judges that graded each config's stored results
+   * (`getResultJudges`); fetched here when the caller has none. */
+  resultJudges?: ResultJudgesByConfig
 }
 
 export function EvaluationResults({
@@ -139,6 +146,7 @@ export function EvaluationResults({
   refreshKey,
   modelNames: externalModelNames = {},
   evaluationConfigs = [],
+  resultJudges: externalResultJudges,
 }: EvaluationResultsProps) {
   const { addToast } = useToast()
   // Single-cell re-runs bill the org picked in the evaluation dialog.
@@ -161,6 +169,26 @@ export function EvaluationResults({
     }>
     research_config_ids: string[]
   } | null>(null)
+  // A config is named by the judges that graded its results where its saved
+  // judge did not grade them (resultEvalConfigName).
+  const [fetchedResultJudges, setFetchedResultJudges] =
+    useState<ResultJudgesByConfig>({})
+  useEffect(() => {
+    if (externalResultJudges || !projectId) return
+    let cancelled = false
+    apiClient.evaluations
+      ?.getResultJudges?.(String(projectId))
+      ?.then((r) => {
+        if (!cancelled) setFetchedResultJudges(r?.configs ?? {})
+      })
+      .catch(() => {
+        if (!cancelled) setFetchedResultJudges({})
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [projectId, refreshKey, externalResultJudges])
+  const resultJudges = externalResultJudges ?? fetchedResultJudges
   const configIdsKey = (evaluationConfigs ?? [])
     .map((c) => c?.id)
     .filter(Boolean)
@@ -267,7 +295,7 @@ export function EvaluationResults({
         metric: cfg?.metric || 'unknown',
         configId: cfgId,
         displayName: cfg?.display_name
-          ? localizedEvalConfigName(cfg, t)
+          ? resultEvalConfigName(cfg, t, resultJudges)
           : cfg?.metric || 'Unknown',
         samplesEvaluated: 0,
         running: false,
@@ -395,6 +423,7 @@ export function EvaluationResults({
     methodInfo,
     showResearch,
     t,
+    resultJudges,
   ])
 
   // Auto-select config — restore from localStorage or default to first.

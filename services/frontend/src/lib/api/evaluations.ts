@@ -3,6 +3,7 @@
  * Handles evaluation, model, and data-related operations
  */
 
+import type { ResultJudgesByConfig } from '@/lib/evaluation/evalName'
 import type { SheetRef } from '@/lib/evaluation/gradingSheets'
 import { translate } from '@/lib/utils/translate'
 
@@ -1713,6 +1714,19 @@ export class EvaluationsClient extends BaseApiClient {
     label_config_version?: string
   }> {
     return this.request(`/evaluations/projects/${projectId}/evaluation-config`)
+  }
+
+  /**
+   * The judge models that graded each config's stored results (from their
+   * judge runs), most rows first. Results views name a config by these
+   * where they differ from the judge the config names now
+   * (`resultEvalConfigName`).
+   */
+  async getResultJudges(projectId: string): Promise<{
+    project_id: string
+    configs: ResultJudgesByConfig
+  }> {
+    return this.request(`/evaluations/projects/${projectId}/result-judges`)
   }
 
   /**

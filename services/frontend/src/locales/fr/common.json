@@ -4309,6 +4309,7 @@
       "moreCount": "+{count} de plus"
     },
     "results": {
+      "mixedJudges": "mixte",
       "showing": "Affichage de {current} sur {total} tâches évaluées",
       "title": "Résultats d'évaluation",
       "allTime": "Toute la période",

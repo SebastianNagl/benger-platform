@@ -1,5 +1,6 @@
 """Evaluation-history (trend chart) endpoint."""
 from ._common import *  # noqa: F401,F403  (binds _common.__all__ — the shared surface)
+from result_judges import load_result_judges_async, result_config_label
 
 
 @router.get("/projects/{project_id}/evaluation-history")
@@ -151,6 +152,7 @@ async def get_evaluation_history(
         # re-sort. Series order is deterministic ((metric, cfg_id)
         # lexicographic) so snapshot tests stay stable.
         series: List[dict] = []
+        result_judges = None
         for (metric_name, cfg_id) in sorted(
             series_map.keys(), key=lambda k: (k[0], k[1] or "")
         ):
@@ -159,6 +161,13 @@ async def get_evaluation_history(
                 (cfg.get("display_name") if cfg else None)
                 or metric_name.replace("_", " ").title()
             )
+            if cfg:
+                # Named by the judges that graded the results it plots.
+                if result_judges is None:
+                    result_judges = await load_result_judges_async(db, project_id)
+                display_name = result_config_label(
+                    cfg, result_judges.get(cfg_id), name=display_name
+                )
             data_points = sorted(series_map[(metric_name, cfg_id)], key=lambda p: p["date"])
             series.append(
                 {

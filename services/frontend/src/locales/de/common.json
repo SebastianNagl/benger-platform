@@ -4309,6 +4309,7 @@
       "moreCount": "+{count} weitere"
     },
     "results": {
+      "mixedJudges": "gemischt",
       "showing": "Zeige {current} von {total} evaluierten Aufgaben",
       "title": "Evaluierungsergebnisse",
       "allTime": "Gesamter Zeitraum",

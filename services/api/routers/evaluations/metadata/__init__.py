@@ -41,6 +41,7 @@ from . import agreement  # noqa: E402
 from .models_methods import (  # noqa: E402
     get_evaluated_models,
     get_configured_methods,
+    get_result_judges,
 )
 from .history import get_evaluation_history  # noqa: E402
 from .significance import get_significance_tests  # noqa: E402
@@ -55,6 +56,7 @@ __all__ = [
     # Handlers
     "get_evaluated_models",
     "get_configured_methods",
+    "get_result_judges",
     "get_evaluation_history",
     "get_significance_tests",
     "compute_project_statistics",
