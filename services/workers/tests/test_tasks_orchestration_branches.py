@@ -940,7 +940,9 @@ class TestEvaluateLLMJudgeSingleMultidim:
 # ===========================================================================
 
 
-def _patch_dispatch_module(scan_side=None, ensure_side=None, attempts_side=None):
+def _patch_dispatch_module(
+    scan_side=None, ensure_side=None, attempts_side=None, key_missing_side=None
+):
     """Inject a fake `immediate_eval_dispatch` module so the sweep's local
     import resolves without the real (DB-heavy) scan/dispatch machinery.
     ``ensure_immediate_evaluation_outcome`` answers with ``_outcome`` values
@@ -953,6 +955,9 @@ def _patch_dispatch_module(scan_side=None, ensure_side=None, attempts_side=None)
     fake.scan_ungraded = MagicMock(side_effect=scan_side)
     fake.ensure_immediate_evaluation_outcome = MagicMock(side_effect=ensure_side)
     fake.sweep_attempt_counts = MagicMock(side_effect=attempts_side or (lambda *_a: {}))
+    fake.judge_key_missing_annotations = MagicMock(
+        side_effect=key_missing_side or (lambda *_a: set())
+    )
     return patch.dict(sys.modules, {"immediate_eval_dispatch": fake})
 
 
@@ -989,6 +994,7 @@ class TestSweepMissingImmediateEvals:
             "dispatched": 1,
             "blocked": 0,
             "capped": 0,
+            "key_missing": 0,
         }
         assert disp.ensure_immediate_evaluation_outcome.call_count == 2
         # Every dispatch is stamped with the sweep trigger for the audit trail.
@@ -1022,6 +1028,7 @@ class TestSweepMissingImmediateEvals:
             "dispatched": 1,
             "blocked": 1,
             "capped": 0,
+            "key_missing": 0,
         }
         db.rollback.assert_not_called()
 
@@ -1051,6 +1058,7 @@ class TestSweepMissingImmediateEvals:
             "dispatched": 1,
             "blocked": 0,
             "capped": 0,
+            "key_missing": 0,
         }
         db.rollback.assert_called_once()
         db.close.assert_called_once()
@@ -1081,10 +1089,44 @@ class TestSweepMissingImmediateEvals:
             "dispatched": 1,
             "blocked": 0,
             "capped": 2,
+            "key_missing": 0,
         }
         [call] = disp.ensure_immediate_evaluation_outcome.call_args_list
         assert call.args[3] is fresh
         disp.sweep_attempt_counts.assert_called_once_with(db, "p1")
+
+    def test_annotations_without_a_judge_key_are_not_dispatched(self):
+        """An annotation whose newest grading failed only for want of a judge
+        key is left alone (retrying cannot succeed until a key is added),
+        whatever its attempt count, and counted as key_missing."""
+        db = MagicMock()
+        project = MagicMock(id="p1")
+        db.query.return_value.filter.return_value.all.return_value = [project]
+        no_key, fresh = MagicMock(id="a0"), MagicMock(id="a1")
+        anns = [(no_key, MagicMock()), (fresh, MagicMock())]
+
+        with _patch_dispatch_module(
+            scan_side=lambda *_a, **_k: (anns, []),
+            key_missing_side=lambda _db, _pid: {"a0"},
+        ):
+            disp = sys.modules["immediate_eval_dispatch"]
+            disp.ensure_immediate_evaluation_outcome.side_effect = [
+                _outcome("run-new", "dispatched"),
+            ]
+            with patch.object(tasks_module, "SessionLocal", MagicMock(return_value=db)):
+                result = sweep_missing_immediate_evals()
+
+        assert result == {
+            "status": "success",
+            "projects_with_gaps": 1,
+            "dispatched": 1,
+            "blocked": 0,
+            "capped": 0,
+            "key_missing": 1,
+        }
+        [call] = disp.ensure_immediate_evaluation_outcome.call_args_list
+        assert call.args[3] is fresh
+        disp.judge_key_missing_annotations.assert_called_once_with(db, "p1")
 
     def test_attempts_are_not_counted_for_a_clean_project(self):
         """No candidates → no attempt lookup (one query saved per project)."""
@@ -1096,6 +1138,7 @@ class TestSweepMissingImmediateEvals:
                 result = sweep_missing_immediate_evals()
         assert result["projects_with_gaps"] == 0
         disp.sweep_attempt_counts.assert_not_called()
+        disp.judge_key_missing_annotations.assert_not_called()
 
     def test_outer_exception_returns_error_dict(self):
         """A failure before/while scanning (here: the Project query) lands in

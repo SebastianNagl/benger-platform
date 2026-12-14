@@ -3041,6 +3041,10 @@
       "member_added_to_group": {
         "title": "Zur Gruppe {group_name} hinzugefügt",
         "message": "{added_by_name} hat dich in {organization_name} der Gruppe {group_name} hinzugefügt (Rolle: {group_role})."
+      },
+      "judge_key_missing": {
+        "title": "Keine Sofortbewertung: kein API-Schlüssel für {judge_model}",
+        "message": "Abgaben im Projekt '{project_title}' werden nicht bewertet: Für das Bewertungsmodell {judge_model} ist im Bereich dieses Projekts kein API-Schlüssel seines Anbieters hinterlegt. Hinterlege einen Schlüssel für das Projekt, seine Gruppe oder Organisation und starte die Bewertung der betroffenen Abgaben danach neu; automatisch wird sie nicht wiederholt."
       }
     }
   },

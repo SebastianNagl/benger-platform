@@ -966,6 +966,26 @@ class TestRunEvaluationProjectNotFound:
         assert "not found" in result["message"].lower()
 
 
+def _run_evaluation_queries(evaluation, project, tasks=None):
+    """``db.query`` of ``run_evaluation`` answering by the queried model,
+    not by call order: the orchestrator also queries the database clock
+    (its lease start) between loading the run and the project."""
+    from models import EvaluationRun
+    from project_models import Project, Task
+
+    def query_side_effect(model_cls, *_more):
+        mock_q = MagicMock()
+        if model_cls is EvaluationRun:
+            mock_q.filter.return_value.first.return_value = evaluation
+        elif model_cls is Project:
+            mock_q.filter.return_value.first.return_value = project
+        elif model_cls is Task and tasks is not None:
+            mock_q.filter.return_value.limit.return_value.all.return_value = tasks
+        return mock_q
+
+    return query_side_effect
+
+
 class TestRunEvaluationNoEnabledConfigs:
     @patch("tasks.SessionLocal")
     def test_no_enabled_configs(self, mock_session_cls):
@@ -979,18 +999,7 @@ class TestRunEvaluationNoEnabledConfigs:
         project = MagicMock()
         project.deleted_at = None  # soft-delete guard (093)
 
-        call_idx = [0]
-
-        def query_side_effect(model_cls):
-            mock_q = MagicMock()
-            call_idx[0] += 1
-            if call_idx[0] == 1:
-                mock_q.filter.return_value.first.return_value = evaluation
-            elif call_idx[0] == 2:
-                mock_q.filter.return_value.first.return_value = project
-            return mock_q
-
-        db.query.side_effect = query_side_effect
+        db.query.side_effect = _run_evaluation_queries(evaluation, project)
 
         from tasks import run_evaluation
         result = run_evaluation(
@@ -1015,21 +1024,8 @@ class TestRunEvaluationNoTasks:
         project = MagicMock()
         project.deleted_at = None  # soft-delete guard (093)
 
-        call_idx = [0]
-
-        def query_side_effect(model_cls):
-            mock_q = MagicMock()
-            call_idx[0] += 1
-            if call_idx[0] == 1:
-                mock_q.filter.return_value.first.return_value = evaluation
-            elif call_idx[0] == 2:
-                mock_q.filter.return_value.first.return_value = project
-            elif call_idx[0] == 3:
-                # tasks query
-                mock_q.filter.return_value.limit.return_value.all.return_value = []
-            return mock_q
-
-        db.query.side_effect = query_side_effect
+        # No tasks: the tasks query answers with an empty list.
+        db.query.side_effect = _run_evaluation_queries(evaluation, project, tasks=[])
 
         from tasks import run_evaluation
         result = run_evaluation(
