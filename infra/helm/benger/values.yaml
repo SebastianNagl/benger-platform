@@ -1029,9 +1029,6 @@ priorityClass:
   # Only used when create is true. Higher wins; user classes must stay below
   # 1000000000 (system-cluster-critical and system-node-critical sit above).
   value: 0
-  # PreemptLowerPriority or Never.
-  preemptionPolicy: PreemptLowerPriority
-  description: ""
 
 # Ingress NetworkPolicies for the release namespace (templates/networkpolicy.yaml,
 # audit 2026-10-31 S5). Default-deny ingress for every pod, then: everything

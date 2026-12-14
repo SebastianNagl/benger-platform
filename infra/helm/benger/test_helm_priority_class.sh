@@ -91,17 +91,21 @@ fi
 
 pc=$(helm template benger . --show-only templates/priorityclass.yaml \
     --set priorityClass.name=$CLASS --set priorityClass.create=true \
-    --set priorityClass.value=1000 --set priorityClass.preemptionPolicy=Never)
+    --set priorityClass.value=1000)
 for want in "kind: PriorityClass" "name: \"$CLASS\"" "value: 1000" \
-            "preemptionPolicy: Never" "globalDefault: false" \
+            "preemptionPolicy: PreemptLowerPriority" "globalDefault: false" \
             "\"helm.sh/hook\": pre-install,pre-upgrade" "\"helm.sh/hook-weight\": \"-10\""; do
     if ! grep -qF "$want" <<<"$pc"; then
         fail "create: PriorityClass lacks '$want'"
     fi
 done
-migrations_weight=$(helm template benger . --show-only templates/job-migrations.yaml |
-    sed -n 's/.*"helm.sh\/hook-weight": "\(-\?[0-9]*\)".*/\1/p')
-if (( migrations_weight > -10 )); then
+migrations=$(helm template benger . --show-only templates/job-migrations.yaml)
+migrations_hook=$(sed -n 's/.*"helm.sh\/hook": \(.*\)$/\1/p' <<<"$migrations")
+if [[ ",$migrations_hook," != *,pre-install,* ]]; then
+    fail "create: migrations job is not a pre-install hook ('$migrations_hook')"
+fi
+migrations_weight=$(sed -n 's/.*"helm.sh\/hook-weight": "\(-\?[0-9]*\)".*/\1/p' <<<"$migrations")
+if [[ -n $migrations_weight ]] && (( migrations_weight > -10 )); then
     pass "create: PriorityClass hook (-10) runs before the migrations hook ($migrations_weight)"
 else
     fail "create: migrations hook weight $migrations_weight does not run after the PriorityClass (-10)"

@@ -25,8 +25,5 @@ metadata:
     "helm.sh/hook-delete-policy": before-hook-creation
 value: {{ $pc.value | int }}
 globalDefault: false
-preemptionPolicy: {{ $pc.preemptionPolicy | default "PreemptLowerPriority" }}
-{{- with $pc.description }}
-description: {{ . | quote }}
-{{- end }}
+preemptionPolicy: PreemptLowerPriority
 {{- end }}
