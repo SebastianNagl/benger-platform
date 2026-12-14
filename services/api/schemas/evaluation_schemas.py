@@ -38,6 +38,10 @@ class SampleEvaluationResult(BaseModel):
 
     ground_truth: Union[Dict[str, Any], str, None] = None
     prediction: Union[Dict[str, Any], str, None] = None
+    # Set when the text shown is still a 1,000 character cut copy whose full
+    # text could not be read back (see services/evaluation/full_sample_text.py).
+    ground_truth_cut: bool = False
+    prediction_cut: bool = False
 
     metrics: Dict[str, MetricValue]
 

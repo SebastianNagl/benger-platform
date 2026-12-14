@@ -21,6 +21,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/shared/Select'
+import { TaskGenerationComparisonModal } from '@/components/tasks/TaskGenerationComparisonModal'
 import { useI18n } from '@/contexts/I18nContext'
 import { type ModelNameLookup } from '@/lib/evaluation/evalName'
 import {
@@ -68,6 +69,7 @@ import {
 } from '@tanstack/react-table'
 import clsx from 'clsx'
 import { Fragment, type ReactNode, useMemo, useState } from 'react'
+import { CutCopyMarker } from './CutCopyMarker'
 
 // TanStack Table v9 is feature-sliced: declare once, statically, which
 // features and row models this table uses (sorting, per-column filtering for
@@ -128,6 +130,10 @@ interface SampleResult {
   answer_type: string
   ground_truth: Record<string, any> | string | null
   prediction: Record<string, any> | string | null
+  /** Set when the text shown is a stored cut copy whose full text could
+   * not be read back. */
+  ground_truth_cut?: boolean
+  prediction_cut?: boolean
   metrics: Record<string, unknown>
   /** null for a metric without a pass threshold (MoverScore). */
   passed: boolean | null
@@ -207,19 +213,25 @@ function SampleValue({
   label,
   value,
   testId,
+  marker,
 }: {
   label: string
   value: unknown
   testId: string
+  /** Shown next to the label (the cut copy marker). */
+  marker?: ReactNode
 }) {
   const { t } = useI18n()
   const { text, isStructured } = readableSampleValue(value)
 
   return (
     <div data-testid={testId} className="min-w-0">
-      <h4 className="mb-2 text-sm font-medium text-zinc-700 dark:text-zinc-300">
-        {label}
-      </h4>
+      <div className="mb-2 flex flex-wrap items-center gap-2">
+        <h4 className="text-sm font-medium text-zinc-700 dark:text-zinc-300">
+          {label}
+        </h4>
+        {marker}
+      </div>
       <Card className="p-3">
         {text === '' ? (
           <p className="text-sm text-zinc-400 dark:text-zinc-500">
@@ -253,6 +265,8 @@ export function SampleResultsTable({
   const { t, locale } = useI18n()
   const [expandedRow, setExpandedRow] = useState<string | null>(null)
   const [statusFilter, setStatusFilter] = useState<string>('all')
+  // The row whose model answers the "Alle Generierungen" dialog shows.
+  const [fullAnswerOf, setFullAnswerOf] = useState<SampleResult | null>(null)
 
   // Show the consistency column only when the caller supplied data AND at
   // least one task has more than 1 run. For legacy single-run evaluations
@@ -666,6 +680,11 @@ export function SampleResultsTable({
                             )}
                             value={row.original.ground_truth}
                             testId="sample-ground-truth"
+                            marker={
+                              row.original.ground_truth_cut ? (
+                                <CutCopyMarker data-testid="sample-ground-truth-cut" />
+                              ) : undefined
+                            }
                           />
                           <SampleValue
                             label={t(
@@ -673,6 +692,18 @@ export function SampleResultsTable({
                             )}
                             value={row.original.prediction}
                             testId="sample-prediction"
+                            marker={
+                              row.original.prediction_cut ? (
+                                <CutCopyMarker
+                                  data-testid="sample-prediction-cut"
+                                  onOpen={
+                                    row.original.model_id
+                                      ? () => setFullAnswerOf(row.original)
+                                      : undefined
+                                  }
+                                />
+                              ) : undefined
+                            }
                           />
                         </div>
 
@@ -792,6 +823,22 @@ export function SampleResultsTable({
           </Button>
         </div>
       </div>
+
+      <TaskGenerationComparisonModal
+        task={
+          fullAnswerOf?.model_id
+            ? {
+                id: fullAnswerOf.task_id,
+                generation_models: [fullAnswerOf.model_id],
+                generation_model_names: fullAnswerOf.model_name
+                  ? { [fullAnswerOf.model_id]: fullAnswerOf.model_name }
+                  : {},
+              }
+            : null
+        }
+        isOpen={fullAnswerOf !== null}
+        onClose={() => setFullAnswerOf(null)}
+      />
     </div>
   )
 }

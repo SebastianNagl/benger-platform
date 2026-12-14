@@ -21,7 +21,6 @@ const read = (relative: string) =>
 const sources = [
   read('../page.tsx'),
   read('../../../../components/evaluation/SampleResultsTable.tsx'),
-  read('../../../../components/shared/ExpandableText.tsx'),
 ]
 
 const locale = (lang: string) =>
@@ -103,7 +102,7 @@ describe('evaluation run page i18n keys', () => {
       expect.arrayContaining([
         'evaluations.detail.openProject',
         'evaluations.detail.technicalDetails',
-        'common.showMore',
+        'evaluation.sampleResultsTable.groundTruth',
         'evaluations.detail.statusLabels.completed',
         'evaluations.detail.matchReasons.noGenerationsWithAnswers',
         'evaluations.detail.matchReasons.noAnnotationsNothing',

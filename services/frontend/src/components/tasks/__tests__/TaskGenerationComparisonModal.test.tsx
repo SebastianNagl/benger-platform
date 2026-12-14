@@ -49,7 +49,6 @@ describe('TaskGenerationComparisonModal', () => {
         task={baseTask}
         isOpen={false}
         onClose={() => {}}
-        projectId="project-1"
       />,
     )
     expect(container.querySelector('[role="dialog"]')).not.toBeInTheDocument()
@@ -61,7 +60,6 @@ describe('TaskGenerationComparisonModal', () => {
         task={{ ...baseTask, generation_models: ['model-a', 'model-b'] }}
         isOpen
         onClose={() => {}}
-        projectId="project-1"
       />,
     )
 
@@ -89,7 +87,6 @@ describe('TaskGenerationComparisonModal', () => {
         task={{ ...baseTask, generation_models: ['model-a'] }}
         isOpen
         onClose={() => {}}
-        projectId="project-1"
       />,
     )
 
@@ -105,7 +102,6 @@ describe('TaskGenerationComparisonModal', () => {
         task={{ ...baseTask, generation_models: [] }}
         isOpen
         onClose={() => {}}
-        projectId="project-1"
       />,
     )
 
@@ -126,7 +122,6 @@ describe('TaskGenerationComparisonModal', () => {
         }}
         isOpen
         onClose={() => {}}
-        projectId="project-1"
       />,
     )
     const tab = await screen.findByRole('tab', { name: 'Bienenelfe-1.1' })
@@ -147,7 +142,6 @@ describe('TaskGenerationComparisonModal', () => {
           task={{ ...baseTask, generation_models: models }}
           isOpen
           onClose={() => {}}
-          projectId="project-1"
         />,
       )
       const last = await screen.findByRole('tab', { name: 'model-30' })
@@ -179,7 +173,6 @@ describe('TaskGenerationComparisonModal', () => {
         task={{ ...baseTask, generation_models: ['model-a'] }}
         isOpen
         onClose={() => {}}
-        projectId="project-1"
       />,
     )
     const block = await screen.findByTestId('generation-result-text')

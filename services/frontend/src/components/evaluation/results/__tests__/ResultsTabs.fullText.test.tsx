@@ -20,7 +20,10 @@ const ANSWER =
 const MUSTER =
   'Musterlösung. ' + 'X ist strafbar gemäß § 223 StGB. '.repeat(600)
 
-function renderTab() {
+function renderTab(
+  flags: { prediction_cut?: boolean; ground_truth_cut?: boolean } = {},
+  onOpenGeneration?: () => void,
+) {
   const evaluationData: EvaluationDetailData = {
     task_id: 't1',
     model_id: 'm1',
@@ -34,6 +37,7 @@ function renderTab() {
         prediction: ANSWER,
         metrics: { llm_judge_falloesung: 0.39 },
         passed: true,
+        ...flags,
       },
     ],
     total_count: 1,
@@ -49,6 +53,7 @@ function renderTab() {
       evaluationLoading={false}
       selectedStructureIndex={0}
       setSelectedStructureIndex={() => {}}
+      onOpenGeneration={onOpenGeneration}
     />,
   )
 }
@@ -67,5 +72,25 @@ describe('ResultsTabs full answer and reference', () => {
     expect(screen.getByTestId('results-prediction-toggle')).toHaveTextContent(
       'Weniger anzeigen',
     )
+  })
+
+  it('shows no cut marker for texts shown in full', () => {
+    renderTab()
+    expect(screen.queryByTestId('results-prediction-cut')).toBeNull()
+    expect(screen.queryByTestId('results-ground-truth-cut')).toBeNull()
+  })
+
+  it('marks a kept cut copy and opens the generation from the prediction', () => {
+    const open = jest.fn()
+    renderTab({ prediction_cut: true, ground_truth_cut: true }, open)
+    expect(screen.getByTestId('results-prediction-cut')).toHaveTextContent(
+      'gekürzt',
+    )
+    expect(screen.getByTestId('results-ground-truth-cut')).toHaveTextContent(
+      'gekürzt',
+    )
+    expect(screen.queryByTestId('results-ground-truth-cut-open')).toBeNull()
+    fireEvent.click(screen.getByTestId('results-prediction-cut-open'))
+    expect(open).toHaveBeenCalledTimes(1)
   })
 })

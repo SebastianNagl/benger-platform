@@ -19,10 +19,9 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 interface TaskGenerationComparisonModalProps {
-  task: Task | null
+  task: Pick<Task, 'id' | 'generation_models' | 'generation_model_names'> | null
   isOpen: boolean
   onClose: () => void
-  projectId: string
 }
 
 interface GenerationResult {
@@ -62,7 +61,6 @@ export function TaskGenerationComparisonModal({
   task,
   isOpen,
   onClose,
-  projectId: _projectId,
 }: TaskGenerationComparisonModalProps) {
   const { t, locale } = useI18n()
   const [selectedTab, setSelectedTab] = useState(0)

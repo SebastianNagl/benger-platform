@@ -22,6 +22,7 @@ import { useI18n } from '@/contexts/I18nContext'
 import { isFeedbackOnlyResult } from '@/lib/evaluation/feedbackOnly'
 import { getMetricDetail } from '@/lib/extensions/metricRenderers'
 import { EMPTY_VALUE, formatDecimal, intlTag } from '@/lib/i18n/locales'
+import { CutCopyMarker } from '../CutCopyMarker'
 
 import type {
   AnnotationData,
@@ -41,6 +42,8 @@ interface ResultsTabsProps {
   setSelectedStructureIndex: (index: number) => void
   /** Filters Evaluation Results tab to rows for this metric only. */
   selectedMetricName?: string | null
+  /** Opens the cell's full generation (its "Generierte Antwort" tab). */
+  onOpenGeneration?: () => void
 }
 
 // Format metric value for display
@@ -100,6 +103,7 @@ export function ResultsTabs({
   selectedStructureIndex,
   setSelectedStructureIndex,
   selectedMetricName = null,
+  onOpenGeneration,
 }: ResultsTabsProps) {
   const { t, locale } = useI18n()
 
@@ -673,9 +677,14 @@ export function ResultsTabs({
                   {/* Ground Truth vs Prediction */}
                   <div className="grid gap-4 md:grid-cols-2">
                     <div>
-                      <h5 className="mb-2 text-sm font-medium text-zinc-700 dark:text-zinc-300">
-                        {t('evaluation.multiFieldResults.groundTruth')}
-                      </h5>
+                      <div className="mb-2 flex flex-wrap items-center gap-2">
+                        <h5 className="text-sm font-medium text-zinc-700 dark:text-zinc-300">
+                          {t('evaluation.multiFieldResults.groundTruth')}
+                        </h5>
+                        {result.ground_truth_cut && (
+                          <CutCopyMarker data-testid="results-ground-truth-cut" />
+                        )}
+                      </div>
                       <div className="rounded-lg bg-emerald-50 p-3 dark:bg-emerald-900/20">
                         <ExpandableText
                           text={sampleText(result.ground_truth)}
@@ -685,9 +694,17 @@ export function ResultsTabs({
                       </div>
                     </div>
                     <div>
-                      <h5 className="mb-2 text-sm font-medium text-zinc-700 dark:text-zinc-300">
-                        {t('evaluation.multiFieldResults.modelPrediction')}
-                      </h5>
+                      <div className="mb-2 flex flex-wrap items-center gap-2">
+                        <h5 className="text-sm font-medium text-zinc-700 dark:text-zinc-300">
+                          {t('evaluation.multiFieldResults.modelPrediction')}
+                        </h5>
+                        {result.prediction_cut && (
+                          <CutCopyMarker
+                            data-testid="results-prediction-cut"
+                            onOpen={onOpenGeneration}
+                          />
+                        )}
+                      </div>
                       {/* eslint-disable-next-line no-restricted-syntax -- code block: the raw model prediction, shown preformatted */}
                       <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-3 dark:border-zinc-700 dark:bg-zinc-800/50">
                         <ExpandableText

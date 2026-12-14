@@ -4258,6 +4258,11 @@
     "failedToLoadOrganizations": "Impossible de charger les organisations"
   },
   "evaluation": {
+    "cutCopy": {
+      "label": "abrégé",
+      "open": "ouvrir la réponse complète",
+      "hint": "Seuls les 1 000 premiers caractères sont enregistrés ; le texte complet a été évalué."
+    },
     "title": "Tableau de bord des évaluations",
     "accessDenied": "Accès refusé",
     "noMethodsConfigured": "Aucune méthode d'évaluation configurée",

@@ -1358,7 +1358,6 @@ export function ProjectDataTab({ projectId }: ProjectDataTabProps) {
           setShowGenerationModal(false)
           setSelectedTaskForGenerations(null)
         }}
-        projectId={projectId}
       />
 
       {/* Task Metadata View Modal - removed, now using page navigation */}

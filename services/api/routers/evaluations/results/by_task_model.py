@@ -1698,6 +1698,8 @@ async def get_sample_result_by_task_model(
                 "answer_type": sr.answer_type,
                 "ground_truth": full.get("ground_truth", sr.ground_truth),
                 "prediction": full.get("prediction", sr.prediction),
+                "ground_truth_cut": full.get("ground_truth_cut", False),
+                "prediction_cut": full.get("prediction_cut", False),
                 "metrics": sr.metrics,
                 "passed": sr.passed,
                 "confidence_score": sr.confidence_score,

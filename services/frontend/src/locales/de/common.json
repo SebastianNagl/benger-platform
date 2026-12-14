@@ -4258,6 +4258,11 @@
     "failedToLoadOrganizations": "Organisationen konnten nicht geladen werden"
   },
   "evaluation": {
+    "cutCopy": {
+      "label": "gekürzt",
+      "open": "vollständige Antwort öffnen",
+      "hint": "Gespeichert sind nur die ersten 1.000 Zeichen; bewertet wurde der vollständige Text."
+    },
     "title": "Evaluierungs-Dashboard",
     "accessDenied": "Zugriff verweigert",
     "noMethodsConfigured": "Keine Evaluierungsmethoden konfiguriert",

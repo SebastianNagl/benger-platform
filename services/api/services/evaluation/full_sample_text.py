@@ -8,10 +8,13 @@ for the rows written before, :func:`restore_full_texts` reads the text again
 from where the worker took it: the prediction from the graded generation
 (the field the row's ``field_name`` names in its parsed answer, else the raw
 ``response_content``) or the graded annotation, and the reference from the
-task data (the row's reference field, then the config's other reference
-fields). A source value replaces the stored copy only when it starts with
-it, so a generation or task edited since the grading never shows a text
-that was not graded; otherwise the stored copy stays.
+task's annotations (a reference field that is not a ``task.`` field, the
+way the worker read it from a ground-truth annotation) and the task data
+(the row's reference field, then the config's other reference fields). A
+source value replaces the stored copy only when it starts with it, so a
+generation or task edited since the grading never shows a text that was not
+graded; otherwise the stored copy stays and the row is flagged
+(``prediction_cut`` / ``ground_truth_cut``) so the page can say so.
 
 Only string values of exactly :data:`STORED_CUT_LENGTH` characters can be
 cut copies (structured answers were stored as dicts and never cut).
@@ -46,12 +49,12 @@ def _field_parts(field_name: Optional[str]) -> Tuple[str, str]:
 
 
 def _completion(stored: str, candidates: Iterable[Any]) -> Optional[str]:
-    """The first candidate whose text continues ``stored``."""
+    """The first candidate whose text is or continues ``stored``."""
     for candidate in candidates:
         if candidate is None or candidate == "":
             continue
         text = str(candidate)
-        if len(text) > len(stored) and text.startswith(stored):
+        if text.startswith(stored):
             return text
     return None
 
@@ -72,23 +75,33 @@ def _prediction_candidates(row, generation, annotation) -> List[Any]:
     return []
 
 
-def _reference_candidates(row, task, configs_by_id) -> List[Any]:
+def _reference_candidates(row, task, task_annotations, configs_by_id) -> List[Any]:
     if task is None:
         return []
     _, ref_field = _field_parts(row.field_name)
+    out: List[Any] = []
+    if ref_field and not ref_field.startswith("task."):
+        out += [extract_field_value(a.result or [], ref_field) for a in task_annotations]
     refs = [ref_field] if ref_field else []
     config = configs_by_id.get(row.evaluation_config_id or "") or {}
     refs += [r for r in config.get("reference_fields") or [] if isinstance(r, str) and r]
-    return [task_data_value(task.data, ref) for ref in dict.fromkeys(refs)]
+    return out + [task_data_value(task.data, ref) for ref in dict.fromkeys(refs)]
+
+
+def _annotation_reference(row) -> bool:
+    _, ref_field = _field_parts(row.field_name)
+    return bool(ref_field) and not ref_field.startswith("task.")
 
 
 async def restore_full_texts(
     db: AsyncSession,
     rows: Iterable[Any],
     configs_by_id: Optional[Dict[str, Dict[str, Any]]] = None,
-) -> Dict[str, Dict[str, str]]:
-    """``{row id: {"prediction"?: full text, "ground_truth"?: full text}}``
-    for the rows whose stored copy is a cut of a longer source text."""
+) -> Dict[str, Dict[str, Any]]:
+    """``{row id: {...}}`` for the rows whose stored text may be a cut copy:
+    ``prediction`` / ``ground_truth`` hold the full text that continues the
+    stored copy, and ``prediction_cut`` / ``ground_truth_cut`` are set when
+    no source text matches it, so the cut copy is what the row shows."""
     configs_by_id = configs_by_id or {}
     cut = [r for r in rows if _maybe_cut(r.prediction) or _maybe_cut(r.ground_truth)]
     if not cut:
@@ -101,6 +114,9 @@ async def restore_full_texts(
         if not r.generation_id and getattr(r, "annotation_id", None) and _maybe_cut(r.prediction)
     }
     task_ids = {r.task_id for r in cut if r.task_id and _maybe_cut(r.ground_truth)}
+    annotated_task_ids = {
+        r.task_id for r in cut if r.task_id in task_ids and _annotation_reference(r)
+    }
 
     generations = (
         {
@@ -131,9 +147,23 @@ async def restore_full_texts(
         else {}
     )
 
-    out: Dict[str, Dict[str, str]] = {}
+    annotations_by_task: Dict[str, List[Any]] = {}
+    if annotated_task_ids:
+        for a in (
+            await db.execute(
+                select(Annotation)
+                .where(
+                    Annotation.task_id.in_(annotated_task_ids),
+                    Annotation.was_cancelled == False,  # noqa: E712
+                )
+                .order_by(Annotation.created_at)
+            )
+        ).scalars():
+            annotations_by_task.setdefault(a.task_id, []).append(a)
+
+    out: Dict[str, Dict[str, Any]] = {}
     for row in cut:
-        full: Dict[str, str] = {}
+        full: Dict[str, Any] = {}
         if _maybe_cut(row.prediction):
             text = _completion(
                 row.prediction,
@@ -143,14 +173,23 @@ async def restore_full_texts(
                     annotations.get(getattr(row, "annotation_id", None)),
                 ),
             )
-            if text is not None:
+            if text is None:
+                full["prediction_cut"] = True
+            elif text != row.prediction:
                 full["prediction"] = text
         if _maybe_cut(row.ground_truth):
             text = _completion(
                 row.ground_truth,
-                _reference_candidates(row, tasks.get(row.task_id), configs_by_id),
+                _reference_candidates(
+                    row,
+                    tasks.get(row.task_id),
+                    annotations_by_task.get(row.task_id, []),
+                    configs_by_id,
+                ),
             )
-            if text is not None:
+            if text is None:
+                full["ground_truth_cut"] = True
+            elif text != row.ground_truth:
                 full["ground_truth"] = text
         if full:
             out[str(row.id)] = full

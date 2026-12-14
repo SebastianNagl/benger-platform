@@ -189,6 +189,10 @@ export interface EvaluationDetailData {
     answer_type: string
     ground_truth: any
     prediction: any
+    /** Set when the text shown is a stored cut copy whose full text could
+     * not be read back. */
+    ground_truth_cut?: boolean
+    prediction_cut?: boolean
     metrics: Record<string, any>
     passed: boolean
     confidence_score?: number

@@ -150,6 +150,8 @@ class TestSampleEndpointsReturnFullText:
         assert len(ANSWER) > 1000 and len(MUSTER) > 1000
         assert item["prediction"] == ANSWER
         assert item["ground_truth"] == MUSTER
+        assert item["prediction_cut"] is False
+        assert item["ground_truth_cut"] is False
 
     @pytest.mark.asyncio
     async def test_sample_result_returns_the_full_answer_and_reference(
@@ -178,7 +180,59 @@ class TestSampleEndpointsReturnFullText:
         user, run, _, _ = await _seed(async_test_db, response="Neue Antwort. " * 200)
         item = await _samples(async_test_client, user, run)
         assert item["prediction"] == ANSWER[:1000]
+        assert item["prediction_cut"] is True
         assert item["ground_truth"] == MUSTER
+        assert item["ground_truth_cut"] is False
+
+    @pytest.mark.asyncio
+    async def test_sample_result_flags_a_kept_cut_copy(
+        self, async_test_client, async_test_db
+    ):
+        user, _, task, _ = await _seed(async_test_db, response="Neue Antwort. " * 200)
+        task.data = {"aufgabe": "Prüfen Sie.", "musterloesung": "Neue Musterlösung. " * 80}
+        await async_test_db.commit()
+        item = await _sample_result(async_test_client, user, task.id, MODEL)
+        assert item["prediction"] == ANSWER[:1000]
+        assert item["ground_truth"] == MUSTER[:1000]
+        assert item["prediction_cut"] is True
+        assert item["ground_truth_cut"] is True
+
+    @pytest.mark.asyncio
+    async def test_a_whole_answer_of_exactly_1000_characters_is_not_flagged(
+        self, async_test_client, async_test_db
+    ):
+        """A text that happens to be 1,000 characters long and matches its
+        source as a whole was never cut."""
+        whole = ("Kurze Antwort. " * 100)[:1000]
+        user, run, _, _ = await _seed(async_test_db, prediction=whole, response=whole)
+        item = await _samples(async_test_client, user, run)
+        assert item["prediction"] == whole
+        assert item["prediction_cut"] is False
+
+    @pytest.mark.asyncio
+    async def test_a_reference_read_from_a_ground_truth_annotation_comes_back_in_full(
+        self, async_test_client, async_test_db
+    ):
+        """The worker reads a reference field that is not a task field from
+        the task's annotation; the full reference is read back from there."""
+        user, run, task, row = await _seed(async_test_db)
+        async_test_db.add(Annotation(
+            id=_uid(), task_id=task.id, project_id=task.project_id,
+            completed_by=user.id, was_cancelled=False,
+            result=[{
+                "from_name": "musterloesung", "to_name": "text", "type": "textarea",
+                "value": {"text": [MUSTER]},
+            }],
+        ))
+        task.data = {"aufgabe": "Prüfen Sie."}
+        row.field_name = f"{CONFIG}|__all_model__|musterloesung"
+        await async_test_db.commit()
+        item = await _samples(async_test_client, user, run)
+        assert item["ground_truth"] == MUSTER
+        assert item["ground_truth_cut"] is False
+        item = await _sample_result(async_test_client, user, task.id, MODEL)
+        assert item["ground_truth"] == MUSTER
+        assert item["ground_truth_cut"] is False
 
     @pytest.mark.asyncio
     async def test_an_annotation_row_returns_the_full_submitted_answer(
