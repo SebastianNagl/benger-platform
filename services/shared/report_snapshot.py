@@ -79,7 +79,7 @@ from human_graded_metrics import (
     scored_run_sql,
 )
 from result_judges import (
-    RESULT_JUDGES_SQL,
+    COMPLETED_RESULT_JUDGES_SQL,
     configured_judges,
     group_result_judges,
     result_config_label,
@@ -2014,7 +2014,7 @@ def build_report_snapshot(
     run_judges: Dict[str, List[str]] = {
         cid: [j["judge_model_id"] for j in judges]
         for cid, judges in group_result_judges(
-            db.execute(text(RESULT_JUDGES_SQL), params).all()
+            db.execute(text(COMPLETED_RESULT_JUDGES_SQL), params).all()
         ).items()
     }
 

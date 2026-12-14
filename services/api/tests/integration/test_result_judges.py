@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import csv
 import io
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -58,12 +59,12 @@ async def _judge(db, eval_run, judge_model):
     return jr
 
 
-async def _seed(db, *, with_new_judge=False, with_luna_without_results=False):
+async def _seed(db, *, with_new_judge=False, with_failed_luna=False, with_cancelled_luna=False):
     """A submission and a model answer, both graded by gpt-5-nano under the
     config that now names gpt-6-luna; optionally one more model answer
-    graded by gpt-6-luna after the move, or gpt-6-luna rows that produced
-    no result shown anywhere: a completed run whose judge call failed and a
-    run that never completed."""
+    graded by gpt-6-luna after the move, a completed gpt-6-luna run whose
+    judge call failed on the submission (no result), or a gpt-6-luna run
+    cancelled after it regraded the submission."""
     owner = await _make_owner(db)
     org = await _make_org(db)
     project, tasks = await _setup_project(db, owner, org, num_tasks=2)
@@ -71,19 +72,21 @@ async def _seed(db, *, with_new_judge=False, with_luna_without_results=False):
     student = await _make_owner(db, name="Student One", is_superadmin=False)
     ann = await _make_annotation(db, tasks[0], project, student.id)
     metric = lambda v: {"llm_judge_falloesung": v}  # noqa: E731
+    submission_field = f"{CFG}|human:loesung|task.musterloesung"
+    graded_at = datetime(2026, 11, 1, tzinfo=timezone.utc)
 
     old_run = await _make_eval_run(db, project, model_id="annotator:Student One")
     old_jr = await _judge(db, old_run, "gpt-5-nano")
     await _make_task_evaluation(
         db, old_run, tasks[0], annotation=ann, judge_run=old_jr,
-        field_name=f"{CFG}|human:loesung|task.musterloesung",
+        field_name=submission_field, created_at=graded_at,
         evaluation_config_id=CFG, metrics=metric(0.8),
     )
     gen, _ = await _make_generation(db, tasks[0], model_id="gpt-4")
     await _make_task_evaluation(
         db, old_run, tasks[0], generation=gen, judge_run=old_jr,
         field_name=f"{CFG}|__all_model__|task.musterloesung",
-        evaluation_config_id=CFG, metrics=metric(0.6),
+        created_at=graded_at, evaluation_config_id=CFG, metrics=metric(0.6),
     )
     if with_new_judge:
         new_run = await _make_eval_run(db, project, model_id="gpt-4")
@@ -94,20 +97,23 @@ async def _seed(db, *, with_new_judge=False, with_luna_without_results=False):
             field_name=f"{CFG}|__all_model__|task.musterloesung",
             evaluation_config_id=CFG, metrics=metric(0.7),
         )
-    if with_luna_without_results:
-        failed_run = await _make_eval_run(db, project, model_id="gpt-4")
+    if with_failed_luna:
+        failed_run = await _make_eval_run(db, project, model_id="annotator:Student One")
         failed_jr = await _judge(db, failed_run, "gpt-6-luna")
         await _make_task_evaluation(
-            db, failed_run, tasks[0], generation=gen, judge_run=failed_jr,
-            field_name=f"{CFG}|__all_model__|task.musterloesung",
+            db, failed_run, tasks[0], annotation=ann, judge_run=failed_jr,
+            field_name=submission_field, created_at=graded_at + timedelta(days=1),
             evaluation_config_id=CFG, metrics={"error": "judge API error"},
         )
-        running_run = await _make_eval_run(db, project, model_id="gpt-4", status="running")
-        running_jr = await _judge(db, running_run, "gpt-6-luna")
+    if with_cancelled_luna:
+        cancelled_run = await _make_eval_run(
+            db, project, model_id="annotator:Student One", status="cancelled"
+        )
+        cancelled_jr = await _judge(db, cancelled_run, "gpt-6-luna")
         await _make_task_evaluation(
-            db, running_run, tasks[0], generation=gen, judge_run=running_jr,
-            field_name=f"{CFG}|__all_model__|task.musterloesung",
-            evaluation_config_id=CFG, metrics=metric(0.9),
+            db, cancelled_run, tasks[0], annotation=ann, judge_run=cancelled_jr,
+            field_name=submission_field, created_at=graded_at + timedelta(days=2),
+            evaluation_config_id=CFG, metrics=metric(0.4),
         )
     await db.commit()
     return {"owner": owner, "project": project, "tasks": tasks, "student": student}
@@ -131,8 +137,8 @@ class TestResultJudgesEndpoint:
         }
 
     @pytest.mark.asyncio
-    async def test_rows_without_a_shown_result_name_no_judge(self, async_test_client, async_test_db):
-        s = await _seed(async_test_db, with_luna_without_results=True)
+    async def test_a_failed_judge_attempt_names_no_judge(self, async_test_client, async_test_db):
+        s = await _seed(async_test_db, with_failed_luna=True)
         with _as_user(s["owner"]):
             resp = await async_test_client.get(
                 f"{BASE}/projects/{s['project'].id}/result-judges"
@@ -148,6 +154,32 @@ class TestResultJudgesEndpoint:
         header = next(csv.reader(io.StringIO(csv_resp.text)))
         assert GRADED_NAME in header
         assert not any("gpt-6-luna" in h for h in header)
+
+    @pytest.mark.asyncio
+    async def test_a_cancelled_run_names_the_judge_of_its_shown_scores(
+        self, async_test_client, async_test_db
+    ):
+        s = await _seed(async_test_db, with_cancelled_luna=True)
+        with _as_user(s["owner"]):
+            resp = await async_test_client.get(
+                f"{BASE}/projects/{s['project'].id}/result-judges"
+            )
+            csv_resp = await async_test_client.get(
+                f"{BASE}/projects/{s['project'].id}/results/by-submission"
+            )
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["configs"] == {
+            CFG: [
+                {"judge_model_id": "gpt-5-nano", "rows": 2},
+                {"judge_model_id": "gpt-6-luna", "rows": 1},
+            ]
+        }
+        assert csv_resp.status_code == 200, csv_resp.text
+        rows = list(csv.reader(io.StringIO(csv_resp.text)))
+        header = rows[0]
+        assert MIXED_NAME in header
+        col = header.index(MIXED_NAME)
+        assert [float(r[col]) for r in rows[1:] if r[col]] == [0.4]
 
     @pytest.mark.asyncio
     async def test_the_config_keeps_its_replacement_judge(self, async_test_client, async_test_db):
@@ -249,8 +281,8 @@ class TestReportSnapshot:
         assert cfg["name"] == MIXED_NAME
 
     @pytest.mark.asyncio
-    async def test_rows_without_a_shown_result_name_no_judge(self, async_test_db):
-        s = await _seed(async_test_db, with_luna_without_results=True)
+    async def test_reads_completed_runs_only(self, async_test_db):
+        s = await _seed(async_test_db, with_failed_luna=True, with_cancelled_luna=True)
         snap = await async_test_db.run_sync(build_report_snapshot, s["project"].id)
         cfg = {c["id"]: c for c in snap["configs"]}[CFG]
         assert cfg["judge_model"] == "gpt-5-nano"

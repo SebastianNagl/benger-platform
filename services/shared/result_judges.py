@@ -27,23 +27,29 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence
 
 from sqlalchemy import text
 
-#: Result rows per (config, judge model that produced them) of one
-#: project: rows of completed runs that carry a result
-#: (``current_scores.sql_has_result``), so a failed judge attempt or a run
-#: that never finished names no judge. Rows without a config count under "".
-RESULT_JUDGES_SQL = """
+_RESULT_JUDGES_SQL = """
 SELECT COALESCE(te.evaluation_config_id, '') AS config_id,
        jr.judge_model_id AS judge_model_id,
        COUNT(*) AS n
 FROM task_evaluations te
 JOIN evaluation_runs r ON r.id = te.evaluation_id
 JOIN evaluation_judge_runs jr ON jr.id = te.judge_run_id
-WHERE r.project_id = :project_id
-  AND r.status = 'completed'
+WHERE r.project_id = :project_id{run_status}
   AND jr.judge_model_id IS NOT NULL
   AND task_evaluation_has_result(te.metrics::jsonb)
 GROUP BY 1, 2
 """
+
+#: Result rows per (config, judge model that produced them) of one project:
+#: rows that carry a result (``current_scores.sql_has_result``), so a failed
+#: judge attempt names no judge, of runs in any state, like the rows the
+#: results views show. Rows without a config count under "".
+RESULT_JUDGES_SQL = _RESULT_JUDGES_SQL.format(run_status="")
+
+#: :data:`RESULT_JUDGES_SQL` over completed runs only, the rows a report reads.
+COMPLETED_RESULT_JUDGES_SQL = _RESULT_JUDGES_SQL.format(
+    run_status="\n  AND r.status = 'completed'"
+)
 
 #: The word that marks a config whose results come from several judges it
 #: does not all name together.
@@ -54,7 +60,7 @@ ResultJudges = Dict[str, List[Dict[str, Any]]]
 
 def group_result_judges(rows: Iterable[Any]) -> ResultJudges:
     """``{config_id: [{"judge_model_id", "rows"}, ...]}`` from rows of
-    :data:`RESULT_JUDGES_SQL`, most rows first (ties by model id)."""
+    :data:`RESULT_JUDGES_SQL` or :data:`COMPLETED_RESULT_JUDGES_SQL`, most rows first (ties by model id)."""
     out: ResultJudges = {}
     for row in rows:
         mapping = row._mapping if hasattr(row, "_mapping") else row
