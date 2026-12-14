@@ -3651,7 +3651,8 @@ def _report_missing_judge_keys(
 ) -> None:
     """When judges of a grading on submit failed because no API key resolved
     for them, mark the run (``judge_key_missing``) and tell the project owner
-    once per project and judge.
+    once per project and judge per outage. A judge that graded successfully
+    ends its outage, so a later one is reported again.
 
     The run is left alone by the hourly sweep when every failed method of a
     run that graded nothing failed for that reason. Never raises: the
@@ -3661,21 +3662,36 @@ def _report_missing_judge_keys(
         missing_judge_key_model,
         notify_missing_judge_key,
         record_missing_judge_key,
+        resolve_judge_key_outage,
         unmark_judge_key_notified,
     )
     from models import EvaluationRun
 
     try:
         missing: List[str] = []
+        succeeded = set()
         other_errors = False
         for job, result in zip(jobs, results):
-            if not isinstance(result, dict) or result.get("status") != "error":
+            status = result.get("status") if isinstance(result, dict) else None
+            if status == "completed" and _job_judge_model(job):
+                succeeded.add(_job_judge_model(job))
+            if status != "error":
                 continue
             model = missing_judge_key_model(result.get("error"), _job_judge_model(job))
             if model is None:
                 other_errors = True
             else:
                 missing.append(model)
+        if succeeded:
+            try:
+                resolve_judge_key_outage(db, dispatch_eval_id, succeeded)
+            except Exception:
+                logger.exception(
+                    "[SingleSampleEval] closing the key outage of %s on run %s failed",
+                    sorted(succeeded),
+                    dispatch_eval_id,
+                )
+                db.rollback()
         if not missing:
             return
         db.expire_all()

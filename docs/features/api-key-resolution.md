@@ -111,9 +111,11 @@ project's sole linked org, both validated), and extension routers.
   fails with `No API key found for judge model '<model>'` (or the platform
   judge's `No AI service available for LLM judge (<provider>)`). The run is
   marked `eval_metadata.judge_key_missing`, and the project owner gets one
-  in-app notice per project and judge (type `model_api_key_invalid`, text
-  `judge_key_missing`, so the owner's settings for that type decide the
-  channels). When every failed method of the grading failed for that reason,
+  in-app notice per project and judge per outage (type
+  `model_api_key_invalid`, text `judge_key_missing`, so the owner's settings
+  for that type decide the channels). A grading that succeeds with that judge
+  ends the outage, so if the key goes missing again later, the owner is told
+  again. When every failed method of the grading failed for that reason,
   the hourly sweep does not retry the answer, since retrying cannot succeed
   until a key is added; a manual retrigger still dispatches it. A grading
   that also failed for another reason keeps the sweep's usual retries.

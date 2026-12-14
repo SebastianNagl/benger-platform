@@ -32,7 +32,7 @@ import tasks
 from evaluation import orchestration
 import mailer.notification_service as notification_service
 from mailer.notification_service import NotificationService
-from models import EvaluationRun, Notification, NotificationType
+from models import EvaluationRun, Notification, NotificationType, TaskEvaluation
 
 pytestmark = [pytest.mark.integration, pytest.mark.database]
 
@@ -73,6 +73,27 @@ class _FailingInlineJudge:
         raise RuntimeError(self.errors[kwargs["evaluation_config_id"]])
 
 
+def _submit(db_conn, make_user, make_task, make_annotation, project, owner):
+    student = make_user()
+    task = make_task(project.id, {"expected": "ja"}, created_by=owner.id)
+    annotation = make_annotation(
+        project.id,
+        task.id,
+        completed_by=student.id,
+        result=[
+            {
+                "from_name": "loesung",
+                "to_name": "text",
+                "type": "textarea",
+                "value": {"text": ["Der Anspruch besteht."]},
+            }
+        ],
+    )
+    annotation.created_at = datetime.now(timezone.utc) - timedelta(hours=2)
+    db_conn.commit()
+    return task, annotation
+
+
 def _setup(db_conn, make_user, make_project, make_task, make_annotation, configs, n=2):
     owner = make_user()
     project = make_project(created_by=owner.id)
@@ -80,26 +101,10 @@ def _setup(db_conn, make_user, make_project, make_task, make_annotation, configs
     project.immediate_evaluation_enabled = True
     project.evaluation_config = {"evaluation_configs": configs}
     db_conn.commit()
-    submissions = []
-    for _ in range(n):
-        student = make_user()
-        task = make_task(project.id, {"expected": "ja"}, created_by=owner.id)
-        annotation = make_annotation(
-            project.id,
-            task.id,
-            completed_by=student.id,
-            result=[
-                {
-                    "from_name": "loesung",
-                    "to_name": "text",
-                    "type": "textarea",
-                    "value": {"text": ["Der Anspruch besteht."]},
-                }
-            ],
-        )
-        annotation.created_at = datetime.now(timezone.utc) - timedelta(hours=2)
-        submissions.append((task, annotation))
-    db_conn.commit()
+    submissions = [
+        _submit(db_conn, make_user, make_task, make_annotation, project, owner)
+        for _ in range(n)
+    ]
     return owner, project, submissions
 
 
@@ -382,3 +387,77 @@ def test_failed_notice_is_reported_again_later(
     assert len([k for k in harness.sent if k["project_id"] == project.id]) == 2
     assert len(_owner_notices(db_conn, owner.id)) == 1
     assert notice.data["project_id"] == project.id
+
+
+class _SwitchableJudge:
+    """An overlay judge whose key comes and goes: without it, it fails like
+    the extended judge; with it, it stores a grading."""
+
+    def __init__(self):
+        self.has_key = False
+
+    def evaluate_single(self, *, db, record_id, immediate_eval_id, task_id,
+                        annotation_id, field_name, prediction, judge_run_id,
+                        evaluation_config_id, metric, **_kwargs):
+        if not self.has_key:
+            raise RuntimeError(EXTENDED_NO_KEY)
+        db.add(
+            TaskEvaluation(
+                id=record_id,
+                evaluation_id=immediate_eval_id,
+                judge_run_id=judge_run_id,
+                task_id=task_id,
+                annotation_id=annotation_id,
+                generation_id=None,
+                field_name=field_name,
+                evaluation_config_id=evaluation_config_id,
+                answer_type="text",
+                ground_truth="",
+                prediction=prediction,
+                metrics={metric: {"value": 0.8, "method": metric, "details": {}}},
+                passed=True,
+            )
+        )
+        db.commit()
+        return {"status": "completed", "record_id": record_id, "metric": metric}
+
+
+def test_a_second_outage_is_reported_again(
+    db_conn, make_user, make_project, make_task, make_annotation, harness, monkeypatch
+):
+    """Notice, key added, a grading succeeds, key removed: the next failing
+    submission tells the owner again instead of being skipped silently."""
+    judge = _SwitchableJudge()
+    monkeypatch.setattr(orchestration, "resolve_inline_judge", lambda metric: judge)
+    owner, project, submissions = _setup(
+        db_conn, make_user, make_project, make_task, make_annotation,
+        [_judge_config("cfg-judge")], n=1,
+    )
+
+    def key_notices():
+        return [
+            n for n in harness.notices
+            if n["notification_type"] == NotificationType.MODEL_API_KEY_INVALID
+        ]
+
+    _sweep_hours(1)
+    assert len(key_notices()) == 1
+
+    judge.has_key = True
+    task, annotation = submissions[0]
+    outcome = ied.ensure_immediate_evaluation_outcome(
+        db_conn, project, task, annotation, trigger="manual_retrigger"
+    )
+    assert outcome.status == ied.OUTCOME_DISPATCHED
+    assert _runs(db_conn, project.id)[-1].status == "completed"
+
+    judge.has_key = False
+    _, second = _submit(db_conn, make_user, make_task, make_annotation, project, owner)
+    _sweep_hours(2)
+
+    first, again = key_notices()
+    assert again["data"]["judge_model"] == JUDGE
+    assert again["user_ids"] == [owner.id]
+    assert again["data"]["task_id"] != first["data"]["task_id"]
+    assert ied.judge_key_missing_annotations(db_conn, project.id, [second.id]) == {second.id}
+    assert len([k for k in harness.sent if k["annotation_id"] == second.id]) == 1

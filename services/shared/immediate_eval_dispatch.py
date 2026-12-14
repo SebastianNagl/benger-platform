@@ -44,7 +44,8 @@ answers of a task as soon as its sheet is usable.
 Missing judge keys: a grading whose judges failed only because no API key
 resolved for them in the project's scope is marked ``judge_key_missing``
 (:func:`record_missing_judge_key`). The project owner gets one in-app notice
-per project and judge (:func:`notify_missing_judge_key`), and the hourly
+per project and judge per outage (:func:`notify_missing_judge_key`; a
+grading that succeeds with the judge ends the outage), and the hourly
 sweep does not retry the answer, since that cannot succeed until someone
 adds a key; a manual retrigger still dispatches it.
 
@@ -962,8 +963,9 @@ def queue_waiting_gradings(task_id) -> None:
 #: ``eval_metadata`` key of an immediate run whose judge found no API key:
 #: ``judge_models`` (the judges without one), ``only_cause`` (every failed
 #: method of the run failed for that, so retrying cannot help until a key is
-#: added), ``detected_at`` and ``notified`` (the judges whose missing key
-#: this run reported to the project owner).
+#: added), ``detected_at``, ``notified`` (the judges whose missing key
+#: this run reported to the project owner) and ``resolved`` (those of them a
+#: later grading of the project succeeded with, which ends that outage).
 JUDGE_KEY_MISSING_KEY = "judge_key_missing"
 
 #: ``grading_retry_state`` reason of an answer the sweep leaves alone
@@ -998,7 +1000,8 @@ def missing_judge_key_model(error, judge_model: Optional[str] = None) -> Optiona
 
 
 def _notified_judge_models(db, project_id) -> set:
-    """Judges whose missing key was already reported for ``project_id``."""
+    """Judges whose missing key was reported for ``project_id`` and no
+    grading of the project has succeeded with since (an open outage)."""
     rows = (
         db.query(EvaluationRun.eval_metadata)
         .filter(
@@ -1012,8 +1015,51 @@ def _notified_judge_models(db, project_id) -> set:
     for (meta,) in rows:
         marker = meta.get(JUDGE_KEY_MISSING_KEY) if isinstance(meta, dict) else None
         if isinstance(marker, dict):
-            notified.update(str(m) for m in marker.get("notified") or [])
+            resolved = {str(m) for m in marker.get("resolved") or []}
+            notified.update(
+                str(m) for m in marker.get("notified") or [] if str(m) not in resolved
+            )
     return notified
+
+
+def resolve_judge_key_outage(db, run_id: str, judge_models) -> None:
+    """A grading on immediate run ``run_id`` succeeded with ``judge_models``,
+    so their key resolves again: close the project's open notices for them,
+    and a later outage of the same judge is reported anew. Commits when it
+    changed anything."""
+    from sqlalchemy.orm.attributes import flag_modified
+
+    models = {str(m) for m in judge_models if m}
+    run = db.query(EvaluationRun).filter(EvaluationRun.id == run_id).first()
+    if run is None or not models:
+        return
+    marked = (
+        db.query(EvaluationRun)
+        .filter(
+            EvaluationRun.project_id == str(run.project_id),
+            EvaluationRun.model_id == "immediate",
+            EvaluationRun.eval_metadata[JUDGE_KEY_MISSING_KEY].as_string().isnot(None),
+        )
+        .all()
+    )
+    changed = False
+    for other in marked:
+        marker = (other.eval_metadata or {}).get(JUDGE_KEY_MISSING_KEY)
+        if not isinstance(marker, dict):
+            continue
+        resolved = [str(m) for m in marker.get("resolved") or []]
+        closing = sorted(
+            {str(m) for m in marker.get("notified") or []} & models - set(resolved)
+        )
+        if not closing:
+            continue
+        meta = dict(other.eval_metadata)
+        meta[JUDGE_KEY_MISSING_KEY] = {**marker, "resolved": resolved + closing}
+        other.eval_metadata = meta
+        flag_modified(other, "eval_metadata")
+        changed = True
+    if changed:
+        db.commit()
 
 
 def record_missing_judge_key(
@@ -1024,8 +1070,10 @@ def record_missing_judge_key(
 
     Those are stamped on the run as ``notified`` in the same transaction,
     under a per-project lock, so concurrent gradings of one project report
-    each judge once: the owner gets one notice per project and judge, not
-    one per submission or sweep. Commits.
+    each judge once: the owner gets one notice per project and judge per
+    outage (until a grading with that judge succeeds again,
+    :func:`resolve_judge_key_outage`), not one per submission or sweep.
+    Commits.
     """
     from sqlalchemy import text as sql_text
     from sqlalchemy.orm.attributes import flag_modified
