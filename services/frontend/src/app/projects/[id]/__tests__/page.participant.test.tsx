@@ -139,6 +139,13 @@ jest.mock('@/components/projects/ParticipantCard', () => ({
     </div>
   ),
 }))
+// The run dialogs load the billing options as they mount (staff data).
+jest.mock('@/components/generation/GenerationControlModal', () => ({
+  GenerationControlModal: () => <div data-testid="generation-modal-stub" />,
+}))
+jest.mock('@/components/evaluation/EvaluationControlModal', () => ({
+  EvaluationControlModal: () => <div data-testid="evaluation-modal-stub" />,
+}))
 jest.mock('@/components/reports/PublicationToggle', () => ({
   PublicationToggle: () => <div data-testid="publication-toggle" />,
 }))
@@ -582,6 +589,121 @@ describe('ProjectDetailPage — participant tier', () => {
     expect(
       screen.queryByText('project.quickActions.korrektur'),
     ).not.toBeInTheDocument()
+  })
+
+  describe('staff-only requests', () => {
+    // Each of these loads data the API refuses a participant or attempted
+    // viewer with 403: the Korrektur stats and grading-feedback summary
+    // (statistics slot), the LMS resource links (LMS slot) and the billing
+    // options (run dialogs).
+    const { registerSlot } = jest.requireActual('@/lib/extensions/slots')
+    beforeEach(() => {
+      registerSlot('project-statistics-extended', ({ project: p }: any) => (
+        <div data-testid="statistics-extended-stub">{p.id}</div>
+      ))
+      registerSlot('project-lms-activities', ({ projectId, isStaff }: any) => (
+        <div data-testid="lms-activities-stub" data-is-staff={String(isStaff)}>
+          {projectId}
+        </div>
+      ))
+    })
+    afterEach(() => {
+      registerSlot('project-statistics-extended', null as any)
+      registerSlot('project-lms-activities', null as any)
+      ;(useSearchParams as jest.Mock).mockImplementation(
+        () => new URLSearchParams(),
+      )
+    })
+
+    const expectNoStaffParts = () => {
+      expect(
+        screen.queryByTestId('statistics-extended-stub'),
+      ).not.toBeInTheDocument()
+      expect(
+        screen.queryByTestId('lms-activities-stub'),
+      ).not.toBeInTheDocument()
+      expect(
+        screen.queryByTestId('generation-modal-stub'),
+      ).not.toBeInTheDocument()
+      expect(
+        screen.queryByTestId('evaluation-modal-stub'),
+      ).not.toBeInTheDocument()
+    }
+
+    it.each([
+      ['participant', 'share'],
+      ['attempted', 'attempted'],
+    ])('a %s viewer mounts none of them', async (tier, via) => {
+      setup({
+        access_tier: tier,
+        participant_via: via,
+        effective_role: 'ANNOTATOR',
+        can_manage_shares: false,
+        evaluation_config: null,
+        generation_config: null,
+      })
+      render(
+        <ProjectDetailPage
+          params={Promise.resolve({ id: 'test-project-123' })}
+        />,
+      )
+      await screen.findByTestId('project-participant-badge')
+      // The statistics card itself stays, with the counts the project has.
+      expect(screen.getByText('project.statistics.title')).toBeInTheDocument()
+      expectNoStaffParts()
+    })
+
+    it('a full-tier viewer mounts all of them', async () => {
+      setup({ access_tier: 'full', effective_role: 'CONTRIBUTOR' })
+      render(
+        <ProjectDetailPage
+          params={Promise.resolve({ id: 'test-project-123' })}
+        />,
+      )
+      expect(
+        await screen.findByTestId('statistics-extended-stub'),
+      ).toHaveTextContent('test-project-123')
+      expect(screen.getByTestId('lms-activities-stub')).toHaveTextContent(
+        'test-project-123',
+      )
+      expect(screen.getByTestId('lms-activities-stub')).toHaveAttribute(
+        'data-is-staff',
+        'true',
+      )
+      expect(screen.getByTestId('generation-modal-stub')).toBeInTheDocument()
+      expect(screen.getByTestId('evaluation-modal-stub')).toBeInTheDocument()
+    })
+
+    it('an LMS landing (lti_u) keeps the LMS slot for its session guard', async () => {
+      ;(useSearchParams as jest.Mock).mockImplementation(
+        () => new URLSearchParams('lti_u=teacher-1'),
+      )
+      setup({
+        access_tier: 'participant',
+        participant_via: 'share',
+        effective_role: 'ANNOTATOR',
+        can_manage_shares: false,
+        evaluation_config: null,
+        generation_config: null,
+      })
+      render(
+        <ProjectDetailPage
+          params={Promise.resolve({ id: 'test-project-123' })}
+        />,
+      )
+      // The guard stays, but the slot is told the viewer is not staff, so it
+      // must not fetch the resource links.
+      expect(await screen.findByTestId('lms-activities-stub')).toHaveAttribute(
+        'data-is-staff',
+        'false',
+      )
+      expect(
+        screen.queryByTestId('statistics-extended-stub'),
+      ).not.toBeInTheDocument()
+      expect(
+        screen.queryByTestId('generation-modal-stub'),
+      ).not.toBeInTheDocument()
+    })
   })
 })
 

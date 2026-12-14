@@ -10,7 +10,9 @@
  * mount this provider so every picker inside them shows exactly the models
  * the worker can run there; a picker outside any provider lists the
  * personal keys. On a project, the payer picked in the "billed to" choice
- * (`useBillingOrganization`) narrows the list to that org's keys.
+ * (`useBillingOrganization`) narrows the list to that org's keys; with
+ * `billingEnabled` false the provider does not ask for the payer options
+ * (a participant viewer, whom the endpoint refuses).
  */
 
 import { useBillingOrganization } from '@/hooks/useBillingOrganization'
@@ -27,9 +29,15 @@ const ModelScopeContext = createContext<ModelScope>({})
 export function ModelScopeProvider({
   projectId,
   organizationId,
+  billingEnabled = true,
   children,
-}: Omit<ModelScope, 'billingOrganizationId'> & { children: ReactNode }) {
-  const { billingOrganizationId } = useBillingOrganization(projectId)
+}: Omit<ModelScope, 'billingOrganizationId'> & {
+  billingEnabled?: boolean
+  children: ReactNode
+}) {
+  const { billingOrganizationId } = useBillingOrganization(projectId, {
+    enabled: billingEnabled,
+  })
   const value = useMemo(
     () => ({
       projectId: projectId ?? null,
