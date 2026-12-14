@@ -41,10 +41,16 @@ class FakeVllm:
       ending the chunked body (an endpoint or proxy that drops the stream
       mid-transfer; aiohttp raises ``ClientPayloadError``);
     * ``cut_once``: like ``cut`` on the first request, like ``slow`` after.
+
+    ``reasoning`` and ``answer`` are the streamed ``reasoning_content`` and
+    ``content`` chunks (``REASONING`` and ``ANSWER`` unless a test sets
+    them).
     """
 
     def __init__(self):
         self.mode = "slow"
+        self.reasoning = list(REASONING)
+        self.answer = list(ANSWER)
         self.requests: list = []
         self._loop = asyncio.new_event_loop()
         self._runner = None
@@ -94,10 +100,10 @@ class FakeVllm:
     def _chunks(self, with_usage=True):
         chunks = [
             {"choices": [{"index": 0, "delta": {"reasoning_content": text}}]}
-            for text in REASONING
+            for text in self.reasoning
         ]
         chunks += [
-            {"choices": [{"index": 0, "delta": {"content": text}}]} for text in ANSWER
+            {"choices": [{"index": 0, "delta": {"content": text}}]} for text in self.answer
         ]
         chunks.append({"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]})
         if with_usage:
@@ -131,8 +137,8 @@ class FakeVllm:
                     "choices": [
                         {
                             "message": {
-                                "content": "".join(ANSWER),
-                                "reasoning_content": "".join(REASONING),
+                                "content": "".join(self.answer),
+                                "reasoning_content": "".join(self.reasoning),
                             },
                             "finish_reason": "stop",
                         }

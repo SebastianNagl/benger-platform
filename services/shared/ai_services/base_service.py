@@ -12,7 +12,7 @@ import socket
 import time
 from abc import ABC, abstractmethod
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -103,6 +103,52 @@ def derive_truncated(
     if finish_reason and finish_reason in TRUNCATED_FINISH_REASONS:
         return True
     return reached_token_limit(usage, max_tokens)
+
+
+THINK_OPEN = "<think>"
+THINK_CLOSE = "</think>"
+
+
+def split_leaked_reasoning(content: Any) -> Tuple[Any, Optional[str]]:
+    """Split reasoning that leaked into an answer off it: ``(answer, leaked)``.
+
+    A reasoning server's parser can pass the tail of the reasoning into the
+    answer, followed by a stray ``</think>`` and then the real answer: vLLM
+    did this to 17 Bienenelfe answers on ZJS Fälle (2026-12-13). A server
+    that runs without a reasoning parser while the chat template opens
+    ``<think>`` in the prompt returns the whole reasoning that way. Only a
+    reasoning model writes ``</think>``, so a closing tag with no
+    ``<think>`` before it marks such a leak.
+
+    ``leaked`` is everything up to and including the last such stray closing
+    tag (the last one before the first ``<think>``, if there is one);
+    ``answer`` is the text after it, without leading whitespace. Without a
+    stray closing tag the result is ``(content, None)``: an answer without
+    tags, a balanced ``<think>...</think>`` pair and an unclosed ``<think>``
+    (a cut-off answer, which ``derive_truncated`` flags) stay as they are.
+    """
+    if not isinstance(content, str) or THINK_CLOSE not in content:
+        return content, None
+    first_open = content.find(THINK_OPEN)
+    end = len(content) if first_open < 0 else first_open
+    close_at = content.rfind(THINK_CLOSE, 0, end)
+    if close_at < 0:
+        return content, None
+    cut = close_at + len(THINK_CLOSE)
+    return content[cut:].lstrip(), content[:cut]
+
+
+def append_reasoning(reasoning: Optional[str], more: Optional[str]) -> Optional[str]:
+    """``reasoning`` followed by ``more``, as ``reasoning.join_reasoning``
+    joins blocks: NULs dropped (PostgreSQL text rejects them), each part
+    stripped, a blank line between them; ``None`` when nothing is left."""
+    parts = []
+    for part in (reasoning, more):
+        if isinstance(part, str):
+            text = part.replace("\x00", "").strip()
+            if text:
+                parts.append(text)
+    return "\n\n".join(parts) or None
 
 
 # Content-policy / safety refusal finish_reasons. Conservative: only the
@@ -819,10 +865,22 @@ class BaseAIService(ABC):
         # Add any additional data
         response.update(additional_data)
 
+        # Reasoning a reasoning server passed into the answer ahead of a
+        # stray ``</think>`` moves to the reasoning, after any the provider
+        # returned on its own (``split_leaked_reasoning``). The metadata
+        # records the move so affected generations can be counted.
+        metadata = response.get("metadata")
+        answer, leaked = split_leaked_reasoning(response.get("content"))
+        if leaked is not None:
+            response["content"] = answer
+            response["reasoning"] = append_reasoning(response.get("reasoning"), leaked)
+            if isinstance(metadata, dict):
+                metadata["leaked_reasoning_moved"] = True
+                metadata["leaked_reasoning_chars"] = len(leaked)
+
         # Each provider sets ``truncated`` from its finish reason; this adds
         # the output that used up ``max_tokens`` under a normal stop
         # (``derive_truncated`` with the call's usage and limit).
-        metadata = response.get("metadata")
         if (
             isinstance(metadata, dict)
             and not metadata.get("truncated")
