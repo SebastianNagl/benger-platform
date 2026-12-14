@@ -249,17 +249,19 @@ async def _add_judge_run(db, eval_run, run_index=1):
 
 
 async def _make_generation(db, task, *, model_id="gpt-4", created_at=None,
-                           response_generation=None):
+                           response_generation=None, structure_key=None):
     """A minimal FK-valid generation (ResponseGeneration parent + Generation
     child). When ``response_generation`` is supplied the Generation hangs off
     it (lets multiple Generations share one ResponseGeneration id, which is
-    what the /sample-result ``generation_id`` filter keys on)."""
+    what the /sample-result ``generation_id`` filter keys on).
+    ``structure_key`` is the prompt structure of a new parent."""
     if response_generation is None:
         rg = ResponseGeneration(
             id=_uid(),
             project_id=task.project_id,
             task_id=task.id,
             model_id=model_id,
+            structure_key=structure_key,
             status="completed",
             created_by=task.created_by,
         )

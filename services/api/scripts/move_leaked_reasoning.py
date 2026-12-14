@@ -53,8 +53,9 @@ pod right after (``kubectl cp benger/<api pod>:/tmp/<file> <file>``): the
 pod's /tmp does not survive a restart.
 
 The rule is general: ``--apply`` changes every row the dry run lists, across
-the whole database and all models. On production 17 rows are expected, all
-on ZJS Fälle: 3 Bienenelfe-Mini and 14 Bienenelfe-1.1 answers.
+the whole database and all models. On production 18 rows are expected: on
+ZJS Fälle 3 Bienenelfe-Mini and 14 Bienenelfe-1.1 answers, and on
+Grundprinzipien (structure ``default``) 1 Qwen3.5-397B answer.
 """
 
 from __future__ import annotations
