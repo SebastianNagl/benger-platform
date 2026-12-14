@@ -64,7 +64,9 @@ def student_visible_rows(rows: List[Any], configs_by_project: Dict[str, Any]) ->
     teacher released (core 2.101). Any other batch row (over a graded
     answer, of another tier or of a research config) never counts; a
     re-grade replaces the grade; a draft waiting for its release is never
-    current. Rows of other runs (a teacher's run before 2.101) stay out, and
+    current. Rows of other runs (a teacher's run before 2.101, except its
+    re-grade rows and the rows a teacher released, which migration 187 gave
+    their origin) stay out, and
     the human Korrektur is picked apart from the KI grading.
 
     ``rows`` carry ``id``, ``project_id``, ``run_model_id``,
