@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 
 import { Card } from '@/components/shared/Card'
+import { useAuth } from '@/contexts/AuthContext'
 import { useI18n } from '@/contexts/I18nContext'
 import { organizationsAPI } from '@/lib/api/organizations'
 import { useSlot } from '@/lib/extensions/slots'
@@ -30,11 +31,14 @@ type BillingMessage =
  * replaces it with the authoritative line via the `project-billing-extended`
  * slot, which gets the generic line as `fallback`.
  *
- * Fail-closed: when the org settings request fails (e.g. a non-member 403),
- * the card quietly says the answer depends on the viewer's access.
+ * Fail-closed: the org settings answer members of the org (and superadmins)
+ * only, so for anyone else (a participant who joined by share link) the card
+ * says the answer depends on the viewer's access without asking; when the
+ * request fails all the same, it quietly says the same.
  */
 export function ProjectBillingCard({ project }: Props) {
   const { t } = useI18n()
+  const { user, organizations } = useAuth()
   const Extra = useSlot('project-billing-extended')
   const [fetched, setFetched] = useState<BillingMessage | null>(null)
 
@@ -42,14 +46,25 @@ export function ProjectBillingCard({ project }: Props) {
   const orgId = org?.id ?? null
   const orgName = org?.name ?? ''
   const groupId = org?.group_id ?? null
-  // No org attached: the answer is static, so derive it instead of setting
-  // state from the effect (the async org lookup below is the only setter).
-  const message: BillingMessage | null = orgId
-    ? fetched
-    : { kind: 'personalKey' }
+  // The settings endpoint's own rule: active members of the org and
+  // superadmins. The organizations come with the user, so a signed-in user
+  // without the org is known not to be a member.
+  const mayReadSettings =
+    !!orgId &&
+    !!user &&
+    (user.is_superadmin ||
+      (organizations ?? []).some((o) => String(o.id) === String(orgId)))
+  // No org attached, or a viewer the settings would refuse: the answer is
+  // static, so derive it instead of setting state from the effect (the
+  // async org lookup below is the only setter).
+  let message: BillingMessage | null = { kind: 'personalKey' }
+  if (orgId) {
+    if (mayReadSettings) message = fetched
+    else message = user ? { kind: 'dependsOnAccess' } : null
+  }
 
   useEffect(() => {
-    if (!orgId) return
+    if (!orgId || !mayReadSettings) return
     let cancelled = false
     const settingsRequest = groupId
       ? organizationsAPI.getOrgApiKeySettings(orgId, groupId)
@@ -70,7 +85,7 @@ export function ProjectBillingCard({ project }: Props) {
     return () => {
       cancelled = true
     }
-  }, [orgId, orgName, groupId])
+  }, [orgId, orgName, groupId, mayReadSettings])
 
   let line: string | null = null
   if (message?.kind === 'orgPays') {

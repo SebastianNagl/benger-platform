@@ -110,6 +110,7 @@ import {
   getTemperatureConstraints,
   hasRecommendations,
 } from '@/lib/modelConstraints'
+import { isParticipantTier } from '@/lib/permissions/projectAccessTier'
 import { projectIcon } from '@/lib/projectKind'
 import { evaluationsPath } from '@/lib/results/paths'
 import { logger } from '@/lib/utils/logger'
@@ -126,7 +127,7 @@ import {
   UserGroupIcon,
 } from '@heroicons/react/24/outline'
 import { formatDistanceToNow } from 'date-fns'
-import { useRouter } from 'next/navigation'
+import { useRouter, useSearchParams } from 'next/navigation'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 // High-impact project settings ask before they are applied.
@@ -229,11 +230,19 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
   // (attempted). The page then behaves like an annotator's view plus a badge;
   // attempted additionally loses every action that would start new work.
   const isAttempted = currentProject?.access_tier === 'attempted'
-  const isParticipant =
-    currentProject?.access_tier === 'participant' || isAttempted
+  const isParticipant = isParticipantTier(currentProject?.access_tier)
   // Editor-only fetches wait for the project (so a participant never fires
   // requests that would 403) and run once its id is known.
   const accessTierKnown = currentProject?.id === projectId
+  // Parts that load staff-only data (statistics, grading feedback, LMS
+  // links, billing options) mount for full-tier viewers only: for a
+  // participant or attempted viewer every one of those requests is a 403.
+  const staffView = accessTierKnown && !isParticipant
+  // An LMS launch lands here with `lti_u`, the account it signed in. The
+  // LMS slot carries the session guard that blocks the page once the
+  // session stops matching (a second launch on a shared computer), and that
+  // session may well be a participant's, so the slot stays mounted then.
+  const ltiLanding = Boolean(useSearchParams()?.get('lti_u'))
 
   const [tasks, setTasks] = useState([])
   // /next has no task left for the caller: 'done' when they annotated
@@ -3078,7 +3087,7 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
             </div>
           </Card>
 
-          {ProjectLmsActivities && (
+          {ProjectLmsActivities && (staffView || ltiLanding) && (
             <ProjectLmsActivities projectId={currentProject.id} />
           )}
 
@@ -3155,7 +3164,7 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
                     </dd>
                   </div>
                 )}
-              {ProjectStatisticsExtended && (
+              {ProjectStatisticsExtended && staffView && (
                 <ProjectStatisticsExtended project={currentProject} />
               )}
               <div className="flex justify-between">
@@ -3317,48 +3326,54 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
       </div>
 
       {/* Footer-CTA-driven modals. Mounted at the page level so they're
-          decoupled from any sub-component that also opens its own copy. */}
-      <GenerationControlModal
-        isOpen={showGenerationStartModal}
-        projectId={projectId || undefined}
-        models={
-          (currentProject as any)?.generation_config?.selected_configuration
-            ?.models ||
-          (currentProject as any)?.llm_model_ids ||
-          []
-        }
-        defaultSelectedModels={
-          (currentProject as any)?.generation_config?.selected_configuration
-            ?.models ||
-          (currentProject as any)?.llm_model_ids ||
-          []
-        }
-        project={currentProject as any}
-        onClose={() => setShowGenerationStartModal(false)}
-        onSuccess={() => {
-          setShowGenerationStartModal(false)
-          if (projectId) fetchProject(projectId)
-        }}
-      />
-      <EvaluationControlModal
-        isOpen={showEvaluationStartModal}
-        projectId={projectId || undefined}
-        evaluationConfigs={evaluationConfigs
-          .filter((e: any) => e.enabled)
-          .map((e: any) => ({
-            id: e.id,
-            metric: e.metric,
-            display_name: e.display_name,
-            prediction_fields: e.prediction_fields,
-            reference_fields: e.reference_fields,
-            metric_parameters: e.metric_parameters,
-          }))}
-        modelName={customJudgeNames}
-        onClose={() => setShowEvaluationStartModal(false)}
-        onSuccess={() => {
-          setShowEvaluationStartModal(false)
-        }}
-      />
+          decoupled from any sub-component that also opens its own copy.
+          Only staff can start a run, and the dialogs load the billing
+          options as they mount, which a participant may not read. */}
+      {staffView && (
+        <>
+          <GenerationControlModal
+            isOpen={showGenerationStartModal}
+            projectId={projectId || undefined}
+            models={
+              (currentProject as any)?.generation_config?.selected_configuration
+                ?.models ||
+              (currentProject as any)?.llm_model_ids ||
+              []
+            }
+            defaultSelectedModels={
+              (currentProject as any)?.generation_config?.selected_configuration
+                ?.models ||
+              (currentProject as any)?.llm_model_ids ||
+              []
+            }
+            project={currentProject as any}
+            onClose={() => setShowGenerationStartModal(false)}
+            onSuccess={() => {
+              setShowGenerationStartModal(false)
+              if (projectId) fetchProject(projectId)
+            }}
+          />
+          <EvaluationControlModal
+            isOpen={showEvaluationStartModal}
+            projectId={projectId || undefined}
+            evaluationConfigs={evaluationConfigs
+              .filter((e: any) => e.enabled)
+              .map((e: any) => ({
+                id: e.id,
+                metric: e.metric,
+                display_name: e.display_name,
+                prediction_fields: e.prediction_fields,
+                reference_fields: e.reference_fields,
+                metric_parameters: e.metric_parameters,
+              }))}
+            modelName={customJudgeNames}
+            onClose={() => setShowEvaluationStartModal(false)}
+            onSuccess={() => {
+              setShowEvaluationStartModal(false)
+            }}
+          />
+        </>
+      )}
     </div>
   )
 }
