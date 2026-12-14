@@ -367,7 +367,8 @@ def serialize_task_evaluation(
         "created_by": te.created_by,
         # How a submitted answer's grading came about (submit / regrade /
         # batch / gap_fill, core 2.101); None for a model generation's row, a
-        # human grading and rows written before 2.101.
+        # human grading and rows written before 2.101 (but re-grades and
+        # teacher-released batch rows, migration 187).
         "grading_origin": getattr(te, "grading_origin", None),
         "created_at": _isoformat(te.created_at),
     }

@@ -128,7 +128,8 @@ RELEASE_VALUE_KEY = "platform_value"
 #: a gap: the run's finalize decides that once and stores ``gap_fill``
 #: (``tasks._settle_batch_rows``), so the row is the student's grade from
 #: then on. A model generation's row, a human grading and a row written
-#: before 2.101 have none.
+#: before 2.101 have none, except a re-grade run's row and a batch row a
+#: teacher released, which migration 187 gave ``regrade`` and ``batch``.
 ORIGIN_SUBMIT = "submit"
 ORIGIN_REGRADE = "regrade"
 ORIGIN_BATCH = "batch"
