@@ -40,6 +40,26 @@ class JudgeFailedError(RuntimeError):
         self.error_type = error_type
 
 
+def _immediate_judge_context(
+    db, project_id, task_data, params, *, include_korrekturhinweise=True
+) -> str:
+    """The ``{context}`` block of a grading on submit: the bulk cells'
+    builder, with the case facts found where the config or the project's
+    generation prompts put them (``shared/case_facts.py``)."""
+    from case_facts import configured_facts_field, prompt_facts_paths
+    from evaluation.cell_evaluator import (
+        _build_judge_context,
+        _project_generation_config,
+    )
+
+    return _build_judge_context(
+        task_data,
+        facts_field=configured_facts_field(params),
+        prompt_paths=prompt_facts_paths(_project_generation_config(db, project_id)),
+        include_korrekturhinweise=include_korrekturhinweise,
+    )
+
+
 def _evaluate_llm_judge_single_impl(
     db, record_id, immediate_eval_id, project_id, task_id,
     annotation_id, user_id, field_name, metric_type, prediction,
@@ -203,15 +223,15 @@ def _evaluate_llm_judge_single_impl(
         # The same {context} block the bulk cell paths build: case text,
         # exam parts, and (outside rubric mode) the author's grading hints.
         from evaluation.cell_evaluator import (
-            _build_judge_context,
             _multidim_row_passed,
             _project_eval_config,
             _rubric_text_for,
             _stamp_rubric_result,
         )
 
-        judge_context = _build_judge_context(
-            task_data, include_korrekturhinweise=task_rubric is None
+        judge_context = _immediate_judge_context(
+            db, project_id, task_data, params,
+            include_korrekturhinweise=task_rubric is None,
         )
         if task_rubric is not None:
             # Bind the rendered rubric so the grading template's
@@ -322,12 +342,19 @@ def _evaluate_llm_judge_single_impl(
     # makes internally per (sample, criterion). The previous code called
     # llm_judge.evaluate_single(...) which never existed on LLMJudgeEvaluator
     # and would crash any non-Falllösung llm_judge metric in immediate-eval.
+    # The same case context and task data the bulk cell paths pass.
+    from project_models import Task as ProjectTask
+
+    single_task_row = db.query(ProjectTask).filter(ProjectTask.id == task_id).first()
+    single_task_data = getattr(single_task_row, "data", None)
+    if not isinstance(single_task_data, dict):
+        single_task_data = {}
     raw = llm_judge._evaluate_single_criterion(
-        context="",
+        context=_immediate_judge_context(db, project_id, single_task_data, params),
         ground_truth=reference,
         prediction=prediction,
         criterion=criterion,
-        task_data={},
+        task_data=single_task_data,
     )
     if raw is None or raw.get("error") or "score" not in raw:
         err_msg = (

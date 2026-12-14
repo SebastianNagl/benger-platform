@@ -14,6 +14,27 @@ const configs = [
 ]
 
 describe('describeEvaluationConfigWarning', () => {
+  it('phrases a judge that would grade without the case facts', () => {
+    expect(
+      describeEvaluationConfigWarning(
+        {
+          code: 'judge_without_facts',
+          config_id: 'cfg1',
+          metric: 'llm_judge_falloesung',
+          tasks_checked: 20,
+          tasks_without_facts: 20,
+          facts_field: null,
+          selectors: ['Fall'],
+          message: 'English from the server',
+        },
+        configs,
+        t,
+      ),
+    ).toBe(
+      'evaluationBuilder.warnings.judgeWithoutFacts {"name":"Bewertungsbogen","fields":"Fall","count":20,"total":20}',
+    )
+  })
+
   it('phrases a model-side config in a project of answers from its fields', () => {
     expect(
       describeEvaluationConfigWarning(

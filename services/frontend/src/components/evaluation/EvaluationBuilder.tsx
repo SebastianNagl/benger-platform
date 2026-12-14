@@ -896,6 +896,20 @@ export function EvaluationBuilder({
             referenceOptions={referenceOptions}
             selectedFields={shownFields('reference_fields')}
             onFieldToggle={handleFieldToggle}
+            factsField={
+              newEvaluation.metric.startsWith('llm_judge_')
+                ? {
+                    value: newEvaluation.metric_parameters.facts_field,
+                    onChange: (field) =>
+                      setNewEvaluation((prev) => {
+                        const metricParameters = { ...prev.metric_parameters }
+                        if (field) metricParameters.facts_field = field
+                        else delete metricParameters.facts_field
+                        return { ...prev, metric_parameters: metricParameters }
+                      }),
+                  }
+                : undefined
+            }
           />
         )
 

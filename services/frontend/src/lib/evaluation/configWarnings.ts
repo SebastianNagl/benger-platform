@@ -15,6 +15,9 @@ export interface EvaluationConfigWarning {
   generations?: number
   annotations?: number
   selectors?: string[]
+  tasks_checked?: number
+  tasks_without_facts?: number
+  facts_field?: string | null
   message?: unknown
 }
 
@@ -51,6 +54,14 @@ export function describeEvaluationConfigWarning(
       name,
       fields,
       count: warning.generations ?? 0,
+    })
+  }
+  if (warning.code === 'judge_without_facts') {
+    return t('evaluationBuilder.warnings.judgeWithoutFacts', {
+      name,
+      fields: selectors.join(', '),
+      count: warning.tasks_without_facts ?? 0,
+      total: warning.tasks_checked ?? 0,
     })
   }
   return typeof warning.message === 'string' ? warning.message : ''

@@ -408,6 +408,41 @@ describe('EvaluationBuilder wizard step rendering', () => {
         screen.getByText('evaluationBuilder.fields.multipleReferencesTitle'),
       ).toBeInTheDocument()
     })
+
+    it('offers no facts field to a metric without an LLM judge', async () => {
+      const user = userEvent.setup()
+      await openWizardToStep(user, 'bleu', 'reference_fields')
+
+      expect(
+        screen.queryByTestId('evaluation-facts-field'),
+      ).not.toBeInTheDocument()
+    })
+
+    it('saves the case-facts field chosen for an LLM judge', async () => {
+      const user = userEvent.setup()
+      const onChange = jest.fn()
+      await openWizardToStep(user, 'llm_judge_classic', 'reference_fields', {
+        ...defaultProps,
+        onEvaluationsChange: onChange,
+      })
+
+      const factsField = screen.getByTestId('evaluation-facts-field')
+      expect(factsField).toHaveValue('__auto__')
+      await user.click(screen.getAllByRole('checkbox')[0])
+      fireEvent.change(factsField, { target: { value: 'human_answer' } })
+      await user.click(screen.getByTestId('wizard-next-button'))
+      await user.click(screen.getByTestId('wizard-next-button'))
+      await user.click(screen.getByTestId('wizard-save-button'))
+
+      expect(onChange).toHaveBeenCalledWith([
+        expect.objectContaining({
+          metric: 'llm_judge_classic',
+          metric_parameters: expect.objectContaining({
+            facts_field: 'human_answer',
+          }),
+        }),
+      ])
+    })
   })
 
   // ==================== PARAMETERS STEP - BLEU ====================

@@ -2005,6 +2005,16 @@ export function EvaluationResults({
                       })}
                     </span>
                   )}
+                  {(evaluation.gradings_without_facts ?? 0) > 0 && (
+                    <span
+                      className="text-zinc-500 dark:text-zinc-400"
+                      data-testid="run-gradings-without-facts"
+                    >
+                      {t('evaluation.multiFieldResults.gradingsWithoutFacts', {
+                        count: evaluation.gradings_without_facts,
+                      })}
+                    </span>
+                  )}
                 </div>
                 <span className="text-zinc-500 dark:text-zinc-400">
                   ID: {evaluation.evaluation_id.slice(0, 8)}...

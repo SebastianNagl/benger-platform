@@ -902,3 +902,36 @@ describe('Cell re-evaluation', () => {
     ).not.toBeInTheDocument()
   })
 })
+
+// ====================================================================
+// Run card: judge gradings without the case facts
+// ====================================================================
+
+describe('run card count of gradings without the case facts', () => {
+  it('shows the count when the run graded without facts', async () => {
+    mockGetProjectEvaluationResults.mockResolvedValue(
+      makeProjectResults([makeEvaluation({ gradings_without_facts: 3 })]),
+    )
+    mockGetProjectResultsByTaskModel.mockResolvedValue(emptyTaskModelData)
+
+    render(<EvaluationResults projectId="p1" />)
+
+    expect(
+      await screen.findByTestId('run-gradings-without-facts'),
+    ).toHaveTextContent('evaluation.multiFieldResults.gradingsWithoutFacts')
+  })
+
+  it('stays quiet for a run that had the facts', async () => {
+    mockGetProjectEvaluationResults.mockResolvedValue(
+      makeProjectResults([makeEvaluation({ gradings_without_facts: 0 })]),
+    )
+    mockGetProjectResultsByTaskModel.mockResolvedValue(emptyTaskModelData)
+
+    render(<EvaluationResults projectId="p1" />)
+
+    await screen.findAllByText('Exact Match')
+    expect(
+      screen.queryByTestId('run-gradings-without-facts'),
+    ).not.toBeInTheDocument()
+  })
+})
