@@ -733,7 +733,7 @@ async def _failed_generation_cells(db, project_id: str) -> dict:
     prompt structure) counts, so a cell answered by a later run is no
     failure; of several failed structures of one (task, model) the newest
     is named. ``finish_reason`` and ``truncated`` come from the failed call
-    (``failure_details``, migration 187), None for older rows.
+    (``failure_details``, migration 188), None for older rows.
     """
     from sqlalchemy.orm import aliased
 

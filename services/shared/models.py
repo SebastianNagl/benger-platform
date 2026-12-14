@@ -2170,7 +2170,7 @@ class ResponseGeneration(Base):
     # un-revoked. See generation_revoke.py.
     dispatch_epoch = Column(Integer, default=0, nullable=False, server_default=text("0"))
     error_message = Column(Text, nullable=True)  # Error message if failed
-    # Migration 187: what the provider reported for the call that failed the
+    # Migration 188: what the provider reported for the call that failed the
     # job (a failed trial writes no generations row): finish_reason,
     # truncated, max_tokens, usage (token counts incl. reasoning_tokens and
     # cost_usd, None when the call reported none), reasoning_chars,

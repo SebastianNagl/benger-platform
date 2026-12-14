@@ -168,7 +168,7 @@ def serialize_response_generation_row(rg) -> dict:
         "runs_completed": rg.runs_completed,
         "runs_failed": rg.runs_failed,
         "error_message": rg.error_message,
-        # What the call that failed the job reported (migration 187).
+        # What the call that failed the job reported (migration 188).
         "failure_details": rg.failure_details,
         "failure_reasoning": rg.failure_reasoning,
         "result": rg.result,

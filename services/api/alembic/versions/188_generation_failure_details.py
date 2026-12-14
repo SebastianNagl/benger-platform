@@ -21,8 +21,8 @@ existing generation indexes all lead with task_id.
 
 Idempotent: a column or index is added only when missing.
 
-Revision ID: 187_generation_failure_details
-Revises: 186_llm_leaderboard_project_stats
+Revision ID: 188_generation_failure_details
+Revises: 187_legacy_grading_origin
 """
 
 import sqlalchemy as sa
@@ -30,8 +30,8 @@ from sqlalchemy import inspect
 
 from alembic import op
 
-revision = "187_generation_failure_details"
-down_revision = "186_llm_leaderboard_project_stats"
+revision = "188_generation_failure_details"
+down_revision = "187_legacy_grading_origin"
 branch_labels = None
 depends_on = None
 
