@@ -146,7 +146,7 @@ test.describe('Profile Confirmation - API', () => {
       await new Promise((r) => setTimeout(r, 1000))
 
       // Fetch notifications via cookie auth
-      const resp = await fetch('/api/notifications/?limit=100', {
+      const resp = await fetch('/api/notifications?limit=100', {
         credentials: 'include',
       })
       if (!resp.ok)

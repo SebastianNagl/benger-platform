@@ -3633,6 +3633,8 @@
     }
   },
   "common": {
+    "showMore": "Afficher plus",
+    "showLess": "Afficher moins",
     "loading": "Chargement...",
     "saving": "Enregistrement...",
     "error": "Erreur",
@@ -4256,6 +4258,11 @@
     "failedToLoadOrganizations": "Impossible de charger les organisations"
   },
   "evaluation": {
+    "cutCopy": {
+      "label": "abrégé",
+      "open": "ouvrir la réponse complète",
+      "hint": "Seuls les 1 000 premiers caractères sont enregistrés ; le texte complet a été évalué."
+    },
     "title": "Tableau de bord des évaluations",
     "accessDenied": "Accès refusé",
     "noMethodsConfigured": "Aucune méthode d'évaluation configurée",
@@ -4819,6 +4826,7 @@
       "notPassedCount": "{count} non réussis",
       "erroredCount": "{count} en erreur (non évalués)",
       "skippedCount": "{count} ignorés",
+      "gradingsWithoutFacts": "{count} évalué(s) sans les faits du cas",
       "completedAgo": "Terminé {time}",
       "startedAgo": "Démarré {time}",
       "unknown": "Inconnu",
@@ -4999,8 +5007,6 @@
       "timeMs": "Durée (ms)",
       "details": "Détails",
       "filterPlaceholder": "Filtrer par nom de champ...",
-      "showMore": "Afficher plus",
-      "showLess": "Afficher moins",
       "empty": "Aucun contenu",
       "consistency": "Cohérence",
       "allStatus": "Tous les statuts",
@@ -5685,7 +5691,12 @@
       },
       "referenceFields": {
         "title": "Choisir les champs de référence",
-        "description": "Choisissez les champs de vérité terrain pour la comparaison. Plusieurs références sont prises en charge."
+        "description": "Choisissez les champs de vérité terrain pour la comparaison. Plusieurs références sont prises en charge.",
+        "factsField": {
+          "label": "Faits du cas pour le juge LLM",
+          "auto": "Automatique",
+          "description": "Le champ de la tâche qui contient les faits du cas que le juge voit lors de l'évaluation. Automatique prend le champ que le prompt de génération insère, sinon sachverhalt, aufgabe, text ou input."
+        }
       },
       "parameters": {
         "title": "Configurer les paramètres",
@@ -5720,7 +5731,8 @@
     "warnings": {
       "noReferenceFields": "« {name} » n'a aucun champ de référence et n'évalue donc rien. Choisissez-en un, par exemple task.musterloesung.",
       "modelSideWithoutGenerations": "« {name} » évalue des réponses de modèles{fields}, mais ce projet n'en contient aucune. Il contient {count} réponse(s) soumise(s). Pour les évaluer, choisissez un champ humain comme human:loesung ou __all_human__.",
-      "humanSideWithoutAnswers": "« {name} » évalue des réponses soumises{fields}, mais ce projet n'en contient aucune. Il contient {count} réponse(s) de modèle. Pour les évaluer, choisissez un champ de modèle comme __all_model__."
+      "humanSideWithoutAnswers": "« {name} » évalue des réponses soumises{fields}, mais ce projet n'en contient aucune. Il contient {count} réponse(s) de modèle. Pour les évaluer, choisissez un champ de modèle comme __all_model__.",
+      "judgeWithoutFacts": "Le juge de « {name} » ne verrait aucun fait du cas pour {count} des {total} tâches vérifiées, alors qu'elles contiennent {fields}. Choisissez le champ des faits du cas à l'étape des références de la méthode."
     },
     "parameters": {
       "answerType": "Type de réponse",

@@ -266,6 +266,14 @@ workers:
   # under the 6Gi limit; raising it lets peak drift back up under embedding
   # loads.
   maxTasksPerChild: 20
+  # Optional --max-memory-per-child in KiB (Celery compares each fork's peak
+  # RSS after every task and replaces a fork above it). Unset here, so the
+  # bulk pool recycles only by task count; an environment that sets it (e.g.
+  # 2000000, about 1.9 GiB) also recycles a fork that grew under an embedding
+  # load before the next task can push the pod toward its memory limit. Keep
+  # it well below (limit - main process) / concurrency. Same key as
+  # workerPools.<pool>.maxMemoryPerChildKb.
+  maxMemoryPerChildKb: null
   # Seconds the kubelet waits after SIGTERM before SIGKILL (audit E9). Celery's
   # warm shutdown finishes the running tasks; killed mid-task, an acks_late
   # evaluation cell only comes back after the 7200 s Redis visibility timeout
@@ -519,9 +527,9 @@ workerPools:
   # Memory budget. Forks keep their peak RSS after a task, and
   # --max-memory-per-child compares that peak (ru_maxrss) after each task. The
   # pod must fit: main process (~200 MB) + every fork at the recycle threshold
-  # + the growth of a running task + two overlapping probe imports (~180 MB
-  # each, `celery inspect ping` re-imports tasks.py). Keep the threshold well
-  # below (limit - main - probes) / concurrency.
+  # + the growth of a running task. The probes no longer import tasks.py (they
+  # read a heartbeat file, see benger.workerProbes), so they add nothing. Keep
+  # the threshold well below (limit - main) / concurrency.
   aux:
     enabled: true
     queues: [emails]
@@ -529,15 +537,15 @@ workerPools:
     concurrency: 2
     prefetchMultiplier: 4
     maxTasksPerChild: 200
-    maxMemoryPerChildKb: 350000  # ~340 MB; 200 + 2*(340+50) + 360 = ~1340 MB
-    # CPU limit 1000m, not 500m: both probes spawn `celery inspect ping`, a
-    # fresh import of tasks.py, inside this cgroup. At 500m one such import
-    # took 44 s on prod (2026-11-11, against 5 s in the `fast` pool at 1000m)
-    # and the liveness probe allows 25 s, so the pod failed five probes in a
-    # row and was restarted after nearly every deploy: 18 restarts over 14
-    # pods in 7 days, while the pools at 1000m had none. The request stays at
-    # 50m, so nothing more is reserved on the node. The floor is enforced by
-    # services/workers/scripts/check_celery_queue_pools.py.
+    maxMemoryPerChildKb: 350000  # ~340 MB; 200 + 2*(340+50) = ~980 MB
+    # CPU limit 1000m, not 500m: when both probes still spawned `celery
+    # inspect ping`, a fresh import of tasks.py inside this cgroup, one such
+    # import took 44 s on prod at 500m (2026-11-11, against 5 s in the `fast`
+    # pool at 1000m) and the pod was restarted after nearly every deploy. The
+    # probes now read a heartbeat file (benger.workerProbes) and the floor
+    # check in services/workers/scripts/check_celery_queue_pools.py is down to
+    # 200m; the limit stays until the pool is resized deliberately. The
+    # request stays at 50m, so nothing more is reserved on the node.
     resources:
       limits:
         cpu: 1000m
@@ -551,7 +559,7 @@ workerPools:
   # pool so an end-of-exam burst of uploads never occupies the `fast` slots
   # that instant grading needs. Page decoding (Pillow/pdfium) is the memory
   # peak: one 12 MP photo is ~40 MB decoded, a job decodes one page at a time.
-  # Budget: 200 + 3 * (350 + 50) + 360 = ~1760 MB against 2Gi.
+  # Budget: 200 + 3 * (350 + 50) = ~1400 MB against 2Gi.
   ocr:
     enabled: true
     queues: [ocr]
@@ -575,7 +583,7 @@ workerPools:
   # took invitation mail down with it. A maintenance OOM can no longer stop
   # mail. Concurrency 1 keeps the budget small; the beat tasks are short apart
   # from recompute_aggregates (~5 min), and nothing here has a user waiting.
-  # Budget: 200 + (400 + 150) + 360 = ~1110 MB against 1536Mi.
+  # Budget: 200 + (400 + 150) = ~750 MB against 1536Mi.
   maintenance:
     enabled: true
     queues: [maintenance]

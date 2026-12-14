@@ -1269,6 +1269,7 @@ export class EvaluationsClient extends BaseApiClient {
       cells_completed: number
       cells_total: number | null
       failures_by_reason: Record<string, number> | null
+      gradings_without_facts?: number
       error_message: string | null
       evaluation_configs: Array<{
         id: string

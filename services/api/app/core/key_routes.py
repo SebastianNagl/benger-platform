@@ -298,6 +298,15 @@ PLATFORM_RULES: List[KeyRule] = _flatten(
         # Notification texts name the project they come from (a grading in
         # a project, a new project of the organization). The counts, the
         # preferences and marking as read stay neutral.
+        # The list answers with and without the trailing slash; both forms
+        # need this rule, or the slashless one falls to the neutral area
+        # below and a project-restricted key reads every project's texts.
+        allow(
+            "/api/notifications",
+            "account:read",
+            methods="read",
+            note="notification texts with project titles and ids",
+        ),
         allow(
             "/api/notifications/",
             "account:read",

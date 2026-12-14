@@ -256,6 +256,57 @@ securityContext:
 {{- end -}}
 
 {{/*
+Startup, liveness and readiness probes of a Celery worker container (the bulk
+pool in deployment-workers.yaml and every workerPools entry).
+
+All three run scripts/worker_healthcheck.sh, which passes while the heartbeat
+file is at most 60 s old. The LivenessHeartbeat consumer bootstep
+(services/workers/worker_liveness.py) touches that file every 10 s from the
+worker's main event loop, the loop that used to answer `celery inspect ping`.
+It removes the file when the worker boots, creates it only once the broker
+connection and the task consumer are up, and removes it again when the broker
+connection is lost. Prefork children run the tasks, so a long task never
+delays the touch; a wedged main loop or a lost broker connection does.
+
+The probes used to run `celery -A tasks inspect ping`, a fresh import of
+tasks.py in the pod's cgroup on every probe: several CPU-seconds and a few
+hundred MiB per check, about two full cores of the node around the clock, and
+under CPU throttling an import slow enough to fail the probe and restart a
+healthy pod. The script costs a few milliseconds.
+
+The startup probe holds liveness and readiness back until the worker's first
+heartbeat, which follows the import of tasks.py and the broker connection
+(seconds on a normal boot); 60 x 10 s leaves the same ten minutes the import
+probe it replaced allowed. Liveness then restarts a worker whose main loop
+stalled for about five minutes (5 x 60 s on top of the 60 s file age), long
+enough to ride out a node stall; readiness reports it after about 90 s. The
+kubelet stops liveness probes once the pod is being deleted, so the warm
+shutdown (which removes the file) is never cut short by them.
+*/}}
+{{- define "benger.workerProbes" -}}
+startupProbe:
+  exec:
+    command: ["sh", "/app/scripts/worker_healthcheck.sh"]
+  initialDelaySeconds: 10
+  periodSeconds: 10
+  timeoutSeconds: 10
+  failureThreshold: 60
+livenessProbe:
+  exec:
+    command: ["sh", "/app/scripts/worker_healthcheck.sh"]
+  periodSeconds: 60
+  timeoutSeconds: 10
+  failureThreshold: 5
+readinessProbe:
+  exec:
+    command: ["sh", "/app/scripts/worker_healthcheck.sh"]
+  periodSeconds: 30
+  timeoutSeconds: 10
+  failureThreshold: 3
+  successThreshold: 1
+{{- end -}}
+
+{{/*
 Hugging Face cache environment for the Celery worker containers (audit E10).
 The worker image bakes the embedding models into HF_HOME at build time, and
 HF_HUB_OFFLINE=1 stops the libraries from contacting the Hub at runtime, so a

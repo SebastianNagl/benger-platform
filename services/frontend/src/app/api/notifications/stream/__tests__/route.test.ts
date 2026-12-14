@@ -44,7 +44,7 @@ describe('SSE Notification Stream Route - Business Logic', () => {
       await GET(request)
 
       expect(mockFetch).toHaveBeenCalledWith(
-        'http://localhost:8001/api/notifications/stream/',
+        'http://localhost:8001/api/notifications/stream',
         expect.any(Object),
       )
     })
@@ -75,7 +75,7 @@ describe('SSE Notification Stream Route - Business Logic', () => {
       await GET(request)
 
       expect(mockFetch).toHaveBeenCalledWith(
-        'http://api:8000/api/notifications/stream/',
+        'http://api:8000/api/notifications/stream',
         expect.any(Object),
       )
     })
@@ -106,7 +106,7 @@ describe('SSE Notification Stream Route - Business Logic', () => {
       await GET(request)
 
       expect(mockFetch).toHaveBeenCalledWith(
-        'http://benger-api:8000/api/notifications/stream/',
+        'http://benger-api:8000/api/notifications/stream',
         expect.any(Object),
       )
     })
@@ -137,7 +137,7 @@ describe('SSE Notification Stream Route - Business Logic', () => {
       await GET(request)
 
       expect(mockFetch).toHaveBeenCalledWith(
-        'http://benger-api:8000/api/notifications/stream/',
+        'http://benger-api:8000/api/notifications/stream',
         expect.any(Object),
       )
     })
@@ -167,7 +167,7 @@ describe('SSE Notification Stream Route - Business Logic', () => {
       await GET(request)
 
       expect(mockFetch).toHaveBeenCalledWith(
-        'http://api:8000/api/notifications/stream/',
+        'http://api:8000/api/notifications/stream',
         expect.any(Object),
       )
     })
@@ -992,7 +992,7 @@ describe('SSE Notification Stream Route - Business Logic', () => {
       await GET(request)
 
       expect(mockFetch).toHaveBeenCalledWith(
-        'http://custom-api:9000/api/notifications/stream/',
+        'http://custom-api:9000/api/notifications/stream',
         expect.any(Object),
       )
 

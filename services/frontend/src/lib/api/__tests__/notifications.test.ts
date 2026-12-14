@@ -33,10 +33,7 @@ jest.mock('../base', () => ({
       // Mock notifications list
       if (
         method === 'GET' &&
-        (url === '/notifications/' ||
-          url.startsWith('/notifications/?') ||
-          url === '/api/notifications/' ||
-          url.startsWith('/api/notifications/?'))
+        (url === '/notifications' || url.startsWith('/notifications?'))
       ) {
         return [
           {

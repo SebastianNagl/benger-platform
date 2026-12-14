@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 import extensions
 from app.core.authorization import Permission, auth_service
 from auth_module import User, require_user
+from case_facts import FACTS_FIELD_PARAM
 from database import get_async_db, get_db
 from grade_scale_history import GRADE_SCALE_KEY, apply_grade_scale_write
 from feature_flags.deps import flag_on_sync
@@ -486,6 +487,83 @@ def collect_evaluation_config_data_warnings(db: Session, project_id: str, eval_c
                 # warning in its own language instead of showing `message`.
                 "selectors": fields,
                 "message": message,
+            }
+        )
+    return warnings
+
+
+# Tasks a save checks for judges that would grade without the case facts.
+FACTS_WARNING_SAMPLE_SIZE = 20
+
+
+def collect_evaluation_config_facts_warnings(db: Session, project, eval_configs_list) -> list:
+    """LLM judges that would grade without the case facts.
+
+    A judge that shows the facts (``case_facts.judge_uses_facts``) but finds
+    none for a task that carries a facts-like field (``fall``, ``angabe``,
+    ...) grades blind: ZJS Fälle kept its facts under ``Aufgabe`` and every
+    Falllösung prompt said "(Kein Sachverhalt angegeben)". Checked on the
+    first tasks of the project with the same resolution the worker uses (the
+    config's facts field, the generation prompt's fields, the fallback
+    keys). Data-dependent, so a warning like
+    :func:`collect_evaluation_config_data_warnings`, never a 422; the run
+    counts the gradings it still builds without facts.
+    """
+    from case_facts import (
+        configured_facts_field,
+        judge_uses_facts,
+        missing_facts_fields,
+        prompt_facts_paths,
+    )
+    from project_models import Task
+
+    if not isinstance(eval_configs_list, list):
+        return []
+    judges = [
+        cfg
+        for cfg in eval_configs_list
+        if isinstance(cfg, dict) and cfg.get("enabled") is not False and judge_uses_facts(cfg)
+    ]
+    if not judges:
+        return []
+    tasks = (
+        db.query(Task)
+        .filter(Task.project_id == project.id)
+        .order_by(Task.inner_id)
+        .limit(FACTS_WARNING_SAMPLE_SIZE)
+        .all()
+    )
+    task_data = [t.data for t in tasks if isinstance(t.data, dict)]
+    if not task_data:
+        return []
+    prompt_paths = prompt_facts_paths(project.generation_config)
+
+    warnings: list = []
+    for cfg in judges:
+        blind = [missing_facts_fields(data, cfg, prompt_paths) for data in task_data]
+        fields = sorted({field for found in blind for field in found})
+        without = sum(1 for found in blind if found)
+        if not without:
+            continue
+        facts_field = configured_facts_field(cfg.get("metric_parameters"))
+        metric = cfg.get("metric") or ""
+        warnings.append(
+            {
+                "config_id": cfg.get("id"),
+                "metric": metric,
+                "code": "judge_without_facts",
+                "tasks_checked": len(task_data),
+                "tasks_without_facts": without,
+                "facts_field": facts_field,
+                # The task fields that look like the facts, for the client's
+                # own phrasing of the warning.
+                "selectors": fields,
+                "message": (
+                    f"evaluation '{_config_label(cfg)}' ({metric}): the judge would see no "
+                    f"case facts for {without} of {len(task_data)} checked tasks, although "
+                    f"they have {', '.join(fields)}. Choose the facts field in the "
+                    f"evaluation's reference step (metric_parameters.{FACTS_FIELD_PARAM})."
+                ),
             }
         )
     return warnings
@@ -1039,6 +1117,9 @@ def update_project_evaluation_config(
             warnings += collect_evaluation_config_data_warnings(
                 db, project_id, eval_configs_list
             )
+            warnings += collect_evaluation_config_facts_warnings(
+                db, project, eval_configs_list
+            )
         except Exception:
             logger.exception(
                 f"[evaluation-config {project_id}] could not check the saved configs "
@@ -1046,14 +1127,15 @@ def update_project_evaluation_config(
             )
         for warning in warnings:
             logger.warning(
-                f"[evaluation-config {project_id}] saved with a config that will "
-                f"grade nothing: {warning['message']}"
+                f"[evaluation-config {project_id}] saved with a warning: "
+                f"{warning['message']}"
             )
         return {
             "message": "Evaluation configuration updated successfully",
             "config": merged,
             # Non-blocking: the save succeeded, but these configs will grade
-            # nothing as written. Additive, so existing clients ignore it.
+            # nothing, or grade without the case facts, as written. Additive,
+            # so existing clients ignore it.
             "warnings": warnings,
         }
 

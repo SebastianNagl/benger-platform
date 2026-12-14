@@ -57,6 +57,20 @@ describe('NotificationsClient - additional function coverage', () => {
     })
   })
 
+  // Next.js answers `/api/notifications/` with a 308 to the slashless path,
+  // so a trailing slash here cost the browser a redirect on every poll.
+  describe('getNotifications', () => {
+    it('requests the list without a trailing slash', async () => {
+      const result: any = await client.getNotifications()
+      expect(result.url).toBe('/notifications')
+    })
+
+    it('puts the query string right after the path', async () => {
+      const result: any = await client.getNotifications('limit=10&offset=0')
+      expect(result.url).toBe('/notifications?limit=10&offset=0')
+    })
+  })
+
   describe('sendTestDigest', () => {
     it('calls post with correct endpoint', async () => {
       const result: any = await client.sendTestDigest()

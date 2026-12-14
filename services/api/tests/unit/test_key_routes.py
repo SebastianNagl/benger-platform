@@ -153,6 +153,7 @@ def test_student_reads_are_not_neutral():
         ("GET", "/api/reports"),
         ("GET", "/api/leaderboards/llm-models/gpt-4o"),
         ("GET", "/api/leaderboards/llm-models/openai/gpt-4o/projects"),
+        ("GET", "/api/notifications"),
         ("GET", "/api/notifications/"),
         ("GET", "/api/notifications/groups"),
         ("GET", "/api/notifications/stream"),

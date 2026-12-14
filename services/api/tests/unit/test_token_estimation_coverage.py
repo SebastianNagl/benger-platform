@@ -503,3 +503,46 @@ class TestJudgeContext:
         assert ctx.startswith("SV\n\n## Bearbeitervermerk\n\nBV\n\n")
         assert ctx.endswith("(vom Aufgabensteller):\nKH")
         assert "Zusatzmaterial" not in ctx
+
+    def test_finds_the_facts_where_the_worker_does(self):
+        # ZJS Fälle keeps the facts under Aufgabe (shared/case_facts.py).
+        assert te._judge_context({"Aufgabe": "Der Fall.", "Musterlösung": "M"}) == "Der Fall."
+        # The config's facts field wins; then the generation prompt's field.
+        data = {"sachverhalt": "Kurz.", "fall": "Der lange Fall.", "Langtext": "Angabe."}
+        assert te._judge_context(data, facts_field="langtext") == "Angabe."
+        assert te._judge_context(data, prompt_paths=["fall"]) == "Der lange Fall."
+
+
+@pytest.mark.integration
+class TestSampleJudgeCallsCaseFacts:
+    def test_context_reads_the_field_of_the_generation_prompt(self, test_db, test_users):
+        user_id = test_users[0].id
+        project = _make_project(test_db, user_id)
+        project.generation_config = {
+            "prompt_structures": {
+                "s1": {
+                    "instruction_prompt": {
+                        "template": "{{course}}\n{{fall}}",
+                        "fields": {"course": "$lexam_course", "fall": "$fall"},
+                    }
+                }
+            }
+        }
+        _make_task(
+            test_db, project.id, user_id, 1,
+            {"fall": "Der Fall mit allen Tatsachen.", "lexam_course": "Civil Law", "loesung": "L"},
+        )
+        test_db.flush()
+
+        samples = te.sample_judge_calls(
+            db=test_db,
+            project_id=project.id,
+            configs=[{
+                "metric": "llm_judge_custom",
+                "prediction_fields": ["__all_model__"],
+                "reference_fields": ["loesung"],
+                "metric_parameters": {"custom_prompt_template": "SV: {context}"},
+            }],
+        )
+
+        assert [text for text, *_ in samples] == ["SV: Der Fall mit allen Tatsachen."]

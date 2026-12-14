@@ -16,6 +16,7 @@ from evaluation_run_models import (  # noqa: E402
     run_judge_model_ids,
     without_moverscore_corpora,
 )
+from case_facts import GRADINGS_WITHOUT_FACTS_KEY  # noqa: E402
 from metric_values import run_metric_scores  # noqa: E402
 from routers.evaluations.helpers import run_cells_completed, run_cells_total  # noqa: E402
 from routers.evaluations.results._common import _coerce_metric_value  # noqa: E402,F401
@@ -409,6 +410,11 @@ async def get_project_evaluation_results(
                     "cells_total": run_cells_total(evaluation),
                     "failures_by_reason": (evaluation.eval_metadata or {}).get(
                         "failures_by_reason"
+                    ),
+                    # Judge gradings that saw no case facts although the task
+                    # had a facts-like field (shared/case_facts.py).
+                    "gradings_without_facts": (evaluation.eval_metadata or {}).get(
+                        GRADINGS_WITHOUT_FACTS_KEY, 0
                     ),
                     "error_message": evaluation.error_message,
                     "evaluation_configs": eval_configs,

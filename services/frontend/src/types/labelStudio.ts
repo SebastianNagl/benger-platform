@@ -313,6 +313,9 @@ export interface Task {
   // Distinct model ids that produced generations for this task — drives the
   // per-task "all generations" modal (one tab per model).
   generation_models?: string[]
+  // Display names of those models by id (a custom model's id is a random
+  // custom-<uuid>); a model the catalog does not list has no entry.
+  generation_model_names?: Record<string, string>
 
   // BenGER specific
   llm_responses?: Record<string, any>

@@ -2,16 +2,26 @@
  * ReferenceFieldsStep — wizard step 3 (reference field selection).
  *
  * Extracted from EvaluationBuilder.tsx `renderWizardStep()`
- * (`case 'reference_fields'`). Behavior-preserving extraction; rendered
- * output is identical.
+ * (`case 'reference_fields'`). For an LLM judge it also picks the task field
+ * that holds the case facts the judge sees.
  */
 
 'use client'
 
 import { Badge } from '@/components/shared/Badge'
 import { Checkbox } from '@/components/shared/Checkbox'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/shared/Select'
 import { useI18n } from '@/contexts/I18nContext'
 import { InformationCircleIcon } from '@heroicons/react/24/outline'
+
+/** Select value of the automatic facts-field choice (no field stored). */
+export const AUTO_FACTS_FIELD = '__auto__'
 
 interface ReferenceOption {
   value: string
@@ -28,12 +38,22 @@ export interface ReferenceFieldsStepProps {
     fieldType: 'prediction_fields' | 'reference_fields',
     value: string,
   ) => void
+  /**
+   * The LLM judge's case-facts field (`metric_parameters.facts_field`):
+   * shown for LLM judges only. Unset means automatic: the field the
+   * generation prompt reads, else sachverhalt, aufgabe, text or input.
+   */
+  factsField?: {
+    value: string | undefined
+    onChange: (field: string | undefined) => void
+  }
 }
 
 export function ReferenceFieldsStep({
   referenceOptions,
   selectedFields,
   onFieldToggle,
+  factsField,
 }: ReferenceFieldsStepProps) {
   const { t } = useI18n()
 
@@ -79,6 +99,52 @@ export function ReferenceFieldsStep({
               {t('evaluationBuilder.fields.multipleReferencesDescription')}
             </div>
           </div>
+        </div>
+      )}
+      {factsField && (
+        <div>
+          <label
+            htmlFor="evaluation-facts-field"
+            className="mb-2 block text-xs font-medium text-zinc-700 dark:text-zinc-300"
+          >
+            {t('evaluationBuilder.steps.referenceFields.factsField.label')}
+          </label>
+          <Select
+            searchable
+            value={factsField.value || AUTO_FACTS_FIELD}
+            onValueChange={(value: string) =>
+              factsField.onChange(
+                value === AUTO_FACTS_FIELD ? undefined : value,
+              )
+            }
+          >
+            <SelectTrigger
+              id="evaluation-facts-field"
+              data-testid="evaluation-facts-field"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem pinned value={AUTO_FACTS_FIELD}>
+                {t('evaluationBuilder.steps.referenceFields.factsField.auto')}
+              </SelectItem>
+              {[
+                ...new Set([
+                  ...referenceOptions.map((opt) => opt.value),
+                  ...(factsField.value ? [factsField.value] : []),
+                ]),
+              ].map((field) => (
+                <SelectItem key={field} value={field}>
+                  {field}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+            {t(
+              'evaluationBuilder.steps.referenceFields.factsField.description',
+            )}
+          </p>
         </div>
       )}
     </div>

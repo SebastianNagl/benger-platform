@@ -3633,6 +3633,8 @@
     }
   },
   "common": {
+    "showMore": "Mehr anzeigen",
+    "showLess": "Weniger anzeigen",
     "loading": "Lädt...",
     "saving": "Wird gespeichert...",
     "error": "Fehler",
@@ -4256,6 +4258,11 @@
     "failedToLoadOrganizations": "Organisationen konnten nicht geladen werden"
   },
   "evaluation": {
+    "cutCopy": {
+      "label": "gekürzt",
+      "open": "vollständige Antwort öffnen",
+      "hint": "Gespeichert sind nur die ersten 1.000 Zeichen; bewertet wurde der vollständige Text."
+    },
     "title": "Evaluierungs-Dashboard",
     "accessDenied": "Zugriff verweigert",
     "noMethodsConfigured": "Keine Evaluierungsmethoden konfiguriert",
@@ -4819,6 +4826,7 @@
       "notPassedCount": "{count} nicht bestanden",
       "erroredCount": "{count} mit Fehler (nicht bewertet)",
       "skippedCount": "{count} übersprungen",
+      "gradingsWithoutFacts": "{count} ohne Sachverhalt bewertet",
       "completedAgo": "Abgeschlossen {time}",
       "startedAgo": "Gestartet {time}",
       "unknown": "Unbekannt",
@@ -4999,8 +5007,6 @@
       "timeMs": "Zeit (ms)",
       "details": "Details",
       "filterPlaceholder": "Nach Feldname filtern...",
-      "showMore": "Mehr anzeigen",
-      "showLess": "Weniger anzeigen",
       "empty": "Kein Inhalt",
       "consistency": "Konsistenz",
       "allStatus": "Alle Status",
@@ -5702,7 +5708,12 @@
       },
       "referenceFields": {
         "title": "Referenzfelder auswählen",
-        "description": "Wähle die Ground-Truth-Felder zum Vergleich. Mehrere Referenzen werden unterstützt."
+        "description": "Wähle die Ground-Truth-Felder zum Vergleich. Mehrere Referenzen werden unterstützt.",
+        "factsField": {
+          "label": "Sachverhalt für den LLM-Judge",
+          "auto": "Automatisch",
+          "description": "Das Aufgabenfeld mit dem Sachverhalt, den der Judge beim Bewerten sieht. Automatisch nimmt das Feld, das der Generierungs-Prompt einsetzt, sonst sachverhalt, aufgabe, text oder input."
+        }
       },
       "parameters": {
         "title": "Parameter konfigurieren",
@@ -5737,7 +5748,8 @@
     "warnings": {
       "noReferenceFields": "„{name}“ hat kein Referenzfeld und bewertet so nichts. Wähle eines, zum Beispiel task.musterloesung.",
       "modelSideWithoutGenerations": "„{name}“ bewertet Modellantworten{fields}, dieses Projekt hat aber keine. Es hat {count} eingereichte Antwort(en). Um diese zu bewerten, wähle ein menschliches Feld wie human:loesung oder __all_human__.",
-      "humanSideWithoutAnswers": "„{name}“ bewertet eingereichte Antworten{fields}, dieses Projekt hat aber keine. Es hat {count} Modellantwort(en). Um diese zu bewerten, wähle ein Modellfeld wie __all_model__."
+      "humanSideWithoutAnswers": "„{name}“ bewertet eingereichte Antworten{fields}, dieses Projekt hat aber keine. Es hat {count} Modellantwort(en). Um diese zu bewerten, wähle ein Modellfeld wie __all_model__.",
+      "judgeWithoutFacts": "Der Judge von „{name}“ sähe bei {count} von {total} geprüften Aufgaben keinen Sachverhalt, obwohl sie {fields} enthalten. Wähle das Sachverhaltsfeld im Referenzschritt der Methode."
     },
     "parameters": {
       "answerType": "Antworttyp",

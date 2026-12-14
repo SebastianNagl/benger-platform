@@ -16,6 +16,14 @@ unchanged.
 """
 from typing import Any, Dict, List, Optional  # noqa: F401  (used by the bodies)
 
+from case_facts import (
+    configured_facts_field,
+    facts_like_fields,
+    missing_facts_fields,
+    prompt_facts_paths,
+    resolve_case_facts,
+    with_case_facts,
+)
 from evaluation.inline_judges import (
     feature_disabled_row,
     inactive_inline_judge_owner,
@@ -166,8 +174,8 @@ def _rows_for_unproduced_cell(
                 "field_name": skip["field_key"],
                 "evaluation_config_id": skip["config_id"],
                 "answer_type": "text",
-                "ground_truth": str(ground_truth)[:1000] if ground_truth else "",
-                "prediction": str(prediction)[:1000] if prediction else "",
+                "ground_truth": str(ground_truth) if ground_truth else "",
+                "prediction": str(prediction) if prediction else "",
                 "metrics": {
                     metric: {
                         "value": None,
@@ -258,19 +266,53 @@ def _rubric_text_for(evaluator, rubric) -> str:
     return _render_rubric_text(rubric, alternatives() if callable(alternatives) else "branch")
 
 
+def _project_generation_config(db, project_id):
+    """The project's ``generation_config`` document, or ``None``. Read once
+    per cell, in its read phase, for ``case_facts.prompt_facts_paths``."""
+    if not project_id:
+        return None
+    try:
+        from project_models import Project as _Project
+
+        row = db.query(_Project).filter(_Project.id == project_id).first()
+    except Exception:  # pragma: no cover - defensive, grading must not break
+        return None
+    config = getattr(row, "generation_config", None)
+    return config if isinstance(config, dict) else None
+
+
+def _resolve_case_facts(task_data, config, prompt_paths) -> str:
+    """The case facts a judge of ``config`` sees for ``task_data`` (see
+    ``shared/case_facts.py``)."""
+    return resolve_case_facts(
+        task_data,
+        facts_field=configured_facts_field((config or {}).get("metric_parameters")),
+        prompt_paths=prompt_paths,
+    )
+
+
 def _build_judge_context(
-    task_data, *, include_case=True, include_korrekturhinweise=True
+    task_data,
+    *,
+    facts_field=None,
+    prompt_paths=(),
+    include_case=True,
+    include_korrekturhinweise=True,
 ) -> str:
     """The ``{context}`` block an LLM judge sees for a task.
 
     One builder for every judge lane (bulk generation cell, bulk annotation
     cell, immediate single-sample), so the same task always renders the same
-    context: the case text (``text`` | ``input`` | ``sachverhalt``, first
-    hit wins), then the case-side exam parts stored under their own
-    task-data keys (never composed into the sachverhalt string — highlight
-    spans anchor to its offsets) as labeled blocks, then the author's
-    grading hints. Tasks without the keys keep a bare case text; a task
-    without any key renders ``""``.
+    context: the case facts (the config's ``facts_field``, else the
+    facts-like field the generation prompt reads among ``prompt_paths``,
+    ranked ``sachverhalt`` | ``aufgabe`` | ``text`` | ``input`` first and
+    question names last, else the first of those four keys the task carries,
+    else the longest prompt field; see ``shared/case_facts.py``),
+    then the case-side exam parts stored under their own task-data keys
+    (never composed into the sachverhalt string — highlight spans anchor to
+    its offsets) as labeled blocks, then the author's grading hints. Tasks
+    without the keys keep a bare case text; a task without any key renders
+    ``""``.
 
     ``include_korrekturhinweise=False`` is for the Bewertungsbogen judge,
     which receives the hints as their own ``<korrekturhinweise>`` block (see
@@ -283,13 +325,9 @@ def _build_judge_context(
     data = task_data or {}
     context = ""
     if include_case:
-        case_text = (
-            get_insensitive(data, "text")
-            or get_insensitive(data, "input")
-            or get_insensitive(data, "sachverhalt")
-            or ""
+        context = resolve_case_facts(
+            data, facts_field=facts_field, prompt_paths=prompt_paths
         )
-        context = str(case_text) if case_text else ""
     for key, heading in (
         ("bearbeitervermerk", "## Bearbeitervermerk"),
         ("zusatzmaterial", "## Zusatzmaterial"),
@@ -517,6 +555,7 @@ def evaluate_generation_cell_impl(
     _record_cell_attempt = tasks._record_cell_attempt
     _record_cell_failure_reason = tasks._record_cell_failure_reason
     _record_cell_failure_detail = tasks._record_cell_failure_detail
+    _record_gradings_without_facts = tasks._record_gradings_without_facts
 
     import uuid as _gen_uuid
 
@@ -602,6 +641,12 @@ def evaluate_generation_cell_impl(
         sample_evaluator = _build_sample_evaluator_for_cell(evaluation_id, configs_for_cell)
         from evaluation.moverscore_corpus import install_cell_corpus, load_run_corpora
         moverscore_corpora = load_run_corpora(db, evaluation_id, configs_for_cell)
+        # The fields this answer's generation prompt read: where a judge
+        # finds the case facts unless the config names the field.
+        facts_prompt_paths = prompt_facts_paths(
+            _project_generation_config(db, project_id),
+            getattr(gen, "structure_key", None),
+        )
         # All inputs are loaded: release the connection before the judge calls.
         _end_read_transaction(db)
 
@@ -623,6 +668,9 @@ def evaluate_generation_cell_impl(
         local_samples_evaluated = 0
         local_samples_passed = 0
         local_samples_failed = 0
+        # Judge gradings that would see no case facts although the task has
+        # a facts-like field (shown on the run, see case_facts).
+        local_gradings_without_facts = 0
 
         # Inner loop — lifted from orchestrator's per-generation block at
         # ex-`tasks.py` ~lines 2882-3355. Logic preserved as-is except for:
@@ -740,8 +788,8 @@ def evaluate_generation_cell_impl(
                                 "field_name": field_key,
                                 "evaluation_config_id": config_id,
                                 "answer_type": "text",
-                                "ground_truth": str(ground_truth)[:1000] if ground_truth else "",
-                                "prediction": str(prediction)[:1000] if prediction else "",
+                                "ground_truth": str(ground_truth) if ground_truth else "",
+                                "prediction": str(prediction) if prediction else "",
                                 "metrics": {
                                     metric: {
                                         "value": None,
@@ -773,8 +821,19 @@ def evaluate_generation_cell_impl(
                             # rubric judge gets the author's grading hints
                             # as their own tagged block instead of inside
                             # the case (see _build_judge_context).
+                            facts_text = _resolve_case_facts(
+                                task.data, config, facts_prompt_paths
+                            )
+                            if not facts_text and missing_facts_fields(
+                                task.data, config, facts_prompt_paths
+                            ):
+                                local_gradings_without_facts += 1
                             context = _build_judge_context(
                                 task.data,
+                                facts_field=configured_facts_field(
+                                    config.get("metric_parameters")
+                                ),
+                                prompt_paths=facts_prompt_paths,
                                 include_korrekturhinweise=metric != "llm_judge_rubric",
                             )
                             # The Falllösung hook takes the exam parts and
@@ -831,8 +890,8 @@ def evaluate_generation_cell_impl(
                                         "field_name": field_key,
                                         "evaluation_config_id": config_id,
                                         "answer_type": "text",
-                                        "ground_truth": str(ground_truth)[:1000] if ground_truth else "",
-                                        "prediction": str(prediction)[:1000] if prediction else "",
+                                        "ground_truth": str(ground_truth) if ground_truth else "",
+                                        "prediction": str(prediction) if prediction else "",
                                         "metrics": {
                                             metric: {
                                                 "value": None,
@@ -876,8 +935,8 @@ def evaluate_generation_cell_impl(
                                         "field_name": field_key,
                                         "evaluation_config_id": config_id,
                                         "answer_type": "text",
-                                        "ground_truth": str(ground_truth)[:1000] if ground_truth else "",
-                                        "prediction": str(prediction)[:1000] if prediction else "",
+                                        "ground_truth": str(ground_truth) if ground_truth else "",
+                                        "prediction": str(prediction) if prediction else "",
                                         "metrics": {
                                             metric: {
                                                 "value": None,
@@ -910,14 +969,14 @@ def evaluate_generation_cell_impl(
                                     "field_name": field_key,
                                     "evaluation_config_id": config_id,
                                     "answer_type": "text",
-                                    "ground_truth": str(ground_truth)[:1000] if ground_truth else "",
-                                    "prediction": str(prediction)[:1000] if prediction else "",
+                                    "ground_truth": str(ground_truth) if ground_truth else "",
+                                    "prediction": str(prediction) if prediction else "",
                                 }
                                 if inline_judge is not None:
                                     per_judge_results.append(inline_judge_row(
                                         inline_judge,
                                         evaluator=jr_evaluator,
-                                        task_data=task.data,
+                                        task_data=with_case_facts(task.data, facts_text),
                                         prediction=prediction,
                                         metric_params=config.get("metric_parameters"),
                                         task_rubric=task_rubric,
@@ -950,11 +1009,6 @@ def evaluate_generation_cell_impl(
                                             "benger_extended package; it is not installed (or was refused)."
                                         ),
                                     )()
-                                    sachverhalt = (
-                                        get_insensitive(task.data, "sachverhalt")
-                                        if task.data
-                                        else ""
-                                    )
                                     _falloesung_extra = _supported_extra_kwargs(
                                         falloesung_bulk_fn,
                                         (
@@ -972,7 +1026,7 @@ def evaluate_generation_cell_impl(
                                         judge_model=jr_evaluator.judge_model,
                                         temperature=jr_evaluator.temperature,
                                         max_tokens=jr_evaluator.max_tokens,
-                                        sachverhalt=str(sachverhalt) if sachverhalt else "",
+                                        sachverhalt=facts_text,
                                         musterloesung=eval_ground_truth,
                                         prediction=str(prediction) if prediction else "",
                                         thinking_budget=jr_evaluator.thinking_budget,
@@ -1059,8 +1113,8 @@ def evaluate_generation_cell_impl(
                                         "field_name": field_key,
                                         "evaluation_config_id": config_id,
                                         "answer_type": "text",
-                                        "ground_truth": str(ground_truth)[:1000] if ground_truth else "",
-                                        "prediction": str(prediction)[:1000] if prediction else "",
+                                        "ground_truth": str(ground_truth) if ground_truth else "",
+                                        "prediction": str(prediction) if prediction else "",
                                         "metrics": metrics_dict,
                                         "passed": _multidim_row_passed(metrics_dict, metric, normalized),
                                         "error_message": error_msg,
@@ -1104,8 +1158,8 @@ def evaluate_generation_cell_impl(
                                         "field_name": field_key,
                                         "evaluation_config_id": config_id,
                                         "answer_type": "text",
-                                        "ground_truth": str(ground_truth)[:1000] if ground_truth else "",
-                                        "prediction": str(prediction)[:1000] if prediction else "",
+                                        "ground_truth": str(ground_truth) if ground_truth else "",
+                                        "prediction": str(prediction) if prediction else "",
                                         "error_message": error_msg,
                                         "judge_prompts_used": judge_prompts,
                                         "raw_reasoning": judge_reasoning,
@@ -1121,8 +1175,8 @@ def evaluate_generation_cell_impl(
                                         "field_name": field_key,
                                         "evaluation_config_id": config_id,
                                         "answer_type": "text",
-                                        "ground_truth": str(ground_truth)[:1000] if ground_truth else "",
-                                        "prediction": str(prediction)[:1000] if prediction else "",
+                                        "ground_truth": str(ground_truth) if ground_truth else "",
+                                        "prediction": str(prediction) if prediction else "",
                                         "metrics": {
                                             metric: score,
                                             "raw_score": raw_score,
@@ -1203,8 +1257,8 @@ def evaluate_generation_cell_impl(
                             "field_name": field_key,
                             "evaluation_config_id": config_id,
                             "answer_type": "text",
-                            "ground_truth": str(ground_truth)[:1000] if ground_truth else "",
-                            "prediction": str(prediction)[:1000] if prediction else "",
+                            "ground_truth": str(ground_truth) if ground_truth else "",
+                            "prediction": str(prediction) if prediction else "",
                             "metrics": {},
                             "passed": False,
                             "error_message": str(e),
@@ -1253,6 +1307,14 @@ def evaluate_generation_cell_impl(
             samples_passed=n_passed,
             samples_failed=n_failed,
         )
+        if n_inserted and local_gradings_without_facts:
+            logger.warning(
+                f"evaluation {evaluation_id}: {local_gradings_without_facts} judge "
+                f"grading(s) of task {task.id} saw no case facts although the task has "
+                f"{', '.join(facts_like_fields(task.data))}; set the evaluation's "
+                "facts field (metric_parameters.facts_field)"
+            )
+            _record_gradings_without_facts(db, evaluation_id, local_gradings_without_facts)
         db.commit()
         # Tell the API WS handler this cell landed so it can push a
         # `tick` to connected EvaluationResults clients. The handler
@@ -1357,6 +1419,7 @@ def evaluate_annotation_cell_impl(
     _record_cell_attempt = tasks._record_cell_attempt
     _record_cell_failure_reason = tasks._record_cell_failure_reason
     _record_cell_failure_detail = tasks._record_cell_failure_detail
+    _record_gradings_without_facts = tasks._record_gradings_without_facts
 
     import uuid as _ann_uuid
 
@@ -1418,6 +1481,9 @@ def evaluate_annotation_cell_impl(
         sample_evaluator = _build_sample_evaluator_for_cell(evaluation_id, configs_for_cell)
         from evaluation.moverscore_corpus import install_cell_corpus, load_run_corpora
         moverscore_corpora = load_run_corpora(db, evaluation_id, configs_for_cell)
+        # The fields the project's generation prompts read: where a judge
+        # finds the case facts unless the config names the field.
+        facts_prompt_paths = prompt_facts_paths(_project_generation_config(db, project_id))
         # All inputs are loaded: release the connection before the judge calls.
         _end_read_transaction(db)
 
@@ -1434,6 +1500,9 @@ def evaluate_annotation_cell_impl(
         local_samples_evaluated = 0
         local_samples_passed = 0
         local_samples_failed = 0
+        # Judge gradings that would see no case facts although the task has
+        # a facts-like field (shown on the run, see case_facts).
+        local_gradings_without_facts = 0
         gt_cache: Dict[tuple, Any] = {}
 
         for config in configs_for_cell:
@@ -1539,8 +1608,8 @@ def evaluate_annotation_cell_impl(
                                     "field_name": field_key,
                                     "evaluation_config_id": config_id,
                                     "answer_type": "text",
-                                    "ground_truth": str(ground_truth)[:1000] if ground_truth else "",
-                                    "prediction": str(prediction)[:1000] if prediction else "",
+                                    "ground_truth": str(ground_truth) if ground_truth else "",
+                                    "prediction": str(prediction) if prediction else "",
                                     "metrics": {
                                         metric: {
                                             "value": None,
@@ -1567,8 +1636,19 @@ def evaluate_annotation_cell_impl(
                                 # Same context as the generation cell: case
                                 # text plus exam parts; the rubric judge gets
                                 # the hints as its own tagged block.
+                                facts_text = _resolve_case_facts(
+                                    task.data, config, facts_prompt_paths
+                                )
+                                if not facts_text and missing_facts_fields(
+                                    task.data, config, facts_prompt_paths
+                                ):
+                                    local_gradings_without_facts += 1
                                 context = _build_judge_context(
                                     task.data,
+                                    facts_field=configured_facts_field(
+                                        config.get("metric_parameters")
+                                    ),
+                                    prompt_paths=facts_prompt_paths,
                                     include_korrekturhinweise=metric != "llm_judge_rubric",
                                 )
                                 eval_ground_truth = str(ground_truth) if ground_truth else ""
@@ -1608,8 +1688,8 @@ def evaluate_annotation_cell_impl(
                                             "field_name": field_key,
                                             "evaluation_config_id": config_id,
                                             "answer_type": "text",
-                                            "ground_truth": str(ground_truth)[:1000] if ground_truth else "",
-                                            "prediction": str(prediction)[:1000] if prediction else "",
+                                            "ground_truth": str(ground_truth) if ground_truth else "",
+                                            "prediction": str(prediction) if prediction else "",
                                             "metrics": {
                                                 metric: {
                                                     "value": None,
@@ -1655,8 +1735,8 @@ def evaluate_annotation_cell_impl(
                                             "field_name": field_key,
                                             "evaluation_config_id": config_id,
                                             "answer_type": "text",
-                                            "ground_truth": str(ground_truth)[:1000] if ground_truth else "",
-                                            "prediction": str(prediction)[:1000] if prediction else "",
+                                            "ground_truth": str(ground_truth) if ground_truth else "",
+                                            "prediction": str(prediction) if prediction else "",
                                             "metrics": {
                                                 metric: {
                                                     "value": None,
@@ -1689,14 +1769,14 @@ def evaluate_annotation_cell_impl(
                                         "field_name": field_key,
                                         "evaluation_config_id": config_id,
                                         "answer_type": "text",
-                                        "ground_truth": str(ground_truth)[:1000] if ground_truth else "",
-                                        "prediction": str(prediction)[:1000] if prediction else "",
+                                        "ground_truth": str(ground_truth) if ground_truth else "",
+                                        "prediction": str(prediction) if prediction else "",
                                     }
                                     if inline_judge is not None:
                                         per_judge_results.append(inline_judge_row(
                                             inline_judge,
                                             evaluator=jr_evaluator,
-                                            task_data=task.data,
+                                            task_data=with_case_facts(task.data, facts_text),
                                             prediction=prediction,
                                             metric_params=config.get("metric_parameters"),
                                             task_rubric=task_rubric,
@@ -1729,11 +1809,6 @@ def evaluate_annotation_cell_impl(
                                                 "benger_extended package; it is not installed (or was refused)."
                                             ),
                                         )()
-                                        sachverhalt = (
-                                            get_insensitive(task.data, "sachverhalt")
-                                            if task.data
-                                            else ""
-                                        )
                                         _grade_scale_kw = _falloesung_grade_scale_kwargs(
                                             falloesung_bulk_fn, db, project_id
                                         )
@@ -1743,7 +1818,7 @@ def evaluate_annotation_cell_impl(
                                             judge_model=jr_evaluator.judge_model,
                                             temperature=jr_evaluator.temperature,
                                             max_tokens=jr_evaluator.max_tokens,
-                                            sachverhalt=str(sachverhalt) if sachverhalt else "",
+                                            sachverhalt=facts_text,
                                             musterloesung=eval_ground_truth,
                                             prediction=str(prediction) if prediction else "",
                                             thinking_budget=jr_evaluator.thinking_budget,
@@ -1829,8 +1904,8 @@ def evaluate_annotation_cell_impl(
                                             "field_name": field_key,
                                             "evaluation_config_id": config_id,
                                             "answer_type": "text",
-                                            "ground_truth": str(ground_truth)[:1000] if ground_truth else "",
-                                            "prediction": str(prediction)[:1000] if prediction else "",
+                                            "ground_truth": str(ground_truth) if ground_truth else "",
+                                            "prediction": str(prediction) if prediction else "",
                                             "metrics": metrics_dict,
                                             "passed": _multidim_row_passed(metrics_dict, metric, normalized),
                                             "error_message": error_msg,
@@ -1870,8 +1945,8 @@ def evaluate_annotation_cell_impl(
                                             "field_name": field_key,
                                             "evaluation_config_id": config_id,
                                             "answer_type": "text",
-                                            "ground_truth": str(ground_truth)[:1000] if ground_truth else "",
-                                            "prediction": str(prediction)[:1000] if prediction else "",
+                                            "ground_truth": str(ground_truth) if ground_truth else "",
+                                            "prediction": str(prediction) if prediction else "",
                                             "error_message": error_msg,
                                             "judge_prompts_used": judge_prompts,
                                             "raw_reasoning": judge_reasoning,
@@ -1888,8 +1963,8 @@ def evaluate_annotation_cell_impl(
                                             "field_name": field_key,
                                             "evaluation_config_id": config_id,
                                             "answer_type": "text",
-                                            "ground_truth": str(ground_truth)[:1000] if ground_truth else "",
-                                            "prediction": str(prediction)[:1000] if prediction else "",
+                                            "ground_truth": str(ground_truth) if ground_truth else "",
+                                            "prediction": str(prediction) if prediction else "",
                                             "metrics": {
                                                 metric: score,
                                                 "raw_score": raw_score,
@@ -1973,8 +2048,8 @@ def evaluate_annotation_cell_impl(
                                 "field_name": field_key,
                                 "evaluation_config_id": config_id,
                                 "answer_type": "text",
-                                "ground_truth": str(ground_truth)[:1000] if ground_truth else "",
-                                "prediction": str(prediction)[:1000] if prediction else "",
+                                "ground_truth": str(ground_truth) if ground_truth else "",
+                                "prediction": str(prediction) if prediction else "",
                                 "metrics": {},
                                 "passed": False,
                                 "error_message": str(e),
@@ -2019,6 +2094,14 @@ def evaluate_annotation_cell_impl(
             samples_passed=n_passed,
             samples_failed=n_failed,
         )
+        if n_inserted and local_gradings_without_facts:
+            logger.warning(
+                f"evaluation {evaluation_id}: {local_gradings_without_facts} judge "
+                f"grading(s) of task {task.id} saw no case facts although the task has "
+                f"{', '.join(facts_like_fields(task.data))}; set the evaluation's "
+                "facts field (metric_parameters.facts_field)"
+            )
+            _record_gradings_without_facts(db, evaluation_id, local_gradings_without_facts)
         db.commit()
         # Same as the gen cell — broadcast so the API WS pushes a tick.
         if n_written:

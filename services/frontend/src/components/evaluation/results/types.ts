@@ -63,6 +63,9 @@ export interface SampleEvaluationResult {
   samples_evaluated: number
   sample_results_count: number
   error_message: string | null
+  /** Judge gradings that saw no case facts although the task had a
+   * facts-like field (eval_metadata.gradings_without_facts). */
+  gradings_without_facts?: number
   evaluation_configs: Array<{
     id: string
     metric: string
@@ -186,6 +189,10 @@ export interface EvaluationDetailData {
     answer_type: string
     ground_truth: any
     prediction: any
+    /** Set when the text shown is a stored cut copy whose full text could
+     * not be read back. */
+    ground_truth_cut?: boolean
+    prediction_cut?: boolean
     metrics: Record<string, any>
     passed: boolean
     confidence_score?: number
