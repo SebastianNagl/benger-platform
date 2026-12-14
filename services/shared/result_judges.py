@@ -19,11 +19,19 @@ from the judges it names, else the name with the judges that really graded
 (" (gpt-5-nano)", or " (gpt-5-nano / gpt-6-luna, mixed)" when several did).
 The frontend's ``resultEvalConfigName`` (``lib/evaluation/evalName.ts``)
 follows the same rule; keep the two in step.
+
+Which rows count depends on what a view shows: a view of current scores
+(the results grid, the by-submission export, the score cards) counts the
+current row of each cell (:func:`load_current_result_judges_async`,
+``current_scores``), a view that spans older runs (history, statistics)
+every row with a result (:data:`RESULT_JUDGES_SQL`), and the report the
+rows of completed runs (:data:`COMPLETED_RESULT_JUDGES_SQL`).
 """
 
 from __future__ import annotations
 
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence
+from collections import Counter
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from sqlalchemy import text
 
@@ -72,10 +80,122 @@ def group_result_judges(rows: Iterable[Any]) -> ResultJudges:
     return out
 
 
+def count_result_judges(pairs: Iterable[Tuple[Any, Any]]) -> ResultJudges:
+    """:func:`group_result_judges` of ``(config id, judge model id)`` pairs,
+    one per shown row; a pair without a judge model is no judge."""
+    return _group_counts(Counter((str(cid or ""), str(mid)) for cid, mid in pairs if mid))
+
+
+def _group_counts(counts: Mapping[Tuple[str, str], int]) -> ResultJudges:
+    return group_result_judges(
+        {"config_id": cid, "judge_model_id": mid, "n": n} for (cid, mid), n in counts.items()
+    )
+
+
 async def load_result_judges_async(db, project_id: str) -> ResultJudges:
-    """:func:`group_result_judges` of a project, on an async session."""
+    """:func:`group_result_judges` of every row with a result of a project,
+    on an async session."""
     rows = (await db.execute(text(RESULT_JUDGES_SQL), {"project_id": project_id})).all()
     return group_result_judges(rows)
+
+
+async def load_current_result_judges_async(
+    db, project_id: str, configs_by_id: Mapping[str, Mapping[str, Any]]
+) -> ResultJudges:
+    """:func:`group_result_judges` of the current rows with a result of a
+    project's cells (``current_scores``), the rows the results grid shows,
+    on an async session. ``configs_by_id`` are the project's configs
+    (``current_scores.configs_by_id``)."""
+    from sqlalchemy import func, select
+
+    import current_scores
+    from models import EvaluationJudgeRun as JR
+    from models import EvaluationRun
+    from models import TaskEvaluation as TE
+    from models import TaskEvaluationMetricKeys as MK
+
+    project_runs = select(EvaluationRun.id).where(EvaluationRun.project_id == project_id)
+    ranked = (
+        select(
+            MK.task_evaluation_id.label("id"),
+            current_scores.sql_cell_config(MK.evaluation_config_id, MK.field_name).label(
+                "config_id"
+            ),
+            MK.has_result,
+            current_scores.sql_awaits_release(MK.review_status, MK.metrics_lite).label(
+                "awaits_release"
+            ),
+            func.row_number()
+            .over(
+                partition_by=current_scores.sql_cell_partition(
+                    MK.generation_id, MK.evaluation_config_id, MK.field_name, configs_by_id
+                ),
+                order_by=current_scores.sql_current_rank_order(
+                    MK.metrics_lite,
+                    MK.created_at,
+                    MK.task_evaluation_id,
+                    review_col=MK.review_status,
+                    has_result_col=MK.has_result,
+                    gap_fill_col=MK.gap_fill_only,
+                ),
+            )
+            .label("rn"),
+        )
+        .where(MK.evaluation_id.in_(project_runs), MK.generation_id.isnot(None))
+        .subquery()
+    )
+    generation_rows = (
+        await db.execute(
+            select(
+                ranked.c.config_id,
+                JR.judge_model_id.label("judge_model_id"),
+                func.count().label("n"),
+            )
+            .join(TE, TE.id == ranked.c.id)
+            .join(JR, JR.id == TE.judge_run_id)
+            .where(
+                ranked.c.rn == 1,
+                ~ranked.c.awaits_release,
+                ranked.c.has_result,
+                JR.judge_model_id.isnot(None),
+            )
+            .group_by(ranked.c.config_id, JR.judge_model_id)
+        )
+    ).all()
+    annotation_rows = (
+        await db.execute(
+            select(
+                MK.task_evaluation_id.label("id"),
+                MK.task_id,
+                MK.annotation_id,
+                MK.generation_id,
+                MK.field_name,
+                MK.evaluation_config_id,
+                MK.metrics_lite.label("metrics"),
+                MK.created_at,
+                MK.review_status,
+                MK.has_result,
+                MK.gap_fill_only,
+                MK.grading_origin,
+                JR.judge_model_id,
+            )
+            .join(TE, TE.id == MK.task_evaluation_id)
+            .outerjoin(JR, JR.id == TE.judge_run_id)
+            .where(
+                MK.evaluation_id.in_(project_runs),
+                MK.generation_id.is_(None),
+                MK.annotation_id.isnot(None),
+            )
+        )
+    ).all()
+    counts: Counter = Counter()
+    for row in generation_rows:
+        counts[(str(row.config_id or ""), str(row.judge_model_id))] += int(row.n)
+    for row in current_scores.pick_current(annotation_rows, configs_by_id).values():
+        if row.judge_model_id and current_scores.row_has_result(row):
+            config_id = current_scores.cell_config_id(row.evaluation_config_id, row.field_name)
+            counts[(config_id, str(row.judge_model_id))] += 1
+    return _group_counts(counts)
 
 
 def _judge_pairs(params: Any) -> List[tuple]:

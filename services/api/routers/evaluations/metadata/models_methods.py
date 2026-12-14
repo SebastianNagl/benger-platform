@@ -532,14 +532,16 @@ async def get_result_judges(
     db: AsyncSession = Depends(get_async_db),
     current_user: User = Depends(require_user),
 ) -> dict:
-    """The judge models that graded each evaluation config's stored results,
+    """The judge models that graded the current results of each evaluation
+    config (the current row of each cell, as the results grid shows them),
     with their row counts, most rows first (shared/result_judges.py).
 
     A config's saved judge is the one its next gradings use; its stored
     results keep the judge that produced them (``evaluation_judge_runs``),
     so the results views label a config by these judges wherever the two
     differ."""
-    from result_judges import load_result_judges_async
+    import current_scores
+    from result_judges import load_current_result_judges_async
 
     project = (
         await db.execute(select(Project).where(Project.id == project_id))
@@ -553,5 +555,7 @@ async def get_result_judges(
         raise HTTPException(status_code=403, detail="Access denied")
     return {
         "project_id": project_id,
-        "configs": await load_result_judges_async(db, project_id),
+        "configs": await load_current_result_judges_async(
+            db, project_id, current_scores.configs_by_id(project.evaluation_config)
+        ),
     }

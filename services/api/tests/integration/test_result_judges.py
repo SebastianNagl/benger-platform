@@ -59,12 +59,16 @@ async def _judge(db, eval_run, judge_model):
     return jr
 
 
-async def _seed(db, *, with_new_judge=False, with_failed_luna=False, with_cancelled_luna=False):
+async def _seed(
+    db, *, with_new_judge=False, with_failed_luna=False, with_cancelled_luna=False,
+    with_luna_regrade=False,
+):
     """A submission and a model answer, both graded by gpt-5-nano under the
     config that now names gpt-6-luna; optionally one more model answer
     graded by gpt-6-luna after the move, a completed gpt-6-luna run whose
-    judge call failed on the submission (no result), or a gpt-6-luna run
-    cancelled after it regraded the submission."""
+    judge call failed on the submission (no result), a gpt-6-luna run
+    cancelled after it regraded the submission, or a full regrade of both
+    answers by gpt-6-luna."""
     owner = await _make_owner(db)
     org = await _make_org(db)
     project, tasks = await _setup_project(db, owner, org, num_tasks=2)
@@ -114,6 +118,20 @@ async def _seed(db, *, with_new_judge=False, with_failed_luna=False, with_cancel
             db, cancelled_run, tasks[0], annotation=ann, judge_run=cancelled_jr,
             field_name=submission_field, created_at=graded_at + timedelta(days=2),
             evaluation_config_id=CFG, metrics=metric(0.4),
+        )
+    if with_luna_regrade:
+        regrade_run = await _make_eval_run(db, project, model_id="gpt-4")
+        regrade_jr = await _judge(db, regrade_run, "gpt-6-luna")
+        await _make_task_evaluation(
+            db, regrade_run, tasks[0], annotation=ann, judge_run=regrade_jr,
+            field_name=submission_field, created_at=graded_at + timedelta(days=3),
+            evaluation_config_id=CFG, metrics=metric(0.5),
+        )
+        await _make_task_evaluation(
+            db, regrade_run, tasks[0], generation=gen, judge_run=regrade_jr,
+            field_name=f"{CFG}|__all_model__|task.musterloesung",
+            created_at=graded_at + timedelta(days=3),
+            evaluation_config_id=CFG, metrics=metric(0.3),
         )
     await db.commit()
     return {"owner": owner, "project": project, "tasks": tasks, "student": student}
@@ -168,18 +186,50 @@ class TestResultJudgesEndpoint:
                 f"{BASE}/projects/{s['project'].id}/results/by-submission"
             )
         assert resp.status_code == 200, resp.text
+        # Current rows: the submission's cell shows the cancelled run's
+        # gpt-6-luna score, the model answer's cell its gpt-5-nano score.
         assert resp.json()["configs"] == {
             CFG: [
-                {"judge_model_id": "gpt-5-nano", "rows": 2},
+                {"judge_model_id": "gpt-5-nano", "rows": 1},
                 {"judge_model_id": "gpt-6-luna", "rows": 1},
             ]
         }
         assert csv_resp.status_code == 200, csv_resp.text
         rows = list(csv.reader(io.StringIO(csv_resp.text)))
         header = rows[0]
-        assert MIXED_NAME in header
-        col = header.index(MIXED_NAME)
+        assert MOVED_NAME in header
+        assert not any("gpt-5-nano" in h for h in header)
+        col = header.index(MOVED_NAME)
         assert [float(r[col]) for r in rows[1:] if r[col]] == [0.4]
+
+    @pytest.mark.asyncio
+    async def test_a_full_regrade_names_only_the_new_judge(
+        self, async_test_client, async_test_db
+    ):
+        s = await _seed(async_test_db, with_luna_regrade=True)
+        with _as_user(s["owner"]):
+            resp = await async_test_client.get(
+                f"{BASE}/projects/{s['project'].id}/result-judges"
+            )
+            csv_resp = await async_test_client.get(
+                f"{BASE}/projects/{s['project'].id}/results/by-submission"
+            )
+            methods_resp = await async_test_client.get(
+                f"{BASE}/projects/{s['project'].id}/results/methods"
+            )
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["configs"] == {
+            CFG: [{"judge_model_id": "gpt-6-luna", "rows": 2}]
+        }
+        assert csv_resp.status_code == 200, csv_resp.text
+        rows = list(csv.reader(io.StringIO(csv_resp.text)))
+        header = rows[0]
+        assert MOVED_NAME in header
+        assert not any("gpt-5-nano" in h for h in header)
+        col = header.index(MOVED_NAME)
+        assert [float(r[col]) for r in rows[1:] if r[col]] == [0.5]
+        assert methods_resp.status_code == 200, methods_resp.text
+        assert "gpt-5-nano" not in methods_resp.text
 
     @pytest.mark.asyncio
     async def test_the_config_keeps_its_replacement_judge(self, async_test_client, async_test_db):

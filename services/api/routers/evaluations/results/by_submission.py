@@ -36,7 +36,11 @@ from fastapi.responses import Response
 import current_scores
 from evaluation_methods import project_configs, teacher_current_rows, teacher_drafts
 from metric_filters import graded_reference_fields
-from result_judges import load_result_judges_async, result_config_label
+from result_judges import (
+    count_result_judges,
+    load_current_result_judges_async,
+    result_config_label,
+)
 from spreadsheet_cells import formula_safe
 from services.member_privacy import real_name_access
 from user_display import display_name, masked_name
@@ -92,7 +96,9 @@ async def get_project_evaluation_methods(
     project = await _load_project(db, current_user, project_id)
     configs = project_configs(project)
     selection = await load_method_selection(db, project)
-    result_judges = await load_result_judges_async(db, project_id)
+    result_judges = await load_current_result_judges_async(
+        db, project_id, current_scores.configs_by_id(project.evaluation_config)
+    )
     display_names = {str(c["id"]): _config_label(c, result_judges) for c in configs}
     return {"project_id": project_id, **selection.to_public(display_names)}
 
@@ -159,7 +165,7 @@ async def export_project_results_by_submission(
     db: AsyncSession = Depends(get_async_db),
 ):
     """One row per submission with the current score of every method."""
-    from models import TaskEvaluation
+    from models import EvaluationJudgeRun, TaskEvaluation
     from models import TaskEvaluationMetricKeys as MK
     from models import User as DBUser
 
@@ -209,8 +215,7 @@ async def export_project_results_by_submission(
     selection = await load_method_selection(
         db, project, {s.completed_by for s in submissions}
     )
-    result_judges = await load_result_judges_async(db, project_id)
-    columns = _method_columns(configs, selection, include_research, result_judges)
+    columns = _method_columns(configs, selection, include_research)
     wanted_configs = {cid for _label, ids, _g, _ref in columns for cid in ids}
     submitter_of = {s.id: s.completed_by for s in submissions}
 
@@ -296,20 +301,29 @@ async def export_project_results_by_submission(
             if held is None or _draft_rank(row, key) > _draft_rank(held, key):
                 picked_drafts[key] = row
 
-    # Grade points live in the parts of the metrics the lite projection drops.
+    # Grade points live in the parts of the metrics the lite projection
+    # drops; the judge model of each shown row names its column.
     full_metrics = {}
+    judge_of = {}
     picked_ids = [r.id for r in picked.values()] + [r.id for r in picked_drafts.values()]
     for start in range(0, len(picked_ids), 1000):
         chunk = picked_ids[start:start + 1000]
-        full_metrics.update(
-            (
-                await db.execute(
-                    select(TaskEvaluation.id, TaskEvaluation.metrics).where(
-                        TaskEvaluation.id.in_(chunk)
-                    )
+        for row_id, metrics, judge_model_id in (
+            await db.execute(
+                select(
+                    TaskEvaluation.id, TaskEvaluation.metrics, EvaluationJudgeRun.judge_model_id
                 )
-            ).all()
-        )
+                .outerjoin(EvaluationJudgeRun, EvaluationJudgeRun.id == TaskEvaluation.judge_run_id)
+                .where(TaskEvaluation.id.in_(chunk))
+            )
+        ).all():
+            full_metrics[row_id] = metrics
+            judge_of[row_id] = judge_model_id
+    result_judges = count_result_judges(
+        (current_scores.cell_config_id(r.evaluation_config_id, r.field_name), judge_of.get(r.id))
+        for r in {r.id: r for r in [*picked.values(), *picked_drafts.values()]}.values()
+    )
+    columns = _method_columns(configs, selection, include_research, result_judges)
 
     previews = dict(await _task_preview_rows(db, project_id))
     task_order = {tid: i for i, tid in enumerate(previews)}
