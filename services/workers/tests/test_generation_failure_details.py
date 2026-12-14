@@ -9,7 +9,8 @@ error". These tests cover:
 
 * the failure record (``GenerationCallFailed``) the worker builds from the
   provider's answer, and its way through a trial onto the job
-  (``response_generations.failure_details`` and ``failure_reasoning``);
+  (``response_generations.failure_details`` and ``failure_reasoning``, the
+  latest failure, and ``failed_attempts``, every failed call);
 * the reasoning token counts each provider reports, kept in the usage;
 * DeepInfra's per-call limit, bound by the job's deadline, and a timeout
   message that says which limit the call ran into.
@@ -18,6 +19,7 @@ error". These tests cover:
 from __future__ import annotations
 
 import asyncio
+import importlib.util
 import os
 
 os.environ.setdefault("ENCRYPTION_KEY", "dGVzdC1lbmNyeXB0aW9uLWtleS0zMi1ieXRlcw==")
@@ -254,9 +256,14 @@ class TestFailureRecord:
 # ---------------------------------------------------------------------------
 # Through a trial onto the job
 # ---------------------------------------------------------------------------
-def _run_failing_trial(ai_service):
+EARLIER = {"finish_reason": "length", "usage": {"completion_tokens": 64000, "cost_usd": 0.0232},
+           "run_index": 0, "failed_at": "2026-12-12T10:00:00+00:00"}
+
+
+def _run_failing_trial(ai_service, *, prepare=None, run_index=0):
     """One trial of ``generate_llm_responses`` whose call fails; returns the
-    job (``response_generations`` row) the worker updated."""
+    job (``response_generations`` row) the worker updated. ``prepare(gen,
+    db)`` sets up the job as earlier trials or a retry left it."""
     import tasks as tasks_module
     from tasks import generate_llm_responses
     from test_tasks_key_resolution_audit import (
@@ -271,6 +278,9 @@ def _run_failing_trial(ai_service):
     db.execute.return_value.fetchall.return_value = []
     gen, project, task, model = _build_fixtures()
     db.query.side_effect = _build_db_query_side_effect(gen, project, task, model)
+    gen.failed_attempts = None
+    if prepare is not None:
+        prepare(gen, db)
     mock_user_aware = MagicMock()
     mock_user_aware.get_ai_service_for_user.return_value = ai_service
     mock_user_aware.get_ai_service_for_model_row.return_value = ai_service
@@ -287,6 +297,7 @@ def _run_failing_trial(ai_service):
             user_id="u1",
             structure_key="default",
             organization_id=None,
+            run_index=run_index,
         )
     return gen
 
@@ -305,6 +316,53 @@ class TestStoredOnTheJob:
         assert details["reasoning_chars"] == len(REASONING.strip())
         assert details["run_index"] == 0
         assert gen.failure_reasoning == REASONING.strip()
+        (attempt,) = gen.failed_attempts
+        assert attempt["usage"]["completion_tokens"] == 10**6
+        assert attempt["finish_reason"] == "length"
+        assert attempt["truncated"] is True
+        assert attempt["run_index"] == 0
+        assert attempt["failed_at"]
+
+    def test_retry_appends_to_the_earlier_failed_attempts(self, fake_http):
+        """A retry clears failure_details but not failed_attempts: the
+        failed first call keeps its usage beside the retried one."""
+        fake_http(_reasoning_only_body(completion_tokens=50000))
+
+        def _retried(gen, db):
+            gen.failed_attempts = [EARLIER]
+
+        gen = _run_failing_trial(DeepInfraService(api_key="di-test"), prepare=_retried)
+        assert gen.failure_details["usage"]["completion_tokens"] == 50000
+        earlier, latest = gen.failed_attempts
+        assert earlier == EARLIER
+        assert latest["usage"]["completion_tokens"] == 50000
+
+    def test_sibling_trial_failing_after_the_latch_appends(self, fake_http):
+        """Trial 1 of a multi-run job fails after trial 0 already turned the
+        job failed: its call's usage is appended, and the latest-failure
+        view stays trial 0's."""
+        fake_http(_reasoning_only_body(completion_tokens=50000))
+
+        def _latched_by_trial_0(gen, db):
+            gen.runs_requested = 2
+
+            def _refresh(obj, **_kwargs):
+                # What trial 0 committed while this trial's call ran.
+                obj.status = "failed"
+                obj.failure_details = EARLIER
+                obj.failed_attempts = [EARLIER]
+
+            db.refresh.side_effect = _refresh
+
+        gen = _run_failing_trial(
+            DeepInfraService(api_key="di-test"), prepare=_latched_by_trial_0, run_index=1
+        )
+        assert gen.status == "failed"
+        assert gen.failure_details == EARLIER
+        earlier, sibling = gen.failed_attempts
+        assert earlier == EARLIER
+        assert sibling["run_index"] == 1
+        assert sibling["usage"]["completion_tokens"] == 50000
 
     def test_failure_without_provider_answer_records_none(self):
         ai_service = MagicMock()
@@ -323,6 +381,7 @@ class TestStoredOnTheJob:
         assert gen.status == "failed"
         assert gen.failure_details is None
         assert gen.failure_reasoning is None
+        assert gen.failed_attempts is None
 
 
 # ---------------------------------------------------------------------------
@@ -346,10 +405,23 @@ def _session_that(on_post):
 
 
 class TestDeepInfraTimeout:
-    def test_default_limit_is_the_whole_answer_limit_of_streamed_calls(self):
-        if "DEEPINFRA_REQUEST_TIMEOUT_S" in os.environ:
-            pytest.skip("DEEPINFRA_REQUEST_TIMEOUT_S is set for this run")
-        assert di_mod.DEEPINFRA_REQUEST_TIMEOUT_S == call_deadline.MAX_STREAM_SECONDS
+    def test_default_limit_outlasts_the_former_900_s_within_the_job(self, monkeypatch):
+        """The benchmark's 58 timeouts hit the former 900 s limit and all
+        worked on retry; the limit must stay inside the generation queue's
+        soft time limit, which ends the job."""
+        import celery_queues
+
+        monkeypatch.delenv("DEEPINFRA_REQUEST_TIMEOUT_S", raising=False)
+        # A fresh copy of the module, read without the variable; the loaded
+        # module (and the classes other modules hold) stays untouched.
+        spec = importlib.util.spec_from_file_location(
+            "ai_services._deepinfra_default", di_mod.__file__
+        )
+        fresh = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(fresh)
+        default = fresh.DEEPINFRA_REQUEST_TIMEOUT_S
+        soft_limit, _ = celery_queues.QUEUE_TIME_LIMITS[celery_queues.GENERATION]
+        assert 900 < default <= soft_limit
 
     def test_limit_without_deadline(self):
         assert di_mod._request_timeout_s() == float(di_mod.DEEPINFRA_REQUEST_TIMEOUT_S)

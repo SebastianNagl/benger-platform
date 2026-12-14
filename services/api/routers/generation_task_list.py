@@ -201,6 +201,9 @@ class GenerationResultResponse(BaseModel):
     failure_details: Optional[Dict[str, Any]] = None
     # The reasoning that call returned without an answer.
     failure_reasoning: Optional[str] = None
+    # Every failed provider call of the job (append-only, kept across
+    # retries): the failure_details record of each call plus failed_at.
+    failed_attempts: Optional[List[Dict[str, Any]]] = None
     structure_key: Optional[str] = None  # Issue #762: Prompt structure key
     created_by: Optional[str] = None  # Issue #1372: User ID who triggered generation
     created_by_name: Optional[str] = None  # Issue #1372: Resolved display name
@@ -1348,6 +1351,7 @@ async def get_generation_result(
                 error_message=generation.error_message,
                 failure_details=generation.failure_details,
                 failure_reasoning=generation.failure_reasoning,
+                failed_attempts=generation.failed_attempts,
                 structure_key=generation.structure_key,
                 created_by=generation.created_by,
                 created_by_name=user_map.get(generation.created_by),

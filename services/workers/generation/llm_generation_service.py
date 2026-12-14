@@ -21,7 +21,7 @@ names, and decorator args) remain in ``tasks.py`` and delegate here.
 import re
 
 import tasks
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 from ai_services.base_service import (
     append_reasoning,
     derive_truncated,
@@ -682,7 +682,7 @@ def generate_llm_responses_impl(
         # Import additional modules needed for generation
         import json
         import uuid
-        from datetime import datetime
+        from datetime import datetime, timezone
 
         # Check if database is available
         if not tasks.HAS_DATABASE:
@@ -1013,6 +1013,9 @@ def generate_llm_responses_impl(
             # What the failed call reported (GenerationCallFailed), kept on
             # the job when this trial turns it failed.
             _last_failure: Optional[GenerationCallFailed] = None
+            # Every failed provider call of this trial, appended to the job's
+            # failed_attempts whatever status the job ends in.
+            _failed_calls: List[Dict[str, Any]] = []
             from sqlalchemy import text as _sql_text
 
             # Cooperative cancel (issue #198): set when the parent status flips
@@ -1913,6 +1916,14 @@ def generate_llm_responses_impl(
                     except Exception as e:
                         _last_error = str(e)
                         _last_failure = e if isinstance(e, GenerationCallFailed) else None
+                        if _last_failure is not None:
+                            _failed_calls.append(
+                                {
+                                    **_last_failure.details,
+                                    "run_index": run_index,
+                                    "failed_at": datetime.now(timezone.utc).isoformat(),
+                                }
+                            )
                         tasks.logger.error(
                             f"❌ Failed to generate response for task {task_data['id']}, prompt {prompt_id}: {_last_error}"
                         )
@@ -1939,7 +1950,9 @@ def generate_llm_responses_impl(
                 responses_generated == 0 and total_expected > 0 and not _reused_existing
             )
 
-            db.refresh(generation)
+            # Locked until the commit below, so sibling trials that finish
+            # together append to failed_attempts one after the other.
+            db.refresh(generation, with_for_update={"key_share": True})
 
             # Bare Mocks (unit tests) / legacy rows may not coerce cleanly.
             def _as_int(v: Any, default: int) -> int:
@@ -2058,6 +2071,12 @@ def generate_llm_responses_impl(
                 generation.runs_failed = 0
                 generation.status = "running"
 
+            if _failed_calls:
+                _earlier = generation.failed_attempts
+                generation.failed_attempts = [
+                    *(_earlier if isinstance(_earlier, list) else []),
+                    *_failed_calls,
+                ]
             generation.responses_generated = (generation.responses_generated or 0) + responses_generated
             metadata = {
                 "total_expected": total_expected,

@@ -2632,6 +2632,7 @@ def _insert_response_generation(ctx: _FullImportContext, resp_gen_data: dict) ->
             error_message=resp_gen_data.get("error_message"),
             failure_details=resp_gen_data.get("failure_details"),
             failure_reasoning=resp_gen_data.get("failure_reasoning"),
+            failed_attempts=resp_gen_data.get("failed_attempts"),
             result=resp_gen_data.get("result"),
             prompt_used=resp_gen_data.get("prompt_used"),
             parameters=resp_gen_data.get("parameters"),

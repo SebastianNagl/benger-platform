@@ -259,14 +259,18 @@ keeps what the provider reported instead: `GET
 the prompt, completion, total and, where the provider reports them,
 reasoning tokens and `cost_usd`, `reasoning_chars`, `error_type`,
 `response_time_ms`, `run_index`) and `failure_reasoning`, the reasoning the
-call returned. Each answer in its `result` carries `finish_reason` and
+call returned. Both show the latest failure and are cleared by a retry;
+`failed_attempts` lists every failed call of the job, each with the fields
+of `failure_details` and `failed_at`, and is never cleared, so the usage and
+cost of a call that failed stay recorded after a retry or a later failing
+trial. Each answer in its `result` carries `finish_reason` and
 `truncated` (cut off at `max_tokens`), and the generation grid
 (`/projects/{id}/task-status`) marks a cell with `truncated`. The project
 results grid (`GET /api/evaluations/projects/{id}/results/by-task-model`)
 names per task the model columns without an answer (`failed_generations`)
 and the scored answers that were cut off (`truncated_models`), and per model
 their counts (`summary.no_answer`, `summary.truncated`); the average covers
-scored answers only. Exports carry both failure columns.
+scored answers only. Exports carry all three failure columns.
 
 `POST /api/llm-models/cost-estimate` (scope `runs:read`) takes
 `project_id`, `mode` (`generation` or `evaluation`), `model_ids` and, to

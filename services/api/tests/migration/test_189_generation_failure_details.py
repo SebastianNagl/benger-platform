@@ -1,7 +1,7 @@
 """Migration 189: a failed generation job keeps what its call reported.
 
-``response_generations`` gets ``failure_details`` (JSON) and
-``failure_reasoning`` (TEXT), and ``generations`` an index on
+``response_generations`` gets ``failure_details`` (JSON),
+``failure_reasoning`` (TEXT) and ``failed_attempts`` (JSON), and ``generations`` an index on
 (model_id, created_at) for the cost estimate's history lookup. Existing rows
 keep their values and NULL in the new columns; the downgrade removes both
 and the index again. The tables are shadowed by temporary copies, so the
@@ -81,6 +81,7 @@ def test_upgrade_downgrade_keeps_existing_jobs(connection):
         mig.downgrade()
         assert "failure_details" not in columns(connection)
         assert "failure_reasoning" not in columns(connection)
+        assert "failed_attempts" not in columns(connection)
         assert INDEX not in indexes(connection)
         connection.execute(
             sa.text(
@@ -96,15 +97,18 @@ def test_upgrade_downgrade_keeps_existing_jobs(connection):
         assert isinstance(added["failure_details"]["type"], sa.JSON)
         assert added["failure_reasoning"]["nullable"] is True
         assert isinstance(added["failure_reasoning"]["type"], sa.Text)
+        assert added["failed_attempts"]["nullable"] is True
+        assert isinstance(added["failed_attempts"]["type"], sa.JSON)
         assert indexes(connection)[INDEX]["column_names"] == ["model_id", "created_at"]
         assert connection.execute(
             sa.text(
-                "SELECT error_message, failure_details, failure_reasoning "
+                "SELECT error_message, failure_details, failure_reasoning, failed_attempts "
                 "FROM response_generations WHERE id = 'legacy'"
             )
-        ).one() == ("empty answer", None, None)
+        ).one() == ("empty answer", None, None, None)
         mig.downgrade()
         assert "failure_details" not in columns(connection)
+        assert "failed_attempts" not in columns(connection)
         assert INDEX not in indexes(connection)
         assert connection.execute(
             sa.text("SELECT error_message FROM response_generations WHERE id = 'legacy'")
@@ -115,4 +119,6 @@ def test_model_declares_the_columns():
     table = ResponseGeneration.__table__
     assert isinstance(table.c.failure_details.type, sa.JSON)
     assert isinstance(table.c.failure_reasoning.type, sa.Text)
+    assert isinstance(table.c.failed_attempts.type, sa.JSON)
     assert table.c.failure_details.nullable and table.c.failure_reasoning.nullable
+    assert table.c.failed_attempts.nullable

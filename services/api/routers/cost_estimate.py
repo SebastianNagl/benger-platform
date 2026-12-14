@@ -346,8 +346,9 @@ def _observed_output_tokens(
     4,000 default (2,400 tokens) while it used a median of 41,619 on ZJS
     Fälle (Qwen/Qwen4-35B-A3B, 2026-12-12), about 10x more spend. The calls
     are the newest OUTPUT_HISTORY_LIMIT answers plus the calls of the same
-    period that ended without an answer and recorded their usage (migration
-    189): those used their whole budget and are paid for too. A call's
+    period that ended without an answer and recorded their usage
+    (``failed_attempts``, migration 189, also of cells a retry later
+    answered): those used their whole budget and are paid for too. A call's
     output counts reasoning tokens (``effective_output_tokens``) and is
     capped at the ``max_tokens`` the run will send.
     """
@@ -383,20 +384,20 @@ def _observed_output_tokens(
 
     created = [row[3] for row in rows if row[3] is not None]
     oldest = min(created) if created else None
-    failures = db.query(ResponseGeneration.failure_details).filter(
+    failures = db.query(ResponseGeneration.failed_attempts).filter(
         ResponseGeneration.model_id == model_id,
-        ResponseGeneration.status == "failed",
-        ResponseGeneration.failure_details.isnot(None),
+        ResponseGeneration.failed_attempts.isnot(None),
     )
     if project_id is not None:
         failures = failures.filter(ResponseGeneration.project_id == project_id)
     if oldest is not None:
         failures = failures.filter(ResponseGeneration.created_at >= oldest)
-    for (details,) in failures.limit(OUTPUT_HISTORY_LIMIT).all():
-        usage = details.get("usage") if isinstance(details, dict) else None
-        counted = effective_output_tokens(usage)
-        if counted is not None and counted > 0:
-            outputs.append(float(counted))
+    for (attempts,) in failures.limit(OUTPUT_HISTORY_LIMIT).all():
+        for attempt in attempts if isinstance(attempts, list) else []:
+            usage = attempt.get("usage") if isinstance(attempt, dict) else None
+            counted = effective_output_tokens(usage)
+            if counted is not None and counted > 0:
+                outputs.append(float(counted))
 
     if len(outputs) < MIN_OUTPUT_HISTORY:
         return None

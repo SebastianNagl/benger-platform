@@ -10,9 +10,11 @@ the cost estimate priced the model at 60 % of the project's 4,000 default
 
 * the project results grid: ``failed_generations`` and ``truncated_models``
   per task, ``no_answer`` and ``truncated`` per model;
-* ``/generation-tasks/generation-result``: ``failure_details`` and
-  ``failure_reasoning`` of a failed job, ``finish_reason`` and ``truncated``
-  of an answer; the generation grid's ``truncated`` per cell;
+* ``/generation-tasks/generation-result``: ``failure_details``,
+  ``failure_reasoning`` and ``failed_attempts`` of a failed job,
+  ``finish_reason`` and ``truncated`` of an answer; the generation grid's
+  ``truncated`` per cell;
+* a retry, which clears the latest failure but keeps ``failed_attempts``;
 * the generation cost estimate from a model's earlier calls.
 """
 
@@ -20,6 +22,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime, timedelta, timezone
+from unittest.mock import MagicMock, patch
 
 import pytest
 from sqlalchemy import select
@@ -63,6 +66,7 @@ FAILURE = {
     "response_time_ms": 412000,
     "run_index": 0,
 }
+ATTEMPT = {**FAILURE, "failed_at": "2026-12-12T10:00:00+00:00"}
 ERROR = "AI service returned an empty answer for gpt-4; the model returned only reasoning (2500 chars)"
 
 
@@ -91,6 +95,7 @@ def _failed_job(task, *, model_id="gpt-4", structure_key="fallloesung", created_
         error_message=ERROR,
         failure_details=FAILURE,
         failure_reasoning=REASONING,
+        failed_attempts=[ATTEMPT],
         created_by=task.created_by,
         **({"created_at": created_at} if created_at else {}),
     )
@@ -202,6 +207,28 @@ async def test_generation_result_carries_failure_record(async_test_client, async
     assert result["error_message"] == ERROR
     assert result["failure_details"] == FAILURE
     assert result["failure_reasoning"] == REASONING
+    assert result["failed_attempts"] == [ATTEMPT]
+
+
+@pytest.mark.asyncio
+async def test_retry_keeps_the_failed_attempts(async_test_client, async_test_db):
+    """The benchmark retried its failed cells; the usage and cost of the
+    first, failed call must outlive the retry that clears the latest
+    failure."""
+    owner, project, tasks = await _seed_grid(async_test_db)
+    job_id = (
+        await async_test_db.execute(
+            select(ResponseGeneration.id).where(ResponseGeneration.task_id == tasks[2].id)
+        )
+    ).scalar_one()
+    with _as_user(owner), patch("routers.generation.celery_app", MagicMock()):
+        resp = await async_test_client.post(f"/api/generation/{job_id}/retry")
+    assert resp.status_code == 200, resp.text
+    async_test_db.expire_all()
+    job = await async_test_db.get(ResponseGeneration, job_id)
+    assert job.status == "running"
+    assert job.failure_details is None
+    assert job.failed_attempts == [ATTEMPT]
 
 
 @pytest.mark.asyncio
@@ -238,7 +265,8 @@ async def test_generation_result_and_grid_mark_cut_off_answers(async_test_client
 # ---------------------------------------------------------------------------
 async def _answers(db, project, model_id, outputs, *, failed_outputs=()):
     """Completed answers with the given output token counts on the project's
-    tasks, and failed jobs that recorded their usage."""
+    tasks, and jobs whose failed calls recorded their usage (one list of
+    output token counts per job; a job a retry answered is completed)."""
     task_ids = (
         await db.execute(
             select(Task.id).where(Task.project_id == project.id).order_by(Task.inner_id)
@@ -258,13 +286,15 @@ async def _answers(db, project, model_id, outputs, *, failed_outputs=()):
             usage_stats={"prompt_tokens": 100, "completion_tokens": output,
                          "total_tokens": 100 + output},
         ))
-    for i, output in enumerate(failed_outputs):
+    for i, (status, attempts) in enumerate(failed_outputs):
         db.add(ResponseGeneration(
             id=str(uuid.uuid4()), project_id=project.id, task_id=task_ids[i % len(task_ids)],
-            model_id=model_id, status="failed", created_by=project.created_by,
-            error_message=ERROR,
-            failure_details={"usage": {"prompt_tokens": 100, "completion_tokens": output,
-                                       "total_tokens": 100 + output}},
+            model_id=model_id, status=status, created_by=project.created_by,
+            failed_attempts=[
+                {"usage": {"prompt_tokens": 100, "completion_tokens": output,
+                           "total_tokens": 100 + output}}
+                for output in attempts
+            ],
         ))
     await db.flush()
 
@@ -286,7 +316,8 @@ async def test_generation_estimate_uses_the_project_history(async_test_client, a
     await _seed_model(async_test_db, model_id)
     project = await _seed_project(async_test_db, user, generation_config=_gen_config(model_id, 64000))
     # Answers of 40,000 tokens and one call that used its whole 64,000 budget.
-    await _answers(async_test_db, project, model_id, [40000] * 5, failed_outputs=[64000])
+    await _answers(async_test_db, project, model_id, [40000] * 5,
+                   failed_outputs=[("failed", [64000])])
     await async_test_db.commit()
     with _cost_as_user(user):
         resp = await _post(async_test_client, project_id=project.id, mode="generation",
@@ -299,6 +330,26 @@ async def test_generation_estimate_uses_the_project_history(async_test_client, a
     assert row["output_tokens_per_call"] == pytest.approx((5 * 40000 + 64000) / 6)
     assert body["output_basis"] == "model_history"
     assert "mean output of the model's earlier calls" in body["note"]
+
+
+@pytest.mark.asyncio
+async def test_generation_estimate_counts_every_failed_attempt(async_test_client, async_test_db):
+    """A cell answered on retry and a job whose two trials both failed: all
+    three failed calls were paid for and count beside the answers."""
+    model_id = f"hist-model-{uuid.uuid4().hex[:6]}"
+    user = await _seed_user(async_test_db)
+    await _seed_model(async_test_db, model_id)
+    project = await _seed_project(async_test_db, user, generation_config=_gen_config(model_id, 64000))
+    await _answers(async_test_db, project, model_id, [40000] * 5,
+                   failed_outputs=[("completed", [64000]), ("failed", [64000, 64000])])
+    await async_test_db.commit()
+    with _cost_as_user(user):
+        resp = await _post(async_test_client, project_id=project.id, mode="generation",
+                           model_ids=[model_id], structure_keys=["s0"])
+    assert resp.status_code == 200, resp.text
+    row = _per_model(resp.json(), model_id)
+    assert row["output_history_count"] == 8
+    assert row["output_tokens_per_call"] == pytest.approx((5 * 40000 + 3 * 64000) / 8)
 
 
 @pytest.mark.asyncio

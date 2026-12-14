@@ -2181,6 +2181,11 @@ class ResponseGeneration(Base):
     # that reasoned until max_tokens). Deferred: only the result view and
     # exports read it, never the generation grid.
     failure_reasoning = deferred(Column(Text, nullable=True))
+    # Migration 189: every failed provider call of the job, append-only
+    # (never reset by a retry): the failure_details record of each call
+    # plus failed_at. Its usage and cost stay recorded after a retry
+    # succeeds or a sibling trial fails later.
+    failed_attempts = Column(JSON, nullable=True)
     # Generation result (actual generated content)
     result = Column(JSON, nullable=True)
     # Prompt used for generation
