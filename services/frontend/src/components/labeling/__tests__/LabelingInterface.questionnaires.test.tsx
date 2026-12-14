@@ -19,7 +19,8 @@ import { useProjectStore } from '@/stores/projectStore'
 import '@testing-library/jest-dom'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { useEffect } from 'react'
+import { useEffect, useSyncExternalStore } from 'react'
+import { flushSync } from 'react-dom'
 import { LabelingInterface } from '../LabelingInterface'
 
 const timeline: string[] = []
@@ -74,14 +75,21 @@ jest.mock('@/lib/api/questionnaires', () => ({
 // The annotation interface stub: the task's editor, or a questionnaire's
 // form (told apart by the config), each with a submit button.
 jest.mock('../DynamicAnnotationInterface', () => ({
-  DynamicAnnotationInterface: function Mock({ labelConfig, onSubmit }: any) {
+  DynamicAnnotationInterface: function Mock({
+    labelConfig,
+    onSubmit,
+    startTime,
+  }: any) {
     const which = labelConfig.includes('BEFORE_Q')
       ? 'before-form'
       : labelConfig.includes('AFTER_Q')
         ? 'after-form'
         : 'dynamic-annotation-interface'
     return (
-      <div data-testid={which}>
+      <div
+        data-testid={which}
+        data-start-time={startTime != null ? String(startTime) : ''}
+      >
         <button
           data-testid={`${which}-submit`}
           onClick={() =>
@@ -114,12 +122,18 @@ function TimerSlot({ paused }: any) {
   return <div data-testid="timer" data-paused={String(!!paused)} />
 }
 
+const mockActivityStart = jest.fn()
+const mockActivityReset = jest.fn()
+const mockActivityGetData = jest.fn(() => ({
+  activeMs: 0,
+  focusedMs: 0,
+  tabSwitches: 0,
+}))
 jest.mock('@/hooks/useActivityTracker', () => ({
   useActivityTracker: () => ({
-    start: jest.fn(),
-    getData: jest
-      .fn()
-      .mockReturnValue({ activeMs: 0, focusedMs: 0, tabSwitches: 0 }),
+    start: mockActivityStart,
+    reset: mockActivityReset,
+    getData: mockActivityGetData,
   }),
 }))
 jest.mock('@/lib/utils/variantHash', () => ({
@@ -549,5 +563,274 @@ describe('after-submit questionnaire', () => {
     })
     await waitFor(() => expect(store.completeCurrentTask).toHaveBeenCalled())
     expect(screen.queryByTestId('after-form')).toBeNull()
+  })
+})
+
+describe('questionnaire time never counts toward task or exam time', () => {
+  afterEach(() => {
+    jest.restoreAllMocks()
+  })
+
+  it('excludes before-task questionnaire time from lead_time, editor startTime, and activityTracker', async () => {
+    let now = 1_000_000
+    jest.spyOn(Date, 'now').mockImplementation(() => now)
+    mockList = [BEFORE, AFTER]
+    mockDue = { before_task: true, after_submit: true }
+    const store = setup()
+
+    render(<LabelingInterface projectId="proj-1" />)
+    await screen.findByTestId('before-task-questionnaire')
+
+    // Spend 3 minutes answering the initial questionnaire: neither TimerSlot
+    // nor task activity tracking has started yet.
+    expect(mockActivityStart).not.toHaveBeenCalled()
+    expect(screen.queryByTestId('timer')).toBeNull()
+    now += 180_000
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('before-form-submit'))
+    })
+
+    const editor = await screen.findByTestId('dynamic-annotation-interface')
+    expect(editor).toHaveAttribute('data-start-time', '1180000')
+    expect(mockActivityStart).toHaveBeenCalledTimes(1)
+    expect(timeline).toEqual(['before_task-answered', 'timer-start'])
+
+    // Spend 45 seconds solving the task, then submit.
+    now += 45_000
+    mockActivityGetData.mockReturnValueOnce({
+      activeMs: 45_000,
+      focusedMs: 42_000,
+      tabSwitches: 0,
+    })
+    mockActivityReset.mockClear()
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('dynamic-annotation-interface-submit'))
+    })
+
+    // Submission records only the 45s on the task, never the 180s before-task
+    // questionnaire; activityTracker stops before the after-submit modal.
+    await screen.findByTestId('after-form')
+    expect(store.createAnnotationInternal).toHaveBeenCalledWith(
+      'task-1',
+      expect.objectContaining({
+        lead_time: 45,
+        active_duration_ms: 45_000,
+        focused_duration_ms: 42_000,
+      }),
+      true,
+    )
+    expect(mockActivityReset).toHaveBeenCalledTimes(1)
+
+    // Spend another 2 minutes on the post-annotation questionnaire: the stored
+    // submission payload is already final and cannot grow.
+    now += 120_000
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('after-form-submit'))
+    })
+    await waitFor(() => expect(store.completeCurrentTask).toHaveBeenCalled())
+    expect(store.createAnnotationInternal).toHaveBeenCalledTimes(1)
+  })
+
+  it('an advancing submit leaves the next task timing running, so its own submit reports its own activity', async () => {
+    let now = 4_000_000
+    jest.spyOn(Date, 'now').mockImplementation(() => now)
+    mockList = []
+    const calls: string[] = []
+    mockActivityStart.mockImplementation(() => calls.push('start'))
+    mockActivityReset.mockImplementation(() => calls.push('reset'))
+    mockActivityGetData.mockImplementation(() => {
+      calls.push('getData')
+      return calls.lastIndexOf('start') > calls.lastIndexOf('reset')
+        ? { activeMs: 30_000, focusedMs: 28_000, tabSwitches: 0 }
+        : { activeMs: 0, focusedMs: 0, tabSwitches: 0 }
+    })
+
+    // A subscribable store like zustand's: the advance inside the submit
+    // re-renders the page with the next task before the submit resolves.
+    const listeners = new Set<() => void>()
+    const task2 = { id: 'task-2', project_id: 'proj-1', data: { text: 'T2' } }
+    let state: any = setup({
+      createAnnotationInternal: jest.fn(async (taskId: string) => {
+        await Promise.resolve()
+        if (taskId === 'task-1') {
+          flushSync(() => {
+            state = { ...state, currentTask: task2, currentTaskPosition: 2 }
+            listeners.forEach((l) => l())
+          })
+        }
+        return { id: `ann-${taskId}` }
+      }),
+    })
+    const createAnnotationInternal = state.createAnnotationInternal
+    ;(useProjectStore as unknown as jest.Mock).mockImplementation(() =>
+      useSyncExternalStore(
+        (l) => {
+          listeners.add(l)
+          return () => listeners.delete(l)
+        },
+        () => state,
+      ),
+    )
+
+    render(<LabelingInterface projectId="proj-1" />)
+    await screen.findByTestId('dynamic-annotation-interface')
+
+    now += 20_000
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('dynamic-annotation-interface-submit'))
+    })
+    expect(createAnnotationInternal).toHaveBeenNthCalledWith(
+      1,
+      'task-1',
+      expect.anything(),
+      false,
+    )
+    await waitFor(() =>
+      expect(
+        screen.getByTestId('dynamic-annotation-interface'),
+      ).toHaveAttribute('data-start-time', '4020000'),
+    )
+
+    // 30 seconds on the second task, then submit it.
+    now += 30_000
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('dynamic-annotation-interface-submit'))
+    })
+
+    expect(createAnnotationInternal).toHaveBeenNthCalledWith(
+      2,
+      'task-2',
+      expect.objectContaining({
+        lead_time: 30,
+        active_duration_ms: 30_000,
+        focused_duration_ms: 28_000,
+      }),
+      false,
+    )
+  })
+
+  it('in a strict exam excludes both before-task questionnaire time and pre-start wait time', async () => {
+    let now = 2_000_000
+    jest.spyOn(Date, 'now').mockImplementation(() => now)
+    mockList = [BEFORE]
+    mockDue = { before_task: true }
+    const store = setup({
+      currentProject: { ...timedProject, strict_timer_enabled: true },
+    })
+
+    render(<LabelingInterface projectId="proj-1" />)
+    await screen.findByTestId('before-task-questionnaire')
+    expect(mockActivityStart).not.toHaveBeenCalled()
+
+    // 2 minutes on the initial questionnaire.
+    now += 120_000
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('before-form-submit'))
+    })
+
+    // Strict pre-start screen: still untimed.
+    await screen.findByTestId('klausur-pre-start')
+    expect(mockActivityStart).not.toHaveBeenCalled()
+    expect(screen.queryByTestId('timer')).toBeNull()
+
+    // 30 seconds before clicking Start.
+    now += 30_000
+    fireEvent.click(screen.getByText('Start'))
+
+    const editor = await screen.findByTestId('dynamic-annotation-interface')
+    expect(editor).toHaveAttribute('data-start-time', '2150000')
+    expect(mockActivityStart).toHaveBeenCalledTimes(1)
+
+    // 60 seconds solving the exam.
+    now += 60_000
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('dynamic-annotation-interface-submit'))
+    })
+
+    expect(store.createAnnotationInternal).toHaveBeenCalledWith(
+      'task-1',
+      expect.objectContaining({ lead_time: 60 }),
+      false,
+    )
+  })
+
+  it('restarts task timing cleanly if the server refuses timer start with before_task_questionnaire_pending', async () => {
+    let now = 3_000_000
+    jest.spyOn(Date, 'now').mockImplementation(() => now)
+    mockList = []
+    let refused = false
+    mockSlots.TimerIntegration = function RefusingOnceTimer({
+      onBeforeTaskQuestionnairePending,
+    }: any) {
+      useEffect(() => {
+        if (!refused) {
+          refused = true
+          mockList = [BEFORE]
+          mockDue = { before_task: true }
+          onBeforeTaskQuestionnairePending()
+          return
+        }
+        timeline.push('timer-start')
+      }, [onBeforeTaskQuestionnairePending])
+      return <div data-testid="timer" />
+    }
+    const store = setup()
+
+    render(<LabelingInterface projectId="proj-1" />)
+    await screen.findByTestId('before-task-questionnaire')
+
+    // Spend 90 seconds answering the newly required questionnaire.
+    now += 90_000
+    mockActivityStart.mockClear()
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('before-form-submit'))
+    })
+
+    const editor = await screen.findByTestId('dynamic-annotation-interface')
+    expect(editor).toHaveAttribute('data-start-time', '3090000')
+    expect(mockActivityStart).toHaveBeenCalledTimes(1)
+
+    // Solve for 25 seconds.
+    now += 25_000
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('dynamic-annotation-interface-submit'))
+    })
+
+    expect(store.createAnnotationInternal).toHaveBeenCalledWith(
+      'task-1',
+      expect.objectContaining({ lead_time: 25 }),
+      false,
+    )
+  })
+
+  it('ignores a late non-strict timer tick while the after-submit questionnaire is open', async () => {
+    let triggerAutoSubmit: ((r: any[]) => Promise<void>) | null = null
+    mockSlots.TimerIntegration = function CapturingTimer({
+      paused,
+      onAutoSubmit,
+    }: any) {
+      triggerAutoSubmit = onAutoSubmit
+      return <div data-testid="timer" data-paused={String(!!paused)} />
+    }
+    mockList = [AFTER]
+    mockDue = { after_submit: true }
+    setup()
+
+    render(<LabelingInterface projectId="proj-1" />)
+    await screen.findByTestId('dynamic-annotation-interface')
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('dynamic-annotation-interface-submit'))
+    })
+    await screen.findByTestId('after-form')
+    expect(screen.getByTestId('timer')).toHaveAttribute('data-paused', 'true')
+
+    await act(async () => {
+      await triggerAutoSubmit?.([])
+    })
+    expect(screen.queryByTestId('timer-overtime-hint')).toBeNull()
   })
 })
