@@ -90,7 +90,7 @@ spec:
             - --prefetch-multiplier={{ $pool.prefetchMultiplier | default 1 }}
             - --max-tasks-per-child={{ $pool.maxTasksPerChild | default 200 }}
             {{- with $pool.maxMemoryPerChildKb }}
-            - --max-memory-per-child={{ . }}
+            - --max-memory-per-child={{ . | int64 }}
             {{- end }}
           # Explicit empty args prevents server-side apply from preserving an
           # `args:` array set out-of-band via `kubectl patch` (see the same note

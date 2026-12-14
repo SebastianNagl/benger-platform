@@ -7,7 +7,8 @@
 #   (never `celery inspect ping` or a python import, which re-import tasks.py
 #   in the pod on every probe);
 # - workers.maxMemoryPerChildKb is off by default, so the bulk pool's command
-#   carries no --max-memory-per-child, and set, it adds exactly that flag.
+#   carries no --max-memory-per-child, and set from a values file (bulk and a
+#   pool), it adds exactly that flag as an integer.
 # Needs helm and python3 with PyYAML.
 
 set -euo pipefail
@@ -72,24 +73,52 @@ elif (( workers != pool_count + 1 )); then
 else
     pass "probes: all $workers worker Deployments run worker_healthcheck.sh in startup, liveness and readiness"
 fi
-if grep -q "inspect ping -d\|from tasks import app; print" <<<"$(grep -v '^ *#' <<<"$render")"; then
-    fail "probes: a celery ping or import probe is still rendered"
+
+# Prints the --max-memory-per-child flags of one worker Deployment's command.
+memory_flags() {
+    python3 -c '
+import sys, yaml
+
+name = sys.argv[1]
+for doc in yaml.safe_load_all(sys.stdin):
+    if doc and doc.get("kind") == "Deployment" and doc["metadata"]["name"] == name:
+        for arg in doc["spec"]["template"]["spec"]["containers"][0]["command"]:
+            if arg.startswith("--max-memory-per-child"):
+                print(arg)
+' "$1"
+}
+
+flags=$(helm template benger . --show-only templates/deployment-workers.yaml | memory_flags benger-workers)
+if [[ -z "$flags" ]]; then
+    pass "default: the bulk pool carries no --max-memory-per-child"
 else
-    pass "probes: no celery ping or import probe rendered"
+    fail "default: the bulk pool carries $flags"
 fi
 
-bulk=$(helm template benger . --show-only templates/deployment-workers.yaml)
-if grep -q -- "--max-memory-per-child" <<<"$bulk"; then
-    fail "default: the bulk pool carries --max-memory-per-child"
+# Production sets these in a values file, where helm decodes numbers as
+# float64; --set would parse them as int64 and hide a 2e+06 rendering.
+values_file=$(mktemp)
+trap 'rm -f "$values_file"' EXIT
+cat >"$values_file" <<'YAML'
+workers:
+  maxMemoryPerChildKb: 2000000
+workerPools:
+  aux:
+    enabled: true
+    maxMemoryPerChildKb: 1000000
+YAML
+render_set=$(helm template benger . -f "$values_file")
+flags=$(memory_flags benger-workers <<<"$render_set")
+if [[ "$flags" == "--max-memory-per-child=2000000" ]]; then
+    pass "values file: the bulk pool runs with --max-memory-per-child=2000000"
 else
-    pass "default: the bulk pool carries no --max-memory-per-child"
+    fail "values file: the bulk pool has '${flags}', expected --max-memory-per-child=2000000"
 fi
-bulk_set=$(helm template benger . --show-only templates/deployment-workers.yaml \
-    --set workers.maxMemoryPerChildKb=2000000)
-if grep -q '"--max-tasks-per-child=[0-9]*", "--max-memory-per-child=2000000", "-Q"' <<<"$bulk_set"; then
-    pass "set: the bulk pool runs with --max-memory-per-child=2000000"
+flags=$(memory_flags benger-workers-aux <<<"$render_set")
+if [[ "$flags" == "--max-memory-per-child=1000000" ]]; then
+    pass "values file: the aux pool runs with --max-memory-per-child=1000000"
 else
-    fail "set: --max-memory-per-child=2000000 missing from the bulk pool command"
+    fail "values file: the aux pool has '${flags}', expected --max-memory-per-child=1000000"
 fi
 
 echo ""

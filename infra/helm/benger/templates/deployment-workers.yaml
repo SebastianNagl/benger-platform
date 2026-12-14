@@ -45,7 +45,7 @@ spec:
           # every queue in celery_queues.QUEUES has exactly one consuming pool.
           # `-n bulk@%h` fixes the nodename, so a manual
           # `celery inspect ping -d bulk@<pod>` reaches this pod only.
-          command: ["celery", "-A", "tasks", "worker", "--loglevel=info", "-n", "bulk@%h", "--concurrency={{ .Values.workers.concurrency | default 4 }}", "--prefetch-multiplier={{ .Values.workers.prefetchMultiplier | default 1 }}", "--max-tasks-per-child={{ .Values.workers.maxTasksPerChild | default 50 }}",{{ with .Values.workers.maxMemoryPerChildKb }} "--max-memory-per-child={{ . }}",{{ end }} "-Q", "{{ join "," .Values.workers.queues }}"]
+          command: ["celery", "-A", "tasks", "worker", "--loglevel=info", "-n", "bulk@%h", "--concurrency={{ .Values.workers.concurrency | default 4 }}", "--prefetch-multiplier={{ .Values.workers.prefetchMultiplier | default 1 }}", "--max-tasks-per-child={{ .Values.workers.maxTasksPerChild | default 50 }}",{{ with .Values.workers.maxMemoryPerChildKb }} "--max-memory-per-child={{ . | int64 }}",{{ end }} "-Q", "{{ join "," .Values.workers.queues }}"]
           # Explicit empty args prevents server-side apply from preserving
           # an `args:` array set out-of-band via `kubectl patch`. Without
           # this, the container ran command + args (the same celery
