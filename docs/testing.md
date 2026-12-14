@@ -211,7 +211,6 @@ make test-coverage         # Generate coverage reports
 make test-api              # API unit tests
 make test-workers          # Worker unit tests
 make test-frontend         # Frontend Jest tests
-make test-infra            # Infrastructure tests
 ```
 
 ### E2E Testing
@@ -285,7 +284,7 @@ BenGER/
 │   └── workers/tests/         # 16 worker tests
 │       └── conftest.py
 │
-└── infra/tests/               # 16 infrastructure tests
+└── infra/tests/               # integration test harness
     └── integration/
 ```
 
