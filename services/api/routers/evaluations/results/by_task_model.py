@@ -32,6 +32,44 @@ async def _require_content_access(db, user, project_id: str) -> None:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
 
 
+def _current_generation_ids(*filters):
+    """The current generation of every (task, model, prompt structure): the
+    newest completed one. A subquery with one column, ``gen_id``.
+
+    A model answers a task once per prompt structure (ZJS Fälle: the
+    Falllösung prompt and the LEXam prompt), and each method grades the
+    answers of its structure. The newest answer of a (task, model) pair
+    across structures hid every other structure's answer and its scores
+    (the Falllösung judge scores of most models under the newer LEXam runs),
+    and a regenerated answer of one structure would hide the others'. Within
+    a structure the newest answer still wins, so a regenerated answer leaves
+    its cell empty until it is graded. Generations without a structure
+    (``structure_key`` NULL) share one partition. ``filters`` narrow the
+    generations (a project's tasks, one task and model).
+    """
+    from models import Generation, ResponseGeneration
+
+    ranked = (
+        select(
+            Generation.id.label("gen_id"),
+            func.row_number()
+            .over(
+                partition_by=[
+                    Generation.task_id,
+                    Generation.model_id,
+                    ResponseGeneration.structure_key,
+                ],
+                order_by=[Generation.created_at.desc(), Generation.id.desc()],
+            )
+            .label("rn"),
+        )
+        .join(ResponseGeneration, Generation.generation_id == ResponseGeneration.id)
+        .where(Generation.status == "completed", *filters)
+        .subquery()
+    )
+    return select(ranked.c.gen_id).where(ranked.c.rn == 1).subquery()
+
+
 async def _add_annotator_cells(
     db,
     rows,
@@ -281,30 +319,20 @@ async def get_results_by_task_model(
             ).all()
         else:
             # Two-step dedup:
-            # 1. latest_gen_id per (task_id, model_id) — picks the single
-            #    most recent generation that should drive the cell.
+            # 1. the current generation per (task_id, model_id, prompt
+            #    structure) (_current_generation_ids) — the answer that
+            #    should drive the cell; the run grades its own structure's.
             # 2. latest eval per (generation_id, field_name) within the set
-            #    of latest gens — picks the freshest eval if a gen was
+            #    of current gens — picks the freshest eval if a gen was
             #    re-evaluated.
             #
             # Without step 1, the previous implementation kept the latest
             # eval of EVERY historical generation, then averaged them all
             # into the cell (silently — the user expected "latest only").
-            latest_gen = (
-                select(
-                    GenerationModel.id.label("gen_id"),
-                    func.row_number()
-                    .over(
-                        partition_by=[GenerationModel.task_id, GenerationModel.model_id],
-                        order_by=GenerationModel.created_at.desc(),
-                    )
-                    .label("rn"),
+            latest_gen_ids = _current_generation_ids(
+                GenerationModel.task_id.in_(
+                    select(Task.id).where(Task.project_id == evaluation.project_id)
                 )
-                .where(GenerationModel.status == "completed")
-                .subquery()
-            )
-            latest_gen_ids = (
-                select(latest_gen.c.gen_id).where(latest_gen.c.rn == 1).subquery()
             )
 
             # The current row per cell (shared/current_scores.py): one per
@@ -317,6 +345,7 @@ async def get_results_by_task_model(
                     TaskEvaluation.metrics,
                     TaskEvaluation.passed,
                     TaskEvaluation.generation_id,
+                    TaskEvaluation.created_at,
                     GenerationModel.model_id,
                     func.row_number()
                     .over(
@@ -361,6 +390,7 @@ async def get_results_by_task_model(
                         ranked_results.c.passed,
                         ranked_results.c.generation_id,
                         ranked_results.c.model_id,
+                        ranked_results.c.created_at,
                     )
                     .where(ranked_results.c.rn == 1, ~ranked_results.c.awaits_release)
                 )
@@ -506,13 +536,16 @@ async def get_results_by_task_model(
                 )
 
         # Build task-model score matrix.
-        # When aggregate_mean is on, multiple rows can share the same
-        # (task, model) cell — collect them in `cell_scores` and average
-        # at the end. Otherwise, the upstream window-function dedup already
-        # guaranteed at most one row per cell, so direct assignment is fine.
+        # A (task, model) cell can carry several rows: one per prediction
+        # field, and one per prompt structure when the run graded several.
+        # When aggregate_mean is on, the cell is their mean; otherwise the
+        # newest row's score, as in the project grid. Each cell counts once
+        # in its model's average.
         task_model_scores = {}  # {task_id: {model_id: score}}
         model_scores_list = {model_id: [] for model_id in model_ids}  # For averages
         cell_scores: dict = {}  # {(task_id, model_id): [score, ...]} when aggregating
+        newest_rows: dict = {}  # {(task_id, model_id): (created_at, score)} otherwise
+        epoch = datetime.min.replace(tzinfo=timezone.utc)
 
         for result in sample_results:
             task_id = result.task_id
@@ -528,14 +561,17 @@ async def get_results_by_task_model(
             if aggregate_mean:
                 cell_scores.setdefault((task_id, model_id), []).append(score)
             else:
-                task_model_scores.setdefault(task_id, {})[model_id] = score
-                model_scores_list[model_id].append(score)
+                held = newest_rows.get((task_id, model_id))
+                if held is None or (result.created_at or epoch) >= held[0]:
+                    newest_rows[(task_id, model_id)] = (result.created_at or epoch, score)
 
-        if aggregate_mean:
-            for (task_id, model_id), scores in cell_scores.items():
-                mean = sum(scores) / len(scores)
-                task_model_scores.setdefault(task_id, {})[model_id] = mean
-                model_scores_list[model_id].append(mean)
+        for (task_id, model_id), scores in cell_scores.items():
+            mean = sum(scores) / len(scores)
+            task_model_scores.setdefault(task_id, {})[model_id] = mean
+            model_scores_list[model_id].append(mean)
+        for (task_id, model_id), (_, score) in newest_rows.items():
+            task_model_scores.setdefault(task_id, {})[model_id] = score
+            model_scores_list[model_id].append(score)
 
         # Process annotation-based results as synthetic annotator "models"
         task_drafts: dict = {}
@@ -850,8 +886,9 @@ async def get_project_results_by_task_model(
             }
 
         # F1: when `include_history` is OFF, the cell must reflect the
-        # SINGLE latest generation per (task_id, model_id) — not the latest
-        # eval row across all historical gens. Without this scope, an older
+        # current generation per (task_id, model_id, prompt structure)
+        # (_current_generation_ids) — not the latest eval row across all
+        # historical gens. Without this scope, an older
         # gen's eval row silently feeds the cell when the latest gen has no
         # valid eval (e.g. the only eval row for the latest gen came from a
         # cancelled run and got filtered upstream by EvaluationRun.status).
@@ -863,24 +900,8 @@ async def get_project_results_by_task_model(
         latest_ann_ids_subq = None
         if not include_history:
             project_task_ids = select(Task.id).where(Task.project_id == project_id).subquery()
-            latest_gen = (
-                select(
-                    GenerationModel.id.label("gen_id"),
-                    func.row_number()
-                    .over(
-                        partition_by=[GenerationModel.task_id, GenerationModel.model_id],
-                        order_by=GenerationModel.created_at.desc(),
-                    )
-                    .label("rn"),
-                )
-                .where(
-                    GenerationModel.status == "completed",
-                    GenerationModel.task_id.in_(select(project_task_ids.c.id)),
-                )
-                .subquery()
-            )
-            latest_gen_ids_subq = (
-                select(latest_gen.c.gen_id).where(latest_gen.c.rn == 1).subquery()
+            latest_gen_ids_subq = _current_generation_ids(
+                GenerationModel.task_id.in_(select(project_task_ids.c.id))
             )
             latest_ann = (
                 select(
@@ -972,7 +993,7 @@ async def get_project_results_by_task_model(
         # ZJS Fälle — the [hotfix] 11f3080 measurements: 10185 ms -> 2645 ms,
         # byte-identical output). The join cannot duplicate rows:
         # latest_gen_ids_subq yields DISTINCT gen_ids (row_number()=1 per
-        # (task_id, model_id) partition, and id is the PK).
+        # (task_id, model_id, structure) partition, and id is the PK).
         def _scope_to_latest_gens(stmt):
             if latest_gen_ids_subq is None:
                 return stmt
@@ -1587,21 +1608,22 @@ async def get_sample_result_by_task_model(
                 sr for sr in sample_results if sr.id in current_ids or sr.id in draft_ids
             ]
             if not model_id.startswith("annotator:") and not generation_id:
-                # The model's latest generation only, like the grid's cell.
-                latest_gen = (
-                    await db.execute(
-                        select(GenerationModel.id)
-                        .where(
-                            GenerationModel.task_id == task_id,
-                            GenerationModel.model_id == model_id,
-                            GenerationModel.status == "completed",
+                # The model's current generation of each prompt structure
+                # only, like the grid's cell.
+                current_gens = set(
+                    (
+                        await db.execute(
+                            select(
+                                _current_generation_ids(
+                                    GenerationModel.task_id == task_id,
+                                    GenerationModel.model_id == model_id,
+                                )
+                            )
                         )
-                        .order_by(GenerationModel.created_at.desc(), GenerationModel.id.desc())
-                        .limit(1)
-                    )
-                ).scalar_one_or_none()
+                    ).scalars().all()
+                )
                 sample_results = [
-                    sr for sr in sample_results if sr.generation_id == latest_gen
+                    sr for sr in sample_results if sr.generation_id in current_gens
                 ]
             if annotation_ids:
                 # The annotator's latest answer only, like the grid's cell.
