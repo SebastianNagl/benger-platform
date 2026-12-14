@@ -2,12 +2,6 @@
 # Central control for all development, deployment, and maintenance tasks
 # Run 'make help' to see all available commands
 
-.PHONY: help
-help: ## Show this help message
-	@echo "$(BLUE)BenGER — make [target]$(NC)  (try: make setup | make dev | make stop)"
-	@echo ""
-	@grep -E '^[a-zA-Z0-9_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}'
-
 # ==================== VARIABLES ====================
 # Auto-detect docker compose command (v2 plugin "docker compose" vs v1 standalone "docker-compose")
 DOCKER_COMPOSE_CMD := $(shell docker compose version >/dev/null 2>&1 && echo "docker compose" || echo "docker-compose")
@@ -43,6 +37,43 @@ GREEN := $(shell printf '\033[0;32m')
 YELLOW := $(shell printf '\033[1;33m')
 BLUE := $(shell printf '\033[0;34m')
 NC := $(shell printf '\033[0m')
+
+# ==================== HEAVY-JOB WRAPPER ====================
+# On a host with the heavy-job wrapper ltvm2-heavy-run on PATH (ltvm2), a make
+# call whose goals include a heavy test target re-runs itself once inside it,
+# so it waits for the host's heavy-job lock and admission (disk, memory, load)
+# and runs under its CPU and memory ceiling. The wrapper exports
+# LTVM2_HEAVY_RUN=1, so the inner make, and any make started inside an
+# already wrapped job, runs the targets directly; so do CI and other machines,
+# which lack the wrapper. Exit status 75 means the host did not admit the job.
+# --project lets the wrapper tear the test stack down on exit; it is passed
+# only for goals that end by removing their stack anyway (test, test-quiet,
+# test-prune), because test-start-lite and friends leave the stack running
+# for the next make call, and never for the owner's own test projects, whose
+# built images test-prune keeps on purpose.
+# scripts/tests/test_make_heavy_run.py checks the decision.
+HEAVY_TARGETS := test test-start test-start-lite test-build test-rebuild test-build-runners \
+	test-all test-unit test-quiet test-api test-workers test-workers-gate \
+	test-smoke test-smoke-api test-smoke-workers test-smoke-frontend test-e2e
+HEAVY_SELF_CLEANING_TARGETS := test test-quiet test-prune
+OWNER_TEST_PROJECTS := benger-test benger-risky-test
+HEAVY_RUN := $(if $(LTVM2_HEAVY_RUN),,$(shell command -v ltvm2-heavy-run 2>/dev/null))
+HEAVY_WRAP := $(if $(HEAVY_RUN),$(filter $(HEAVY_TARGETS),$(MAKECMDGOALS)))
+HEAVY_PROJECT_ARG := $(if $(and $(filter $(HEAVY_SELF_CLEANING_TARGETS),$(MAKECMDGOALS)),$(filter-out $(OWNER_TEST_PROJECTS),$(TEST_COMPOSE_PROJECT))),--project $(TEST_COMPOSE_PROJECT))
+
+ifneq ($(HEAVY_WRAP),)
+.PHONY: $(MAKECMDGOALS)
+$(firstword $(MAKECMDGOALS)):
+	@$(HEAVY_RUN) $(HEAVY_PROJECT_ARG) -- $(MAKE) --no-print-directory $(MAKECMDGOALS)
+$(wordlist 2,$(words $(MAKECMDGOALS)),$(MAKECMDGOALS)):
+	@:
+else
+
+.PHONY: help
+help: ## Show this help message
+	@echo "$(BLUE)BenGER — make [target]$(NC)  (try: make setup | make dev | make stop)"
+	@echo ""
+	@grep -E '^[a-zA-Z0-9_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}'
 
 # ==================== SETUP & INSTALLATION ====================
 
@@ -833,3 +864,5 @@ check-deps: ## Check if required tools are installed
 
 # Default target
 .DEFAULT_GOAL := help
+
+endif # HEAVY_WRAP
