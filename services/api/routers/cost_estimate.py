@@ -392,6 +392,7 @@ def _observed_output_tokens(
         failures = failures.filter(ResponseGeneration.project_id == project_id)
     if oldest is not None:
         failures = failures.filter(ResponseGeneration.created_at >= oldest)
+    failures = failures.order_by(ResponseGeneration.created_at.desc())
     for (attempts,) in failures.limit(OUTPUT_HISTORY_LIMIT).all():
         for attempt in attempts if isinstance(attempts, list) else []:
             usage = attempt.get("usage") if isinstance(attempt, dict) else None

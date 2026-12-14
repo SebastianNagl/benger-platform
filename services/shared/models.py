@@ -2176,7 +2176,7 @@ class ResponseGeneration(Base):
     # cost_usd, None when the call reported none), reasoning_chars,
     # error_type, response_time_ms and run_index. None for a failure that
     # was no provider answer.
-    failure_details = Column(JSON, nullable=True)
+    failure_details = Column(JSON(none_as_null=True), nullable=True)
     # The reasoning that failed call returned without an answer (a model
     # that reasoned until max_tokens). Deferred: only the result view and
     # exports read it, never the generation grid.
@@ -2185,7 +2185,7 @@ class ResponseGeneration(Base):
     # (never reset by a retry): the failure_details record of each call
     # plus failed_at. Its usage and cost stay recorded after a retry
     # succeeds or a sibling trial fails later.
-    failed_attempts = Column(JSON, nullable=True)
+    failed_attempts = Column(JSON(none_as_null=True), nullable=True)
     # Generation result (actual generated content)
     result = Column(JSON, nullable=True)
     # Prompt used for generation

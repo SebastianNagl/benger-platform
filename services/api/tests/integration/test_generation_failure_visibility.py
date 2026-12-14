@@ -353,6 +353,42 @@ async def test_generation_estimate_counts_every_failed_attempt(async_test_client
 
 
 @pytest.mark.asyncio
+async def test_jobs_without_failed_calls_do_not_crowd_out_failed_ones(
+    async_test_client, async_test_db, monkeypatch
+):
+    """Imported jobs carry ``failed_attempts: null``. They hold no failed
+    call and must not take the places of the newest failed calls within
+    the history limit."""
+    import routers.cost_estimate as cost_estimate
+
+    monkeypatch.setattr(cost_estimate, "OUTPUT_HISTORY_LIMIT", 6)
+    model_id = f"hist-model-{uuid.uuid4().hex[:6]}"
+    user = await _seed_user(async_test_db)
+    await _seed_model(async_test_db, model_id)
+    project = await _seed_project(async_test_db, user, generation_config=_gen_config(model_id, 64000))
+    await _answers(async_test_db, project, model_id, [40000] * 5,
+                   failed_outputs=[("completed", [64000])])
+    task_id = (
+        await async_test_db.execute(select(Task.id).where(Task.project_id == project.id))
+    ).scalars().first()
+    later = datetime.now(timezone.utc) + timedelta(minutes=5)
+    for _ in range(6):
+        async_test_db.add(ResponseGeneration(
+            id=str(uuid.uuid4()), project_id=project.id, task_id=task_id,
+            model_id=model_id, status="completed", created_by=project.created_by,
+            failed_attempts=None, failure_details=None, created_at=later,
+        ))
+    await async_test_db.commit()
+    with _cost_as_user(user):
+        resp = await _post(async_test_client, project_id=project.id, mode="generation",
+                           model_ids=[model_id], structure_keys=["s0"])
+    assert resp.status_code == 200, resp.text
+    row = _per_model(resp.json(), model_id)
+    assert row["output_history_count"] == 6
+    assert row["output_tokens_per_call"] == pytest.approx((5 * 40000 + 64000) / 6)
+
+
+@pytest.mark.asyncio
 async def test_history_is_capped_at_max_tokens(async_test_client, async_test_db):
     model_id = f"hist-model-{uuid.uuid4().hex[:6]}"
     user = await _seed_user(async_test_db)

@@ -338,16 +338,22 @@ class TestStoredOnTheJob:
         assert latest["usage"]["completion_tokens"] == 50000
 
     def test_sibling_trial_failing_after_the_latch_appends(self, fake_http):
-        """Trial 1 of a multi-run job fails after trial 0 already turned the
-        job failed: its call's usage is appended, and the latest-failure
-        view stays trial 0's."""
+        """Trial 1 of a multi-run job fails while trial 0 turns the job
+        failed: its call's usage is appended to trial 0's, and the
+        latest-failure view stays trial 0's.
+
+        The session models PostgreSQL's row lock: trial 0 commits while
+        trial 1 finishes, so only a read that locks the row (and so waits
+        for trial 0's commit) sees trial 0's record; an unlocked read sees
+        the row as it was and the append would overwrite trial 0's."""
         fake_http(_reasoning_only_body(completion_tokens=50000))
 
         def _latched_by_trial_0(gen, db):
             gen.runs_requested = 2
 
-            def _refresh(obj, **_kwargs):
-                # What trial 0 committed while this trial's call ran.
+            def _refresh(obj, with_for_update=None, **_kwargs):
+                if not with_for_update:
+                    return
                 obj.status = "failed"
                 obj.failure_details = EARLIER
                 obj.failed_attempts = [EARLIER]
@@ -420,7 +426,7 @@ class TestDeepInfraTimeout:
         fresh = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(fresh)
         default = fresh.DEEPINFRA_REQUEST_TIMEOUT_S
-        soft_limit, _ = celery_queues.QUEUE_TIME_LIMITS[celery_queues.GENERATION]
+        soft_limit, _ = celery_queues.time_limits_for("tasks.generate_response")
         assert 900 < default <= soft_limit
 
     def test_limit_without_deadline(self):

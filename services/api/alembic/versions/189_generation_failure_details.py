@@ -56,11 +56,11 @@ def _generation_indexes() -> set:
 def upgrade():
     existing = _columns()
     if "failure_details" not in existing:
-        op.add_column(_TABLE, sa.Column("failure_details", sa.JSON(), nullable=True))
+        op.add_column(_TABLE, sa.Column("failure_details", sa.JSON(none_as_null=True), nullable=True))
     if "failure_reasoning" not in existing:
         op.add_column(_TABLE, sa.Column("failure_reasoning", sa.Text(), nullable=True))
     if "failed_attempts" not in existing:
-        op.add_column(_TABLE, sa.Column("failed_attempts", sa.JSON(), nullable=True))
+        op.add_column(_TABLE, sa.Column("failed_attempts", sa.JSON(none_as_null=True), nullable=True))
     if _MODEL_INDEX not in _generation_indexes():
         op.create_index(_MODEL_INDEX, "generations", ["model_id", "created_at"])
 
