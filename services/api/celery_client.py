@@ -32,12 +32,6 @@ def _create_celery_app() -> Celery:
 
     app = Celery("tasks", broker=broker_url, backend=backend_url)
     app.conf.broker_connection_retry_on_startup = True
-    # A publish on a connection to a vanished Redis pod would otherwise block
-    # the request for good; with the timeout it raises and send_task_safe
-    # retries on a fresh connection.
-    from celery_redis import apply_redis_socket_bounds
-
-    apply_redis_socket_bounds(app)
 
     # Same routing table the workers use, so the API cannot publish to a queue
     # no pool consumes. send_task() routes through app.amqp.router, which

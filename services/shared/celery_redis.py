@@ -1,4 +1,4 @@
-"""Bounded Redis sockets for every Celery app: the worker pools, beat and the API.
+"""Bounded Redis sockets for the worker Celery app: every pool and beat.
 
 kombu and redis-py open their Redis sockets with no timeout. A broker that
 disappears without closing its connections (a Redis pod replaced during a
@@ -8,12 +8,10 @@ in the main loop, for example the BRPOP read of kombu's ``Channel.close()``
 while the consumer tears a dead connection down (2026-12-14: workers stuck for
 10-20 minutes after each Redis restart, with a stale heartbeat file, no task
 consumed, and SIGTERM ignored until the 600 s termination grace ran out, since
-a blocked recv() is retried after the signal handler). In the API a publish on
-a pooled connection blocks the request the same way.
+a blocked recv() is retried after the signal handler).
 
 With these timeouts a blocked read raises after 15 s instead (redis-py then
-retries on a fresh connection), and the API's ``send_task_safe`` retries a
-failed publish. The timeouts do not cover the BRPOP reply the workers wait for
+retries on a fresh connection). The timeouts do not cover the BRPOP reply the workers wait for
 through the event loop; the broker poll watchdog in
 services/workers/worker_liveness.py drops that connection once Redis stops
 answering it. A healthy Redis answers in milliseconds and kombu's BRPOP returns
