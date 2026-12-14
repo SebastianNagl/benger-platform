@@ -43,6 +43,16 @@ function isBrowserRedirect(response: Response, apiUrl: string): boolean {
   }
 }
 
+/**
+ * Let go of a response body that will not be read, without waiting for it.
+ * Next.js tees the bodies of its patched fetch, and cancelling one branch of
+ * a tee only settles once the other branch is cancelled too, so awaiting the
+ * cancel here hung the request (a GET retried after a 503 never returned).
+ */
+function discardBody(response: Response): void {
+  response.body?.cancel().catch(() => {})
+}
+
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ path: string[] }> },
@@ -271,7 +281,7 @@ async function proxyRequest(
       ) {
         return first
       }
-      await first.body?.cancel()
+      discardBody(first)
       return fetch(url, fetchInit)
     }
 
@@ -300,7 +310,7 @@ async function proxyRequest(
       logger.debug(
         `⚠️ Service temporarily unavailable (${response.status}), retrying in ${delay}ms... (attempt ${retry}/${MAX_UNAVAILABLE_RETRIES})`,
       )
-      await response.body?.cancel()
+      discardBody(response)
       await new Promise((resolve) => setTimeout(resolve, delay))
       response = await send()
     }

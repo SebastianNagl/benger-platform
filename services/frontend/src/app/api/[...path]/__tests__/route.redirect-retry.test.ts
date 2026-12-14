@@ -223,6 +223,36 @@ describe('catch-all proxy: redirects and retries', () => {
       expect(fetchMock.mock.calls.length).toBe(3)
     })
 
+    it('repeats a GET whose 503 body is one branch of a tee', async () => {
+      // Next.js's patched fetch hands out one branch of a teed body. Per the
+      // WHATWG streams spec, cancelling one tee branch only settles once the
+      // other branch is cancelled too, so a proxy that awaited the cancel
+      // never sent the retry (found driving `next dev` against a stub API).
+      useBackoffTimers()
+      const teedUnavailable = () => {
+        const [branch] = new ReadableStream({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode('{"detail":"x"}'))
+            controller.close()
+          },
+        }).tee()
+        return new Response(branch, { status: 503 })
+      }
+      fetchMock
+        .mockResolvedValueOnce(teedUnavailable())
+        .mockResolvedValueOnce(upstream(200, { body: '[]' }))
+
+      const pending = GET(
+        new NextRequest('http://localhost:3000/api/projects'),
+        ctx('projects'),
+      )
+      await jest.advanceTimersByTimeAsync(1000)
+      const response = await pending
+
+      expect(response.status).toBe(200)
+      expect(fetchMock.mock.calls.length).toBe(2)
+    })
+
     it('gives up on a GET after three retries and returns the 503', async () => {
       useBackoffTimers()
       fetchMock.mockImplementation(async () => unavailable())
