@@ -25,12 +25,14 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 import pytest
+from sqlalchemy.exc import OperationalError
 
 import immediate_eval_dispatch as ied
 import tasks
 from evaluation import orchestration
+import mailer.notification_service as notification_service
 from mailer.notification_service import NotificationService
-from models import EvaluationRun, NotificationType
+from models import EvaluationRun, Notification, NotificationType
 
 pytestmark = [pytest.mark.integration, pytest.mark.database]
 
@@ -106,6 +108,7 @@ def harness(db_conn, cleanup, monkeypatch):
     """Inline worker dispatch, captured notices, tracked runs."""
     _install_extended(monkeypatch)
     sent, notices = [], []
+    real_create = NotificationService.create_notification
 
     def _dispatch(name, kwargs, queue):
         sent.append(kwargs)
@@ -114,11 +117,11 @@ def harness(db_conn, cleanup, monkeypatch):
 
     def _notify(**kwargs):
         notices.append(kwargs)
-        return []
+        return [kwargs]
 
     monkeypatch.setattr(ied, "_dispatch_task", _dispatch)
     monkeypatch.setattr(NotificationService, "create_notification", _notify)
-    return types.SimpleNamespace(sent=sent, notices=notices)
+    return types.SimpleNamespace(sent=sent, notices=notices, real_create=real_create)
 
 
 def _runs(db_conn, project_id):
@@ -312,28 +315,55 @@ def test_record_missing_judge_key_reports_each_judge_once(db_conn, cleanup, make
     ) == ["claude-x"]
 
 
+def _owner_notices(db_conn, owner_id):
+    db_conn.expire_all()
+    return (
+        db_conn.query(Notification)
+        .filter(
+            Notification.user_id == owner_id,
+            Notification.type == NotificationType.MODEL_API_KEY_INVALID.value,
+        )
+        .all()
+    )
+
+
+@pytest.mark.real_notifications
 def test_failed_notice_is_reported_again_later(
     db_conn, make_user, make_project, make_task, make_annotation, harness, monkeypatch
 ):
-    """When the owner's notice cannot be sent, the judge is not left marked
-    as reported: the next grading of the project (here a manual retrigger)
-    tells the owner."""
+    """When the owner's notice is not stored (the notification service
+    swallows its failed commit and returns nothing), the judge is not left
+    marked as reported: the next grading of the project (here a manual
+    retrigger) tells the owner."""
     monkeypatch.setattr(
         orchestration,
         "resolve_inline_judge",
         lambda metric: _FailingInlineJudge({"cfg-judge": EXTENDED_NO_KEY}),
     )
+    monkeypatch.setattr(notification_service, "get_celery_app", lambda: types.SimpleNamespace(
+        send_task=lambda *a, **k: None
+    ))
     owner, project, submissions = _setup(
         db_conn, make_user, make_project, make_task, make_annotation,
         [_judge_config("cfg-judge")], n=1,
     )
 
-    def _broken(**kwargs):
-        raise RuntimeError("notifications table unavailable")
+    def _commit_fails(**kwargs):
+        db = kwargs["db"]
 
-    monkeypatch.setattr(NotificationService, "create_notification", _broken)
+        def _boom():
+            raise OperationalError("INSERT INTO notifications", {}, Exception("disk full"))
+
+        db.commit = _boom
+        try:
+            return harness.real_create(**kwargs)
+        finally:
+            del db.commit
+
+    monkeypatch.setattr(NotificationService, "create_notification", _commit_fails)
     _sweep_hours(2)
 
+    assert _owner_notices(db_conn, owner.id) == []
     (run,) = _runs(db_conn, project.id)
     assert run.eval_metadata["judge_key_missing"]["only_cause"] is True
     assert run.eval_metadata["judge_key_missing"]["notified"] == []
@@ -343,12 +373,10 @@ def test_failed_notice_is_reported_again_later(
     }
     assert ied.judge_key_missing_annotations(db_conn, project.id, []) == set()
 
-    def _notify(**kwargs):
-        harness.notices.append(kwargs)
-        return []
-
-    monkeypatch.setattr(NotificationService, "create_notification", _notify)
+    monkeypatch.setattr(NotificationService, "create_notification", harness.real_create)
     ied.ensure_immediate_evaluation_outcome(
         db_conn, project, task, annotation, trigger="manual_retrigger"
     )
-    assert [n["user_ids"] for n in harness.notices] == [[owner.id]]
+    (notice,) = _owner_notices(db_conn, owner.id)
+    assert notice.data["judge_model"] == JUDGE
+    assert notice.data["project_id"] == project.id

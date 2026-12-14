@@ -1073,19 +1073,22 @@ def unmark_judge_key_notified(db, run_id: str, judge_model: str) -> None:
     db.commit()
 
 
-def notify_missing_judge_key(db, project, judge_model: str, *, task_id=None) -> None:
+def notify_missing_judge_key(db, project, judge_model: str, *, task_id=None) -> bool:
     """Tell the owner (creator) of ``project`` in-app that its gradings on
     submit fail because ``judge_model`` has no API key in the project's
     scope. Uses the ``model_api_key_invalid`` type, so the owner's
-    preference for that type decides the channels."""
+    preference for that type decides the channels.
+
+    Returns False when the owner wants the in-app notice but none was
+    stored (the notification service swallows its own commit failure)."""
     from mailer.notification_service import NotificationService
     from models import NotificationType
 
     owner = getattr(project, "created_by", None)
     if not owner:
-        return
+        return True
     title = getattr(project, "title", None) or str(project.id)
-    NotificationService.create_notification(
+    created = NotificationService.create_notification(
         db=db,
         user_ids=[str(owner)],
         notification_type=NotificationType.MODEL_API_KEY_INVALID,
@@ -1103,6 +1106,9 @@ def notify_missing_judge_key(db, project, judge_model: str, *, task_id=None) -> 
             "judge_model": judge_model,
             "action_required": "add_api_key",
         },
+    )
+    return bool(created) or not NotificationService._user_wants_channel(
+        db, str(owner), NotificationType.MODEL_API_KEY_INVALID, "in_app"
     )
 
 

@@ -3692,15 +3692,32 @@ def _report_missing_judge_keys(
             return
         for model in new:
             try:
-                notify_missing_judge_key(db, project, model, task_id=task_id)
+                delivered = notify_missing_judge_key(db, project, model, task_id=task_id)
             except Exception:
                 logger.exception(
-                    "[SingleSampleEval] missing-key notice for %s on project %s failed",
+                    "[SingleSampleEval] missing-key notice for %s on project %s raised",
                     model,
                     getattr(project, "id", None),
                 )
+                delivered = False
+            if delivered:
+                continue
+            logger.warning(
+                "[SingleSampleEval] missing-key notice for %s on project %s was not "
+                "stored; a later grading reports it again",
+                model,
+                getattr(project, "id", None),
+            )
+            try:
                 db.rollback()
                 unmark_judge_key_notified(db, dispatch_eval_id, model)
+            except Exception:
+                logger.exception(
+                    "[SingleSampleEval] unmarking the notice for %s on run %s failed",
+                    model,
+                    dispatch_eval_id,
+                )
+                db.rollback()
     except Exception:
         logger.exception(
             "[SingleSampleEval] recording the missing judge keys of run %s failed",
