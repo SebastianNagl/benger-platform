@@ -126,6 +126,11 @@ def split_leaked_reasoning(content: Any) -> Tuple[Any, Optional[str]]:
     stray closing tag the result is ``(content, None)``: an answer without
     tags, a balanced ``<think>...</think>`` pair and an unclosed ``<think>``
     (a cut-off answer, which ``derive_truncated`` flags) stay as they are.
+
+    The generation worker applies it to the answers it stores
+    (``llm_generation_service``) and ``scripts/move_leaked_reasoning.py``
+    to answers stored before; provider responses, and so LLM-judge
+    verdicts, are returned as the provider sent them.
     """
     if not isinstance(content, str) or THINK_CLOSE not in content:
         return content, None
@@ -865,22 +870,10 @@ class BaseAIService(ABC):
         # Add any additional data
         response.update(additional_data)
 
-        # Reasoning a reasoning server passed into the answer ahead of a
-        # stray ``</think>`` moves to the reasoning, after any the provider
-        # returned on its own (``split_leaked_reasoning``). The metadata
-        # records the move so affected generations can be counted.
-        metadata = response.get("metadata")
-        answer, leaked = split_leaked_reasoning(response.get("content"))
-        if leaked is not None:
-            response["content"] = answer
-            response["reasoning"] = append_reasoning(response.get("reasoning"), leaked)
-            if isinstance(metadata, dict):
-                metadata["leaked_reasoning_moved"] = True
-                metadata["leaked_reasoning_chars"] = len(leaked)
-
         # Each provider sets ``truncated`` from its finish reason; this adds
         # the output that used up ``max_tokens`` under a normal stop
         # (``derive_truncated`` with the call's usage and limit).
+        metadata = response.get("metadata")
         if (
             isinstance(metadata, dict)
             and not metadata.get("truncated")

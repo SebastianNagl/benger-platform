@@ -22,6 +22,7 @@ import re
 
 import tasks
 from typing import Any, Dict, Optional
+from ai_services.base_service import append_reasoning, split_leaked_reasoning
 from ai_services.request_capture import build_request_record, request_sha256
 from generation.endpoint_slots import is_custom_model_id
 from generation_fidelity import (
@@ -204,6 +205,12 @@ def _extract_response(
 
     Raises on a provider error and on an empty answer, like the trial did
     inline before format retries needed it twice.
+
+    Reasoning a reasoning server passed into the answer ahead of a stray
+    ``</think>`` (``split_leaked_reasoning``; 17 Bienenelfe answers on ZJS
+    Fälle, 2026-12-13) is cut off the text and appended to
+    ``response_data["reasoning"]``, so the parser, the stored answer and
+    scoring see the answer only; ``metadata`` records the move.
     """
     if not response_data.get("success", True):
         raw_error = response_data.get("error", "Unknown AI service error")
@@ -255,6 +262,12 @@ def _extract_response(
         "provider": provider,
         **audit,
     }
+
+    response_text, leaked = split_leaked_reasoning(response_text)
+    if leaked is not None:
+        response_data["reasoning"] = append_reasoning(response_data.get("reasoning"), leaked)
+        metadata["leaked_reasoning_moved"] = True
+        metadata["leaked_reasoning_chars"] = len(leaked)
 
     # Reject empty responses from any provider
     if not response_text or not response_text.strip():
@@ -1565,7 +1578,13 @@ def generate_llm_responses_impl(
                                         for k in ("seed", "seed_not_sent", "system")
                                         if k in metadata
                                     }
+                                    leaked_chars = (metadata.get("leaked_reasoning_chars") or 0) + (
+                                        retry_metadata.get("leaked_reasoning_chars") or 0
+                                    )
                                     metadata = {**retry_metadata, **first_call_keys, "response_time_ms": latency}
+                                    if leaked_chars:
+                                        metadata["leaked_reasoning_moved"] = True
+                                        metadata["leaked_reasoning_chars"] = leaked_chars
                                     response_text = retry_text
                                     response_data = {
                                         **retry_data,

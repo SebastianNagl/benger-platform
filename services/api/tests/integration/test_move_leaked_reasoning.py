@@ -7,8 +7,10 @@ list exactly the rows with a ``</think>`` before any ``<think>``, write
 nothing in a dry run, and on ``--apply`` save the rows as stored, then move
 the leaked part to ``reasoning`` (also out of the free-text answer in
 ``parsed_annotation``) and record the move in ``response_metadata`` in its
-stored shape, change no other row, and find nothing on a second run. The
-saved file puts every row back as it was.
+stored shape, change no other row, and find nothing on a second run. A
+row with nothing after the stray tag (the answer is only reasoning, which a
+new generation rejects as an empty answer) is listed for review and never
+changed. The saved file puts every row back as it was.
 """
 
 import json
@@ -67,8 +69,11 @@ ROWS = {
     "balanced_pair": ("zjs", V11, "fallloesung", "<think>" + LEAK, None, None, True, False),
     "pair_then_stray": ("zjs", V11, "fallloesung", "<think>a</think>b</think>" + ANSWER, None, None, True, False),
     "qwen_unclosed": ("zjs", QWEN, "lexam-open", "<think>" + HEAD + " " + TAIL, None, None, True, False),
+    "v11_only_reasoning": ("zjs", V11, "fallloesung", HEAD + " " + LEAKED, None, _free_text(HEAD + " " + LEAKED), True, True),
 }
 LISTED = {key for key, row in ROWS.items() if row[-1]}
+ONLY_REASONING = {"v11_only_reasoning"}
+MOVED = LISTED - ONLY_REASONING
 
 
 @pytest.fixture
@@ -171,6 +176,7 @@ def test_finds_the_rows_with_a_stray_closing_tag(test_db, stored):
     assert found["v11_leak"].answer == ANSWER
     assert found["v11_leak"].model == f"Bienenelfe-1.1 ({V11})"
     assert found["mini_tag_only"].leaked == "</think>"
+    assert found["v11_only_reasoning"].answer == ""
 
 
 def test_sets_its_own_time_limits(test_db):
@@ -195,6 +201,9 @@ def test_dry_run_reports_counts_and_writes_nothing(test_db, stored, capsys, tmp_
     assert f"     2  {zjs} | Bienenelfe-Mini ({MINI}) | fallloesung" in out
     assert f"     1  {gp} | Bienenelfe-1.1 ({V11}) | default" in out
     assert f"{ids['v11_leak']} | Bienenelfe-1.1 ({V11}) | {len(LEAKED)} of {len(LEAK)}" in out
+    review = out.split("left for review:")[1]
+    assert f"{ids['v11_only_reasoning']} | Bienenelfe-1.1 ({V11})" in review
+    assert ids["v11_leak"] not in review
     assert "moved leaked reasoning" not in out
 
 
@@ -206,11 +215,12 @@ def test_apply_moves_the_leak_saves_the_before_state_and_restores(test_db, store
     assert main(["--apply", "--backup-file", str(backup)], db=test_db) == 0
     after = _fields(test_db, ids)
     out = capsys.readouterr().out
-    assert f"before-state of {len(LISTED)} rows saved to {backup}" in out
-    assert f"moved leaked reasoning: {len(LISTED)}" in out
+    assert f"before-state of {len(MOVED)} rows saved to {backup}" in out
+    assert f"moved leaked reasoning: {len(MOVED)}" in out
+    assert f"left for review: 1\n  {ids['v11_only_reasoning']}" in out
 
-    # Unlisted rows are untouched.
-    for key in set(ids) - LISTED:
+    # Unlisted rows and answers that are only reasoning are untouched.
+    for key in set(ids) - MOVED:
         assert after[key] == before[key], key
 
     v11 = after["v11_leak"]
@@ -245,8 +255,8 @@ def test_apply_moves_the_leak_saves_the_before_state_and_restores(test_db, store
     # The backup holds the listed rows exactly as they were stored.
     saved = json.loads(backup.read_text(encoding="utf-8"))
     by_id = {row["id"]: row for row in saved["rows"]}
-    assert set(by_id) == {ids[key] for key in LISTED}
-    for key in LISTED:
+    assert set(by_id) == {ids[key] for key in MOVED}
+    for key in MOVED:
         row = by_id[ids[key]]
         assert {f: row[f] for f in before[key]} == before[key], key
 
@@ -261,7 +271,7 @@ def test_apply_moves_the_leak_saves_the_before_state_and_restores(test_db, store
     assert _fields(test_db, ids) == after
     assert main(["--restore", str(backup), "--apply"], db=test_db) == 0
     assert _fields(test_db, ids) == before
-    assert f"restored: {len(LISTED)}" in capsys.readouterr().out
+    assert f"restored: {len(MOVED)}" in capsys.readouterr().out
 
 
 def test_apply_changes_nothing_when_the_backup_cannot_be_written(test_db, stored, capsys, tmp_path):

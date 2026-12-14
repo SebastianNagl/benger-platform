@@ -5,12 +5,15 @@ vLLM's reasoning parser passed the tail of the reasoning into the answer of
 some Bienenelfe generations on ZJS Fälle (2026-12-13), followed by a stray
 ``</think>`` and then the real answer. The leaked part (a median of about
 7,000 characters, about 60% of the text) was stored and scored as answer.
-New generations are split by ``ai_services.base_service.split_leaked_reasoning``;
-this command applies the same rule to the rows stored before.
+The generation worker now splits new answers with
+``ai_services.base_service.split_leaked_reasoning``; this command applies the
+same rule to the rows stored before.
 
 A row is listed when its ``response_content`` holds a ``</think>`` with no
-``<think>`` before it. ``--apply`` changes the listed rows only, in one
-transaction:
+``<think>`` before it. A listed row with nothing after the stray tag (the
+stored answer is only reasoning, which the worker now rejects as an empty
+answer) is listed apart for review and never changed. ``--apply`` changes
+the other listed rows only, in one transaction:
 
 * ``response_content`` keeps the text after the last stray closing tag;
 * everything up to and including that tag is appended to ``reasoning``;
@@ -219,8 +222,9 @@ def _print_counts(title: str, counts: Counter) -> None:
         print(f"  {count:>6}  {' | '.join(key) if isinstance(key, tuple) else key}")
 
 
-def report(candidates: list[Candidate]) -> dict[str, Any]:
-    """Print the counts and the rows; returns the counts for the tests."""
+def report(candidates: list[Candidate], only_reasoning: list[Candidate]) -> dict[str, Any]:
+    """Print the counts and the rows of ``candidates`` (to move) and the rows
+    of ``only_reasoning`` (left for review); returns the counts for the tests."""
     by_group = Counter(c.group for c in candidates)
     by_model = Counter(c.model for c in candidates)
     by_project = Counter(c.project for c in candidates)
@@ -240,12 +244,22 @@ def report(candidates: list[Candidate]) -> dict[str, Any]:
                 f"  {c.id} | {c.model} | {len(c.leaked)} of {total} ({share:.0%}) "
                 f"| {'yes' if annotation_changes else 'no'} | {'yes' if c.retried else 'no'}"
             )
+    print(
+        "generations whose answer is only leaked reasoning, left for review: "
+        f"{len(only_reasoning)}"
+    )
+    for c in only_reasoning:
+        print(
+            f"  {c.id} | {c.model} | {c.project} | {c.structure_key or '-'} "
+            f"| {len(c.leaked)} chars"
+        )
     return {
         "total": len(candidates),
         "by_group": dict(by_group),
         "by_model": dict(by_model),
         "by_project": dict(by_project),
         "by_structure": dict(by_structure),
+        "only_reasoning": [c.id for c in only_reasoning],
     }
 
 
@@ -384,13 +398,14 @@ def main(argv: Sequence[str] | None = None, db=None) -> int:
 
         if not args.apply:
             print("=== DRY RUN (nothing is written; --apply moves the leaked reasoning) ===")
-        candidates = find_candidates(db)
-        report(candidates)
-        if args.apply and candidates:
+        found = find_candidates(db)
+        to_move = [c for c in found if c.answer]
+        report(to_move, [c for c in found if not c.answer])
+        if args.apply and to_move:
             backup_file = args.backup_file or _default_backup_file()
-            saved = write_backup(db, [c.id for c in candidates], backup_file)
+            saved = write_backup(db, [c.id for c in to_move], backup_file)
             print(f"before-state of {saved} rows saved to {backup_file}")
-            changed = move(db, candidates)
+            changed = move(db, to_move)
             db.commit()
             print(f"moved leaked reasoning: {changed}")
         else:

@@ -2226,7 +2226,8 @@ class Generation(Base):
     # Reasoning text the provider returned beside the answer (thinking
     # blocks, thought summaries, reasoning_content; see
     # ai_services/reasoning.py), plus any reasoning that leaked into the
-    # answer ahead of a stray </think> (base_service.split_leaked_reasoning).
+    # answer ahead of a stray </think>, moved there by the generation worker
+    # (base_service.split_leaked_reasoning).
     # NULL when it returned none. Research data only: never parsed, scored
     # or shown to judges (migration 131).
     reasoning = Column(Text, nullable=True)
