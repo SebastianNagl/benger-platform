@@ -195,7 +195,7 @@ class GenerationResultResponse(BaseModel):
     prompt_used: Optional[str] = None
     parameters: Optional[Dict[str, Any]] = None
     error_message: Optional[str] = None
-    # What the call that failed the job reported (migration 188):
+    # What the call that failed the job reported (migration 189):
     # finish_reason, truncated, max_tokens, usage, reasoning_chars,
     # error_type, response_time_ms, run_index. None when nothing was recorded.
     failure_details: Optional[Dict[str, Any]] = None

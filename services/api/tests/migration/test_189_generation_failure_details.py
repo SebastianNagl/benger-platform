@@ -1,4 +1,4 @@
-"""Migration 188: a failed generation job keeps what its call reported.
+"""Migration 189: a failed generation job keeps what its call reported.
 
 ``response_generations`` gets ``failure_details`` (JSON) and
 ``failure_reasoning`` (TEXT), and ``generations`` an index on
@@ -20,7 +20,7 @@ from alembic.script import ScriptDirectory
 from models import ResponseGeneration
 
 API = Path(__file__).resolve().parents[2]
-REVISION = "188_generation_failure_details"
+REVISION = "189_generation_failure_details"
 INDEX = "ix_generations_model_created"
 
 
@@ -54,7 +54,7 @@ def connection(test_db):
 
 def migration():
     spec = importlib.util.spec_from_file_location(
-        "mig_188", API / "alembic" / "versions" / f"{REVISION}.py"
+        "mig_189", API / "alembic" / "versions" / f"{REVISION}.py"
     )
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -69,9 +69,9 @@ def indexes(conn):
     return {ix["name"]: ix for ix in sa.inspect(conn).get_indexes("generations")}
 
 
-def test_revision_chains_after_187():
+def test_revision_chains_after_188():
     scripts = ScriptDirectory(str(API / "alembic"))
-    assert scripts.get_revision(REVISION).down_revision == "187_legacy_grading_origin"
+    assert scripts.get_revision(REVISION).down_revision == "188_drop_project_questionnaire_columns"
 
 
 def test_upgrade_downgrade_keeps_existing_jobs(connection):

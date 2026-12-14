@@ -7,7 +7,7 @@ import { formatDecimal } from '@/lib/i18n/locales'
 
 /**
  * What the provider reported for the call that failed a generation job
- * (`failure_details` of `/generation-result`, migration 188). A failed call
+ * (`failure_details` of `/generation-result`, migration 189). A failed call
  * writes no answer, so without this a cell whose model reasoned until
  * max_tokens showed only its error text.
  */

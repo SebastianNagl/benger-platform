@@ -52,7 +52,7 @@ interface GenerationResult {
   prompt_used?: string
   parameters?: Record<string, any>
   error_message?: string
-  /** What the call that failed the job reported (migration 188). */
+  /** What the call that failed the job reported (migration 189). */
   failure_details?: GenerationFailureDetails | null
   /** The reasoning that call returned instead of an answer. */
   failure_reasoning?: string | null

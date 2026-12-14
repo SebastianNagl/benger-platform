@@ -347,7 +347,7 @@ def _observed_output_tokens(
     Fälle (Qwen/Qwen4-35B-A3B, 2026-12-12), about 10x more spend. The calls
     are the newest OUTPUT_HISTORY_LIMIT answers plus the calls of the same
     period that ended without an answer and recorded their usage (migration
-    188): those used their whole budget and are paid for too. A call's
+    189): those used their whole budget and are paid for too. A call's
     output counts reasoning tokens (``effective_output_tokens``) and is
     capped at the ``max_tokens`` the run will send.
     """
