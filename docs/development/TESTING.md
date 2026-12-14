@@ -103,8 +103,9 @@ make test-seed
 make test-restart-workers
 
 # Remove what the test stack created: its containers, volumes, networks and
-# dangling images; built images are kept so the next test-start needs no
-# rebuild (dev data and other stacks on the host are untouched)
+# dangling images; the default stack's built images are kept so the next
+# test-start needs no rebuild, a custom COMPOSE_PROJECT_NAME's are untagged
+# (see above; dev data and other stacks on the host are untouched)
 make test-prune
 
 # Stop + clean artifacts
