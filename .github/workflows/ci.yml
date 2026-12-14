@@ -220,6 +220,7 @@ jobs:
           helm version --short
           infra/helm/benger/test_helm_url_rendering.sh
           infra/helm/benger/test_helm_priority_class.sh
+          infra/helm/benger/test_helm_worker_probes.sh
 
       # The workers app image builds FROM a CONTENT tag of workers-base, and
       # build-workers-base.yml publishes that tag. Bumping only the workflow

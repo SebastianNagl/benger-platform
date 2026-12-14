@@ -88,9 +88,10 @@ export class NotificationsClient extends BaseApiClient {
     queryString?: string,
     options?: { cache?: RequestCache },
   ): Promise<Notification[]> {
-    const url = queryString
-      ? `/notifications/?${queryString}`
-      : '/notifications/'
+    // No trailing slash: Next.js answers `/api/notifications/` with a 308 to
+    // the slashless path, so a slash here costs the browser a redirect on
+    // every poll. The API serves both forms without redirecting.
+    const url = queryString ? `/notifications?${queryString}` : '/notifications'
     return options?.cache
       ? this.get(url, { cache: options.cache })
       : this.get(url)

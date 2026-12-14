@@ -479,7 +479,7 @@ describe('BaseApiClient - additional uncovered paths', () => {
 
     it('invalidates notification list + unread count after mark-all-read', async () => {
       localStorageMock.getItem.mockReturnValue('user1')
-      client.seedCache('user1-GET-/notifications/', { items: [] })
+      client.seedCache('user1-GET-/notifications?limit=20', { items: [] })
       client.seedCache('user1-GET-/notifications/unread-count', { count: 3 })
       ;(global.fetch as jest.Mock).mockResolvedValueOnce(delete204())
 
@@ -487,7 +487,7 @@ describe('BaseApiClient - additional uncovered paths', () => {
         method: 'POST',
       })
 
-      expect(client.cacheHas('user1-GET-/notifications/')).toBe(false)
+      expect(client.cacheHas('user1-GET-/notifications?limit=20')).toBe(false)
       expect(client.cacheHas('user1-GET-/notifications/unread-count')).toBe(
         false,
       )
@@ -495,7 +495,7 @@ describe('BaseApiClient - additional uncovered paths', () => {
 
     it('invalidates notification caches after a single mark-read mutation', async () => {
       localStorageMock.getItem.mockReturnValue('user1')
-      client.seedCache('user1-GET-/notifications/', { items: [] })
+      client.seedCache('user1-GET-/notifications?limit=20', { items: [] })
       client.seedCache('user1-GET-/notifications/unread-count', { count: 1 })
       ;(global.fetch as jest.Mock).mockResolvedValueOnce(delete204())
 
@@ -503,7 +503,7 @@ describe('BaseApiClient - additional uncovered paths', () => {
         method: 'POST',
       })
 
-      expect(client.cacheHas('user1-GET-/notifications/')).toBe(false)
+      expect(client.cacheHas('user1-GET-/notifications?limit=20')).toBe(false)
       expect(client.cacheHas('user1-GET-/notifications/unread-count')).toBe(
         false,
       )

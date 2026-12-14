@@ -233,6 +233,7 @@ project (`any`) or only for its own projects (`bound`).
 | PATCH | `/api/marketplace/listings/{listing_id}` | `projects:write` | bound |
 | GET | `/api/marketplace/vendor/account` | `projects:read` | any |
 | GET | `/api/marketplace/vendor/listings` | `projects:read` | bound |
+| GET | `/api/notifications` | `account:read` | bound |
 | GET | `/api/notifications/` | `account:read` | bound |
 | POST | `/api/notifications/bulk/delete` | `account:write` | any |
 | POST | `/api/notifications/bulk/mark-read` | `account:write` | any |
