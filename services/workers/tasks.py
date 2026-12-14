@@ -5030,6 +5030,34 @@ def _record_cell_failure_reason(
         _record_cell_failure_detail(db, evaluation_id, detail)
 
 
+def _record_gradings_without_facts(db, evaluation_id: str, count: int) -> None:
+    """Add ``count`` to ``eval_metadata.gradings_without_facts``: gradings
+    whose judge saw no case facts although the task carried a facts-like
+    field (``case_facts.missing_facts_fields``). The run view shows it so a
+    judge graded blind is noticed (the ZJS Fälle failure). Not limited to
+    open runs: a grading on submit writes into a run that stays completed."""
+    from sqlalchemy import text as _text
+
+    from case_facts import GRADINGS_WITHOUT_FACTS_KEY
+
+    if count <= 0:
+        return
+    db.execute(
+        _text(
+            """
+            UPDATE evaluation_runs
+               SET eval_metadata = jsonb_set(
+                 COALESCE(eval_metadata::jsonb, '{}'::jsonb),
+                 ARRAY[:key],
+                 to_jsonb(COALESCE((eval_metadata::jsonb->>:key)::int, 0) + :n)
+               )::json
+             WHERE id = :evaluation_id
+            """
+        ),
+        {"evaluation_id": evaluation_id, "key": GRADINGS_WITHOUT_FACTS_KEY, "n": count},
+    )
+
+
 # How many distinct cell messages a run keeps, and how long each may be.
 _CELL_FAILURE_DETAIL_CAP = 5
 _CELL_FAILURE_DETAIL_MAX_LEN = 300

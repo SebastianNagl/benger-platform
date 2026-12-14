@@ -63,6 +63,9 @@ export interface SampleEvaluationResult {
   samples_evaluated: number
   sample_results_count: number
   error_message: string | null
+  /** Judge gradings that saw no case facts although the task had a
+   * facts-like field (eval_metadata.gradings_without_facts). */
+  gradings_without_facts?: number
   evaluation_configs: Array<{
     id: string
     metric: string

@@ -627,9 +627,12 @@ def test_build_judge_context_is_empty_without_any_key(data):
 def test_build_judge_context_case_text_precedence_and_case_insensitive_keys():
     from evaluation.cell_evaluator import _build_judge_context
 
-    # text | input | sachverhalt, first hit wins; keys match case-insensitively
-    assert _build_judge_context({"Text": "T", "input": "I", "sachverhalt": "S"}) == "T"
-    assert _build_judge_context({"Input": "I", "Sachverhalt": "S"}) == "I"
+    # sachverhalt | aufgabe | text | input, first hit wins (shared/case_facts.py);
+    # keys match case-insensitively
+    assert _build_judge_context({"Text": "T", "input": "I", "sachverhalt": "S"}) == "S"
+    assert _build_judge_context({"Aufgabe": "A", "Text": "T"}) == "A"
+    assert _build_judge_context({"Text": "T", "Input": "I"}) == "T"
+    assert _build_judge_context({"Input": "I"}) == "I"
     assert _build_judge_context({"Sachverhalt": "S"}) == "S"
     # a task with parts but no case text starts with the first part
     assert _build_judge_context({"Zusatzmaterial": "Z"}) == "## Zusatzmaterial\n\nZ"

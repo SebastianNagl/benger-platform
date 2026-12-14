@@ -4819,6 +4819,7 @@
       "notPassedCount": "{count} not passed",
       "erroredCount": "{count} with errors (not graded)",
       "skippedCount": "{count} skipped",
+      "gradingsWithoutFacts": "{count} graded without case facts",
       "completedAgo": "Completed {time}",
       "startedAgo": "Started {time}",
       "unknown": "Unknown",
@@ -5692,7 +5693,12 @@
       },
       "referenceFields": {
         "title": "Select Reference Fields",
-        "description": "Choose the ground truth fields to compare against. Multiple references are supported."
+        "description": "Choose the ground truth fields to compare against. Multiple references are supported.",
+        "factsField": {
+          "label": "Case facts for the LLM judge",
+          "auto": "Automatic",
+          "description": "The task field holding the case facts the judge sees while grading. Automatic takes the field the generation prompt fills in, else sachverhalt, aufgabe, text or input."
+        }
       },
       "parameters": {
         "title": "Configure Parameters",
@@ -5727,7 +5733,8 @@
     "warnings": {
       "noReferenceFields": "\"{name}\" has no reference field, so it grades nothing. Choose one, for example task.musterloesung.",
       "modelSideWithoutGenerations": "\"{name}\" grades model generations{fields}, but this project has none. It has {count} submitted answer(s). To grade those, choose a human field such as human:loesung or __all_human__.",
-      "humanSideWithoutAnswers": "\"{name}\" grades submitted answers{fields}, but this project has none. It has {count} model generation(s). To grade those, choose a model field such as __all_model__."
+      "humanSideWithoutAnswers": "\"{name}\" grades submitted answers{fields}, but this project has none. It has {count} model generation(s). To grade those, choose a model field such as __all_model__.",
+      "judgeWithoutFacts": "The judge of \"{name}\" would see no case facts for {count} of {total} checked tasks, although they have {fields}. Choose the case-facts field in the method's reference step."
     },
     "parameters": {
       "answerType": "Answer Type",

@@ -8,6 +8,13 @@ import logging
 import re
 from typing import Any, Dict, List, Optional, Tuple, Union
 
+from case_facts import (
+    PROMPT_VARIABLE_PATTERN,
+    SENSITIVE_PROMPT_FIELDS,
+    is_sensitive_path,
+    prompt_referenced_paths,
+)
+
 logger = logging.getLogger(__name__)
 
 
@@ -30,42 +37,14 @@ class GenerationStructureParser:
     ARRAY_ACCESS_PATTERN = re.compile(r'^([a-zA-Z_][a-zA-Z0-9_]*)\[(\d+)\]$')
 
     # Pattern for $variable references with nested support
-    VARIABLE_PATTERN = re.compile(
-        r'\$([a-zA-Z_][a-zA-Z0-9_]*(?:\.[a-zA-Z_][a-zA-Z0-9_]*)*(?:\[\d+\])?)'
-    )
+    VARIABLE_PATTERN = PROMPT_VARIABLE_PATTERN
 
     # Pattern for {{placeholder}} template variables
     TEMPLATE_PATTERN = re.compile(r'\{\{([a-zA-Z_][a-zA-Z0-9_]*)\}\}')
 
-    # Fields that should never be sent to LLMs: reference answers and
-    # annotations, plus the German exam corpora's reference material (the
-    # Musterlösung in every spelling, the Lösung, the rubric and the grader's
-    # Korrekturhinweise). The Bearbeitervermerk is deliberately NOT listed:
-    # it is the examinee's instruction (the Angabe tag renders it to the
-    # candidate), so the benchmarked model must see it like a student does.
-    SENSITIVE_FIELDS = {
-        'annotations',
-        'annotation',
-        'reference_answer',
-        'reference',
-        'ground_truth',
-        'correct_answer',
-        'expected_output',
-        'label',
-        'labels',
-        'gold_standard',
-        'binary_solution',
-        'reasoning',
-        'answer',
-        'solution',
-        'musterloesung',
-        'musterlösung',
-        'loesung',
-        'lösung',
-        'rubric',
-        'korrekturhinweise',
-        'korrektur',
-    }
+    # Fields that should never be sent to LLMs (see shared/case_facts.py,
+    # where the LLM judge also reads them to find the case facts).
+    SENSITIVE_FIELDS = SENSITIVE_PROMPT_FIELDS
 
     def __init__(self):
         """Initialize the parser with caching for parsed structures"""
@@ -316,8 +295,7 @@ class GenerationStructureParser:
     def is_sensitive_path(self, field_path: str) -> bool:
         """Whether any segment of a ``$``-reference path (``a.b[0]``) names a
         sensitive field."""
-        parts = re.split(r'[.\[]', field_path)
-        return any(part.rstrip(']').lower() in self.SENSITIVE_FIELDS for part in parts)
+        return is_sensitive_path(field_path)
 
     def referenced_paths(self, structure: Dict[str, Any]) -> List[str]:
         """Every task-data path the prompts of ``structure`` reference, in
@@ -325,26 +303,7 @@ class GenerationStructureParser:
         prompts, the ``fields`` mappings of template prompts, inline
         ``$field`` references in literal prompts, and ``context_fields``.
         """
-        paths: List[str] = []
-        for key in ('system_prompt', 'instruction_prompt'):
-            config = structure.get(key)
-            if isinstance(config, str):
-                if config.startswith('$'):
-                    paths.append(config[1:])
-                else:
-                    paths.extend(m.group(1) for m in self.VARIABLE_PATTERN.finditer(config))
-            elif isinstance(config, dict):
-                fields = config.get('fields')
-                if isinstance(fields, dict):
-                    for field_ref in fields.values():
-                        if isinstance(field_ref, str) and field_ref.startswith('$'):
-                            paths.append(field_ref[1:])
-        context_fields = structure.get('context_fields')
-        if isinstance(context_fields, list):
-            for field_ref in context_fields:
-                if isinstance(field_ref, str) and field_ref.startswith('$'):
-                    paths.append(field_ref[1:])
-        return list(dict.fromkeys(paths))
+        return prompt_referenced_paths(structure)
 
     def prompt_input_fields(
         self, task_data: Dict[str, Any], structure: Optional[Dict[str, Any]]

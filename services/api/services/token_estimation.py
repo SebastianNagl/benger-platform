@@ -21,6 +21,7 @@ import time
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from case_facts import configured_facts_field, prompt_facts_paths, resolve_case_facts
 from judge_cost_profiles import has_judge_cost_profile, judge_cost_profile
 from metric_filters import task_data_value
 
@@ -289,6 +290,16 @@ def _sample_tasks(*, db, project_id: str, sample_size: int, seed: Optional[int])
     return tasks[:sample_size]
 
 
+def _project_generation_config(db, project_id: str) -> Optional[Dict[str, Any]]:
+    """The project's ``generation_config``: its prompts name the field that
+    holds the case facts (``case_facts.prompt_facts_paths``)."""
+    from project_models import Project
+
+    row = db.query(Project).filter(Project.id == project_id).first()
+    config = getattr(row, "generation_config", None)
+    return config if isinstance(config, dict) else None
+
+
 # ---------------------------------------------------------------------------
 # Rendered LLM-judge prompts
 # ---------------------------------------------------------------------------
@@ -374,13 +385,15 @@ def renders_judge_prompt(config: Dict[str, Any]) -> bool:
     return any(not _is_model_field(pf) for pf in config.get("prediction_fields") or [])
 
 
-def _judge_context(task_data: Dict[str, Any]) -> str:
-    """The ``{context}`` block the workers build for a judge call."""
-    context = _as_text(
-        _get_insensitive(task_data, "text")
-        or _get_insensitive(task_data, "input")
-        or _get_insensitive(task_data, "sachverhalt")
-    )
+def _judge_context(
+    task_data: Dict[str, Any],
+    *,
+    facts_field: Optional[str] = None,
+    prompt_paths: Sequence[str] = (),
+) -> str:
+    """The ``{context}`` block the workers build for a judge call, with the
+    case facts found the same way (``shared/case_facts.py``)."""
+    context = resolve_case_facts(task_data, facts_field=facts_field, prompt_paths=prompt_paths)
     blocks = [
         ("## Bearbeitervermerk\n\n", _get_insensitive(task_data, "bearbeitervermerk")),
         ("## Zusatzmaterial\n\n", _get_insensitive(task_data, "zusatzmaterial")),
@@ -596,6 +609,7 @@ def sample_judge_calls(
     if not tasks or not configs:
         return []
     answers = _AnswerPool(db, project_id, [t.id for t in tasks])
+    facts_paths = prompt_facts_paths(_project_generation_config(db, project_id))
 
     samples: List[Tuple[str, float, Optional[float], str]] = []
     for config in configs:
@@ -632,7 +646,11 @@ def sample_judge_calls(
                     steps = _scored_steps(rubric.criteria)
                 else:
                     sheet = _as_text(_get_insensitive(data, "bewertungsbogen"))
-            context = _judge_context(data)
+            context = _judge_context(
+                data,
+                facts_field=configured_facts_field(params),
+                prompt_paths=facts_paths,
+            )
             reference = _judge_reference(data, metric, config.get("reference_fields") or [])
             if template:
                 variables: Dict[str, str] = {

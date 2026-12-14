@@ -203,6 +203,25 @@ def _drop_grade_rows_of_cancelled_run(session, _context, _instances) -> None:
         dropped.extend(rows)
 
 
+def _with_case_facts(db, project_id, task_data, config, evaluation_id) -> Dict[str, Any]:
+    """``task_data`` with the case facts under ``sachverhalt``, the key the
+    extension judges (Falllösung, feedback, Bewertungsbogen) read
+    themselves: found where the config or the project's generation prompts
+    put them (``shared/case_facts.py``), e.g. under ``Aufgabe`` in ZJS
+    Fälle. Unchanged when no facts are found; a judge that reads facts and
+    finds none although the task has a facts-like field is counted on the
+    run (``eval_metadata.gradings_without_facts``)."""
+    from case_facts import missing_facts_fields, prompt_facts_paths, with_case_facts
+    from evaluation.cell_evaluator import _project_generation_config, _resolve_case_facts
+
+    data = task_data if isinstance(task_data, dict) else {}
+    prompt_paths = prompt_facts_paths(_project_generation_config(db, project_id))
+    facts = _resolve_case_facts(data, config, prompt_paths)
+    if not facts and missing_facts_fields(data, config, prompt_paths):
+        tasks._record_gradings_without_facts(db, evaluation_id, 1)
+    return with_case_facts(task_data, facts)
+
+
 def _run_immediate_config_job_impl(
     *,
     job: Dict[str, Any],
@@ -288,6 +307,13 @@ def _persist_config_job(
         "metric_parameters": metric_params,
     }
 
+    # The task data an LLM judge receives, with the case facts resolved.
+    judge_task_data = (
+        _with_case_facts(db, project_id, task_data, submit_config, dispatch_eval_id)
+        if metric_type.startswith("llm_judge_")
+        else task_data
+    )
+
     try:
         if metric_type == "llm_judge_falloesung":
             # Phase 5: delegate to the extended-registered Falllösung compute.
@@ -321,7 +347,7 @@ def _persist_config_job(
                 user_id=user_id,
                 field_name=field_name,
                 prediction=str(prediction_value),
-                task_data=task_data,
+                task_data=judge_task_data,
                 metric_params=_with_judge_max_tokens(db, metric_type, metric_params),
                 organization_id=organization_id,
                 **extra,
@@ -366,7 +392,7 @@ def _persist_config_job(
                 user_id=user_id,
                 field_name=field_name,
                 prediction=str(prediction_value),
-                task_data=task_data,
+                task_data=judge_task_data,
                 metric_params=_with_judge_max_tokens(db, metric_type, metric_params),
                 organization_id=organization_id,
                 judge_run_id=judge_run_id,
