@@ -492,6 +492,7 @@ class TestHookOwnership:
         assert extensions.OPTIONAL_HOOK_KEYS == {
             "evaluation_method_selection",
             "public_api_enabled",
+            "sample_row_annotations",
         }
         assert extensions.PENDING_HOOK_KEYS <= set(extensions.HOOK_SPECS)
         assert set(extensions.HOOK_SPECS.values()) <= {

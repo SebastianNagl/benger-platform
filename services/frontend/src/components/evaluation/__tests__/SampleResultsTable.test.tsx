@@ -1002,6 +1002,54 @@ describe('SampleResultsTable: structured metric blobs', () => {
     expect(screen.getAllByText('50%')).toHaveLength(2)
   })
 
+  it('passes the sample row, with its extension values, to a cell renderer', async () => {
+    registerMetricCell('judge_metric_review_state', (_v, row) => {
+      const ext = row?.extensions as { review_state?: string } | null
+      return ext?.review_state ? `state ${ext.review_state}` : null
+    })
+    const user = userEvent.setup()
+    render(
+      <SampleResultsTable
+        data={[
+          {
+            ...blobRow,
+            id: 'blob-state',
+            metrics: {
+              judge_metric_review_state: {
+                value: 0.5,
+                details: {},
+                error: null,
+              },
+            },
+            extensions: { review_state: 'confirmed' },
+          },
+          {
+            ...blobRow,
+            id: 'blob-no-state',
+            task_id: 'task-no-state',
+            metrics: {
+              judge_metric_review_state: {
+                value: 0.25,
+                details: {},
+                error: null,
+              },
+            },
+            extensions: null,
+          },
+        ]}
+      />,
+    )
+    // A row with a state shows it; one without falls back to the number.
+    expect(screen.getAllByText('state confirmed')).toHaveLength(1)
+    expect(screen.getAllByText('0.250')).toHaveLength(1)
+
+    await user.click(screen.getAllByRole('button')[0])
+    await waitFor(() => {
+      expect(screen.getByText('Ground Truth')).toBeInTheDocument()
+    })
+    expect(screen.getAllByText('state confirmed').length).toBeGreaterThan(1)
+  })
+
   it('renders a registered detail component with the blob and the row', async () => {
     const received: Array<{ value: unknown; evaluation?: unknown }> = []
     registerMetricDetail('judge_metric_with_detail', (props) => {

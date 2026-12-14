@@ -1794,6 +1794,8 @@ export class EvaluationsClient extends BaseApiClient {
       error_message?: string
       processing_time_ms?: number
       created_at: string
+      /** Values an extension package adds to the row (core 2.123). */
+      extensions?: Record<string, unknown> | null
     }>
     total: number
     page: number

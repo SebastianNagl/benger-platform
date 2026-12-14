@@ -27,8 +27,17 @@ import { type RegistrationOwners, recordRegistration } from './owner'
  * `{value, method, details, error}` dict the workers persist) and returns
  * what the table cell should display. Returning `null` defers to the
  * platform's generic numeric-or-empty rendering.
+ *
+ * `row` (core 2.123) is the sample row the value belongs to, as the samples
+ * endpoint serves it (`passed`, `error_message`, ...). Its `extensions`
+ * field carries the values an API extension package adds per row through
+ * the `sample_row_annotations` hook, e.g. `{review_state}` from the
+ * extended grading review. Optional: a host without a row omits it.
  */
-export type MetricCellRenderer = (value: unknown) => ReactNode
+export type MetricCellRenderer = (
+  value: unknown,
+  row?: Record<string, unknown>,
+) => ReactNode
 
 export interface MetricDetailProps {
   /** The metric's value blob (e.g. {value, method, details, error}). */

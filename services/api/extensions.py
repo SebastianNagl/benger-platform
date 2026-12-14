@@ -91,6 +91,7 @@ HOOK_SPECS = {
     "lti_anonymization_policy": SINGLE_OWNER,
     "public_api_enabled": SINGLE_OWNER,
     "evaluation_method_selection": SINGLE_OWNER,
+    "sample_row_annotations": DICT_FIRST_WINS,
 }
 
 # --------------------------------------------------------------------------- #
@@ -141,12 +142,16 @@ HOOK_GATING = {
     "public_api_enabled": activation.ALWAYS,
     # Which config of a method group the teacher views show; a display rule.
     "evaluation_method_selection": activation.GATED,
+    # Extra per-row display values for the run's sample table; a display rule.
+    "sample_row_annotations": activation.GATED,
 }
 
 #: Keys the platform calls but an overlay need not implement: without an
 #: implementation the platform keeps its own default (``public_api_enabled``:
 #: the platform's ``public_api`` flag).
-OPTIONAL_HOOK_KEYS = frozenset({"evaluation_method_selection", "public_api_enabled"})
+OPTIONAL_HOOK_KEYS = frozenset(
+    {"evaluation_method_selection", "public_api_enabled", "sample_row_annotations"}
+)
 #: Keys an overlay's handshake test must not require. It should expect every
 #: other key to be implemented.
 PENDING_HOOK_KEYS = OPTIONAL_HOOK_KEYS
@@ -958,6 +963,67 @@ def evaluation_method_selection(db, project, configs, user_ids):
             getattr(project, "id", None),
         )
     return None
+
+
+def sample_row_annotations(db, run, rows):
+    """Return ``{row_id: {key: value}}``, extra values per sample row of an
+    evaluation run (DICT_FIRST_WINS per row and key).
+
+    ``run`` is the ``EvaluationRun``, ``rows`` the ``TaskEvaluation`` rows of
+    the page the samples endpoint serves. A package hands back values the
+    platform cannot compute itself, e.g. ``{"review_state": ...}`` from the
+    extended grading review; the platform passes them through opaquely as
+    the row's ``extensions`` field, where the frontend cell renderers read
+    them. Only ids of ``rows`` and dict answers are kept. When two packages
+    answer the same key of a row, the earlier package's value is kept and
+    the overlap is logged; different keys of one row are merged.
+
+    Returns ``{}`` for an empty page, when no package implements it and when
+    a hook fails: a missing annotation must never break the table. The hooks
+    run in a savepoint so a failed query leaves the caller's transaction
+    usable.
+    """
+    rows = list(rows or [])
+    if not rows:
+        return {}
+    try:
+        impls = _hook_impls("sample_row_annotations")
+        if not impls:
+            return {}
+        wanted = {str(getattr(r, "id", "")) for r in rows}
+        merged = {}
+        for name, hook in impls:
+            try:
+                result = _run_hook_in_savepoint(db, hook, run, rows)
+            except Exception:
+                logger.exception(
+                    "sample_row_annotations hook of %s failed for run %s",
+                    name,
+                    getattr(run, "id", None),
+                )
+                continue
+            for row_id, values in (result or {}).items():
+                row_id = str(row_id)
+                if row_id not in wanted or not isinstance(values, dict):
+                    continue
+                row = merged.setdefault(row_id, {})
+                for key, value in values.items():
+                    if key in row:
+                        logger.warning(
+                            "sample_row_annotations: %s also answered %s of row "
+                            "%s; keeping the earlier answer",
+                            name,
+                            key,
+                            row_id,
+                        )
+                        continue
+                    row[key] = value
+        return {k: v for k, v in merged.items() if v}
+    except Exception:
+        logger.exception(
+            "sample_row_annotations hook failed for run %s", getattr(run, "id", None)
+        )
+    return {}
 
 
 # --------------------------------------------------------------------------- #

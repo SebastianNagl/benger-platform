@@ -98,10 +98,20 @@ type SampleTableFeatures = typeof features
  * {value, method, details, error} blob rather than a number; without a
  * renderer such a blob shows its numeric value. Anything else shows N/A
  * instead of calling a method the value does not have, which used to crash
- * the whole run page when a judge-graded row was expanded.
+ * the whole run page when a judge-graded row was expanded. The renderer also
+ * gets the sample row, whose `extensions` hold values an extension package
+ * adds per row (such as the server's review state).
  */
-function formatMetric(key: string, raw: unknown, locale: string): ReactNode {
-  const custom = getMetricCell(key)?.(raw)
+function formatMetric(
+  key: string,
+  raw: unknown,
+  locale: string,
+  row?: SampleResult,
+): ReactNode {
+  const custom = getMetricCell(key)?.(
+    raw,
+    row as unknown as Record<string, unknown> | undefined,
+  )
   if (custom !== null && custom !== undefined) return custom
   if (typeof raw === 'number' && Number.isFinite(raw)) {
     return formatMetricNumber(key, raw, locale)
@@ -142,6 +152,9 @@ interface SampleResult {
   error_type?: string | null
   error_message: string | null
   processing_time_ms: number | null
+  /** Values an extension package adds to the row (API hook
+   * `sample_row_annotations`), e.g. `{review_state}`; null without one. */
+  extensions?: Record<string, unknown> | null
 }
 
 /**
@@ -412,7 +425,7 @@ export function SampleResultsTable({
                     {metricDisplayLabel(key, undefined, t)}:
                   </span>{' '}
                   <span className="text-emerald-700 tabular-nums dark:text-emerald-400">
-                    {formatMetric(key, metrics[key], locale)}
+                    {formatMetric(key, metrics[key], locale, row.original)}
                   </span>
                 </div>
               ))}
@@ -741,7 +754,12 @@ export function SampleResultsTable({
                                       {metricDisplayLabel(key, undefined, t)}
                                     </div>
                                     <div className="font-medium text-zinc-900 tabular-nums dark:text-white">
-                                      {formatMetric(key, value, locale)}
+                                      {formatMetric(
+                                        key,
+                                        value,
+                                        locale,
+                                        row.original,
+                                      )}
                                     </div>
                                   </div>
                                 )
