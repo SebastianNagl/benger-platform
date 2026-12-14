@@ -1,5 +1,6 @@
 """Comprehensive statistics computation endpoint."""
 from ._common import *  # noqa: F401,F403  (binds _common.__all__ — the shared surface)
+from result_judges import load_result_judges_async, result_config_label
 
 
 @router.post("/projects/{project_id}/statistics", response_model=StatisticsResponse)
@@ -454,6 +455,7 @@ async def compute_project_statistics(
             # stays the raw ``field_name`` so clients keep their stable
             # sort / expand identifier.
             by_field = {}
+            result_judges = None
             for field_name, metric_data in field_metric_values.items():
                 field_metrics: Dict[str, MetricStatistics] = {}
                 sample_count = 0
@@ -485,6 +487,13 @@ async def compute_project_statistics(
                     (cfg_by_id.get(cfg_id, {}).get("display_name") if cfg_id else None)
                     or field_name
                 )
+                if cfg_id and cfg_id in cfg_by_id:
+                    # Named by the judges that graded these results.
+                    if result_judges is None:
+                        result_judges = await load_result_judges_async(db, project_id)
+                    display_name = result_config_label(
+                        cfg_by_id[cfg_id], result_judges.get(cfg_id), name=display_name
+                    )
 
                 by_field[field_name] = FieldStatistics(
                     evaluation_config_id=cfg_id,

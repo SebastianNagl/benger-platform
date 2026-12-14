@@ -5,6 +5,8 @@ import {
   customModelNames,
   localizedEvalConfigName,
   nameCustomModelIds,
+  resultEvalConfigName,
+  resultJudgesLabel,
 } from '../evalName'
 
 const FALL = { display_name: 'Falllösung LLM Judge' } as any
@@ -538,5 +540,101 @@ describe('localizedEvalConfigName', () => {
         definitions,
       ),
     ).toBe('Korrektur (Raster /20)')
+  })
+})
+
+describe('resultEvalConfigName', () => {
+  const t = (key: string) =>
+    key === 'evaluation.results.mixedJudges' ? 'mixed' : key
+  // Migration 161 moved this config from gpt-5-nano to gpt-6-luna and
+  // renamed it; its stored results stay graded by gpt-5-nano.
+  const moved = {
+    id: 'cfg-1',
+    metric: 'llm_judge_falloesung',
+    display_name: 'Falllösung LLM Judge (gpt-6-luna)',
+    metric_parameters: { judge_model: 'gpt-6-luna' },
+  }
+  const nano = [{ judge_model_id: 'gpt-5-nano', rows: 9638 }]
+
+  it('names the judge that graded the results, not the moved one', () => {
+    expect(resultEvalConfigName(moved, t, { 'cfg-1': nano })).toBe(
+      'Falllösung LLM Judge (gpt-5-nano)',
+    )
+  })
+
+  it('names every judge of a mixed history, most rows first, marked', () => {
+    expect(
+      resultEvalConfigName(moved, t, {
+        'cfg-1': [...nano, { judge_model_id: 'gpt-6-luna', rows: 4 }],
+      }),
+    ).toBe('Falllösung LLM Judge (gpt-5-nano / gpt-6-luna, mixed)')
+  })
+
+  it("keeps the name while the config's own judges graded", () => {
+    expect(
+      resultEvalConfigName(moved, t, {
+        'cfg-1': [{ judge_model_id: 'gpt-6-luna', rows: 2 }],
+      }),
+    ).toBe('Falllösung LLM Judge (gpt-6-luna)')
+    expect(resultEvalConfigName(moved, t, {})).toBe(
+      'Falllösung LLM Judge (gpt-6-luna)',
+    )
+    expect(resultEvalConfigName(moved, t, undefined)).toBe(
+      'Falllösung LLM Judge (gpt-6-luna)',
+    )
+  })
+
+  it('keeps an ensemble whose judges all graded', () => {
+    const ensemble = {
+      id: 'cfg-2',
+      metric: 'llm_judge_falloesung',
+      display_name: 'Falllösung LLM Judge (a ×3 + b)',
+      metric_parameters: {
+        judges: [
+          { judge_model_id: 'a', runs: 3 },
+          { judge_model_id: 'b', runs: 1 },
+        ],
+      },
+    }
+    expect(
+      resultEvalConfigName(ensemble, t, {
+        'cfg-2': [
+          { judge_model_id: 'a', rows: 30 },
+          { judge_model_id: 'b', rows: 10 },
+        ],
+      }),
+    ).toBe('Falllösung LLM Judge (a ×3 + b)')
+    expect(
+      resultEvalConfigName(ensemble, t, {
+        'cfg-2': [{ judge_model_id: 'old', rows: 10 }],
+      }),
+    ).toBe('Falllösung LLM Judge (old)')
+  })
+
+  it('appends the judges to a typed name without a judge suffix', () => {
+    expect(
+      resultEvalConfigName({ ...moved, display_name: 'Mein Judge' }, t, {
+        'cfg-1': nano,
+      }),
+    ).toBe('Mein Judge (gpt-5-nano)')
+  })
+
+  it('names a custom judge by its name', () => {
+    expect(
+      resultEvalConfigName(
+        moved,
+        t,
+        { 'cfg-1': [{ judge_model_id: 'custom-1', rows: 1 }] },
+        (id) => (id === 'custom-1' ? 'Mein Modell' : undefined),
+      ),
+    ).toBe('Falllösung LLM Judge (Mein Modell)')
+  })
+})
+
+describe('resultJudgesLabel', () => {
+  const t = (key: string) => key
+  it('is undefined without judges', () => {
+    expect(resultJudgesLabel([], t)).toBeUndefined()
+    expect(resultJudgesLabel(undefined, t)).toBeUndefined()
   })
 })

@@ -524,3 +524,34 @@ async def get_configured_methods(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Failed to get configured methods: {str(e)}",
         )
+
+
+@router.get("/projects/{project_id}/result-judges")
+async def get_result_judges(
+    project_id: str,
+    db: AsyncSession = Depends(get_async_db),
+    current_user: User = Depends(require_user),
+) -> dict:
+    """The judge models that graded each evaluation config's stored results,
+    with their row counts, most rows first (shared/result_judges.py).
+
+    A config's saved judge is the one its next gradings use; its stored
+    results keep the judge that produced them (``evaluation_judge_runs``),
+    so the results views label a config by these judges wherever the two
+    differ."""
+    from result_judges import load_result_judges_async
+
+    project = (
+        await db.execute(select(Project).where(Project.id == project_id))
+    ).scalar_one_or_none()
+    if not project:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Project '{project_id}' not found",
+        )
+    if not await check_project_accessible_async(db, current_user, project_id):
+        raise HTTPException(status_code=403, detail="Access denied")
+    return {
+        "project_id": project_id,
+        "configs": await load_result_judges_async(db, project_id),
+    }

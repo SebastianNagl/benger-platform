@@ -53,8 +53,9 @@ import { apiClient } from '@/lib/api/client'
 import { METRIC_ORDER } from '@/lib/api/evaluation-types'
 import {
   customModelNames,
-  localizedEvalConfigName,
+  resultEvalConfigName,
   type EvalConfigNameLike,
+  type ResultJudgesByConfig,
 } from '@/lib/evaluation/evalName'
 import { sortModelsByScoreAsc } from '@/lib/evaluation/sortModelsByScoreAsc'
 import { useFeatureFlagStatus } from '@/lib/featureFlags'
@@ -207,9 +208,17 @@ export function MetricResultsView({
     () => customModelNames(availableModels),
     [availableModels],
   )
-  /** A config's name in the reader's language, else its metric key. */
-  const configName = (cfg: EvalConfigNameLike & { metric: string }): string =>
-    cfg.display_name ? localizedEvalConfigName(cfg, t) : cfg.metric
+  // The judges that graded each config's stored results: a config is named
+  // by them where its saved judge did not grade (resultEvalConfigName).
+  const [resultJudges, setResultJudges] = useState<ResultJudgesByConfig>({})
+  /** A config's name in the reader's language, else its metric key, naming
+   * the judges that graded its results. */
+  const configName = (
+    cfg: EvalConfigNameLike & { metric: string; id?: string | null },
+  ): string =>
+    cfg.display_name
+      ? resultEvalConfigName(cfg, t, resultJudges, customJudgeNames)
+      : cfg.metric
   // The forest chart and the annotator agreement card belong to the
   // variant_experiments flag.
   const variantExperimentsStatus = useFeatureFlagStatus(VARIANT_EXPERIMENTS)
@@ -484,6 +493,11 @@ export function MetricResultsView({
 
   const fetchProjectData = async (projectId: string) => {
     setLoading(true)
+    // Fetched beside the config; the labels below wait for it.
+    const resultJudgesRequest = Promise.resolve()
+      .then(() => apiClient.evaluations.getResultJudges(projectId))
+      .then((r) => r?.configs ?? {})
+      .catch((): ResultJudgesByConfig => ({}))
     try {
       // 1. Fetch project evaluation config - source of truth for available methods
       // NO FALLBACK - if config fetch fails, show empty state
@@ -505,6 +519,9 @@ export function MetricResultsView({
       } catch {
         configuredMethods = { fields: [] }
       }
+
+      const judgesOfResults = await resultJudgesRequest
+      setResultJudges(judgesOfResults)
 
       // 3. Check if project has evaluation configuration
       const evaluationConfigs = deriveEvaluationConfigs(evalConfig)
@@ -571,7 +588,12 @@ export function MetricResultsView({
             )
             const label =
               cfg.display_name && String(cfg.display_name).trim().length > 0
-                ? localizedEvalConfigName(cfg, t)
+                ? resultEvalConfigName(
+                    cfg,
+                    t,
+                    judgesOfResults,
+                    customJudgeNames,
+                  )
                 : String(cfg.metric || '')
                     .replace(/_/g, ' ')
                     .replace(/\b\w/g, (c: string) => c.toUpperCase())
@@ -1096,11 +1118,11 @@ export function MetricResultsView({
         id: c.id,
         displayName:
           c.display_name && String(c.display_name).trim().length > 0
-            ? localizedEvalConfigName(c, t)
+            ? resultEvalConfigName(c, t, resultJudges, customJudgeNames)
             : c.metric,
         metric: c.metric,
       }))
-  }, [projectEvalConfig, selectedConfigIds, t])
+  }, [projectEvalConfig, selectedConfigIds, t, resultJudges, customJudgeNames])
 
   const multiConfigChart = useMultiConfigChartData({
     projectId: selectedProject?.id ?? '',
@@ -1138,7 +1160,7 @@ export function MetricResultsView({
           (c) => c.metric === metric && selectedConfigIds.includes(c.id),
         )
         return selected.length === 1 && selected[0].display_name
-          ? localizedEvalConfigName(selected[0], t)
+          ? resultEvalConfigName(selected[0], t, resultJudges, customJudgeNames)
           : metric
       },
       modelLabel: (modelId, modelName) =>
@@ -1151,6 +1173,8 @@ export function MetricResultsView({
     selectedMetricNames,
     selectedConfigIds,
     t,
+    resultJudges,
+    customJudgeNames,
   ])
 
   // Chart data source by type: bar/radar/heatmap/table read the per-config
@@ -1651,6 +1675,7 @@ export function MetricResultsView({
                   ]),
                 )}
                 evaluationConfigs={projectEvalConfig?.evaluation_configs || []}
+                resultJudges={resultJudges}
               />
             </Card>
           )}

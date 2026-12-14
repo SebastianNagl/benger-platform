@@ -12,6 +12,7 @@ from ._common import *  # noqa: F401,F403  (binds _common.__all__ — the shared
 import current_scores
 from evaluation_run_models import without_moverscore_corpora
 from human_graded_metrics import sql_scored_run
+from result_judges import result_config_label
 from services.member_privacy import real_name_access
 from user_display import display_name, masked_name
 
@@ -1575,10 +1576,32 @@ async def get_sample_result_by_task_model(
         if wanted_configs or (method_group and selection is not None):
             sample_results = [sr for sr in sample_results if _config_of(sr) in wanted_configs]
 
-        def _config_label(config_id):
+        # The judge model that graded each row (its judge run), which the
+        # config's saved judge need not be any more (shared/result_judges.py).
+        from models import EvaluationJudgeRun
+
+        judge_run_ids = list({sr.judge_run_id for sr in sample_results if sr.judge_run_id})
+        judge_of_run = (
+            dict(
+                (
+                    await db.execute(
+                        select(EvaluationJudgeRun.id, EvaluationJudgeRun.judge_model_id).where(
+                            EvaluationJudgeRun.id.in_(judge_run_ids)
+                        )
+                    )
+                ).all()
+            )
+            if judge_run_ids
+            else {}
+        )
+
+        def _config_label(config_id, judge_model_id=None):
             config = project_configs_by_id.get(config_id or "") or {}
             label = config.get("display_name")
-            return label.strip() if isinstance(label, str) and label.strip() else None
+            if not (isinstance(label, str) and label.strip()):
+                return None
+            judges = [{"judge_model_id": judge_model_id, "rows": 1}] if judge_model_id else None
+            return result_config_label(config, judges, name=label.strip())
 
         def _stands_in_for(sr):
             return shown.get(str(sr.id))
@@ -1671,6 +1694,7 @@ async def get_sample_result_by_task_model(
         for sr in sample_results:
             evaluation = eval_map.get(sr.evaluation_id)
             full = full_texts.get(str(sr.id), {})
+            judge_model_id = judge_of_run.get(sr.judge_run_id)
 
             result_data = {
                 "id": sr.id,
@@ -1693,7 +1717,9 @@ async def get_sample_result_by_task_model(
                 # The official config this row's score stands in for, when
                 # that config has no score for the subject; else None.
                 "stands_in_for_config_id": _stands_in_for(sr),
-                "evaluation_config_label": _config_label(_config_of(sr)),
+                "evaluation_config_label": _config_label(_config_of(sr), judge_model_id),
+                # The judge model that produced this row (None: no judge).
+                "judge_model_id": judge_model_id,
                 "field_name": sr.field_name,
                 "answer_type": sr.answer_type,
                 "ground_truth": full.get("ground_truth", sr.ground_truth),

@@ -36,6 +36,7 @@ from fastapi.responses import Response
 import current_scores
 from evaluation_methods import project_configs, teacher_current_rows, teacher_drafts
 from metric_filters import graded_reference_fields
+from result_judges import load_result_judges_async, result_config_label
 from spreadsheet_cells import formula_safe
 from services.member_privacy import real_name_access
 from user_display import display_name, masked_name
@@ -44,17 +45,25 @@ from ._common import *  # noqa: F401,F403  (binds _common.__all__, the shared su
 from .by_task_model import _require_content_access, _task_preview_rows
 from .method_selection import load_method_selection
 
+
 def _points_cell(points):
     if points is None:
         return ""
     return int(points) if float(points).is_integer() else points
 
 
-def _config_label(config: dict) -> str:
+def _config_label(config: dict, result_judges=None) -> str:
+    """The config's name; next to stored results (``result_judges``, from
+    shared/result_judges.py) it names the judges that graded them where the
+    config's own judge did not."""
     label = config.get("display_name")
     if isinstance(label, str) and label.strip():
-        return label.strip()
-    return str(config.get("metric") or config.get("id"))
+        label = label.strip()
+    else:
+        label = str(config.get("metric") or config.get("id"))
+    if result_judges is None:
+        return label
+    return result_config_label(config, result_judges.get(str(config.get("id"))), name=label)
 
 
 async def _load_project(db, current_user, project_id: str):
@@ -83,7 +92,8 @@ async def get_project_evaluation_methods(
     project = await _load_project(db, current_user, project_id)
     configs = project_configs(project)
     selection = await load_method_selection(db, project)
-    display_names = {str(c["id"]): _config_label(c) for c in configs}
+    result_judges = await load_result_judges_async(db, project_id)
+    display_names = {str(c["id"]): _config_label(c, result_judges) for c in configs}
     return {"project_id": project_id, **selection.to_public(display_names)}
 
 
@@ -98,9 +108,11 @@ def _reference_columns(configs) -> list:
     return refs or [""]
 
 
-def _method_columns(configs, selection, include_research: bool):
+def _method_columns(configs, selection, include_research: bool, result_judges=None):
     """``[(label, config ids, grouped, reference field)]`` in config order;
-    the reference field is ``""`` for a column that is not split by it."""
+    the reference field is ``""`` for a column that is not split by it. A
+    config's label names the judges that graded its results
+    (``result_judges``, see :func:`_config_label`)."""
     by_id = {str(c["id"]): c for c in configs}
     columns = []
     seen_groups = set()
@@ -111,14 +123,15 @@ def _method_columns(configs, selection, include_research: bool):
         if include_research or group is None:
             if not include_research and cid in selection.research_only:
                 continue
-            columns.append((_config_label(config), [cid], False))
+            columns.append((_config_label(config, result_judges), [cid], False))
             continue
         if group in seen_groups:
             continue
         seen_groups.add(group)
         official = selection.official_config(group)
         label = selection.labels.get(group) or next(
-            (_config_label(c) for c in configs if str(c["id"]) == official), group
+            (_config_label(c, result_judges) for c in configs if str(c["id"]) == official),
+            group,
         )
         columns.append((label, list(selection.groups[group]), True))
     split = []
@@ -196,7 +209,8 @@ async def export_project_results_by_submission(
     selection = await load_method_selection(
         db, project, {s.completed_by for s in submissions}
     )
-    columns = _method_columns(configs, selection, include_research)
+    result_judges = await load_result_judges_async(db, project_id)
+    columns = _method_columns(configs, selection, include_research, result_judges)
     wanted_configs = {cid for _label, ids, _g, _ref in columns for cid in ids}
     submitter_of = {s.id: s.completed_by for s in submissions}
 
@@ -302,7 +316,7 @@ async def export_project_results_by_submission(
     has_points = [False] * len(columns)
     has_stand_in = [False] * len(columns)
     has_draft = [False] * len(columns)
-    label_of = {str(c["id"]): _config_label(c) for c in configs}
+    label_of = {str(c["id"]): _config_label(c, result_judges) for c in configs}
     records = []
     for sub in sorted(
         submissions,

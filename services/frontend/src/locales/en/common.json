@@ -4309,6 +4309,7 @@
       "moreCount": "+{count} more"
     },
     "results": {
+      "mixedJudges": "mixed",
       "showing": "Showing {current} of {total} evaluated tasks",
       "title": "Evaluation Results",
       "allTime": "All Time",
