@@ -9,9 +9,11 @@ The oracle is Docker's CLI contract: `docker <system|image|builder|buildx|
 volume|container|network> prune` acts on the whole daemon, and a `name=`
 filter matches by substring, so neither may ever be called. Compose calls are
 scoped by `-p <project>`, and leftover listing by the compose project label
-`com.docker.compose.project=<project>`. Built images are kept (`down`
-without `--rmi`, only dangling images removed), so the next `up -d` needs no
-rebuild. The test project must differ from the
+`com.docker.compose.project=<project>`. Compose never removes images
+(`down` without `--rmi`); the default test project keeps its built images, so
+the next `up -d` needs no rebuild, while a custom COMPOSE_PROJECT_NAME (one
+per worktree or run) also untags its own `<project>-test-<service>:latest`
+images, which would otherwise pile up. The test project must differ from the
 dev project, otherwise `down -v` on the test stack deletes the dev database.
 Before the fix, test-prune and test-quiet ran `docker image prune -f` and
 `docker builder prune -f`, which the prune assertion rejects.
@@ -38,19 +40,44 @@ PRUNE_SCOPES = {
     "network",
 }
 LEFTOVER_VOLUME = "leftover-volume-id"
+DANGLING_IMAGE = "dangling-image-id"
+# What `docker image ls --filter label=com.docker.compose.project=x-test
+# --format '{{.Repository}}:{{.Tag}}'` could print: the images compose built
+# for the project, plus tags someone else put on images carrying the same
+# label (another tag, a retag under a different name, an untagged image),
+# which must stay.
+BUILT_IMAGES = ["x-test-test-api-runner:latest", "x-test-test-worker:latest"]
+FOREIGN_IMAGES = [
+    "x-test-test-api-runner:keep",
+    "registry.example/x-test-test-api:latest",
+    "x-test-extra:latest",
+    "<none>:<none>",
+]
 
 FAKE_DOCKER = f"""#!{sys.executable}
 import json, os, sys
 args = sys.argv[1:]
 with open(os.environ["FAKE_DOCKER_LOG"], "a", encoding="utf-8") as log:
-    log.write(json.dumps({{"argv": args, "traefik": os.environ.get("BENGER_TRAEFIK_PROJECT")}}) + "\\n")
+    log.write(json.dumps({{
+        "argv": args,
+        "traefik": os.environ.get("BENGER_TRAEFIK_PROJECT"),
+        "ports": [os.environ.get("TEST_DB_PORT"), os.environ.get("TEST_REDIS_PORT")],
+    }}) + "\\n")
 if args[:2] == ["volume", "ls"]:
     print("{LEFTOVER_VOLUME}")
+elif args[:2] == ["image", "ls"]:
+    if "dangling=true" in args:
+        print("{DANGLING_IMAGE}")
+    else:
+        print("\\n".join({BUILT_IMAGES + FOREIGN_IMAGES!r}))
 """
 
 
 def _run_make(
-    tmp_path: Path, *args: str, compose_project_name: str | None = None
+    tmp_path: Path,
+    *args: str,
+    compose_project_name: str | None = None,
+    extra_env: dict[str, str] | None = None,
 ) -> tuple[subprocess.CompletedProcess, list[dict]]:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(exist_ok=True)
@@ -75,12 +102,19 @@ def _run_make(
             "MFLAGS",
             "COMPOSE_PROJECT_NAME",
             "BENGER_TRAEFIK_PROJECT",
+            "TEST_DB_PORT",
+            "TEST_REDIS_PORT",
         }
     }
     env["PATH"] = f"{bin_dir}{os.pathsep}{env.get('PATH', '')}"
     env["FAKE_DOCKER_LOG"] = str(log)
+    # As if already inside a heavy-job wrapper: on a host that has
+    # ltvm2-heavy-run, the heavy targets must not hand themselves to the real
+    # one (test_make_heavy_run.py covers that wrapping).
+    env["LTVM2_HEAVY_RUN"] = "1"
     if compose_project_name is not None:
         env["COMPOSE_PROJECT_NAME"] = compose_project_name
+    env.update(extra_env or {})
 
     result = subprocess.run(
         ["make", "-C", str(REPO), "--no-print-directory", *args],
@@ -119,8 +153,20 @@ def _assert_scoped_to(calls: list[dict], project: str, *, test_stack: bool) -> N
                 assert call["traefik"] == project, call
         elif argv[:2] in (["volume", "ls"], ["image", "ls"]):
             assert label in argv, argv
-            if argv[0] == "image":
-                assert "dangling=true" in argv, argv
+        elif argv[:2] == ["image", "rm"]:
+            removable = {DANGLING_IMAGE} | {
+                i for i in BUILT_IMAGES if i.startswith(f"{project}-test-")
+            }
+            assert set(argv[2:]) <= removable, argv
+
+
+def _removed_images(calls: list[dict]) -> set[str]:
+    return {
+        image
+        for c in calls
+        if c["argv"][:2] == ["image", "rm"]
+        for image in c["argv"][2:]
+    }
 
 
 SCENARIOS = [
@@ -148,6 +194,19 @@ def test_test_prune_removes_only_the_test_project(
     assert downs and all({"-v", "--remove-orphans"} <= set(d) for d in downs), downs
     assert ["volume", "rm", LEFTOVER_VOLUME] in [c["argv"] for c in calls]
     assert dev_project != test_project
+    # The default project keeps its built images for the next test-start; a
+    # custom one untags exactly the images compose built for it.
+    expected = {DANGLING_IMAGE}
+    if compose_project_name is not None:
+        expected |= set(BUILT_IMAGES)
+    assert _removed_images(calls) == expected
+
+
+def test_clean_docker_keeps_the_dev_stack_images(tmp_path):
+    result, calls = _run_make(tmp_path, "clean-docker", compose_project_name="x")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert _removed_images(calls) == {DANGLING_IMAGE}
 
 
 @pytest.mark.parametrize(
@@ -183,6 +242,34 @@ def test_test_quiet_runs_and_cleans_up_only_the_test_project(
         c["argv"][0] == "compose" and "down" in c["argv"] and "-v" in c["argv"]
         for c in calls
     )
+
+
+@pytest.mark.parametrize(
+    ("compose_project_name", "extra_env", "ports"),
+    [
+        # Unset: the compose file's 5433/6380 for the default test stack.
+        (None, {}, [None, None]),
+        # Set but empty: Docker picks a free port, so stacks of several
+        # custom projects (one per worktree or run) never collide.
+        ("x", {}, ["", ""]),
+        # An explicit choice is kept.
+        ("x", {"TEST_DB_PORT": "15433"}, ["15433", ""]),
+        (None, {"TEST_DB_PORT": "15433"}, ["15433", None]),
+    ],
+)
+def test_test_stack_ports_are_free_for_a_custom_project(
+    tmp_path, compose_project_name, extra_env, ports
+):
+    result, calls = _run_make(
+        tmp_path,
+        "test-start-lite",
+        compose_project_name=compose_project_name,
+        extra_env=extra_env,
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    ups = [c for c in calls if c["argv"][0] == "compose" and "up" in c["argv"]]
+    assert ups and all(c["ports"] == ports for c in ups), ups
 
 
 @pytest.mark.parametrize(

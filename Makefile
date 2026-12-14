@@ -2,12 +2,6 @@
 # Central control for all development, deployment, and maintenance tasks
 # Run 'make help' to see all available commands
 
-.PHONY: help
-help: ## Show this help message
-	@echo "$(BLUE)BenGER — make [target]$(NC)  (try: make setup | make dev | make stop)"
-	@echo ""
-	@grep -E '^[a-zA-Z0-9_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}'
-
 # ==================== VARIABLES ====================
 # Auto-detect docker compose command (v2 plugin "docker compose" vs v1 standalone "docker-compose")
 DOCKER_COMPOSE_CMD := $(shell docker compose version >/dev/null 2>&1 && echo "docker compose" || echo "docker-compose")
@@ -25,7 +19,12 @@ $(error DEV_COMPOSE_PROJECT and TEST_COMPOSE_PROJECT are both "$(DEV_COMPOSE_PRO
 endif
 DOCKER_COMPOSE := $(DOCKER_COMPOSE_CMD) -p $(DEV_COMPOSE_PROJECT) -f infra/docker-compose.yml
 DOCKER_COMPOSE_DEV := $(DOCKER_COMPOSE_CMD) -p $(DEV_COMPOSE_PROJECT) -f infra/docker-compose.yml -f infra/docker-compose.dev.yml
-DOCKER_COMPOSE_TEST := BENGER_TRAEFIK_PROJECT=$(TEST_COMPOSE_PROJECT) $(DOCKER_COMPOSE_CMD) -p $(TEST_COMPOSE_PROJECT) -f $(CURDIR)/infra/docker-compose.test.yml
+# A custom test project (one per worktree or run) leaves TEST_DB_PORT and
+# TEST_REDIS_PORT empty unless set, so Docker gives its PostgreSQL and Redis a
+# free host port and several such stacks never collide on 5433/6380, which
+# the default benger-test keeps (docker-compose.test.yml).
+TEST_PORTS_ENV := $(if $(filter-out benger-test,$(TEST_COMPOSE_PROJECT)),TEST_DB_PORT=$${TEST_DB_PORT-} TEST_REDIS_PORT=$${TEST_REDIS_PORT-})
+DOCKER_COMPOSE_TEST := BENGER_TRAEFIK_PROJECT=$(TEST_COMPOSE_PROJECT) $(TEST_PORTS_ENV) $(DOCKER_COMPOSE_CMD) -p $(TEST_COMPOSE_PROJECT) -f $(CURDIR)/infra/docker-compose.test.yml
 TEST_PROJECT_FILTER := label=com.docker.compose.project=$(TEST_COMPOSE_PROJECT)
 API_DIR := services/api
 FRONTEND_DIR := services/frontend
@@ -38,6 +37,46 @@ GREEN := $(shell printf '\033[0;32m')
 YELLOW := $(shell printf '\033[1;33m')
 BLUE := $(shell printf '\033[0;34m')
 NC := $(shell printf '\033[0m')
+
+# ==================== HEAVY-JOB WRAPPER ====================
+# On a host with the heavy-job wrapper ltvm2-heavy-run on PATH (ltvm2), a make
+# call whose goals include a heavy test target re-runs itself once inside it,
+# so it waits for the host's heavy-job lock and admission (disk, memory, load)
+# and runs under its CPU and memory ceiling. The wrapper exports
+# LTVM2_HEAVY_RUN=1, so the inner make, and any make started inside an
+# already wrapped job, runs the targets directly; so do CI and other machines,
+# which lack the wrapper. Wrapper exit status 75 means the host did not admit
+# the job; since the wrapper runs here as a recipe, make reports that as
+# "Error 75" and itself exits 2, so a caller that needs the bare 75 runs the
+# wrapper from outside.
+# --project lets the wrapper tear the test stack down on exit; it is passed
+# only for goals that end by removing their stack anyway (test, test-quiet,
+# test-prune), because test-start-lite and friends leave the stack running
+# for the next make call, and never for the owner's own test projects, whose
+# built images test-prune keeps on purpose.
+# scripts/tests/test_make_heavy_run.py checks the decision.
+HEAVY_TARGETS := test test-start test-start-lite test-build test-rebuild test-build-runners \
+	test-all test-unit test-quiet test-api test-workers test-workers-gate \
+	test-smoke test-smoke-api test-smoke-workers test-smoke-frontend test-e2e
+HEAVY_SELF_CLEANING_TARGETS := test test-quiet test-prune
+OWNER_TEST_PROJECTS := benger-test benger-risky-test
+HEAVY_RUN := $(if $(LTVM2_HEAVY_RUN),,$(shell command -v ltvm2-heavy-run 2>/dev/null))
+HEAVY_WRAP := $(if $(HEAVY_RUN),$(filter $(HEAVY_TARGETS),$(MAKECMDGOALS)))
+HEAVY_PROJECT_ARG := $(if $(and $(filter $(HEAVY_SELF_CLEANING_TARGETS),$(MAKECMDGOALS)),$(filter-out $(OWNER_TEST_PROJECTS),$(TEST_COMPOSE_PROJECT))),--project $(TEST_COMPOSE_PROJECT))
+
+ifneq ($(HEAVY_WRAP),)
+.PHONY: $(MAKECMDGOALS)
+$(firstword $(MAKECMDGOALS)):
+	@$(HEAVY_RUN) $(HEAVY_PROJECT_ARG) -- $(MAKE) --no-print-directory $(MAKECMDGOALS)
+$(wordlist 2,$(words $(MAKECMDGOALS)),$(MAKECMDGOALS)):
+	@:
+else
+
+.PHONY: help
+help: ## Show this help message
+	@echo "$(BLUE)BenGER — make [target]$(NC)  (try: make setup | make dev | make stop)"
+	@echo ""
+	@grep -E '^[a-zA-Z0-9_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}'
 
 # ==================== SETUP & INSTALLATION ====================
 
@@ -138,6 +177,14 @@ docker-remove-project-leftovers:
 	@docker volume ls -q --filter "label=com.docker.compose.project=$(PROJECT)" 2>/dev/null | xargs -r docker volume rm 2>/dev/null || true
 	@docker image ls -q --filter dangling=true --filter "label=com.docker.compose.project=$(PROJECT)" 2>/dev/null | xargs -r docker image rm 2>/dev/null || true
 
+# Untags the images compose built for the test project PROJECT: the ones with
+# its project label named <PROJECT>-test-<service>:latest. Only the tag goes;
+# layers another image still uses stay, so nothing else needs a rebuild.
+.PHONY: docker-untag-project-images
+docker-untag-project-images:
+	@test -n "$(PROJECT)" || { echo "$(RED)PROJECT is required$(NC)"; exit 1; }
+	@docker image ls --filter "label=com.docker.compose.project=$(PROJECT)" --format '{{.Repository}}:{{.Tag}}' 2>/dev/null | grep -xE '$(PROJECT)-test-[a-z0-9_.-]+:latest' | xargs -r docker image rm 2>/dev/null || true
+
 # ==================== DATABASE ====================
 
 .PHONY: db-migrate
@@ -197,7 +244,9 @@ db-restore: ## Restore database from backup (requires BACKUP_FILE=path/to/backup
 #   make test-all       - All tests (requires infra running)
 #
 # Ports (isolated from dev):
-#   PostgreSQL: 5433, Redis: 6380, API: 8002, Frontend: 8090
+#   PostgreSQL: 5433, Redis: 6380 (a free port for a custom
+#   COMPOSE_PROJECT_NAME; test-start and test-status print them),
+#   API: 8002, Frontend: 8090
 #
 # NOTE: test-start does NOT rebuild images to avoid memory spikes that
 # can kill the dev environment. Use test-build after code changes.
@@ -291,8 +340,8 @@ test-start: ## Start test infrastructure (all services)
 	@echo ""
 	@echo "  📍 Frontend: http://benger-test.localhost:8090"
 	@echo "  📍 API: http://localhost:8002"
-	@echo "  📍 PostgreSQL: localhost:5433"
-	@echo "  📍 Redis: localhost:6380"
+	@echo "  📍 PostgreSQL: $$($(DOCKER_COMPOSE_TEST) port test-db 5432 2>/dev/null)"
+	@echo "  📍 Redis: $$($(DOCKER_COMPOSE_TEST) port test-redis 6379 2>/dev/null)"
 	@echo ""
 
 .PHONY: test-build
@@ -341,18 +390,23 @@ test-stop: ## Stop test infrastructure
 	@$(DOCKER_COMPOSE_TEST) down -v 2>/dev/null || true
 	@echo "$(GREEN)✅ Test infrastructure stopped$(NC)"
 
+# The default project's built images (benger-test-test-*:latest) are kept so
+# the next test-start needs no rebuild. A custom COMPOSE_PROJECT_NAME is
+# usually one per worktree or run, and each gets its own
+# <project>-test-<service>:latest tags, so test-prune untags those too.
 .PHONY: test-prune
-test-prune: ## Remove what the test stack created: containers, volumes, networks and dangling images; built images are kept (other stacks untouched)
+test-prune: ## Remove what the test stack created: containers, volumes, networks, dangling images and, for a custom COMPOSE_PROJECT_NAME, its built images (other stacks untouched)
 	@echo "$(BLUE)🧹 Removing Docker resources of compose project $(TEST_COMPOSE_PROJECT)...$(NC)"
 	@$(DOCKER_COMPOSE_TEST) --profile test down -v --remove-orphans 2>/dev/null || true
 	@$(MAKE) --no-print-directory docker-remove-project-leftovers PROJECT=$(TEST_COMPOSE_PROJECT)
+	@$(if $(filter-out benger-test,$(TEST_COMPOSE_PROJECT)),$(MAKE) --no-print-directory docker-untag-project-images PROJECT=$(TEST_COMPOSE_PROJECT))
 	@echo "$(GREEN)✅ Test Docker resources removed (dev data and other stacks preserved)$(NC)"
 
 .PHONY: test-status
 test-status: ## Check test infrastructure health
 	@echo "$(BLUE)🔍 Checking test infrastructure status...$(NC)"
 	@echo ""
-	@if [ -n "$$($(DOCKER_COMPOSE_TEST) ps -q test-api 2>/dev/null)" ]; then \
+	@if [ -n "$$($(DOCKER_COMPOSE_TEST) ps -q 2>/dev/null)" ]; then \
 		echo "$(GREEN)✅ Test infrastructure is running$(NC)"; \
 		echo ""; \
 		docker ps --filter "$(TEST_PROJECT_FILTER)" --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"; \
@@ -813,3 +867,5 @@ check-deps: ## Check if required tools are installed
 
 # Default target
 .DEFAULT_GOAL := help
+
+endif # HEAVY_WRAP

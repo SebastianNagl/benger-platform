@@ -42,7 +42,11 @@ function getApiBaseUrl(): string {
 // Maximum concurrent requests to prevent resource exhaustion
 // Increased from 3 to 10 to improve page load performance
 const MAX_CONCURRENT_REQUESTS = 10
-const REQUEST_TIMEOUT = 30000 // 30 seconds
+export const REQUEST_TIMEOUT = 30000 // 30 seconds
+// Default for multipart (FormData) bodies: a stack of phone photos over a
+// slow exam-room uplink takes minutes, not seconds. Exported so callers can
+// name it when they pass `timeoutMs` explicitly.
+export const UPLOAD_REQUEST_TIMEOUT = 180000 // 3 minutes
 // A 429 with a longer Retry-After is not retried automatically.
 const MAX_AUTO_RETRY_AFTER_SECONDS = 10
 
@@ -56,8 +60,9 @@ interface CacheEntry {
 const CACHE_TTL = 30000 // 30 seconds cache for GET requests
 
 // How long a request may wait in the queue for a free slot before it fails.
-// Every in-flight request aborts after REQUEST_TIMEOUT, so a longer wait
-// means a slot leaked; failing loudly beats hanging the page.
+// Ordinary requests abort after REQUEST_TIMEOUT, so a longer wait means a
+// slot leaked; failing loudly beats hanging the page. Uploads may hold a
+// slot for up to UPLOAD_REQUEST_TIMEOUT, but a page never runs ten at once.
 const SLOT_WAIT_TIMEOUT = 2 * REQUEST_TIMEOUT
 
 // Monotonic counter so two identical requests in the same millisecond do not
@@ -66,7 +71,27 @@ let requestSequence = 0
 
 /** `fetch` options plus the client's own per-request switches. */
 export type ApiRequestOptions = RequestInit & {
+  /**
+   * Repeat the request (twice, after 1 s and 2 s) when it answers 502/503.
+   * Default true. Pass false for requests that create work, such as an
+   * upload that starts a job: a 503 there can mean the job was stored but
+   * not dispatched, and a repeat then only reports a confusing conflict.
+   */
   retryUnavailable?: boolean
+  /**
+   * Abort the request after this many milliseconds. Defaults to
+   * REQUEST_TIMEOUT (30 s), or UPLOAD_REQUEST_TIMEOUT (180 s) when the body
+   * is FormData. Ignored when the caller passes its own `signal`.
+   */
+  timeoutMs?: number
+}
+
+/** How long one attempt of `options` may run before it is aborted. */
+function requestTimeoutMs(options: ApiRequestOptions): number {
+  if (options.timeoutMs !== undefined) return options.timeoutMs
+  return options.body instanceof FormData
+    ? UPLOAD_REQUEST_TIMEOUT
+    : REQUEST_TIMEOUT
 }
 
 /** What one fetch attempt asks `request` to do next. */
@@ -567,6 +592,9 @@ export class BaseApiClient {
    * Pass `retryUnavailable: false` for expensive requests whose 502/503
    * means the work itself failed rather than a restart: the error then
    * reaches the caller after one attempt instead of being repeated.
+   *
+   * Pass `timeoutMs` to change how long one attempt may take (see
+   * `ApiRequestOptions`); FormData uploads get UPLOAD_REQUEST_TIMEOUT.
    */
   protected async request(
     endpoint: string,
@@ -574,7 +602,8 @@ export class BaseApiClient {
     isRetry: boolean = false,
     retryCount: number = 0,
   ): Promise<any> {
-    const { retryUnavailable = true, ...options } = requestOptions
+    const { retryUnavailable = true, timeoutMs, ...options } = requestOptions
+    const timeout = requestTimeoutMs({ ...options, timeoutMs })
     const apiBaseUrl = getApiBaseUrl()
     const url = `${apiBaseUrl}${endpoint}`
     const method = options.method || 'GET'
@@ -631,6 +660,7 @@ export class BaseApiClient {
           attempt,
           refreshed,
           retryUnavailable,
+          timeout,
         )
       } finally {
         this.releaseRequestSlot(requestId)
@@ -673,6 +703,7 @@ export class BaseApiClient {
     retryCount: number,
     isRetry: boolean,
     retryUnavailable: boolean,
+    timeoutMs: number,
   ): Promise<AttemptOutcome> {
     const isFormData = options.body instanceof FormData
     try {
@@ -691,7 +722,7 @@ export class BaseApiClient {
       const controller = new AbortController()
       const signal = options.signal || controller.signal
       const timeoutId = !options.signal
-        ? setTimeout(() => controller.abort(), REQUEST_TIMEOUT)
+        ? setTimeout(() => controller.abort(), timeoutMs)
         : undefined
 
       const response = await fetch(url, {
@@ -957,7 +988,7 @@ export class BaseApiClient {
   /**
    * HTTP convenience methods for testing and backward compatibility
    */
-  async get(endpoint: string, options: RequestInit = {}): Promise<any> {
+  async get(endpoint: string, options: ApiRequestOptions = {}): Promise<any> {
     return this.request(endpoint, {
       ...options,
       method: 'GET',
@@ -967,7 +998,7 @@ export class BaseApiClient {
   async post(
     endpoint: string,
     data?: any,
-    options: RequestInit = {},
+    options: ApiRequestOptions = {},
   ): Promise<any> {
     // Handle FormData specially - don't JSON.stringify it
     let body: any
@@ -989,7 +1020,7 @@ export class BaseApiClient {
   async put(
     endpoint: string,
     data?: any,
-    options: RequestInit = {},
+    options: ApiRequestOptions = {},
   ): Promise<any> {
     return this.request(endpoint, {
       ...options,
@@ -1001,7 +1032,7 @@ export class BaseApiClient {
   async patch(
     endpoint: string,
     data?: any,
-    options: RequestInit = {},
+    options: ApiRequestOptions = {},
   ): Promise<any> {
     return this.request(endpoint, {
       ...options,
@@ -1010,7 +1041,10 @@ export class BaseApiClient {
     })
   }
 
-  async delete(endpoint: string, options: RequestInit = {}): Promise<any> {
+  async delete(
+    endpoint: string,
+    options: ApiRequestOptions = {},
+  ): Promise<any> {
     return this.request(endpoint, {
       ...options,
       method: 'DELETE',
