@@ -306,7 +306,9 @@ class TestExtensionLoader:
         # adds SummaC-ZS and relabels the earlier results (migration 185).
         # 2.121 adds the organisation's runnable custom models
         # (custom_model_key_resolution), a judge fallback for overlays.
-        assert CORE_API_VERSION == "2.121"
+        # 2.122 exports the frontend request options (timeoutMs,
+        # retryUnavailable) and their timeouts from @/lib/api.
+        assert CORE_API_VERSION == "2.122"
 
     def test_tasks_with_feedback_for_user_empty_without_package(self):
         """Community edition: no human-feedback workflow -> empty set."""

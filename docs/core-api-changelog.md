@@ -3056,3 +3056,15 @@ ids.
     when there is none or more than one. An overlay that must pick a judge
     on the user's behalf when no recommended model has a working key falls
     back to it; with several candidates the choice stays the user's.
+
+2.122 (2026-12-14): per-request timeout and retry options of the frontend
+API client.
+  - ADDS to `@/lib/api`: `REQUEST_TIMEOUT` (30 s), `UPLOAD_REQUEST_TIMEOUT`
+    (180 s) and the type `ApiRequestOptions`, the `fetch` options plus the
+    client's own per-request switches. `timeoutMs` (new) sets how long one
+    attempt may run before it is aborted; it defaults to 30 s, or 180 s when
+    the body is FormData. `retryUnavailable` (added earlier without an
+    entry) defaults to true; false skips the automatic 502/503 retry, which
+    job-creating requests such as an exam photo upload need, because a 503
+    there can mean the job was stored but not dispatched and a repeat only
+    reports a conflict.
