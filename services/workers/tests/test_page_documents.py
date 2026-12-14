@@ -178,6 +178,20 @@ class TestNormalizePhoto:
         out = normalize_photo(buf.getvalue())
         assert sniff_page_format(out) == "jpeg"
 
+    @pytest.mark.parametrize("mode", ["RGBA", "LA"])
+    def test_large_transparent_png_keeps_white_background(self, mode):
+        """Transparent pixels keep their stored colour (white) after the
+        shrink instead of turning black, and the opaque ink survives."""
+        img = Image.new("RGBA", (4000, 3000), (255, 255, 255, 0))
+        img.paste((20, 20, 20, 255), (1800, 1300, 2200, 1700))
+        buf = io.BytesIO()
+        img.convert(mode).save(buf, format="PNG")
+        with Image.open(io.BytesIO(normalize_photo(buf.getvalue()))) as out:
+            out = out.convert("RGB")
+            assert out.size == (2000, 1500)
+            assert min(out.getpixel((100, 100))) > 240
+            assert max(out.getpixel((1000, 750))) < 60
+
     def test_heic_decodes(self):
         out = normalize_photo(_marked_photo("HEIF", (64, 48)))
         assert sniff_page_format(out) == "jpeg"

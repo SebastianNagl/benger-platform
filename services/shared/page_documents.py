@@ -156,9 +156,10 @@ def normalize_photo(data: bytes, max_side: int = PHOTO_MAX_SIDE) -> bytes:
                     "RGB",
                     (-(-width * max_side // longest), -(-height * max_side // longest)),
                 )
-            if img.mode not in ("RGB", "L", "RGBA", "LA", "CMYK"):
+            if img.mode not in ("RGB", "L", "CMYK"):
                 # Palette, bilevel and 16-bit images resize badly or not at
-                # all; these are small PNGs in practice, so convert first.
+                # all, and resizing RGBA/LA blackens transparent pixels;
+                # these are PNG/WebP exports in practice, so convert first.
                 img = img.convert("RGB")
             img.thumbnail((max_side, max_side))
             # The orientation tag survives thumbnail() on the same object.
