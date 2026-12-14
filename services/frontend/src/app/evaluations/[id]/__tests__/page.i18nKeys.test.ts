@@ -102,7 +102,7 @@ describe('evaluation run page i18n keys', () => {
       expect.arrayContaining([
         'evaluations.detail.openProject',
         'evaluations.detail.technicalDetails',
-        'evaluation.sampleResultsTable.showMore',
+        'evaluation.sampleResultsTable.groundTruth',
         'evaluations.detail.statusLabels.completed',
         'evaluations.detail.matchReasons.noGenerationsWithAnswers',
         'evaluations.detail.matchReasons.noAnnotationsNothing',

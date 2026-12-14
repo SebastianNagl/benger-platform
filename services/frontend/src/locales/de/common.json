@@ -3633,6 +3633,8 @@
     }
   },
   "common": {
+    "showMore": "Mehr anzeigen",
+    "showLess": "Weniger anzeigen",
     "loading": "Lädt...",
     "saving": "Wird gespeichert...",
     "error": "Fehler",
@@ -4256,6 +4258,11 @@
     "failedToLoadOrganizations": "Organisationen konnten nicht geladen werden"
   },
   "evaluation": {
+    "cutCopy": {
+      "label": "gekürzt",
+      "open": "vollständige Antwort öffnen",
+      "hint": "Gespeichert sind nur die ersten 1.000 Zeichen; bewertet wurde der vollständige Text."
+    },
     "title": "Evaluierungs-Dashboard",
     "accessDenied": "Zugriff verweigert",
     "noMethodsConfigured": "Keine Evaluierungsmethoden konfiguriert",
@@ -5000,8 +5007,6 @@
       "timeMs": "Zeit (ms)",
       "details": "Details",
       "filterPlaceholder": "Nach Feldname filtern...",
-      "showMore": "Mehr anzeigen",
-      "showLess": "Weniger anzeigen",
       "empty": "Kein Inhalt",
       "consistency": "Konsistenz",
       "allStatus": "Alle Status",

@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import uuid
 from contextlib import contextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
 import pytest
 
@@ -311,7 +311,7 @@ class TestListProjectTasks:
     async def test_sort_variants(self, async_test_client, async_test_db, sort_by, order):
         owner = await _mk_user(async_test_db)
         p = await _mk_project(async_test_db, owner)
-        t1 = await _mk_task(async_test_db, p, inner_id=1, total_annotations=1, is_labeled=True)
+        await _mk_task(async_test_db, p, inner_id=1, total_annotations=1, is_labeled=True)
         t2 = await _mk_task(async_test_db, p, inner_id=2, total_annotations=3, is_labeled=False)
         await _mk_generation(async_test_db, t2, model_id="gpt-4")
         await async_test_db.commit()
@@ -374,6 +374,35 @@ class TestListProjectTasks:
         item = r.json()["items"][0]
         assert item["total_generations"] == 2
         assert set(item["generation_models"]) == {"gpt-4", "claude"}
+
+    @pytest.mark.asyncio
+    async def test_generation_models_carry_their_display_names(
+        self, async_test_client, async_test_db
+    ):
+        """A custom model's id is a random custom-<uuid>; the task list names
+        it so the all-generations modal can label its tab."""
+        from models import LLMModel
+
+        owner = await _mk_user(async_test_db)
+        p = await _mk_project(async_test_db, owner)
+        t = await _mk_task(async_test_db, p, inner_id=1)
+        custom_id = f"custom-{uuid.uuid4()}"
+        async_test_db.add(LLMModel(
+            id=custom_id, name="Bienenelfe-1.1", provider="custom", model_type="chat",
+            capabilities=["text_generation"], is_official=False, is_public=True,
+            base_url="http://gpu.example.org:40001/v1", endpoint_model_name="bf",
+        ))
+        await async_test_db.flush()
+        await _mk_generation(async_test_db, t, model_id=custom_id)
+        await _mk_generation(async_test_db, t, model_id="model-not-listed")
+        await async_test_db.commit()
+
+        with _as_user(owner):
+            r = await async_test_client.get(f"{PROJECTS}/{p.id}/tasks")
+        assert r.status_code == 200, r.text
+        item = r.json()["items"][0]
+        # A model the catalog does not list keeps its id (no entry).
+        assert item["generation_model_names"] == {custom_id: "Bienenelfe-1.1"}
 
     @pytest.mark.asyncio
     async def test_assignments_annotators_reviewers_enrichment(

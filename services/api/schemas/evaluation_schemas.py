@@ -12,11 +12,13 @@ from pydantic import BaseModel
 
 # The worker's persistence layer stores ground_truth / prediction as either
 # the raw dict (when the answer type is structured — choices, span_selection)
-# or a string (when it's free text — the worker truncates with `str(...)[:1000]`
-# to bound DB row size). The metrics dict stores per-metric values that may
-# be a flat float OR a richer object with the {value, method, details, error}
-# audit shape (LLM judge / Falllösung). The schema accepts all of these to
-# avoid 422-ing rows the frontend perfectly knows how to render.
+# or a string (when it is free text; rows written before the worker kept the
+# full text hold a 1,000 character cut, which the sample endpoints replace by
+# the full text, see services/evaluation/full_sample_text.py). The metrics
+# dict stores per-metric values that may be a flat float OR a richer object
+# with the {value, method, details, error} audit shape (LLM judge /
+# Falllösung). The schema accepts all of these to avoid 422-ing rows the
+# frontend perfectly knows how to render.
 MetricValue = Union[float, int, str, Dict[str, Any], None]
 
 
@@ -37,6 +39,10 @@ class SampleEvaluationResult(BaseModel):
 
     ground_truth: Union[Dict[str, Any], str, None] = None
     prediction: Union[Dict[str, Any], str, None] = None
+    # Set when the text shown is still a 1,000 character cut copy whose full
+    # text could not be read back (see services/evaluation/full_sample_text.py).
+    ground_truth_cut: bool = False
+    prediction_cut: bool = False
 
     metrics: Dict[str, MetricValue]
 

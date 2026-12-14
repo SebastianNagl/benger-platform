@@ -189,6 +189,8 @@ def _falloesung_config(metric_parameters=None):
 
 # Counts the cells handed to tasks._record_gradings_without_facts.
 RECORDED_WITHOUT_FACTS = []
+# The rows the last _run wrote.
+UPSERTED = []
 
 
 def _run(cell, rows, config, inline_judge=None):
@@ -196,6 +198,11 @@ def _run(cell, rows, config, inline_judge=None):
     returns the kwargs the hook (or inline_judge_row) received."""
     calls = []
     RECORDED_WITHOUT_FACTS.clear()
+    UPSERTED.clear()
+
+    def _upsert(session, rows):
+        UPSERTED.extend(rows)
+        return len(rows), len(rows), 0, len(rows)
 
     def _hook(**kwargs):
         calls.append(kwargs)
@@ -228,7 +235,7 @@ def _run(cell, rows, config, inline_judge=None):
             patch.object(
                 tasks_module,
                 "_bulk_upsert_task_evaluations",
-                side_effect=lambda session, r: (len(r), len(r), 0, len(r)),
+                side_effect=_upsert,
             ), \
             patch.object(tasks_module, "_bump_evaluation_counters"), \
             patch.object(tasks_module, "_publish_progress"), \
@@ -306,6 +313,27 @@ def test_falloesung_judge_gets_the_zjs_facts(cell):
 
     assert kwargs["sachverhalt"] == ZJS_FACTS
     assert kwargs["musterloesung"] == ZJS_TASK["Musterlösung"]
+
+
+@pytest.mark.parametrize("cell", ["generation", "annotation"])
+def test_a_graded_row_keeps_the_full_answer_and_reference(cell):
+    """The row stores the whole answer and Musterlösung the score was
+    computed on, not a 1,000 character copy (which looked cut off next to
+    the score on the evaluation result page)."""
+    answer = "Gutachten. " + "Der Verweis war rechtmäßig. " * 200
+    muster = "Musterlösung. " + "X ist strafbar gemäß § 223 StGB. " * 600
+    rows = _rows({**ZJS_TASK, "Musterlösung": muster})
+    rows["Generation"].response_content = answer
+    rows["Annotation"].result[0]["value"]["text"] = [answer]
+    config = _falloesung_config()
+    if cell == "annotation":
+        config["prediction_fields"] = ["human:loesung"]
+    _run(cell, rows, config)
+
+    (row,) = UPSERTED
+    assert len(answer) > 1000 and len(muster) > 1000
+    assert row["prediction"] == answer
+    assert row["ground_truth"] == muster
 
 
 def test_falloesung_judge_reads_the_field_of_the_generation_prompt():

@@ -258,6 +258,9 @@ export function ResultDetailsModal({
               selectedStructureIndex={selectedStructureIndex}
               setSelectedStructureIndex={setSelectedStructureIndex}
               selectedMetricName={selectedMetricName}
+              onOpenGeneration={
+                isAnnotatorCell ? undefined : () => setActiveTab('generation')
+              }
             />
           </div>
 

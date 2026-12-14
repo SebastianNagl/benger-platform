@@ -344,12 +344,26 @@ async def get_evaluation_samples(
             if model_ids
             else {}
         )
+        # Rows stored before the worker kept texts whole carry a 1,000
+        # character copy: show the full answer and reference instead.
+        import current_scores
+        from services.evaluation.full_sample_text import restore_full_texts
+
+        full_texts = await restore_full_texts(
+            db,
+            samples,
+            current_scores.configs_by_id(getattr(sample_project, "evaluation_config", None)),
+        )
         sample_results = []
         for s in samples:
             model_id = model_by_generation.get(s.generation_id)
             sample_results.append(
                 SampleResultSchema.from_orm(s).model_copy(
-                    update={"model_id": model_id, "model_name": model_names.get(model_id)}
+                    update={
+                        "model_id": model_id,
+                        "model_name": model_names.get(model_id),
+                        **full_texts.get(str(s.id), {}),
+                    }
                 )
             )
 

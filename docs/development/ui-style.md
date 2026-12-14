@@ -16,6 +16,7 @@ the same components through `@/components/shared/...`.
 | Choice from a list | `Select`, `SelectTrigger`, `SelectContent`, `SelectItem`, `SelectValue` (`searchable` for loaded lists) | Pill trigger like `Input`, floating list |
 | Field label | `Label` | `text-sm font-medium` |
 | A part that opens and closes | `Collapsible` | No frame: title, optional grey pill badge, chevron that turns; the body sits under the title |
+| A long text that may run on (an answer, a reference) | `ExpandableText` | Starts clamped to a few lines with a "Mehr anzeigen" text toggle under it; never a fixed-height scroll box |
 | One repeated item that groups several fields | `ItemGroup` | `rounded-lg`, zinc-200 border (zinc-700 dark), no shadow |
 | Boxed content | `Card` with `CardHeader`, `CardTitle`, `CardContent`, `CardFooter` | `rounded-lg`, zinc-200 border (zinc-800 dark), white (zinc-900 dark), small shadow |
 | Actions | `Button` (`primary`, `secondary`, `outline`, `filled`, `danger`, `dangerFilled`, `text`) | Pill, 32px high |
