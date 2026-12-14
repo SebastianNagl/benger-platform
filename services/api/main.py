@@ -653,6 +653,7 @@ async def get_all_default_configs(
 
 
 # Exception handlers
+from kombu.exceptions import OperationalError as BrokerOperationalError  # noqa: E402
 from sqlalchemy.exc import DBAPIError  # noqa: E402
 
 from variant_design_guard import VariantDesignError, error_from_db  # noqa: E402
@@ -674,6 +675,20 @@ async def variant_design_db_error_handler(request, exc: DBAPIError):
     if mapped is None:
         raise exc
     return JSONResponse(status_code=mapped.status_code, content={"detail": mapped.detail})
+
+
+@app.exception_handler(BrokerOperationalError)
+async def task_queue_unavailable_handler(request, exc: BrokerOperationalError):
+    """A task publish the broker did not take (Redis unreachable, or silent
+    past the bounded sockets of celery_client.py) on an endpoint without its
+    own failure path: a 503 the caller can retry instead of a 500."""
+    logger.error(f"Task queue unavailable: {exc}", exc_info=exc)
+    from routers.v1._errors import v1_http_exception_handler
+
+    return await v1_http_exception_handler(
+        request,
+        HTTPException(status_code=503, detail="Task queue unavailable, please retry"),
+    )
 
 
 @app.exception_handler(Exception)
