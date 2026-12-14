@@ -1005,6 +1005,31 @@ securityContext:
       drop: ["ALL"]
     readOnlyRootFilesystem: false
 
+# Scheduling priority for every pod this chart's own templates create (api,
+# frontend, workers, every worker pool, beat, MinIO, the migration and MinIO
+# init jobs, the backup and demo-reset cronjobs). When several releases share
+# a node, give production a higher class than staging: the scheduler then
+# preempts staging pods to place production ones, and the kubelet evicts
+# lower-priority pods first under node memory pressure (incident 2026-12-13,
+# a staging rollout starved the shared node and restarted production).
+#
+# name: rendered as priorityClassName on those pods. Empty (the default)
+#   renders nothing, so pods keep the cluster default priority.
+# create: also render the cluster-scoped PriorityClass with that name, as a
+#   hook that runs before the migrations job. Only one release may create a
+#   given name; others reference it with create: false, and that class must
+#   exist before they upgrade, or the API server rejects their pods.
+#
+# The bitnami subcharts take their own keys, set them to the same name:
+# postgresql.primary.priorityClassName, redis.master.priorityClassName and
+# redis.replica.priorityClassName.
+priorityClass:
+  name: ""
+  create: false
+  # Only used when create is true. Higher wins; user classes must stay below
+  # 1000000000 (system-cluster-critical and system-node-critical sit above).
+  value: 0
+
 # Ingress NetworkPolicies for the release namespace (templates/networkpolicy.yaml,
 # audit 2026-10-31 S5). Default-deny ingress for every pod, then: everything
 # within the namespace, Traefik to the routed backends only, Prometheus to the

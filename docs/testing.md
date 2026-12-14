@@ -135,19 +135,20 @@ make e2e-report            # View HTML report
 
 ---
 
-### 4. Infrastructure Tests (`infra/tests/`) - 16 files
+### 4. Helm Chart Tests (`infra/helm/benger/`)
 
-| Category | Files |
-|----------|-------|
-| Helm | `test_helm_template_rendering.py` |
-| Runner | `test_runner_reliability.py` |
-| Integration | `integration/*.py` (10 files) |
-| Workflow | `workflow-optimization/*.py` (2 files) |
+Template assertions on `helm template` output, run by CI in the Python Lint
+job (`.github/workflows/ci.yml`, step "Helm chart template tests"):
 
-**Run infrastructure tests:**
+| Script | Checks |
+|--------|--------|
+| `test_helm_url_rendering.sh` | URL env vars evaluate their nested templates |
+| `test_helm_priority_class.sh` | `priorityClass` reaches every pod spec, default renders none |
+
+**Run them locally** (needs `helm`):
 ```bash
-make test-infra            # All infrastructure tests
-make test-infra-helm       # Helm template tests only
+infra/helm/benger/test_helm_url_rendering.sh
+infra/helm/benger/test_helm_priority_class.sh
 ```
 
 ---
@@ -210,7 +211,6 @@ make test-coverage         # Generate coverage reports
 make test-api              # API unit tests
 make test-workers          # Worker unit tests
 make test-frontend         # Frontend Jest tests
-make test-infra            # Infrastructure tests
 ```
 
 ### E2E Testing
@@ -284,7 +284,7 @@ BenGER/
 │   └── workers/tests/         # 16 worker tests
 │       └── conftest.py
 │
-└── infra/tests/               # 16 infrastructure tests
+└── infra/tests/               # integration test harness
     └── integration/
 ```
 
