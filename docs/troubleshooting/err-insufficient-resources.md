@@ -48,12 +48,12 @@ fetch(url, { signal })
 ```
 
 ### 3. Connection Pooling (Base API Client)
-- Limits concurrent requests to 3 (MAX_CONCURRENT_REQUESTS)
+- Limits concurrent requests to 10 (MAX_CONCURRENT_REQUESTS)
 - Queues additional requests until slots are available
 - Processes queue as requests complete
 
 ### 4. Request Timeouts
-- 30-second timeout for all API requests
+- 30-second timeout per API request by default, 180 seconds for multipart (FormData) uploads; callers can set `timeoutMs` (see `ApiRequestOptions` in `services/frontend/src/lib/api/base.ts`)
 - Automatic cleanup of timed-out requests
 - Prevents hanging requests from consuming resources
 

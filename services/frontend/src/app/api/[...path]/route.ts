@@ -10,6 +10,49 @@ import { NextRequest, NextResponse } from 'next/server'
 // Development debugging
 const isDevelopment = process.env.NODE_ENV === 'development'
 
+// 502/503 are repeated (up to three times, with backoff) only for idempotent
+// methods. The API answers 503 when work could not be started (a job stored
+// but not dispatched, an unavailable aggregate); repeating a POST then turns
+// that clean error into a misleading conflict. The browser client keeps its
+// own, per-request opt-out retry for POSTs.
+const RETRYABLE_METHODS = ['GET', 'HEAD', 'PUT', 'DELETE']
+const MAX_UNAVAILABLE_RETRIES = 3
+
+const REDIRECT_STATUSES = [301, 302, 303, 307, 308]
+
+/**
+ * Whether a redirect from the API should go back to the browser instead of
+ * being followed here. True for an absolute https Location on another origin:
+ * presigned object-storage download URLs, which the browser can fetch
+ * directly. Following them server-side pulled every page image and download
+ * through this single frontend pod. Relative and internal redirects (the
+ * API's own trailing-slash redirects, http storage in local setups) point at
+ * hosts the browser cannot reach, so the proxy keeps following those.
+ */
+function isBrowserRedirect(response: Response, apiUrl: string): boolean {
+  if (!REDIRECT_STATUSES.includes(response.status)) return false
+  const location = response.headers.get('location')
+  if (!location) return false
+  try {
+    const target = new URL(location, apiUrl)
+    return (
+      target.protocol === 'https:' && target.origin !== new URL(apiUrl).origin
+    )
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Let go of a response body that will not be read, without waiting for it.
+ * Next.js tees the bodies of its patched fetch, and cancelling one branch of
+ * a tee only settles once the other branch is cancelled too, so awaiting the
+ * cancel here hung the request (a GET retried after a 503 never returned).
+ */
+function discardBody(response: Response): void {
+  response.body?.cancel().catch(() => {})
+}
+
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ path: string[] }> },
@@ -98,7 +141,6 @@ async function proxyRequest(
   request: NextRequest,
   pathSegments: string[],
   method: string,
-  retryCount: number = 0,
 ) {
   try {
     const path = pathSegments.join('/')
@@ -227,7 +269,23 @@ async function proxyRequest(
     // Bulk export/import bytes no longer transit this proxy — exports download
     // via a presigned object-storage URL (302 redirect) and imports upload
     // straight to object storage — so the global fetch handles every path.
-    const response = await fetch(url, fetchInit)
+    // Reads see redirects first, so a presigned download URL can go back to
+    // the browser (see isBrowserRedirect).
+    const isRead = method === 'GET' || method === 'HEAD'
+    const send = async (): Promise<Response> => {
+      if (!isRead) return fetch(url, fetchInit)
+      const first = await fetch(url, { ...fetchInit, redirect: 'manual' })
+      if (
+        !REDIRECT_STATUSES.includes(first.status) ||
+        isBrowserRedirect(first, url)
+      ) {
+        return first
+      }
+      discardBody(first)
+      return fetch(url, fetchInit)
+    }
+
+    let response = await send()
 
     logger.debug(`✅ API response received:`, {
       status: response.status,
@@ -235,27 +293,35 @@ async function proxyRequest(
       url,
     })
 
-    // Handle service restart scenarios - retry 502/503 errors
-    if ([502, 503].includes(response.status) && retryCount < 3) {
+    // Service restarts: repeat a 502/503, but only for idempotent methods
+    // whose body is still at hand. A streamed body is gone after the first
+    // attempt, so its 502/503 goes back to the caller as it came.
+    const canRetry =
+      RETRYABLE_METHODS.includes(method) && !(shouldStream && body)
+    for (
+      let retry = 1;
+      canRetry &&
+      [502, 503].includes(response.status) &&
+      retry <= MAX_UNAVAILABLE_RETRIES;
+      retry++
+    ) {
+      // Annotation endpoints get a longer delay.
+      const delay = retry * (path.includes('annotations') ? 2000 : 1000)
       logger.debug(
-        `⚠️ Service temporarily unavailable (${response.status}), retrying in ${(retryCount + 1) * 1000}ms... (attempt ${retryCount + 1}/3)`,
+        `⚠️ Service temporarily unavailable (${response.status}), retrying in ${delay}ms... (attempt ${retry}/${MAX_UNAVAILABLE_RETRIES})`,
       )
+      discardBody(response)
+      await new Promise((resolve) => setTimeout(resolve, delay))
+      response = await send()
+    }
 
-      // Special handling for annotation endpoints
-      if (path.includes('annotations')) {
-        logger.debug('Annotation endpoint detected, using longer retry delay')
-        await new Promise((resolve) =>
-          setTimeout(resolve, (retryCount + 1) * 2000),
-        )
-      } else {
-        await new Promise((resolve) =>
-          setTimeout(resolve, (retryCount + 1) * 1000),
-        )
-      }
-
-      // Create a new request with fresh body content
-      const newRequest = request.clone() as NextRequest
-      return proxyRequest(newRequest, pathSegments, method, retryCount + 1)
+    if (isRead && isBrowserRedirect(response, url)) {
+      const redirect = new NextResponse(null, {
+        status: response.status,
+        statusText: response.statusText,
+      })
+      forwardHeadersAndCookies(response, redirect, request)
+      return redirect
     }
     // Handle 204 No Content responses
     if (response.status === 204) {
