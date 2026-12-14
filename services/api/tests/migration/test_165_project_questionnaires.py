@@ -64,17 +64,20 @@ def _op_context(connection):
 
 @pytest.fixture(autouse=True)
 def _schema_before_173(test_db: Session):
-    """Migration 173 dropped ``post_annotation_responses``, which this
-    revision works on; its downgrade brings it back for the test (the
-    ``test_db`` transaction rolls it back)."""
-    path = os.path.join(
-        os.path.dirname(MIGRATION_PATH), "173_drop_legacy_questionnaire_columns.py"
-    )
-    spec = importlib.util.spec_from_file_location("mig_173_for_165", path)
-    module = importlib.util.module_from_spec(spec)  # type: ignore[arg-type]
-    spec.loader.exec_module(module)  # type: ignore[union-attr]
-    with _op_context(test_db.get_bind()):
-        module.downgrade()
+    """Migrations 187 and 173 dropped the #1208 questionnaire columns and
+    ``post_annotation_responses``, which this revision works on; their
+    downgrades bring them back for the test (the ``test_db`` transaction
+    rolls them back)."""
+    for name in (
+        "187_drop_project_questionnaire_columns",
+        "173_drop_legacy_questionnaire_columns",
+    ):
+        path = os.path.join(os.path.dirname(MIGRATION_PATH), f"{name}.py")
+        spec = importlib.util.spec_from_file_location(f"mig_{name[:3]}_for_165", path)
+        module = importlib.util.module_from_spec(spec)  # type: ignore[arg-type]
+        spec.loader.exec_module(module)  # type: ignore[union-attr]
+        with _op_context(test_db.get_bind()):
+            module.downgrade()
 
 
 def _user(db: Session):
