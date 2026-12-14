@@ -45,7 +45,10 @@ NC := $(shell printf '\033[0m')
 # and runs under its CPU and memory ceiling. The wrapper exports
 # LTVM2_HEAVY_RUN=1, so the inner make, and any make started inside an
 # already wrapped job, runs the targets directly; so do CI and other machines,
-# which lack the wrapper. Exit status 75 means the host did not admit the job.
+# which lack the wrapper. Wrapper exit status 75 means the host did not admit
+# the job; since the wrapper runs here as a recipe, make reports that as
+# "Error 75" and itself exits 2, so a caller that needs the bare 75 runs the
+# wrapper from outside.
 # --project lets the wrapper tear the test stack down on exit; it is passed
 # only for goals that end by removing their stack anyway (test, test-quiet,
 # test-prune), because test-start-lite and friends leave the stack running
