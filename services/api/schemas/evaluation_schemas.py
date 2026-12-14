@@ -14,10 +14,11 @@ from pydantic import BaseModel
 # the raw dict (when the answer type is structured — choices, span_selection)
 # or a string (when it is free text; rows written before the worker kept the
 # full text hold a 1,000 character cut, which the sample endpoints replace by
-# the full text, see services/evaluation/full_sample_text.py). The metrics dict stores per-metric values that may
-# be a flat float OR a richer object with the {value, method, details, error}
-# audit shape (LLM judge / Falllösung). The schema accepts all of these to
-# avoid 422-ing rows the frontend perfectly knows how to render.
+# the full text, see services/evaluation/full_sample_text.py). The metrics
+# dict stores per-metric values that may be a flat float OR a richer object
+# with the {value, method, details, error} audit shape (LLM judge /
+# Falllösung). The schema accepts all of these to avoid 422-ing rows the
+# frontend perfectly knows how to render.
 MetricValue = Union[float, int, str, Dict[str, Any], None]
 
 
