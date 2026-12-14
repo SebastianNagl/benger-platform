@@ -64,7 +64,16 @@ Dev and test environments run in parallel on separate Docker networks and ports:
 
 With `COMPOSE_PROJECT_NAME=<name>` set (parallel worktree stacks), the Makefile
 runs the dev stack as project `<name>` and the test stack as `<name>-test`, so
-`make test-prune` never touches the dev stack's volumes.
+`make test-prune` never touches the dev stack's volumes. Such a stack's
+PostgreSQL and Redis take a free loopback port instead of 5433 and 6380, so
+several of them run side by side (`make test-status` shows the ports;
+`TEST_DB_PORT` and `TEST_REDIS_PORT` pin them), and `make test-prune` also
+untags the test images built for it
+(`<name>-test-test-*:latest`), which would otherwise pile up per worktree; the
+default `benger-test` keeps them so the next `make test-start` needs no
+rebuild. Every container, image build and network of the test stack carries
+the label `managed-by=firstmate`, so a host cleanup job can find leftovers of
+an aborted run without touching other stacks.
 
 ### Infrastructure Commands
 
@@ -94,8 +103,9 @@ make test-seed
 make test-restart-workers
 
 # Remove what the test stack created: its containers, volumes, networks and
-# dangling images; built images are kept so the next test-start needs no
-# rebuild (dev data and other stacks on the host are untouched)
+# dangling images; the default stack's built images are kept so the next
+# test-start needs no rebuild, a custom COMPOSE_PROJECT_NAME's are untagged
+# (see above; dev data and other stacks on the host are untouched)
 make test-prune
 
 # Stop + clean artifacts
@@ -117,7 +127,7 @@ make test-clean
 - **User:** postgres
 - **Password:** postgres_test
 - **Database:** test_benger
-- **Host:** localhost:5433
+- **Host:** 127.0.0.1:5433 (a free port for a custom `COMPOSE_PROJECT_NAME`, see above)
 
 Test data is ephemeral — `make test-stop` removes all volumes.
 
@@ -305,7 +315,7 @@ make test-stop && make test-start
 docker ps | grep benger-test-test-db
 
 # Connect manually
-PGPASSWORD=postgres_test psql -h localhost -p 5433 -U postgres -d test_benger
+PGPASSWORD=postgres_test psql -h 127.0.0.1 -p 5433 -U postgres -d test_benger
 ```
 
 ### Redis Connection Errors
