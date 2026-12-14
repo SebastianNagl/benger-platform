@@ -31,16 +31,17 @@ class _FakeTimer:
     def __init__(self):
         self.calls = []
 
-    def call_repeatedly(self, secs, fun, *args, **kwargs):
-        entry = _FakeTref(secs, fun)
+    def call_repeatedly(self, secs, fun, args=(), kwargs=None):
+        entry = _FakeTref(secs, fun, args)
         self.calls.append(entry)
         return entry
 
 
 class _FakeTref:
-    def __init__(self, secs, fun):
+    def __init__(self, secs, fun, args=()):
         self.secs = secs
         self.fun = fun
+        self.args = args
         self.cancelled = False
 
     def cancel(self):
@@ -77,7 +78,24 @@ def test_start_touches_at_once_and_schedules_the_heartbeat(heartbeat_file):
     assert heartbeat_file.exists()
     [tref] = consumer.timer.calls
     assert tref.secs == worker_liveness.HEARTBEAT_INTERVAL_SECONDS
-    assert tref.fun is worker_liveness.touch_heartbeat_file
+    assert tref.fun == step.tick
+    assert tref.args == (consumer,)
+
+
+@pytest.mark.unit
+def test_tick_checks_the_broker_and_touches_the_file(heartbeat_file):
+    consumer = _FakeConsumer()
+    step = worker_liveness.LivenessHeartbeat(consumer)
+    step.start(consumer)
+    old = time.time() - 600
+    os.utime(heartbeat_file, (old, old))
+    checked = []
+    step.watchdog.check = checked.append
+
+    step.tick(consumer)
+
+    assert checked == [consumer]
+    assert heartbeat_file.stat().st_mtime > time.time() - 5
 
 
 @pytest.mark.unit
@@ -249,3 +267,120 @@ def test_real_worker_keeps_the_file_fresh_and_removes_it_on_shutdown(
         assert _run_check(path).returncode == 0
 
     assert not path.exists()
+
+
+class _FakeSock:
+    def __init__(self):
+        self.shut = False
+
+    def shutdown(self, how):
+        self.shut = True
+
+
+class _FakeRedisConn:
+    def __init__(self, health_check_interval=10):
+        self.health_check_interval = health_check_interval
+        self.next_health_check = 100.0
+        self._sock = _FakeSock()
+
+
+class _FakeChannel:
+    def __init__(self, conn=None):
+        self._in_poll = conn
+
+
+def _consumer_with(*channels):
+    class _Cycle:
+        _channels = set(channels)
+
+    class _Transport:
+        cycle = _Cycle()
+
+    class _Conn:
+        transport = _Transport()
+
+    class _Consumer:
+        connection = _Conn()
+
+    return _Consumer()
+
+
+@pytest.mark.unit
+def test_watchdog_drops_a_brpop_the_broker_never_answers():
+    conn = _FakeRedisConn()
+    consumer = _consumer_with(_FakeChannel(conn))
+    watchdog = worker_liveness.BrokerPollWatchdog(stall_seconds=30)
+
+    watchdog.check(consumer, now=0)
+    watchdog.check(consumer, now=29)
+    assert not conn._sock.shut
+    watchdog.check(consumer, now=30)
+    assert conn._sock.shut
+
+
+@pytest.mark.unit
+def test_watchdog_leaves_a_connection_that_keeps_answering():
+    conn = _FakeRedisConn()
+    consumer = _consumer_with(_FakeChannel(conn))
+    watchdog = worker_liveness.BrokerPollWatchdog(stall_seconds=30)
+
+    for now in range(0, 120, 10):
+        # Every BRPOP reply moves redis-py's health-check marker forward.
+        conn.next_health_check += 10
+        watchdog.check(consumer, now=now)
+    assert not conn._sock.shut
+
+
+@pytest.mark.unit
+def test_watchdog_ignores_a_busy_pool_that_sends_no_brpop():
+    # All prefork children busy (a long OCR task): kombu polls nothing.
+    channel = _FakeChannel(None)
+    consumer = _consumer_with(channel)
+    watchdog = worker_liveness.BrokerPollWatchdog(stall_seconds=30)
+
+    for now in range(0, 3600, 10):
+        watchdog.check(consumer, now=now)
+    # A BRPOP sent once a child is free starts a fresh wait.
+    conn = _FakeRedisConn()
+    channel._in_poll = conn
+    watchdog.check(consumer, now=3600)
+    watchdog.check(consumer, now=3620)
+    assert not conn._sock.shut
+
+
+@pytest.mark.unit
+def test_watchdog_restarts_the_wait_on_a_new_connection():
+    first = _FakeRedisConn()
+    channel = _FakeChannel(first)
+    consumer = _consumer_with(channel)
+    watchdog = worker_liveness.BrokerPollWatchdog(stall_seconds=30)
+
+    watchdog.check(consumer, now=0)
+    second = _FakeRedisConn()
+    channel._in_poll = second
+    watchdog.check(consumer, now=20)
+    watchdog.check(consumer, now=40)
+    assert not second._sock.shut
+    watchdog.check(consumer, now=50)
+    assert second._sock.shut
+
+
+@pytest.mark.unit
+def test_watchdog_needs_the_health_check_marker():
+    # Without health_check_interval redis-py never moves the marker, so the
+    # watchdog cannot tell a live connection from a dead one and stays out.
+    conn = _FakeRedisConn(health_check_interval=0)
+    consumer = _consumer_with(_FakeChannel(conn))
+    watchdog = worker_liveness.BrokerPollWatchdog(stall_seconds=30)
+
+    watchdog.check(consumer, now=0)
+    watchdog.check(consumer, now=600)
+    assert not conn._sock.shut
+
+
+@pytest.mark.unit
+def test_watchdog_tolerates_a_consumer_without_a_connection():
+    class _Bare:
+        connection = None
+
+    worker_liveness.BrokerPollWatchdog().check(_Bare())
