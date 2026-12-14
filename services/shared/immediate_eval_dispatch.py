@@ -41,6 +41,14 @@ to grade, the grading is recorded as blocked with reason ``rubric_missing``
 the attempt cap), and :func:`dispatch_waiting_gradings` grades the waiting
 answers of a task as soon as its sheet is usable.
 
+Missing judge keys: a grading whose judges failed only because no API key
+resolved for them in the project's scope is marked ``judge_key_missing``
+(:func:`record_missing_judge_key`). The project owner gets one in-app notice
+per project and judge per outage (:func:`notify_missing_judge_key`; a
+grading that succeeds with the judge ends the outage), and the hourly
+sweep does not retry the answer, since that cannot succeed until someone
+adds a key; a manual retrigger still dispatches it.
+
 This module lives in ``/shared`` so the api (hook, endpoint, CLI) and the
 workers (auto-submit, sweep) import the same logic. It avoids importing any
 api-only module at top level — the Celery dispatch is resolved lazily so it
@@ -50,6 +58,7 @@ works in both the api and worker processes.
 from __future__ import annotations
 
 import logging
+import re
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -468,10 +477,11 @@ def scan_ungraded(db, project, *, cutoff=None):
 IN_FLIGHT_RUN_STATUSES = ("pending", "queued", "running")
 
 # How often the hourly sweep retries one annotation whose sweep runs all
-# ended without a grade (a transient judge outage, a bad key). After that
+# ended without a grade (a transient judge outage, a revoked key). After that
 # the sweep leaves it alone; a manual retrigger still works because it does
 # not go through this cap. Billing-blocked runs do not count: a blocked
-# grading keeps one run and is retried until the block is lifted.
+# grading keeps one run and is retried until the block is lifted. A grading
+# whose judge has no key at all is not retried (judge_key_missing_annotations).
 SWEEP_TRIGGER = "sweep_missing_immediate_evals"
 SWEEP_MAX_ATTEMPTS = 6
 
@@ -948,6 +958,255 @@ def queue_waiting_gradings(task_id) -> None:
 
 
 # --------------------------------------------------------------------------- #
+# Gradings whose judge has no API key in the project's scope.
+# --------------------------------------------------------------------------- #
+#: ``eval_metadata`` key of an immediate run whose judge found no API key:
+#: ``judge_models`` (the judges without one), ``only_cause`` (every failed
+#: method of the run failed for that, so retrying cannot help until a key is
+#: added), ``detected_at``, ``notified`` (the judges whose missing key
+#: this run reported to the project owner) and ``resolved`` (those of them a
+#: later grading of the project succeeded with, which ends that outage).
+JUDGE_KEY_MISSING_KEY = "judge_key_missing"
+
+#: ``grading_retry_state`` reason of an answer the sweep leaves alone
+#: because its judge has no key.
+JUDGE_KEY_MISSING = "judge_key_missing"
+
+#: The errors a judge raises when no key resolves for it: the extended
+#: edition's judges (``No API key found for judge model 'm'``) and the
+#: platform's LLM judge (``No AI service available for LLM judge (openai)``).
+_JUDGE_KEY_MISSING_ERRORS = (
+    re.compile(r"No API key found for judge model ['\"](?P<model>[^'\"]+)['\"]"),
+    re.compile(r"No AI service available for LLM judge \("),
+)
+
+
+def missing_judge_key_model(error, judge_model: Optional[str] = None) -> Optional[str]:
+    """The judge model whose key is missing when ``error`` (an exception or
+    its text) says no API key resolved for the judge, else None.
+
+    The model comes from the message when it names one, else from
+    ``judge_model`` (the config's judge); a missing-key error naming neither
+    still counts, as ``"unknown"``.
+    """
+    text = str(error or "")
+    for pattern in _JUDGE_KEY_MISSING_ERRORS:
+        match = pattern.search(text)
+        if match is None:
+            continue
+        named = match.groupdict().get("model")
+        return named or judge_model or "unknown"
+    return None
+
+
+def _notified_judge_models(db, project_id) -> set:
+    """Judges whose missing key was reported for ``project_id`` and no
+    grading of the project has succeeded with since (an open outage)."""
+    rows = (
+        db.query(EvaluationRun.eval_metadata)
+        .filter(
+            EvaluationRun.project_id == str(project_id),
+            EvaluationRun.model_id == "immediate",
+            EvaluationRun.eval_metadata[JUDGE_KEY_MISSING_KEY].as_string().isnot(None),
+        )
+        .all()
+    )
+    notified: set = set()
+    for (meta,) in rows:
+        marker = meta.get(JUDGE_KEY_MISSING_KEY) if isinstance(meta, dict) else None
+        if isinstance(marker, dict):
+            resolved = {str(m) for m in marker.get("resolved") or []}
+            notified.update(
+                str(m) for m in marker.get("notified") or [] if str(m) not in resolved
+            )
+    return notified
+
+
+def resolve_judge_key_outage(db, run_id: str, judge_models) -> None:
+    """A grading on immediate run ``run_id`` succeeded with ``judge_models``,
+    so their key resolves again: close the project's open notices for them,
+    and a later outage of the same judge is reported anew. Commits when it
+    changed anything."""
+    from sqlalchemy.orm.attributes import flag_modified
+
+    models = {str(m) for m in judge_models if m}
+    run = db.query(EvaluationRun).filter(EvaluationRun.id == run_id).first()
+    if run is None or not models:
+        return
+    marked = (
+        db.query(EvaluationRun)
+        .filter(
+            EvaluationRun.project_id == str(run.project_id),
+            EvaluationRun.model_id == "immediate",
+            EvaluationRun.eval_metadata[JUDGE_KEY_MISSING_KEY].as_string().isnot(None),
+        )
+        .all()
+    )
+    changed = False
+    for other in marked:
+        marker = (other.eval_metadata or {}).get(JUDGE_KEY_MISSING_KEY)
+        if not isinstance(marker, dict):
+            continue
+        resolved = [str(m) for m in marker.get("resolved") or []]
+        closing = sorted(
+            {str(m) for m in marker.get("notified") or []} & models - set(resolved)
+        )
+        if not closing:
+            continue
+        meta = dict(other.eval_metadata)
+        meta[JUDGE_KEY_MISSING_KEY] = {**marker, "resolved": resolved + closing}
+        other.eval_metadata = meta
+        flag_modified(other, "eval_metadata")
+        changed = True
+    if changed:
+        db.commit()
+
+
+def record_missing_judge_key(
+    db, run_id: str, judge_models, *, only_cause: bool
+) -> list:
+    """Mark immediate run ``run_id`` as failed for want of a judge key and
+    return the judges the project owner has not been told about yet.
+
+    Those are stamped on the run as ``notified`` in the same transaction,
+    under a per-project lock, so concurrent gradings of one project report
+    each judge once: the owner gets one notice per project and judge per
+    outage (until a grading with that judge succeeds again,
+    :func:`resolve_judge_key_outage`), not one per submission or sweep.
+    Commits.
+    """
+    from sqlalchemy import text as sql_text
+    from sqlalchemy.orm.attributes import flag_modified
+
+    models = sorted({str(m) for m in judge_models if m})
+    run = db.query(EvaluationRun).filter(EvaluationRun.id == run_id).first()
+    if run is None or not models:
+        return []
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(
+            sql_text("SELECT pg_advisory_xact_lock(hashtext(:k))"),
+            {"k": f"{JUDGE_KEY_MISSING_KEY}:{run.project_id}"},
+        )
+    new = [m for m in models if m not in _notified_judge_models(db, run.project_id)]
+    meta = dict(run.eval_metadata or {})
+    meta[JUDGE_KEY_MISSING_KEY] = {
+        "judge_models": models,
+        "only_cause": bool(only_cause),
+        "detected_at": datetime.now(timezone.utc).isoformat(),
+        "notified": new,
+    }
+    run.eval_metadata = meta
+    flag_modified(run, "eval_metadata")
+    db.commit()
+    return new
+
+
+def unmark_judge_key_notified(db, run_id: str, judge_model: str) -> None:
+    """Take ``judge_model`` off the judges run ``run_id`` reported to the
+    project owner, after the notice could not be sent, and clear the run's
+    ``only_cause`` so the sweep retries the answer (within its attempt cap)
+    and each retry tries the notice again. Commits."""
+    from sqlalchemy.orm.attributes import flag_modified
+
+    run = db.query(EvaluationRun).filter(EvaluationRun.id == run_id).first()
+    marker = (run.eval_metadata or {}).get(JUDGE_KEY_MISSING_KEY) if run else None
+    if not isinstance(marker, dict) or judge_model not in (marker.get("notified") or []):
+        return
+    meta = dict(run.eval_metadata)
+    meta[JUDGE_KEY_MISSING_KEY] = {
+        **marker,
+        "only_cause": False,
+        "notified": [m for m in marker["notified"] if m != judge_model],
+    }
+    run.eval_metadata = meta
+    flag_modified(run, "eval_metadata")
+    db.commit()
+
+
+def notify_missing_judge_key(db, project, judge_model: str, *, task_id=None) -> bool:
+    """Tell the owner (creator) of ``project`` in-app that its gradings on
+    submit fail because ``judge_model`` has no API key in the project's
+    scope. Uses the ``model_api_key_invalid`` type, so the owner's
+    preference for that type decides the channels.
+
+    Returns False when the owner wants the in-app notice but none was
+    stored (the notification service swallows its own commit failure)."""
+    from mailer.notification_service import NotificationService
+    from models import NotificationType
+
+    owner = getattr(project, "created_by", None)
+    if not owner:
+        return True
+    title = getattr(project, "title", None) or str(project.id)
+    created = NotificationService.create_notification(
+        db=db,
+        user_ids=[str(owner)],
+        notification_type=NotificationType.MODEL_API_KEY_INVALID,
+        title=f"Grading on submit stopped: no API key for {judge_model}",
+        message=(
+            f"Submissions in project '{title}' are not being graded: no API key "
+            f"of the provider of the judge model {judge_model} is available in "
+            "this project's scope."
+        ),
+        data={
+            "text_key": JUDGE_KEY_MISSING,
+            "project_id": str(project.id),
+            "project_title": title,
+            "task_id": str(task_id) if task_id else None,
+            "judge_model": judge_model,
+            "action_required": "add_api_key",
+        },
+    )
+    return bool(created) or not NotificationService._user_wants_channel(
+        db, str(owner), NotificationType.MODEL_API_KEY_INVALID, "in_app"
+    )
+
+
+def _newest_run_markers(db, project_id, annotation_ids) -> dict:
+    """``{annotation_id: eval_metadata}`` of the newest finished immediate
+    run on ``project_id`` of each annotation in ``annotation_ids``."""
+    ids = sorted({str(a) for a in annotation_ids})
+    if not ids:
+        return {}
+    rows = (
+        db.query(EvaluationRun.eval_metadata)
+        .filter(
+            EvaluationRun.project_id == str(project_id),
+            EvaluationRun.model_id == "immediate",
+            EvaluationRun.status.notin_(IN_FLIGHT_RUN_STATUSES),
+            EvaluationRun.eval_metadata["annotation_id"].as_string().in_(ids),
+        )
+        .order_by(EvaluationRun.created_at.desc(), EvaluationRun.id.desc())
+        .all()
+    )
+    newest: dict = {}
+    for (meta,) in rows:
+        if not isinstance(meta, dict):
+            continue
+        aid = str(meta.get("annotation_id") or "")
+        if aid and aid not in newest:
+            newest[aid] = meta
+    return newest
+
+
+def _key_missing_only(meta) -> bool:
+    marker = meta.get(JUDGE_KEY_MISSING_KEY) if isinstance(meta, dict) else None
+    return isinstance(marker, dict) and bool(marker.get("only_cause"))
+
+
+def judge_key_missing_annotations(db, project_id, annotation_ids) -> set:
+    """Annotations among ``annotation_ids`` of ``project_id`` whose newest
+    immediate run failed only
+    because its judges had no API key. The sweep does not retry them: that
+    cannot succeed until someone adds a key, and the owner was told. A
+    manual retrigger still dispatches them."""
+    return {
+        aid for aid, meta in _newest_run_markers(db, project_id, annotation_ids).items()
+        if _key_missing_only(meta)
+    }
+
+
+# --------------------------------------------------------------------------- #
 # Will anything grade this answer again?
 # --------------------------------------------------------------------------- #
 RETRY_HELD = "held"
@@ -969,8 +1228,10 @@ def grading_retry_state(db, project, annotation) -> dict:
     - ``exhausted``: the sweep stopped after ``max_attempts``; only a manual
       retrigger grades it now;
     - ``none``: nothing grades it automatically (no immediate grading on the
-      project, the project is deleted, or the sweep skips the answer because
-      no configured grader has anything in it to grade).
+      project, the project is deleted, the sweep skips the answer because
+      no configured grader has anything in it to grade, or, with ``reason``
+      ``judge_key_missing``, its newest grading failed only because no API
+      key resolved for its judges).
 
     Says nothing about an answer that already has a grade; callers ask only
     for ungraded ones.
@@ -994,6 +1255,20 @@ def grading_retry_state(db, project, annotation) -> dict:
     if blocked is not None:
         block = _open_block(blocked.eval_metadata) or {}
         state.update(state=RETRY_HELD, reason=block.get("reason"))
+        return state
+    newest = (
+        db.query(EvaluationRun.eval_metadata)
+        .filter(
+            EvaluationRun.project_id == str(project.id),
+            EvaluationRun.model_id == "immediate",
+            EvaluationRun.status.notin_(IN_FLIGHT_RUN_STATUSES),
+            EvaluationRun.eval_metadata["annotation_id"].as_string() == str(annotation.id),
+        )
+        .order_by(EvaluationRun.created_at.desc(), EvaluationRun.id.desc())
+        .first()
+    )
+    if newest is not None and _key_missing_only(newest[0]):
+        state["reason"] = JUDGE_KEY_MISSING
         return state
     attempts = (
         db.query(EvaluationRun.eval_metadata)

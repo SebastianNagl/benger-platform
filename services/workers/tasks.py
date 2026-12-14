@@ -3625,6 +3625,126 @@ def _settle_immediate_grading(
         )
 
 
+def _job_judge_model(job: Dict[str, Any]) -> Optional[str]:
+    """The judge model a config job of a grading on submit calls, if any."""
+    params = job.get("metric_params") or {}
+    judges = params.get("judges")
+    if isinstance(judges, list) and judges and isinstance(judges[0], dict):
+        if judges[0].get("judge_model_id"):
+            return judges[0]["judge_model_id"]
+    if params.get("judge_model"):
+        return params["judge_model"]
+    if str(job.get("metric_type") or "").startswith("llm_judge_"):
+        from model_defaults import DEFAULT_JUDGE_MODEL_ID
+
+        return DEFAULT_JUDGE_MODEL_ID
+    return None
+
+
+def _report_missing_judge_keys(
+    db,
+    dispatch_eval_id: str,
+    jobs: List[Dict[str, Any]],
+    results: List[Any],
+    project,
+    task_id: str,
+) -> None:
+    """When judges of a grading on submit failed because no API key resolved
+    for them, mark the run (``judge_key_missing``) and tell the project owner
+    once per project and judge per outage. A judge that graded successfully
+    ends its outage, so a later one is reported again.
+
+    The run is left alone by the hourly sweep when every failed method of a
+    run that graded nothing failed for that reason. Never raises: the
+    grading is settled already.
+    """
+    from immediate_eval_dispatch import (
+        missing_judge_key_model,
+        notify_missing_judge_key,
+        record_missing_judge_key,
+        resolve_judge_key_outage,
+        unmark_judge_key_notified,
+    )
+    from models import EvaluationRun
+
+    try:
+        missing: List[str] = []
+        succeeded = set()
+        other_errors = False
+        for job, result in zip(jobs, results):
+            status = result.get("status") if isinstance(result, dict) else None
+            if status == "completed" and _job_judge_model(job):
+                succeeded.add(_job_judge_model(job))
+            if status != "error":
+                continue
+            model = missing_judge_key_model(result.get("error"), _job_judge_model(job))
+            if model is None:
+                other_errors = True
+            else:
+                missing.append(model)
+        if succeeded:
+            try:
+                resolve_judge_key_outage(db, dispatch_eval_id, succeeded)
+            except Exception:
+                logger.exception(
+                    "[SingleSampleEval] closing the key outage of %s on run %s failed",
+                    sorted(succeeded),
+                    dispatch_eval_id,
+                )
+                db.rollback()
+        if not missing:
+            return
+        db.expire_all()
+        run = db.query(EvaluationRun).filter(EvaluationRun.id == dispatch_eval_id).first()
+        only_cause = run is not None and run.status == "failed" and not other_errors
+        new = record_missing_judge_key(db, dispatch_eval_id, missing, only_cause=only_cause)
+        logger.warning(
+            "[SingleSampleEval] run %s: no API key for judge(s) %s (only cause: %s)",
+            dispatch_eval_id,
+            sorted(set(missing)),
+            only_cause,
+        )
+        if project is None:
+            return
+        for model in new:
+            try:
+                delivered = notify_missing_judge_key(db, project, model, task_id=task_id)
+            except Exception:
+                logger.exception(
+                    "[SingleSampleEval] missing-key notice for %s on project %s raised",
+                    model,
+                    getattr(project, "id", None),
+                )
+                delivered = False
+            if delivered:
+                continue
+            logger.warning(
+                "[SingleSampleEval] missing-key notice for %s on project %s was not "
+                "stored; the sweep retries the answer and the notice",
+                model,
+                getattr(project, "id", None),
+            )
+            try:
+                db.rollback()
+                unmark_judge_key_notified(db, dispatch_eval_id, model)
+            except Exception:
+                logger.exception(
+                    "[SingleSampleEval] unmarking the notice for %s on run %s failed",
+                    model,
+                    dispatch_eval_id,
+                )
+                db.rollback()
+    except Exception:
+        logger.exception(
+            "[SingleSampleEval] recording the missing judge keys of run %s failed",
+            dispatch_eval_id,
+        )
+        try:
+            db.rollback()
+        except Exception:
+            pass
+
+
 from celery_queues import HEAVY_LANE_TASK  # noqa: E402
 
 
@@ -4107,6 +4227,9 @@ def run_single_sample_evaluation(
         _settle_immediate_grading(
             db, dispatch_eval_id, results, project_id, task_id, annotation_id,
             graded=bool(jobs),
+        )
+        _report_missing_judge_keys(
+            db, dispatch_eval_id, jobs, results, project_for_snapshot, task_id
         )
 
         return {
@@ -5912,6 +6035,11 @@ def sweep_missing_immediate_evals(self, min_age_minutes: int = 15):
     whose earlier sweep runs all ended without a grade (a judge outage) is
     retried up to ``SWEEP_MAX_ATTEMPTS`` times; ``capped`` counts the ones
     past that. A manual retrigger is not affected by the cap.
+
+    An annotation whose newest grading failed only because no API key
+    resolved for its judges is not retried (``key_missing`` counts them):
+    retrying cannot succeed until someone adds a key, and the project owner
+    was notified when the grading failed.
     """
     from datetime import datetime as _dt
     from datetime import timedelta, timezone
@@ -5922,6 +6050,7 @@ def sweep_missing_immediate_evals(self, min_age_minutes: int = 15):
         SWEEP_MAX_ATTEMPTS,
         SWEEP_TRIGGER,
         ensure_immediate_evaluation_outcome,
+        judge_key_missing_annotations,
         scan_ungraded,
         sweep_attempt_counts,
     )
@@ -5929,7 +6058,7 @@ def sweep_missing_immediate_evals(self, min_age_minutes: int = 15):
 
     db = SessionLocal()
     cutoff = _dt.now(timezone.utc) - timedelta(minutes=min_age_minutes)
-    scanned_projects = dispatched = blocked = capped = 0
+    scanned_projects = dispatched = blocked = capped = key_missing = 0
     try:
         projects = (
             db.query(Project)
@@ -5945,7 +6074,13 @@ def sweep_missing_immediate_evals(self, min_age_minutes: int = 15):
                 continue
             scanned_projects += 1
             attempts = sweep_attempt_counts(db, project.id)
+            no_key = judge_key_missing_annotations(
+                db, project.id, [a.id for a, _t in candidates]
+            )
             for annotation, task in candidates:
+                if str(annotation.id) in no_key:
+                    key_missing += 1
+                    continue
                 if attempts.get(str(annotation.id), 0) >= SWEEP_MAX_ATTEMPTS:
                     capped += 1
                     continue
@@ -5967,8 +6102,8 @@ def sweep_missing_immediate_evals(self, min_age_minutes: int = 15):
                     db.rollback()
         logger.info(
             "sweep_missing_immediate_evals: projects_with_gaps=%d dispatched=%d "
-            "blocked=%d capped=%d",
-            scanned_projects, dispatched, blocked, capped,
+            "blocked=%d capped=%d key_missing=%d",
+            scanned_projects, dispatched, blocked, capped, key_missing,
         )
         return {
             "status": "success",
@@ -5976,6 +6111,7 @@ def sweep_missing_immediate_evals(self, min_age_minutes: int = 15):
             "dispatched": dispatched,
             "blocked": blocked,
             "capped": capped,
+            "key_missing": key_missing,
         }
     except Exception as exc:
         logger.error("sweep_missing_immediate_evals failed: %s", exc, exc_info=True)

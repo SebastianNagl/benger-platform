@@ -3041,6 +3041,10 @@
       "member_added_to_group": {
         "title": "You were added to {group_name}",
         "message": "{added_by_name} added you to the group {group_name} in {organization_name} (role: {group_role})."
+      },
+      "judge_key_missing": {
+        "title": "Grading on submit stopped: no API key for {judge_model}",
+        "message": "Submissions in project '{project_title}' are not being graded: no API key of the provider of the judge model {judge_model} is available in this project's scope. Add a key for the project, its group or organization, then grade the affected submissions again; they are not retried automatically."
       }
     }
   },
