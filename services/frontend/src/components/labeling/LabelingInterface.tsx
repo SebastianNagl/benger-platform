@@ -120,7 +120,9 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
   // Bumped when a checkpoint is restored, to force a clean remount of the
   // annotation editor so the restored snapshot wins over current in-editor state.
   const [restoreKey, setRestoreKey] = useState(0)
-  const [startTime, setStartTime] = useState<number>(Date.now())
+  const [startTime, setStartTime] = useState<number>(() => Date.now())
+  const taskStartTimeRef = useRef<number>(startTime)
+  const timingStartedForRef = useRef<string | null>(null)
   const [initializationError, setInitializationError] = useState<string | null>(
     null,
   )
@@ -132,7 +134,6 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
   const [showSkipModal, setShowSkipModal] = useState(false)
   const [skipComment, setSkipComment] = useState('')
 
-  const [serverClockOffset, setServerClockOffset] = useState<number>(0)
   const hasSubmittedRef = useRef(false)
 
   // The server refused the submission because the task already holds its
@@ -277,9 +278,6 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
         )) as { session: any | null; server_time: string }
         if (cancelled) return
 
-        const serverNow = new Date(status.server_time).getTime()
-        setServerClockOffset(serverNow - Date.now())
-
         if (status.session) {
           if (status.session.completed_at) {
             // already submitted (auto or manual). In strict mode, the user
@@ -320,12 +318,22 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
     apiClient,
   ])
 
+  // Activity tracker for enhanced timing (Issue #1208)
+  const activityTracker = useActivityTracker()
+
   // Strict-mode pre_start "Start" handler. Just flips the phase; the
   // TimerSlot's own POST /start-timer fires when it mounts, which is
   // gated below on strictTimerPhase === 'annotating'.
   const handleStrictTimerStart = useCallback(() => {
+    if (currentTask?.id) {
+      const now = Date.now()
+      timingStartedForRef.current = String(currentTask.id)
+      taskStartTimeRef.current = now
+      setStartTime(now)
+      activityTracker.start()
+    }
     setStrictTimerPhase('annotating')
-  }, [])
+  }, [activityTracker, currentTask?.id])
 
   // The project's switched-on questionnaires (shared questionnaire model):
   // undefined while they load. Loaded alongside the project, so a project
@@ -378,9 +386,6 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
     string | null
   >(null)
   const isQuestionnaireEnabled = !!questionnairesLoaded?.after_submit
-
-  // Activity tracker for enhanced timing (Issue #1208)
-  const activityTracker = useActivityTracker()
 
   // localStorage keys for saving current task state (persists through page reload)
   const TASK_POSITION_KEY = `benger_task_position_${projectId}_${user?.id ?? 'anon'}`
@@ -536,10 +541,6 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
     setAnnotations([])
     setShowInstructionsModal(false) // Force reset so instructions useEffect can re-trigger
     hasSubmittedRef.current = false
-    // Start activity tracking for new task (Issue #1208)
-    activityTracker.start()
-    setStartTime(Date.now())
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentTask?.id])
 
   // Save task position and ID to localStorage whenever task changes (Issue #1110 - page reload persistence)
@@ -598,6 +599,71 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
           : (questionnairesCurrent.byTrigger.before_task ?? null),
     disabled: readOnlyView,
   })
+
+  // A task held from another project (the store keeps the last one) is
+  // not this project's task: wait for this project's answer instead.
+  const taskOfOtherProject =
+    currentTask != null &&
+    currentTask.project_id != null &&
+    String(currentTask.project_id) !== String(projectId)
+
+  // Task timing (lead_time and activityTracker) runs only once the task itself
+  // opens — never while the before-task questionnaire is checked or answered,
+  // and in strict-timer exams never while waiting on the pre-start screen.
+  const taskTimingKey =
+    currentTask?.id &&
+    !taskOfOtherProject &&
+    !windowUpcoming &&
+    !readOnlyView &&
+    !allTasksCompleted &&
+    beforeTask.phase === 'done' &&
+    (!isStrictMode || strictTimerPhase === 'annotating')
+      ? String(currentTask.id)
+      : null
+
+  useEffect(() => {
+    if (!taskTimingKey) {
+      timingStartedForRef.current = null
+      activityTracker.reset?.()
+      return
+    }
+    if (timingStartedForRef.current !== taskTimingKey) {
+      const now = Date.now()
+      timingStartedForRef.current = taskTimingKey
+      taskStartTimeRef.current = now
+      setStartTime(now)
+      activityTracker.start()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- activityTracker returns a new wrapper object per render
+  }, [taskTimingKey])
+
+  const handleBeforeTaskDone = useCallback(() => {
+    if (
+      currentTask?.id &&
+      !taskOfOtherProject &&
+      !windowUpcoming &&
+      !readOnlyView &&
+      !allTasksCompleted &&
+      (!isStrictMode || strictTimerPhase === 'annotating')
+    ) {
+      const now = Date.now()
+      timingStartedForRef.current = String(currentTask.id)
+      taskStartTimeRef.current = now
+      setStartTime(now)
+      activityTracker.start()
+    }
+    beforeTask.markDone()
+  }, [
+    activityTracker,
+    allTasksCompleted,
+    beforeTask,
+    currentTask?.id,
+    isStrictMode,
+    readOnlyView,
+    strictTimerPhase,
+    taskOfOtherProject,
+    windowUpcoming,
+  ])
 
   // Project setting allow_external_paste: when switched off, only text copied
   // inside BenGER can be pasted (or dropped) while annotating. The listeners
@@ -877,12 +943,6 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
     )
   }
 
-  // A task held from another project (the store keeps the last one) is
-  // not this project's task: wait for this project's answer instead.
-  const taskOfOtherProject =
-    currentTask != null &&
-    currentTask.project_id != null &&
-    String(currentTask.project_id) !== String(projectId)
   if (
     taskOfOtherProject ||
     (!currentTask && (loading || initializedFor !== projectId))
@@ -1018,7 +1078,7 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
             projectId={projectId}
             taskId={currentTask.id}
             questionnaire={beforeTask.questionnaire}
-            onDone={beforeTask.markDone}
+            onDone={handleBeforeTaskDone}
             actions={actions}
           />
         ) : beforeTask.phase === 'error' ? (
@@ -1211,6 +1271,7 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
         // ask again, which shows the questionnaire instead of the task.
         onBeforeTaskQuestionnairePending={beforeTask.recheck}
         onAutoSubmit={async (result: any[]) => {
+          if (hasSubmittedRef.current) return
           if (!isStrictMode) {
             // Non-strict: 0:00 starts overtime. No auto-submit — a
             // half-finished snapshot would burn a KI-Votum grading
@@ -1220,8 +1281,9 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
             setNonStrictOvertime(true)
             return
           }
-          if (hasSubmittedRef.current) return
           hasSubmittedRef.current = true
+          const timing = activityTracker.getData()
+          activityTracker.reset?.()
 
           const shouldRunImmediate =
             !!currentProject?.immediate_evaluation_enabled
@@ -1235,7 +1297,7 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
                 // The full time limit ran out.
                 leadTimeSeconds:
                   currentProject.annotation_time_limit_seconds || 0,
-                timing: activityTracker.getData(),
+                timing,
                 instructionVariant: selectedVariantId,
               }),
               auto_submitted: true,
@@ -1479,9 +1541,13 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
                       const hasImmediateEval =
                         !!currentProject?.immediate_evaluation_enabled
 
-                      // Calculate lead_time
-                      const leadTime = Math.round(
-                        (Date.now() + serverClockOffset - startTime) / 1000,
+                      // Calculate lead_time from when the task itself opened
+                      // (excluding any before-task questionnaire or strict pre-start wait).
+                      const leadTime = Math.max(
+                        0,
+                        Math.round(
+                          (Date.now() - taskStartTimeRef.current) / 1000,
+                        ),
                       )
 
                       // Get activity tracker data (Issue #1208)
@@ -1507,8 +1573,11 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
                         skipAdvance,
                       )
 
-                      // Mark as submitted only after successful API call
+                      // Mark as submitted only after successful API call, and
+                      // stop task activity tracking while any after-submit
+                      // questionnaire or immediate evaluation modal is open.
                       hasSubmittedRef.current = true
+                      activityTracker.reset?.()
 
                       // Track annotation ID for immediate evaluation slot
                       if (annotation) {

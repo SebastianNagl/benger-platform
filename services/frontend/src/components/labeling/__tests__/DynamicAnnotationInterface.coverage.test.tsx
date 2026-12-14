@@ -74,15 +74,16 @@ jest.mock('@/components/shared/AutoSaveIndicator', () => ({
 const mockLoadDraft = jest.fn().mockReturnValue(null)
 const mockClearDraft = jest.fn()
 const mockSaveNow = jest.fn().mockResolvedValue(undefined)
+const mockUseAutoSave = jest.fn((..._args: any[]) => ({
+  isSaving: false,
+  lastSaved: null,
+  error: null,
+  loadDraft: mockLoadDraft,
+  clearDraft: mockClearDraft,
+  saveNow: mockSaveNow,
+}))
 jest.mock('@/hooks/useAutoSave', () => ({
-  useAutoSave: () => ({
-    isSaving: false,
-    lastSaved: null,
-    error: null,
-    loadDraft: mockLoadDraft,
-    clearDraft: mockClearDraft,
-    saveNow: mockSaveNow,
-  }),
+  useAutoSave: (...args: any[]) => mockUseAutoSave(...args),
 }))
 
 // A control component that ALWAYS exposes onAnnotation + onChange + a readOnly
@@ -369,5 +370,37 @@ describe('DynamicAnnotationInterface - component dispatch', () => {
 
     expect(screen.getByText('Configuration Error')).toBeInTheDocument()
     expect(screen.getByText('bad config')).toBeInTheDocument()
+  })
+
+  it('forwards updated host startTime to useAutoSave', () => {
+    const { rerender } = render(
+      <DynamicAnnotationInterface
+        {...defaultProps}
+        taskId="task-1"
+        startTime={1_000}
+      />,
+    )
+    expect(mockUseAutoSave).toHaveBeenLastCalledWith(
+      'task-1',
+      expect.any(Map),
+      expect.any(Map),
+      1_000,
+      { enabled: true },
+    )
+
+    rerender(
+      <DynamicAnnotationInterface
+        {...defaultProps}
+        taskId="task-1"
+        startTime={5_000}
+      />,
+    )
+    expect(mockUseAutoSave).toHaveBeenLastCalledWith(
+      'task-1',
+      expect.any(Map),
+      expect.any(Map),
+      5_000,
+      { enabled: true },
+    )
   })
 })

@@ -182,7 +182,7 @@ export function DynamicAnnotationInterface({
     taskId?.toString() || null,
     annotations,
     componentValues,
-    initialStartTime, // Use the stable initial value instead of ref.current
+    startTime ?? initialStartTime, // Follow host startTime updates (e.g. after before-task questionnaire)
     { enabled: enableAutoSave },
   )
 
