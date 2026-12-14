@@ -136,6 +136,9 @@ spec:
             app.kubernetes.io/component: demo-reset
         spec:
           restartPolicy: Never
+          {{- with ($.Values.priorityClass).name }}
+          priorityClassName: {{ . | quote }}
+          {{- end }}
           serviceAccountName: {{ $sa }}
           # Root by default (template defaults below, override with
           # demoReset.securityContext): the golden-dump hostPath is root-owned

@@ -86,6 +86,9 @@ spec:
             app.kubernetes.io/component: backup
         spec:
           restartPolicy: Never
+          {{- with (.Values.priorityClass).name }}
+          priorityClassName: {{ . | quote }}
+          {{- end }}
           # Runs as root by default (backup.securityContext in values.yaml):
           # the hostPath is root-owned and `apk add` writes to the image's
           # root-owned paths. Capabilities are still dropped, which root does

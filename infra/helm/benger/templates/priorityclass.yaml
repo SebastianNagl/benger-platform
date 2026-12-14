@@ -1,0 +1,29 @@
+{{- /*
+Cluster-scoped PriorityClass named priorityClass.name, rendered only when
+priorityClass.create is true (see the values.yaml note). The chart's pods
+set priorityClassName from the same value.
+
+It is a pre-install/pre-upgrade hook with a lower weight than the migrations
+job (-5): a pod naming a PriorityClass that does not exist yet is rejected at
+admission, and the migrations hook pod runs before Helm applies ordinary
+release resources. before-hook-creation recreates it on every upgrade, which
+also applies a changed value (immutable on a live PriorityClass); pods that
+already run keep the priority they were admitted with.
+*/}}
+{{- $pc := .Values.priorityClass | default dict }}
+{{- if and $pc.create $pc.name }}
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: {{ $pc.name | quote }}
+  labels:
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/part-of: benger
+  annotations:
+    "helm.sh/hook": pre-install,pre-upgrade
+    "helm.sh/hook-weight": "-10"
+    "helm.sh/hook-delete-policy": before-hook-creation
+value: {{ $pc.value | int }}
+globalDefault: false
+preemptionPolicy: PreemptLowerPriority
+{{- end }}

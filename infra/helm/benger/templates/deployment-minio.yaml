@@ -62,6 +62,9 @@ spec:
         app.kubernetes.io/component: object-storage
     spec:
       {{- include "benger.imagePullSecrets" . | nindent 6 }}
+      {{- with (.Values.priorityClass).name }}
+      priorityClassName: {{ . | quote }}
+      {{- end }}
       {{- /* Off by default (minio.securityContext.enabled=false), see the
              values.yaml note: the image runs as root and the existing PVC
              data is root-owned. */}}
