@@ -30,9 +30,10 @@ def test_resolution_order():
     data = {"sachverhalt": "S", "fall": "Der längere Fall.", "Angabe": "A"}
     # explicit field first, case-insensitive
     assert resolve_case_facts(data, facts_field="angabe") == "A"
-    # then the generation prompt's field: the first named like facts ...
-    assert resolve_case_facts(data, prompt_paths=["Titel", "fall", "sachverhalt"]) == "Der längere Fall."
-    # ... else the longest
+    # then the generation prompt's field named most like facts
+    assert resolve_case_facts(data, prompt_paths=["Titel", "fall", "sachverhalt"]) == "S"
+    assert resolve_case_facts(data, prompt_paths=["Titel", "fall"]) == "Der längere Fall."
+    # no prompt field named like facts and no fallback key: the longest
     assert resolve_case_facts(
         {"kurz": "K", "lang": "Der lange Text."}, prompt_paths=["kurz", "lang"]
     ) == "Der lange Text."
@@ -43,6 +44,23 @@ def test_resolution_order():
     # an explicit field the task lacks falls through
     assert resolve_case_facts(data, facts_field="missing") == "S"
     assert resolve_case_facts(None) == ""
+
+
+def test_prompt_question_field_does_not_displace_the_passage():
+    data = {"question": "Q?", "text": "Long passage"}
+    assert resolve_case_facts(data, prompt_paths=["question", "text"]) == "Long passage"
+    assert resolve_case_facts({"frage": "F?", "Fall": "Der Fall."}, prompt_paths=["frage", "Fall"]) == "Der Fall."
+    # a question alone is still better than nothing
+    assert resolve_case_facts({"question": "Q?"}, prompt_paths=["question"]) == "Q?"
+
+
+def test_prompt_reading_only_a_title_keeps_the_sachverhalt():
+    data = {"Titel": "Fahrradfall", "sachverhalt": "A leiht B ein Fahrrad."}
+    assert resolve_case_facts(data, prompt_paths=["Titel"]) == "A leiht B ein Fahrrad."
+
+
+def test_benchathon_facts_come_from_sachverhalt():
+    assert resolve_case_facts(BENCHATHON, prompt_paths=["bereich", "sachverhalt"]) == "SV"
 
 
 def test_zjs_facts_come_from_the_prompt_placeholder():

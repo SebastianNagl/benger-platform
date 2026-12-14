@@ -303,9 +303,11 @@ def _build_judge_context(
 
     One builder for every judge lane (bulk generation cell, bulk annotation
     cell, immediate single-sample), so the same task always renders the same
-    context: the case facts (the config's ``facts_field``, else the field
-    the generation prompt reads among ``prompt_paths``, else ``sachverhalt``
-    | ``aufgabe`` | ``text`` | ``input``; see ``shared/case_facts.py``),
+    context: the case facts (the config's ``facts_field``, else the
+    facts-like field the generation prompt reads among ``prompt_paths``,
+    ranked ``sachverhalt`` | ``aufgabe`` | ``text`` | ``input`` first and
+    question names last, else the first of those four keys the task carries,
+    else the longest prompt field; see ``shared/case_facts.py``),
     then the case-side exam parts stored under their own task-data keys
     (never composed into the sachverhalt string — highlight spans anchor to
     its offsets) as labeled blocks, then the author's grading hints. Tasks

@@ -9,9 +9,11 @@ lane resolves the facts through :func:`resolve_case_facts`, in this order:
 1. the evaluation config's explicit ``metric_parameters.facts_field``;
 2. the field the project's generation prompt fills in (``$Aufgabe``), so
    the judge sees the case the model was asked about; when the prompt reads
-   several (``$lexam_course`` next to ``$Aufgabe``), the first one named
-   like facts (:data:`FACTS_LIKE_KEYS`), else the longest;
-3. the first of :data:`FALLBACK_FACTS_KEYS` the task carries.
+   several (``$lexam_course`` next to ``$Aufgabe``), the one named most like
+   facts (:data:`FACTS_PRIORITY`: the fallback keys in their order, then
+   the other facts-like names, question names such as ``frage`` last);
+3. the first of :data:`FALLBACK_FACTS_KEYS` the task carries;
+4. the longest field the generation prompt reads.
 
 Keys are matched case-insensitively. The exam parts that the judge receives
 as their own blocks (:data:`SEPARATE_CASE_KEYS`) never count as the facts.
@@ -32,10 +34,17 @@ FALLBACK_FACTS_KEYS = ("sachverhalt", "aufgabe", "text", "input")
 # Task-data keys that look like case facts. A judge that reads the facts but
 # resolves none while the task carries one of these is graded without the
 # case (the ZJS Fälle failure); see :func:`missing_facts_fields`.
-FACTS_LIKE_KEYS = frozenset(
-    FALLBACK_FACTS_KEYS
-    + ("aufgabenstellung", "angabe", "fall", "case", "case_text", "facts", "frage", "question")
+FACTS_PRIORITY = FALLBACK_FACTS_KEYS + (
+    "aufgabenstellung",
+    "angabe",
+    "fall",
+    "case",
+    "case_text",
+    "facts",
+    "frage",
+    "question",
 )
+FACTS_LIKE_KEYS = frozenset(FACTS_PRIORITY)
 
 # ``EvaluationRun.eval_metadata`` counter of gradings whose judge saw no
 # facts although the task carried a facts-like field.
@@ -223,15 +232,19 @@ def resolve_case_facts(
         text = _text(_lookup(data, path))
         if text.strip():
             candidates.append((path, text))
-    for path, text in candidates:
-        if _leaf_key(path) in FACTS_LIKE_KEYS:
-            return text
-    if candidates:
-        return max(candidates, key=lambda candidate: len(candidate[1]))[1]
+    named = [
+        (FACTS_PRIORITY.index(_leaf_key(path)), text)
+        for path, text in candidates
+        if _leaf_key(path) in FACTS_LIKE_KEYS
+    ]
+    if named:
+        return min(named, key=lambda candidate: candidate[0])[1]
     for key in FALLBACK_FACTS_KEYS:
         text = _text(_get_key(data, key))
         if text.strip():
             return text
+    if candidates:
+        return max(candidates, key=lambda candidate: len(candidate[1]))[1]
     return ""
 
 
