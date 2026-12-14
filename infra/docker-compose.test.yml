@@ -7,13 +7,24 @@
 #   make test          - Full cycle (start -> test -> stop)
 #
 # Ports (isolated from dev):
-#   PostgreSQL: 5433
-#   Redis: 6380
+#   PostgreSQL: 5433, Redis: 6380, on 127.0.0.1 only. TEST_DB_PORT and
+#     TEST_REDIS_PORT override them; set but empty, Docker picks a free port,
+#     which the Makefile does for a custom COMPOSE_PROJECT_NAME so several
+#     test stacks run side by side.
 #   API: 8002
 #   Frontend: 8090 (via Traefik)
 #   Traefik Dashboard: 8091
+#
+# Everything this file creates is disposable: every container, image build and
+# network carries the label managed-by=firstmate, so a host janitor can find
+# test leftovers without touching other stacks, and services whose image
+# declares a VOLUME get a tmpfs there instead, so no unlabelled anonymous
+# volume is created.
 
 name: benger-test
+
+x-test-labels: &test-labels
+  managed-by: firstmate
 
 services:
   # ==================== Core Infrastructure ====================
@@ -22,9 +33,10 @@ services:
   test-db:
     image: postgres:18-alpine
     hostname: test-db
+    labels: *test-labels
     restart: unless-stopped
     ports:
-      - "5433:5432"
+      - "127.0.0.1:${TEST_DB_PORT-5433}:5432"
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres_test
@@ -64,10 +76,15 @@ services:
   test-redis:
     image: redis:7-alpine
     hostname: test-redis
+    labels: *test-labels
     restart: unless-stopped
     ports:
-      - "6380:6379"
+      - "127.0.0.1:${TEST_REDIS_PORT-6380}:6379"
     command: redis-server --appendonly no --save ""
+    # The image declares VOLUME /data; without this every container would get
+    # a new anonymous volume, left behind on recreate or an aborted run.
+    tmpfs:
+      - /data:size=256M
     networks:
       - benger-test-network
     healthcheck:
@@ -96,6 +113,7 @@ services:
     # directions. RELEASE.2026-08-04T00-00-00Z, multi-arch index.
     image: docker.io/pgsty/minio@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372
     hostname: test-minio
+    labels: *test-labels
     restart: unless-stopped
     ports:
       - "9100:9000"
@@ -167,6 +185,7 @@ services:
       - "traefik.http.routers.dashboard-test.rule=Host(`traefik-test.localhost`)"
       - "traefik.http.routers.dashboard-test.entrypoints=web"
       - "traefik.http.routers.dashboard-test.service=api@internal"
+      - "managed-by=firstmate"
     networks:
       - benger-test-network
     healthcheck:
@@ -182,6 +201,7 @@ services:
       dockerfile: Dockerfile
       args:
         BUILDKIT_INLINE_CACHE: 0
+      labels: *test-labels
     hostname: test-api
     restart: unless-stopped
     ports:
@@ -269,6 +289,7 @@ services:
       - "traefik.http.routers.test-api.entrypoints=web"
       - "traefik.http.routers.test-api.service=test-api-service"
       - "traefik.http.services.test-api-service.loadbalancer.server.port=8000"
+      - "managed-by=firstmate"
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
       interval: 10s
@@ -289,7 +310,9 @@ services:
       dockerfile: Dockerfile
       args:
         BUILDKIT_INLINE_CACHE: 0
+      labels: *test-labels
     hostname: test-worker
+    labels: *test-labels
     # The image's CMD with two forks, like the Helm worker pools and the dev
     # stack. Without --concurrency Celery starts one fork per host CPU (16 on
     # a developer machine) inside the 4G limit below, and the forks of an
@@ -387,7 +410,9 @@ services:
       dockerfile: Dockerfile
       args:
         BUILDKIT_INLINE_CACHE: 0
+      labels: *test-labels
     hostname: test-scheduler
+    labels: *test-labels
     restart: unless-stopped
     working_dir: /tmp
     command: sh -c "export PYTHONPATH=/app:$PYTHONPATH && celery -A tasks beat --loglevel=info"
@@ -458,6 +483,7 @@ services:
     build:
       context: ../services/frontend
       dockerfile: Dockerfile
+      labels: *test-labels
     hostname: test-frontend
     restart: unless-stopped
     depends_on:
@@ -476,6 +502,7 @@ services:
       - "traefik.http.routers.test-frontend.priority=200"
       - "traefik.http.routers.test-frontend.service=test-frontend"
       - "traefik.http.services.test-frontend.loadbalancer.server.port=3000"
+      - "managed-by=firstmate"
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:3000/api/health"]
       interval: 15s        # Increased from 10s - less frequent checks during E2E
@@ -499,6 +526,7 @@ services:
       dockerfile: Dockerfile
       # Test stage: production image + the `test` extra, running as root.
       target: test
+      labels: *test-labels
     volumes:
       - ../services/api:/app
       # Read-only docs mount so the public-API OpenAPI snapshot test
@@ -531,6 +559,12 @@ services:
         condition: service_healthy
       test-redis:
         condition: service_healthy
+    labels: *test-labels
+    # The pytest cache, the Hypothesis store and pytest's tmp_path files live
+    # under /tmp; in memory they go with the container instead of growing its
+    # writable layer on the host disk.
+    tmpfs:
+      - /tmp:size=512M
     entrypoint: ["/bin/sh", "-c"]
     command: ["pip install -q -r requirements-test.txt && pytest tests/ -n auto -v --tb=short --maxfail=10 --ignore=tests/e2e"]
     networks:
@@ -545,6 +579,7 @@ services:
       dockerfile: Dockerfile
       # Test stage: production image + the `test` extra, running as root.
       target: test
+      labels: *test-labels
     mem_limit: 6g
     volumes:
       - ../services/workers:/app
@@ -573,6 +608,12 @@ services:
         condition: service_healthy
       test-redis:
         condition: service_healthy
+    labels: *test-labels
+    # The pytest cache, the Hypothesis store and pytest's tmp_path files live
+    # under /tmp; in memory they go with the container instead of growing its
+    # writable layer on the host disk.
+    tmpfs:
+      - /tmp:size=512M
     entrypoint: ["/bin/sh", "-c"]
     # Install requirements-test.txt at runtime (mirrors the api runner above) so
     # test-only deps land regardless of workers-base image staleness — notably
@@ -589,8 +630,8 @@ services:
       - test
 
 networks:
+  # No fixed subnet: Docker picks a free one, so stacks of several compose
+  # projects can run side by side.
   benger-test-network:
     driver: bridge
-    ipam:
-      config:
-        - subnet: 172.23.0.0/16
+    labels: *test-labels
