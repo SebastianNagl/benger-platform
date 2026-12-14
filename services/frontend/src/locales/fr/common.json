@@ -3041,6 +3041,10 @@
       "member_added_to_group": {
         "title": "Ajout au groupe {group_name}",
         "message": "{added_by_name} vous a ajouté(e) au groupe {group_name} de {organization_name} (rôle : {group_role})."
+      },
+      "judge_key_missing": {
+        "title": "Évaluation immédiate interrompue : aucune clé API pour {judge_model}",
+        "message": "Les soumissions du projet « {project_title} » ne sont pas évaluées : aucune clé API du fournisseur du modèle évaluateur {judge_model} n'est disponible dans le périmètre de ce projet. Ajoutez une clé pour le projet, son groupe ou son organisation, puis relancez l'évaluation des soumissions concernées ; elle n'est pas relancée automatiquement."
       }
     }
   },

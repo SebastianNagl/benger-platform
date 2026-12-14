@@ -167,9 +167,12 @@ def _stub_notifications(request, monkeypatch):
     don't track for FK-safe cleanup. Stubbing it keeps the test focused on
     the orchestration DB state. Everything else — the chord barrier, the
     poison-cell Redis counter, the progress pub/sub — runs against the real
-    test-redis, exactly as in prod. Only active for tests that pull `db_conn`.
+    test-redis, exactly as in prod. Only active for tests that pull `db_conn`
+    and are not marked `real_notifications`.
     """
     if "db_conn" not in request.fixturenames:
+        return
+    if request.node.get_closest_marker("real_notifications"):
         return
 
     def _noop(*args, **kwargs):
