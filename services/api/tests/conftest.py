@@ -118,6 +118,20 @@ def _public_api_gate_open(request, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _ample_storage_free_space(monkeypatch):
+    """``/health`` reports ``degraded`` when object storage has less free
+    space than the import upload cap (5 GiB). With local storage that is the
+    free space of the machine running the tests, so every test of a healthy
+    ``/health`` failed on a host with a nearly full disk. The storage reports
+    1 TiB free here; tests of the free-space check patch their own value."""
+    # Only patch a module that is already imported, like the gate above.
+    storage = sys.modules.get("object_storage")
+    if hasattr(storage, "object_storage"):
+        monkeypatch.setattr(storage.object_storage, "free_bytes", lambda: 1024 ** 4)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _platform_flags_on(request, monkeypatch):
     """Platform feature flags (core 2.75) are off by default, as in a fresh
     deployment, so the suite checks the platform as it behaves with them
