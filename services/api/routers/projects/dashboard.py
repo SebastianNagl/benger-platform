@@ -70,9 +70,10 @@ async def score_history(
     the official config the tier selection keeps for the student), so a batch
     or research run that grades every tier variant or a research config adds
     no point for the same attempt; a teacher's run before core 2.101 (no
-    ``grading_origin``) stays out as before. Each point carries
-    ``source`` (``'ki'`` | ``'human'``) so the chart can plot the two lanes
-    as separate labeled series, and ``grade_points`` (Notenpunkte 0..18,
+    ``grading_origin``) stays out as before, except its re-grade rows and
+    the rows a teacher released, which migration 187 gave their origin.
+    Each point carries ``source`` (``'ki'`` | ``'human'``) so the chart can
+    plot the two lanes as separate labeled series, and ``grade_points`` (Notenpunkte 0..18,
     lifted from ``details.grade_points`` or the ``<metric>_grade_points``
     sibling; ``null`` when the writer produced none) so rubric exams with
     their own Notenschlüssel chart correctly instead of through the
