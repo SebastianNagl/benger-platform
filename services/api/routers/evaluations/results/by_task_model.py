@@ -1661,9 +1661,16 @@ async def get_sample_result_by_task_model(
             else {}
         )
 
+        # Rows stored before the worker kept texts whole carry a 1,000
+        # character copy: show the full answer and reference instead.
+        from services.evaluation.full_sample_text import restore_full_texts
+
+        full_texts = await restore_full_texts(db, sample_results, project_configs_by_id)
+
         results = []
         for sr in sample_results:
             evaluation = eval_map.get(sr.evaluation_id)
+            full = full_texts.get(str(sr.id), {})
 
             result_data = {
                 "id": sr.id,
@@ -1689,8 +1696,8 @@ async def get_sample_result_by_task_model(
                 "evaluation_config_label": _config_label(_config_of(sr)),
                 "field_name": sr.field_name,
                 "answer_type": sr.answer_type,
-                "ground_truth": sr.ground_truth,
-                "prediction": sr.prediction,
+                "ground_truth": full.get("ground_truth", sr.ground_truth),
+                "prediction": full.get("prediction", sr.prediction),
                 "metrics": sr.metrics,
                 "passed": sr.passed,
                 "confidence_score": sr.confidence_score,

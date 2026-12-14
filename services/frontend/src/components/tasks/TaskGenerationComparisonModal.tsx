@@ -3,6 +3,7 @@
 import { GenerationReasoning } from '@/components/generation/GenerationReasoning'
 import { Alert } from '@/components/shared/Alert'
 import { Card } from '@/components/shared/Card'
+import { ExpandableText } from '@/components/shared/ExpandableText'
 import { RunStatusBadge } from '@/components/shared/RunStatusBadge'
 import { useI18n } from '@/contexts/I18nContext'
 import { apiClient } from '@/lib/api/client'
@@ -15,7 +16,7 @@ import {
   ExclamationTriangleIcon,
   XMarkIcon,
 } from '@heroicons/react/24/outline'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 interface TaskGenerationComparisonModalProps {
   task: Task | null
@@ -39,6 +40,11 @@ interface GenerationResult {
   created_by?: string
   created_by_name?: string
 }
+
+// Drop the blank lines an answer often starts with, so its text begins at
+// the top of the box (display only; the raw JSON view keeps them).
+const withoutLeadingBlankLines = (text: string): string =>
+  text.replace(/^(?:[ \t]*\r?\n)+/, '')
 
 interface MultipleGenerationResults {
   task_id: string
@@ -69,6 +75,18 @@ export function TaskGenerationComparisonModal({
   const [error, setError] = useState<string | null>(null)
 
   const models = useMemo(() => task?.generation_models || [], [task])
+  const modelNames = task?.generation_model_names
+  const tabRefs = useRef<(HTMLButtonElement | null)[]>([])
+
+  // Keep the selected model's tab in sight: with dozens of models the tab
+  // bar scrolls, and the dialog has to say whose answer is open.
+  useEffect(() => {
+    if (!isOpen) return
+    tabRefs.current[selectedTab]?.scrollIntoView?.({
+      block: 'nearest',
+      inline: 'nearest',
+    })
+  }, [isOpen, selectedTab, models])
 
   // Reset when opening / switching task.
   useEffect(() => {
@@ -139,6 +157,11 @@ export function TaskGenerationComparisonModal({
     return JSON.stringify(data)
   }
 
+  const resultText = (result: GenerationResult): string =>
+    viewMode === 'raw'
+      ? JSON.stringify(result.result, null, 2)
+      : withoutLeadingBlankLines(formatResult(result.result))
+
   const renderResult = (result: GenerationResult, index: number) => (
     <Card key={result.generation_id || index} className="p-4">
       <div className="mb-3 flex flex-wrap items-center gap-3 text-sm">
@@ -169,12 +192,15 @@ export function TaskGenerationComparisonModal({
 
       {result.status === 'completed' && result.result ? (
         <div className="space-y-3">
-          <div className="max-h-80 overflow-y-auto rounded-lg bg-zinc-50 p-3 dark:bg-zinc-800">
-            <pre className="font-mono text-sm whitespace-pre-wrap text-zinc-800 dark:text-zinc-100">
-              {viewMode === 'raw'
-                ? JSON.stringify(result.result, null, 2)
-                : formatResult(result.result)}
-            </pre>
+          <div className="rounded-lg bg-zinc-50 p-3 dark:bg-zinc-800">
+            {/* A long answer starts clamped with "Mehr anzeigen" under it
+                rather than in a fixed-height scroll box, whose hidden
+                (overlay) scrollbar made it look cut off. */}
+            <ExpandableText
+              text={resultText(result)}
+              className="font-mono text-sm break-words whitespace-pre-wrap text-zinc-800 dark:text-zinc-100"
+              data-testid="generation-result-text"
+            />
           </div>
           <GenerationReasoning result={result.result} />
         </div>
@@ -240,9 +266,13 @@ export function TaskGenerationComparisonModal({
                 {/* Per-model tabs */}
                 <div className="border-b border-zinc-200 px-4 py-2 sm:px-6 dark:border-zinc-700">
                   <Tab.List className="inline-flex max-w-full scrollbar-thin items-center gap-0.5 overflow-x-auto rounded-full bg-zinc-100 p-0.5 dark:bg-zinc-800">
-                    {models.map((modelId) => (
+                    {models.map((modelId, index) => (
                       <Tab
                         key={modelId}
+                        ref={(el: HTMLButtonElement | null) => {
+                          tabRefs.current[index] = el
+                        }}
+                        title={modelId}
                         className={({ selected }) =>
                           `flex h-7 shrink-0 items-center gap-2 rounded-full px-3 text-xs font-medium whitespace-nowrap transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 sm:text-sm ${
                             selected
@@ -252,7 +282,7 @@ export function TaskGenerationComparisonModal({
                         }
                       >
                         <span className="max-w-[200px] truncate">
-                          {modelId}
+                          {modelNames?.[modelId] || modelId}
                         </span>
                       </Tab>
                     ))}

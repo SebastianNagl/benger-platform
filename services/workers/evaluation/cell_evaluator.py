@@ -174,8 +174,8 @@ def _rows_for_unproduced_cell(
                 "field_name": skip["field_key"],
                 "evaluation_config_id": skip["config_id"],
                 "answer_type": "text",
-                "ground_truth": str(ground_truth)[:1000] if ground_truth else "",
-                "prediction": str(prediction)[:1000] if prediction else "",
+                "ground_truth": str(ground_truth) if ground_truth else "",
+                "prediction": str(prediction) if prediction else "",
                 "metrics": {
                     metric: {
                         "value": None,
@@ -788,8 +788,8 @@ def evaluate_generation_cell_impl(
                                 "field_name": field_key,
                                 "evaluation_config_id": config_id,
                                 "answer_type": "text",
-                                "ground_truth": str(ground_truth)[:1000] if ground_truth else "",
-                                "prediction": str(prediction)[:1000] if prediction else "",
+                                "ground_truth": str(ground_truth) if ground_truth else "",
+                                "prediction": str(prediction) if prediction else "",
                                 "metrics": {
                                     metric: {
                                         "value": None,
@@ -890,8 +890,8 @@ def evaluate_generation_cell_impl(
                                         "field_name": field_key,
                                         "evaluation_config_id": config_id,
                                         "answer_type": "text",
-                                        "ground_truth": str(ground_truth)[:1000] if ground_truth else "",
-                                        "prediction": str(prediction)[:1000] if prediction else "",
+                                        "ground_truth": str(ground_truth) if ground_truth else "",
+                                        "prediction": str(prediction) if prediction else "",
                                         "metrics": {
                                             metric: {
                                                 "value": None,
@@ -935,8 +935,8 @@ def evaluate_generation_cell_impl(
                                         "field_name": field_key,
                                         "evaluation_config_id": config_id,
                                         "answer_type": "text",
-                                        "ground_truth": str(ground_truth)[:1000] if ground_truth else "",
-                                        "prediction": str(prediction)[:1000] if prediction else "",
+                                        "ground_truth": str(ground_truth) if ground_truth else "",
+                                        "prediction": str(prediction) if prediction else "",
                                         "metrics": {
                                             metric: {
                                                 "value": None,
@@ -969,8 +969,8 @@ def evaluate_generation_cell_impl(
                                     "field_name": field_key,
                                     "evaluation_config_id": config_id,
                                     "answer_type": "text",
-                                    "ground_truth": str(ground_truth)[:1000] if ground_truth else "",
-                                    "prediction": str(prediction)[:1000] if prediction else "",
+                                    "ground_truth": str(ground_truth) if ground_truth else "",
+                                    "prediction": str(prediction) if prediction else "",
                                 }
                                 if inline_judge is not None:
                                     per_judge_results.append(inline_judge_row(
@@ -1113,8 +1113,8 @@ def evaluate_generation_cell_impl(
                                         "field_name": field_key,
                                         "evaluation_config_id": config_id,
                                         "answer_type": "text",
-                                        "ground_truth": str(ground_truth)[:1000] if ground_truth else "",
-                                        "prediction": str(prediction)[:1000] if prediction else "",
+                                        "ground_truth": str(ground_truth) if ground_truth else "",
+                                        "prediction": str(prediction) if prediction else "",
                                         "metrics": metrics_dict,
                                         "passed": _multidim_row_passed(metrics_dict, metric, normalized),
                                         "error_message": error_msg,
@@ -1158,8 +1158,8 @@ def evaluate_generation_cell_impl(
                                         "field_name": field_key,
                                         "evaluation_config_id": config_id,
                                         "answer_type": "text",
-                                        "ground_truth": str(ground_truth)[:1000] if ground_truth else "",
-                                        "prediction": str(prediction)[:1000] if prediction else "",
+                                        "ground_truth": str(ground_truth) if ground_truth else "",
+                                        "prediction": str(prediction) if prediction else "",
                                         "error_message": error_msg,
                                         "judge_prompts_used": judge_prompts,
                                         "raw_reasoning": judge_reasoning,
@@ -1175,8 +1175,8 @@ def evaluate_generation_cell_impl(
                                         "field_name": field_key,
                                         "evaluation_config_id": config_id,
                                         "answer_type": "text",
-                                        "ground_truth": str(ground_truth)[:1000] if ground_truth else "",
-                                        "prediction": str(prediction)[:1000] if prediction else "",
+                                        "ground_truth": str(ground_truth) if ground_truth else "",
+                                        "prediction": str(prediction) if prediction else "",
                                         "metrics": {
                                             metric: score,
                                             "raw_score": raw_score,
@@ -1257,8 +1257,8 @@ def evaluate_generation_cell_impl(
                             "field_name": field_key,
                             "evaluation_config_id": config_id,
                             "answer_type": "text",
-                            "ground_truth": str(ground_truth)[:1000] if ground_truth else "",
-                            "prediction": str(prediction)[:1000] if prediction else "",
+                            "ground_truth": str(ground_truth) if ground_truth else "",
+                            "prediction": str(prediction) if prediction else "",
                             "metrics": {},
                             "passed": False,
                             "error_message": str(e),
@@ -1608,8 +1608,8 @@ def evaluate_annotation_cell_impl(
                                     "field_name": field_key,
                                     "evaluation_config_id": config_id,
                                     "answer_type": "text",
-                                    "ground_truth": str(ground_truth)[:1000] if ground_truth else "",
-                                    "prediction": str(prediction)[:1000] if prediction else "",
+                                    "ground_truth": str(ground_truth) if ground_truth else "",
+                                    "prediction": str(prediction) if prediction else "",
                                     "metrics": {
                                         metric: {
                                             "value": None,
@@ -1688,8 +1688,8 @@ def evaluate_annotation_cell_impl(
                                             "field_name": field_key,
                                             "evaluation_config_id": config_id,
                                             "answer_type": "text",
-                                            "ground_truth": str(ground_truth)[:1000] if ground_truth else "",
-                                            "prediction": str(prediction)[:1000] if prediction else "",
+                                            "ground_truth": str(ground_truth) if ground_truth else "",
+                                            "prediction": str(prediction) if prediction else "",
                                             "metrics": {
                                                 metric: {
                                                     "value": None,
@@ -1735,8 +1735,8 @@ def evaluate_annotation_cell_impl(
                                             "field_name": field_key,
                                             "evaluation_config_id": config_id,
                                             "answer_type": "text",
-                                            "ground_truth": str(ground_truth)[:1000] if ground_truth else "",
-                                            "prediction": str(prediction)[:1000] if prediction else "",
+                                            "ground_truth": str(ground_truth) if ground_truth else "",
+                                            "prediction": str(prediction) if prediction else "",
                                             "metrics": {
                                                 metric: {
                                                     "value": None,
@@ -1769,8 +1769,8 @@ def evaluate_annotation_cell_impl(
                                         "field_name": field_key,
                                         "evaluation_config_id": config_id,
                                         "answer_type": "text",
-                                        "ground_truth": str(ground_truth)[:1000] if ground_truth else "",
-                                        "prediction": str(prediction)[:1000] if prediction else "",
+                                        "ground_truth": str(ground_truth) if ground_truth else "",
+                                        "prediction": str(prediction) if prediction else "",
                                     }
                                     if inline_judge is not None:
                                         per_judge_results.append(inline_judge_row(
@@ -1904,8 +1904,8 @@ def evaluate_annotation_cell_impl(
                                             "field_name": field_key,
                                             "evaluation_config_id": config_id,
                                             "answer_type": "text",
-                                            "ground_truth": str(ground_truth)[:1000] if ground_truth else "",
-                                            "prediction": str(prediction)[:1000] if prediction else "",
+                                            "ground_truth": str(ground_truth) if ground_truth else "",
+                                            "prediction": str(prediction) if prediction else "",
                                             "metrics": metrics_dict,
                                             "passed": _multidim_row_passed(metrics_dict, metric, normalized),
                                             "error_message": error_msg,
@@ -1945,8 +1945,8 @@ def evaluate_annotation_cell_impl(
                                             "field_name": field_key,
                                             "evaluation_config_id": config_id,
                                             "answer_type": "text",
-                                            "ground_truth": str(ground_truth)[:1000] if ground_truth else "",
-                                            "prediction": str(prediction)[:1000] if prediction else "",
+                                            "ground_truth": str(ground_truth) if ground_truth else "",
+                                            "prediction": str(prediction) if prediction else "",
                                             "error_message": error_msg,
                                             "judge_prompts_used": judge_prompts,
                                             "raw_reasoning": judge_reasoning,
@@ -1963,8 +1963,8 @@ def evaluate_annotation_cell_impl(
                                             "field_name": field_key,
                                             "evaluation_config_id": config_id,
                                             "answer_type": "text",
-                                            "ground_truth": str(ground_truth)[:1000] if ground_truth else "",
-                                            "prediction": str(prediction)[:1000] if prediction else "",
+                                            "ground_truth": str(ground_truth) if ground_truth else "",
+                                            "prediction": str(prediction) if prediction else "",
                                             "metrics": {
                                                 metric: score,
                                                 "raw_score": raw_score,
@@ -2048,8 +2048,8 @@ def evaluate_annotation_cell_impl(
                                 "field_name": field_key,
                                 "evaluation_config_id": config_id,
                                 "answer_type": "text",
-                                "ground_truth": str(ground_truth)[:1000] if ground_truth else "",
-                                "prediction": str(prediction)[:1000] if prediction else "",
+                                "ground_truth": str(ground_truth) if ground_truth else "",
+                                "prediction": str(prediction) if prediction else "",
                                 "metrics": {},
                                 "passed": False,
                                 "error_message": str(e),

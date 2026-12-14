@@ -12,6 +12,7 @@ import { Alert } from '@/components/shared/Alert'
 import { Badge } from '@/components/shared/Badge'
 import { Button } from '@/components/shared/Button'
 import { Card } from '@/components/shared/Card'
+import { ExpandableText } from '@/components/shared/ExpandableText'
 import { Input } from '@/components/shared/Input'
 import {
   Select,
@@ -200,11 +201,8 @@ function describeSampleField(
   return { title, field: title === field ? null : field }
 }
 
-// Long references (a Musterlösung runs to tens of thousands of characters)
+// Long values (a Musterlösung runs to tens of thousands of characters)
 // start collapsed so an expanded row stays scannable.
-const COLLAPSE_CHARS = 600
-const COLLAPSE_LINES = 12
-
 function SampleValue({
   label,
   value,
@@ -215,11 +213,7 @@ function SampleValue({
   testId: string
 }) {
   const { t } = useI18n()
-  const [showAll, setShowAll] = useState(false)
   const { text, isStructured } = readableSampleValue(value)
-  const isLong =
-    text.length > COLLAPSE_CHARS || text.split('\n').length > COLLAPSE_LINES
-  const clamp = isLong && !showAll
 
   return (
     <div data-testid={testId} className="min-w-0">
@@ -232,34 +226,16 @@ function SampleValue({
             {t('evaluation.sampleResultsTable.empty')}
           </p>
         ) : isStructured ? (
-          <pre
-            className={clsx(
-              'overflow-auto font-mono text-xs text-zinc-800 dark:text-zinc-200',
-              clamp && 'max-h-60',
-            )}
-          >
-            {text}
-          </pre>
+          <ExpandableText text={text}>
+            <pre className="overflow-auto font-mono text-xs text-zinc-800 dark:text-zinc-200">
+              {text}
+            </pre>
+          </ExpandableText>
         ) : (
-          <div
-            className={clsx(
-              'text-sm leading-relaxed break-words whitespace-pre-wrap text-zinc-800 dark:text-zinc-200',
-              clamp && 'max-h-60 overflow-hidden',
-            )}
-          >
-            {text}
-          </div>
-        )}
-        {isLong && (
-          <button
-            type="button"
-            onClick={() => setShowAll((v) => !v)}
-            className="mt-2 text-sm font-medium text-emerald-600 hover:text-emerald-700 dark:text-emerald-400 dark:hover:text-emerald-300"
-          >
-            {showAll
-              ? t('evaluation.sampleResultsTable.showLess')
-              : t('evaluation.sampleResultsTable.showMore')}
-          </button>
+          <ExpandableText
+            text={text}
+            className="text-sm leading-relaxed break-words whitespace-pre-wrap text-zinc-800 dark:text-zinc-200"
+          />
         )}
       </Card>
     </div>

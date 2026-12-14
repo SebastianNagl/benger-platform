@@ -4,7 +4,7 @@
  */
 
 import '@testing-library/jest-dom'
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 const mockGet = jest.fn()
 jest.mock('@/lib/api/client', () => ({
@@ -114,5 +114,79 @@ describe('TaskGenerationComparisonModal', () => {
       screen.getByText(/generation\.comparison\.modal\.noGenerations/i),
     ).toBeInTheDocument()
     expect(mockGet).not.toHaveBeenCalled()
+  })
+  it('names a custom model by its display name and keeps the id as a hint', async () => {
+    const custom = 'custom-d9702614-f8a0-4034-adf2-0b2d71f0480c'
+    render(
+      <TaskGenerationComparisonModal
+        task={{
+          ...baseTask,
+          generation_models: [custom, 'model-b'],
+          generation_model_names: { [custom]: 'Bienenelfe-1.1' },
+        }}
+        isOpen
+        onClose={() => {}}
+        projectId="project-1"
+      />,
+    )
+    const tab = await screen.findByRole('tab', { name: 'Bienenelfe-1.1' })
+    expect(tab).toHaveAttribute('title', custom)
+    expect(screen.queryByText(custom)).not.toBeInTheDocument()
+    // A model without a name keeps its id.
+    expect(screen.getByRole('tab', { name: 'model-b' })).toBeInTheDocument()
+  })
+
+  it('scrolls the selected tab into view', async () => {
+    const scrollIntoView = jest.fn()
+    const original = HTMLElement.prototype.scrollIntoView
+    HTMLElement.prototype.scrollIntoView = scrollIntoView
+    try {
+      const models = Array.from({ length: 31 }, (_, i) => `model-${i}`)
+      render(
+        <TaskGenerationComparisonModal
+          task={{ ...baseTask, generation_models: models }}
+          isOpen
+          onClose={() => {}}
+          projectId="project-1"
+        />,
+      )
+      const last = await screen.findByRole('tab', { name: 'model-30' })
+      scrollIntoView.mockClear()
+      fireEvent.click(last)
+      await waitFor(() => expect(scrollIntoView.mock.contexts).toContain(last))
+    } finally {
+      HTMLElement.prototype.scrollIntoView = original
+    }
+  })
+
+  it('shows a long answer clamped with a show-more toggle and no leading blank lines', async () => {
+    const answer = 'Gutachten.\n' + 'Der Verweis war rechtmäßig.\n'.repeat(150)
+    mockGet.mockResolvedValue({
+      task_id: 'task-1',
+      model_id: 'model-a',
+      results: [
+        {
+          task_id: 'task-1',
+          model_id: 'model-a',
+          generation_id: 'g1',
+          status: 'completed',
+          result: { generated_text: '\n\n  \n' + answer },
+        },
+      ],
+    })
+    render(
+      <TaskGenerationComparisonModal
+        task={{ ...baseTask, generation_models: ['model-a'] }}
+        isOpen
+        onClose={() => {}}
+        projectId="project-1"
+      />,
+    )
+    const block = await screen.findByTestId('generation-result-text')
+    // The whole answer is there, starting with its first real line.
+    expect(block.firstElementChild?.textContent).toBe(answer)
+    expect(block).toHaveAttribute('data-clamped', 'true')
+    fireEvent.click(screen.getByTestId('generation-result-text-toggle'))
+    expect(block).toHaveAttribute('data-clamped', 'false')
   })
 })

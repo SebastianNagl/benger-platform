@@ -337,6 +337,25 @@ async def list_project_tasks(
             if mid and mid not in generation_models_by_task.setdefault(tid, []):
                 generation_models_by_task[tid].append(mid)
 
+    # The models' display names, so the modal's tabs name a custom model
+    # ("Bienenelfe-1.1") instead of its random custom-<uuid> id.
+    from models import LLMModel
+
+    page_model_ids = {m for mids in generation_models_by_task.values() for m in mids}
+    generation_model_names: Dict[str, str] = (
+        {
+            mid: name
+            for mid, name in (
+                await db.execute(
+                    select(LLMModel.id, LLMModel.name).where(LLMModel.id.in_(page_model_ids))
+                )
+            ).all()
+            if name
+        }
+        if page_model_ids
+        else {}
+    )
+
     # Bulk-fetch all assignments for the page + the users they reference. Two
     # IN queries replace the previous per-task and per-assignment lookups
     # (which scaled as page_size + page_size × ~5 assignees per task).
@@ -463,6 +482,11 @@ async def list_project_tasks(
             "cancelled_annotations": task.cancelled_annotations,
             "total_generations": generation_counts.get(task.id, 0),
             "generation_models": generation_models_by_task.get(task.id, []),
+            "generation_model_names": {
+                mid: generation_model_names[mid]
+                for mid in generation_models_by_task.get(task.id, [])
+                if mid in generation_model_names
+            },
             "project_id": task.project_id,
             "llm_responses": getattr(task, "llm_responses", None),
             "llm_evaluations": getattr(task, "llm_evaluations", None),

@@ -3633,6 +3633,8 @@
     }
   },
   "common": {
+    "showMore": "Afficher plus",
+    "showLess": "Afficher moins",
     "loading": "Chargement...",
     "saving": "Enregistrement...",
     "error": "Erreur",
@@ -5000,8 +5002,6 @@
       "timeMs": "Durée (ms)",
       "details": "Détails",
       "filterPlaceholder": "Filtrer par nom de champ...",
-      "showMore": "Afficher plus",
-      "showLess": "Afficher moins",
       "empty": "Aucun contenu",
       "consistency": "Cohérence",
       "allStatus": "Tous les statuts",

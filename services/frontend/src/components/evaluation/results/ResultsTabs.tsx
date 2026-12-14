@@ -15,6 +15,7 @@
 import { GenerationReasoning } from '@/components/generation/GenerationReasoning'
 import { Card } from '@/components/shared/Card'
 import { Collapsible } from '@/components/shared/Collapsible'
+import { ExpandableText } from '@/components/shared/ExpandableText'
 import { ItemGroup } from '@/components/shared/ItemGroup'
 import { LoadingSpinner } from '@/components/shared/LoadingSpinner'
 import { useI18n } from '@/contexts/I18nContext'
@@ -43,6 +44,11 @@ interface ResultsTabsProps {
 }
 
 // Format metric value for display
+// A stored reference or prediction as text: a string as it is, a
+// structured value as indented JSON.
+const sampleText = (value: unknown): string =>
+  typeof value === 'string' ? value : (JSON.stringify(value, null, 2) ?? '')
+
 const formatMetricValue = (value: any, locale: string): string => {
   if (value === null || value === undefined) {
     return EMPTY_VALUE
@@ -671,11 +677,11 @@ export function ResultsTabs({
                         {t('evaluation.multiFieldResults.groundTruth')}
                       </h5>
                       <div className="rounded-lg bg-emerald-50 p-3 dark:bg-emerald-900/20">
-                        <pre className="text-xs whitespace-pre-wrap text-emerald-800 dark:text-emerald-200">
-                          {typeof result.ground_truth === 'string'
-                            ? result.ground_truth
-                            : JSON.stringify(result.ground_truth, null, 2)}
-                        </pre>
+                        <ExpandableText
+                          text={sampleText(result.ground_truth)}
+                          className="font-mono text-xs whitespace-pre-wrap text-emerald-800 dark:text-emerald-200"
+                          data-testid="results-ground-truth"
+                        />
                       </div>
                     </div>
                     <div>
@@ -684,11 +690,11 @@ export function ResultsTabs({
                       </h5>
                       {/* eslint-disable-next-line no-restricted-syntax -- code block: the raw model prediction, shown preformatted */}
                       <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-3 dark:border-zinc-700 dark:bg-zinc-800/50">
-                        <pre className="text-xs whitespace-pre-wrap text-zinc-700 dark:text-zinc-300">
-                          {typeof result.prediction === 'string'
-                            ? result.prediction
-                            : JSON.stringify(result.prediction, null, 2)}
-                        </pre>
+                        <ExpandableText
+                          text={sampleText(result.prediction)}
+                          className="font-mono text-xs whitespace-pre-wrap text-zinc-700 dark:text-zinc-300"
+                          data-testid="results-prediction"
+                        />
                       </div>
                     </div>
                   </div>
