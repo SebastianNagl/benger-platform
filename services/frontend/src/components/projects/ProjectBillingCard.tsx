@@ -48,7 +48,9 @@ export function ProjectBillingCard({ project }: Props) {
   const groupId = org?.group_id ?? null
   // The settings endpoint's own rule: active members of the org and
   // superadmins. The organizations come with the user, so a signed-in user
-  // without the org is known not to be a member.
+  // without the org is known not to be a member. This mirrors
+  // `_require_org_member` in services/api/routers/org_api_keys.py (with its
+  // superadmin bypass), which stays the source of truth: keep the two in sync.
   const mayReadSettings =
     !!orgId &&
     !!user &&
