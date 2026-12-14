@@ -1,5 +1,10 @@
 'use client'
 
+import {
+  GenerationFailureInfo,
+  TruncatedAnswerNotice,
+  type GenerationFailureDetails,
+} from '@/components/generation/GenerationOutcome'
 import { GenerationReasoning } from '@/components/generation/GenerationReasoning'
 import { SeedNotSentNotice } from '@/components/generation/SeedNotSentNotice'
 import { Alert } from '@/components/shared/Alert'
@@ -47,6 +52,10 @@ interface GenerationResult {
   prompt_used?: string
   parameters?: Record<string, any>
   error_message?: string
+  /** What the call that failed the job reported (migration 187). */
+  failure_details?: GenerationFailureDetails | null
+  /** The reasoning that call returned instead of an answer. */
+  failure_reasoning?: string | null
   structure_key?: string
   created_by?: string
   created_by_name?: string
@@ -261,6 +270,7 @@ export function GenerationResultModal({
     <>
       {result.status === 'completed' && result.result ? (
         <>
+          <TruncatedAnswerNotice result={result.result} />
           <div>
             <h4 className="mb-2 text-sm font-medium text-zinc-700 dark:text-zinc-300">
               {t('generation.resultModal.generatedText')}
@@ -276,14 +286,20 @@ export function GenerationResultModal({
           <GenerationReasoning result={result.result} />
         </>
       ) : result.status === 'failed' && result.error_message ? (
-        <Alert variant="error">
-          <p className="text-sm font-medium text-red-800 dark:text-red-300">
-            {t('generation.resultModal.error')}
-          </p>
-          <p className="mt-1 text-sm text-red-600 dark:text-red-400">
-            {result.error_message}
-          </p>
-        </Alert>
+        <>
+          <Alert variant="error">
+            <p className="text-sm font-medium text-red-800 dark:text-red-300">
+              {t('generation.resultModal.error')}
+            </p>
+            <p className="mt-1 text-sm text-red-600 dark:text-red-400">
+              {result.error_message}
+            </p>
+          </Alert>
+          <GenerationFailureInfo
+            details={result.failure_details}
+            reasoning={result.failure_reasoning}
+          />
+        </>
       ) : result.status === 'running' ? (
         <div className="rounded-lg bg-amber-50 p-4 dark:bg-amber-900/20">
           <p className="text-sm text-amber-800 dark:text-amber-300">
