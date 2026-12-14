@@ -17,6 +17,7 @@ from datetime import datetime, timezone
 from unittest.mock import MagicMock, patch
 
 import pytest
+from kombu.exceptions import OperationalError as BrokerOperationalError
 
 from models import EvaluationRun, TaskEvaluation, EvaluationJudgeRun, User
 from project_models import Annotation, Project, ProjectOrganization, Task
@@ -373,6 +374,31 @@ class TestRetry:
         assert run.status == "pending"
         assert run.retry_count == 1
         assert run.error_message is None
+
+    def test_retry_with_the_task_queue_unavailable_is_503(
+        self, client, test_db, test_users, auth_headers, test_org
+    ):
+        """A publish the broker does not take (Redis silent past the bounded
+        sockets of celery_client.py) answers 503, not 500, and the run is
+        failed again rather than left pending."""
+        data = _seed_run(test_db, test_users[0], test_org, status="failed")
+        eval_id = data["eval_run"].id
+        with patch(
+            "routers.evaluations.multi_field.lifecycle.celery_app"
+        ) as mock_celery:
+            mock_celery.send_task.side_effect = BrokerOperationalError(
+                "Timeout reading from socket"
+            )
+            resp = client.post(
+                f"{BASE}/run/{eval_id}/retry",
+                headers=auth_headers["admin"],
+            )
+        assert resp.status_code == 503, resp.text
+        assert resp.json() == {"detail": "Task queue unavailable, please retry"}
+
+        test_db.expire_all()
+        run = test_db.query(EvaluationRun).filter_by(id=eval_id).one()
+        assert run.status == "failed"
 
     def test_retry_non_failed_run_is_noop(
         self, client, test_db, test_users, auth_headers, test_org
