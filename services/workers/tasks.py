@@ -3661,6 +3661,7 @@ def _report_missing_judge_keys(
         missing_judge_key_model,
         notify_missing_judge_key,
         record_missing_judge_key,
+        unmark_judge_key_notified,
     )
     from models import EvaluationRun
 
@@ -3699,6 +3700,7 @@ def _report_missing_judge_keys(
                     getattr(project, "id", None),
                 )
                 db.rollback()
+                unmark_judge_key_notified(db, dispatch_eval_id, model)
     except Exception:
         logger.exception(
             "[SingleSampleEval] recording the missing judge keys of run %s failed",
@@ -6039,7 +6041,9 @@ def sweep_missing_immediate_evals(self, min_age_minutes: int = 15):
                 continue
             scanned_projects += 1
             attempts = sweep_attempt_counts(db, project.id)
-            no_key = judge_key_missing_annotations(db, project.id)
+            no_key = judge_key_missing_annotations(
+                db, project.id, [a.id for a, _t in candidates]
+            )
             for annotation, task in candidates:
                 if str(annotation.id) in no_key:
                     key_missing += 1

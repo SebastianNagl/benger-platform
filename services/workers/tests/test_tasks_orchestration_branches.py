@@ -1107,7 +1107,7 @@ class TestSweepMissingImmediateEvals:
 
         with _patch_dispatch_module(
             scan_side=lambda *_a, **_k: (anns, []),
-            key_missing_side=lambda _db, _pid: {"a0"},
+            key_missing_side=lambda _db, _pid, _ids: {"a0"},
         ):
             disp = sys.modules["immediate_eval_dispatch"]
             disp.ensure_immediate_evaluation_outcome.side_effect = [
@@ -1126,7 +1126,7 @@ class TestSweepMissingImmediateEvals:
         }
         [call] = disp.ensure_immediate_evaluation_outcome.call_args_list
         assert call.args[3] is fresh
-        disp.judge_key_missing_annotations.assert_called_once_with(db, "p1")
+        disp.judge_key_missing_annotations.assert_called_once_with(db, "p1", ["a0", "a1"])
 
     def test_attempts_are_not_counted_for_a_clean_project(self):
         """No candidates → no attempt lookup (one query saved per project)."""

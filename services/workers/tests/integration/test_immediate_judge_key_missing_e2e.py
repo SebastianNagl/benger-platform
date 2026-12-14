@@ -310,3 +310,45 @@ def test_record_missing_judge_key_reports_each_judge_once(db_conn, cleanup, make
     assert ied.record_missing_judge_key(
         db_conn, run_ids[2], [JUDGE, "claude-x"], only_cause=False
     ) == ["claude-x"]
+
+
+def test_failed_notice_is_reported_again_later(
+    db_conn, make_user, make_project, make_task, make_annotation, harness, monkeypatch
+):
+    """When the owner's notice cannot be sent, the judge is not left marked
+    as reported: the next grading of the project (here a manual retrigger)
+    tells the owner."""
+    monkeypatch.setattr(
+        orchestration,
+        "resolve_inline_judge",
+        lambda metric: _FailingInlineJudge({"cfg-judge": EXTENDED_NO_KEY}),
+    )
+    owner, project, submissions = _setup(
+        db_conn, make_user, make_project, make_task, make_annotation,
+        [_judge_config("cfg-judge")], n=1,
+    )
+
+    def _broken(**kwargs):
+        raise RuntimeError("notifications table unavailable")
+
+    monkeypatch.setattr(NotificationService, "create_notification", _broken)
+    _sweep_hours(2)
+
+    (run,) = _runs(db_conn, project.id)
+    assert run.eval_metadata["judge_key_missing"]["only_cause"] is True
+    assert run.eval_metadata["judge_key_missing"]["notified"] == []
+    task, annotation = submissions[0]
+    assert ied.judge_key_missing_annotations(db_conn, project.id, [annotation.id]) == {
+        annotation.id
+    }
+    assert ied.judge_key_missing_annotations(db_conn, project.id, []) == set()
+
+    def _notify(**kwargs):
+        harness.notices.append(kwargs)
+        return []
+
+    monkeypatch.setattr(NotificationService, "create_notification", _notify)
+    ied.ensure_immediate_evaluation_outcome(
+        db_conn, project, task, annotation, trigger="manual_retrigger"
+    )
+    assert [n["user_ids"] for n in harness.notices] == [[owner.id]]

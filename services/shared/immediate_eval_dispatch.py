@@ -1053,6 +1053,26 @@ def record_missing_judge_key(
     return new
 
 
+def unmark_judge_key_notified(db, run_id: str, judge_model: str) -> None:
+    """Take ``judge_model`` off the judges run ``run_id`` reported to the
+    project owner, after the notice could not be sent, so a later grading
+    of the project reports it again. Commits."""
+    from sqlalchemy.orm.attributes import flag_modified
+
+    run = db.query(EvaluationRun).filter(EvaluationRun.id == run_id).first()
+    marker = (run.eval_metadata or {}).get(JUDGE_KEY_MISSING_KEY) if run else None
+    if not isinstance(marker, dict) or judge_model not in (marker.get("notified") or []):
+        return
+    meta = dict(run.eval_metadata)
+    meta[JUDGE_KEY_MISSING_KEY] = {
+        **marker,
+        "notified": [m for m in marker["notified"] if m != judge_model],
+    }
+    run.eval_metadata = meta
+    flag_modified(run, "eval_metadata")
+    db.commit()
+
+
 def notify_missing_judge_key(db, project, judge_model: str, *, task_id=None) -> None:
     """Tell the owner (creator) of ``project`` in-app that its gradings on
     submit fail because ``judge_model`` has no API key in the project's
@@ -1086,15 +1106,19 @@ def notify_missing_judge_key(db, project, judge_model: str, *, task_id=None) -> 
     )
 
 
-def _newest_run_markers(db, project_id) -> dict:
-    """``{annotation_id: eval_metadata}`` of each annotation's newest
-    finished immediate run on ``project_id``."""
+def _newest_run_markers(db, project_id, annotation_ids) -> dict:
+    """``{annotation_id: eval_metadata}`` of the newest finished immediate
+    run on ``project_id`` of each annotation in ``annotation_ids``."""
+    ids = sorted({str(a) for a in annotation_ids})
+    if not ids:
+        return {}
     rows = (
         db.query(EvaluationRun.eval_metadata)
         .filter(
             EvaluationRun.project_id == str(project_id),
             EvaluationRun.model_id == "immediate",
             EvaluationRun.status.notin_(IN_FLIGHT_RUN_STATUSES),
+            EvaluationRun.eval_metadata["annotation_id"].as_string().in_(ids),
         )
         .order_by(EvaluationRun.created_at.desc(), EvaluationRun.id.desc())
         .all()
@@ -1114,13 +1138,14 @@ def _key_missing_only(meta) -> bool:
     return isinstance(marker, dict) and bool(marker.get("only_cause"))
 
 
-def judge_key_missing_annotations(db, project_id) -> set:
-    """Annotations of ``project_id`` whose newest immediate run failed only
+def judge_key_missing_annotations(db, project_id, annotation_ids) -> set:
+    """Annotations among ``annotation_ids`` of ``project_id`` whose newest
+    immediate run failed only
     because its judges had no API key. The sweep does not retry them: that
     cannot succeed until someone adds a key, and the owner was told. A
     manual retrigger still dispatches them."""
     return {
-        aid for aid, meta in _newest_run_markers(db, project_id).items()
+        aid for aid, meta in _newest_run_markers(db, project_id, annotation_ids).items()
         if _key_missing_only(meta)
     }
 
