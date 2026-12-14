@@ -58,10 +58,12 @@ async def _judge(db, eval_run, judge_model):
     return jr
 
 
-async def _seed(db, *, with_new_judge=False):
+async def _seed(db, *, with_new_judge=False, with_luna_without_results=False):
     """A submission and a model answer, both graded by gpt-5-nano under the
     config that now names gpt-6-luna; optionally one more model answer
-    graded by gpt-6-luna after the move."""
+    graded by gpt-6-luna after the move, or gpt-6-luna rows that produced
+    no result shown anywhere: a completed run whose judge call failed and a
+    run that never completed."""
     owner = await _make_owner(db)
     org = await _make_org(db)
     project, tasks = await _setup_project(db, owner, org, num_tasks=2)
@@ -92,6 +94,21 @@ async def _seed(db, *, with_new_judge=False):
             field_name=f"{CFG}|__all_model__|task.musterloesung",
             evaluation_config_id=CFG, metrics=metric(0.7),
         )
+    if with_luna_without_results:
+        failed_run = await _make_eval_run(db, project, model_id="gpt-4")
+        failed_jr = await _judge(db, failed_run, "gpt-6-luna")
+        await _make_task_evaluation(
+            db, failed_run, tasks[0], generation=gen, judge_run=failed_jr,
+            field_name=f"{CFG}|__all_model__|task.musterloesung",
+            evaluation_config_id=CFG, metrics={"error": "judge API error"},
+        )
+        running_run = await _make_eval_run(db, project, model_id="gpt-4", status="running")
+        running_jr = await _judge(db, running_run, "gpt-6-luna")
+        await _make_task_evaluation(
+            db, running_run, tasks[0], generation=gen, judge_run=running_jr,
+            field_name=f"{CFG}|__all_model__|task.musterloesung",
+            evaluation_config_id=CFG, metrics=metric(0.9),
+        )
     await db.commit()
     return {"owner": owner, "project": project, "tasks": tasks, "student": student}
 
@@ -112,6 +129,25 @@ class TestResultJudgesEndpoint:
                 {"judge_model_id": "gpt-6-luna", "rows": 1},
             ]
         }
+
+    @pytest.mark.asyncio
+    async def test_rows_without_a_shown_result_name_no_judge(self, async_test_client, async_test_db):
+        s = await _seed(async_test_db, with_luna_without_results=True)
+        with _as_user(s["owner"]):
+            resp = await async_test_client.get(
+                f"{BASE}/projects/{s['project'].id}/result-judges"
+            )
+            csv_resp = await async_test_client.get(
+                f"{BASE}/projects/{s['project'].id}/results/by-submission"
+            )
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["configs"] == {
+            CFG: [{"judge_model_id": "gpt-5-nano", "rows": 2}]
+        }
+        assert csv_resp.status_code == 200, csv_resp.text
+        header = next(csv.reader(io.StringIO(csv_resp.text)))
+        assert GRADED_NAME in header
+        assert not any("gpt-6-luna" in h for h in header)
 
     @pytest.mark.asyncio
     async def test_the_config_keeps_its_replacement_judge(self, async_test_client, async_test_db):
@@ -211,3 +247,11 @@ class TestReportSnapshot:
         assert cfg["judge_model"] == "gpt-5-nano"
         assert cfg["judge_label"].endswith(", mixed")
         assert cfg["name"] == MIXED_NAME
+
+    @pytest.mark.asyncio
+    async def test_rows_without_a_shown_result_name_no_judge(self, async_test_db):
+        s = await _seed(async_test_db, with_luna_without_results=True)
+        snap = await async_test_db.run_sync(build_report_snapshot, s["project"].id)
+        cfg = {c["id"]: c for c in snap["configs"]}[CFG]
+        assert cfg["judge_model"] == "gpt-5-nano"
+        assert cfg["name"] == GRADED_NAME

@@ -78,7 +78,13 @@ from human_graded_metrics import (
     is_human_graded_metric,
     scored_run_sql,
 )
-from result_judges import configured_judges, result_config_label, result_judge_label
+from result_judges import (
+    RESULT_JUDGES_SQL,
+    configured_judges,
+    group_result_judges,
+    result_config_label,
+    result_judge_label,
+)
 from sheet_labels import is_cross_sheet, merge_counts, sheet_refs
 from user_display import masked_name
 
@@ -366,20 +372,6 @@ GROUP BY u.id, u.pseudonym
 """
 
 _JUDGE_NAMES_SQL = "SELECT id, name FROM llm_models WHERE id = ANY(:ids)"
-
-# Every judge model that graded each evaluation config's completed results,
-# most rows first: the report names a config's judge from what ran, not from
-# the judge the config names now (shared/result_judges.py).
-_CONFIG_JUDGES_SQL = """
-SELECT COALESCE(te.evaluation_config_id, '') AS config_id, jr.judge_model_id, COUNT(*) AS n
-FROM task_evaluations te
-JOIN evaluation_runs r ON r.id = te.evaluation_id
-JOIN evaluation_judge_runs jr ON jr.id = te.judge_run_id
-WHERE r.project_id = :project_id AND r.status = 'completed' AND jr.judge_model_id IS NOT NULL
-GROUP BY 1, 2
-ORDER BY 1, 3 DESC, 2
-"""
-
 
 def model_is_public(model_id: str, catalog: Optional[Dict[str, Any]]) -> bool:
     """The hidden-model rule of every published report: a model with a
@@ -2019,9 +2011,12 @@ def build_report_snapshot(
     # The judges that graded each config's results (their judge runs) come
     # first: a config's saved judge is only the one its next gradings use,
     # and may have been moved since (shared/result_judges.py).
-    run_judges: Dict[str, List[str]] = {}
-    for r in db.execute(text(_CONFIG_JUDGES_SQL), params).mappings().all():
-        run_judges.setdefault(r["config_id"], []).append(r["judge_model_id"])
+    run_judges: Dict[str, List[str]] = {
+        cid: [j["judge_model_id"] for j in judges]
+        for cid, judges in group_result_judges(
+            db.execute(text(RESULT_JUDGES_SQL), params).all()
+        ).items()
+    }
 
     def _all_judges_for(cid: str) -> List[str]:
         """Every judge that graded the config's completed results, most rows
