@@ -16,10 +16,14 @@ These tests rebuild that outage against the real test Redis, with a real
 reaches Redis through ``SilencingProxy``; ``silence_existing()`` drops every
 byte on the connections open at that moment and leaves them open (no FIN, no
 RST), while new connections still reach Redis, like the new pod behind the
-Service. The control test shows the wedge with the default socket settings;
-the other runs the platform's broker options (shared/celery_redis.py, timings
-scaled down) and requires a fresh heartbeat throughout, a task consumed after
-the outage and a prompt exit on SIGTERM.
+Service. The control test shows the wedge with the default socket settings.
+A second run keeps the socket timeouts but turns the broker poll watchdog off:
+the worker then idles with a fresh heartbeat and consumes nothing, since no
+socket timeout ends the wait for a BRPOP reply that never comes. The last run
+uses the platform's broker options (shared/celery_redis.py, timings scaled
+down) and the watchdog, and requires a fresh heartbeat throughout, a task
+consumed after the outage and a prompt exit on SIGTERM. A further test checks
+the kombu and redis-py attributes the watchdog reads on a real channel.
 """
 
 import json
@@ -33,11 +37,14 @@ import threading
 import time
 import uuid
 from pathlib import Path
+from queue import Empty
+from types import SimpleNamespace
 from urllib.parse import urlsplit
 
 import pytest
 import redis
 from celery import Celery
+from kombu import Connection
 
 import worker_liveness
 
@@ -330,6 +337,73 @@ def test_default_socket_settings_wedge_the_worker_when_redis_vanishes(outage, tm
     assert not outage.exits_within(5)
     # Closing the silenced sockets (FIN) releases the blocked recv().
     outage.proxy.close()
+    assert outage.exits_within(30), outage.log.read_text()
+
+
+def test_kombu_channel_exposes_the_brpop_marker_the_watchdog_reads():
+    """A real kombu channel and redis-py connection carry what the watchdog reads."""
+    from worker_celery import app as platform_app
+
+    options = dict(platform_app.conf.broker_transport_options)
+    queue = f"broker-reconnect-marker-{uuid.uuid4().hex}"
+    with Connection(
+        os.environ["CELERY_BROKER_URL"], transport_options=options
+    ) as connection:
+        channel = connection.channel()
+        channel.queue_declare(queue)
+        channel.basic_consume(
+            queue, no_ack=True, callback=lambda message: None, consumer_tag="marker"
+        )
+        consumer = SimpleNamespace(connection=connection)
+        assert channel in connection.transport.cycle._channels
+
+        # An outstanding BRPOP shows as channel._in_poll, on a connection
+        # whose health-check marker moves once the (empty, 1 s) reply is read.
+        connection.transport.cycle._register_BRPOP(channel)
+        conn = channel._in_poll
+        assert isinstance(conn, redis.Connection)
+        assert conn.health_check_interval
+        marker = conn.next_health_check
+        with pytest.raises(Empty):
+            channel._brpop_read()
+        assert channel._in_poll is None
+        assert conn.next_health_check > marker
+
+        # A BRPOP whose reply is not read within the stall limit is dropped:
+        # the socket is shut down and the read fails as a lost connection.
+        watchdog = worker_liveness.BrokerPollWatchdog(stall_seconds=5)
+        connection.transport.cycle._register_BRPOP(channel)
+        watchdog.check(consumer, now=0)
+        watchdog.check(consumer, now=5)
+        with pytest.raises(channel.connection_errors):
+            channel._brpop_read()
+        channel.close()
+    redis.Redis.from_url(os.environ["CELERY_BROKER_URL"]).delete(queue)
+
+
+def test_socket_timeouts_alone_leave_the_worker_unable_to_consume(outage, tmp_path):
+    """Without the watchdog the worker looks healthy but waits for a dead BRPOP."""
+    from worker_celery import app as platform_app
+
+    options = dict(platform_app.conf.broker_transport_options)
+    options.update(SCALED_TIMEOUTS)
+    outage.start_worker(options, poll_stall=1e9)
+    before = tmp_path / "before-outage"
+    after = tmp_path / "after-outage"
+    outage.send_mark(before)
+    assert _wait_for(before.exists, 30), outage.log.read_text()
+
+    outage.proxy.silence_existing()
+    time.sleep(1.5)
+    outage.send_mark(after)
+    with HeartbeatWatch(outage.heartbeat) as watch:
+        consumed = _wait_for(after.exists, 12)
+    assert not consumed
+    # The heartbeat stays fresh, so only the watchdog can catch this state.
+    assert watch.max_gap < 8, outage.log.read_text()
+
+    outage.proxy.close()
+    outage.worker.send_signal(signal.SIGTERM)
     assert outage.exits_within(30), outage.log.read_text()
 
 
