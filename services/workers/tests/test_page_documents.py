@@ -77,6 +77,33 @@ def _jpeg(size=(4000, 3000), exif_orientation=None) -> bytes:
     return buf.getvalue()
 
 
+def _marked_photo(fmt: str, size, exif_orientation=None) -> bytes:
+    """White photo with a red block at the stored top-left corner, so the
+    applied rotation can be read off the output."""
+    import pillow_heif
+
+    pillow_heif.register_heif_opener()
+    img = Image.new("RGB", size, (255, 255, 255))
+    img.paste((255, 0, 0), (0, 0, size[0] // 4, size[1] // 4))
+    exif = Image.Exif()
+    if exif_orientation:
+        exif[0x0112] = exif_orientation
+    buf = io.BytesIO()
+    img.save(buf, format=fmt, exif=exif.tobytes())
+    return buf.getvalue()
+
+
+def _red_corners(img) -> list[str]:
+    rgb = img.convert("RGB")
+    w, h = rgb.size
+    points = {"tl": (2, 2), "tr": (w - 3, 2), "bl": (2, h - 3), "br": (w - 3, h - 3)}
+    return [
+        name
+        for name, xy in points.items()
+        if rgb.getpixel(xy)[0] > 200 and rgb.getpixel(xy)[1] < 80
+    ]
+
+
 TYPED = [
     "Gutachten zur Frage, ob A gegen B einen Anspruch hat.",
     "Ein Anspruch koennte sich aus 433 II BGB ergeben.",
@@ -152,12 +179,62 @@ class TestNormalizePhoto:
         assert sniff_page_format(out) == "jpeg"
 
     def test_heic_decodes(self):
-        pillow_heif = pytest.importorskip("pillow_heif")
-        pillow_heif.register_heif_opener()
-        buf = io.BytesIO()
-        Image.new("RGB", (64, 48), (10, 20, 30)).save(buf, format="HEIF")
-        out = normalize_photo(buf.getvalue())
+        out = normalize_photo(_marked_photo("HEIF", (64, 48)))
         assert sniff_page_format(out) == "jpeg"
+
+    # Orientation -> (output size of a 4000x3000 photo, corner where the
+    # marker painted at the stored top-left ends up after rotation).
+    ROTATED = {
+        1: ((2000, 1500), "tl"),
+        2: ((2000, 1500), "tr"),
+        3: ((2000, 1500), "br"),
+        5: ((1500, 2000), "tl"),
+        6: ((1500, 2000), "tr"),
+        8: ((1500, 2000), "bl"),
+    }
+
+    @pytest.mark.parametrize("fmt", ["JPEG", "HEIF"])
+    @pytest.mark.parametrize("orientation", sorted(ROTATED))
+    def test_rotated_photo_keeps_orientation_and_size(self, fmt, orientation):
+        data = _marked_photo(fmt, (4000, 3000), orientation)
+        with Image.open(io.BytesIO(normalize_photo(data))) as img:
+            size, corner = self.ROTATED[orientation]
+            assert img.size == size
+            assert _red_corners(img) == [corner]
+
+    def test_shrinks_before_rotating(self, monkeypatch):
+        """The full-size bitmap is never copied for the rotation: the EXIF
+        transpose only ever sees the thumbnail."""
+        from PIL import ImageOps
+
+        seen = []
+        real = ImageOps.exif_transpose
+
+        def spy(image, **kwargs):
+            seen.append(image.size)
+            return real(image, **kwargs)
+
+        monkeypatch.setattr(ImageOps, "exif_transpose", spy)
+        normalize_photo(_marked_photo("JPEG", (4000, 3000), 6))
+        assert seen == [(2000, 1500)]
+
+    def test_jpeg_decodes_at_reduced_scale(self, monkeypatch):
+        """A large JPEG is decoded at 1/2, 1/4 or 1/8 scale (draft mode),
+        never larger than needed for the final size."""
+        seen = []
+        real = Image.Image.thumbnail
+
+        def spy(self, *args, **kwargs):
+            seen.append(self.size)
+            return real(self, *args, **kwargs)
+
+        monkeypatch.setattr(Image.Image, "thumbnail", spy)
+        out = normalize_photo(_marked_photo("JPEG", (4032, 3024), 6))
+        # Half scale (2016 px) is the smallest that keeps the long side >= 2000.
+        assert seen == [(2016, 1512)]
+        with Image.open(io.BytesIO(out)) as img:
+            assert img.size == (1500, 2000)
+            assert _red_corners(img) == ["tr"]
 
     def test_rejects_non_images(self):
         with pytest.raises(PageDocumentError) as exc:

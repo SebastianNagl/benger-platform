@@ -123,7 +123,15 @@ def pdf_subset(data: bytes, indices: Sequence[int]) -> bytes:
 
 
 def normalize_photo(data: bytes, max_side: int = PHOTO_MAX_SIDE) -> bytes:
-    """Decode a photo (incl. HEIC), apply EXIF rotation, downsize, return JPEG."""
+    """Decode a photo (incl. HEIC), apply EXIF rotation, downsize, return JPEG.
+
+    Peak memory matters here: OCR workers decode several phone photos at
+    once, and a 48 MP photo is ~140 MiB as a bitmap. So the photo is shrunk
+    before anything else touches it. JPEGs decode directly at a reduced
+    scale (``draft``), and the EXIF rotation is applied to the small
+    thumbnail instead of to a second full-size copy. The bounding box is a
+    square, so shrinking before rotating gives the same result.
+    """
     from PIL import Image, ImageOps
 
     fmt = sniff_page_format(data)
@@ -137,10 +145,26 @@ def normalize_photo(data: bytes, max_side: int = PHOTO_MAX_SIDE) -> bytes:
         register_heif_opener()
     try:
         with Image.open(io.BytesIO(data)) as img:
-            img = ImageOps.exif_transpose(img)
-            if img.mode not in ("RGB", "L"):
+            # JPEG only: decode at 1/2, 1/4 or 1/8 scale while the image
+            # stays at least as large as the final thumbnail. A no-op for
+            # the other formats.
+            width, height = img.size
+            longest = max(width, height)
+            if longest > max_side:
+                # Integer ceil division: the long side maps to max_side exactly.
+                img.draft(
+                    "RGB",
+                    (-(-width * max_side // longest), -(-height * max_side // longest)),
+                )
+            if img.mode not in ("RGB", "L", "RGBA", "LA", "CMYK"):
+                # Palette, bilevel and 16-bit images resize badly or not at
+                # all; these are small PNGs in practice, so convert first.
                 img = img.convert("RGB")
             img.thumbnail((max_side, max_side))
+            # The orientation tag survives thumbnail() on the same object.
+            ImageOps.exif_transpose(img, in_place=True)
+            if img.mode not in ("RGB", "L"):
+                img = img.convert("RGB")
             buf = io.BytesIO()
             img.save(buf, format="JPEG", quality=PHOTO_JPEG_QUALITY, optimize=True)
             return buf.getvalue()
