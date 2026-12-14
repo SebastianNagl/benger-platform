@@ -693,9 +693,10 @@ describe('ProjectDetailPage — participant tier', () => {
       )
       // The guard stays, but the slot is told the viewer is not staff, so it
       // must not fetch the resource links.
-      expect(
-        await screen.findByTestId('lms-activities-stub'),
-      ).toHaveAttribute('data-is-staff', 'false')
+      expect(await screen.findByTestId('lms-activities-stub')).toHaveAttribute(
+        'data-is-staff',
+        'false',
+      )
       expect(
         screen.queryByTestId('statistics-extended-stub'),
       ).not.toBeInTheDocument()
