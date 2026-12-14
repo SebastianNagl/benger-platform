@@ -52,12 +52,11 @@ This ensures that template expressions within the values are properly evaluated 
 To verify URL rendering is working correctly:
 
 ```bash
-# Run the shell test script
 ./test_helm_url_rendering.sh
-
-# Or run the Python test
-python3 ../../tests/test_helm_template_rendering.py
 ```
+
+`./test_helm_priority_class.sh` checks the `priorityClass` value (see
+`values.yaml`). CI runs both scripts.
 
 ## Secrets
 

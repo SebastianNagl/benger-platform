@@ -214,6 +214,13 @@ jobs:
       - name: Check Celery queue <-> worker-pool contract
         run: python services/workers/scripts/check_celery_queue_pools.py
 
+      # Template assertions on the Helm chart (helm ships on ubuntu runners).
+      - name: Helm chart template tests
+        run: |
+          helm version --short
+          infra/helm/benger/test_helm_url_rendering.sh
+          infra/helm/benger/test_helm_priority_class.sh
+
       # The workers app image builds FROM a CONTENT tag of workers-base, and
       # build-workers-base.yml publishes that tag. Bumping only the workflow
       # side is SILENT: the new base lands on a tag nothing consumes and the
