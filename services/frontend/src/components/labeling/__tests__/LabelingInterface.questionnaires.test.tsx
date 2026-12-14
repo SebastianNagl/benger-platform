@@ -19,7 +19,8 @@ import { useProjectStore } from '@/stores/projectStore'
 import '@testing-library/jest-dom'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { useEffect } from 'react'
+import { useEffect, useSyncExternalStore } from 'react'
+import { flushSync } from 'react-dom'
 import { LabelingInterface } from '../LabelingInterface'
 
 const timeline: string[] = []
@@ -630,6 +631,85 @@ describe('questionnaire time never counts toward task or exam time', () => {
     })
     await waitFor(() => expect(store.completeCurrentTask).toHaveBeenCalled())
     expect(store.createAnnotationInternal).toHaveBeenCalledTimes(1)
+  })
+
+  it('an advancing submit leaves the next task timing running, so its own submit reports its own activity', async () => {
+    let now = 4_000_000
+    jest.spyOn(Date, 'now').mockImplementation(() => now)
+    mockList = []
+    const calls: string[] = []
+    mockActivityStart.mockImplementation(() => calls.push('start'))
+    mockActivityReset.mockImplementation(() => calls.push('reset'))
+    mockActivityGetData.mockImplementation(() => {
+      calls.push('getData')
+      return calls.lastIndexOf('start') > calls.lastIndexOf('reset')
+        ? { activeMs: 30_000, focusedMs: 28_000, tabSwitches: 0 }
+        : { activeMs: 0, focusedMs: 0, tabSwitches: 0 }
+    })
+
+    // A subscribable store like zustand's: the advance inside the submit
+    // re-renders the page with the next task before the submit resolves.
+    const listeners = new Set<() => void>()
+    const task2 = { id: 'task-2', project_id: 'proj-1', data: { text: 'T2' } }
+    let state: any = setup({
+      createAnnotationInternal: jest.fn(async (taskId: string) => {
+        await Promise.resolve()
+        if (taskId === 'task-1') {
+          flushSync(() => {
+            state = { ...state, currentTask: task2, currentTaskPosition: 2 }
+            listeners.forEach((l) => l())
+          })
+        }
+        return { id: `ann-${taskId}` }
+      }),
+    })
+    const createAnnotationInternal = state.createAnnotationInternal
+    ;(useProjectStore as unknown as jest.Mock).mockImplementation(() =>
+      useSyncExternalStore(
+        (l) => {
+          listeners.add(l)
+          return () => listeners.delete(l)
+        },
+        () => state,
+      ),
+    )
+
+    render(<LabelingInterface projectId="proj-1" />)
+    await screen.findByTestId('dynamic-annotation-interface')
+
+    now += 20_000
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('dynamic-annotation-interface-submit'))
+    })
+    expect(createAnnotationInternal).toHaveBeenNthCalledWith(
+      1,
+      'task-1',
+      expect.anything(),
+      false,
+    )
+    await waitFor(() =>
+      expect(screen.getByTestId('dynamic-annotation-interface')).toHaveAttribute(
+        'data-start-time',
+        '4020000',
+      ),
+    )
+
+    // 30 seconds on the second task, then submit it.
+    now += 30_000
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('dynamic-annotation-interface-submit'))
+    })
+
+    expect(createAnnotationInternal).toHaveBeenNthCalledWith(
+      2,
+      'task-2',
+      expect.objectContaining({
+        lead_time: 30,
+        active_duration_ms: 30_000,
+        focused_duration_ms: 28_000,
+      }),
+      false,
+    )
   })
 
   it('in a strict exam excludes both before-task questionnaire time and pre-start wait time', async () => {

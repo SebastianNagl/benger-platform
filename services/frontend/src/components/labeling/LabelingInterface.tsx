@@ -1562,6 +1562,7 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
                       // The eval modal's onClose handles advancement once the
                       // user dismisses it.
                       const skipAdvance = !!hasQuestionnaire || hasImmediateEval
+                      hasSubmittedRef.current = true
                       const annotation = await createAnnotationInternal(
                         currentTask.id,
                         buildSubmissionPayload({
@@ -1573,11 +1574,9 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
                         skipAdvance,
                       )
 
-                      // Mark as submitted only after successful API call, and
-                      // stop task activity tracking while any after-submit
+                      // Stop task activity tracking while the after-submit
                       // questionnaire or immediate evaluation modal is open.
-                      hasSubmittedRef.current = true
-                      activityTracker.reset?.()
+                      if (skipAdvance) activityTracker.reset?.()
 
                       // Track annotation ID for immediate evaluation slot
                       if (annotation) {
