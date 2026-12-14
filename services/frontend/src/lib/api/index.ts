@@ -744,6 +744,11 @@ export {
 // Re-export admin-defaults functions
 export * from './admin-defaults'
 
+// Per-request options of the generic verbs (apiClient.post(url, body, opts)),
+// e.g. { timeoutMs: UPLOAD_REQUEST_TIMEOUT, retryUnavailable: false }.
+export { REQUEST_TIMEOUT, UPLOAD_REQUEST_TIMEOUT } from './base'
+export type { ApiRequestOptions } from './base'
+
 /**
  * Legacy function for setting authenticated API client
  * This is no longer needed with cookie-based authentication
