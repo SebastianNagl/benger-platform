@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy import String, case, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, undefer
 
 from auth_module import User, require_user
 from database import get_async_db
@@ -89,6 +89,9 @@ class TaskGenerationStatus(BaseModel):
     runs_requested: Optional[int] = None
     runs_completed: Optional[int] = None
     runs_failed: Optional[int] = None
+    # A completed cell whose answer (any run of it) was cut off at max_tokens
+    # (generations.truncated), so the grid can mark it.
+    truncated: bool = False
 
 
 class TaskWithGenerationStatus(BaseModel):
@@ -192,6 +195,12 @@ class GenerationResultResponse(BaseModel):
     prompt_used: Optional[str] = None
     parameters: Optional[Dict[str, Any]] = None
     error_message: Optional[str] = None
+    # What the call that failed the job reported (migration 187):
+    # finish_reason, truncated, max_tokens, usage, reasoning_chars,
+    # error_type, response_time_ms, run_index. None when nothing was recorded.
+    failure_details: Optional[Dict[str, Any]] = None
+    # The reasoning that call returned without an answer.
+    failure_reasoning: Optional[str] = None
     structure_key: Optional[str] = None  # Issue #762: Prompt structure key
     created_by: Optional[str] = None  # Issue #1372: User ID who triggered generation
     created_by_name: Optional[str] = None  # Issue #1372: Resolved display name
@@ -255,6 +264,7 @@ def _status_from_row(
     task_id: str,
     model_id: str,
     structure_key: Optional[str],
+    truncated: bool = False,
 ) -> TaskGenerationStatus:
     """Materialize a TaskGenerationStatus from a ResponseGeneration row.
 
@@ -283,7 +293,24 @@ def _status_from_row(
         runs_requested=getattr(row, "runs_requested", None),
         runs_completed=getattr(row, "runs_completed", None),
         runs_failed=getattr(row, "runs_failed", None),
+        truncated=truncated,
     )
+
+
+async def _truncated_job_ids(db: AsyncSession, job_ids: List[str]) -> set:
+    """The generation jobs among ``job_ids`` with an answer cut off at
+    max_tokens (``generations.truncated``, set since #854)."""
+    if not job_ids:
+        return set()
+    rows = await db.execute(
+        select(DBGeneration.generation_id)
+        .where(
+            DBGeneration.generation_id.in_(job_ids),
+            DBGeneration.truncated.is_(True),
+        )
+        .distinct()
+    )
+    return {r[0] for r in rows.all()}
 
 
 async def _bulk_latest_generations(
@@ -557,6 +584,9 @@ async def get_task_generation_status(
     # `rows × models × structures` SELECTs.
     page_task_ids = [t.id for t in tasks]
     bulk = await _bulk_latest_generations(db, project_id, page_task_ids, model_ids)
+    truncated_jobs = await _truncated_job_ids(
+        db, [r.id for r in bulk.values() if r.status == "completed"]
+    )
 
     task_responses = []
     for task in tasks:
@@ -578,6 +608,7 @@ async def get_task_generation_status(
                         task_id=task.id,
                         model_id=model_id,
                         structure_key=structure_key,
+                        truncated=row.id in truncated_jobs,
                     )
                 model_statuses.append(status_obj.model_dump())
             generation_status[model_id] = model_statuses
@@ -1176,6 +1207,19 @@ async def start_generation(
     )
 
 
+def _answer_fields(g: DBGeneration) -> Dict[str, Any]:
+    """One stored answer as the result view shows it. ``finish_reason`` and
+    ``truncated`` say whether the answer was cut off at max_tokens."""
+    return {
+        "generated_text": g.response_content,
+        "reasoning": g.reasoning,
+        "created_at": g.created_at.isoformat() if g.created_at else None,
+        "usage_stats": g.usage_stats,
+        "finish_reason": g.finish_reason,
+        "truncated": bool(g.truncated),
+    }
+
+
 @router.get("/generation-result", response_model=MultipleGenerationResultsResponse)
 async def get_generation_result(
     task_id: str = Query(..., description="Task ID"),
@@ -1207,7 +1251,9 @@ async def get_generation_result(
     await get_project_with_permissions(task.project_id, current_user, db, all_task_content=True)
 
     # Get generation records for this task-model combination
-    gen_stmt = select(DBResponseGeneration).where(
+    gen_stmt = select(DBResponseGeneration).options(
+        undefer(DBResponseGeneration.failure_reasoning)
+    ).where(
         DBResponseGeneration.task_id == task_id,
         DBResponseGeneration.model_id == model_id,
     )
@@ -1283,24 +1329,10 @@ async def get_generation_result(
             if individual_generations:
                 if len(individual_generations) > 1:
                     result_data = {
-                        "generations": [
-                            {
-                                "generated_text": g.response_content,
-                                "reasoning": g.reasoning,
-                                "created_at": g.created_at.isoformat() if g.created_at else None,
-                                "usage_stats": g.usage_stats,
-                            }
-                            for g in individual_generations
-                        ]
+                        "generations": [_answer_fields(g) for g in individual_generations]
                     }
                 else:
-                    g = individual_generations[0]
-                    result_data = {
-                        "generated_text": g.response_content,
-                        "reasoning": g.reasoning,
-                        "created_at": g.created_at.isoformat() if g.created_at else None,
-                        "usage_stats": g.usage_stats,
-                    }
+                    result_data = _answer_fields(individual_generations[0])
 
         results.append(
             GenerationResultResponse(
@@ -1314,6 +1346,8 @@ async def get_generation_result(
                 prompt_used=generation.prompt_used,
                 parameters=generation.parameters,
                 error_message=generation.error_message,
+                failure_details=generation.failure_details,
+                failure_reasoning=generation.failure_reasoning,
                 structure_key=generation.structure_key,
                 created_by=generation.created_by,
                 created_by_name=user_map.get(generation.created_by),

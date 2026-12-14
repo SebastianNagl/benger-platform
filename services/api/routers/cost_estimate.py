@@ -127,6 +127,13 @@ class PerModelCost(BaseModel):
     total_usd: float
     pricing_known: bool
     cells_to_generate: int = 0
+    # Output tokens priced per call, and what they rest on (generation):
+    # the mean of the model's earlier calls on this project
+    # ("history_project") or on any project ("history_all"), or a share of
+    # max_tokens ("utilization"). output_history_count: the calls averaged.
+    output_tokens_per_call: Optional[float] = None
+    output_basis: Optional[Literal["history_project", "history_all", "utilization"]] = None
+    output_history_count: int = 0
 
 
 class TokenBreakdown(BaseModel):
@@ -170,9 +177,11 @@ class CostEstimateResponse(BaseModel):
     output_utilization_percent: Optional[int] = None
     # How output tokens were estimated: a share of max_tokens, (for
     # multi-step judges such as a Bewertungsbogen) a fixed part plus a share
-    # per scored step, or (for a judge an extension package sizes itself,
-    # judge_cost_profiles) that package's expected answer length.
-    output_basis: Literal["utilization", "judge_steps", "judge_profile"] = "utilization"
+    # per scored step, (for a judge an extension package sizes itself,
+    # judge_cost_profiles) that package's expected answer length, or (for a
+    # generation, "model_history") the mean output of the models' earlier
+    # calls where a model has enough of them (per model: per_model[].output_basis).
+    output_basis: Literal["utilization", "judge_steps", "judge_profile", "model_history"] = "utilization"
     missing_only: bool = False
     outdated_only: bool = False
     per_judge_cells: bool = False
@@ -317,6 +326,83 @@ _DEFAULT_OUTPUT_UTILIZATION = 0.6
 # `max_tokens` is 8K-16K and 0.15 × that = 1.2K-2.4K, the realistic band
 # for a GPT-5-family judge producing JSON-shaped scoring + rationale.
 _EVAL_OUTPUT_UTILIZATION = JUDGE_OUTPUT_UTILIZATION
+
+#: Fewest earlier calls of a model whose mean output the generation estimate
+#: uses instead of a share of max_tokens.
+MIN_OUTPUT_HISTORY = 5
+#: Newest answers of a model the mean is taken over.
+OUTPUT_HISTORY_LIMIT = 500
+
+
+def _observed_output_tokens(
+    db: Session, model_id: str, max_tokens: int, project_id: Optional[str] = None
+) -> Optional[tuple]:
+    """``(mean output tokens per call, calls)`` of the model's earlier
+    generation calls on ``project_id`` (on every project when None), or None
+    with fewer than MIN_OUTPUT_HISTORY.
+
+    A share of max_tokens misjudges models in both directions: a reasoning
+    model without a declared reasoning knob counted as 60 % of the project's
+    4,000 default (2,400 tokens) while it used a median of 41,619 on ZJS
+    Fälle (Qwen/Qwen4-35B-A3B, 2026-12-12), about 10x more spend. The calls
+    are the newest OUTPUT_HISTORY_LIMIT answers plus the calls of the same
+    period that ended without an answer and recorded their usage (migration
+    187): those used their whole budget and are paid for too. A call's
+    output counts reasoning tokens (``effective_output_tokens``) and is
+    capped at the ``max_tokens`` the run will send.
+    """
+    from ai_services.base_service import effective_output_tokens
+    from models import Generation, ResponseGeneration
+    from project_models import Task
+
+    answers = db.query(
+        Generation.usage_stats,
+        Generation.input_tokens,
+        Generation.output_tokens,
+        Generation.created_at,
+    ).filter(Generation.model_id == model_id, Generation.status == "completed")
+    if project_id is not None:
+        answers = answers.join(Task, Task.id == Generation.task_id).filter(
+            Task.project_id == project_id
+        )
+    rows = answers.order_by(Generation.created_at.desc()).limit(OUTPUT_HISTORY_LIMIT).all()
+    if not rows:
+        return None
+
+    outputs: List[float] = []
+    for usage, input_tokens, output_tokens, _created in rows:
+        counted = effective_output_tokens(
+            usage
+            if isinstance(usage, dict)
+            else {"prompt_tokens": input_tokens, "completion_tokens": output_tokens}
+        )
+        if counted is None and isinstance(output_tokens, int):
+            counted = output_tokens
+        if counted is not None and counted >= 0:
+            outputs.append(float(counted))
+
+    created = [row[3] for row in rows if row[3] is not None]
+    oldest = min(created) if created else None
+    failures = db.query(ResponseGeneration.failure_details).filter(
+        ResponseGeneration.model_id == model_id,
+        ResponseGeneration.status == "failed",
+        ResponseGeneration.failure_details.isnot(None),
+    )
+    if project_id is not None:
+        failures = failures.filter(ResponseGeneration.project_id == project_id)
+    if oldest is not None:
+        failures = failures.filter(ResponseGeneration.created_at >= oldest)
+    for (details,) in failures.limit(OUTPUT_HISTORY_LIMIT).all():
+        usage = details.get("usage") if isinstance(details, dict) else None
+        counted = effective_output_tokens(usage)
+        if counted is not None and counted > 0:
+            outputs.append(float(counted))
+
+    if len(outputs) < MIN_OUTPUT_HISTORY:
+        return None
+    cap = float(max_tokens) if max_tokens and max_tokens > 0 else None
+    capped = [min(o, cap) if cap is not None else o for o in outputs]
+    return sum(capped) / len(capped), len(capped)
 
 
 def _run_eval_configs(project, request: "CostEstimateRequest") -> List[Dict[str, Any]]:
@@ -632,6 +718,25 @@ def _compute_cost_estimate_impl(
         model_outputs: Optional[List[Optional[float]]] = None
         model_basis = default_basis
         model_output_bases: set = set()
+        # Generation: the mean output of the model's earlier calls, on this
+        # project first (the same prompts), else on any project, else the
+        # share of max_tokens above.
+        model_output_basis: Optional[str] = None
+        history_count = 0
+        if request.mode == "generation":
+            observed = _observed_output_tokens(
+                db, model_id, model_max_tokens, request.project_id
+            )
+            model_output_basis = "history_project"
+            if observed is None:
+                observed = _observed_output_tokens(db, model_id, model_max_tokens)
+                model_output_basis = "history_all"
+            if observed is None:
+                model_output_basis = "utilization"
+            else:
+                mean_output, history_count = observed
+                model_outputs = [mean_output] * len(model_samples)
+                output_basis = "model_history"
         if request.mode == "evaluation":
             judge_cfgs = _judge_configs(run_configs, model_id)
             rendered_cfgs = [c for c in judge_cfgs if renders_judge_prompt(c)]
@@ -691,6 +796,9 @@ def _compute_cost_estimate_impl(
                 total_usd=0.0,
                 pricing_known=False,
                 cells_to_generate=cells,
+                output_tokens_per_call=token_est.output_estimate,
+                output_basis=model_output_basis,
+                output_history_count=history_count,
             ))
             continue
 
@@ -715,6 +823,9 @@ def _compute_cost_estimate_impl(
             total_usd=round(model_total, 2),
             pricing_known=True,
             cells_to_generate=cells,
+            output_tokens_per_call=token_est.output_estimate,
+            output_basis=model_output_basis,
+            output_history_count=history_count,
         ))
         total_usd += model_total
 
@@ -768,6 +879,15 @@ def _compute_cost_estimate_impl(
             "(the prediction the judge sees) and output utilization is 15 % of "
             "max_tokens — judges emit a short score + rationale, not a full "
             "completion."
+        )
+    elif output_basis == "model_history":
+        utilization_note = (
+            " Output per call is the mean output of the model's earlier calls "
+            "(on this project, else on any project; reasoning tokens and calls "
+            "that ended without an answer included), at most max_tokens; a "
+            "model with fewer than "
+            f"{MIN_OUTPUT_HISTORY} earlier calls uses 90 % of max_tokens for "
+            "reasoning-tier models and 60 % otherwise."
         )
     else:
         utilization_note = (

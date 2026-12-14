@@ -722,6 +722,68 @@ async def _get_task_data_availability(db, task_ids: list) -> tuple:
     return tasks_with_annotations, generation_model_by_task, annotator_displays_by_task
 
 
+async def _failed_generation_cells(db, project_id: str) -> dict:
+    """``{task_id: {model_id: {error_message, structure_key, finish_reason,
+    truncated}}}`` of the cells whose newest generation job failed.
+
+    A failed job writes no answer, so its cell has no score and the grid
+    showed it as "n/a", the same as a cell never generated (in the
+    Qwen/Qwen4-35B-A3B benchmark of 2026-12-12, 174 of 581 ZJS Fälle cells
+    reasoned until max_tokens and answered nothing). The newest job per (task, model,
+    prompt structure) counts, so a cell answered by a later run is no
+    failure; of several failed structures of one (task, model) the newest
+    is named. ``finish_reason`` and ``truncated`` come from the failed call
+    (``failure_details``, migration 187), None for older rows.
+    """
+    from sqlalchemy.orm import aliased
+
+    from models import ResponseGeneration
+
+    newer = aliased(ResponseGeneration)
+    superseded = (
+        select(newer.id)
+        .where(
+            newer.task_id == ResponseGeneration.task_id,
+            newer.model_id == ResponseGeneration.model_id,
+            newer.structure_key.is_not_distinct_from(ResponseGeneration.structure_key),
+            newer.created_at > ResponseGeneration.created_at,
+        )
+        .exists()
+    )
+    # From the project's failed jobs (index on project_id, status), those
+    # no newer job of the same cell replaced.
+    rows = (
+        await db.execute(
+            select(
+                ResponseGeneration.task_id,
+                ResponseGeneration.model_id,
+                ResponseGeneration.structure_key,
+                ResponseGeneration.error_message,
+                ResponseGeneration.failure_details,
+            )
+            .where(
+                ResponseGeneration.project_id == project_id,
+                ResponseGeneration.status == "failed",
+                ~superseded,
+            )
+            .order_by(ResponseGeneration.created_at.desc())
+        )
+    ).all()
+    failed: dict = {}
+    for row in rows:
+        cells = failed.setdefault(row.task_id, {})
+        if row.model_id in cells:
+            continue
+        details = row.failure_details if isinstance(row.failure_details, dict) else {}
+        cells[row.model_id] = {
+            "error_message": row.error_message,
+            "structure_key": row.structure_key,
+            "finish_reason": details.get("finish_reason"),
+            "truncated": details.get("truncated"),
+        }
+    return failed
+
+
 async def _task_preview_rows(db, project_id: str) -> list:
     """Return `[(task_id, preview)]` for every task in a project.
 
@@ -1052,6 +1114,7 @@ async def get_project_results_by_task_model(
                     ranked.c.field_name,
                     ranked.c.metrics,
                     GenerationModel.model_id,
+                    GenerationModel.truncated,
                     ranked.c.created_at,
                 )
                 .join(GenerationModel, ranked.c.generation_id == GenerationModel.id)
@@ -1202,7 +1265,8 @@ async def get_project_results_by_task_model(
         # Single-row cells render the same value either way.
         task_scores: dict = {}
         task_previews: dict = {}
-        cell_score_buckets: dict = {}  # {(task_id, model_id): [(official, created_at, score), ...]}
+        # {(task_id, model_id): [(official, created_at, score, truncated), ...]}
+        cell_score_buckets: dict = {}
         model_scores: dict = {mid: [] for mid in model_ids}
 
         for result in sample_results:
@@ -1215,21 +1279,28 @@ async def get_project_results_by_task_model(
             if score is not None and model_id:
                 own = gen_shown is None or gen_shown[str(result.id)] is None
                 cell_score_buckets.setdefault((task_id, model_id), []).append(
-                    (own, result.created_at, score)
+                    (own, result.created_at, score, bool(result.truncated))
                 )
 
+        # Scored cells whose answer was cut off at max_tokens
+        # (generations.truncated, #854): scored as they are, marked.
+        task_truncated: dict = {}
         for (task_id, model_id), entries in cell_score_buckets.items():
             if include_history:
                 cell_score = sum(e[2] for e in entries) / len(entries)
+                cell_truncated = any(e[3] for e in entries)
             else:
                 # Latest-wins, a score of the official config over a
                 # stand-in's: the max (official, created_at).
-                cell_score = max(
+                winner = max(
                     entries,
                     key=lambda e: (e[0], e[1] or datetime.min.replace(tzinfo=timezone.utc)),
-                )[2]
+                )
+                cell_score, cell_truncated = winner[2], winner[3]
             task_scores.setdefault(task_id, {})[model_id] = cell_score
             model_scores[model_id].append(cell_score)
+            if cell_truncated:
+                task_truncated.setdefault(task_id, set()).add(model_id)
 
         # Process annotation-based results: add as synthetic annotator "models"
         task_drafts: dict = {}
@@ -1264,6 +1335,9 @@ async def get_project_results_by_task_model(
         tasks_with_annotations, generation_model_by_task, annot_displays_by_task = (
             await _get_task_data_availability(db, all_task_ids)
         )
+        # Cells of a model column with no score because the model gave no
+        # answer: shown as such instead of "n/a".
+        failed_cells = await _failed_generation_cells(db, project_id)
 
         # Sort models by average score (descending)
         model_avgs = {
@@ -1293,10 +1367,32 @@ async def get_project_results_by_task_model(
                     # never instead of it): {value, review_status,
                     # created_at, task_evaluation_id}.
                     "drafts": task_drafts.get(tid, {}),
+                    # Model columns without a score whose newest generation
+                    # failed: {model_id: {error_message, structure_key,
+                    # finish_reason, truncated}} (_failed_generation_cells).
+                    "failed_generations": {
+                        mid: info
+                        for mid, info in failed_cells.get(tid, {}).items()
+                        if mid in model_scores and mid not in task_scores.get(tid, {})
+                    },
+                    # Model columns whose scored answer was cut off at
+                    # max_tokens.
+                    "truncated_models": sorted(task_truncated.get(tid, set())),
                 }
             )
 
-        # Build summary
+        # Build summary. ``no_answer``: the model's tasks without a score
+        # because its generation failed; ``truncated``: its scored answers
+        # cut off at max_tokens. The average covers scored answers only.
+        no_answer_counts: dict = {}
+        for tid in all_task_ids:
+            for mid in failed_cells.get(tid, {}):
+                if mid not in task_scores.get(tid, {}):
+                    no_answer_counts[mid] = no_answer_counts.get(mid, 0) + 1
+        truncated_counts: dict = {}
+        for mids in task_truncated.values():
+            for mid in mids:
+                truncated_counts[mid] = truncated_counts.get(mid, 0) + 1
         summary = {}
         for model_id in sorted_models:
             scores = model_scores[model_id]
@@ -1305,6 +1401,8 @@ async def get_project_results_by_task_model(
                     "avg": sum(scores) / len(scores),
                     "count": len(scores),
                     "model_name": model_name_map.get(model_id, model_id),
+                    "no_answer": no_answer_counts.get(model_id, 0),
+                    "truncated": truncated_counts.get(model_id, 0),
                 }
 
         return {

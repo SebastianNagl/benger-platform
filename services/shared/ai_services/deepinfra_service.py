@@ -25,13 +25,20 @@ from .base_service import (  # noqa: F401 (MAX_TIMEOUT_RETRIES re-exported)
 )
 from system_profile import openai_compatible_reasoning_payload, reasoning_params_sent
 
+from .call_deadline import (
+    MAX_STREAM_SECONDS,
+    MIN_CALL_SECONDS,
+    CallTimeoutError,
+    deadline_limit_name,
+    remaining_seconds,
+)
 from .provider_capabilities import (
     calculate_cost,
     model_reasoning_config,
     model_supports_seed,
 )
 from .request_capture import record_request
-from .reasoning import chat_completion_reasoning
+from .reasoning import chat_completion_reasoning, with_reasoning_tokens
 from .response_validator import ResponseValidator
 
 
@@ -47,14 +54,47 @@ logger = logging.getLogger(__name__)
 _sleep = asyncio.sleep
 
 # Wall-clock budget for a single DeepInfra completion. Long-form generations
-# (a full Klausur from a reasoning model at max_tokens=16000) legitimately run
-# for several minutes, and DeepInfra's latency drifts with its own load. When
-# the ceiling is too low the request is killed mid-stream, classified as a
-# transient upstream error, and retried – each retry burning another full
-# timeout – so a slow-but-healthy provider turns into permanent cell failures
-# and a collapsed throughput. Keep this comfortably above the slowest
-# legitimate generation; override per-deployment when a model needs longer.
-DEEPINFRA_REQUEST_TIMEOUT_S = int(os.getenv("DEEPINFRA_REQUEST_TIMEOUT_S", "900"))
+# legitimately run for many minutes: a reasoning model that thinks through
+# a full Klausur at max_tokens=64000 (Qwen/Qwen4-35B-A3B, 2026-12-11) needed
+# more than the former 900 s for 58 of 581 ZJS Fälle cells while DeepInfra
+# was slow, and every one of them finished on a retry. The call is not
+# streamed, so this is the limit on the whole answer, the same
+# MAX_STREAM_SECONDS the streaming clients give a whole answer; the running
+# job's deadline lowers it further when it is nearer (_request_timeout_s).
+# Override per deployment when a model needs a different limit.
+DEEPINFRA_REQUEST_TIMEOUT_S = int(
+    os.getenv("DEEPINFRA_REQUEST_TIMEOUT_S", str(MAX_STREAM_SECONDS))
+)
+
+
+def _request_timeout_s() -> float:
+    """Seconds one DeepInfra attempt may take: DEEPINFRA_REQUEST_TIMEOUT_S,
+    or what is left before the running job's deadline when that is less.
+
+    With less than MIN_CALL_SECONDS left the attempt is not started: a
+    CallTimeoutError says which limit there was no time left under."""
+    total = float(DEEPINFRA_REQUEST_TIMEOUT_S)
+    remaining = remaining_seconds()
+    if remaining is not None:
+        if remaining < MIN_CALL_SECONDS:
+            raise CallTimeoutError(
+                "DeepInfra call timed out: no time left for another call before "
+                f"{deadline_limit_name()}"
+            )
+        total = min(total, remaining)
+    return total
+
+
+def _timeout_message(total_s: float) -> str:
+    """Which limit a timed-out DeepInfra attempt ran into, in words for the
+    job record (an aiohttp timeout carries no message of its own, which
+    the job recorded as "Unknown AI service error")."""
+    if total_s < DEEPINFRA_REQUEST_TIMEOUT_S:
+        return (
+            f"DeepInfra call timed out: the call ran into {deadline_limit_name()} "
+            f"({total_s:.0f} s) before the answer finished"
+        )
+    return f"DeepInfra call timed out: the answer did not finish within {total_s:.0f} s"
 
 
 # The transient-error rule this module's retry decorator backs off on (and the
@@ -332,22 +372,29 @@ class DeepInfraService(BaseAIService):
         record_request("DeepInfra", "chat.completions", payload)
 
         # Make DeepInfra API call
-        async with aiohttp.ClientSession() as session:
-            async with session.post(
-                f"{self.base_url}/chat/completions",
-                headers=headers,
-                json=payload,
-                timeout=aiohttp.ClientTimeout(total=DEEPINFRA_REQUEST_TIMEOUT_S),
-            ) as response:
-                if response.status >= 400:
-                    error_body = await response.text()
-                    message = f"HTTP {response.status}: {error_body[:500]}"
-                    if response.status == 429 or response.status >= 500:
-                        raise RetryableUpstreamError(
-                            message, status=response.status
-                        )
-                    raise Exception(message)
-                result = await response.json()
+        timeout_s = _request_timeout_s()
+        try:
+            async with aiohttp.ClientSession() as session:
+                async with session.post(
+                    f"{self.base_url}/chat/completions",
+                    headers=headers,
+                    json=payload,
+                    timeout=aiohttp.ClientTimeout(total=timeout_s),
+                ) as response:
+                    if response.status >= 400:
+                        error_body = await response.text()
+                        message = f"HTTP {response.status}: {error_body[:500]}"
+                        if response.status == 429 or response.status >= 500:
+                            raise RetryableUpstreamError(
+                                message, status=response.status
+                            )
+                        raise Exception(message)
+                    result = await response.json()
+        except asyncio.TimeoutError as timeout:
+            if isinstance(timeout, CallTimeoutError):
+                raise
+            # Still a timeout for the retry rule (CallTimeoutError is one).
+            raise CallTimeoutError(_timeout_message(timeout_s)) from timeout
 
         end_time = datetime.now()
         response_time_ms = int((end_time - start_time).total_seconds() * 1000)
@@ -385,11 +432,14 @@ class DeepInfraService(BaseAIService):
         return self._create_response_dict(
             content=response_text,
             model=model_name,
-            usage={
-                "prompt_tokens": input_tokens,
-                "completion_tokens": output_tokens,
-                "total_tokens": total_tokens,
-            },
+            usage=with_reasoning_tokens(
+                {
+                    "prompt_tokens": input_tokens,
+                    "completion_tokens": output_tokens,
+                    "total_tokens": total_tokens,
+                },
+                usage,
+            ),
             metadata={
                 "temperature": temperature,
                 "max_tokens": max_tokens,

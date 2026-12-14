@@ -2630,6 +2630,8 @@ def _insert_response_generation(ctx: _FullImportContext, resp_gen_data: dict) ->
             runs_completed=_setting(resp_gen_data, "runs_completed", 0),
             runs_failed=_setting(resp_gen_data, "runs_failed", 0),
             error_message=resp_gen_data.get("error_message"),
+            failure_details=resp_gen_data.get("failure_details"),
+            failure_reasoning=resp_gen_data.get("failure_reasoning"),
             result=resp_gen_data.get("result"),
             prompt_used=resp_gen_data.get("prompt_used"),
             parameters=resp_gen_data.get("parameters"),
