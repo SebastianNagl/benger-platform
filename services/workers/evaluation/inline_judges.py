@@ -45,8 +45,11 @@ resolution, the row context (ids, fields, prediction), bulk upsert and the
 run counters. ``llm_judge_falloesung`` keeps its older dedicated hooks.
 """
 
-import inspect
 from typing import Any, Dict, Optional
+
+# The signature check lives with the hook registry (orchestration imports
+# it from here too).
+from extension_registry import accepts_keyword
 
 
 def resolve_inline_judge(metric: str) -> Optional[Any]:
@@ -125,17 +128,6 @@ def feature_disabled_row(
         "passed": False,
         "error_message": str(extension_activation.ExtensionInactive(package)),
     }
-
-
-def accepts_keyword(fn: Any, name: str) -> bool:
-    """Whether ``fn`` takes the keyword ``name`` (or ``**kwargs``)."""
-    try:
-        params = inspect.signature(fn).parameters
-    except (TypeError, ValueError):
-        return False
-    return name in params or any(
-        p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()
-    )
 
 
 def inline_judge_row(

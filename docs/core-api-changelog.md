@@ -3364,3 +3364,30 @@ exams with their own dates.
     project's window and limit, and the result lists each task whose
     schedule was left out under `skipped_task_schedules` (`source_task_id`
     and `title`; in `statistics` for a full import).
+
+2.130 (2026-12-15): readiness per exam, for a project that holds several
+exams as tasks with their own windows.
+  - `<package>.workers.get_exam_open_block_fn` may take the optional keyword
+    `task_id` (`fn(db, *, project, user_id, task_id=None)`). In a project
+    with own task windows the platform then asks it for one task, so a
+    participant opens a ready exam while another exam of the same project
+    is not ready yet. Without `task_id` the hook answers for the whole
+    project, and a project-wide None must mean that every task is ready:
+    the guards ask that first and judge tasks one by one only after a
+    project-wide block. A hook that does not take the keyword (or
+    `**kwargs`) is never handed it and keeps the project-wide rule; projects
+    without own task windows always use it.
+  - `services.project_access`: `exam_open_block(_async)` take the keyword
+    `task_id`; the single-task read guards `enforce_task_read_window[_async]`
+    ask for their task; the collection guards
+    `enforce_tasks_read_window[_async]` pass while one readable task is
+    ready, and `task_window_filter[_async]`, `task_content_clause` and the
+    `/api/data` scope leave out the readable tasks the hook keeps closed
+    (own submissions stay listed); the export guards
+    `enforce_tasks_all_readable[_async]` refuse when a named task is not
+    ready. New: `readable_tasks_open_block[_async]` (the block, or None
+    while one readable task is ready, and the closed task ids) and the
+    keyword `closed_task_ids` of `task_window_clause`.
+  - `extension_registry.accepts_keyword(fn, name)`: whether a hook takes an
+    optional keyword (`evaluation.inline_judges.accepts_keyword` is the
+    same function).
