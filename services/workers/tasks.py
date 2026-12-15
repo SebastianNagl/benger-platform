@@ -1,3 +1,4 @@
+import importlib
 import json
 import logging
 import os
@@ -343,11 +344,11 @@ if current_dir not in sys.path:
     sys.path.insert(0, current_dir)
 
 # Add /shared to sys.path early so top-level imports like `report_models`
-# resolve before the ai_services block below. Mirrors api/main.py:29-33.
+# resolve; in a source checkout it is services/shared. Same as worker_celery.py.
 _shared_dir = (
     "/shared"
     if os.path.exists("/shared")
-    else os.path.join(os.path.dirname(os.path.dirname(current_dir)), "shared")
+    else os.path.join(os.path.dirname(current_dir), "shared")
 )
 if _shared_dir not in sys.path:
     sys.path.insert(0, _shared_dir)
@@ -530,78 +531,41 @@ except ImportError as e:
 
     HAS_DATABASE = False
 
-# Import AI services from shared module to avoid duplication
-try:
-    # Add shared directory to path
-    # In Docker container, shared services are mounted at /shared
-    shared_dir = (
-        "/shared"
-        if os.path.exists("/shared")
-        else os.path.join(os.path.dirname(os.path.dirname(current_dir)), "shared")
-    )
-    if shared_dir not in sys.path:
-        sys.path.insert(0, shared_dir)
+# AI provider services load on first use. Their SDKs (openai, anthropic,
+# google-genai, ...) cost about 3.5 CPU-seconds and 100 MiB per process, which
+# beat and every `celery call` / `celery inspect` paid on start although they
+# never call a model. Worker pools that do call models preload them in the main
+# process before forking (worker_celery.PreloadAIServices), so the children
+# share one copy and a production worker whose SDKs fail to import refuses to
+# start, as before.
+_AI_SERVICE_ATTRS = {
+    "OpenAIService": "ai_services.openai_service",
+    "AnthropicService": "ai_services.anthropic_service",
+    "GoogleService": "ai_services.google_service",
+    "DeepInfraService": "ai_services.deepinfra_service",
+    "user_aware_ai_service": "ai_services.user_aware_ai_service",
+}
 
-    from ai_services import (
-        AnthropicService,
-        DeepInfraService,
-        GoogleService,
-        OpenAIService,
-        user_aware_ai_service,
-    )
 
-    HAS_AI_SERVICES = True
-    logger.info("✅ AI services imported successfully from shared module")
-except ImportError as e:
-    # AI services are required for generation/evaluation tasks. Mirror the
-    # SessionLocal fail-fast pattern above so a real import bug in prod
-    # doesn't silently degrade every model call to a mock "response".
-    if os.getenv("ENVIRONMENT", "").lower() in ("production", "staging", "demo"):
-        logger.critical(
-            "❌ Failed to import AI services in production — refusing to start. %s",
-            e,
-            exc_info=True,
-        )
-        raise
-    logger.critical(
-        "❌ Failed to import AI services — generation/evaluation tasks will "
-        "return mock 'Mock <provider> response' strings without ever calling "
-        "the model. Reason: %s",
-        e,
-        exc_info=True,
-    )
-
-    # Mock classes for testing
-    class OpenAIService:
-        def is_available(self):
-            return False
-
-        async def generate_response(self, **kwargs):
-            return {"response": "Mock OpenAI response", "tokens": 10, "cost": 0.001}
-
-    class AnthropicService:
-        def is_available(self):
-            return False
-
-        async def generate_response(self, **kwargs):
-            return {"response": "Mock Anthropic response", "tokens": 10, "cost": 0.001}
-
-    class GoogleService:
-        def is_available(self):
-            return False
-
-        async def generate_response(self, **kwargs):
-            return {"response": "Mock Google response", "tokens": 10, "cost": 0.001}
-
-    class DeepInfraService:
-        def is_available(self):
-            return False
-
-        async def generate_response(self, **kwargs):
-            return {"response": "Mock DeepInfra response", "tokens": 10, "cost": 0.001}
-
-    user_aware_ai_service = None
-    HAS_AI_SERVICES = False
+def __getattr__(name):
+    if name == "HAS_AI_SERVICES":
+        try:
+            __getattr__("user_aware_ai_service")
+            value = True
+        except ImportError as e:
+            logger.critical(
+                "❌ Failed to import AI services — generation/evaluation tasks "
+                "cannot call any model. Reason: %s",
+                e,
+                exc_info=True,
+            )
+            value = False
+    elif name in _AI_SERVICE_ATTRS:
+        value = getattr(importlib.import_module(_AI_SERVICE_ATTRS[name]), name)
+    else:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    globals()[name] = value
+    return value
 
 # Native annotation system configuration
 # See Issue #108 and ADR-001 for migration details

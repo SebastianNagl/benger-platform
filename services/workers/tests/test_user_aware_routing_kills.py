@@ -77,11 +77,9 @@ import pytest  # noqa: E402
 # replace is ``uaas_mod.user_api_key_service`` — patching the source singleton
 # elsewhere would NOT be seen by the routing code.
 #
-# NB: ``from ai_services import user_aware_ai_service`` does NOT give the
-# submodule — ``ai_services/__init__.py`` rebinds that name to the
-# ``UserAwareAIService`` *instance* (``from .user_aware_ai_service import
-# user_aware_ai_service``), shadowing the submodule. We import the module via
-# its dotted path and grab it from ``sys.modules`` to be unambiguous.
+# NB: the package attribute ``ai_services.user_aware_ai_service`` is only bound
+# once something imports the submodule, so we import the module via its dotted
+# path and grab it from ``sys.modules`` to be unambiguous.
 import ai_services.user_aware_ai_service  # noqa: E402,F401
 import sys  # noqa: E402
 

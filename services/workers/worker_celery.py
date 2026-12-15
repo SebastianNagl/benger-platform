@@ -13,12 +13,29 @@ schedule, timezone, queue routes, email rate limits, and broker/result backend
 resolution (prefer ``REDIS_URI``, else build from components).
 """
 
+import logging
 import os
+import sys
 
-from celery import Celery
+from celery import Celery, bootsteps
 from celery.schedules import crontab
 
-import celery_queues  # /shared -- single source of truth for task -> queue routing
+# /shared holds the queue routes and the other modules imported below. The
+# image's PYTHONPATH is /app only, so put it on the path here as well as in
+# tasks.py: `celery -A worker_celery inspect ...` and `celery -A worker_celery
+# call ...` then load this module alone (well under a second) instead of all of
+# tasks.py. Outside the image (a source checkout) it is the sibling directory.
+_shared_dir = (
+    "/shared"
+    if os.path.exists("/shared")
+    else os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "shared")
+)
+if _shared_dir not in sys.path:
+    sys.path.insert(0, _shared_dir)
+
+import celery_queues  # noqa: E402  /shared -- single source of truth for task -> queue routing
+
+logger = logging.getLogger(__name__)
 
 # Celery-App initialisieren
 app = Celery("tasks")
@@ -308,3 +325,43 @@ def _reset_call_deadline(task_id=None, **_):
     from ai_services.call_deadline import reset_deadline
 
     reset_deadline(token)
+
+
+# AI provider SDKs load on first use (ai_services), which keeps beat and the CLI
+# lean. A worker that serves model-calling queues loads them here instead, in
+# the main process before the pool forks: the children then share one copy
+# rather than each paying about 3.5 CPU-seconds and 100 MiB again after every
+# recycle (--max-tasks-per-child). A bootstep and not the worker_init signal,
+# because Celery logs and swallows exceptions from signal handlers, and a
+# production worker whose SDKs fail to import must refuse to start.
+class PreloadAIServices(bootsteps.Step):
+    name = "benger.preload_ai_services"
+
+    def __init__(self, worker, **kwargs):
+        super().__init__(worker, **kwargs)
+        consumed = set(worker.app.amqp.queues.consume_from)
+        if consumed and consumed <= celery_queues.MODEL_FREE_QUEUES:
+            logger.info(
+                "Not preloading AI services: queues %s never call a model",
+                sorted(consumed),
+            )
+            return
+        import ai_services
+
+        try:
+            ai_services.preload_providers()
+        except ImportError:
+            if os.getenv("ENVIRONMENT", "").lower() in ("production", "staging", "demo"):
+                logger.critical(
+                    "❌ Failed to import AI services in production — refusing to start.",
+                    exc_info=True,
+                )
+                raise
+            logger.critical(
+                "❌ Failed to import AI services — generation/evaluation tasks "
+                "cannot call any model.",
+                exc_info=True,
+            )
+
+
+app.steps["worker"].add(PreloadAIServices)
