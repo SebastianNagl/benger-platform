@@ -847,6 +847,20 @@
     },
     {
       "module": "grading_basis",
+      "name": "is_human_method",
+      "importers": [
+        "benger_extended/sheet_penalties.py"
+      ]
+    },
+    {
+      "module": "grading_basis",
+      "name": "project_release_mode",
+      "importers": [
+        "benger_extended/sheet_penalties.py"
+      ]
+    },
+    {
+      "module": "grading_basis",
       "name": "register_grading_basis",
       "importers": [
         "benger_extended/__init__.py"
@@ -2474,6 +2488,59 @@
       "name": "requirement_judge_prompts",
       "importers": [
         "benger_extended/api/routers/judge_prompts.py"
+      ]
+    },
+    {
+      "module": "rubric_penalties",
+      "name": "PenaltyApplicationError",
+      "importers": [
+        "benger_extended/score_review.py",
+        "benger_extended/sheet_penalties.py"
+      ]
+    },
+    {
+      "module": "rubric_penalties",
+      "name": "apply_penalties",
+      "importers": [
+        "benger_extended/score_review.py",
+        "benger_extended/sheet_penalties.py"
+      ]
+    },
+    {
+      "module": "rubric_penalties",
+      "name": "grade_with_penalties",
+      "importers": [
+        "benger_extended/api/routers/feedback_review.py",
+        "benger_extended/korrektur_grading.py"
+      ]
+    },
+    {
+      "module": "rubric_penalties",
+      "name": "penalties_equal",
+      "importers": [
+        "benger_extended/api/routers/rubric_review.py"
+      ]
+    },
+    {
+      "module": "rubric_penalties",
+      "name": "penalties_without_guidance",
+      "importers": [
+        "benger_extended/api/rubric_visibility.py"
+      ]
+    },
+    {
+      "module": "rubric_penalties",
+      "name": "penalty_lines",
+      "importers": [
+        "benger_extended/score_review.py",
+        "benger_extended/sheet_penalties.py"
+      ]
+    },
+    {
+      "module": "rubric_penalties",
+      "name": "validate_penalties",
+      "importers": [
+        "benger_extended/api/routers/rubric_review.py"
       ]
     },
     {

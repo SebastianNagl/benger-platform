@@ -183,12 +183,27 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
   // backend scopes the task list to their annotated tasks and 403s every
   // write, so the interface is view-only: no timer, no drafts, no submit.
   const attemptedReadOnly = currentProject?.access_tier === 'attempted'
+  // Per-task schedule: a task of this project carries the window and the
+  // time limit that govern it (its own or the project's,
+  // project_window.task_schedule_payload). Before a task is loaded, and for
+  // payloads without them, the project's own values apply.
+  const scheduledTask =
+    currentTask != null &&
+    currentTask.window_state !== undefined &&
+    String(currentTask.project_id) === String(projectId)
+      ? currentTask
+      : null
+  const timeLimitSeconds: number | null = scheduledTask
+    ? (scheduledTask.effective_time_limit_seconds ?? null)
+    : currentProject?.annotation_time_limit_enabled
+      ? // The backend's fallback for a limit without a number
+        // (project_window.FALLBACK_TIME_LIMIT_SECONDS).
+        currentProject.annotation_time_limit_seconds || 300
+      : null
+  const hasTimeLimit = timeLimitSeconds != null
   const isStrictMode =
     !attemptedReadOnly &&
-    !!(
-      currentProject?.strict_timer_enabled &&
-      currentProject?.annotation_time_limit_enabled
-    )
+    !!(currentProject?.strict_timer_enabled && hasTimeLimit)
   // Reset phase synchronously during render when the task changes — otherwise
   // the previous task's 'annotating' phase carries through the render that
   // bumps currentTask.id, TimerSlot stays mounted, and its own useEffect
@@ -262,7 +277,7 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
   useEffect(() => {
     if (!currentProject || !currentTask) return
 
-    if (!currentProject.annotation_time_limit_enabled || attemptedReadOnly) {
+    if (!hasTimeLimit || attemptedReadOnly) {
       setStrictTimerPhase('annotating')
       return
     }
@@ -312,7 +327,7 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
   }, [
     currentTask?.id,
     currentProject?.id,
-    currentProject?.annotation_time_limit_enabled,
+    hasTimeLimit,
     attemptedReadOnly,
     isStrictMode,
     apiClient,
@@ -575,10 +590,15 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
     !!(user as any)?.is_superadmin ||
     _winRole === 'ORG_ADMIN' ||
     _winRole === 'CONTRIBUTOR'
-  const _winState = computeWindowState(
-    (currentProject as any)?.window_start_at,
-    (currentProject as any)?.window_end_at,
-  )
+  // The window that governs the current task (its own or the project's);
+  // before a task is loaded, the project's.
+  const _winStart = scheduledTask
+    ? scheduledTask.effective_window_start_at
+    : (currentProject as any)?.window_start_at
+  const _winEnd = scheduledTask
+    ? scheduledTask.effective_window_end_at
+    : (currentProject as any)?.window_end_at
+  const _winState = computeWindowState(_winStart, _winEnd)
   const windowUpcoming = !_isWindowEditor && _winState === 'upcoming'
   const windowReadOnly = !_isWindowEditor && _winState === 'closed'
   // View-only rendering: closed window or attempted tier. Both hide submit /
@@ -868,10 +888,8 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
   ])
 
   if (windowUpcoming) {
-    const opensAt = (currentProject as any)?.window_start_at
-      ? new Date((currentProject as any).window_start_at).toLocaleString(
-          intlTag(locale),
-        )
+    const opensAt = _winStart
+      ? new Date(_winStart).toLocaleString(intlTag(locale))
       : ''
     return (
       <div
@@ -1108,9 +1126,7 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
     const variantContent = conditionalVariants?.find(
       (v) => v.id === selectedVariantId,
     )?.content
-    const minutes = Math.round(
-      (currentProject?.annotation_time_limit_seconds || 0) / 60,
-    )
+    const minutes = Math.round((timeLimitSeconds || 0) / 60)
     return (
       <div
         className="flex min-h-screen flex-col"
@@ -1256,7 +1272,7 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
   // (examChrome.renderTimer), still this one instance and its handlers.
   const renderTimer = (variant: 'default' | 'state') =>
     TimerSlot &&
-    currentProject?.annotation_time_limit_enabled &&
+    hasTimeLimit &&
     !attemptedReadOnly &&
     beforeTask.phase === 'done' &&
     strictTimerPhase === 'annotating' ? (
@@ -1295,8 +1311,7 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
               ...buildSubmissionPayload({
                 result,
                 // The full time limit ran out.
-                leadTimeSeconds:
-                  currentProject.annotation_time_limit_seconds || 0,
+                leadTimeSeconds: timeLimitSeconds || 0,
                 timing,
                 instructionVariant: selectedVariantId,
               }),
@@ -1403,10 +1418,15 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
                       // (e.g. legacy projects, clones that never re-counted)
                       // and fall back to the cycle-relative position so we
                       // never produce negative numbers.
+                      //
+                      // With per-task windows some tasks are not open to
+                      // the caller yet, so the project total would count
+                      // them as done; the cycle position applies then.
                       const rawProjectTotal = currentProject?.num_tasks
                       const projectTotal =
                         typeof rawProjectTotal === 'number' &&
-                        rawProjectTotal > 0
+                        rawProjectTotal > 0 &&
+                        !currentProject?.has_task_windows
                           ? rawProjectTotal
                           : null
                       const remaining = currentTaskTotal ?? null

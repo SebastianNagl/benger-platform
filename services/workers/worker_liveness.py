@@ -49,24 +49,31 @@ HEARTBEAT_INTERVAL_SECONDS = 10.0
 BROKER_POLL_STALL_SECONDS = 30.0
 
 
-def _remove_heartbeat_file() -> None:
+def remove_heartbeat_file(path=None) -> None:
+    """Remove the heartbeat file (``HEARTBEAT_FILE`` unless ``path`` is given)."""
+    path = path or HEARTBEAT_FILE
     try:
-        os.unlink(HEARTBEAT_FILE)
+        os.unlink(path)
     except FileNotFoundError:
         pass
     except OSError as exc:  # pragma: no cover - only on a broken /tmp
-        logger.warning("Could not remove heartbeat file %s: %s", HEARTBEAT_FILE, exc)
+        logger.warning("Could not remove heartbeat file %s: %s", path, exc)
 
 
-def touch_heartbeat_file() -> None:
-    """Create the heartbeat file or update its modification time."""
+def touch_heartbeat_file(path=None) -> None:
+    """Create the heartbeat file or update its modification time.
+
+    ``path`` defaults to ``HEARTBEAT_FILE``; beat passes its own file
+    (beat_liveness.py).
+    """
+    path = path or HEARTBEAT_FILE
     try:
-        with open(HEARTBEAT_FILE, "a"):
-            os.utime(HEARTBEAT_FILE, None)
+        with open(path, "a"):
+            os.utime(path, None)
     except OSError as exc:
-        # Never take the worker down over its own healthcheck; the stale file
+        # Never take the process down over its own healthcheck; the stale file
         # reports the problem.
-        logger.warning("Could not touch heartbeat file %s: %s", HEARTBEAT_FILE, exc)
+        logger.warning("Could not touch heartbeat file %s: %s", path, exc)
 
 
 class BrokerPollWatchdog:
@@ -149,7 +156,7 @@ class LivenessHeartbeat(bootsteps.StartStopStep):
 
     def __init__(self, parent, **kwargs):
         # Runs once per worker process, before the slow part of the boot.
-        _remove_heartbeat_file()
+        remove_heartbeat_file()
         self.tref = None
         self.watchdog = BrokerPollWatchdog()
         super().__init__(parent, **kwargs)
@@ -172,6 +179,6 @@ class LivenessHeartbeat(bootsteps.StartStopStep):
         if self.tref is not None:
             self.tref.cancel()
             self.tref = None
-        _remove_heartbeat_file()
+        remove_heartbeat_file()
 
     shutdown = stop

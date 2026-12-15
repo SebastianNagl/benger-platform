@@ -221,6 +221,15 @@ from worker_liveness import LivenessHeartbeat  # noqa: E402
 
 app.steps["consumer"].add(LivenessHeartbeat)
 
+# Beat's counterpart: the scheduler touches its own heartbeat file on every
+# tick (scripts/beat_healthcheck.sh reads it), and the loop wakes at least
+# once a minute so the file stays fresh between distant entries; see
+# beat_liveness.py.
+from beat_liveness import BEAT_MAX_LOOP_INTERVAL_SECONDS  # noqa: E402
+
+app.conf.beat_scheduler = "beat_liveness:HeartbeatScheduler"
+app.conf.beat_max_loop_interval = BEAT_MAX_LOOP_INTERVAL_SECONDS
+
 
 # Extension activation context per task (core 2.42). The API (and any task
 # that dispatches further tasks) adds the header ``benger_ext_ctx`` =

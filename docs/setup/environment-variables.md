@@ -85,7 +85,7 @@ Set these on the api and the workers alike (the Helm chart sets `IMPORT_UPLOAD_M
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `IMPORT_UPLOAD_MAX_BYTES` | `5368709120` (5 GiB) | Largest import file in bytes, checked by the presigned upload policy, the cloud import and the `/health` free-space warning. A value above 5 GiB is lowered to 5 GiB, since one presigned POST cannot carry more. |
+| `IMPORT_UPLOAD_MAX_BYTES` | `5368709120` (5 GiB) | Largest import file in bytes, checked by the presigned upload policy, the cloud import and the `/health/deep` free-space warning. A value above 5 GiB is lowered to 5 GiB, since one presigned POST cannot carry more. |
 | `IMPORT_MAX_DECOMPRESSED_BYTES` | `42949672960` (40 GiB) | Largest decompressed size of an import in bytes; a larger import is refused. |
 
 ## Workers Environment Variables

@@ -611,11 +611,18 @@ def import_project_impl(
                 completed["project_id"] = done.project_id
                 completed["byte_size"] = byte_size
 
-            # The drivers read the requester's variant_experiments answer
-            # (import_stream._experiments_on) from this scope.
+            # The drivers read the requester's variant_experiments and
+            # task_schedules answers (import_stream._experiments_on,
+            # _schedules_on) from this scope.
+            from feature_flags import TASK_SCHEDULES
             from feature_flags.scope import flag_scope
 
-            with flag_scope({VARIANT_EXPERIMENTS: provenance_on}):
+            with flag_scope(
+                {
+                    VARIANT_EXPERIMENTS: provenance_on,
+                    TASK_SCHEDULES: flag_enabled_or_default(db, requested_by, TASK_SCHEDULES),
+                }
+            ):
                 if detected_format in _TABULAR_EXTENSIONS.values():
                     run_tabular_import(
                         db, project_id, spooled, requested_by, tabular_fmt,

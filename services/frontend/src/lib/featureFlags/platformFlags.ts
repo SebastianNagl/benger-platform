@@ -42,6 +42,14 @@ export const BUG_REPORTS = 'bug_reports'
 export const LEADERBOARDS = 'leaderboards'
 
 /**
+ * Per-task schedules: the schedule action (own access window and time
+ * limit of one task) on the project data page and the task page. Off: the
+ * action is gone and the API refuses schedule changes; a schedule already
+ * stored still applies.
+ */
+export const TASK_SCHEDULES = 'task_schedules'
+
+/**
  * The flags registered with the default state `everyone`. When the flags
  * request fails they read on, as the server answers them for nearly every
  * viewer, and the API still decides what it serves; every other flag reads

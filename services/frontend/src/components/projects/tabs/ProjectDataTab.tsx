@@ -11,6 +11,7 @@ import { FilterDropdown } from '@/components/projects/FilterDropdown'
 import { ImportDataModal } from '@/components/projects/ImportDataModal'
 import { MergeResultsModal } from '@/components/projects/MergeResultsModal'
 import { TaskAssignmentModal } from '@/components/projects/TaskAssignmentModal'
+import { TaskScheduleDialog } from '@/components/projects/TaskScheduleDialog'
 import { Alert } from '@/components/shared/Alert'
 import { Button } from '@/components/shared/Button'
 import { Input } from '@/components/shared/Input'
@@ -25,6 +26,8 @@ import { usePermissions } from '@/hooks/usePermissions'
 import { projectsAPI } from '@/lib/api/projects'
 import { Task } from '@/lib/api/types'
 import { useSlot } from '@/lib/extensions/slots'
+import { useFeatureFlag } from '@/lib/featureFlags'
+import { TASK_SCHEDULES } from '@/lib/featureFlags/platformFlags'
 import { logger } from '@/lib/utils/logger'
 import { useProjectStore } from '@/stores/projectStore'
 import { Task as LabelStudioTask } from '@/types/labelStudio'
@@ -77,6 +80,17 @@ const defaultColumns: TableColumn[] = [
     visible: true,
     sortable: true,
     width: 'w-56',
+    type: 'system',
+  },
+  // The window state and schedule of each task; only with the flag
+  // task_schedules (filtered out below while it is off). Editors open the
+  // task's schedule from the cell.
+  {
+    id: 'schedule',
+    label: 'tasks.schedule.column',
+    visible: true,
+    sortable: false,
+    width: 'w-48',
     type: 'system',
   },
   {
@@ -172,6 +186,8 @@ const RUBRICS_COLUMN: TableColumn = {
   width: 'w-56',
   type: 'system',
 }
+
+const SCHEDULE_COLUMN_ID = 'schedule'
 
 export function ProjectDataTab({ projectId }: ProjectDataTabProps) {
   const { user } = useAuth()
@@ -688,6 +704,20 @@ export function ProjectDataTab({ projectId }: ProjectDataTabProps) {
     [tasks],
   )
 
+  // Per-task schedules (flag task_schedules): the Zeitplan column, and for
+  // editors the dialog that sets a task's own window and time limit.
+  const taskSchedules = useFeatureFlag(TASK_SCHEDULES)
+  // The column settings may still hold the schedule column (a reset puts
+  // every default column back); it is never shown while the flag is off.
+  const shownColumns = useMemo(
+    () =>
+      taskSchedules
+        ? columns
+        : columns.filter((c) => c.id !== SCHEDULE_COLUMN_ID),
+    [columns, taskSchedules],
+  )
+  const [scheduleTask, setScheduleTask] = useState<LabelStudioTask | null>(null)
+
   // Track if initial columns have been set
   const [columnsInitialized, setColumnsInitialized] = useState(false)
 
@@ -731,10 +761,14 @@ export function ProjectDataTab({ projectId }: ProjectDataTabProps) {
       !columnsInitialized ||
       expectedDataIds !== currentDataIds ||
       expectedMetaIds !== currentMetaIds ||
-      hasRubrics !== columns.some((c) => c.id === RUBRICS_COLUMN.id)
+      hasRubrics !== columns.some((c) => c.id === RUBRICS_COLUMN.id) ||
+      taskSchedules !== columns.some((c) => c.id === SCHEDULE_COLUMN_ID)
 
     if (needsUpdate) {
-      let baseColumns = defaultColumns.filter((c) => c.type === 'system')
+      let baseColumns = defaultColumns.filter(
+        (c) =>
+          c.type === 'system' && (taskSchedules || c.id !== SCHEDULE_COLUMN_ID),
+      )
 
       // Create metadata column definitions
       const metadataColumnDefs: TableColumn[] = metadataColumns.map((col) => ({
@@ -814,6 +848,7 @@ export function ProjectDataTab({ projectId }: ProjectDataTabProps) {
     expectedDataIds,
     expectedMetaIds,
     hasRubrics,
+    taskSchedules,
     columnsInitialized,
   ])
 
@@ -972,7 +1007,7 @@ export function ProjectDataTab({ projectId }: ProjectDataTabProps) {
               )}
 
               <ColumnSelector
-                columns={columns}
+                columns={shownColumns}
                 onToggle={handleColumnToggle}
                 onReorder={reorderColumns}
                 onReset={resetColumns}
@@ -1232,10 +1267,11 @@ export function ProjectDataTab({ projectId }: ProjectDataTabProps) {
         ) : (
           <ProjectDataTable
             rows={filteredTasks}
-            columns={columns}
+            columns={shownColumns}
             canEditTasks={canEditTasks}
             canEditTitles={canManageProject}
             onSaveTitle={handleSaveTitle}
+            onOpenSchedule={canManageProject ? setScheduleTask : undefined}
             dataColumns={dataColumns}
             metadataColumns={metadataColumns}
             useDataColumns={useDataColumns}
@@ -1345,6 +1381,25 @@ export function ProjectDataTab({ projectId }: ProjectDataTabProps) {
         projectId={projectId}
         onMergeComplete={reloadCurrentPage}
       />
+
+      {/* A task's schedule (flag task_schedules, editors) */}
+      {scheduleTask && currentProject && (
+        <TaskScheduleDialog
+          open
+          onClose={() => setScheduleTask(null)}
+          projectId={projectId}
+          task={scheduleTask}
+          project={currentProject}
+          onSaved={(saved) => {
+            updateTaskInPlace(scheduleTask.id, saved)
+            addToast(t('tasks.schedule.saved'), 'success')
+          }}
+          onError={(error) => {
+            logger.error('Failed to save the task schedule', error)
+            addToast(t('tasks.schedule.saveFailed'), 'error')
+          }}
+        />
+      )}
 
       {/* Task Assignment Modal */}
       {showAssignmentModal && (

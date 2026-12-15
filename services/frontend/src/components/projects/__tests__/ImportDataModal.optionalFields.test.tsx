@@ -147,6 +147,29 @@ describe('ImportDataModal - optional data bindings', () => {
     ).not.toBeInTheDocument()
   })
 
+  it('warns when task schedules of the file were not applied', async () => {
+    // task_schedules off for the importer: the tasks inherit the project's
+    // window and limit, and the job result names them.
+    mockFetchProject.mockResolvedValue({ id: 'p1', label_config: EXAM_CONFIG })
+    ;(projectsAPI.runNestedImportJob as jest.Mock).mockResolvedValue({
+      job_id: 'job-1',
+      status: 'completed',
+      result: {
+        created_tasks: 1,
+        skipped_task_schedules: [{ source_task_id: 't1', title: 'Klausur 1' }],
+      },
+    })
+
+    await pasteAndImport([{ sachverhalt: 'SV', musterloesung: 'ML' }])
+
+    await waitFor(() =>
+      expect(mockAddToast).toHaveBeenCalledWith(
+        expect.stringContaining('projects.list.importSkippedTaskSchedules'),
+        'warning',
+      ),
+    )
+  })
+
   it('lists the expected field as required and the side bindings as optional', async () => {
     mockFetchProject.mockResolvedValue({ id: 'p1', label_config: EXAM_CONFIG })
 

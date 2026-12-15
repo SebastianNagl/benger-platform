@@ -149,7 +149,7 @@ class TestRunEvaluation:
         # Dev-body addition: run_evaluation now calls enforce_project_write_window
         # before the config-validation branches. No-op it so these mock-db unit
         # tests exercise the 400/403/404/200 logic they target.
-        with patch("routers.evaluations.multi_field.run.enforce_project_write_window"):
+        with patch("routers.evaluations.multi_field.run.enforce_tasks_write_window"):
             yield
 
     def test_project_not_found(self):

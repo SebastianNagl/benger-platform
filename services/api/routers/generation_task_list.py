@@ -46,7 +46,7 @@ from services.project_access import (
     check_project_write_access_async,
     check_user_can_edit_project_async,
     can_read_all_task_content_async,
-    enforce_project_write_window_async,
+    enforce_tasks_write_window_async,
 )
 
 
@@ -740,7 +740,10 @@ async def start_generation(
 
     # Timed access window: no generation runs outside [start, end] for the
     # access group (editors exempt). No-op when the project has no window.
-    await enforce_project_write_window_async(db, current_user, project)
+    # With per-task windows every task the run touches must be open.
+    await enforce_tasks_write_window_async(
+        db, current_user, project, request.task_ids or None
+    )
 
     # Which org's keys the run may spend: resolved from the project and the
     # caller's memberships (services/shared/org_resolution.py), the same

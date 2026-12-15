@@ -36,7 +36,7 @@ async function validateInfrastructure(
     console.log(`Health check attempt ${attempt}/${maxRetries}...`)
 
     try {
-      // The API's own /health reports redis, database and celery_workers.
+      // The API's own /health reports redis and database.
       // `${baseURL}/api/health` is the Next.js route, which carries backend
       // fields only when API_BASE_URL is set, so reading Redis from it always
       // printed FAIL on the test stack.
@@ -50,14 +50,14 @@ async function validateInfrastructure(
           const healthResponse = await page.request.get(healthUrl, {
             timeout: 10000,
           })
-          // /health answers 503 with the same body when Redis or the database
-          // is down, so the fields are read whatever the status.
+          // /health answers 503 with the same body when the database is down,
+          // so the fields are read whatever the status.
           const healthData = await healthResponse.json().catch(() => ({}))
           result.database = healthData.database === 'connected'
           result.redis = healthData.redis === 'connected'
           if (healthResponse.ok()) result.api = true
           console.log(
-            `  API: ${healthResponse.ok() ? 'OK' : `HTTP ${healthResponse.status()}`}, DB: ${result.database ? 'OK' : 'FAIL'}, Redis: ${result.redis ? 'OK' : 'FAIL'}, workers: ${healthData.celery_workers ?? 'unknown'}`,
+            `  API: ${healthResponse.ok() ? 'OK' : `HTTP ${healthResponse.status()}`}, DB: ${result.database ? 'OK' : 'FAIL'}, Redis: ${result.redis ? 'OK' : 'FAIL'}`,
           )
         } catch (error) {
           console.log(

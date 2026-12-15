@@ -601,7 +601,7 @@ workerPools:
         memory: 256Mi
 
 # Celery beat scheduler (deployment-beat.yaml). Single-replica process that
-# fires the periodic schedule in tasks.py (app.conf.beat_schedule), e.g.
+# fires the periodic schedule in worker_celery.py (app.conf.beat_schedule), e.g.
 # recompute-aggregates. Reuses the workers image + env. Keep replicas at 1
 # (enforced in the template) — a second beat double-dispatches every
 # scheduled task. Lightweight: it only dispatches tasks to the broker; the
@@ -884,7 +884,7 @@ minio:
   # IMPORT_UPLOAD_MAX_BYTES on api and workers: the presigned policy's
   # content-length-range and the cloud-import check. 5 GiB is the
   # single-upload maximum of S3; a larger value is lowered to it. MinIO refuses
-  # every import upload while its free space is below this (/health reports
+  # every import upload while its free space is below this (/health/deep reports
   # low_free_space), and the proxy in front of publicHost must let an upload
   # of this size finish (infra/k3s/traefik-config.yaml).
   importUploadMaxBytes: 5368709120

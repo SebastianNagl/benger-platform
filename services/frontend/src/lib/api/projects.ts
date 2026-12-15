@@ -17,6 +17,7 @@ import {
   ProjectUpdate,
   Task,
   TaskAssignment,
+  TaskSchedule,
 } from '@/types/labelStudio'
 
 // Manual and background saves share an ordered stream per task. Otherwise an
@@ -1288,6 +1289,19 @@ export const projectsAPI = {
     return apiClient.patch(`/projects/${projectId}/tasks/${taskId}`, {
       title,
     })
+  },
+
+  /**
+   * Set a task's schedule (project editors, flag task_schedules): its own
+   * access window and time limit, or null modes to inherit the project's.
+   * The response carries the stored values and the effective ones.
+   */
+  updateTaskSchedule: async (
+    projectId: string,
+    taskId: string,
+    schedule: TaskSchedule,
+  ): Promise<Partial<Task> & { id: string }> => {
+    return apiClient.patch(`/projects/${projectId}/tasks/${taskId}`, schedule)
   },
 
   /**

@@ -95,3 +95,11 @@ ENTRYPOINT ["/sbin/tini", "--"]
 
 # Start the application with our custom entrypoint
 CMD ["/usr/local/bin/docker-entrypoint.sh"]
+
+# Default healthcheck for a container started from this image without one of
+# its own: /api/health answers from the Next.js server without rendering a
+# page or calling the API. The compose files set theirs, Kubernetes ignores
+# this one and runs the chart's probes; scripts/check_healthchecks.py keeps all
+# of them on the same targets.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+    CMD ["curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:3000/api/health"]

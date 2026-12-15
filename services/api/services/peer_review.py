@@ -211,14 +211,21 @@ def _attachment_roles(membership_rows, group_role_rows) -> Dict[str, Optional[st
     return {user_id: best_role(found) for user_id, found in roles.items()}
 
 
-def _members_reach_project(project, now: datetime) -> bool:
+def _members_reach_project(
+    project, now: datetime, started: Optional[bool] = None
+) -> bool:
     """Do the attachments' ANNOTATOR members reach the project at all? Not on
     a private project (creator-only), and on an exam or deck only once its
-    window has started (the participant rule)."""
+    window has started (the participant rule). ``started``: the database's
+    answer to "has some task's effective window started" (per-task windows,
+    ``project_window.project_task_started_sql``); None reads the project's
+    own window."""
     if getattr(project, "is_private", False):
         return False
     if getattr(project, "kind", None) not in _WINDOWED_KINDS:
         return True
+    if started is not None:
+        return bool(started)
     start = getattr(project, "window_start_at", None)
     if start is None:
         return True
@@ -233,6 +240,14 @@ def _public_submitters_count(project) -> bool:
     ) == "ANNOTATOR"
 
 
+def _build_select_task_started(project_id: str):
+    """Whether some task of the project may be read now (its own or the
+    inherited window has started), the participant rule's "started"."""
+    from project_window import project_task_started_sql
+
+    return select(project_task_started_sql(Project)).where(Project.id == project_id)
+
+
 def _combine_candidates(
     project,
     member_roles: Dict[str, Optional[str]],
@@ -240,6 +255,7 @@ def _combine_candidates(
     entitled_ids: Iterable,
     submitter_ids: Iterable,
     now: datetime,
+    started: Optional[bool] = None,
 ) -> Set[str]:
     """Pure: the peer pool before the account filter. Anyone the attachments
     give a staff role, and the creator, are staff and never peers."""
@@ -247,7 +263,7 @@ def _combine_candidates(
     if getattr(project, "created_by", None):
         staff.add(str(project.created_by))
     pool: Set[str] = set()
-    if _members_reach_project(project, now):
+    if _members_reach_project(project, now, started):
         pool |= {u for u, role in member_roles.items() if role == "ANNOTATOR"}
     pool |= {str(u) for u in share_ids if u}
     pool |= {str(u) for u in entitled_ids if u}
@@ -287,6 +303,7 @@ def peer_candidate_ids(
         db.execute(_build_select_entitled_ids(project_id)).scalars().all(),
         submitters,
         datetime.now(timezone.utc),
+        db.execute(_build_select_task_started(project_id)).scalar(),
     )
     ids = _wanted(pool, user_ids)
     if not ids:
@@ -318,6 +335,7 @@ async def peer_candidate_ids_async(
         (await db.execute(_build_select_entitled_ids(project_id))).scalars().all(),
         submitters,
         datetime.now(timezone.utc),
+        (await db.execute(_build_select_task_started(project_id))).scalar(),
     )
     ids = _wanted(pool, user_ids)
     if not ids:

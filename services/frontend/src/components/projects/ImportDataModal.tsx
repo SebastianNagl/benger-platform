@@ -336,6 +336,15 @@ export function ImportDataModal({
         )
       } else {
         addToast(t('projects.data.importSuccess'), 'success')
+        const skippedSchedules = result.skipped_task_schedules?.length || 0
+        if (skippedSchedules > 0) {
+          addToast(
+            t('projects.list.importSkippedTaskSchedules', {
+              count: skippedSchedules,
+            }),
+            'warning',
+          )
+        }
       }
 
       // Reset state

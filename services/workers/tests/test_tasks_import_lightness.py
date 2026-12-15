@@ -2,8 +2,8 @@
 
 The beat scheduler and the API import the Celery app (``from tasks import app``)
 but never compute neural metrics. The beat pod is sized as a tiny scheduler
-(300m CPU / 384Mi) that holds exactly that one import, and the worker pools'
-probes re-import it inside their pods.
+(300m CPU / 384Mi) that holds exactly that one import, and every worker pool
+imports it at startup (its probes used to re-import it on every run).
 
 If importing ``tasks`` eagerly drags in the neural ML stack (torch, spacy,
 transformers, sentence-transformers, bert_score — ~7s + ~500Mi), the probes
@@ -35,6 +35,10 @@ HEAVY = ("torch", "spacy", "transformers", "sentence_transformers", "bert_score"
 # torch pulled in.
 BEAT_APP_IMPORT_BUDGET_MIB = 288
 
+# Modules a fresh `import tasks` adds to sys.modules: ~4,100 on 2026-12-15
+# without the extended overlay, ~4,150 with it.
+TASKS_IMPORT_MODULE_BUDGET = 4400
+
 
 def _fresh_import(code: str) -> subprocess.CompletedProcess:
     # Mirror this process's import path so `import tasks` resolves identically.
@@ -64,6 +68,29 @@ def test_import_tasks_does_not_eagerly_load_neural_ml():
     )
 
 
+def test_import_tasks_module_count_stays_within_budget():
+    """Every process that imports the app pays for each module it pulls in:
+    beat and every worker pool at startup, and any probe or operator command
+    pointed at ``-A tasks`` (a probe that did so cost about 5 CPU-seconds per
+    run). The count is a stable proxy for that work, unlike CPU time, which
+    varies with the machine. Lower the budget when the import gets lighter."""
+    budget = TASKS_IMPORT_MODULE_BUDGET
+    code = (
+        "import sys; before = set(sys.modules); import tasks; "
+        "print('ADDED=%d' % len(set(sys.modules) - before))"
+    )
+    result = _fresh_import(code)
+    assert (
+        result.returncode == 0
+    ), f"stdout: {result.stdout}\nstderr: {result.stderr[-2000:]}"
+    added = int(result.stdout.rsplit("ADDED=", 1)[1].split()[0])
+    assert added <= budget, (
+        f"`import tasks` now loads {added} modules, above the budget of {budget}. Keep the "
+        "new import lazy (inside the function or task that needs it), or raise "
+        "TASKS_IMPORT_MODULE_BUDGET if the module really has to load with the app."
+    )
+
+
 def test_import_tasks_stays_within_the_beat_memory_budget():
     """Beat holds one import of the app in its 384Mi limit (~200 MiB peak RSS
     on 2026-12-13, with both overlays). A module that makes the import much
@@ -78,7 +105,9 @@ def test_import_tasks_stays_within_the_beat_memory_budget():
         "print('PEAK_MIB=%d' % (int(hwm.split()[1]) // 1024))"
     )
     result = _fresh_import(code)
-    assert result.returncode == 0, f"stdout: {result.stdout}\nstderr: {result.stderr[-2000:]}"
+    assert (
+        result.returncode == 0
+    ), f"stdout: {result.stdout}\nstderr: {result.stderr[-2000:]}"
     peak = int(result.stdout.rsplit("PEAK_MIB=", 1)[1].split()[0])
     assert peak <= budget, (
         f"`import tasks` peaked at {peak} MiB RSS, above the {budget} MiB the beat container "
