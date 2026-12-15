@@ -5,7 +5,6 @@ import {
   LogoCarousel,
   type LogoCarouselItem,
 } from '@/components/shared/LogoCarousel'
-import { LogoPlate } from '@/components/shared/LogoPlate'
 import { ShowAllToggle } from '@/components/shared/ShowAllToggle'
 import { useI18n } from '@/contexts/I18nContext'
 import { UserIcon } from '@heroicons/react/24/outline'
@@ -20,13 +19,6 @@ interface TeamMember {
   image?: string
 }
 
-interface NetworkPartner {
-  name: string
-  description: string
-  url: string
-  logo?: string
-}
-
 // The first two rows (six cards) show by default, so the order of
 // `landing.people.members` in the locale files decides who is visible
 // before "show all".
@@ -39,8 +31,6 @@ export function PeopleSection() {
   const list = t('landing.people.members') as unknown as TeamMember[]
   const members = Array.isArray(list) ? list.filter((m) => m?.name) : []
   const visibleMembers = showAll ? members : members.slice(0, COLLAPSED_COUNT)
-  const network = t('landing.people.network') as unknown as NetworkPartner[]
-  const networkPartners = Array.isArray(network) ? network : []
   // Institutions where at least one chair, institute or lecturer uses
   // BenGER; the wording above the carousel must not imply that the whole
   // university adopted it.
@@ -97,10 +87,7 @@ export function PeopleSection() {
   )
 
   return (
-    <section
-      id="people"
-      className="flex min-h-screen scroll-mt-14 items-center py-16 sm:py-24"
-    >
+    <section id="people" className="scroll-mt-14 py-16 sm:py-24">
       <div className="mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="text-center">
           <h2 className="text-3xl font-bold tracking-tight text-zinc-900 sm:text-4xl dark:text-white">
@@ -129,65 +116,25 @@ export function PeopleSection() {
           />
         )}
 
-        {/* Network partners — same block, logo cards below the people. */}
-        <div className="mt-12">
-          <h3 className="text-sm font-medium tracking-wide text-zinc-500 uppercase dark:text-zinc-400">
-            {t('landing.people.networkTitle')}
-          </h3>
-          <div className="mt-4 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
-            {networkPartners.map((partner, i) => (
-              <Card key={i} className="flex flex-col items-center p-6">
-                <div className="mb-4 flex h-16 w-full items-center justify-center">
-                  {partner.logo ? (
-                    <LogoPlate
-                      name={partner.name}
-                      logo={partner.logo}
-                      alt={`${partner.name} Logo`}
-                    />
-                  ) : (
-                    <div className="h-12 w-12 rounded bg-zinc-200 dark:bg-zinc-700" />
-                  )}
-                </div>
-                <h4 className="text-center font-semibold text-zinc-900 dark:text-white">
-                  {partner.url ? (
-                    <a
-                      href={partner.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="hover:text-emerald-600 dark:hover:text-emerald-400"
-                    >
-                      {partner.name}
-                    </a>
-                  ) : (
-                    partner.name
-                  )}
-                </h4>
-                <p className="mt-2 text-center text-sm text-zinc-600 dark:text-zinc-400">
-                  {partner.description}
-                </p>
-              </Card>
-            ))}
-          </div>
-          {institutions.length > 0 && (
-            <div className="mt-12">
-              <h3
-                id="institutions-title"
-                className="text-sm font-medium tracking-wide text-zinc-500 uppercase dark:text-zinc-400"
-              >
-                {t('landing.people.institutionsTitle')}
-              </h3>
-              <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">
-                {t('landing.people.institutionsNote')}
-              </p>
-              <div className="mt-4">
-                <LogoCarousel
-                  items={institutions}
-                  labelledBy="institutions-title"
-                />
-              </div>
+        {institutions.length > 0 && (
+          <div className="mt-12">
+            <h3
+              id="institutions-title"
+              className="text-sm font-medium tracking-wide text-zinc-500 uppercase dark:text-zinc-400"
+            >
+              {t('landing.people.institutionsTitle')}
+            </h3>
+            <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">
+              {t('landing.people.institutionsNote')}
+            </p>
+            <div className="mt-4">
+              <LogoCarousel
+                items={institutions}
+                labelledBy="institutions-title"
+              />
             </div>
-          )}
-        </div>
+          </div>
+        )}
       </div>
     </section>
   )

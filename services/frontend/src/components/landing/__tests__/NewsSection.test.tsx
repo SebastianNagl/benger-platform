@@ -68,10 +68,13 @@ describe('NewsSection', () => {
       ).toBeInTheDocument()
     })
 
-    it('renders section with min-h-screen', () => {
+    it('fits its content instead of filling the viewport', () => {
       const { container } = render(<NewsSection />)
       const section = container.querySelector('#news')
-      expect(section).toHaveClass('min-h-screen')
+      // A full-viewport minimum stretched the three collapsed entries into
+      // empty space above and below; the padding matches the other sections.
+      expect(section).not.toHaveClass('min-h-screen')
+      expect(section).toHaveClass('py-16', 'sm:py-24')
     })
 
     it('renders alternate background for visual separation', () => {
