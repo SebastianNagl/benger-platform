@@ -532,7 +532,8 @@ questionnaire, reading the old section only for answers
 - **Export**: needs the effective role ORG_ADMIN or CONTRIBUTOR on the
   project, the roles that see unblinded task data (annotators cannot export).
   A project with a timed access window cannot be exported by non-editors
-  before the window opens.
+  before the window opens; with own task windows, not while any exported
+  task's window is still upcoming.
 - **Import into an existing project** (nested or merge import): needs edit
   rights on the project: its creator, a superadmin, or a CONTRIBUTOR or
   ORG_ADMIN of an organisation it is attached to. Visitors of a public project
