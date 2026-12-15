@@ -571,15 +571,25 @@ def recompute_llm_leaderboard_scores(db: Session) -> int:
 
     Every number comes from ONE scan of the metric values and ONE scan of
     the counters (`_recompute_cells`), not from a scan per (scope, period)
-    and per period: each value is coerced once and then counted into every
-    (period, scope) and (period, project) group its run belongs to. Each
-    group aggregates exactly the values the scan of its own run set did
-    (`_aggregate_leaderboard_rows` for a scope, `_project_cells` for the
-    projects), so the rows are the same; only the order in which Postgres
-    adds up floats may differ.
+    and per period, and both read the narrow mirror
+    `task_evaluation_metric_keys` instead of de-TOASTing every metrics blob
+    of `task_evaluations`. Each value is coerced once and then counted into
+    every (period, scope) and (period, project) group its run belongs to.
+    Each group aggregates exactly the values the scan of its own run set
+    does (`_aggregate_leaderboard_rows` for a scope, `_project_cells` for
+    the projects), so the rows are the same, with exact sums.
+
+    Skipped (0, the previous rows stay) while migration 138 is still filling
+    the mirror, like `recompute_project_summaries`.
 
     Returns the number of rows written across both.
     """
+    if not _metric_keys_filled(db):
+        logger.warning(
+            "recompute_llm_leaderboard_scores: task_evaluation_metric_keys is "
+            "still being filled (migration 138); keeping the previous rows"
+        )
+        return 0
     now = datetime.now(timezone.utc)
     db.execute(
         text("SELECT pg_advisory_xact_lock(:key)"),
@@ -700,7 +710,6 @@ def _recompute_cells(db: Session) -> _RecomputeCells:
         return cells
     stats_sql = text(_recompute_stats_sql()).bindparams(
         run_ids=run_ids,
-        eval_types=None,
         gp_bases=list(GRADE_POINT_LIFT_BASES),
         **targets,
     )
@@ -924,11 +933,7 @@ def _eval_run_ids_for_scope(
 
 
 def _leaderboard_src_sql(
-    bucket_expr: str,
-    *,
-    model_filter: bool = False,
-    by_project: bool = False,
-    by_run: bool = False,
+    bucket_expr: str, *, model_filter: bool = False, by_project: bool = False
 ) -> str:
     """Inner `src` subquery of the leaderboard aggregation: one row per
     (bucket, metric_key, raw jsonb value).
@@ -939,9 +944,8 @@ def _leaderboard_src_sql(
     `g.model_id = :model_id` to both branches (the `:model_id` bind only
     exists in that case, so callers must not bind it otherwise).
     `by_project=True` also emits `er.project_id AS project_id`, for the
-    per-(model, project) statistics. `by_run=True` also emits
-    `te.evaluation_id AS run_id`, for the recompute's fan-out of each value
-    into the groups of its run (`_recompute_stats_sql`).
+    per-(model, project) statistics. The hourly recompute reads the same
+    rows from the mirror (`_recompute_src_sql`); keep the two in step.
 
     The UNION ALL branch synthesises a `<base>_grade_points` triple per row
     from `metrics.<base>.details.grade_points`, for every base metric whose
@@ -975,13 +979,11 @@ def _leaderboard_src_sql(
         if model_filter
         else ""
     )
-    extra_cols = ("er.project_id AS project_id," if by_project else "") + (
-        "te.evaluation_id AS run_id," if by_run else ""
-    )
+    project_col = "er.project_id AS project_id," if by_project else ""
     return f"""
             SELECT
                 {bucket_expr} AS bucket,
-                {extra_cols}
+                {project_col}
                 kv.key   AS metric_key,
                 kv.value AS metric_val
             FROM task_evaluations te
@@ -1003,7 +1005,7 @@ def _leaderboard_src_sql(
 
             SELECT
                 {bucket_expr} AS bucket,
-                {extra_cols}
+                {project_col}
                 gp.base || '_grade_points' AS metric_key,
                 te.metrics::jsonb->gp.base->'details'->'grade_points' AS metric_val
             FROM task_evaluations te
@@ -1113,6 +1115,52 @@ _RECOMPUTE_TARGETS_SQL = """
 """
 
 
+def _recompute_src_sql() -> str:
+    """The `src` rows of the recompute (one per run, model, metric and raw
+    jsonb value), the `_leaderboard_src_sql` of every completed run read
+    from the narrow mirror `task_evaluation_metric_keys` instead of the
+    TOASTed `task_evaluations.metrics`.
+
+    The two give the same rows: `metrics_lite` keeps every top-level key
+    and every value the coercion reads (it drops only `details`, `method`,
+    `raw` and `justification` of a metric object, which
+    `_sql_coerce_metric_value` never looks at; a non-object metrics column
+    becomes `{}`), and `detail_grade_points` holds exactly the numeric
+    `details.grade_points` the grade-point lift reads (migration 194).
+    `metric_keys` holds the top-level keys, for the lift's "no flat key"
+    rule. The trigger on `task_evaluations` keeps the mirror in step for
+    every writer.
+    """
+    return f"""
+            SELECT
+                g.model_id       AS bucket,
+                mk.evaluation_id AS run_id,
+                kv.key           AS metric_key,
+                kv.value         AS metric_val
+            FROM task_evaluation_metric_keys mk
+            JOIN generations g ON g.id = mk.generation_id
+            CROSS JOIN LATERAL jsonb_each(mk.metrics_lite) AS kv
+            WHERE mk.evaluation_id = ANY(:run_ids)
+              AND mk.generation_id IS NOT NULL
+              AND kv.key NOT IN ({_EXCLUDED_METRICS_SQL})
+
+            UNION ALL
+
+            SELECT
+                g.model_id       AS bucket,
+                mk.evaluation_id AS run_id,
+                gp.base || '_grade_points'           AS metric_key,
+                mk.detail_grade_points -> gp.base    AS metric_val
+            FROM task_evaluation_metric_keys mk
+            JOIN generations g ON g.id = mk.generation_id
+            CROSS JOIN unnest(CAST(:gp_bases AS text[])) AS gp(base)
+            WHERE mk.evaluation_id = ANY(:run_ids)
+              AND mk.generation_id IS NOT NULL
+              AND mk.detail_grade_points ? gp.base
+              AND NOT (mk.metric_keys ? (gp.base || '_grade_points'))
+    """
+
+
 def _recompute_stats_sql() -> str:
     """The recompute's single scan of the metric values.
 
@@ -1145,7 +1193,7 @@ def _recompute_stats_sql() -> str:
                     src.metric_key,
                     {_LEADERBOARD_VALUE_SQL} AS v
                 FROM (
-                {_leaderboard_src_sql("g.model_id", by_run=True)}
+                {_recompute_src_sql()}
                 ) AS src
                 OFFSET 0
             ) AS coerced
@@ -1216,26 +1264,26 @@ def _recompute_rollup_sql() -> str:
             GROUP BY run_id
         ), per_run AS (
             SELECT
-                te.evaluation_id AS run_id,
-                g.model_id       AS bucket,
-                COUNT(te.id)     AS samples
-            FROM task_evaluations te
-            JOIN generations g ON g.id = te.generation_id
-            WHERE te.evaluation_id = ANY(:run_ids)
-              AND te.generation_id IS NOT NULL
-            GROUP BY te.evaluation_id, g.model_id
+                mk.evaluation_id             AS run_id,
+                g.model_id                   AS bucket,
+                COUNT(mk.task_evaluation_id) AS samples
+            FROM task_evaluation_metric_keys mk
+            JOIN generations g ON g.id = mk.generation_id
+            WHERE mk.evaluation_id = ANY(:run_ids)
+              AND mk.generation_id IS NOT NULL
+            GROUP BY mk.evaluation_id, g.model_id
         ), per_project_generation AS (
             SELECT
                 g.model_id AS bucket,
-                te.generation_id,
+                mk.generation_id,
                 rf.project_id,
                 {gen_flag_cols}
-            FROM task_evaluations te
-            JOIN generations g ON g.id = te.generation_id
-            JOIN run_flags rf ON rf.run_id = te.evaluation_id
-            WHERE te.evaluation_id = ANY(:run_ids)
-              AND te.generation_id IS NOT NULL
-            GROUP BY g.model_id, te.generation_id, rf.project_id
+            FROM task_evaluation_metric_keys mk
+            JOIN generations g ON g.id = mk.generation_id
+            JOIN run_flags rf ON rf.run_id = mk.evaluation_id
+            WHERE mk.evaluation_id = ANY(:run_ids)
+              AND mk.generation_id IS NOT NULL
+            GROUP BY g.model_id, mk.generation_id, rf.project_id
         ), per_generation AS (
             SELECT bucket, generation_id, {scope_gen_cols}
             FROM per_project_generation

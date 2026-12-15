@@ -1,15 +1,18 @@
-"""The hourly leaderboard recompute reads task_evaluations once, with the same numbers.
+"""The hourly leaderboard recompute scans the slim mirror twice, with the same numbers.
 
 `recompute_llm_leaderboard_scores` used to scan task_evaluations once per
 (scope, period) for the leaderboard and once per period for the per-project
 statistics, each time for the metric values (de-TOASTing every metrics blob)
 and again for the counters: 24 scans an hour with the `tum` scope. It now
 coerces every value once and counts it into each (period, scope) and
-(period, project) group of its run, in one stats scan and one counter scan.
+(period, project) group of its run, in one stats scan and one counter scan,
+both of the narrow mirror `task_evaluation_metric_keys` (`metrics_lite` and
+the `detail_grade_points` of migration 194).
 
 These tests pin both halves of that change:
 
-* the cost: exactly two statements of a recompute read task_evaluations;
+* the cost: no statement of a recompute reads task_evaluations, and exactly
+  two read the mirror;
 * the numbers: every row the recompute writes equals what the direct scan
   of that group's run set (`_aggregate_leaderboard_rows` for a scope,
   `_project_cells` for the projects) computes, for every scope and period,
@@ -18,7 +21,9 @@ These tests pin both halves of that change:
   runs, the period windows) and of the values (strings, objects, the
   grade-point lift, noise and excluded keys, non-finite and boolean values,
   rows without metrics, constant and single-value buckets, a generation
-  evaluated by several runs and by runs of different projects).
+  evaluated by several runs and by runs of different projects). The direct
+  scans read task_evaluations, so the equality also pins that the mirror
+  gives the same values as the metrics blob.
 """
 
 from __future__ import annotations
@@ -321,28 +326,31 @@ def _assert_rows_equal(stored, direct):
             assert got[counter] == expected[counter], (cell, counter)
 
 
-def _count_task_evaluation_scans(db: Session):
-    """Record every statement that reads task_evaluations."""
-    statements = []
+def _record_scans(db: Session):
+    """Record every statement that reads task_evaluations or its mirror."""
+    scans = {"task_evaluations": [], "mirror": []}
 
     def record(conn, cursor, statement, parameters, context, executemany):
         if "task_evaluations" in statement:
-            statements.append(statement)
+            scans["task_evaluations"].append(statement)
+        if "FROM task_evaluation_metric_keys mk" in statement:
+            scans["mirror"].append(statement)
 
     event.listen(db.connection(), "before_cursor_execute", record)
-    return statements
+    return scans
 
 
-class TestRecomputeReadsTaskEvaluationsOnce:
+class TestRecomputeScansTheMirrorTwice:
     @pytest.mark.parametrize("tum", [True, False], ids=["tum-scope", "gate-lifted"])
     def test_two_scans_per_recompute(self, test_db, world, monkeypatch, tum):
         if not tum:
             monkeypatch.setattr(aggregate_summaries, "_TUM_SCOPE_ORG_IDS", ())
-        scans = _count_task_evaluation_scans(test_db)
+        scans = _record_scans(test_db)
         recompute_llm_leaderboard_scores(test_db)
-        # One scan of the metric values, one of the counters, for every
-        # scope, period and project together.
-        assert len(scans) == 2, scans
+        # No metrics blob is read; one scan of the metric values, one of the
+        # counters, for every scope, period and project together.
+        assert scans["task_evaluations"] == []
+        assert len(scans["mirror"]) == 2, scans["mirror"]
 
 
 class TestRecomputeRowsEqualTheDirectScans:
