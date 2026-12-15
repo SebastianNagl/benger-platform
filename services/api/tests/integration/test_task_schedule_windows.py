@@ -570,6 +570,47 @@ async def test_bulk_guards_are_all_or_nothing_for_the_access_group(async_test_db
 
 @pytest.mark.integration
 @pytest.mark.asyncio
+async def test_export_guard_asks_the_readiness_hook_with_task_windows(async_test_db):
+    """Exports of tasks whose own windows let them be read still answer
+    exam_not_ready while the overlay readiness hook keeps the exam closed,
+    as the single-task and collection guards do; editors stay exempt."""
+    from services.project_access import (
+        EXAM_NOT_READY_CODE,
+        enforce_tasks_all_readable,
+        enforce_tasks_all_readable_async,
+    )
+    from tests.integration.test_exam_open_block import _extended, _Hook
+
+    db = async_test_db
+    w = await _world(db, "none")
+    p, covered = w.project, [w.tasks["open"].id, w.tasks["closed"].id]
+
+    def sync_refusal(user):
+        def run(sync_db):
+            try:
+                enforce_tasks_all_readable(sync_db, user, p, covered)
+            except HTTPException as exc:
+                return exc.detail["code"]
+            return None
+
+        return db.run_sync(run)
+
+    assert await _refusal(enforce_tasks_all_readable_async(db, w.annotator, p, covered)) is None
+    with _extended(_Hook(block={"reason": "rubric_missing"})):
+        assert await _refusal(
+            enforce_tasks_all_readable_async(db, w.annotator, p, covered)
+        ) == EXAM_NOT_READY_CODE
+        assert await sync_refusal(w.annotator) == EXAM_NOT_READY_CODE
+        assert await _refusal(enforce_tasks_all_readable_async(db, w.owner, p, covered)) is None
+        assert await sync_refusal(w.owner) is None
+        # An upcoming task still answers with its own window first.
+        assert await _refusal(
+            enforce_tasks_all_readable_async(db, w.annotator, p, [w.tasks["upcoming"].id])
+        ) == "task_window_upcoming"
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
 async def test_guards_without_task_windows_keep_the_project_rule(async_test_db):
     """A project none of whose tasks has its own window answers exactly as
     the project guards always did."""

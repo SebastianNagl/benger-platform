@@ -2754,7 +2754,8 @@ async def enforce_tasks_write_window_async(
 
 def enforce_tasks_all_readable(db: Session, user, project, task_ids=None) -> None:
     """Exports of a non-editor: refused when any task they cover
-    (``task_ids``, else every task of the project) is still hidden. Without
+    (``task_ids``, else every task of the project) is still hidden, or when
+    the readiness hook (``exam_open_block``) keeps the exam closed. Without
     own task windows, the project read guard."""
     if not project_has_task_windows(db, project):
         enforce_project_read_window(db, user, project)
@@ -2762,7 +2763,11 @@ def enforce_tasks_all_readable(db: Session, user, project, task_ids=None) -> Non
     blocking = db.execute(
         _build_select_blocking_tasks(project.id, task_ids, write=False)
     ).scalar_one_or_none()
-    refusal = _blocking_refusal(project, blocking, write=False) if blocking else None
+    if blocking:
+        refusal = _blocking_refusal(project, blocking, write=False)
+    else:
+        block = exam_open_block(db, user, project)
+        refusal = _exam_not_ready_403(project, block) if block is not None else None
     if refusal is None or _is_window_editor(db, user, project):
         return
     raise refusal
@@ -2778,7 +2783,11 @@ async def enforce_tasks_all_readable_async(
     blocking = (
         await db.execute(_build_select_blocking_tasks(project.id, task_ids, write=False))
     ).scalar_one_or_none()
-    refusal = _blocking_refusal(project, blocking, write=False) if blocking else None
+    if blocking:
+        refusal = _blocking_refusal(project, blocking, write=False)
+    else:
+        block = await exam_open_block_async(db, user, project)
+        refusal = _exam_not_ready_403(project, block) if block is not None else None
     if refusal is None or await _is_window_editor_async(db, user, project):
         return
     raise refusal
