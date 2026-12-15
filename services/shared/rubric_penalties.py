@@ -24,7 +24,11 @@ The document::
           "knockout": false,        # true: a cardinal error, the exam
                                     # is not passed
           "boundary": "...",        # optional: where the line does NOT apply
-          "hints": ["..."]          # optional: how to recognise the mistake
+          "hints": ["..."],         # optional: how to recognise the mistake
+          "anchor": {               # optional: the step the mistake is
+            "step_key": "s02_...",  # judged at; null = the whole case
+            "step_title": "..."     # that step's title, for display
+          }
         }
       ]
     }
@@ -32,11 +36,22 @@ The document::
 A line deducts points or is a cardinal error or both; a line that does
 neither is refused. Keys are kept across edits (a line without one gets the next free
 ``p<n>``), because a grading records the key of every line it applied.
+An anchored line deducts from the sheet total like a case-wide one; the
+anchor only says at which step of the outline the mistake is judged and
+shown. Step keys follow from the steps' titles and positions, so when the
+outline changes the anchors are re-pointed by the step's title
+(:func:`reanchor_penalties`); an anchor whose step is gone is refused,
+never dropped or moved.
 
 Applying penalties (:func:`apply_penalties`) takes the grader's decision
 per line (applied or not, the points of an ``up_to`` line, and a reason,
 which every applied line needs: a deduction is a grading decision the
-candidate is owed the reason for). :func:`grade_with_penalties` then computes
+candidate is owed the reason for). The AI may propose a decision
+(``source`` "ai"): a proposal stays "proposed", deducts nothing and fails
+nothing until a person confirms it (``state`` "confirmed", ``confirmed_by``);
+a person's own decision is confirmed when it is made. The grading counts
+the open proposals (``proposals_pending``), so a writer can hold it for the
+check. :func:`grade_with_penalties` then computes
 the grading: the step points (gross), minus the applied points, and for an
 applied cardinal error minus exactly as many further points as bring the
 score to the highest score the sheet's Notenschlüssel grades one below the
@@ -49,8 +64,8 @@ reader of the total keeps reading the number the grade was computed from;
 an answer with a cardinal error never passes.
 
 This module is never imported by ``rubric_structure`` or the judge modules
-(``ml_evaluation``): the AI judge does not see or apply penalties, people
-do. It may import ``rubric_structure``; nothing it does changes how a sheet
+(``ml_evaluation``): the AI judge does not see or apply penalties; what the
+AI proposes only counts once a person confirmed it. It may import ``rubric_structure``; nothing it does changes how a sheet
 without penalties grades.
 """
 
@@ -59,12 +74,14 @@ from __future__ import annotations
 import math
 import re
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Mapping, Optional
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from rubric_structure import (
     effective_grade_scale,
     format_points,
     grade_for_rubric,
+    iter_steps,
+    normalize_structure,
     resolve_grade_scale,
 )
 
@@ -73,6 +90,7 @@ PENALTY_MODES = ("fixed", "up_to")
 DEFAULT_PENALTY_MODE = "fixed"
 PENALTY_SOURCES = ("human", "ai")
 DEFAULT_PENALTY_SOURCE = "human"
+PENALTY_STATES = ("proposed", "confirmed")
 
 MAX_PENALTY_LINES = 50
 MAX_PENALTY_POINTS = 1000
@@ -82,13 +100,32 @@ MAX_PENALTY_HINTS = 20
 MAX_PENALTY_HINT_LEN = 1000
 MAX_PENALTY_REASON_LEN = 2000
 MAX_PENALTY_EVIDENCE_LEN = 2000
+MAX_PENALTY_CONFIRMED_BY_LEN = 255
 
 PENALTY_KEY_PATTERN = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")
 _GENERATED_KEY = re.compile(r"^p(\d+)$")
 
 _DOCUMENT_FIELDS = {"version", "lines"}
-_LINE_FIELDS = {"key", "text", "points", "mode", "knockout", "boundary", "hints"}
-_DECISION_FIELDS = {"applied", "points", "reason", "evidence", "source"}
+_LINE_FIELDS = {
+    "key",
+    "text",
+    "points",
+    "mode",
+    "knockout",
+    "boundary",
+    "hints",
+    "anchor",
+}
+_ANCHOR_FIELDS = {"step_key", "step_title"}
+_DECISION_FIELDS = {
+    "applied",
+    "points",
+    "reason",
+    "evidence",
+    "source",
+    "state",
+    "confirmed_by",
+}
 
 
 class PenaltyApplicationError(ValueError):
@@ -143,18 +180,36 @@ def _lines(document: Any) -> List[Any]:
     return lines if isinstance(lines, list) else []
 
 
+def _step_titles(structure: Any) -> Dict[str, str]:
+    """``{step key: step title}`` of a sheet's outline, with the keys
+    ``rubric_structure.normalize_structure`` gives its steps (none for a
+    sheet without an outline)."""
+    if not isinstance(structure, dict) or not isinstance(structure.get("nodes"), list):
+        return {}
+    return {
+        node["key"]: node["title"]
+        for node in iter_steps(normalize_structure(structure))
+    }
+
+
+def _title_match(title: Any) -> str:
+    return _text(title).casefold() if isinstance(title, str) else ""
+
+
 # ---------------------------------------------------------------------------
 # The penalty lines of a sheet
 # ---------------------------------------------------------------------------
 
 
-def validate_penalties(document: Any) -> List[str]:
+def validate_penalties(document: Any, structure: Any = None) -> List[str]:
     """Contract violations of a sheet's penalty document (``[]`` when valid).
 
     ``None`` (no penalties) is valid. Unknown fields are refused rather than
     dropped, so a client never believes it stored something the sheet does
-    not keep.
+    not keep. With the sheet's ``structure`` (its outline; ``{}`` for a
+    sheet without one), a line's ``anchor`` must name a step of it.
     """
+    steps = None if structure is None else _step_titles(structure)
     if document is None:
         return []
     if not isinstance(document, dict):
@@ -242,18 +297,87 @@ def validate_penalties(document: Any) -> List[str]:
                 errors.append(
                     f"{where}: a hint is longer than {MAX_PENALTY_HINT_LEN} characters"
                 )
+        errors.extend(_anchor_errors(where, line.get("anchor"), steps))
     return errors
 
 
-def normalize_penalties(document: Any) -> Optional[Dict[str, Any]]:
+def _anchor_errors(
+    where: str, anchor: Any, steps: Optional[Dict[str, str]]
+) -> List[str]:
+    """Violations of a line's ``anchor`` (``None``: the line is case-wide);
+    ``steps`` is the outline's ``{key: title}``, ``None`` when not checked."""
+    if anchor is None:
+        return []
+    if not isinstance(anchor, dict):
+        return [f"{where}: anchor must be an object naming a step"]
+    errors: List[str] = []
+    unknown = sorted(set(anchor) - _ANCHOR_FIELDS)
+    if unknown:
+        errors.append(f"{where}: anchor has unknown field(s) {', '.join(unknown)}")
+    title = anchor.get("step_title")
+    if title is not None and not isinstance(title, str):
+        errors.append(f"{where}: anchor step_title must be text")
+    elif isinstance(title, str) and len(title.strip()) > MAX_PENALTY_TEXT_LEN:
+        errors.append(
+            f"{where}: anchor step_title is longer than {MAX_PENALTY_TEXT_LEN} characters"
+        )
+    step_key = anchor.get("step_key")
+    if not isinstance(step_key, str) or not step_key.strip():
+        errors.append(f"{where}: anchor needs the step_key of a step")
+    elif steps is not None and step_key not in steps:
+        named = _text(title) if isinstance(title, str) else ""
+        step = f"{named!r} ({step_key})" if named else repr(step_key)
+        errors.append(
+            f"{where}: its step {step} is not a step of the outline; "
+            "anchor the line to another step or remove it"
+        )
+    return errors
+
+
+def reanchor_penalties(document: Any, structure: Any) -> Any:
+    """A copy of ``document`` whose anchors name steps of ``structure``.
+
+    Step keys are derived from the steps' titles and positions, so an edit
+    of the outline can change the key of the step a line is anchored to.
+    An anchor whose ``step_key`` still names a step is kept; otherwise it is
+    re-pointed to the one step whose title equals its ``step_title`` (case
+    and surrounding whitespace ignored). An anchor with no such step, or
+    more than one, is left as it is, so :func:`validate_penalties` refuses
+    it: an anchor is never dropped or moved to another step. Anything that
+    is not a valid anchor is left for the validation as well.
+    """
+    if not isinstance(document, dict) or not isinstance(document.get("lines"), list):
+        return document
+    steps = _step_titles(structure)
+    by_title: Dict[str, List[str]] = {}
+    for key, title in steps.items():
+        by_title.setdefault(_title_match(title), []).append(key)
+    lines: List[Any] = []
+    for line in document["lines"]:
+        anchor = line.get("anchor") if isinstance(line, dict) else None
+        if isinstance(anchor, dict) and anchor.get("step_key") not in steps:
+            matches = by_title.get(_title_match(anchor.get("step_title")), [])
+            if _title_match(anchor.get("step_title")) and len(matches) == 1:
+                line = {**line, "anchor": {**anchor, "step_key": matches[0]}}
+        lines.append(line)
+    return {**document, "lines": lines}
+
+
+def normalize_penalties(
+    document: Any, structure: Any = None
+) -> Optional[Dict[str, Any]]:
     """The stored form of a VALID penalty document (run
-    :func:`validate_penalties` first), or ``None`` when it has no lines.
+    :func:`validate_penalties` first, with the same ``structure``), or
+    ``None`` when it has no lines.
 
     Every line gets all fields with their defaults, trimmed texts and no
     empty hints; a line without a key gets the next free ``p<n>`` (after
     the highest ``p<n>`` in use, so a removed line's key is not handed to
-    a new line).
+    a new line). An anchored line's ``step_title`` is the title of its step
+    in ``structure``, so it always matches the outline; without a structure
+    the given title is kept, trimmed.
     """
+    steps = {} if structure is None else _step_titles(structure)
     lines = [line for line in _lines(document) if isinstance(line, dict)]
     if not lines:
         return None
@@ -272,6 +396,13 @@ def normalize_penalties(document: Any) -> Optional[Dict[str, Any]]:
             used.add(key)
             next_number += 1
         boundary = _text(line.get("boundary")) or None
+        anchor = line.get("anchor")
+        if isinstance(anchor, dict):
+            step_key = anchor["step_key"]
+            title = steps.get(step_key, anchor.get("step_title"))
+            anchor = {"step_key": step_key, "step_title": _text(title) or None}
+        else:
+            anchor = None
         out.append(
             {
                 "key": key,
@@ -281,6 +412,7 @@ def normalize_penalties(document: Any) -> Optional[Dict[str, Any]]:
                 "knockout": bool(line.get("knockout", False)),
                 "boundary": boundary,
                 "hints": [h.strip() for h in line.get("hints") or [] if h.strip()],
+                "anchor": anchor,
             }
         )
     return {"version": PENALTIES_VERSION, "lines": out}
@@ -289,16 +421,6 @@ def normalize_penalties(document: Any) -> Optional[Dict[str, Any]]:
 def penalty_lines(document: Any) -> List[Dict[str, Any]]:
     """The lines of a stored penalty document (``[]`` for ``None``)."""
     return [line for line in _lines(document) if isinstance(line, dict)]
-
-
-def has_penalties(document: Any) -> bool:
-    """Whether a sheet carries at least one penalty line."""
-    return bool(penalty_lines(document))
-
-
-def has_knockout(document: Any) -> bool:
-    """Whether any penalty line of a sheet is a knockout."""
-    return any(line.get("knockout") is True for line in penalty_lines(document))
 
 
 def penalties_equal(a: Any, b: Any) -> bool:
@@ -328,13 +450,6 @@ def penalties_without_guidance(document: Any) -> Any:
     }
 
 
-def total_penalty_points(document: Any) -> Any:
-    """The most a sheet's penalty lines can deduct together (their points)."""
-    return _points(
-        sum(float(line.get("points") or 0) for line in penalty_lines(document))
-    )
-
-
 # ---------------------------------------------------------------------------
 # Applying penalties to one answer
 # ---------------------------------------------------------------------------
@@ -345,32 +460,49 @@ class PenaltyOutcome:
     """What a grader's penalty decisions amount to for one answer.
 
     ``lines`` holds one entry per penalty line of the sheet, applied or not,
-    in the sheet's order: ``{key, text, mode, max_points, knockout,
-    applied, points, knockout_points, reason, evidence, source}``,
-    ``points`` being what the line deducts (0 when not applied) and
-    ``knockout`` whether the line is a cardinal error (it fails the answer
-    only when applied). ``penalty_points`` adds up the lines' own points;
-    the amount a cardinal error deducts on top depends on the key and is
-    added by :func:`grade_with_penalties` (``knockout_points``).
+    in the sheet's order: ``{key, text, mode, max_points, knockout, anchor,
+    applied, points, knockout_points, reason, evidence, source, state,
+    confirmed_by, proposed, proposed_points}``, ``points`` being what the
+    line deducts (0 when not applied) and ``knockout`` whether the line is a
+    cardinal error (it fails the answer only when applied). ``state`` and
+    ``confirmed_by`` are ``None`` for a line without a decision. A proposal
+    of the AI that no person has confirmed yet is not applied: ``proposed``
+    says it proposes to apply the line and ``proposed_points`` what the line
+    would deduct (0 for a pure cardinal error). ``penalty_points`` adds up
+    the applied lines' own points; the amount a cardinal error deducts on
+    top depends on the key and is added by :func:`grade_with_penalties`
+    (``knockout_points``). ``proposals_pending`` counts the proposals that
+    still wait for a person's check.
     """
 
     penalty_points: Any = 0
     knockout: bool = False
     lines: List[Dict[str, Any]] = field(default_factory=list)
+    proposals_pending: int = 0
 
 
-def apply_penalties(document: Any, decisions: Any) -> PenaltyOutcome:
+def apply_penalties(
+    document: Any, decisions: Any, *, actor_id: Any = None
+) -> PenaltyOutcome:
     """Check a grader's ``decisions`` against the sheet's penalty lines.
 
     ``decisions`` maps a line key to ``{"applied": bool, "points": number,
-    "reason": text, "evidence": text, "source": "human" | "ai"}``; a line
-    without a decision is not applied. Rules:
+    "reason": text, "evidence": text, "source": "human" | "ai", "state":
+    "proposed" | "confirmed", "confirmed_by": id}``; a line without a
+    decision is not applied. Rules:
 
     - every key names a line of the sheet, and ``applied`` is true or false;
     - an applied line needs a reason;
     - a ``fixed`` line deducts exactly its points (``points`` may be omitted;
       any other value is refused);
-    - an ``up_to`` line needs ``points`` from 0 to its points, in half points.
+    - an ``up_to`` line needs ``points`` from 0 to its points, in half points;
+    - a person's decision (``source`` "human", the default) is confirmed when
+      it is made: its state is "confirmed" ("proposed" is refused) and
+      ``confirmed_by`` defaults to ``actor_id``;
+    - a decision of the AI (``source`` "ai") is "proposed" unless a person
+      confirmed it: a proposal deducts nothing and fails nothing until then,
+      and a confirmed one needs ``confirmed_by`` and a reason;
+    - a confirmed decision names who confirmed it (``confirmed_by``).
 
     Raises :class:`PenaltyApplicationError` listing every violation.
     ``None`` or an empty mapping applies nothing.
@@ -391,6 +523,7 @@ def apply_penalties(document: Any, decisions: Any) -> PenaltyOutcome:
     outcome_lines: List[Dict[str, Any]] = []
     deducted_total = 0.0
     knockout = False
+    pending = 0
     for line in lines:
         key = line.get("key")
         decision = decisions.get(key)
@@ -400,6 +533,10 @@ def apply_penalties(document: Any, decisions: Any) -> PenaltyOutcome:
         reason: Optional[str] = None
         evidence: Optional[str] = None
         source = DEFAULT_PENALTY_SOURCE
+        state: Optional[str] = None
+        confirmed_by: Optional[str] = None
+        proposed = False
+        proposed_points = 0.0
         if decision is not None:
             if not isinstance(decision, Mapping):
                 errors.append(f"{where}: the decision must be an object")
@@ -435,10 +572,17 @@ def apply_penalties(document: Any, decisions: Any) -> PenaltyOutcome:
                     f"{where}: source must be one of {', '.join(PENALTY_SOURCES)}"
                 )
                 source = DEFAULT_PENALTY_SOURCE
+            state, confirmed_by = _decision_state(
+                where, source, decision, actor_id, reason, errors
+            )
             if applied:
                 if reason is None:
                     errors.append(f"{where}: an applied penalty needs a reason")
                 deducted = _decided_points(where, line, decision.get("points"), errors)
+            if state == "proposed":
+                proposed, proposed_points = applied, deducted
+                applied, deducted = False, 0.0
+                pending += 1 if proposed else 0
         max_points = float(line.get("points") or 0)
         if applied:
             deducted_total += deducted
@@ -450,19 +594,67 @@ def apply_penalties(document: Any, decisions: Any) -> PenaltyOutcome:
                 "mode": line.get("mode", DEFAULT_PENALTY_MODE),
                 "max_points": _points(max_points),
                 "knockout": line.get("knockout") is True,
+                "anchor": line.get("anchor"),
                 "applied": applied,
                 "points": _points(deducted),
                 "knockout_points": 0,
                 "reason": reason,
                 "evidence": evidence,
                 "source": source,
+                "state": state,
+                "confirmed_by": confirmed_by,
+                "proposed": proposed,
+                "proposed_points": _points(proposed_points),
             }
         )
     if errors:
         raise PenaltyApplicationError(errors)
     return PenaltyOutcome(
-        penalty_points=_points(deducted_total), knockout=knockout, lines=outcome_lines
+        penalty_points=_points(deducted_total),
+        knockout=knockout,
+        lines=outcome_lines,
+        proposals_pending=pending,
     )
+
+
+def _decision_state(
+    where: str,
+    source: str,
+    decision: Mapping[str, Any],
+    actor_id: Any,
+    reason: Optional[str],
+    errors: List[str],
+) -> Tuple[str, Optional[str]]:
+    """``(state, confirmed_by)`` of one decision (errors appended)."""
+    default_state = "proposed" if source == "ai" else "confirmed"
+    state = decision.get("state", default_state)
+    if state not in PENALTY_STATES:
+        errors.append(f"{where}: state must be one of {', '.join(PENALTY_STATES)}")
+        state = default_state
+    raw_by = decision.get("confirmed_by")
+    if raw_by is not None and not isinstance(raw_by, str):
+        errors.append(f"{where}: confirmed_by must be the id of a person")
+    confirmed_by = _text(raw_by) if isinstance(raw_by, str) else ""
+    if len(confirmed_by) > MAX_PENALTY_CONFIRMED_BY_LEN:
+        errors.append(
+            f"{where}: confirmed_by is longer than {MAX_PENALTY_CONFIRMED_BY_LEN} characters"
+        )
+    if state == "proposed":
+        if source == "human":
+            errors.append(
+                f"{where}: a person's decision is confirmed when it is made, "
+                "it cannot be a proposal"
+            )
+        if confirmed_by:
+            errors.append(f"{where}: a proposal has not been confirmed by anyone")
+        return state, None
+    if not confirmed_by and source == "human" and actor_id is not None:
+        confirmed_by = _text(str(actor_id))
+    if not confirmed_by:
+        errors.append(f"{where}: a confirmed decision needs confirmed_by")
+    if source == "ai" and reason is None:
+        errors.append(f"{where}: a confirmed proposal needs a reason")
+    return state, confirmed_by or None
 
 
 def _decided_points(
@@ -581,6 +773,8 @@ def grade_with_penalties(
         passed           grade_points reaches the pass grade, never with a
                          cardinal error
         grade_scale_source
+        proposals_pending  the AI's proposals that wait for a person's
+                         check; they deduct nothing until confirmed
         penalties        the outcome's lines; the first applied cardinal
                          error line carries the computed amount in
                          ``knockout_points`` and in its ``points``
@@ -627,6 +821,7 @@ def grade_with_penalties(
         "passed": passed,
         "grade_scale_source": source,
         "penalties": lines,
+        "proposals_pending": int(outcome.proposals_pending),
     }
 
 
@@ -642,7 +837,8 @@ def regrade_with_penalties(
     What the grader decided stays: the step points (``gross_score``), the
     lines they applied and the points those lines deduct. What follows from
     the key is computed again: the cardinal error's amount, the net points
-    and the grade, exactly as a fresh grading would compute them. A grading
+    and the grade, exactly as a fresh grading would compute them. The AI's
+    unconfirmed proposals stay proposals and still deduct nothing. A grading
     stored without ``gross_score`` counts its net points plus its
     deductions as the step points.
     """
@@ -679,5 +875,8 @@ def regrade_with_penalties(
         penalty_points=_points(other),
         knockout=details.get("knockout") is True,
         lines=stored_lines,
+        proposals_pending=sum(
+            1 for line in stored_lines if line.get("proposed") is True
+        ),
     )
     return grade_with_penalties(rubric, gross, fallback_total, project_config, outcome)

@@ -26,15 +26,13 @@ from rubric_penalties import (
     PenaltyOutcome,
     apply_penalties,
     grade_with_penalties,
-    has_knockout,
-    has_penalties,
     knockout_deduction,
     knockout_grade_cap,
     normalize_penalties,
     penalties_equal,
     penalties_without_guidance,
+    reanchor_penalties,
     regrade_with_penalties,
-    total_penalty_points,
     validate_penalties,
 )
 from rubric_structure import ROUNDING_MODES, grade_for_rubric, grade_scale_from_preset
@@ -73,7 +71,6 @@ def test_no_penalties_is_valid_and_stored_as_null():
     assert normalize_penalties(None) is None
     assert normalize_penalties(_doc()) is None
     assert normalize_penalties({"version": 1}) is None
-    assert not has_penalties(None)
 
 
 def test_a_full_document_normalizes_with_defaults():
@@ -98,6 +95,7 @@ def test_a_full_document_normalizes_with_defaults():
                 "knockout": False,
                 "boundary": None,
                 "hints": [],
+                "anchor": None,
             },
             {
                 "key": "p2",
@@ -107,6 +105,7 @@ def test_a_full_document_normalizes_with_defaults():
                 "knockout": True,
                 "boundary": "nur bei tragendem Fehler",
                 "hints": ["erkennbar an X"],
+                "anchor": None,
             },
         ],
     }
@@ -190,8 +189,6 @@ def test_points_only_knockout_only_and_both_are_valid():
         {"text": "up to", "points": 5, "mode": "up_to", "knockout": True},
     )
     assert validate_penalties(doc) == []
-    assert has_knockout(normalize_penalties(doc))
-    assert total_penalty_points(normalize_penalties(doc)) == 11
 
 
 def test_equality_ignores_formatting_but_not_keys():
@@ -215,6 +212,133 @@ def test_without_guidance_keeps_the_rule_and_drops_how_to_recognise_it():
 
 
 # ---------------------------------------------------------------------------
+# Lines anchored to a step
+# ---------------------------------------------------------------------------
+
+
+def _outline(*titles):
+    """An outline whose steps have these titles, in this order. The step keys
+    the platform derives are ``s<position>_<title in lower case>``."""
+    return {
+        "version": 1,
+        "nodes": [
+            {"kind": "step", "level": 0, "title": title, "max_score": 10}
+            for title in titles
+        ],
+    }
+
+
+OUTLINE = _outline("Kaufvertrag", "Übereignung", "Rechtsfolge")
+
+
+def test_an_anchor_names_a_step_and_takes_its_title_from_the_outline():
+    doc = _doc(
+        {
+            "text": "Trennungsprinzip verletzt",
+            "knockout": True,
+            "anchor": {"step_key": "s02_uebereignung", "step_title": "veraltet"},
+        },
+        {"text": "Stil", "points": 2, "anchor": None},
+    )
+    assert validate_penalties(doc, OUTLINE) == []
+    lines = normalize_penalties(doc, OUTLINE)["lines"]
+    assert lines[0]["anchor"] == {
+        "step_key": "s02_uebereignung",
+        "step_title": "Übereignung",
+    }
+    assert lines[1]["anchor"] is None
+    # Without the outline the given title is kept, trimmed.
+    doc["lines"][0]["anchor"]["step_title"] = "  Übereignung  "
+    assert normalize_penalties(doc)["lines"][0]["anchor"]["step_title"] == "Übereignung"
+
+
+@pytest.mark.parametrize(
+    "anchor, fragment",
+    [
+        ("s01_kaufvertrag", "anchor must be an object"),
+        ({}, "anchor needs the step_key"),
+        ({"step_key": "  "}, "anchor needs the step_key"),
+        ({"step_key": "s01_kaufvertrag", "node": "n1"}, "unknown field(s) node"),
+        ({"step_key": "s01_kaufvertrag", "step_title": 3}, "step_title must be text"),
+        (
+            {"step_key": "s01_kaufvertrag", "step_title": "x" * 501},
+            "step_title is longer than 500",
+        ),
+    ],
+)
+def test_malformed_anchors_are_refused(anchor, fragment):
+    doc = _doc({"text": "A", "points": 1, "anchor": anchor})
+    errors = validate_penalties(doc)
+    assert any(fragment in error for error in errors), errors
+
+
+def test_an_anchor_naming_no_step_of_the_outline_is_refused():
+    doc = _doc(
+        {"text": "A", "points": 1},
+        {"text": "B", "points": 1, "anchor": {"step_key": "s09_weg"}},
+    )
+    assert validate_penalties(doc) == []  # nothing to check it against
+    errors = validate_penalties(doc, OUTLINE)
+    assert len(errors) == 1 and errors[0].startswith("penalty line 2:")
+    assert "anchor the line to another step or remove it" in errors[0]
+    # A sheet without an outline has no step to anchor to.
+    assert validate_penalties(doc, {}) == errors
+
+
+def test_reanchoring_follows_the_step_by_its_title():
+    doc = normalize_penalties(
+        _doc(
+            {"text": "A", "points": 1, "anchor": {"step_key": "s02_uebereignung"}},
+            {"text": "B", "points": 1, "anchor": {"step_key": "s03_rechtsfolge"}},
+        ),
+        OUTLINE,
+    )
+    reordered = _outline("Übereignung", "Kaufvertrag", " rechtsfolge ")
+    moved = reanchor_penalties(doc, reordered)
+    assert [line["anchor"]["step_key"] for line in moved["lines"]] == [
+        "s01_uebereignung",
+        "s03_rechtsfolge",
+    ]
+    assert validate_penalties(moved, reordered) == []
+    assert doc["lines"][0]["anchor"]["step_key"] == "s02_uebereignung"  # a copy
+
+
+@pytest.mark.parametrize(
+    "outline",
+    [
+        _outline("Kaufvertrag", "Rechtsfolge"),  # the step is gone
+        _outline("Übereignung", "Rechtsfolge", "Übereignung"),  # which one?
+    ],
+)
+def test_an_anchor_whose_step_cannot_be_told_apart_is_left_for_refusal(outline):
+    doc = normalize_penalties(
+        _doc({"text": "A", "points": 1, "anchor": {"step_key": "s02_uebereignung"}}),
+        OUTLINE,
+    )
+    moved = reanchor_penalties(doc, outline)
+    assert moved["lines"][0]["anchor"]["step_key"] == "s02_uebereignung"
+    assert any(
+        "not a step of the outline" in e for e in validate_penalties(moved, outline)
+    )
+
+
+def test_the_outcome_line_carries_the_anchor():
+    doc = normalize_penalties(
+        _doc({"text": "A", "points": 4, "anchor": {"step_key": "s02_uebereignung"}}),
+        OUTLINE,
+    )
+    outcome = apply_penalties(
+        doc, {"p1": {"applied": True, "reason": "r"}}, actor_id="grader-1"
+    )
+    assert outcome.lines[0]["anchor"] == {
+        "step_key": "s02_uebereignung",
+        "step_title": "Übereignung",
+    }
+    # It deducts from the sheet total like a case-wide line.
+    assert grade_with_penalties(_sheet(), 60, 100, None, outcome)["total_score"] == 56
+
+
+# ---------------------------------------------------------------------------
 # Applying penalties
 # ---------------------------------------------------------------------------
 
@@ -223,11 +347,11 @@ SHEET_PENALTIES = normalize_penalties(_doc(TRENNUNG, STYLE, SANCTION))
 
 
 def test_no_decisions_apply_nothing():
-    outcome = apply_penalties(SHEET_PENALTIES, None)
+    outcome = apply_penalties(SHEET_PENALTIES, None, actor_id="grader-1")
     assert outcome.penalty_points == 0
     assert outcome.knockout is False
     assert [line["applied"] for line in outcome.lines] == [False, False, False]
-    assert apply_penalties(None, {}).lines == []
+    assert apply_penalties(None, {}, actor_id="grader-1").lines == []
 
 
 def test_applied_lines_deduct_and_knock_out():
@@ -242,6 +366,7 @@ def test_applied_lines_deduct_and_knock_out():
             "p2": {"applied": True, "points": 2.5, "reason": "Ergebnis vor Prüfung"},
             "p3": {"applied": False, "reason": "verworfen, nur als Gegenansicht"},
         },
+        actor_id="grader-1",
     )
     assert outcome.penalty_points == 2.5
     assert outcome.knockout is True
@@ -252,12 +377,17 @@ def test_applied_lines_deduct_and_knock_out():
             "mode": "fixed",
             "max_points": 0,
             "knockout": True,
+            "anchor": None,
             "applied": True,
             "points": 0,
             "knockout_points": 0,
             "reason": "Eigentum geht mit dem Kaufvertrag über",
             "evidence": "Das Eigentum ging mit dem Kaufvertrag über.",
             "source": "human",
+            "state": "confirmed",
+            "confirmed_by": "grader-1",
+            "proposed": False,
+            "proposed_points": 0,
         },
         {
             "key": "p2",
@@ -265,12 +395,17 @@ def test_applied_lines_deduct_and_knock_out():
             "mode": "up_to",
             "max_points": 5,
             "knockout": False,
+            "anchor": None,
             "applied": True,
             "points": 2.5,
             "knockout_points": 0,
             "reason": "Ergebnis vor Prüfung",
             "evidence": None,
             "source": "human",
+            "state": "confirmed",
+            "confirmed_by": "grader-1",
+            "proposed": False,
+            "proposed_points": 0,
         },
         {
             "key": "p3",
@@ -278,12 +413,17 @@ def test_applied_lines_deduct_and_knock_out():
             "mode": "fixed",
             "max_points": 10,
             "knockout": False,
+            "anchor": None,
             "applied": False,
             "points": 0,
             "knockout_points": 0,
             "reason": "verworfen, nur als Gegenansicht",
             "evidence": None,
             "source": "human",
+            "state": "confirmed",
+            "confirmed_by": "grader-1",
+            "proposed": False,
+            "proposed_points": 0,
         },
     ]
 
@@ -293,19 +433,120 @@ def test_a_fixed_line_deducts_its_points_with_or_without_them_stated():
         {"applied": True, "reason": "r"},
         {"applied": True, "reason": "r", "points": 10.0},
     ):
-        assert apply_penalties(SHEET_PENALTIES, {"p3": decision}).penalty_points == 10
+        assert (
+            apply_penalties(
+                SHEET_PENALTIES, {"p3": decision}, actor_id="grader-1"
+            ).penalty_points
+            == 10
+        )
 
 
 def test_a_knockout_that_is_not_applied_does_not_knock_out():
-    outcome = apply_penalties(SHEET_PENALTIES, {"p1": {"applied": False}})
+    outcome = apply_penalties(
+        SHEET_PENALTIES, {"p1": {"applied": False}}, actor_id="grader-1"
+    )
     assert outcome.knockout is False
 
 
-def test_an_ai_proposal_keeps_its_source():
+def test_an_ai_proposal_deducts_nothing_and_does_not_fail_the_answer():
     outcome = apply_penalties(
-        SHEET_PENALTIES, {"p3": {"applied": True, "reason": "r", "source": "ai"}}
+        SHEET_PENALTIES,
+        {
+            "p1": {
+                "applied": True,
+                "reason": "Eigentum mit Kaufvertrag",
+                "source": "ai",
+            },
+            "p3": {
+                "applied": True,
+                "reason": "Todesstrafe gefordert",
+                "evidence": "Er ist zum Tode zu verurteilen.",
+                "source": "ai",
+            },
+        },
+        actor_id="grader-1",
     )
-    assert outcome.lines[2]["source"] == "ai"
+    assert outcome.penalty_points == 0
+    assert outcome.knockout is False
+    assert outcome.proposals_pending == 2
+    cardinal, _, sanction = outcome.lines
+    assert sanction["applied"] is False and sanction["points"] == 0
+    assert sanction["proposed"] is True and sanction["proposed_points"] == 10
+    assert sanction["state"] == "proposed" and sanction["confirmed_by"] is None
+    assert sanction["reason"] == "Todesstrafe gefordert"
+    assert sanction["evidence"] == "Er ist zum Tode zu verurteilen."
+    assert cardinal["proposed"] is True and cardinal["proposed_points"] == 0
+    # The grade is exactly the grade without any penalty.
+    result = grade_with_penalties(_sheet(), 60, 100, None, outcome)
+    assert result["total_score"] == 60 and result["penalty_points"] == 0
+    assert result["passed"] is True and result["knockout"] is False
+    assert result["proposals_pending"] == 2
+    assert result["grade_points"] == grade_for_rubric(_sheet(), 60, 100, None)[0]
+
+
+def test_a_confirmed_proposal_counts_exactly_like_a_persons_decision():
+    confirmed = apply_penalties(
+        SHEET_PENALTIES,
+        {
+            "p1": {
+                "applied": True,
+                "reason": "Eigentum mit Kaufvertrag",
+                "source": "ai",
+                "state": "confirmed",
+                "confirmed_by": "examiner-7",
+            },
+            "p3": {
+                "applied": True,
+                "reason": "Todesstrafe gefordert",
+                "source": "ai",
+                "state": "confirmed",
+                "confirmed_by": "examiner-7",
+            },
+        },
+    )
+    human = apply_penalties(
+        SHEET_PENALTIES,
+        {
+            "p1": {"applied": True, "reason": "Eigentum mit Kaufvertrag"},
+            "p3": {"applied": True, "reason": "Todesstrafe gefordert"},
+        },
+        actor_id="examiner-7",
+    )
+    assert confirmed.proposals_pending == 0
+    assert confirmed.penalty_points == human.penalty_points == 10
+    assert confirmed.knockout is human.knockout is True
+    a = grade_with_penalties(_sheet(), 80, 100, None, confirmed)
+    b = grade_with_penalties(_sheet(), 80, 100, None, human)
+    assert a["passed"] is False and a["grade_points"] == 3
+    for name in ("total_score", "penalty_points", "knockout_points", "grade_points"):
+        assert a[name] == b[name]
+    assert [line["confirmed_by"] for line in a["penalties"]] == [
+        "examiner-7",
+        None,
+        "examiner-7",
+    ]
+    assert [line["state"] for line in a["penalties"]] == [
+        "confirmed",
+        None,
+        "confirmed",
+    ]
+
+
+def test_a_persons_decision_is_confirmed_by_the_actor_unless_it_names_someone():
+    outcome = apply_penalties(
+        SHEET_PENALTIES,
+        {
+            "p2": {"applied": True, "points": 1, "reason": "r"},
+            "p3": {"applied": True, "reason": "r", "confirmed_by": "head-examiner"},
+        },
+        actor_id="grader-1",
+    )
+    assert [line["confirmed_by"] for line in outcome.lines] == [
+        None,
+        "grader-1",
+        "head-examiner",
+    ]
+    assert [line["state"] for line in outcome.lines] == [None, "confirmed", "confirmed"]
 
 
 @pytest.mark.parametrize(
@@ -349,12 +590,66 @@ def test_an_ai_proposal_keeps_its_source():
             {"p3": {"applied": True, "reason": "r", "weight": 2}},
             "unknown field(s) weight",
         ),
+        (
+            {"p3": {"applied": True, "reason": "r", "state": "proposed"}},
+            "cannot be a proposal",
+        ),
+        (
+            {"p3": {"applied": True, "reason": "r", "state": "maybe"}},
+            "state must be one of",
+        ),
+        (
+            {"p3": {"applied": True, "reason": "r", "confirmed_by": 7}},
+            "confirmed_by must be the id of a person",
+        ),
+        (
+            {
+                "p3": {
+                    "applied": True,
+                    "reason": "r",
+                    "source": "ai",
+                    "state": "confirmed",
+                }
+            },
+            "needs confirmed_by",
+        ),
+        (
+            {
+                "p3": {
+                    "applied": True,
+                    "reason": "r",
+                    "source": "ai",
+                    "state": "confirmed",
+                    "confirmed_by": "   ",
+                }
+            },
+            "needs confirmed_by",
+        ),
+        (
+            {
+                "p3": {
+                    "applied": False,
+                    "source": "ai",
+                    "state": "confirmed",
+                    "confirmed_by": "examiner-7",
+                }
+            },
+            "a confirmed proposal needs a reason",
+        ),
     ],
 )
 def test_invalid_decisions_are_refused(decisions, fragment):
     with pytest.raises(PenaltyApplicationError) as caught:
-        apply_penalties(SHEET_PENALTIES, decisions)
+        apply_penalties(SHEET_PENALTIES, decisions, actor_id="grader-1")
     assert any(fragment in error for error in caught.value.errors), caught.value.errors
+
+
+def test_a_persons_decision_without_anyone_to_confirm_it_is_refused():
+    with pytest.raises(PenaltyApplicationError) as caught:
+        apply_penalties(SHEET_PENALTIES, {"p3": {"applied": True, "reason": "r"}})
+    assert caught.value.errors == [
+        "penalty 'p3': a confirmed decision needs confirmed_by"
+    ]
 
 
 def test_every_violation_is_reported_at_once():
@@ -362,6 +657,7 @@ def test_every_violation_is_reported_at_once():
         apply_penalties(
             SHEET_PENALTIES,
             {"p1": {"applied": True}, "p2": {"applied": True, "reason": "r"}, "x": {}},
+            actor_id="grader-1",
         )
     assert len(caught.value.errors) == 3
     assert "; " in str(caught.value)
@@ -424,6 +720,7 @@ def test_without_penalties_the_grade_is_grade_for_rubric():
             "passed": passed,
             "grade_scale_source": source,
             "penalties": [],
+            "proposals_pending": 0,
         }
 
 
@@ -477,6 +774,7 @@ def test_other_deductions_come_first_and_the_cardinal_error_tops_them_up():
             "p1": {"applied": True, "reason": "Kardinalfehler"},
             "p3": {"applied": True, "reason": "Sanktion"},
         },
+        actor_id="grader-1",
     )
     result = grade_with_penalties(_sheet(), 80, 100, None, lines)
     # 80 - 10 = 70, then 20.5 more down to 49.5.
@@ -492,7 +790,9 @@ def test_other_deductions_come_first_and_the_cardinal_error_tops_them_up():
 
 def test_a_cardinal_error_line_with_own_points_adds_the_computed_amount():
     doc = normalize_penalties(_doc({"text": "beides", "points": 5, "knockout": True}))
-    outcome = apply_penalties(doc, {"p1": {"applied": True, "reason": "r"}})
+    outcome = apply_penalties(
+        doc, {"p1": {"applied": True, "reason": "r"}}, actor_id="grader-1"
+    )
     result = grade_with_penalties(_sheet(), 70, 100, None, outcome)
     assert result["total_score"] == 49.5
     assert result["penalties"][0]["points"] == 20.5
@@ -509,6 +809,7 @@ def test_two_cardinal_errors_deduct_once():
             "p1": {"applied": True, "reason": "a"},
             "p2": {"applied": True, "reason": "b"},
         },
+        actor_id="grader-1",
     )
     result = grade_with_penalties(_sheet(), 90, 100, None, outcome)
     assert result["total_score"] == 49.5
@@ -591,7 +892,9 @@ def test_garbage_points_count_as_zero():
 
 
 def test_the_outcome_lines_travel_into_the_grading():
-    outcome = apply_penalties(SHEET_PENALTIES, {"p3": {"applied": True, "reason": "r"}})
+    outcome = apply_penalties(
+        SHEET_PENALTIES, {"p3": {"applied": True, "reason": "r"}}, actor_id="grader-1"
+    )
     result = grade_with_penalties(_sheet(), 60, 100, None, outcome)
     assert result["penalties"] == outcome.lines
     assert result["total_score"] == 50
@@ -613,6 +916,7 @@ def test_a_regrade_under_a_new_key_equals_a_fresh_grading(gross):
             "p1": {"applied": True, "reason": "Kardinalfehler"},
             "p2": {"applied": True, "points": 2.5, "reason": "Stil"},
         },
+        actor_id="grader-1",
     )
     stored = grade_with_penalties(_sheet(), gross, 100, None, outcome)
     fresh = grade_with_penalties(_sheet(), gross, 100, UEBUNG, outcome)
@@ -622,7 +926,9 @@ def test_a_regrade_under_a_new_key_equals_a_fresh_grading(gross):
 
 
 def test_a_regrade_under_the_same_key_changes_nothing():
-    outcome = apply_penalties(SHEET_PENALTIES, {"p1": {"applied": True, "reason": "r"}})
+    outcome = apply_penalties(
+        SHEET_PENALTIES, {"p1": {"applied": True, "reason": "r"}}, actor_id="grader-1"
+    )
     stored = grade_with_penalties(_sheet(), 88, 100, None, outcome)
     assert regrade_with_penalties(_sheet(), stored, 100, None) == stored
 
@@ -633,3 +939,22 @@ def test_a_grading_stored_without_its_step_points_counts_net_plus_deductions():
     assert result["gross_score"] == 65
     assert result["total_score"] == 49.5
     assert result["penalty_points"] == 15.5
+
+
+def test_a_regrade_keeps_open_proposals_as_proposals():
+    outcome = apply_penalties(
+        SHEET_PENALTIES,
+        {
+            "p1": {"applied": True, "reason": "Kardinalfehler"},
+            "p3": {"applied": True, "reason": "Sanktion", "source": "ai"},
+        },
+        actor_id="grader-1",
+    )
+    stored = grade_with_penalties(_sheet(), 80, 100, None, outcome)
+    assert stored["proposals_pending"] == 1
+    again = regrade_with_penalties(_sheet(), stored, 100, UEBUNG)
+    assert again == grade_with_penalties(_sheet(), 80, 100, UEBUNG, outcome)
+    assert again["proposals_pending"] == 1
+    sanction = again["penalties"][2]
+    assert sanction["proposed"] is True and sanction["applied"] is False
+    assert sanction["points"] == 0 and sanction["proposed_points"] == 10

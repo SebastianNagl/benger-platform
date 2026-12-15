@@ -2,7 +2,10 @@
 
 Through the platform routes and the shared service, against PostgreSQL:
 creating and editing a sheet with penalty lines (validated, stored in their
-normal form, refused with 422 when they break the contract), a penalty edit
+normal form, refused with 422 when they break the contract), lines anchored
+to a step of the outline (the anchor following its step through outline
+edits by the step's title, an edit that removes the step refused), a
+penalty edit
 on a sheet that already graded answers making a clone, the clone of any
 other edit keeping the penalties, the version history recording penalty
 changes, what a participant sees of the lines, and project export and
@@ -18,7 +21,11 @@ from sqlalchemy import select, text
 
 from project_models import TaskRubric, TaskRubricVersion
 from serializers import serialize_task_rubric
-from task_rubric_service import create_task_rubric, edit_task_rubric
+from task_rubric_service import (
+    RubricValidationError,
+    create_task_rubric,
+    edit_task_rubric,
+)
 from tests.integration.test_task_rubrics_router import (
     TestReadAccessForPlainMembers,
     _as_user,
@@ -27,6 +34,7 @@ from tests.integration.test_task_rubrics_router import (
     _make_user,
     _reload_rubric,
     _seed_grading,
+    _seed_rubric,
     _structure,
     _submit,
 )
@@ -39,6 +47,7 @@ PENALTIES = {
             "knockout": True,
             "boundary": "Nicht bei bloß sprachlicher Ungenauigkeit",
             "hints": ["Eigentum geht mit dem Kaufvertrag über"],
+            "anchor": None,
         },
         {"text": "Grobe Mängel im Gutachtenstil", "points": 5, "mode": "up_to"},
     ],
@@ -55,6 +64,7 @@ STORED = {
             "knockout": True,
             "boundary": "Nicht bei bloß sprachlicher Ungenauigkeit",
             "hints": ["Eigentum geht mit dem Kaufvertrag über"],
+            "anchor": None,
         },
         {
             "key": "p2",
@@ -64,6 +74,7 @@ STORED = {
             "knockout": False,
             "boundary": None,
             "hints": [],
+            "anchor": None,
         },
     ],
 }
@@ -363,6 +374,232 @@ class TestService:
         }
         assert "rendered_text_invalidated_by_edit" not in result.generation_metadata
         assert result.source == "llm_edited"
+
+
+def _outline(*steps):
+    """An outline with these ``(title, max_score)`` steps in this order. The
+    platform keys a step ``s<position>_<title in lower case>``."""
+    return {
+        "version": 1,
+        "nodes": [
+            {
+                "id": f"x{index}",
+                "kind": "step",
+                "level": 0,
+                "title": title,
+                "max_score": score,
+            }
+            for index, (title, score) in enumerate(steps, start=1)
+        ],
+    }
+
+
+def _anchored(step_key, step_title=None):
+    return {
+        "version": 1,
+        "lines": [
+            {
+                "text": "Verstoß gegen das Trennungsprinzip",
+                "knockout": True,
+                "anchor": {"step_key": step_key, "step_title": step_title},
+            },
+            {"text": "Grobe Mängel im Gutachtenstil", "points": 2},
+        ],
+    }
+
+
+def _anchor_of(sheet):
+    return sheet.penalties["lines"][0]["anchor"]
+
+
+class TestAnchors:
+    @pytest.mark.asyncio
+    async def test_the_route_stores_an_anchor_with_the_title_of_the_outline(
+        self, async_test_client, async_test_db
+    ):
+        owner, project, task = await _world(async_test_db)
+        await async_test_db.commit()
+        with _as_user(owner):
+            resp = await async_test_client.post(
+                f"/api/projects/{project.id}/task-rubrics",
+                json={
+                    "task_id": task.id,
+                    "structure": _structure(),
+                    "penalties": _anchored("s02_obersatz", "alter Titel"),
+                },
+            )
+        assert resp.status_code == 201, resp.text
+        lines = resp.json()["penalties"]["lines"]
+        assert lines[0]["anchor"] == {
+            "step_key": "s02_obersatz",
+            "step_title": "Obersatz",
+        }
+        assert lines[1]["anchor"] is None
+
+    @pytest.mark.asyncio
+    async def test_the_route_refuses_an_anchor_naming_no_step(
+        self, async_test_client, async_test_db
+    ):
+        owner, project, task = await _world(async_test_db)
+        await async_test_db.commit()
+        with _as_user(owner):
+            resp = await async_test_client.post(
+                f"/api/projects/{project.id}/task-rubrics",
+                json={
+                    "task_id": task.id,
+                    "structure": _structure(),
+                    "penalties": _anchored("s07_gibt_es_nicht"),
+                },
+            )
+        assert resp.status_code == 422, resp.text
+        assert "penalty line 1" in resp.json()["detail"]
+        assert "is not a step of the outline" in resp.json()["detail"]
+
+    async def _sheet(self, db, *steps, graded=False):
+        owner, project, task = await _world(db)
+        sheet = await create_task_rubric(
+            db,
+            task=task,
+            project_id=project.id,
+            actor_id=owner.id,
+            structure=_outline(*steps),
+            grade_scale=None,
+            title="Bogen",
+            source="human",
+            penalties=_anchored("s02_uebereignung"),
+        )
+        if graded:
+            await _seed_grading(db, project, task, sheet, owner)
+        return owner, task, sheet
+
+    @pytest.mark.asyncio
+    async def test_renaming_another_step_keeps_the_anchor(self, async_test_db):
+        owner, task, sheet = await self._sheet(
+            async_test_db, ("Kaufvertrag", 10), ("Übereignung", 10)
+        )
+        result = await edit_task_rubric(
+            async_test_db,
+            sheet,
+            task,
+            actor_id=owner.id,
+            structure=_outline(("Wirksamer Kaufvertrag", 10), ("Übereignung", 10)),
+        )
+        assert result.id == sheet.id
+        assert _anchor_of(result) == {
+            "step_key": "s02_uebereignung",
+            "step_title": "Übereignung",
+        }
+
+    @pytest.mark.asyncio
+    async def test_reordering_the_steps_re_points_the_anchor_by_title(
+        self, async_test_db
+    ):
+        owner, task, sheet = await self._sheet(
+            async_test_db, ("Kaufvertrag", 10), ("Übereignung", 10)
+        )
+        result = await edit_task_rubric(
+            async_test_db,
+            sheet,
+            task,
+            actor_id=owner.id,
+            structure=_outline(("Übereignung", 10), ("Kaufvertrag", 10)),
+        )
+        assert _anchor_of(result) == {
+            "step_key": "s01_uebereignung",
+            "step_title": "Übereignung",
+        }
+
+    @pytest.mark.asyncio
+    async def test_an_edit_that_removes_the_anchored_step_is_refused(
+        self, async_test_db
+    ):
+        owner, task, sheet = await self._sheet(
+            async_test_db, ("Kaufvertrag", 10), ("Übereignung", 10)
+        )
+        with pytest.raises(RubricValidationError) as caught:
+            await edit_task_rubric(
+                async_test_db,
+                sheet,
+                task,
+                actor_id=owner.id,
+                structure=_outline(("Kaufvertrag", 10), ("Rechtsfolge", 10)),
+            )
+        assert any(
+            error.startswith("penalty line 1:")
+            and "'Übereignung'" in error
+            and "anchor the line to another step or remove it" in error
+            for error in caught.value.errors
+        ), caught.value.errors
+        assert _anchor_of(sheet)["step_key"] == "s02_uebereignung"
+        assert [n["title"] for n in sheet.structure["nodes"]] == [
+            "Kaufvertrag",
+            "Übereignung",
+        ]
+
+    @pytest.mark.asyncio
+    async def test_the_clone_of_an_outline_edit_keeps_the_re_pointed_anchor(
+        self, async_test_db
+    ):
+        owner, task, sheet = await self._sheet(
+            async_test_db, ("Kaufvertrag", 10), ("Übereignung", 10), graded=True
+        )
+        result = await edit_task_rubric(
+            async_test_db,
+            sheet,
+            task,
+            actor_id=owner.id,
+            structure=_outline(("Übereignung", 10), ("Kaufvertrag", 12)),
+        )
+        assert result.id != sheet.id
+        assert _anchor_of(result)["step_key"] == "s01_uebereignung"
+        # The sheet the grading was computed against keeps its own anchor.
+        assert _anchor_of(sheet)["step_key"] == "s02_uebereignung"
+
+    @pytest.mark.asyncio
+    async def test_a_penalty_edit_is_checked_against_the_stored_outline(
+        self, async_test_db
+    ):
+        owner, task, sheet = await self._sheet(
+            async_test_db, ("Kaufvertrag", 10), ("Übereignung", 10)
+        )
+        with pytest.raises(RubricValidationError):
+            await edit_task_rubric(
+                async_test_db,
+                sheet,
+                task,
+                actor_id=owner.id,
+                penalties=_anchored("s03_rechtsfolge"),
+            )
+        result = await edit_task_rubric(
+            async_test_db,
+            sheet,
+            task,
+            actor_id=owner.id,
+            penalties=_anchored("s01_kaufvertrag"),
+        )
+        assert _anchor_of(result) == {
+            "step_key": "s01_kaufvertrag",
+            "step_title": "Kaufvertrag",
+        }
+
+    @pytest.mark.asyncio
+    async def test_a_sheet_without_an_outline_takes_no_anchor(self, async_test_db):
+        owner, project, task = await _world(async_test_db)
+        legacy = await _seed_rubric(async_test_db, project, task)
+        with pytest.raises(RubricValidationError) as caught:
+            await edit_task_rubric(
+                async_test_db,
+                legacy,
+                task,
+                actor_id=owner.id,
+                penalties=_anchored("s01_alt"),
+            )
+        assert any("is not a step of the outline" in e for e in caught.value.errors)
+        case_wide = {"version": 1, "lines": [{"text": "Stil", "points": 2}]}
+        result = await edit_task_rubric(
+            async_test_db, legacy, task, actor_id=owner.id, penalties=case_wide
+        )
+        assert result.penalties["lines"][0]["anchor"] is None
 
 
 class TestVersions:

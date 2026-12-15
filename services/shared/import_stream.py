@@ -2472,20 +2472,24 @@ def _imported_penalties(rubric_data: dict, where: str) -> Optional[dict]:
     Unlike the outline, which is imported as exported, the lines are
     validated: the graders apply them and the grade is computed from them,
     so a document that breaks the contract (a hand-edited export) is left
-    out, with a warning, rather than stored. ``None`` when the sheet has
-    none (every export before the column existed).
+    out, with a warning, rather than stored. An anchor must name a step of
+    the sheet's own outline (a sheet without one takes no anchors). ``None``
+    when the sheet has none (every export before the column existed).
     """
     penalties = rubric_data.get("penalties")
     if penalties is None:
         return None
-    errors = validate_penalties(penalties)
+    structure = rubric_data.get("structure")
+    if not isinstance(structure, dict):
+        structure = {}
+    errors = validate_penalties(penalties, structure)
     if errors:
         logger.warning(
             f"{where} sheet {rubric_data.get('id')!r}: dropping its penalty lines, "
             f"which break the contract: {'; '.join(errors)}"
         )
         return None
-    return normalize_penalties(penalties)
+    return normalize_penalties(penalties, structure)
 
 
 def _activation_needs_check(review_required: bool, rubric_data: dict) -> bool:

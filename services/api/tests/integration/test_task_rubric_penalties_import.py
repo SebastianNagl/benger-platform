@@ -3,8 +3,8 @@
 The full export formats (comprehensive JSON and NDJSON) carry each sheet's
 ``penalties`` and the import stores them in their normal form. A nested
 (per-task) import validates them: a document that breaks the contract (a
-hand-edited export) is left out with a warning, a sheet without lines keeps
-none.
+hand-edited export, an anchor naming no step of the sheet's own outline) is
+left out with a warning, a sheet without lines keeps none.
 """
 
 from __future__ import annotations
@@ -36,6 +36,7 @@ STORED = {
             "knockout": True,
             "boundary": None,
             "hints": ["Todesstrafe"],
+            "anchor": None,
         },
         {
             "key": "p4",
@@ -45,6 +46,7 @@ STORED = {
             "knockout": False,
             "boundary": None,
             "hints": [],
+            "anchor": None,
         },
     ],
 }
@@ -127,7 +129,7 @@ def test_a_nested_import_normalizes_valid_lines_and_drops_broken_ones(
     test_db.add(target)
     test_db.commit()
 
-    def sheet(title, penalties):
+    def sheet(title, penalties, structure=None):
         return {
             "id": _uid(),
             "title": title,
@@ -135,7 +137,42 @@ def test_a_nested_import_normalizes_valid_lines_and_drops_broken_ones(
             "source": "human",
             "status": "candidate",
             "penalties": penalties,
+            "structure": structure,
             "criteria": {"s01": {"name": "A", "rubric": "r", "max_score": 10}},
+        }
+
+    outline = {
+        "version": 1,
+        "nodes": [
+            {
+                "id": "n1",
+                "level": 0,
+                "kind": "step",
+                "title": "Kaufvertrag",
+                "key": "s01_kaufvertrag",
+                "max_score": 4,
+            },
+            {
+                "id": "n2",
+                "level": 0,
+                "kind": "step",
+                "title": "Übereignung",
+                "key": "s02_uebereignung",
+                "max_score": 6,
+            },
+        ],
+    }
+
+    def anchored(step_key):
+        return {
+            "version": 1,
+            "lines": [
+                {
+                    "text": "Trennungsprinzip",
+                    "knockout": True,
+                    "anchor": {"step_key": step_key, "step_title": "von Hand"},
+                }
+            ],
         }
 
     rubrics = [
@@ -143,6 +180,9 @@ def test_a_nested_import_normalizes_valid_lines_and_drops_broken_ones(
         sheet("Kaputt", {"version": 1, "lines": [{"text": "x", "points": -3}]}),
         sheet("Leer", {"version": 1, "lines": []}),
         sheet("Ohne", None),
+        sheet("Verankert", anchored("s02_uebereignung"), outline),
+        sheet("Falscher Schritt", anchored("s05_weg"), outline),
+        sheet("Ohne Gliederung", anchored("s02_uebereignung")),
     ]
     body = {"data": [{"id": task.id, "data": {"text": "Fall"}, "rubrics": rubrics}]}
     with caplog.at_level(logging.WARNING):
@@ -161,15 +201,41 @@ def test_a_nested_import_normalizes_valid_lines_and_drops_broken_ones(
                     "knockout": False,
                     "boundary": None,
                     "hints": [],
+                    "anchor": None,
                 }
             ],
         },
         "Kaputt": None,
         "Leer": None,
         "Ohne": None,
+        "Verankert": {
+            "version": 1,
+            "lines": [
+                {
+                    "key": "p1",
+                    "text": "Trennungsprinzip",
+                    "points": 0,
+                    "mode": "fixed",
+                    "knockout": True,
+                    "boundary": None,
+                    "hints": [],
+                    "anchor": {
+                        "step_key": "s02_uebereignung",
+                        "step_title": "Übereignung",
+                    },
+                }
+            ],
+        },
+        "Falscher Schritt": None,
+        "Ohne Gliederung": None,
     }
     assert any(
         "dropping its penalty lines" in record.getMessage()
         and "points must be 0 to 1000" in record.getMessage()
+        for record in caplog.records
+    )
+    assert any(
+        "dropping its penalty lines" in record.getMessage()
+        and "(s05_weg) is not a step of the outline" in record.getMessage()
         for record in caplog.records
     )

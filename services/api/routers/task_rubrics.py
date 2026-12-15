@@ -139,7 +139,8 @@ class TaskRubricCreate(BaseModel):
     structure: Dict[str, Any]
     grade_scale: Optional[Dict[str, Any]] = None
     # Optional penalty lines: {"version": 1, "lines": [{"text", "points",
-    # "mode", "knockout", "boundary", "hints"}]}; see rubric_penalties.
+    # "mode", "knockout", "boundary", "hints", "anchor"}]}; see
+    # rubric_penalties.
     penalties: Optional[Dict[str, Any]] = None
     activate: bool = False
     # Where the sheet came from, stored as generation_metadata["origin"]

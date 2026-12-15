@@ -52,7 +52,12 @@ from sqlalchemy.orm import Session
 
 from grade_scale_history import GRADE_SCALE_KEY, grade_scale_changed
 from project_models import RUBRIC_ACTOR_SETTING, Project, Task, TaskRubric
-from rubric_penalties import normalize_penalties, penalties_equal, validate_penalties
+from rubric_penalties import (
+    normalize_penalties,
+    penalties_equal,
+    reanchor_penalties,
+    validate_penalties,
+)
 from rubric_structure import (
     criteria_from_structure,
     grade_scale_applies,
@@ -264,14 +269,25 @@ def _clean_title(title: Any) -> Optional[str]:
     return str(title).strip() or None
 
 
-def _validated_penalties(penalties: Any, errors: List[str]) -> Any:
-    """The stored form of ``penalties`` (``None`` for none), or ``UNSET``
-    when not supplied; violations are appended to ``errors``."""
+def _validated_penalties(penalties: Any, structure: Any, errors: List[str]) -> Any:
+    """The stored form of ``penalties`` (``None`` for none) on a sheet with
+    the outline ``structure``, or ``UNSET`` when not supplied; violations
+    are appended to ``errors``.
+
+    Anchors are re-pointed to the outline's steps by their titles first
+    (``rubric_penalties.reanchor_penalties``), so an anchor survives an
+    outline edit that changes its step's key; one whose step is gone is
+    refused. ``structure`` is ``None`` when the outline itself is invalid
+    (its errors are already reported) and ``{}`` for a sheet without one,
+    which refuses every anchor.
+    """
     if penalties is UNSET:
         return UNSET
-    penalty_errors = validate_penalties(penalties)
+    if structure is not None:
+        penalties = reanchor_penalties(penalties, structure)
+    penalty_errors = validate_penalties(penalties, structure)
     errors.extend(penalty_errors)
-    return None if penalty_errors else normalize_penalties(penalties)
+    return None if penalty_errors else normalize_penalties(penalties, structure)
 
 
 def _validated(structure: Any, grade_scale: Any, *, total_fallback: Any = None):
@@ -327,7 +343,7 @@ async def create_task_rubric(
     ``RubricReviewRequired`` before the row is added.
     """
     normalized, scale, errors = _validated(structure, grade_scale)
-    stored_penalties = _validated_penalties(penalties, errors)
+    stored_penalties = _validated_penalties(penalties, normalized, errors)
     if errors:
         raise RubricValidationError(errors)
     assert normalized is not None
@@ -381,12 +397,22 @@ async def edit_task_rubric(
     Omitted fields (``UNSET``) are left alone; ``grade_scale=None`` clears
     the scale (default table applies); ``title=None`` clears the title;
     ``penalties=None`` removes every penalty line. A no-op edit (same
-    structure, scale and penalties) never clones.
+    structure, scale and penalties) never clones. The penalty lines (the
+    given ones, else the stored ones when the outline is edited) are
+    checked against the outline the sheet will have: their anchors are
+    re-pointed by step title, and an anchor whose step the edit removes
+    refuses the edit.
     """
     normalized, scale, errors = _validated(
         structure, grade_scale, total_fallback=rubric.total_points
     )
-    new_penalties = _validated_penalties(penalties, errors)
+    if structure is UNSET:
+        outline = rubric.structure if isinstance(rubric.structure, dict) else {}
+    else:
+        outline = normalized
+    if penalties is UNSET and normalized is not None and rubric.penalties is not None:
+        penalties = rubric.penalties
+    new_penalties = _validated_penalties(penalties, outline, errors)
     if errors:
         raise RubricValidationError(errors)
     await set_rubric_actor(db, actor_id)

@@ -3233,16 +3233,23 @@ when a grader applies it.
     when the writer gives none), `text`, `points` (0 or more, half points),
     `mode` (`fixed`: exactly `points`; `up_to`: the grader picks 0 to
     `points`), `knockout` (the line is a cardinal error), an optional
-    `boundary` (where the line does not apply) and `hints`. A line deducts
-    points or is a cardinal error or both. NULL, the default, means no
-    penalties; no list of mistakes is built in. The AI judge never reads the
-    column.
-  - New shared module `rubric_penalties`: `validate_penalties`,
-    `normalize_penalties`, `penalties_equal`, `penalties_without_guidance`,
-    `apply_penalties(document, decisions)` (checks a grader's decisions per
-    line key: `applied`, the points of an `up_to` line, a `reason` for every
-    applied line, optional `evidence` and `source` `human` or `ai`; raises
-    `PenaltyApplicationError`) and `grade_with_penalties(rubric,
+    `boundary` (where the line does not apply), `hints` and an optional
+    `anchor` (`{"step_key", "step_title"}`: the step of the outline the
+    mistake is judged at; null = the whole case; the title is always taken
+    from the outline). A line deducts points or is a cardinal error or
+    both; an anchored line deducts from the sheet total like a case-wide
+    one. NULL, the default, means no penalties; no list of mistakes is
+    built in. The AI judge never reads the column.
+  - New shared module `rubric_penalties`: `validate_penalties(document,
+    structure=None)` and `normalize_penalties(document, structure=None)`
+    (with the sheet's outline, an anchor must name one of its steps),
+    `reanchor_penalties(document, structure)`, `penalties_equal`,
+    `penalties_without_guidance`, `apply_penalties(document, decisions, *,
+    actor_id=None)` (checks a grader's decisions per line key: `applied`,
+    the points of an `up_to` line, a `reason` for every applied line,
+    optional `evidence`, `source` `human` or `ai`, `state` `proposed` or
+    `confirmed` and `confirmed_by`; raises `PenaltyApplicationError`) and
+    `grade_with_penalties(rubric,
     gross_points, fallback_total, project_config, outcome)`. The applied
     lines' points are deducted first; an applied cardinal error then
     deducts exactly as many further points as bring the score to the
@@ -3252,19 +3259,34 @@ when a grader applies it.
     never passes. The function returns the grading fields `gross_score`,
     `penalty_points` (every deduction, the computed amount included),
     `knockout_points` (the computed amount), `total_score` (net),
-    `knockout`, `grade_points`, `passed`, `grade_scale_source` and
-    `penalties` (the lines; the first applied cardinal error carries the
+    `knockout`, `grade_points`, `passed`, `grade_scale_source`,
+    `proposals_pending` and `penalties` (the lines with their `anchor`,
+    `state` and `confirmed_by`; the first applied cardinal error carries the
     computed amount in its `points` and `knockout_points`), so a cardinal
-    error shows as a deduction in points. Writers store these fields in the
+    error shows as a deduction in points. A decision of the AI
+    (`source: "ai"`) is `proposed` until a person confirms it (`state:
+    "confirmed"`, `confirmed_by`, a reason): a proposal deducts nothing,
+    is no cardinal error and leaves the grade alone; its line shows
+    `applied: false`, `proposed: true` and the points it would deduct in
+    `proposed_points`, and `proposals_pending` counts such lines so a
+    writer can hold the grading for the check. A person's decision is
+    confirmed when it is made (`confirmed_by` defaults to `actor_id`; a
+    person's decision sent as `proposed` is refused). Writers store these fields in the
     grading's `details`. `regrade_with_penalties(rubric, details,
     fallback_total, project_config)` computes them again for a stored
-    grading under the current key. The module is never imported by
+    grading under the current key; open proposals stay proposals. The
+    module is never imported by
     `rubric_structure` or the judge modules.
   - `task_rubric_service.create_task_rubric` takes `penalties`;
     `edit_task_rubric` takes `penalties` (`None` removes every line). A
     change of the lines is a content change: a sheet that already graded
     answers is cloned, and every clone keeps the lines the edit does not
-    change. The platform routes `POST` / `PUT
+    change. Anchors survive an outline edit: an anchor whose `step_key` no
+    longer names a step is re-pointed to the one step with the same title
+    (case and surrounding whitespace ignored), and an edit that leaves an
+    anchor without such a step is refused (422) until the line is
+    re-anchored or removed; a sheet without an outline takes no anchors.
+    The platform routes `POST` / `PUT
     /api/projects/{id}/task-rubrics[/{rubric_id}]` accept and return
     `penalties` (422 when the lines break the contract); a participant who
     may see only the outline gets the lines without `boundary` and `hints`.
@@ -3275,4 +3297,5 @@ when a grader applies it.
     cardinal error's amount, the net points, `value` and the grade follow
     the new key.
   - Project export and import carry the lines; the import leaves out a
-    document that breaks the contract, with a warning.
+    document that breaks the contract (an anchor that names no step of the
+    sheet's own outline included), with a warning.

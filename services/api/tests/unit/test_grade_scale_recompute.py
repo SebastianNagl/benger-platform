@@ -477,6 +477,7 @@ class TestKnockout:
         outcome = apply_penalties(
             sheet_penalties,
             {"p1": {"applied": True, "reason": "r"}, "p2": {"applied": True, "reason": "s"}},
+            actor_id="grader-1",
         )
         return grade_with_penalties(_rubric(), gross, 100.0, config, outcome)
 
