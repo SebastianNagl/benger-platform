@@ -9,7 +9,13 @@ it can be picked up. Everything sits behind the platform flag `bug_reports`
 
 - the footer of every page, signed in or not ("Problem melden" / "Report a
   problem" / "Signaler un problème"),
-- the error page that replaces a crashed page, and the last-resort crash card.
+- the error page that replaces a crashed page, and the last-resort crash card,
+- the support button an exam interface shows instead of the footer (opened
+  with the source `exam-support`).
+
+The entry point travels with the report as its source (`footer`,
+`error-page`, `crash`, `exam-support`) and shows as "Opened from" in the
+issue.
 
 The dialog asks for a short summary, what happened and (optionally) what was
 expected, takes an optional screenshot by file or by pasting it (PNG, JPEG or
