@@ -9,7 +9,7 @@ Platform owns the ``task_rubrics`` persistence, the structure contract
   no project needed because the exam create modal and the wizard upload
   before a project exists. Nothing is persisted.
 - ``POST /api/projects/{id}/task-rubrics`` — create from a structure
-  (``source="human"``), optionally activated.
+  (``source="human"``) and optional penalty lines, optionally activated.
 - ``PUT  …/{rubric_id}`` — edit; a rubric that already scored gradings is
   cloned (response carries ``replaced_rubric_id``).
 - ``POST …/{rubric_id}/activate`` / ``…/archive``.
@@ -25,8 +25,8 @@ Reads need the project-view gate, and a rubric is solution content: it is
 served to those who may see every task's content (editors and contributors,
 on a Safe Exam Browser exam editors only) and, on projects that reveal the
 solution after submitting, to a member for the tasks they have submitted
-(on projects that reveal only the grading steps, without the step hints and
-section notes).
+(on projects that reveal only the grading steps, without the step hints,
+section notes and the penalty lines' hints and boundaries).
 Writes use the editor gate (creator / superadmin / org ADMIN+CONTRIBUTOR).
 The AI generation workflow and the Vertretbar exam flows live in
 benger_extended and call the same shared service.
@@ -54,6 +54,7 @@ from routers.projects.tasks.blinding import (
     revealed_task_ids_async,
     step_detail_task_ids_async,
 )
+from rubric_penalties import penalties_without_guidance
 from rubric_structure import (
     criteria_without_guidance,
     render_structure_text,
@@ -88,6 +89,8 @@ class TaskRubricResponse(BaseModel):
     total_points: float
     structure: Optional[Dict[str, Any]] = None
     grade_scale: Optional[Dict[str, Any]] = None
+    # Optional penalty lines (``rubric_penalties``); null = none.
+    penalties: Optional[Dict[str, Any]] = None
     source: str
     generator_model_id: Optional[str] = None
     prompt_key: Optional[str] = None
@@ -135,6 +138,10 @@ class TaskRubricCreate(BaseModel):
     title: Optional[str] = None
     structure: Dict[str, Any]
     grade_scale: Optional[Dict[str, Any]] = None
+    # Optional penalty lines: {"version": 1, "lines": [{"text", "points",
+    # "mode", "knockout", "boundary", "hints", "anchor"}]}; see
+    # rubric_penalties.
+    penalties: Optional[Dict[str, Any]] = None
     activate: bool = False
     # Where the sheet came from, stored as generation_metadata["origin"]
     # (a JSON object of at most 4 KB), e.g. {"kind": "upload", "file_name",
@@ -143,11 +150,13 @@ class TaskRubricCreate(BaseModel):
 
 
 class TaskRubricUpdate(BaseModel):
-    """Omitted fields are left alone; ``grade_scale: null`` clears the scale."""
+    """Omitted fields are left alone; ``grade_scale: null`` clears the scale,
+    ``penalties: null`` removes every penalty line."""
 
     title: Optional[str] = None
     structure: Optional[Dict[str, Any]] = None
     grade_scale: Optional[Dict[str, Any]] = None
+    penalties: Optional[Dict[str, Any]] = None
 
 
 class RubricStatusResponse(BaseModel):
@@ -270,6 +279,7 @@ def _revealed_view(
     if not with_guidance:
         update["structure"] = structure_without_guidance(rubric.structure)
         update["criteria"] = criteria_without_guidance(rubric.criteria)
+        update["penalties"] = penalties_without_guidance(rubric.penalties)
     return TaskRubricResponse.model_validate(rubric).model_copy(update=update)
 
 
@@ -444,6 +454,7 @@ async def create_task_rubric_endpoint(
             source="human",
             status="active" if body.activate else "candidate",
             origin=body.origin,
+            penalties=body.penalties,
         )
     except RubricValidationError as exc:
         raise HTTPException(status_code=422, detail=f"Invalid Bewertungsbogen: {exc}")
@@ -464,7 +475,7 @@ async def update_task_rubric_endpoint(
     current_user: User = Depends(require_user),
     db: AsyncSession = Depends(get_async_db),
 ):
-    """Edit title / structure / grade scale.
+    """Edit title / structure / grade scale / penalty lines.
 
     Graded rubrics are cloned instead of rewritten: the response is the row
     that now carries the edit and ``replaced_rubric_id`` names the archived
@@ -486,6 +497,7 @@ async def update_task_rubric_endpoint(
             structure=body.structure if "structure" in fields else UNSET,
             grade_scale=body.grade_scale if "grade_scale" in fields else UNSET,
             title=body.title if "title" in fields else UNSET,
+            penalties=body.penalties if "penalties" in fields else UNSET,
             actor_id=str(current_user.id),
         )
     except RubricValidationError as exc:

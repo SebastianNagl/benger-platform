@@ -76,13 +76,18 @@ class TestMigration100Shape:
     def test_downgrade_then_upgrade_rebuilds_shape(self, test_db: Session):
         conn = test_db.get_bind()
         mig = _load_migration()
-        # Migration 190's version trigger watches these columns, so the chain
-        # steps down through it first, as alembic would.
+        # Migration 190's version trigger (as 192 left it) watches these
+        # columns, so the chain steps down through both first, as alembic
+        # would.
         versions = _load_migration(
             os.path.join(os.path.dirname(MIGRATION_PATH), "190_task_rubric_versions.py")
         )
+        penalties = _load_migration(
+            os.path.join(os.path.dirname(MIGRATION_PATH), "192_task_rubric_penalties.py")
+        )
 
         with _op_context(conn):
+            penalties.downgrade()
             versions.downgrade()
             mig.downgrade()
         columns = _columns(conn)
@@ -92,6 +97,7 @@ class TestMigration100Shape:
         with _op_context(conn):
             mig.upgrade()
             versions.upgrade()
+            penalties.upgrade()
         columns = _columns(conn)
         assert columns["structure"]["nullable"] is True
         assert columns["grade_scale"]["nullable"] is True
