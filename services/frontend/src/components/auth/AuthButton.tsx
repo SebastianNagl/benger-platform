@@ -3,7 +3,6 @@
 import { FeatureFlagsMenuEntry } from '@/components/admin/featureFlags/FeatureFlagsMenuEntry'
 import { LoginModal } from '@/components/auth/LoginModal'
 import { SignupModal } from '@/components/auth/SignupModal'
-import { ReportProblemMenuEntry } from '@/components/bugReport/ReportProblemEntries'
 import { useIsPublicShell } from '@/components/layout/ShellVariant'
 import { Button } from '@/components/shared/Button'
 import { FloatingPanel } from '@/components/shared/FloatingPanel'
@@ -16,7 +15,6 @@ import {
   AcademicCapIcon,
   ArrowRightOnRectangleIcon,
   BellIcon,
-  BuildingOfficeIcon,
   ChevronDownIcon,
   ListBulletIcon,
   UserIcon,
@@ -25,15 +23,8 @@ import {
 import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
 
-/** Locale keys of the membership roles shown next to each organization. */
-const ORG_ROLE_LABEL_KEY: Record<string, string> = {
-  ORG_ADMIN: 'profile.roles.orgAdmin',
-  CONTRIBUTOR: 'profile.roles.contributor',
-  ANNOTATOR: 'profile.roles.annotator',
-}
-
 export function AuthButton() {
-  const { user, logout, isLoading, organizations } = useAuth()
+  const { user, logout, isLoading } = useAuth()
   const { t } = useI18n()
   // Extended: account-menu entries (e.g. Abo & Abrechnung + tier badge).
   const AuthMenuExtended = useSlot('AuthMenuExtended')
@@ -124,47 +115,6 @@ export function AuthButton() {
                   page hosts registration + management, so no separate
                   dropdown entry. */}
 
-              {/* The organizations the user belongs to, with their role.
-                  Informational only: nothing is selected here any more,
-                  every page already shows what the user may see through
-                  any membership, and a new project names its organization
-                  in the wizard. */}
-              {organizations.length > 0 && (
-                <>
-                  <hr className="my-1 border-zinc-200 dark:border-zinc-700" />
-                  <div className="px-4 py-1 text-xs font-semibold tracking-wider text-zinc-400 uppercase">
-                    {t('auth.myOrganizations')}
-                  </div>
-                  {/* Long org lists scroll here so the entries below
-                      (Läufe, admin links, logout) stay reachable. */}
-                  <div
-                    className="max-h-60 overflow-y-auto overscroll-contain"
-                    data-testid="account-organizations"
-                  >
-                    {organizations.map((org) => (
-                      <div
-                        key={org.id}
-                        className="flex w-full min-w-0 items-start px-4 py-1.5 text-sm text-zinc-600 dark:text-zinc-400"
-                        title={org.name}
-                      >
-                        <BuildingOfficeIcon className="mt-0.5 mr-3 h-4 w-4 shrink-0" />
-                        <div className="min-w-0 flex-1">
-                          {/* One line only: a long org name is cut with an
-                              ellipsis (full name in the tooltip); the role
-                              sits below so it never squeezes the name. */}
-                          <span className="block truncate">{org.name}</span>
-                          {org.role && ORG_ROLE_LABEL_KEY[org.role] && (
-                            <span className="block truncate text-xs text-zinc-400 dark:text-zinc-500">
-                              {t(ORG_ROLE_LABEL_KEY[org.role])}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </>
-              )}
-
               {/* Run inventory — direct link to the per-run drill-down view.
                   Sits above Users & Organizations because users open it more
                   often (every notification's "see this run" lands here). */}
@@ -210,12 +160,6 @@ export function AuthButton() {
               )}
 
               <hr className="my-1 border-zinc-200 dark:border-zinc-700" />
-
-              {/* "Report a problem" (flag bug_reports), and for
-                  superadmins the list of reports. */}
-              <ReportProblemMenuEntry
-                onNavigate={() => setDropdownOpen(false)}
-              />
 
               <button
                 onClick={() => {

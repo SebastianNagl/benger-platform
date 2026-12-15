@@ -52,7 +52,6 @@
       "goToSignIn": "Zur Anmeldung",
       "cancel": "Abbrechen"
     },
-    "myOrganizations": "Meine Organisationen",
     "private": "Privat",
     "rateLimited": "Zu viele Versuche. Bitte versuche es in {minutes} Min. erneut."
   },
@@ -10968,7 +10967,6 @@
       "network": "Keine Verbindung zum Server. Bitte versuch es noch einmal."
     },
     "admin": {
-      "menu": "Problemmeldungen",
       "title": "Problemmeldungen",
       "description": "Mit \"Problem melden\" gesendete Meldungen, die neuesten zuerst.",
       "filterStatus": "Status",

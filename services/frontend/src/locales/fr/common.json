@@ -52,7 +52,6 @@
       "goToSignIn": "Aller à la connexion",
       "cancel": "Annuler"
     },
-    "myOrganizations": "Mes organisations",
     "private": "Privé",
     "rateLimited": "Trop de tentatives. Veuillez réessayer dans {minutes} min."
   },
@@ -10951,7 +10950,6 @@
       "network": "Aucune connexion au serveur. Veuillez réessayer."
     },
     "admin": {
-      "menu": "Signalements",
       "title": "Signalements",
       "description": "Signalements envoyés avec « Signaler un problème », les plus récents en premier.",
       "filterStatus": "Statut",

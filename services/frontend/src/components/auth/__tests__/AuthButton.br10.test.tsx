@@ -225,22 +225,6 @@ describe('AuthButton', () => {
     ).not.toBeInTheDocument()
   })
 
-  it('lists the organizations when memberships exist', () => {
-    mockUseAuth.mockReturnValue({
-      user: { id: 1, username: 'alice', is_superadmin: false },
-      logout: jest.fn(),
-      isLoading: false,
-      organizations: [{ id: 1, name: 'TUM' }],
-    })
-    mockUseHydration.mockReturnValue(true)
-
-    render(<AuthButton />)
-    fireEvent.click(screen.getByText('alice'))
-    expect(screen.getByTestId('account-organizations')).toHaveTextContent('TUM')
-    expect(screen.queryByText('Switch Context')).not.toBeInTheDocument()
-    expect(screen.queryByText('Private')).not.toBeInTheDocument()
-  })
-
   it('shows no organization name in the header', () => {
     mockUseAuth.mockReturnValue({
       user: { id: 1, username: 'alice', is_superadmin: false },

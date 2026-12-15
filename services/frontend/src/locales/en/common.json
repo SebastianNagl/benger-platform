@@ -52,7 +52,6 @@
       "goToSignIn": "Go to Sign In",
       "cancel": "Cancel"
     },
-    "myOrganizations": "My organizations",
     "private": "Private",
     "rateLimited": "Too many attempts. Please try again in {minutes} min."
   },
@@ -10958,7 +10957,6 @@
       "network": "No connection to the server. Please try again."
     },
     "admin": {
-      "menu": "Problem reports",
       "title": "Problem reports",
       "description": "Reports sent with \"Report a problem\", newest first.",
       "filterStatus": "Status",

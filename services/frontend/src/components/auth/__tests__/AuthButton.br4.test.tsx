@@ -110,7 +110,7 @@ describe('AuthButton br4 - uncovered branches', () => {
     expect(screen.getByTestId('login-modal')).toBeInTheDocument()
   })
 
-  it('lists the memberships in the dropdown when the user has orgs', async () => {
+  it('lists no memberships in the dropdown, even when the user has orgs', async () => {
     mockUser = { id: 1, username: 'testuser', is_superadmin: false }
     mockOrganizations = [
       { id: 'org-1', name: 'TUM' },
@@ -120,30 +120,14 @@ describe('AuthButton br4 - uncovered branches', () => {
     const user = userEvent.setup()
     render(<AuthButton />)
 
-    // Open dropdown
     await user.click(screen.getByText('testuser'))
 
-    const list = screen.getByTestId('account-organizations')
-    expect(list).toHaveTextContent('TUM')
-    expect(list).toHaveTextContent('LMU')
-    // Core 2.22: no context switch, the rows are plain text.
-    expect(screen.queryByText('Switch Context')).not.toBeInTheDocument()
-    expect(list.querySelectorAll('button')).toHaveLength(0)
-  })
-
-  it('clicking an organization row changes nothing', async () => {
-    mockUser = { id: 1, username: 'testuser', is_superadmin: false }
-    mockOrganizations = [{ id: 'org-1', name: 'TUM' }]
-
-    const user = userEvent.setup()
-    render(<AuthButton />)
-
-    await user.click(screen.getByText('testuser'))
-    await user.click(screen.getByText('TUM'))
-
+    expect(
+      screen.queryByTestId('account-organizations'),
+    ).not.toBeInTheDocument()
+    expect(screen.queryByText('TUM')).not.toBeInTheDocument()
+    expect(screen.queryByText('LMU')).not.toBeInTheDocument()
     expect(mockSetCurrentOrganization).not.toHaveBeenCalled()
-    // The dropdown stays open: the row is not a menu action.
-    expect(screen.getByTestId('account-organizations')).toBeInTheDocument()
   })
 
   it('has no platform feature flags link for superadmin', async () => {

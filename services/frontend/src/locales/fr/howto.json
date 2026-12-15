@@ -30,7 +30,7 @@
       "title": "Que dois-je configurer en premier ?",
       "summary": "Dans cet ordre : vérifier votre adhésion à la bonne organisation, régler la question de la clé API (personnelle ou de l'organisation), créer un projet, téléverser des données, puis annoter, générer et évaluer.",
       "steps": [
-        "**Vérifier vos adhésions** : en haut à droite, dans le menu du compte, *Mes organisations* liste vos organisations. Vous voyez les projets de toutes les organisations dont vous êtes membre.",
+        "**Vérifier vos adhésions** : en haut à droite, dans le menu du compte, *Utilisateurs et organisations* liste vos organisations dans l'onglet *Organisations*. Vous voyez les projets de toutes les organisations dont vous êtes membre.",
         "**Clé API** : si votre organisation fournit des clés, vous n'avez rien à faire. Sinon, enregistrez sous [Profil](/profile) → *Gestion des clés API* une clé du fournisseur d'IA que vous voulez utiliser.",
         "**Créer un projet** : [Projets](/projects) → *Nouveau projet*, choisir le type de projet et les fonctions.",
         "**Téléverser des données** : dans l'assistant ou plus tard via *Données du projet* (JSON, CSV, TSV, TXT).",
@@ -50,7 +50,7 @@
       "title": "Où trouver quoi dans la navigation ?",
       "summary": "La barre latérale comporte trois groupes. **Démarrage rapide** : tableau de bord, rapports, statistiques d'apprentissage, classements. **Projets et données** : projets, gestion des données, génération, évaluation. **Connaissances** : guides, modèles, architecture. Tout ce qui est personnel se trouve en haut à droite dans le menu du compte.",
       "steps": [
-        "**Menu du compte** (en haut à droite, votre nom) : paramètres du profil, paramètres de notification, *Mes organisations* (avec votre rôle), exécutions, utilisateurs et organisations, vue étudiant, se déconnecter.",
+        "**Menu du compte** (en haut à droite, votre nom) : paramètres du profil, paramètres de notification, exécutions, utilisateurs et organisations, vue étudiant, se déconnecter.",
         "**Recherche** (loupe dans l'en-tête) : trouve des pages, des projets et ces guides. En allemand et en anglais, même avec des fautes de frappe.",
         "**Exécutions** affiche toutes les exécutions de génération et d'évaluation avec leur statut. **Notifications** (cloche) vous informe des exécutions terminées et des invitations.",
         "**Modèles** est le catalogue de modèles, avec les prix et l'endroit où vous enregistrez vos propres modèles."
@@ -95,7 +95,7 @@
       "title": "Pourquoi je ne vois pas un projet ? Organisations et visibilité",
       "summary": "Un projet appartient à une organisation ou est privé. Vous voyez tous les projets auxquels l'une de vos adhésions vous donne accès, dans une seule liste et sans rien changer. S'il en manque un, il manque généralement l'adhésion ou le groupe.",
       "steps": [
-        "Cliquez en haut à droite sur votre nom. **Mes organisations** liste vos adhésions avec votre rôle.",
+        "Cliquez en haut à droite sur votre nom et ouvrez **Utilisateurs et organisations**. L'onglet *Organisations* liste vos adhésions avec votre rôle.",
         "Si l'organisation du projet n'y figure pas, demandez une invitation à un administrateur de cette organisation.",
         "Lors de la création d'un projet, l'assistant vous demande dans quelle organisation le créer. Sans organisation, il reste privé."
       ],
@@ -1621,7 +1621,7 @@
     },
     "ts-no-projects": {
       "title": "« Je ne vois aucun projet » ou « mon projet a disparu »",
-      "summary": "C'est presque toujours une adhésion manquante : en haut à droite, dans le menu du compte, vérifiez sous **Mes organisations** que vous appartenez à l'organisation du projet. Ensuite : le projet est-il archivé (*Plus → Archivés*) ou limité à un groupe dont vous ne faites pas partie ?",
+      "summary": "C'est presque toujours une adhésion manquante : en haut à droite, dans le menu du compte, vérifiez sous **Utilisateurs et organisations** que vous appartenez à l'organisation du projet. Ensuite : le projet est-il archivé (*Plus → Archivés*) ou limité à un groupe dont vous ne faites pas partie ?",
       "keywords": [
         "disparu",
         "invisible",
@@ -1880,7 +1880,7 @@
     },
     "report-a-problem": {
       "title": "Comment signaler un problème ?",
-      "summary": "Avec *Signaler un problème* dans le menu du compte, dans le pied de page ou sur la page d'erreur. Décrivez brièvement ce qui s'est passé et joignez une capture d'écran si vous le souhaitez. Des informations techniques sur la page sont jointes, et vous les voyez avant l'envoi.",
+      "summary": "Avec *Signaler un problème* dans le pied de page ou sur la page d'erreur. Décrivez brièvement ce qui s'est passé et joignez une capture d'écran si vous le souhaitez. Des informations techniques sur la page sont jointes, et vous les voyez avant l'envoi.",
       "steps": [
         "Ouvrez *Signaler un problème* et décrivez ce qui n'a pas fonctionné et ce que vous attendiez.",
         "Facultatif : choisissez une capture d'écran ou collez-la avec Ctrl+V (PNG, JPEG ou WebP, jusqu'à 5 Mo), et indiquez une adresse e-mail si nous pouvons vous contacter au sujet du signalement.",

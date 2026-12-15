@@ -138,7 +138,7 @@ describe('buildBugReportContext', () => {
     window.history.pushState({}, '', '/projects/p-1/tasks?status=open&q=Secret')
     recordNavigation('/dashboard')
     const ctx: BugReportContext = buildBugReportContext({
-      source: 'menu',
+      source: 'footer',
       locale: 'de',
       routeParams: { id: 'p-1', rest: ['a', 'b'] },
       featureFlags: { bug_reports: true, report_paper: false },
@@ -147,7 +147,7 @@ describe('buildBugReportContext', () => {
       orgRoles: ['ORG_ADMIN', 'ANNOTATOR', 'ORG_ADMIN', undefined],
     })
     expect(ctx).toMatchObject({
-      source: 'menu',
+      source: 'footer',
       page: '/projects/p-1/tasks',
       query_keys: ['status', 'q'],
       route_params: { id: 'p-1', rest: 'a/b' },
