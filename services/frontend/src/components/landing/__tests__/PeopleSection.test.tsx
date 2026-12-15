@@ -56,20 +56,6 @@ describe('PeopleSection', () => {
     },
   ]
 
-  const mockNetwork = [
-    {
-      name: 'Technical University of Munich',
-      description: 'Chair of Legal Technology',
-      url: 'https://www.tum.de',
-      logo: '/tum-logo-official.svg',
-    },
-    {
-      name: 'LegalTechColab',
-      description: 'Collaborative research network.',
-      url: 'https://legaltechcolab.com',
-    },
-  ]
-
   const mockInstitutions = [
     { name: 'University of Hamburg', logo: '/institutions/hamburg.svg' },
     { name: 'Text Only University' },
@@ -84,9 +70,7 @@ describe('PeopleSection', () => {
       'landing.people.institutions': mockInstitutions,
       'landing.people.title': 'Group & Network',
       'landing.people.subtitle': 'Meet the team behind BenGER.',
-      'landing.people.networkTitle': 'Network & Partners',
       'landing.people.members': mockMembers,
-      'landing.people.network': mockNetwork,
     }
     return translations[key] || key
   })
@@ -114,17 +98,24 @@ describe('PeopleSection', () => {
       ).toBeInTheDocument()
     })
 
-    it('renders section with min-h-screen', () => {
+    it('fits its content instead of filling the viewport', () => {
       const { container } = render(<PeopleSection />)
       const section = container.querySelector('#people')
-      expect(section).toHaveClass('min-h-screen')
+      expect(section).not.toHaveClass('min-h-screen')
+      expect(section).toHaveClass('py-16', 'sm:py-24')
     })
 
-    it('renders one block: no team/acknowledgement sub-headers, only the network label', () => {
+    it('renders one block: no team/acknowledgement sub-headers', () => {
       render(<PeopleSection />)
       expect(screen.queryByText('Team — Platform')).not.toBeInTheDocument()
       expect(screen.queryByText('Acknowledgements')).not.toBeInTheDocument()
-      expect(screen.getByText('Network & Partners')).toBeInTheDocument()
+    })
+
+    it('shows no partner cards: the institutions carousel replaces them', () => {
+      render(<PeopleSection />)
+      expect(screen.queryByText('Network & Partners')).not.toBeInTheDocument()
+      expect(mockT).not.toHaveBeenCalledWith('landing.people.network')
+      expect(mockT).not.toHaveBeenCalledWith('landing.people.networkTitle')
     })
   })
 
@@ -132,9 +123,8 @@ describe('PeopleSection', () => {
     it('renders correct number of cards', () => {
       render(<PeopleSection />)
       const cards = screen.getAllByTestId('card')
-      // 5 people (all fit in the collapsed view), 2 network partners and
-      // 2 institution tiles = 9.
-      expect(cards).toHaveLength(9)
+      // 5 people (all fit in the collapsed view) and 2 institution tiles = 7.
+      expect(cards).toHaveLength(7)
     })
 
     it('renders team member names', () => {
@@ -173,38 +163,6 @@ describe('PeopleSection', () => {
       const { container } = render(<PeopleSection />)
       const avatars = container.querySelectorAll('.rounded-full')
       expect(avatars.length).toBeGreaterThan(0)
-    })
-  })
-
-  describe('network cards', () => {
-    it('renders network partner names', () => {
-      render(<PeopleSection />)
-      expect(
-        screen.getByText('Technical University of Munich'),
-      ).toBeInTheDocument()
-      expect(screen.getByText('LegalTechColab')).toBeInTheDocument()
-    })
-
-    it('renders network partner descriptions', () => {
-      render(<PeopleSection />)
-      expect(screen.getByText('Chair of Legal Technology')).toBeInTheDocument()
-      expect(
-        screen.getByText('Collaborative research network.'),
-      ).toBeInTheDocument()
-    })
-
-    it('renders logo images when provided', () => {
-      render(<PeopleSection />)
-      const logo = screen.getByAltText('Technical University of Munich Logo')
-      expect(logo).toHaveAttribute('src', '/tum-logo-official.svg')
-    })
-
-    it('links network partners with URLs', () => {
-      render(<PeopleSection />)
-      const tumLink = screen.getByRole('link', {
-        name: 'Technical University of Munich',
-      })
-      expect(tumLink).toHaveAttribute('href', 'https://www.tum.de')
     })
   })
 
@@ -256,10 +214,9 @@ describe('PeopleSection', () => {
       expect(h2).toHaveTextContent('Group & Network')
 
       // One block under the h2: every person name is an h3 (5 unique people
-      // in the mocks) plus the network and institutions labels - no skipped
-      // heading level.
+      // in the mocks) plus the institutions label - no skipped heading level.
       const h3s = screen.getAllByRole('heading', { level: 3 })
-      expect(h3s).toHaveLength(7)
+      expect(h3s).toHaveLength(6)
       expect(
         screen.getByRole('heading', { level: 3, name: 'Sebastian Nagl' }),
       ).toBeInTheDocument()
@@ -289,9 +246,7 @@ describe('PeopleSection', () => {
       render(<PeopleSection />)
       expect(mockT).toHaveBeenCalledWith('landing.people.title')
       expect(mockT).toHaveBeenCalledWith('landing.people.subtitle')
-      expect(mockT).toHaveBeenCalledWith('landing.people.networkTitle')
       expect(mockT).toHaveBeenCalledWith('landing.people.members')
-      expect(mockT).toHaveBeenCalledWith('landing.people.network')
       expect(mockT).toHaveBeenCalledWith('landing.people.institutions')
       expect(mockT).toHaveBeenCalledWith('landing.people.institutionsTitle')
     })

@@ -3285,8 +3285,7 @@
     },
     "people": {
       "title": "Équipe et réseau",
-      "subtitle": "L'équipe derrière BenGER, toutes les personnes ayant contribué au jeu de données et nos partenaires de la recherche en IA juridique.",
-      "networkTitle": "Réseau et partenaires",
+      "subtitle": "L'équipe derrière BenGER, toutes les personnes ayant contribué au jeu de données et les établissements où BenGER est utilisé.",
       "institutionsTitle": "Utilisé dans les établissements suivants",
       "institutionsNote": "Des chaires, des instituts et des enseignants de ces universités travaillent avec BenGER.",
       "showAll": "Tout afficher",
@@ -3477,62 +3476,6 @@
         {
           "name": "Université de la Sarre",
           "logo": "/institutions/saarland.svg"
-        }
-      ],
-      "network": [
-        {
-          "name": "Université technique de Munich",
-          "description": "Chaire de Legal Technology",
-          "url": "https://www.tum.de",
-          "logo": "/tum-logo-official.svg"
-        },
-        {
-          "name": "Daimler Benz Stiftung",
-          "description": "Soutien à l'excellence dans la science et l'éducation",
-          "url": "",
-          "logo": "/daimler-benz-stiftung-logo.svg"
-        },
-        {
-          "name": "TU Braunschweig",
-          "description": "Université technique de Brunswick",
-          "url": "",
-          "logo": "/tu-braunschweig-logo.svg"
-        },
-        {
-          "name": "Université de Constance",
-          "description": "Universität Konstanz",
-          "url": "",
-          "logo": "/uni-konstanz-logo.svg"
-        },
-        {
-          "name": "Université de la Sarre",
-          "description": "Universität des Saarlandes",
-          "url": "",
-          "logo": "/uni-saarland-logo.svg"
-        },
-        {
-          "name": "Université de Fribourg-en-Brisgau",
-          "description": "Albert-Ludwigs-Universität Freiburg",
-          "url": "",
-          "logo": "/uni-freiburg-logo.svg"
-        },
-        {
-          "name": "Université de Göttingen",
-          "description": "Georg-August-Universität Göttingen",
-          "url": "",
-          "logo": "/uni-goettingen-logo-compact.svg"
-        },
-        {
-          "name": "Legal Tech Verband (LTV)",
-          "description": "Association allemande de la legal tech",
-          "url": "",
-          "logo": "/ltv-logo.svg"
-        },
-        {
-          "name": "Noxtua",
-          "description": "Partenaire de coopération",
-          "url": "",
-          "logo": "/noxtua-logo.png"
         }
       ]
     },
