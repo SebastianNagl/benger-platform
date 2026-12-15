@@ -311,7 +311,9 @@ class TestExtensionLoader:
         # 2.123 adds the optional hook key sample_row_annotations (the
         # samples endpoint's row ``extensions``) and the row argument of
         # the frontend metric cell renderers.
-        assert CORE_API_VERSION == "2.123"
+        # 2.124 adds the grading sheet versions (task_rubric_versions,
+        # migration 190) and task_rubric_service.set_rubric_actor.
+        assert CORE_API_VERSION == "2.124"
 
     def test_tasks_with_feedback_for_user_empty_without_package(self):
         """Community edition: no human-feedback workflow -> empty set."""

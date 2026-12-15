@@ -32,8 +32,10 @@ MIGRATION_PATH = os.path.normpath(
 TABLE = "task_rubrics"
 
 
-def _load_migration():
-    spec = importlib.util.spec_from_file_location("mig_100", MIGRATION_PATH)
+def _load_migration(path: str = MIGRATION_PATH):
+    spec = importlib.util.spec_from_file_location(
+        f"mig_{os.path.basename(path)[:-3]}", path
+    )
     module = importlib.util.module_from_spec(spec)  # type: ignore[arg-type]
     spec.loader.exec_module(module)  # type: ignore[union-attr]
     return module
@@ -74,8 +76,14 @@ class TestMigration100Shape:
     def test_downgrade_then_upgrade_rebuilds_shape(self, test_db: Session):
         conn = test_db.get_bind()
         mig = _load_migration()
+        # Migration 190's version trigger watches these columns, so the chain
+        # steps down through it first, as alembic would.
+        versions = _load_migration(
+            os.path.join(os.path.dirname(MIGRATION_PATH), "190_task_rubric_versions.py")
+        )
 
         with _op_context(conn):
+            versions.downgrade()
             mig.downgrade()
         columns = _columns(conn)
         assert "structure" not in columns and "grade_scale" not in columns
@@ -83,6 +91,7 @@ class TestMigration100Shape:
 
         with _op_context(conn):
             mig.upgrade()
+            versions.upgrade()
         columns = _columns(conn)
         assert columns["structure"]["nullable"] is True
         assert columns["grade_scale"]["nullable"] is True
