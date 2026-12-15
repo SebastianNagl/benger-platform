@@ -92,6 +92,28 @@ describe('wizardDraftsAPI', () => {
       '/projects/p1/wizard-draft/tasks/t1',
       { data: { sv: 'neu' }, meta: { points: 20 }, row_hash: 'h' },
     )
+    // A moved or retitled row sends its position, number, title and data
+    // hash; a null title is sent to clear the task's.
+    await wizardDraftsAPI.replaceTask(
+      'p1',
+      't1',
+      { sv: 'neu' },
+      'h',
+      { wizard_row_id: 'a' },
+      { rowIndex: 2, innerId: 3, title: null, dataHash: 'd' },
+    )
+    expect(client().put).toHaveBeenLastCalledWith(
+      '/projects/p1/wizard-draft/tasks/t1',
+      {
+        data: { sv: 'neu' },
+        meta: { wizard_row_id: 'a' },
+        row_hash: 'h',
+        data_hash: 'd',
+        row_index: 2,
+        inner_id: 3,
+        title: null,
+      },
+    )
   })
 })
 

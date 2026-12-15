@@ -96,12 +96,24 @@ export interface WizardDraftPolicy {
   beforeLeaveStep?: (ctx: WizardLeaveStepContext) => Promise<boolean>
 }
 
+/**
+ * What the sync did to a task: `created` (imported), `updated` (its data was
+ * replaced, so its sheets were set aside) or `kept` (its data is unchanged
+ * and its sheets stay; since CORE 2.127 this includes a task whose row only
+ * moved or changed its title or meta).
+ */
 export type WizardDraftTaskStatus = 'kept' | 'updated' | 'created'
 
 export interface WizardDraftSyncedTask {
   id: string
   /** Position of the wizard row the task holds (0-based). */
   rowIndex: number
+  /**
+   * The stable id of that row (`meta.wizard_row_id`), null for a row
+   * without one (CORE 2.127). A producer that lets rows be added, removed
+   * or reordered finds its rows' tasks by it.
+   */
+  rowId?: string | null
   status: WizardDraftTaskStatus
 }
 

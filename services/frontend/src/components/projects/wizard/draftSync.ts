@@ -3,16 +3,22 @@
  * wizard state, the row hash, and how the rows of the data step are matched
  * to the tasks of the draft project.
  *
- * Task sync rule: every imported row carries its position and the SHA-256 of
- * its canonical JSON (`meta.wizard_row_index`, `meta.wizard_row_hash`). Rows
- * are matched to the draft's tasks by position:
- * - same position, same hash: the task and its sheets are kept;
- * - same position, other hash: the task's data is replaced in place (its
- *   sheets are set aside, they were made for other content); a row that
- *   carries more than its data (annotations, sheets, ...) is re-imported at
- *   its position instead;
- * - rows beyond the old count are imported;
- * - tasks beyond the new count are deleted.
+ * Task sync rule: every imported row carries its position, the SHA-256 of
+ * its canonical JSON and of its data alone (`meta.wizard_row_index`,
+ * `meta.wizard_row_hash`, `meta.wizard_data_hash`). A row may also carry a
+ * stable id (`meta.wizard_row_id`, CORE 2.127), which a producer that lets
+ * the teacher add, remove and reorder rows (the structured exam entry)
+ * sets. Rows are matched to the draft's tasks by that id, else by position
+ * to a task without an id (rows without ids, and drafts synced before ids
+ * existed):
+ * - same hash and position: the task and its sheets are kept;
+ * - otherwise the task is updated in place: its position, number, title,
+ *   meta and data follow the row. Its sheets are set aside only when its
+ *   data changed (they were made for other content), never for a title,
+ *   meta or position change. A changed row that carries more than its data
+ *   and title (annotations, sheets, ...) is re-imported instead;
+ * - rows without a task are imported;
+ * - the wizard's tasks no row matched are deleted.
  * A file whose envelope carries project-level extras (evaluation runs that
  * reference its task ids) is imported as a whole: any change re-imports
  * every row. Tasks the wizard did not import (no position) are never
@@ -199,20 +205,50 @@ export function rowHash(row: unknown): string {
   return sha256Hex(canonicalJson(row))
 }
 
-/** A parsed import row (Label Studio shape `{data, ...}`) with its hash. */
+/** Longest stable row id the sync accepts (`meta.wizard_row_id`). */
+export const WIZARD_ROW_ID_MAX_LENGTH = 128
+
+/** A row's stable id (`meta.wizard_row_id`), if it carries a usable one. */
+function ownRowId(row: Record<string, any>): string | null {
+  const id = row?.meta?.wizard_row_id
+  return typeof id === 'string' &&
+    id !== '' &&
+    id.length <= WIZARD_ROW_ID_MAX_LENGTH
+    ? id
+    : null
+}
+
+/** A parsed import row (Label Studio shape `{data, ...}`) with its hashes. */
 export interface HashedRow {
   index: number
   row: Record<string, any>
+  /** SHA-256 of the whole row. */
   hash: string
+  /** SHA-256 of the row's data alone: a change here is a content change. */
+  dataHash: string
+  /** The row's stable id; null without one or for a repeat of an earlier row's. */
+  rowId: string | null
 }
 
 export function hashRows(rows: Record<string, any>[]): HashedRow[] {
-  return rows.map((row, index) => ({ index, row, hash: rowHash(row) }))
+  const seen = new Set<string>()
+  return rows.map((row, index) => {
+    let rowId = ownRowId(row)
+    if (rowId !== null && seen.has(rowId)) rowId = null
+    if (rowId !== null) seen.add(rowId)
+    return {
+      index,
+      row,
+      hash: rowHash(row),
+      dataHash: rowHash(row?.data),
+      rowId,
+    }
+  })
 }
 
-const SIMPLE_ROW_KEYS = new Set(['data', 'meta', 'id'])
+const SIMPLE_ROW_KEYS = new Set(['data', 'meta', 'id', 'title'])
 
-/** Whether a changed row can be applied by replacing the task's data. */
+/** Whether a changed row can be applied by updating the task in place. */
 function isDataOnlyRow(row: Record<string, any>): boolean {
   return (
     !!row.data &&
@@ -222,9 +258,27 @@ function isDataOnlyRow(row: Record<string, any>): boolean {
   )
 }
 
+/**
+ * Whether applying `row` changes the data of `task`. A task synced before
+ * data hashes existed is compared through its row hash: when its row held
+ * only data, that hash is the hash of `{data}`.
+ */
+function dataChanges(task: WizardDraftTask, row: HashedRow): boolean {
+  if (task.data_hash) return task.data_hash !== row.dataHash
+  if (task.row_hash === row.hash) return false
+  return task.row_hash !== rowHash({ data: row.row?.data })
+}
+
+export interface TaskSyncUpdate {
+  task: WizardDraftTask
+  row: HashedRow
+  /** Whether the task's data changes (its sheets are then set aside). */
+  dataChanged: boolean
+}
+
 export interface TaskSyncPlan {
   keep: { task: WizardDraftTask; row: HashedRow }[]
-  update: { task: WizardDraftTask; row: HashedRow }[]
+  update: TaskSyncUpdate[]
   create: HashedRow[]
   remove: WizardDraftTask[]
 }
@@ -235,32 +289,61 @@ export function planTaskSync(
   options: { wholeFile?: boolean } = {},
 ): TaskSyncPlan {
   const plan: TaskSyncPlan = { keep: [], update: [], create: [], remove: [] }
+  // The wizard's tasks by row id, and those without one by position; a
+  // second task with the same id or position is deleted.
+  const byId = new Map<string, WizardDraftTask>()
   const byIndex = new Map<number, WizardDraftTask>()
+  const duplicates: WizardDraftTask[] = []
   for (const task of tasks) {
     if (task.row_index === null || task.row_index === undefined) continue
-    if (task.row_index >= rows.length || byIndex.has(task.row_index)) {
-      plan.remove.push(task)
+    const rowId = task.row_id ?? null
+    if (rowId !== null) {
+      if (byId.has(rowId)) duplicates.push(task)
+      else byId.set(rowId, task)
+    } else if (byIndex.has(task.row_index)) {
+      duplicates.push(task)
     } else {
       byIndex.set(task.row_index, task)
     }
   }
-  const changed = rows.some((r) => byIndex.get(r.index)?.row_hash !== r.hash)
-  if (options.wholeFile && (changed || plan.remove.length > 0)) {
+  const matched = new Map<number, WizardDraftTask>()
+  const claimed = new Set<string>()
+  for (const row of rows) {
+    const task =
+      (row.rowId !== null ? byId.get(row.rowId) : undefined) ??
+      byIndex.get(row.index)
+    if (task && !claimed.has(task.id)) {
+      matched.set(row.index, task)
+      claimed.add(task.id)
+    }
+  }
+  const unmatched = [...duplicates]
+  for (const task of [...byId.values(), ...byIndex.values()]) {
+    if (!claimed.has(task.id)) unmatched.push(task)
+  }
+  const unchanged = (row: HashedRow, task: WizardDraftTask | undefined) =>
+    !!task && task.row_hash === row.hash && task.row_index === row.index
+  if (
+    options.wholeFile &&
+    (unmatched.length > 0 ||
+      rows.some((row) => !unchanged(row, matched.get(row.index))))
+  ) {
     return {
       keep: [],
       update: [],
       create: rows,
-      remove: [...plan.remove, ...byIndex.values()],
+      remove: [...unmatched, ...matched.values()],
     }
   }
+  plan.remove.push(...unmatched)
   for (const row of rows) {
-    const task = byIndex.get(row.index)
+    const task = matched.get(row.index)
     if (!task) {
       plan.create.push(row)
-    } else if (task.row_hash === row.hash) {
+    } else if (unchanged(row, task)) {
       plan.keep.push({ task, row })
-    } else if (isDataOnlyRow(row.row)) {
-      plan.update.push({ task, row })
+    } else if (task.row_hash === row.hash || isDataOnlyRow(row.row)) {
+      plan.update.push({ task, row, dataChanged: dataChanges(task, row) })
     } else {
       plan.remove.push(task)
       plan.create.push(row)
@@ -277,27 +360,58 @@ export function planIsEmpty(plan: TaskSyncPlan): boolean {
   )
 }
 
-/** The tasks a plan changes or deletes that hold sheets or generations. */
+/**
+ * The tasks a plan sets sheets aside for, or deletes, that hold sheets or
+ * generations: an update counts only when it changes the task's data.
+ */
 export function affectedTasks(plan: TaskSyncPlan): WizardDraftTask[] {
-  return [...plan.update.map((u) => u.task), ...plan.remove].filter(
-    (t) => t.sheets.length > 0 || t.generating > 0,
-  )
+  return [
+    ...plan.update.filter((u) => u.dataChanged).map((u) => u.task),
+    ...plan.remove,
+  ].filter((t) => t.sheets.length > 0 || t.generating > 0)
 }
 
 /**
- * The import rows of a plan: each carries its position as integer `id` (the
+ * The task number of a row: its position + 1, unless the row brings its own
+ * string id (the importer numbers the task from that id, and an update
+ * leaves the number alone).
+ */
+export function wizardRowInnerId(row: HashedRow): number | undefined {
+  return typeof row.row.id === 'string' && row.row.id
+    ? undefined
+    : row.index + 1
+}
+
+/**
+ * The row's own meta as the task stores it: without a repeated row id (the
+ * first row with an id keeps it, so the next sync matches the same tasks).
+ */
+export function wizardRowMeta(row: HashedRow): Record<string, any> {
+  const meta: Record<string, any> =
+    row.row.meta &&
+    typeof row.row.meta === 'object' &&
+    !Array.isArray(row.row.meta)
+      ? { ...row.row.meta }
+      : {}
+  if (row.rowId === null) delete meta.wizard_row_id
+  return meta
+}
+
+/**
+ * The import rows of a plan: each carries its number as integer `id` (the
  * nested importer numbers the task with it; an integer id is not kept as the
- * task's origin) unless the row brings its own string id, and its hash and
- * position in `meta`.
+ * task's origin) unless the row brings its own string id, and its hashes
+ * and position in `meta`.
  */
 export function draftImportRows(rows: HashedRow[]): Record<string, any>[] {
-  return rows.map(({ index, row, hash }) => ({
-    ...row,
-    id: typeof row.id === 'string' && row.id ? row.id : index + 1,
+  return rows.map((row) => ({
+    ...row.row,
+    id: wizardRowInnerId(row) ?? row.row.id,
     meta: {
-      ...(row.meta && typeof row.meta === 'object' ? row.meta : {}),
-      wizard_row_hash: hash,
-      wizard_row_index: index,
+      ...wizardRowMeta(row),
+      wizard_row_hash: row.hash,
+      wizard_row_index: row.index,
+      wizard_data_hash: row.dataHash,
     },
   }))
 }

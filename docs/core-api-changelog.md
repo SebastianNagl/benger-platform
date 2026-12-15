@@ -3192,3 +3192,34 @@ holds several exams, and with every submitter ranked for teachers.
   - The roster (`GET /api/projects/{project_id}/shares/roster`) no
     longer counts reference answers as attempts; otherwise it is
     unchanged.
+
+2.127 (2026-12-15): the creation wizard's draft sync keeps each task with
+its row, so a title, meta or order change of a wizard row never recreates
+a task or sets its grading sheets aside (no migration).
+  - A wizard row may carry a stable id in `meta.wizard_row_id` (a string
+    of at most 128 characters; a producer that lets the teacher add,
+    remove and reorder rows, such as a multi-exam entry, sets it). The sync
+    matches rows to draft tasks by that id, and rows without one (and
+    tasks of drafts synced before 2.127) by position, as before. Inserting,
+    removing or reordering rows keeps the other rows' tasks and sheets; the
+    task of a removed row is deleted. A repeated id counts only for its
+    first row.
+  - Imported rows also store `meta.wizard_data_hash` (SHA-256 of the row's
+    `data` alone) next to `wizard_row_hash` and `wizard_row_index`.
+  - `GET /api/projects/{project_id}/wizard-draft/tasks` items gain
+    `title`, `row_id` and `data_hash`.
+  - `PUT /api/projects/{project_id}/wizard-draft/tasks/{task_id}` takes
+    the optional `row_index` (the row's new position), `inner_id` (the task
+    number that goes with it), `title` (read like an imported title; null
+    clears it, not sent keeps it) and `data_hash`, and answers with
+    `data_changed`. It archives the task's sheets only when the sent `data`
+    differs from the task's; before, every call archived them. A row whose
+    only top-level keys besides `data` are `meta`, `id` and now `title`
+    is updated in place instead of re-imported.
+  - Frontend: `WizardDraftSyncedTask.rowId` in the `tasksSynced` hook
+    context (`@/lib/extensions/wizardDraft`), so a producer finds its
+    rows' tasks by id. `status` is `updated` only when the task's data was
+    replaced; a task whose row only moved or changed its title or meta is
+    `kept`. `wizardDraftsAPI.replaceTask` takes an optional sixth argument
+    `{rowIndex, innerId, title, dataHash}`; `WizardDraftTask` gains
+    `title`, `row_id` and `data_hash`.

@@ -68,13 +68,31 @@ export interface WizardDraftSheet {
 export interface WizardDraftTask {
   id: string
   inner_id: number | null
+  /** The task's title (CORE 2.125). */
+  title?: string | null
   /** The wizard row the task was imported from (0-based), if any. */
   row_index: number | null
+  /** The stable id of that row (`meta.wizard_row_id`, CORE 2.127). */
+  row_id?: string | null
   row_hash: string | null
+  /** SHA-256 of that row's data alone (CORE 2.127). */
+  data_hash?: string | null
   /** Sheets that are not archived. */
   sheets: WizardDraftSheet[]
   /** Rubric generations still running for the task. */
   generating: number
+}
+
+/** What a task update takes from its wizard row besides data and meta. */
+export interface WizardDraftRowPlacement {
+  /** The row's position (0-based). */
+  rowIndex?: number
+  /** The task number that goes with it. */
+  innerId?: number
+  /** The row's title; null clears the task's. */
+  title?: unknown
+  /** SHA-256 of the row's data. */
+  dataHash?: string
 }
 
 /** The coded detail of a failed draft request, if it carries one. */
@@ -134,8 +152,10 @@ export const wizardDraftsAPI = {
   },
 
   /**
-   * Replace a changed row's data and meta in place (the task keeps its
-   * position and the wizard's own meta keys); its sheets are archived.
+   * Apply a changed or moved row to its task in place: data and meta, and
+   * (when given) the row's position, task number, title and data hash. The
+   * task's sheets are archived only when its data changed (`data_changed`,
+   * CORE 2.127; before, any replacement archived them).
    */
   replaceTask: async (
     projectId: string,
@@ -143,11 +163,21 @@ export const wizardDraftsAPI = {
     data: Record<string, unknown>,
     rowHash: string,
     meta: Record<string, unknown> = {},
-  ): Promise<{ id: string; archived_sheet_ids: string[] }> =>
+    row: WizardDraftRowPlacement = {},
+  ): Promise<{
+    id: string
+    inner_id?: number | null
+    data_changed?: boolean
+    archived_sheet_ids: string[]
+  }> =>
     apiClient.put(`${draftUrl(projectId)}/tasks/${taskId}`, {
       data,
       meta,
       row_hash: rowHash,
+      ...(row.dataHash !== undefined ? { data_hash: row.dataHash } : {}),
+      ...(row.rowIndex !== undefined ? { row_index: row.rowIndex } : {}),
+      ...(row.innerId !== undefined ? { inner_id: row.innerId } : {}),
+      ...(row.title !== undefined ? { title: row.title } : {}),
     }),
 }
 
