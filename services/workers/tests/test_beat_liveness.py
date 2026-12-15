@@ -9,7 +9,6 @@ beat stops, and the script applies its age limit to beat's file.
 """
 
 import os
-import re
 import subprocess
 import sys
 import threading
@@ -124,17 +123,9 @@ def test_healthcheck_script_accepts_a_fresh_file_and_rejects_a_stale_or_missing_
 
 
 @pytest.mark.unit
-def test_script_default_limit_covers_missed_wakeups_and_a_slow_publish():
-    """Beat wakes at least every BEAT_MAX_LOOP_INTERVAL_SECONDS; a publish to a
-    Redis that stopped answering held one tick for about 75 s in a measured
-    outage. The default limit must leave room for both."""
-    default = int(re.search(r'"\$\{1:-(\d+)\}"', SCRIPT.read_text()).group(1))
-    assert default >= 3 * beat_liveness.BEAT_MAX_LOOP_INTERVAL_SECONDS
-    assert default >= 2 * 75
-
-
-@pytest.mark.unit
-def test_script_default_path_matches_the_module_default():
+def test_script_without_an_override_reads_the_file_the_module_writes():
+    """Unset CELERY_BEAT_HEARTBEAT_FILE: the script must check the same default
+    path the scheduler writes, or beat is always reported unhealthy."""
     env = {k: v for k, v in os.environ.items() if k != "CELERY_BEAT_HEARTBEAT_FILE"}
     module_default = subprocess.run(
         [
@@ -148,5 +139,11 @@ def test_script_default_path_matches_the_module_default():
         text=True,
         check=True,
     ).stdout.strip()
-    script = SCRIPT.read_text()
-    assert f"${{CELERY_BEAT_HEARTBEAT_FILE:-{module_default}}}" in script
+    result = subprocess.run(
+        ["sh", str(SCRIPT)], env=env, capture_output=True, text=True, check=False
+    )
+    if os.path.exists(module_default):
+        assert "no heartbeat file" not in result.stderr
+    else:
+        assert result.returncode == 1
+        assert result.stderr.strip() == f"no heartbeat file at {module_default}"

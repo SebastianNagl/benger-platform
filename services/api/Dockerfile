@@ -74,11 +74,14 @@ EXPOSE 8000
 CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "4", "--access-log"]
 
 # Default healthcheck for a container started from this image without one of
-# its own: /healthz answers without touching the database or Redis. The
-# compose files set theirs, Kubernetes ignores this one and runs the chart's
-# probes; scripts/check_healthchecks.py keeps all of them on the same targets.
+# its own: /health, the readiness route the compose healthchecks and the
+# chart's readinessProbe ask too. The compose files set theirs, Kubernetes
+# ignores this one and runs the chart's probes; scripts/check_healthchecks.py
+# keeps all of them on the same targets. The one difference is the chart's
+# liveness and startup probes, which ask /healthz (no database), so a
+# database outage never restarts API pods.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
-    CMD ["curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8000/healthz"]
+    CMD ["curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8000/health"]
 
 # Test runner image (infra/docker-compose.test.yml test-api-runner, built with
 # `target: test`). Adds the `test` extra and stays root: the runner bind-mounts

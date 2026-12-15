@@ -13,11 +13,12 @@ healthcheck they were created with.
 `python scripts/check_healthchecks.py` (CI, Python Lint job) fails when
 
 - a probe or healthcheck anywhere starts an interpreter or the app's CLI
-  (python, celery, uv, pip, alembic), writes to Redis, or greps `ps` output
-  (which matches its own command line and always passes);
+  (python, celery, uv, pip, alembic), runs redis-cli with anything but
+  `ping`, or greps `ps` output (which matches its own command line and always
+  passes);
 - an app component (api, frontend, workers, beat) is probed on another target
-  than CONTRACT names, on any surface, or a Helm Deployment lacks a probe
-  REQUIRED_PROBES names;
+  than CONTRACT names for that surface and role, or a Helm Deployment lacks a
+  probe REQUIRED_PROBES names;
 - a probe script the chart or compose runs is missing from the workers image;
 - a compose healthcheck changed without a new HEALTHCHECK_REV, or a service
   with a healthcheck lacks the matching revision label.
@@ -65,13 +66,20 @@ STACK_COMPOSE_FILES = (
 STACK_CONFIG_SUFFIXES = ("/infra/docker-compose.yml", "/infra/docker-compose.test.yml")
 
 # Probe targets per component: ("http", path) or ("exec", script path).
-# Liveness (and startup) only ask whether the process is alive and its loop
-# turns; readiness may ask more (the API's database, the landing page render).
+# Helm startup and liveness probes use the liveness target; the Helm readiness
+# probe, the compose healthchecks and the Dockerfile HEALTHCHECK use the
+# readiness target (the one healthcheck compose and Docker have gates traffic
+# and depends_on). The only component whose targets differ is the API: its
+# liveness asks /healthz, which needs no database, so a database outage takes
+# API pods out of rotation through /health without restarting them.
 WORKER_SCRIPT = ("exec", "/app/scripts/worker_healthcheck.sh")
 BEAT_SCRIPT = ("exec", "/app/scripts/beat_healthcheck.sh")
 CONTRACT = {
     "api": {"liveness": ("http", "/healthz"), "readiness": ("http", "/health")},
-    "frontend": {"liveness": ("http", "/api/health"), "readiness": ("http", "/")},
+    "frontend": {
+        "liveness": ("http", "/api/health"),
+        "readiness": ("http", "/api/health"),
+    },
     "workers": {"liveness": WORKER_SCRIPT, "readiness": WORKER_SCRIPT},
     "beat": {"liveness": BEAT_SCRIPT, "readiness": BEAT_SCRIPT},
 }
@@ -104,19 +112,49 @@ BANNED = (
         "starts an interpreter or the app's CLI, which imports the application on every probe",
     ),
     (
-        re.compile(r"\bredis-cli\b.*\b(?:incr|set|del|lpush|rpush)\b", re.IGNORECASE),
-        "writes to Redis",
-    ),
-    (
         re.compile(r"\bps\b[^|]*\|\s*grep\b"),
         "greps ps output, which matches its own command line and always passes",
     ),
 )
 
 
+# redis-cli options that take a value; any other word after redis-cli is
+# part of the Redis command, which must be a plain `ping`.
+REDIS_CLI_VALUE_OPTIONS = {"-h", "-p", "-s", "-a", "-u", "-n", "--user", "--pass"}
+SHELL_SEPARATOR = re.compile(r"^[|;&()]+$")
+
+
+def redis_cli_commands(command: str) -> list[list[str]]:
+    """The Redis command words of every redis-cli invocation in ``command``."""
+    words = [
+        w.strip("'\"") for w in re.findall(r"[|;&()]+|[^\s|;&()]+", command)
+    ]
+    found = []
+    for i, word in enumerate(words):
+        if word.rsplit("/", 1)[-1] != "redis-cli":
+            continue
+        args, skip = [], False
+        for arg in words[i + 1 :]:
+            if SHELL_SEPARATOR.match(arg):
+                break
+            if skip:
+                skip = False
+            elif arg in REDIS_CLI_VALUE_OPTIONS:
+                skip = True
+            elif not arg.startswith("-"):
+                args.append(arg)
+        found.append(args)
+    return found
+
+
 def banned_reasons(command: str) -> list[str]:
     """Why ``command`` must not run as a probe (empty when it may)."""
-    return [reason for pattern, reason in BANNED if pattern.search(command)]
+    reasons = [reason for pattern, reason in BANNED if pattern.search(command)]
+    if any(
+        [a.lower() for a in args] != ["ping"] for args in redis_cli_commands(command)
+    ):
+        reasons.append("runs redis-cli with another command than a read-only `ping`")
+    return reasons
 
 
 def _words(command) -> list[str]:
@@ -252,11 +290,10 @@ def check_compose(files: list[Path]) -> list[str]:
                     )
                     continue
                 target = target_of_command(command or "")
-                allowed = set(CONTRACT[component].values())
-                if target not in allowed:
+                want = CONTRACT[component]["readiness"]
+                if target != want:
                     errors.append(
-                        f"{where}: healthcheck targets {target}, the {component} contract "
-                        f"allows {sorted(allowed)}"
+                        f"{where}: healthcheck targets {target}, contract says {want}"
                     )
                 errors.extend(check_script_exists(target, where))
     return errors
@@ -400,7 +437,7 @@ def check_dockerfiles() -> list[str]:
         for reason in banned_reasons(" ".join(_words(words))):
             errors.append(f"{rel}: HEALTHCHECK `{command}` {reason}")
         target = target_of_command(words)
-        want = CONTRACT[component]["liveness"]
+        want = CONTRACT[component]["readiness"]
         if target != want:
             errors.append(f"{rel}: HEALTHCHECK targets {target}, contract says {want}")
         errors.extend(check_script_exists(target, rel))

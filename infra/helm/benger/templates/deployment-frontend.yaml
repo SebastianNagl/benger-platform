@@ -53,13 +53,13 @@ spec:
               {{- end }}
             {{- end }}
           {{- end }}
-          # Liveness and startup ask only whether the Next.js server answers:
+          # All three probes ask only whether the Next.js server answers:
           # /api/health is a few lines of JSON with no rendering and no
           # backend call (src/app/api/health/route.ts), the target the compose
-          # healthchecks and the Traefik load-balancer checks use too.
-          # Readiness stays on the landing page, so a release whose pages fail
-          # to render never becomes Ready and never replaces the running pods
-          # during a rollout.
+          # healthchecks, the image's HEALTHCHECK and the Traefik
+          # load-balancer checks use too. Rendering the landing page every
+          # 10 s per pod is not a probe's job; a release whose pages fail to
+          # render is caught by the deploy smoke test.
           livenessProbe:
             httpGet:
               path: /api/health
@@ -70,7 +70,7 @@ spec:
             failureThreshold: 3
           readinessProbe:
             httpGet:
-              path: /
+              path: /api/health
               port: http
             initialDelaySeconds: 60
             periodSeconds: 10

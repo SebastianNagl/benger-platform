@@ -31,6 +31,13 @@ REV = str(hc.HEALTHCHECK_REV)
         "uv run check",
         "alembic current",
         "redis-cli --raw incr ping",
+        "redis-cli incrby ping 1",
+        "redis-cli setex k 1 v",
+        "redis-cli hset k f v",
+        "redis-cli -h redis expire k 1",
+        "redis-cli flushall",
+        "redis-cli ping; redis-cli del k",
+        "redis-cli",
         "ps aux | grep -q 'celery.*beat'",
     ],
 )
@@ -46,6 +53,8 @@ def test_expensive_or_broken_probe_commands_are_banned(command):
         "curl -f http://localhost:3000/api/health",
         "pg_isready -U postgres -d benger",
         "redis-cli ping | grep -qx PONG",
+        "redis-cli -h redis -p 6379 -a secret --raw PING",
+        "/usr/local/bin/redis-cli ping",
         "traefik healthcheck --ping",
         "test -s /tmp/celerybeat-schedule",
         "sh -c /health/ping_liveness_local.sh 5",
@@ -113,7 +122,7 @@ def _good_helm():
             "frontend",
             startupProbe=_http("/api/health"),
             livenessProbe=_http("/api/health"),
-            readinessProbe=_http("/"),
+            readinessProbe=_http("/api/health"),
         ),
         _deployment(
             "workers", startupProbe=worker, livenessProbe=worker, readinessProbe=worker
@@ -129,6 +138,9 @@ def test_helm_contract_accepts_the_canonical_probes():
 def test_helm_contract_flags_drift_missing_probes_and_banned_commands():
     docs = _good_helm()
     docs[1]["spec"]["template"]["spec"]["containers"][0]["livenessProbe"] = _http("/")
+    docs[0]["spec"]["template"]["spec"]["containers"][0]["livenessProbe"] = _http(
+        "/health"
+    )
     del docs[3]["spec"]["template"]["spec"]["containers"][0]["livenessProbe"]
     docs[2]["spec"]["template"]["spec"]["containers"][0]["readinessProbe"] = _exec(
         "/bin/sh", "-c", "celery -A tasks inspect ping -d bulk@$HOSTNAME"
@@ -152,6 +164,8 @@ def test_helm_contract_flags_drift_missing_probes_and_banned_commands():
     assert (
         "benger-frontend" in errors and "livenessProbe targets ('http', '/')" in errors
     )
+    # The API's liveness must not depend on the database (/health).
+    assert "benger-api, container api: livenessProbe targets ('http', '/health')" in errors
     assert "benger-beat, container beat: no livenessProbe" in errors
     assert "benger-workers" in errors and "starts an interpreter" in errors
     # A workload outside the contract is still checked for banned commands.
@@ -195,9 +209,18 @@ services:
   frontend:
     build: {context: ../services/frontend}
     healthcheck: {test: ["CMD", "curl", "-f", "http://localhost:3000/api/health"]}
+  frontend-landing:
+    build: {context: ../services/frontend}
+    healthcheck: {test: ["CMD", "curl", "-f", "http://localhost:3000/"]}
   api:
     build: {context: ../services/api}
     healthcheck: {test: ["CMD", "curl", "-f", "http://localhost:8000/metrics"]}
+  api-liveness:
+    build: {context: ../services/api}
+    healthcheck: {test: ["CMD", "curl", "-f", "http://localhost:8000/healthz"]}
+  api-ready:
+    build: {context: ../services/api}
+    healthcheck: {test: ["CMD", "curl", "-f", "http://localhost:8000/health"]}
 """,
     )
     errors = "\n".join(hc.check_compose([path]))
@@ -207,8 +230,13 @@ services:
     )
     assert "service worker runs the workers but has no healthcheck" in errors
     assert "service api: healthcheck targets ('http', '/metrics')" in errors
+    # One target per surface: compose uses the readiness target only, not
+    # the liveness target of the same component.
+    assert "service frontend-landing: healthcheck targets ('http', '/')" in errors
+    assert "service api-liveness: healthcheck targets ('http', '/healthz')" in errors
     assert "runner" not in errors
-    assert "frontend" not in errors
+    assert "service frontend:" not in errors
+    assert "api-ready" not in errors
 
 
 def test_compose_flags_a_probe_script_missing_from_the_workers_image(

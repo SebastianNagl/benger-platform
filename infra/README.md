@@ -247,7 +247,7 @@ docker-compose exec frontend curl -f http://localhost:3000
 
 ### Health Check Endpoints
 - **API**: `GET /healthz` - process alive (liveness, no dependencies); `GET /health` - readiness
-- **Frontend**: `GET /api/health` - Next.js server alive (healthchecks, liveness); `GET /` - landing page renders (Kubernetes readiness)
+- **Frontend**: `GET /api/health` - Next.js server alive (compose healthchecks, image HEALTHCHECK, Kubernetes startup, liveness and readiness)
 - **Workers**: `scripts/worker_healthcheck.sh` - age of the heartbeat file the worker's main loop touches
 - **Beat (scheduler)**: `scripts/beat_healthcheck.sh` - age of the heartbeat file the scheduler touches on every tick
 - **Database**: `pg_isready` - Connection health
