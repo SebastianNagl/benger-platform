@@ -116,9 +116,9 @@ class RedisCache:
 
         The singleton connects once at import time. On a fresh install Redis
         can come up AFTER the api process (first boot of a new environment),
-        which left ``is_available`` False for the pod's whole lifetime and
-        ``/health`` answering 503 until a manual restart. Callers that treat
-        the cache as required (the health check) call this before giving up.
+        which left ``is_available`` False for the pod's whole lifetime, so
+        the cache stayed off until a manual restart. The health check calls
+        this once its own Redis ping answers, to reconnect the shared client.
         """
         if not self.is_available:
             self._connect()
