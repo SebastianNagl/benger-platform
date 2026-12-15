@@ -122,6 +122,17 @@ _PRIMARY_PREFERENCE = [
     "chrf",
 ]
 
+
+def headline_metric_rank(metric: str) -> int:
+    """The place of ``metric`` in the headline metric order
+    (``_PRIMARY_PREFERENCE``, best first); an unlisted metric ranks after
+    every listed one."""
+    try:
+        return _PRIMARY_PREFERENCE.index(metric)
+    except ValueError:
+        return len(_PRIMARY_PREFERENCE)
+
+
 # Platform-side fallback display names (the frontend registry, which the
 # extended edition enriches, takes precedence in the viewer).
 _METRIC_NAMES = {
@@ -1997,7 +2008,7 @@ def build_report_snapshot(
 
     # ---- methods ------------------------------------------------------------
     methods: List[Dict[str, Any]] = []
-    for metric, has_gp in sorted(metrics_seen.items(), key=lambda kv: (_PRIMARY_PREFERENCE.index(kv[0]) if kv[0] in _PRIMARY_PREFERENCE else 99, kv[0])):
+    for metric, has_gp in sorted(metrics_seen.items(), key=lambda kv: (headline_metric_rank(kv[0]), kv[0])):
         methods.append({"id": metric, "name": _humanize(metric), "category": _category(metric), "scale": _scale(metric), "higher_is_better": True})
         if has_gp:
             methods.append({"id": f"{metric}_grade_points", "name": f"Notenpunkte ({_humanize(metric)})", "category": _category(metric), "scale": "0-18", "higher_is_better": True, "derived": True})
