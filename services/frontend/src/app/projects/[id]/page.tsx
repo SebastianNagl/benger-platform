@@ -81,6 +81,7 @@ import { Textarea } from '@/components/shared/Textarea'
 import { useToast } from '@/components/shared/Toast'
 import { useAuth } from '@/contexts/AuthContext'
 import { useI18n } from '@/contexts/I18nContext'
+import { useLocationHash } from '@/hooks/useLocationHash'
 import { useModels } from '@/hooks/useModels'
 import { useRouteProject } from '@/hooks/useRouteProject'
 import { analysisAPI } from '@/lib/api/analysis'
@@ -100,6 +101,7 @@ import { useSlot } from '@/lib/extensions/slots'
 import { useFeatureFlag, useFeatureFlagsReady } from '@/lib/featureFlags'
 import {
   REPORT_PAPER,
+  TASK_SCHEDULES,
   VARIANT_EXPERIMENTS,
 } from '@/lib/featureFlags/platformFlags'
 import { useMaxGenerationRunsPerTask } from '@/lib/generationLimits'
@@ -118,6 +120,10 @@ import { useUIStore } from '@/stores'
 import { useProjectStore } from '@/stores/projectStore'
 import type { GradingReleaseMode } from '@/types/labelStudio'
 import { computeWindowState } from '@/utils/projectWindow'
+import {
+  ACCESS_WINDOW_ANCHOR,
+  TASK_SCHEDULE_ANCHOR_PREFIX,
+} from '@/utils/taskSchedule'
 import {
   CheckCircleIcon,
   DocumentChartBarIcon,
@@ -207,6 +213,18 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
   // count, and a runs cap of 100 instead of 25.
   const variantExperiments = useFeatureFlag(VARIANT_EXPERIMENTS)
   const reportPaper = useFeatureFlag(REPORT_PAPER)
+  // Per-task schedules, listed under the project's access window in the
+  // settings card. The data and task pages link there: #access-window opens
+  // the card and the section, #task-schedule-<id> also that task.
+  const taskSchedules = useFeatureFlag(TASK_SCHEDULES)
+  const locationHash = useLocationHash()
+  const linkedScheduleTask = locationHash.startsWith(
+    TASK_SCHEDULE_ANCHOR_PREFIX,
+  )
+    ? locationHash.slice(TASK_SCHEDULE_ANCHOR_PREFIX.length)
+    : null
+  const accessWindowLinked =
+    locationHash === ACCESS_WINDOW_ANCHOR || linkedScheduleTask !== null
   const maxRunsPerTask = useMaxGenerationRunsPerTask()
 
   const { fetchProject, updateProject, deleteProject } = useProjectStore()
@@ -2766,7 +2784,7 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
 
               <ConfigCard
                 title={t('project.settings.title')}
-                defaultExpanded={false}
+                defaultExpanded={accessWindowLinked}
                 dirty={projectSettingsBuffer.dirty}
                 saving={projectSettingsBuffer.saving}
               >
@@ -2851,6 +2869,21 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
                     windowStartAt={currentProject.window_start_at}
                     windowEndAt={currentProject.window_end_at}
                     onSave={(value) => updateProject(projectId, value)}
+                    defaultExpanded={accessWindowLinked}
+                    taskSchedules={
+                      taskSchedules
+                        ? {
+                            projectId,
+                            timeLimit: {
+                              annotation_time_limit_enabled:
+                                currentProject.annotation_time_limit_enabled,
+                              annotation_time_limit_seconds:
+                                currentProject.annotation_time_limit_seconds,
+                            },
+                            focusTaskId: linkedScheduleTask,
+                          }
+                        : undefined
+                    }
                   />
                 )}
 

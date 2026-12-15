@@ -45,6 +45,14 @@ export function ConfigCard({
 }: ConfigCardProps) {
   const { t } = useI18n()
   const [expanded, setExpanded] = useState(defaultExpanded)
+  // A link into the card (read after mount) opens it; turning false later
+  // never closes it.
+  const [prevDefaultExpanded, setPrevDefaultExpanded] =
+    useState(defaultExpanded)
+  if (prevDefaultExpanded !== defaultExpanded) {
+    setPrevDefaultExpanded(defaultExpanded)
+    if (defaultExpanded) setExpanded(true)
+  }
 
   return (
     <AutoSaveStatusProvider>

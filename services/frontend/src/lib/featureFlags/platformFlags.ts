@@ -42,10 +42,11 @@ export const BUG_REPORTS = 'bug_reports'
 export const LEADERBOARDS = 'leaderboards'
 
 /**
- * Per-task schedules: the schedule action (own access window and time
- * limit of one task) on the project data page and the task page. Off: the
- * action is gone and the API refuses schedule changes; a schedule already
- * stored still applies.
+ * Per-task schedules: the list of task schedules (own access window and
+ * time limit of each task) in the project settings' access window section,
+ * and the read-only schedule on the project data page and the task page.
+ * Off: they are gone and the API refuses schedule changes; a schedule
+ * already stored still applies.
  */
 export const TASK_SCHEDULES = 'task_schedules'
 

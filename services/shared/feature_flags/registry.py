@@ -114,9 +114,9 @@ LEADERBOARDS = "leaderboards"
 
 #: Per-task schedules (core 2.129): an editor gives one task of a project
 #: its own access window and time limit (PATCH of a task's window / time
-#: limit fields, the schedule action on the project data page and the task
-#: page). Off: those writes answer 404 ``feature_disabled`` and the action is
-#: gone. A schedule already stored is enforced whatever the flag says, so
+#: limit fields, the task list in the project settings' access window
+#: section; the data and task pages show schedules read-only). Off: those
+#: writes answer 404 ``feature_disabled`` and the list is gone. A schedule already stored is enforced whatever the flag says, so
 #: switching it off never opens a task early.
 TASK_SCHEDULES = "task_schedules"
 
@@ -381,9 +381,10 @@ def platform_flags() -> Tuple[FlagDefinition, ...]:
             TASK_SCHEDULES,
             "Zeitplan pro Aufgabe: Bearbeitungszeitraum und Bearbeitungszeit "
             "für einzelne Aufgaben eines Projekts, etwa für mehrere Klausuren "
-            "in einem Projekt (Aktion „Zeitraum“ in der Datenansicht und auf "
-            "der Aufgabenseite). Aus: Aktion fehlt, Änderungen antworten mit "
-            "404. Gespeicherte Zeitpläne gelten weiter. Erst einschalten, "
+            "in einem Projekt (in den Projekteinstellungen unter „Zeitfenster "
+            "für den Zugriff“; Datenansicht und Aufgabenseite zeigen sie an). "
+            "Aus: Liste fehlt, Änderungen antworten mit 404. Gespeicherte "
+            "Zeitpläne gelten weiter. Erst einschalten, "
             "wenn auch die Erweiterungspakete Zeitpläne pro Aufgabe beachten.",
             STATE_OFF,
         ),

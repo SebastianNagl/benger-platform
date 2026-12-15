@@ -8,6 +8,8 @@
  *
  * Uncontrolled by default; pass `expanded` with `onExpandedChange` when the
  * parent has to open or close it (e.g. collapse after a save).
+ * `defaultExpanded` also opens it when it turns true later (a link to the
+ * section that is read after mount); turning false never closes it.
  */
 
 'use client'
@@ -38,6 +40,12 @@ export function SubSection({
   'data-testid': testId,
 }: SubSectionProps) {
   const [expandedState, setExpandedState] = useState(defaultExpanded)
+  const [prevDefaultExpanded, setPrevDefaultExpanded] =
+    useState(defaultExpanded)
+  if (prevDefaultExpanded !== defaultExpanded) {
+    setPrevDefaultExpanded(defaultExpanded)
+    if (defaultExpanded) setExpandedState(true)
+  }
   const expanded = expandedProp ?? expandedState
   const toggle = () => {
     const next = !expanded

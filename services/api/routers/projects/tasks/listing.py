@@ -279,6 +279,13 @@ async def list_project_tasks(
             query = query.outerjoin(
                 gen_count_subq, gen_count_subq.c.task_id == Task.id
             ).order_by(direction(func.coalesce(gen_count_subq.c.c, 0)), Task.id)
+        elif sort_by == "created":
+            # Tasks created in one transaction (an import) share
+            # created_at: their number breaks the tie, so they list in
+            # their numbered order (as the next-task pick does).
+            query = query.order_by(
+                direction(Task.created_at), direction(Task.inner_id), Task.id
+            )
         else:
             query = query.order_by(direction(sort_columns[sort_by]), Task.id)
     elif project.randomize_task_order:
@@ -288,7 +295,7 @@ async def list_project_tasks(
             Task.id,
         )
     else:
-        query = query.order_by(Task.created_at, Task.id)
+        query = query.order_by(Task.created_at, Task.inner_id, Task.id)
 
     # Get total count before pagination. Count over the filtered query as a
     # subquery (ordering stripped — irrelevant to the count and disallowed in
