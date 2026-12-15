@@ -2286,6 +2286,28 @@
     },
     {
       "module": "project_window",
+      "name": "OWN",
+      "importers": [
+        "benger_extended/exam_readiness.py",
+        "benger_extended/task_schedule.py"
+      ]
+    },
+    {
+      "module": "project_window",
+      "name": "effective_time_limit_seconds",
+      "importers": [
+        "benger_extended/task_schedule.py"
+      ]
+    },
+    {
+      "module": "project_window",
+      "name": "effective_window",
+      "importers": [
+        "benger_extended/task_schedule.py"
+      ]
+    },
+    {
+      "module": "project_window",
       "name": "project_window_state",
       "importers": [
         "benger_extended/api/routers/student_sharing.py"
@@ -2298,6 +2320,35 @@
         "benger_extended/api/routers/student_exams.py",
         "benger_extended/ocr_submission.py",
         "benger_extended/workers/auto_submit_timer.py"
+      ]
+    },
+    {
+      "module": "project_window",
+      "name": "task_readable_sql",
+      "importers": [
+        "benger_extended/exam_readiness.py"
+      ]
+    },
+    {
+      "module": "project_window",
+      "name": "task_reads_allowed",
+      "importers": [
+        "benger_extended/api/routers/student_exams.py",
+        "benger_extended/task_schedule.py"
+      ]
+    },
+    {
+      "module": "project_window",
+      "name": "task_writes_allowed",
+      "importers": [
+        "benger_extended/task_schedule.py"
+      ]
+    },
+    {
+      "module": "project_window",
+      "name": "window_state",
+      "importers": [
+        "benger_extended/task_schedule.py"
       ]
     },
     {
@@ -3052,6 +3103,41 @@
     },
     {
       "module": "services.project_access",
+      "name": "enforce_task_read_window",
+      "importers": [
+        "benger_extended/task_schedule.py"
+      ]
+    },
+    {
+      "module": "services.project_access",
+      "name": "enforce_task_read_window_async",
+      "importers": [
+        "benger_extended/task_schedule.py"
+      ]
+    },
+    {
+      "module": "services.project_access",
+      "name": "enforce_task_write_window",
+      "importers": [
+        "benger_extended/task_schedule.py"
+      ]
+    },
+    {
+      "module": "services.project_access",
+      "name": "enforce_task_write_window_async",
+      "importers": [
+        "benger_extended/task_schedule.py"
+      ]
+    },
+    {
+      "module": "services.project_access",
+      "name": "enforce_tasks_read_window_async",
+      "importers": [
+        "benger_extended/task_schedule.py"
+      ]
+    },
+    {
+      "module": "services.project_access",
       "name": "get_effective_project_role",
       "importers": [
         "benger_extended/korrektur_access.py"
@@ -3103,6 +3189,20 @@
       "importers": [
         "benger_extended/api/routers/billing.py",
         "benger_extended/api/routers/immediate_evaluation.py"
+      ]
+    },
+    {
+      "module": "services.project_access",
+      "name": "project_has_task_windows",
+      "importers": [
+        "benger_extended/task_schedule.py"
+      ]
+    },
+    {
+      "module": "services.project_access",
+      "name": "project_has_task_windows_async",
+      "importers": [
+        "benger_extended/task_schedule.py"
       ]
     },
     {
