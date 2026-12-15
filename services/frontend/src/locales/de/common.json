@@ -52,7 +52,6 @@
       "goToSignIn": "Zur Anmeldung",
       "cancel": "Abbrechen"
     },
-    "myOrganizations": "Meine Organisationen",
     "private": "Privat",
     "rateLimited": "Zu viele Versuche. Bitte versuche es in {minutes} Min. erneut."
   },
@@ -3197,6 +3196,13 @@
           "date": "2026-10-26",
           "type": "publication",
           "url": "https://legalplusplus.net/articles/sok-grading-legal-answers"
+        },
+        {
+          "title": "BenGER Transformation: Automatisch erzeugte Bewertungsbögen gegen die Streuung bei der LLM-Bewertung juristischer Klausuren",
+          "description": "Working Paper: Wir erzeugen automatisch klausurspezifische Bewertungsbögen mit 100 Punkten für juristische Klausuren und prüfen, ob die Bewertung nach diesen Bögen LLM-Judges zuverlässiger macht. Erste Experimente und vorläufige Ergebnisse; eine größere Studie ist in Arbeit.",
+          "date": "2026-08-10",
+          "type": "publication",
+          "url": "https://legalplusplus.net/articles/transformation-working-paper"
         },
         {
           "title": "BenGER: Datensatz & Benchmark veröffentlicht",
@@ -10961,7 +10967,6 @@
       "network": "Keine Verbindung zum Server. Bitte versuch es noch einmal."
     },
     "admin": {
-      "menu": "Problemmeldungen",
       "title": "Problemmeldungen",
       "description": "Mit \"Problem melden\" gesendete Meldungen, die neuesten zuerst.",
       "filterStatus": "Status",

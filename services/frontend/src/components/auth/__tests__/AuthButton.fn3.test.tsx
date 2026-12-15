@@ -1,6 +1,6 @@
 /**
  * fn3 function coverage for AuthButton.tsx
- * Targets: handleClickOutside, org switching callbacks, superadmin menu
+ * Targets: handleClickOutside, organizations kept out of the menu, superadmin menu
  */
 
 import { act, fireEvent, render, screen } from '@testing-library/react'
@@ -75,12 +75,12 @@ describe('AuthButton fn3', () => {
     expect(screen.queryByText('auth.switchContext')).not.toBeInTheDocument()
   })
 
-  it('lists the organizations without switching on click', () => {
+  it('lists no organizations in the dropdown', () => {
     render(<AuthButton />)
     fireEvent.click(screen.getByText('testuser').closest('button')!)
-    fireEvent.click(screen.getByText('Other Org'))
+    expect(screen.queryByText('Test Org')).not.toBeInTheDocument()
+    expect(screen.queryByText('Other Org')).not.toBeInTheDocument()
     expect(mockSetCurrentOrganization).not.toHaveBeenCalled()
-    expect(screen.getByText('Test Org')).toBeInTheDocument()
   })
 
   it('has no platform feature flags link for superadmin', () => {

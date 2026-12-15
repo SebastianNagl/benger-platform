@@ -52,7 +52,6 @@
       "goToSignIn": "Aller à la connexion",
       "cancel": "Annuler"
     },
-    "myOrganizations": "Mes organisations",
     "private": "Privé",
     "rateLimited": "Trop de tentatives. Veuillez réessayer dans {minutes} min."
   },
@@ -3197,6 +3196,13 @@
           "date": "2026-10-26",
           "type": "publication",
           "url": "https://legalplusplus.net/articles/sok-grading-legal-answers"
+        },
+        {
+          "title": "BenGER Transformation : des grilles d'évaluation générées automatiquement pour réduire la variance de la notation par LLM des examens juridiques allemands",
+          "description": "Document de travail : nous générons automatiquement des grilles d'évaluation sur 100 points propres à chaque examen de droit allemand et vérifions si la notation selon ces grilles rend les juges LLM plus fiables. Premières expériences et résultats préliminaires ; une étude plus large est en cours.",
+          "date": "2026-08-10",
+          "type": "publication",
+          "url": "https://legalplusplus.net/articles/transformation-working-paper"
         },
         {
           "title": "BenGER : jeu de données et benchmark publiés",
@@ -10944,7 +10950,6 @@
       "network": "Aucune connexion au serveur. Veuillez réessayer."
     },
     "admin": {
-      "menu": "Signalements",
       "title": "Signalements",
       "description": "Signalements envoyés avec « Signaler un problème », les plus récents en premier.",
       "filterStatus": "Statut",

@@ -2,8 +2,8 @@
 Organization lists come back alphabetically by name, ignoring case (#385).
 
 Both GET /api/organizations/ and GET /api/auth/me/contexts feed org pickers
-(the Organizations page switcher and the account menu); without an ORDER BY
-they listed orgs in whatever order Postgres returned.
+(such as the Organizations page switcher); without an ORDER BY they
+listed orgs in whatever order Postgres returned.
 """
 
 import uuid

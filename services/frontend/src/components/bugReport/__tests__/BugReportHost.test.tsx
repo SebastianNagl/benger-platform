@@ -42,7 +42,6 @@ const fetchMock = jest.fn(async () => ({
 
 // The page's fetch exists before the app's modules load.
 ;(window as any).fetch = fetchMock
-// eslint-disable-next-line @typescript-eslint/no-require-imports
 const { BugReportHost } = require('../BugReportHost')
 
 function previewContext(): Record<string, any> {
