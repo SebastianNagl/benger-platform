@@ -316,6 +316,13 @@ copied `data.title` (else `data.titel`) once into the title of exam-project
 tasks, and only where the project's label config binds that key, so a title
 never shows a blinded reader content they could not see before.
 
+A task's own schedule travels the same way, as the top-level fields
+`window_mode`, `window_start_at`, `window_end_at`, `time_limit_mode` and
+`time_limit_seconds` (null modes inherit the project's access window and time
+limit). An import keeps a valid schedule and lets a row with an unknown mode,
+an unreadable or inverted window or a non-positive limit inherit the
+project's values instead of failing.
+
 ### Merge Import (results back into an existing project)
 
 ```http

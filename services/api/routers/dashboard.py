@@ -5,7 +5,7 @@ Dashboard and analytics endpoints.
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from sqlalchemy import and_, exists, func, or_, select, text
+from sqlalchemy import and_, exists, func, or_, select, text, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from auth_module import User, require_user
@@ -21,7 +21,7 @@ from models import (
     TaskEvaluation,
 )
 from project_models import Annotation, Project, Task, project_listable
-from project_window import project_writes_allowed
+from project_window import project_writes_allowed, task_writable_sql
 from redis_cache import RedisCache
 from routers.projects.helpers import attempt_score_from_metrics, student_visible_rows
 from services.project_access import (
@@ -154,7 +154,31 @@ async def _personal_stats_async(db: AsyncSession, user) -> dict:
                 select(Project).where(Project.id.in_(scope.project_ids))
             )
         ).scalars().all()
-        writable = {str(p.id): p for p in projects if project_writes_allowed(p)}
+        # Per-task windows (migration 192): such a project counts the tasks
+        # whose own or inherited window takes answers now.
+        task_windowed = {
+            str(pid)
+            for pid in (
+                await db.execute(
+                    select(Task.project_id)
+                    .where(
+                        Task.project_id.in_(scope.project_ids),
+                        Task.window_mode.isnot(None),
+                    )
+                    .distinct()
+                )
+            ).scalars()
+        }
+        writable = {
+            str(p.id): p
+            for p in projects
+            if str(p.id) in task_windowed or project_writes_allowed(p)
+        }
+        window_open = (
+            or_(Task.project_id.notin_(sorted(task_windowed)), task_writable_sql())
+            if task_windowed
+            else true()
+        )
         if writable:
             answered_by_me = exists().where(
                 Annotation.task_id == Task.id, _submitted_by(uid)
@@ -175,6 +199,7 @@ async def _personal_stats_async(db: AsyncSession, user) -> dict:
                     .join(Project, Project.id == Task.project_id)
                     .where(
                         scope.answerable_task_clause(writable),
+                        window_open,
                         ~answered_by_me,
                         or_(
                             Project.maximum_annotations == 0,

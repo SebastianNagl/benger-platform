@@ -112,6 +112,14 @@ BUG_REPORTS = "bug_reports"
 #: and the routes answer 404 ``feature_disabled``.
 LEADERBOARDS = "leaderboards"
 
+#: Per-task schedules (core 2.127): an editor gives one task of a project
+#: its own access window and time limit (PATCH of a task's window / time
+#: limit fields, the schedule action on the project data page and the task
+#: page). Off: those writes answer 404 ``feature_disabled`` and the action is
+#: gone. A schedule already stored is enforced whatever the flag says, so
+#: switching it off never opens a task early.
+TASK_SCHEDULES = "task_schedules"
+
 
 # ---------------------------------------------------------------------------
 # Multi-owner registry
@@ -368,6 +376,16 @@ def platform_flags() -> Tuple[FlagDefinition, ...]:
             # Default on: also listed in DEFAULT_ON_FLAGS of
             # services/frontend/src/lib/featureFlags/platformFlags.ts.
             STATE_EVERYONE,
+        ),
+        FlagDefinition(
+            TASK_SCHEDULES,
+            "Zeitplan pro Aufgabe: Bearbeitungszeitraum und Bearbeitungszeit "
+            "für einzelne Aufgaben eines Projekts, etwa für mehrere Klausuren "
+            "in einem Projekt (Aktion „Zeitraum“ in der Datenansicht und auf "
+            "der Aufgabenseite). Aus: Aktion fehlt, Änderungen antworten mit "
+            "404. Gespeicherte Zeitpläne gelten weiter. Erst einschalten, "
+            "wenn auch die Erweiterungspakete Zeitpläne pro Aufgabe beachten.",
+            STATE_OFF,
         ),
     )
 

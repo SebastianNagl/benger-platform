@@ -524,6 +524,10 @@ class ProjectResponse(ProjectBase):
     # "staff", "peer" (peer review on and the caller a participant) or None.
     # Set on single-project responses only.
     viewer_review_role: Optional[str] = None
+    # Whether a task of the project has its own access window (migration
+    # 192), so a solver page counts the tasks it can reach instead of the
+    # project's total. Set on single-project responses only.
+    has_task_windows: bool = False
 
     # Additional fields not in ProjectBase
     instructions: Optional[str] = None  # Mapped from expert_instruction
@@ -725,6 +729,22 @@ class TaskResponse(TaskBase):
     inner_id: int
     # The task's name; NULL shows as "Aufgabe {inner_id}".
     title: Optional[str] = None
+    # The task's own schedule (migration 192): NULL modes inherit the
+    # project's window / time limit, 'own' uses the task's values.
+    window_mode: Optional[str] = None
+    window_start_at: Optional[datetime] = None
+    window_end_at: Optional[datetime] = None
+    time_limit_mode: Optional[str] = None
+    time_limit_seconds: Optional[int] = None
+    # What governs the task now (project_window.task_schedule_payload):
+    # the effective bounds, where they come from ('task' / 'project'), their
+    # state ('none' / 'upcoming' / 'open' / 'closed') and the effective time
+    # limit in seconds (None = no limit).
+    effective_window_start_at: Optional[datetime] = None
+    effective_window_end_at: Optional[datetime] = None
+    window_source: Optional[str] = None
+    window_state: Optional[str] = None
+    effective_time_limit_seconds: Optional[int] = None
     created_at: datetime
     updated_at: Optional[datetime] = None
 

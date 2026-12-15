@@ -198,6 +198,9 @@ export interface Project {
   // Who the caller reviews submissions as: staff, a peer (peer review on
   // and the caller a participant), or not at all.
   viewer_review_role?: 'staff' | 'peer' | null
+  // A task of the project has its own access window (single-project
+  // responses only): solver pages count the tasks the caller can reach.
+  has_task_windows?: boolean
   origin?: string | null
 
   // Timestamps
@@ -300,12 +303,39 @@ export interface AssignTasksRequest {
 }
 
 // Task types
+/**
+ * A task's own schedule switch: null inherits the project's value, 'own'
+ * uses the task's (services/shared/project_window.py).
+ */
+export type TaskWindowMode = 'own' | null
+
+/** The schedule fields of PATCH /projects/{id}/tasks/{taskId}. */
+export interface TaskSchedule {
+  window_mode: TaskWindowMode
+  window_start_at: string | null
+  window_end_at: string | null
+  time_limit_mode: TaskWindowMode
+  time_limit_seconds: number | null
+}
+
 export interface Task {
   id: string
   inner_id?: number
   // The task's name in its project (null when it has none; then it shows
   // as "Aufgabe {inner_id}", see taskDisplayLabel).
   title?: string | null
+  // The task's own schedule (null modes inherit the project's access window
+  // and time limit) and what governs the task now; see TaskSchedule.
+  window_mode?: TaskWindowMode
+  window_start_at?: string | null
+  window_end_at?: string | null
+  time_limit_mode?: TaskWindowMode
+  time_limit_seconds?: number | null
+  effective_window_start_at?: string | null
+  effective_window_end_at?: string | null
+  window_source?: 'task' | 'project'
+  window_state?: 'none' | 'upcoming' | 'open' | 'closed'
+  effective_time_limit_seconds?: number | null
   project_id: string
   data: Record<string, any> // Flexible JSON data
   meta?: Record<string, any>

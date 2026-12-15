@@ -37,6 +37,8 @@ class TestSerializeTask:
             "comment_count": 0, "unresolved_comment_count": 0,
             "last_comment_updated_at": None, "comment_authors": None,
             "file_upload_id": None, "source_task_id": "origin-t1",
+            "window_mode": None, "window_start_at": None, "window_end_at": None,
+            "time_limit_mode": None, "time_limit_seconds": None,
         }
         defaults.update(overrides)
         return SimpleNamespace(**defaults)

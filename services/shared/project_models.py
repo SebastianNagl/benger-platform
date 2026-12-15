@@ -428,6 +428,18 @@ class Task(Base):
     # part of ``data``, so it never reaches a prompt, a label-config binding
     # or the frozen-design guard (migration 191).
     title = Column(String(200), nullable=True)
+    # The task's own schedule (an exam project holds several exams, each with
+    # its own Bearbeitungszeitraum and Bearbeitungszeit, migration 192). Two
+    # independent switches, so setting one never changes the other: NULL
+    # inherits the project's value, 'own' uses the task's. An own window
+    # replaces the project's window for this task (both bounds NULL = no
+    # window); an own time limit replaces the project's (NULL seconds = no
+    # limit). The effective values come from /shared/project_window.py.
+    window_mode = Column(String(10), nullable=True)
+    window_start_at = Column(DateTime(timezone=True), nullable=True)
+    window_end_at = Column(DateTime(timezone=True), nullable=True)
+    time_limit_mode = Column(String(10), nullable=True)
+    time_limit_seconds = Column(Integer, nullable=True)
     # Id of the task this row was imported from, kept across repeated imports
     # (the original's id, not an intermediate copy's); NULL for tasks created
     # here. A merge import matches exported tasks to this project's by it
@@ -513,6 +525,40 @@ class Task(Base):
             ["project_id", "variant_design"],
             ["variant_designs.project_id", "variant_designs.key"],
             name="fk_tasks_variant_design",
+        ),
+        # Per-task schedule (migration 192): an inherited value stores no
+        # own bounds or seconds, so "inherit" and "own, no window" differ.
+        sa.CheckConstraint(
+            "window_mode IS NULL OR window_mode = 'own'",
+            name="ck_tasks_window_mode",
+        ),
+        sa.CheckConstraint(
+            "window_mode IS NOT NULL OR (window_start_at IS NULL AND window_end_at IS NULL)",
+            name="ck_tasks_window_inherit_empty",
+        ),
+        sa.CheckConstraint(
+            "window_start_at IS NULL OR window_end_at IS NULL "
+            "OR window_end_at > window_start_at",
+            name="ck_tasks_window_bounds",
+        ),
+        sa.CheckConstraint(
+            "time_limit_mode IS NULL OR time_limit_mode = 'own'",
+            name="ck_tasks_time_limit_mode",
+        ),
+        sa.CheckConstraint(
+            "time_limit_mode IS NOT NULL OR time_limit_seconds IS NULL",
+            name="ck_tasks_time_limit_inherit_empty",
+        ),
+        sa.CheckConstraint(
+            "time_limit_seconds IS NULL OR time_limit_seconds > 0",
+            name="ck_tasks_time_limit_positive",
+        ),
+        # The listings ask "does this project have a task with its own
+        # window?" on every participant request; few tasks have one.
+        sa.Index(
+            "ix_tasks_own_window_project",
+            "project_id",
+            postgresql_where=sa.text("window_mode IS NOT NULL"),
         ),
     )
 

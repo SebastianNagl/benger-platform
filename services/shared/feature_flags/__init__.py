@@ -31,6 +31,7 @@ from .registry import (  # noqa: E402,F401
     STATE_OFF,
     STATES,
     TARGETED_STATES,
+    TASK_SCHEDULES,
     VARIANT_EXPERIMENTS,
     FlagDefinition,
     all_flags,

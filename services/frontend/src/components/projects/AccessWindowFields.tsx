@@ -52,6 +52,15 @@ interface AccessWindowFieldsProps {
   disabled?: boolean
   /** Show the title above the hint; off where a section header names it. */
   showTitle?: boolean
+  /** The switch's name; the project window's title by default. */
+  title?: string
+  /** The hint under the title; the project window's hint by default. */
+  hint?: string
+  /**
+   * Prefix of the element ids, so two instances on one page (the project
+   * settings and a task's schedule) keep unique ids.
+   */
+  idPrefix?: string
 }
 
 export function AccessWindowFields({
@@ -60,8 +69,12 @@ export function AccessWindowFields({
   onCommit,
   disabled = false,
   showTitle = true,
+  title,
+  hint,
+  idPrefix = 'access-window',
 }: AccessWindowFieldsProps) {
   const { t } = useI18n()
+  const switchName = title ?? t('project.settings.accessWindow.title')
   const hasBounds = !!(value.window_start_at || value.window_end_at)
   const [enabled, setEnabled] = useState(hasBounds)
   if (hasBounds && !enabled) setEnabled(true)
@@ -88,25 +101,21 @@ export function AccessWindowFields({
       <div className="flex items-center justify-between gap-4">
         <div>
           {showTitle && (
-            <Label htmlFor="access-window-toggle">
-              {t('project.settings.accessWindow.title')}
-            </Label>
+            <Label htmlFor={`${idPrefix}-toggle`}>{switchName}</Label>
           )}
           <p
-            id="access-window-hint"
+            id={`${idPrefix}-hint`}
             className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400"
           >
-            {t('project.settings.accessWindow.hint')}
+            {hint ?? t('project.settings.accessWindow.hint')}
           </p>
         </div>
         <input
           type="checkbox"
-          id="access-window-toggle"
+          id={`${idPrefix}-toggle`}
           // Without the visible title the checkbox still needs its name.
-          aria-label={
-            showTitle ? undefined : t('project.settings.accessWindow.title')
-          }
-          aria-describedby="access-window-hint"
+          aria-label={showTitle ? undefined : switchName}
+          aria-describedby={`${idPrefix}-hint`}
           data-testid="access-window-toggle"
           checked={enabled}
           onChange={(e) => {
@@ -123,12 +132,17 @@ export function AccessWindowFields({
 
       {enabled && (
         <div className="mt-3 ml-1 space-y-2 border-l border-zinc-200 pl-4 dark:border-zinc-700">
-          <div className="flex items-center gap-2">
-            <Label htmlFor="access-window-opens" className="w-16 text-sm">
+          {/* Label beside the field from sm up; on a phone above it, as the
+              date and time field is too wide to share the row. */}
+          <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-2">
+            <Label
+              htmlFor={`${idPrefix}-opens`}
+              className="shrink-0 text-sm sm:w-16"
+            >
               {t('project.settings.accessWindow.opens')}
             </Label>
             <Input
-              id="access-window-opens"
+              id={`${idPrefix}-opens`}
               ref={opensRef}
               type="datetime-local"
               value={isoToLocalInput(value.window_start_at)}
@@ -141,15 +155,18 @@ export function AccessWindowFields({
               onBlur={commitTimes}
               onKeyDown={commitOnEnter}
               disabled={disabled}
-              className="text-sm"
+              className="min-w-0 text-sm"
             />
           </div>
-          <div className="flex items-center gap-2">
-            <Label htmlFor="access-window-closes" className="w-16 text-sm">
+          <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-2">
+            <Label
+              htmlFor={`${idPrefix}-closes`}
+              className="shrink-0 text-sm sm:w-16"
+            >
               {t('project.settings.accessWindow.closes')}
             </Label>
             <Input
-              id="access-window-closes"
+              id={`${idPrefix}-closes`}
               ref={closesRef}
               type="datetime-local"
               value={isoToLocalInput(value.window_end_at)}
@@ -162,7 +179,7 @@ export function AccessWindowFields({
               onBlur={commitTimes}
               onKeyDown={commitOnEnter}
               disabled={disabled}
-              className="text-sm"
+              className="min-w-0 text-sm"
             />
           </div>
           {!isAccessWindowValid(value) && (

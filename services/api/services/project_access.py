@@ -57,9 +57,17 @@ from project_models import project_is_deleted as _is_deleted
 from project_models import project_listable as listable
 from project_models import project_not_deleted as not_deleted
 from project_window import (
+    effective_window,
     project_reads_allowed,
+    project_task_started_sql,
     project_window_state,
     project_writes_allowed,
+    task_effective_start_sql,
+    task_readable_sql,
+    task_reads_allowed,
+    task_window_state,
+    task_writable_sql,
+    task_writes_allowed,
 )
 import seb
 
@@ -944,6 +952,9 @@ def build_select_org_exam_participant(user, project_id: str):
     cannot pre-read the Sachverhalt by browsing the org catalog. Once the
     window has started the grant holds (post-window too, so students keep
     their own review; the read-window enforcement governs the timeline).
+    With per-task windows (migration 192) "started" means some task's
+    effective window has started (``project_task_started_sql``); the task
+    guards keep every task that has not opened yet hidden.
     Decks (``flashcard_collection``, included 2026-08-26) have no windows —
     the clause passes on NULL. Without this arm, an org member studying an
     org deck under a mismatched org context (the vertretbar apex host used
@@ -965,10 +976,9 @@ def build_select_org_exam_participant(user, project_id: str):
             Project.is_private == False,  # noqa: E712
             not_deleted(),
             or_(Project.is_archived.is_(None), Project.is_archived == False),  # noqa: E712
-            or_(
-                Project.window_start_at.is_(None),
-                Project.window_start_at <= func.now(),
-            ),
+            # Once one of its exams has opened: a task's own window (migration
+            # 192) can open before the project's.
+            project_task_started_sql(Project),
             # Group axis: a group-scoped attachment grants the participant
             # tier only to that group's members (org admins and the creator
             # keep it — the same eligibility rule as everywhere else).
@@ -1516,10 +1526,17 @@ def own_active_annotation_exists(user_id):
     attempted tier's task list) to the caller's own submissions."""
     from sqlalchemy import exists as sa_exists
 
-    return sa_exists().where(
-        (Annotation.task_id == Task.id)
-        & (Annotation.completed_by == str(user_id))
-        & (Annotation.was_cancelled == False)  # noqa: E712
+    # Correlated to Task only: a query that also joins Annotation (the
+    # labeling queue's exclude_my_annotations) must not swallow this
+    # subquery's own FROM.
+    return (
+        sa_exists()
+        .where(
+            (Annotation.task_id == Task.id)
+            & (Annotation.completed_by == str(user_id))
+            & (Annotation.was_cancelled == False)  # noqa: E712
+        )
+        .correlate(Task)
     )
 
 
@@ -1799,10 +1816,7 @@ async def get_participant_project_ids_async(
             Project.created_by != uid,
             not_archived,
             alive,
-            or_(
-                Project.window_start_at.is_(None),
-                Project.window_start_at <= func.now(),
-            ),
+            project_task_started_sql(Project),
             attachment_group_clause(
                 ProjectOrganization,
                 uid,
@@ -2370,6 +2384,404 @@ async def enforce_project_write_window_async(db: AsyncSession, user, project) ->
     ):
         return
     raise _window_403(project, project_window_state(project))
+
+
+# ── Per-task windows (migration 192) ─────────────────────────────────────────
+# A task with ``window_mode = 'own'`` replaces the project's window by its own
+# (/shared/project_window.py). The guards below apply the effective window of
+# one task, or of the tasks an endpoint serves, with the same exemptions as
+# the project guards above:
+#
+# - one task (``enforce_task_read_window`` / ``enforce_task_write_window``):
+#   every endpoint that serves or writes a single task. The attempted
+#   exemption is per task: an own submission keeps only that task readable.
+# - several tasks (``enforce_tasks_read_window``): the collection endpoints
+#   pass while at least one task is readable (an upcoming project window does
+#   not lock out a task whose own window is open) and narrow their query with
+#   ``task_window_filter[_async]``.
+# - bulk operations (``enforce_tasks_write_window``,
+#   ``enforce_tasks_all_readable``): all or nothing over the tasks touched.
+#
+# A project none of whose tasks has an own window behaves exactly as before:
+# every guard falls back to the project guard and no filter is added. The
+# project guards themselves keep their strict project meaning, so overlay
+# endpoints that still call them refuse rather than leak.
+
+
+def _build_select_own_window_task(project_id: str):
+    return (
+        select(Task.id)
+        .where(Task.project_id == project_id, Task.window_mode.isnot(None))
+        .limit(1)
+    )
+
+
+def project_has_task_windows(db: Session, project) -> bool:
+    """Whether a task of ``project`` replaces the project's window by its own."""
+    return db.execute(_build_select_own_window_task(project.id)).first() is not None
+
+
+async def project_has_task_windows_async(db: AsyncSession, project) -> bool:
+    """Async twin of :func:`project_has_task_windows`."""
+    return (await db.execute(_build_select_own_window_task(project.id))).first() is not None
+
+
+def _task_window_403(project, task, state: str) -> HTTPException:
+    """The 403 for a task whose effective window refuses a non-editor.
+
+    An inherited window answers exactly as the project guard does
+    (``project_window_<state>``); a task's own window answers
+    ``task_window_<state>`` with the task id and its bounds.
+    """
+    start, end, source = effective_window(project, task)
+    if source == "project":
+        return _window_403(project, state)
+    return HTTPException(
+        status_code=403,
+        detail={
+            "code": f"task_window_{state}",
+            "message": (
+                "This task is not open yet."
+                if state == "upcoming"
+                else "This task is closed for changes."
+            ),
+            "task_id": str(task.id),
+            "window_start_at": start.isoformat() if start is not None else None,
+            "window_end_at": end.isoformat() if end is not None else None,
+        },
+    )
+
+
+def _is_window_editor(db: Session, user, project) -> bool:
+    return bool(getattr(user, "is_superadmin", False)) or check_user_can_edit_project(
+        db, user, project.id
+    )
+
+
+async def _is_window_editor_async(db: AsyncSession, user, project) -> bool:
+    return bool(
+        getattr(user, "is_superadmin", False)
+    ) or await check_user_can_edit_project_async(db, user, project.id)
+
+
+def enforce_task_read_window(
+    db: Session,
+    user,
+    project,
+    task,
+    tier: Optional[str] = None,
+    *,
+    allow_attempted: bool = False,
+) -> Optional[str]:
+    """:func:`enforce_project_read_window` for one task's effective window.
+
+    The window exemption for an own submission is per task: any non-editor
+    keeps reading a task they hold an own submission on, and a user who
+    handed in one exam of a project does not read another before it opens.
+    The readiness hook (``exam_open_block``) still answers for the whole
+    project, with its project-wide attempted demotion.
+    """
+    if tier == TIER_ATTEMPTED:
+        return tier
+    if task_reads_allowed(project, task):
+        block = exam_open_block(db, user, project)
+        if block is None:
+            return tier
+        refusal = _exam_not_ready_403(project, block)
+    else:
+        block = None
+        refusal = _task_window_403(project, task, "upcoming")
+    if _is_window_editor(db, user, project):
+        return tier
+    if block is not None:
+        if allow_attempted and user_attempted_project(db, user.id, project.id):
+            return TIER_ATTEMPTED
+        raise refusal
+    # An own submission keeps that one task readable whatever the tier (the
+    # collection filter lists it too); writing stays with the write guard.
+    if user_attempted_task(db, user.id, task.id):
+        return tier
+    raise refusal
+
+
+async def enforce_task_read_window_async(
+    db: AsyncSession,
+    user,
+    project,
+    task,
+    tier: Optional[str] = None,
+    *,
+    allow_attempted: bool = False,
+) -> Optional[str]:
+    """Async twin of :func:`enforce_task_read_window`."""
+    if tier == TIER_ATTEMPTED:
+        return tier
+    if task_reads_allowed(project, task):
+        block = await exam_open_block_async(db, user, project)
+        if block is None:
+            return tier
+        refusal = _exam_not_ready_403(project, block)
+    else:
+        block = None
+        refusal = _task_window_403(project, task, "upcoming")
+    if await _is_window_editor_async(db, user, project):
+        return tier
+    if block is not None:
+        if allow_attempted and await user_attempted_project_async(db, user.id, project.id):
+            return TIER_ATTEMPTED
+        raise refusal
+    if await user_attempted_task_async(db, user.id, task.id):
+        return tier
+    raise refusal
+
+
+def enforce_task_write_window(db: Session, user, project, task) -> None:
+    """:func:`enforce_project_write_window` for one task's effective window."""
+    if task_writes_allowed(project, task):
+        return
+    if _is_window_editor(db, user, project):
+        return
+    raise _task_window_403(project, task, task_window_state(project, task))
+
+
+async def enforce_task_write_window_async(db: AsyncSession, user, project, task) -> None:
+    """Async twin of :func:`enforce_task_write_window`."""
+    if task_writes_allowed(project, task):
+        return
+    if await _is_window_editor_async(db, user, project):
+        return
+    raise _task_window_403(project, task, task_window_state(project, task))
+
+
+def _build_select_readable_task(project_id: str):
+    return (
+        select(Task.id)
+        .where(Task.project_id == project_id, task_readable_sql())
+        .limit(1)
+    )
+
+
+def _build_select_first_opening(project_id: str):
+    return select(func.min(task_effective_start_sql())).where(Task.project_id == project_id)
+
+
+def _tasks_upcoming_403(project, first_opening) -> HTTPException:
+    """403 for a collection none of whose tasks is readable yet: the project
+    code, with the moment the first task opens."""
+    end = getattr(project, "window_end_at", None)
+    return HTTPException(
+        status_code=403,
+        detail={
+            "code": "project_window_upcoming",
+            "message": "This project is not open yet.",
+            "window_start_at": first_opening.isoformat() if first_opening else None,
+            "window_end_at": end.isoformat() if end is not None else None,
+        },
+    )
+
+
+def enforce_tasks_read_window(
+    db: Session,
+    user,
+    project,
+    tier: Optional[str] = None,
+    *,
+    allow_attempted: bool = False,
+) -> Optional[str]:
+    """:func:`enforce_project_read_window` for an endpoint that serves several
+    tasks of ``project``: it passes while at least one task is readable, so
+    an upcoming project window does not lock out a task whose own window is
+    open. The caller narrows its query with :func:`task_window_filter`.
+    Without own task windows this is the project guard.
+    """
+    if tier == TIER_ATTEMPTED:
+        return tier
+    if not project_has_task_windows(db, project):
+        return enforce_project_read_window(
+            db, user, project, tier, allow_attempted=allow_attempted
+        )
+    if db.execute(_build_select_readable_task(project.id)).first() is not None:
+        block = exam_open_block(db, user, project)
+        if block is None:
+            return tier
+        refusal = _exam_not_ready_403(project, block)
+    else:
+        block = None
+        refusal = _tasks_upcoming_403(
+            project, db.execute(_build_select_first_opening(project.id)).scalar()
+        )
+    if _is_window_editor(db, user, project):
+        return tier
+    if block is not None:
+        if allow_attempted and user_attempted_project(db, user.id, project.id):
+            return TIER_ATTEMPTED
+        raise refusal
+    if tier is None and user_attempted_project(db, user.id, project.id):
+        return tier
+    raise refusal
+
+
+async def enforce_tasks_read_window_async(
+    db: AsyncSession,
+    user,
+    project,
+    tier: Optional[str] = None,
+    *,
+    allow_attempted: bool = False,
+) -> Optional[str]:
+    """Async twin of :func:`enforce_tasks_read_window`."""
+    if tier == TIER_ATTEMPTED:
+        return tier
+    if not await project_has_task_windows_async(db, project):
+        return await enforce_project_read_window_async(
+            db, user, project, tier, allow_attempted=allow_attempted
+        )
+    if (await db.execute(_build_select_readable_task(project.id))).first() is not None:
+        block = await exam_open_block_async(db, user, project)
+        if block is None:
+            return tier
+        refusal = _exam_not_ready_403(project, block)
+    else:
+        block = None
+        refusal = _tasks_upcoming_403(
+            project, (await db.execute(_build_select_first_opening(project.id))).scalar()
+        )
+    if await _is_window_editor_async(db, user, project):
+        return tier
+    if block is not None:
+        if allow_attempted and await user_attempted_project_async(db, user.id, project.id):
+            return TIER_ATTEMPTED
+        raise refusal
+    if tier is None and await user_attempted_project_async(db, user.id, project.id):
+        return tier
+    raise refusal
+
+
+def task_window_clause(user_id, *, write: bool = False):
+    """SQL condition over ``Task``: the tasks whose effective window serves
+    a non-editor now. Reads: readable tasks plus the user's own submissions
+    (the per-task attempted exemption). Writes: writable tasks only."""
+    if write:
+        return task_writable_sql()
+    return or_(task_readable_sql(), own_active_annotation_exists(user_id))
+
+
+def task_window_filter(db: Session, user, project, *, write: bool = False):
+    """The :func:`task_window_clause` a collection endpoint adds for ``user``,
+    or None when nothing needs filtering: an editor, or a project without own
+    task windows (the project guard already decided for every task)."""
+    if not project_has_task_windows(db, project):
+        return None
+    if _is_window_editor(db, user, project):
+        return None
+    return task_window_clause(user.id, write=write)
+
+
+async def task_window_filter_async(db: AsyncSession, user, project, *, write: bool = False):
+    """Async twin of :func:`task_window_filter`."""
+    if not await project_has_task_windows_async(db, project):
+        return None
+    if await _is_window_editor_async(db, user, project):
+        return None
+    return task_window_clause(user.id, write=write)
+
+
+def task_content_clause(db: Session, user, project):
+    """SQL condition over ``Task``: the tasks whose content ``user`` may read
+    now, or None for all of them. Unlike :func:`task_window_filter` it also
+    covers a project-wide window that has not opened (then only the user's
+    own submissions), for endpoints that list tasks without a read guard but
+    let the caller match their content (the my-tasks search)."""
+    if _is_window_editor(db, user, project):
+        return None
+    if project_has_task_windows(db, project):
+        return task_window_clause(user.id)
+    if project_reads_allowed(project):
+        return None
+    return own_active_annotation_exists(user.id)
+
+
+def _build_select_blocking_tasks(project_id: str, task_ids, *, write: bool):
+    """The tasks among ``task_ids`` (all of the project for None) whose
+    effective window refuses a non-editor's read (or write)."""
+    allowed = task_writable_sql() if write else task_readable_sql()
+    stmt = select(Task).where(Task.project_id == project_id, ~allowed)
+    if task_ids is not None:
+        stmt = stmt.where(Task.id.in_(list(task_ids)))
+    return stmt.order_by(Task.inner_id, Task.id).limit(1)
+
+
+def _blocking_refusal(project, task, *, write: bool) -> Optional[HTTPException]:
+    state = task_window_state(project, task)
+    if write and state in ("upcoming", "closed"):
+        return _task_window_403(project, task, state)
+    if not write and state == "upcoming":
+        return _task_window_403(project, task, state)
+    return None
+
+
+def enforce_tasks_write_window(db: Session, user, project, task_ids=None) -> None:
+    """Bulk writes (generation, evaluation runs) of a non-editor: refused
+    when any task they touch (``task_ids``, else every task of the project)
+    is not writable now. Without own task windows, the project guard."""
+    if not project_has_task_windows(db, project):
+        enforce_project_write_window(db, user, project)
+        return
+    blocking = db.execute(
+        _build_select_blocking_tasks(project.id, task_ids, write=True)
+    ).scalar_one_or_none()
+    refusal = _blocking_refusal(project, blocking, write=True) if blocking else None
+    if refusal is None or _is_window_editor(db, user, project):
+        return
+    raise refusal
+
+
+async def enforce_tasks_write_window_async(
+    db: AsyncSession, user, project, task_ids=None
+) -> None:
+    """Async twin of :func:`enforce_tasks_write_window`."""
+    if not await project_has_task_windows_async(db, project):
+        await enforce_project_write_window_async(db, user, project)
+        return
+    blocking = (
+        await db.execute(_build_select_blocking_tasks(project.id, task_ids, write=True))
+    ).scalar_one_or_none()
+    refusal = _blocking_refusal(project, blocking, write=True) if blocking else None
+    if refusal is None or await _is_window_editor_async(db, user, project):
+        return
+    raise refusal
+
+
+def enforce_tasks_all_readable(db: Session, user, project, task_ids=None) -> None:
+    """Exports of a non-editor: refused when any task they cover
+    (``task_ids``, else every task of the project) is still hidden. Without
+    own task windows, the project read guard."""
+    if not project_has_task_windows(db, project):
+        enforce_project_read_window(db, user, project)
+        return
+    blocking = db.execute(
+        _build_select_blocking_tasks(project.id, task_ids, write=False)
+    ).scalar_one_or_none()
+    refusal = _blocking_refusal(project, blocking, write=False) if blocking else None
+    if refusal is None or _is_window_editor(db, user, project):
+        return
+    raise refusal
+
+
+async def enforce_tasks_all_readable_async(
+    db: AsyncSession, user, project, task_ids=None
+) -> None:
+    """Async twin of :func:`enforce_tasks_all_readable`."""
+    if not await project_has_task_windows_async(db, project):
+        await enforce_project_read_window_async(db, user, project)
+        return
+    blocking = (
+        await db.execute(_build_select_blocking_tasks(project.id, task_ids, write=False))
+    ).scalar_one_or_none()
+    refusal = _blocking_refusal(project, blocking, write=False) if blocking else None
+    if refusal is None or await _is_window_editor_async(db, user, project):
+        return
+    raise refusal
 
 
 # ── Safe Exam Browser ────────────────────────────────────────────────────────

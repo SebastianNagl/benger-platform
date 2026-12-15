@@ -121,6 +121,9 @@ class _DataScope:
       (``TIER_FULL`` / ``TIER_PARTICIPANT`` / ``TIER_ATTEMPTED``), so a
       reader can tell a read-only attempted project from a Safe Exam Browser
       exam, which ``attempted_only`` both narrow.
+    - ``window_gated``: projects with per-task windows (migration 192) on
+      which the caller is not an editor: only the tasks whose effective
+      window is readable (plus own submissions) are listed.
     """
 
     __slots__ = (
@@ -130,6 +133,7 @@ class _DataScope:
         "attempted_only",
         "assigned_only",
         "tiers",
+        "window_gated",
     )
 
     def __init__(self, user_id: str):
@@ -138,6 +142,7 @@ class _DataScope:
         self.bound: Dict[str, Optional[Set[str]]] = {}
         self.attempted_only: Set[str] = set()
         self.assigned_only: Set[str] = set()
+        self.window_gated: Set[str] = set()
         self.tiers: Dict[str, str] = {}
 
     def is_blinded(self, project_id: str) -> bool:
@@ -172,7 +177,20 @@ class _DataScope:
                     self._open_assignment_exists(),
                 )
             )
-        return or_(*clauses) if clauses else false()
+        if not clauses:
+            return false()
+        visible = or_(*clauses)
+        if self.window_gated:
+            from services.project_access import task_window_clause
+
+            visible = and_(
+                visible,
+                or_(
+                    Task.project_id.notin_(sorted(self.window_gated)),
+                    task_window_clause(self.user_id),
+                ),
+            )
+        return visible
 
     def answerable_task_clause(self, project_ids: Iterable[str]):
         """SQL condition over ``Task``: the tasks of ``project_ids`` the caller
@@ -239,7 +257,7 @@ async def _resolve_data_scope(
     Superadmins keep every candidate unnarrowed and unblinded.
     """
     from org_groups import get_user_group_context_async
-    from project_window import project_reads_allowed
+    from project_window import project_reads_allowed, task_readable_sql
     from services.project_access import (
         TIER_ATTEMPTED,
         TIER_FULL,
@@ -291,6 +309,34 @@ async def _resolve_data_scope(
         db, user, projects, memberships=memberships, user_groups=user_groups
     )
 
+    # Per-task windows (migration 192): the projects with a task that has its
+    # own window, and among them those with a task readable now.
+    project_ids_loaded = [str(p.id) for p in projects]
+    task_windowed = {
+        str(pid)
+        for pid in (
+            await db.execute(
+                select(Task.project_id)
+                .where(Task.project_id.in_(project_ids_loaded), Task.window_mode.isnot(None))
+                .distinct()
+            )
+        ).scalars()
+    }
+    with_readable_task = (
+        {
+            str(pid)
+            for pid in (
+                await db.execute(
+                    select(Task.project_id)
+                    .where(Task.project_id.in_(sorted(task_windowed)), task_readable_sql())
+                    .distinct()
+                )
+            ).scalars()
+        }
+        if task_windowed
+        else set()
+    )
+
     for project in sorted(projects, key=lambda p: str(p.id)):
         pid = str(project.id)
         role, can_edit = roles.get(pid, (None, False))
@@ -304,7 +350,12 @@ async def _resolve_data_scope(
         else:
             continue
         if tier != TIER_ATTEMPTED and not can_edit:
-            if not project_reads_allowed(project):
+            readable = (
+                pid in with_readable_task
+                if pid in task_windowed
+                else project_reads_allowed(project)
+            )
+            if not readable:
                 continue
             if await exam_open_block_async(db, user, project) is not None:
                 if pid not in attempted_ids:
@@ -312,6 +363,8 @@ async def _resolve_data_scope(
                 tier = TIER_ATTEMPTED
         scope.project_ids.append(pid)
         scope.tiers[pid] = tier
+        if pid in task_windowed and not can_edit:
+            scope.window_gated.add(pid)
         scope.bound[pid] = bound_fields_for_role(role, project)
         # Safe Exam Browser exams hand out their tasks inside SEB only (the
         # exam page); here non-editors see just the tasks they submitted.

@@ -49,6 +49,13 @@ def serialize_task(task, *, mode: str = "data", total_generations: int = 0) -> d
         # The task this one was imported from (NULL when created here). An
         # import carries it on, so a merge import can find the original.
         "source_task_id": task.source_task_id,
+        # The task's own schedule (NULL modes inherit the project's window
+        # and time limit); an import carries it on.
+        "window_mode": task.window_mode,
+        "window_start_at": _isoformat(task.window_start_at),
+        "window_end_at": _isoformat(task.window_end_at),
+        "time_limit_mode": task.time_limit_mode,
+        "time_limit_seconds": task.time_limit_seconds,
         "created_at": _isoformat(task.created_at),
         "updated_at": _isoformat(task.updated_at),
     }

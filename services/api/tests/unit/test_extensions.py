@@ -318,7 +318,10 @@ class TestExtensionLoader:
         # 2.126 gives the cohort leaderboard a task filter and every
         # submitter, with an opt-in {leaderboard, total, tasks} response
         # (include_tasks=true or task_id).
-        assert CORE_API_VERSION == "2.126"
+        # 2.127 adds per-task schedules: the task window guards in
+        # services.project_access and the effective-window helpers in
+        # project_window.
+        assert CORE_API_VERSION == "2.127"
 
     def test_tasks_with_feedback_for_user_empty_without_package(self):
         """Community edition: no human-feedback workflow -> empty set."""

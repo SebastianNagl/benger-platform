@@ -83,8 +83,8 @@ from services.project_access import (  # noqa: E402
     check_user_can_edit_project_async,
     can_read_all_task_content,
     can_read_all_task_content_async,
-    enforce_project_read_window,
-    enforce_project_read_window_async,
+    enforce_tasks_all_readable,
+    enforce_tasks_all_readable_async,
 )
 
 from import_provenance import validate_declared_manifest  # noqa: E402
@@ -117,7 +117,7 @@ def _may_bulk_export(db: Session, current_user: AuthUser, project: Project) -> b
     if not can_read_all_task_content(db, current_user, project):
         return False
     try:
-        enforce_project_read_window(db, current_user, project)
+        enforce_tasks_all_readable(db, current_user, project)
     except HTTPException:
         return False
     return True
@@ -284,12 +284,6 @@ async def enqueue_export_job(
             detail="Only contributors or admins can export this project",
         )
 
-    # Timed access window: an export dumps all task data, so a non-editor who
-    # passed the write gate (public CONTRIBUTOR visitor) can't export before
-    # the window opens (editors exempt). Reads stay open once open/closed, so
-    # post-window export/review still works.
-    await enforce_project_read_window_async(db, current_user, project)
-
     if task_ids is not None:
         if not isinstance(task_ids, list) or not all(
             isinstance(t, str) for t in task_ids
@@ -299,6 +293,13 @@ async def enqueue_export_job(
             )
         if not task_ids:
             task_ids = None  # empty subset == whole project
+
+    # Timed access window: an export dumps all task data, so a non-editor who
+    # passed the write gate (public CONTRIBUTOR visitor) can't export before
+    # the window opens (editors exempt). Reads stay open once open/closed, so
+    # post-window export/review still works. With per-task windows, not while
+    # a task the export covers is still hidden.
+    await enforce_tasks_all_readable_async(db, current_user, project, task_ids)
     if task_ids and format != "json":
         raise HTTPException(
             status_code=422,

@@ -841,6 +841,22 @@ describe('LabelingInterface', () => {
       })
     })
 
+    it('counts the reachable tasks when the project has per-task windows', async () => {
+      // Two of the project's ten tasks are open to the caller: the project
+      // total would count the other eight as done.
+      ;(useProjectStore as unknown as jest.Mock).mockReturnValue({
+        ...mockStoreState,
+        currentTaskTotal: 2,
+        currentProject: { ...mockProject, has_task_windows: true },
+      })
+
+      render(<LabelingInterface projectId="project-1" />)
+
+      await waitFor(() => {
+        expect(screen.getByText(/Task 1 of 2/)).toBeInTheDocument()
+      })
+    })
+
     it('should show question mark when both total and num_tasks are null', async () => {
       const storeWithNoTotal = {
         ...mockStoreState,
@@ -858,6 +874,64 @@ describe('LabelingInterface', () => {
 
       await waitFor(() => {
         expect(screen.getByText(/Task 1 of \?/)).toBeInTheDocument()
+      })
+    })
+  })
+
+  describe('Per-task window', () => {
+    const later = new Date(Date.now() + 86400000).toISOString()
+    const muchLater = new Date(Date.now() + 2 * 86400000).toISOString()
+    const earlier = new Date(Date.now() - 3600000).toISOString()
+
+    it('opens a task whose own window is open although the project has not', async () => {
+      ;(useProjectStore as unknown as jest.Mock).mockReturnValue({
+        ...mockStoreState,
+        currentProject: {
+          ...mockProject,
+          window_start_at: later,
+          window_end_at: muchLater,
+        },
+        currentTask: {
+          ...mockTask,
+          window_mode: 'own',
+          window_state: 'open',
+          window_source: 'task',
+          effective_window_start_at: earlier,
+          effective_window_end_at: later,
+          effective_time_limit_seconds: null,
+        },
+      })
+
+      render(<LabelingInterface projectId="project-1" />)
+
+      await waitFor(() => {
+        expect(screen.getByText('Test Project')).toBeInTheDocument()
+      })
+      expect(
+        screen.queryByTestId('project-window-upcoming'),
+      ).not.toBeInTheDocument()
+    })
+
+    it('shows the not-open page for a task whose own window opens later', async () => {
+      ;(useProjectStore as unknown as jest.Mock).mockReturnValue({
+        ...mockStoreState,
+        currentTask: {
+          ...mockTask,
+          window_mode: 'own',
+          window_state: 'upcoming',
+          window_source: 'task',
+          effective_window_start_at: later,
+          effective_window_end_at: muchLater,
+          effective_time_limit_seconds: null,
+        },
+      })
+
+      render(<LabelingInterface projectId="project-1" />)
+
+      await waitFor(() => {
+        expect(
+          screen.getByTestId('project-window-upcoming'),
+        ).toBeInTheDocument()
       })
     })
   })

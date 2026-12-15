@@ -17,6 +17,7 @@ from database import get_async_db, get_db
 from models import NotificationType, OrganizationMembership, User
 from notification_service import NotificationService
 from org_groups import group_member_fan_in_clause
+from project_window import task_schedule_payload
 from project_models import (
     Annotation,
     Project,
@@ -554,6 +555,14 @@ def get_my_tasks(
 
         escaped = search.replace('%', r'\%').replace('_', r'\_')
         like = f"%{escaped}%"
+        # Only tasks whose content the caller may read now match: the hit
+        # count would otherwise tell whether a word occurs in an exam whose
+        # window (the project's or the task's own) has not opened.
+        from services.project_access import task_content_clause
+
+        readable = task_content_clause(db, current_user, project)
+        if readable is not None:
+            query = query.filter(readable)
         # Blinded callers (annotator role / participant tier) search only the
         # visible keys — the raw-JSON search would be an oracle over the
         # blinded Musterlösung (see tasks listing for the same guard).
@@ -637,6 +646,9 @@ def get_my_tasks(
             "id": task.id,
             "inner_id": task.inner_id,
             "title": task.title,
+            # The task's own schedule and the effective window / time limit,
+            # so the list can show when each task opens and closes.
+            **task_schedule_payload(project, task),
             "is_labeled": task.is_labeled,
             "has_feedback": task.id in feedback_task_ids,
             "has_evaluation": task.id in evaluation_task_ids,

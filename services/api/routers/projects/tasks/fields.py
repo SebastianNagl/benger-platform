@@ -154,15 +154,16 @@ async def get_task_data_fields(
         raise HTTPException(status_code=403, detail="Access denied")
 
     # Timed access window: this returns sample task-data VALUES, so hide it from
-    # the access group before the window opens (editors exempt).
-    await enforce_project_read_window_async(db, current_user, project)
+    # the access group before the window opens (editors exempt). With per-task
+    # windows it samples only the tasks the caller may read.
+    await enforce_tasks_read_window_async(db, current_user, project)
+    window_clause = await task_window_filter_async(db, current_user, project)
 
     # Get sample tasks
-    tasks = (
-        await db.execute(
-            select(Task).where(Task.project_id == project_id).limit(sample_count)
-        )
-    ).scalars().all()
+    sample_query = select(Task).where(Task.project_id == project_id)
+    if window_clause is not None:
+        sample_query = sample_query.where(window_clause)
+    tasks = (await db.execute(sample_query.limit(sample_count))).scalars().all()
 
     if not tasks:
         return {
