@@ -191,9 +191,15 @@ class TestMigration190Shape:
         conn = test_db.get_bind()
         built_by_models = _installed_ddl(conn)
         mig = _load()
+        # Migration 192 changed the record trigger and added a column to the
+        # table, so the chain steps down through it first and back up after,
+        # as alembic would.
+        penalties = _load("192_task_rubric_penalties")
         with _op_context(conn):
+            penalties.downgrade()
             mig.downgrade()
             mig.upgrade()
+            penalties.upgrade()
         assert _installed_ddl(conn) == built_by_models
         columns = {c["name"] for c in inspect(conn).get_columns("task_rubric_versions")}
         assert columns == {c.name for c in TaskRubricVersion.__table__.columns}
@@ -202,6 +208,7 @@ class TestMigration190Shape:
         conn = test_db.get_bind()
         mig = _load()
         with _op_context(conn):
+            _load("192_task_rubric_penalties").downgrade()
             mig.downgrade()
         assert "task_rubric_versions" not in inspect(conn).get_table_names()
         assert _triggers(conn) == set()

@@ -3193,9 +3193,116 @@ holds several exams, and with every submitter ranked for teachers.
     longer counts reference answers as attempts; otherwise it is
     unchanged.
 
-2.127 (2026-12-15): a schedule per task, for a project that holds several
+2.127 (2026-12-15): the creation wizard's draft sync keeps each task with
+its row, so a title, meta or order change of a wizard row never recreates
+a task or sets its grading sheets aside (no migration).
+  - A wizard row may carry a stable id in `meta.wizard_row_id` (a string
+    of at most 128 characters; a producer that lets the teacher add,
+    remove and reorder rows, such as a multi-exam entry, sets it). The sync
+    matches rows to draft tasks by that id, and rows without one (and
+    tasks of drafts synced before 2.127) by position, as before. Inserting,
+    removing or reordering rows keeps the other rows' tasks and sheets; the
+    task of a removed row is deleted. A repeated id counts only for its
+    first row.
+  - Imported rows also store `meta.wizard_data_hash` (SHA-256 of the row's
+    `data` alone) next to `wizard_row_hash` and `wizard_row_index`.
+  - `GET /api/projects/{project_id}/wizard-draft/tasks` items gain
+    `title`, `row_id` and `data_hash`.
+  - `PUT /api/projects/{project_id}/wizard-draft/tasks/{task_id}` takes
+    the optional `row_index` (the row's new position), `inner_id` (the task
+    number that goes with it), `title` (read like an imported title; null
+    clears it, not sent keeps it) and `data_hash`, and answers with
+    `data_changed`. It archives the task's sheets only when the sent `data`
+    differs from the task's; before, every call archived them. A row whose
+    only top-level keys besides `data` are `meta`, `id` and now `title`
+    is updated in place instead of re-imported.
+  - Frontend: `WizardDraftSyncedTask.rowId` in the `tasksSynced` hook
+    context (`@/lib/extensions/wizardDraft`), so a producer finds its
+    rows' tasks by id. `status` is `updated` only when the task's data was
+    replaced; a task whose row only moved or changed its title or meta is
+    `kept`. `wizardDraftsAPI.replaceTask` takes an optional sixth argument
+    `{rowIndex, innerId, title, dataHash}`; `WizardDraftTask` gains
+    `title`, `row_id` and `data_hash`.
+
+
+2.128 (2026-12-15): penalty lines on grading sheets: a mistake that deducts
+points (an Abzug) and/or fails the exam (a cardinal error, Kardinalfehler)
+when a grader applies it.
+  - New nullable JSONB column `task_rubrics.penalties` (migration 192),
+    `{"version": 1, "lines": [...]}`; each line has `key` (stable, `p<n>`
+    when the writer gives none), `text`, `points` (0 or more, half points),
+    `mode` (`fixed`: exactly `points`; `up_to`: the grader picks 0 to
+    `points`), `knockout` (the line is a cardinal error), an optional
+    `boundary` (where the line does not apply), `hints` and an optional
+    `anchor` (`{"step_key", "step_title"}`: the step of the outline the
+    mistake is judged at; null = the whole case; the title is always taken
+    from the outline). A line deducts points or is a cardinal error or
+    both; an anchored line deducts from the sheet total like a case-wide
+    one. NULL, the default, means no penalties; no list of mistakes is
+    built in. The AI judge never reads the column.
+  - New shared module `rubric_penalties`: `validate_penalties(document,
+    structure=None)` and `normalize_penalties(document, structure=None)`
+    (with the sheet's outline, an anchor must name one of its steps),
+    `reanchor_penalties(document, structure)`, `penalties_equal`,
+    `penalties_without_guidance`, `apply_penalties(document, decisions, *,
+    actor_id=None)` (checks a grader's decisions per line key: `applied`,
+    the points of an `up_to` line, a `reason` for every applied line,
+    optional `evidence`, `source` `human` or `ai`, `state` `proposed` or
+    `confirmed` and `confirmed_by`; raises `PenaltyApplicationError`) and
+    `grade_with_penalties(rubric,
+    gross_points, fallback_total, project_config, outcome)`. The applied
+    lines' points are deducted first; an applied cardinal error then
+    deducts exactly as many further points as bring the score to the
+    highest half-point score the key grades one below the pass grade
+    (`knockout_deduction`, `knockout_grade_cap`: 3 of 18 on the standard
+    key; 0 when the score is already there, never below 0), and the answer
+    never passes. The function returns the grading fields `gross_score`,
+    `penalty_points` (every deduction, the computed amount included),
+    `knockout_points` (the computed amount), `total_score` (net),
+    `knockout`, `grade_points`, `passed`, `grade_scale_source`,
+    `proposals_pending` and `penalties` (the lines with their `anchor`,
+    `state` and `confirmed_by`; the first applied cardinal error carries the
+    computed amount in its `points` and `knockout_points`), so a cardinal
+    error shows as a deduction in points. A decision of the AI
+    (`source: "ai"`) is `proposed` until a person confirms it (`state:
+    "confirmed"`, `confirmed_by`, a reason): a proposal deducts nothing,
+    is no cardinal error and leaves the grade alone; its line shows
+    `applied: false`, `proposed: true` and the points it would deduct in
+    `proposed_points`, and `proposals_pending` counts such lines so a
+    writer can hold the grading for the check. A person's decision is
+    confirmed when it is made (`confirmed_by` defaults to `actor_id`; a
+    person's decision sent as `proposed` is refused). Writers store these fields in the
+    grading's `details`. `regrade_with_penalties(rubric, details,
+    fallback_total, project_config)` computes them again for a stored
+    grading under the current key; open proposals stay proposals. The
+    module is never imported by
+    `rubric_structure` or the judge modules.
+  - `task_rubric_service.create_task_rubric` takes `penalties`;
+    `edit_task_rubric` takes `penalties` (`None` removes every line). A
+    change of the lines is a content change: a sheet that already graded
+    answers is cloned, and every clone keeps the lines the edit does not
+    change. Anchors survive an outline edit: an anchor whose `step_key` no
+    longer names a step is re-pointed to the one step with the same title
+    (case and surrounding whitespace ignored), and an edit that leaves an
+    anchor without such a step is refused (422) until the line is
+    re-anchored or removed; a sheet without an outline takes no anchors.
+    The platform routes `POST` / `PUT
+    /api/projects/{id}/task-rubrics[/{rubric_id}]` accept and return
+    `penalties` (422 when the lines break the contract); a participant who
+    may see only the outline gets the lines without `boundary` and `hints`.
+  - `task_rubric_versions` records the lines (`penalties` column,
+    `TASK_RUBRIC_VERSION_FIELDS`), and a change of them is a version.
+  - The Notenschlüssel recompute grades a grading with a cardinal error
+    (`details.knockout` true) again through `regrade_with_penalties`, so the
+    cardinal error's amount, the net points, `value` and the grade follow
+    the new key.
+  - Project export and import carry the lines; the import leaves out a
+    document that breaks the contract (an anchor that names no step of the
+    sheet's own outline included), with a warning.
+
+2.129 (2026-12-15): a schedule per task, for a project that holds several
 exams with their own dates.
-  - Migration 192 adds five nullable task columns with two independent
+  - Migration 193 adds five nullable task columns with two independent
     switches: `window_mode` (NULL inherits the project's access window,
     `'own'` uses `window_start_at` / `window_end_at` instead, both NULL
     meaning no window) and `time_limit_mode` (NULL inherits the project's

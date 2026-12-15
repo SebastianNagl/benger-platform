@@ -121,7 +121,7 @@ class _DataScope:
       (``TIER_FULL`` / ``TIER_PARTICIPANT`` / ``TIER_ATTEMPTED``), so a
       reader can tell a read-only attempted project from a Safe Exam Browser
       exam, which ``attempted_only`` both narrow.
-    - ``window_gated``: projects with per-task windows (migration 192) on
+    - ``window_gated``: projects with per-task windows (migration 193) on
       which the caller is not an editor: only the tasks whose effective
       window is readable (plus own submissions) are listed.
     """
@@ -309,7 +309,7 @@ async def _resolve_data_scope(
         db, user, projects, memberships=memberships, user_groups=user_groups
     )
 
-    # Per-task windows (migration 192): the projects with a task that has its
+    # Per-task windows (migration 193): the projects with a task that has its
     # own window, and among them those with a task readable now.
     project_ids_loaded = [str(p.id) for p in projects]
     task_windowed = {

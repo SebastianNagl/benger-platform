@@ -525,7 +525,7 @@ class ProjectResponse(ProjectBase):
     # Set on single-project responses only.
     viewer_review_role: Optional[str] = None
     # Whether a task of the project has its own access window (migration
-    # 192), so a solver page counts the tasks it can reach instead of the
+    # 193), so a solver page counts the tasks it can reach instead of the
     # project's total. Set on single-project responses only.
     has_task_windows: bool = False
 
@@ -729,7 +729,7 @@ class TaskResponse(TaskBase):
     inner_id: int
     # The task's name; NULL shows as "Aufgabe {inner_id}".
     title: Optional[str] = None
-    # The task's own schedule (migration 192): NULL modes inherit the
+    # The task's own schedule (migration 193): NULL modes inherit the
     # project's window / time limit, 'own' uses the task's values.
     window_mode: Optional[str] = None
     window_start_at: Optional[datetime] = None

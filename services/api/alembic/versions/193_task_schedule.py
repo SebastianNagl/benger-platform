@@ -20,8 +20,8 @@ everywhere, so nothing changes until an editor sets a schedule.
 Idempotent: every column, constraint and the index is added only when
 missing.
 
-Revision ID: 192_task_schedule
-Revises: 191_task_title
+Revision ID: 193_task_schedule
+Revises: 192_task_rubric_penalties
 """
 
 import sqlalchemy as sa
@@ -29,8 +29,8 @@ from sqlalchemy import inspect
 
 from alembic import op
 
-revision = "192_task_schedule"
-down_revision = "191_task_title"
+revision = "193_task_schedule"
+down_revision = "192_task_rubric_penalties"
 branch_labels = None
 depends_on = None
 

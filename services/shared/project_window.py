@@ -5,7 +5,7 @@ A project carrying ``window_start_at`` / ``window_end_at`` is only writable
 before ``window_start_at`` — for the *access group* only; anyone who can edit
 the project is exempt. Both columns NULL ⇒ no window ⇒ always open.
 
-A task can carry its own schedule (migration 192), with two independent
+A task can carry its own schedule (migration 193), with two independent
 switches. ``window_mode = 'own'`` replaces the project's window for that task
 by the task's ``window_start_at`` / ``window_end_at`` (both NULL = no window);
 NULL inherits the project's. ``time_limit_mode = 'own'`` replaces the

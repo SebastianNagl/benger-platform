@@ -1,5 +1,5 @@
 /**
- * ProjectDataTab — the Zeitplan column (flag task_schedules, core 2.127).
+ * ProjectDataTab — the Zeitplan column (flag task_schedules, core 2.129).
  * @jest-environment jsdom
  *
  * With the flag on, every task row shows the window state that governs it

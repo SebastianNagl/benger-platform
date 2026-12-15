@@ -1,4 +1,4 @@
-"""Per-task access windows (migration 192) on every platform endpoint.
+"""Per-task access windows (migration 193) on every platform endpoint.
 
 One exam project holds four tasks: ``open`` / ``upcoming`` / ``closed``
 carry their own window, ``inherit`` follows the project's. The project's own

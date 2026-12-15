@@ -154,7 +154,7 @@ async def _personal_stats_async(db: AsyncSession, user) -> dict:
                 select(Project).where(Project.id.in_(scope.project_ids))
             )
         ).scalars().all()
-        # Per-task windows (migration 192): such a project counts the tasks
+        # Per-task windows (migration 193): such a project counts the tasks
         # whose own or inherited window takes answers now.
         task_windowed = {
             str(pid)

@@ -429,7 +429,7 @@ class Task(Base):
     # or the frozen-design guard (migration 191).
     title = Column(String(200), nullable=True)
     # The task's own schedule (an exam project holds several exams, each with
-    # its own Bearbeitungszeitraum and Bearbeitungszeit, migration 192). Two
+    # its own Bearbeitungszeitraum and Bearbeitungszeit, migration 193). Two
     # independent switches, so setting one never changes the other: NULL
     # inherits the project's value, 'own' uses the task's. An own window
     # replaces the project's window for this task (both bounds NULL = no
@@ -526,7 +526,7 @@ class Task(Base):
             ["variant_designs.project_id", "variant_designs.key"],
             name="fk_tasks_variant_design",
         ),
-        # Per-task schedule (migration 192): an inherited value stores no
+        # Per-task schedule (migration 193): an inherited value stores no
         # own bounds or seconds, so "inherit" and "own, no window" differ.
         sa.CheckConstraint(
             "window_mode IS NULL OR window_mode = 'own'",
@@ -1966,6 +1966,12 @@ class TaskRubric(Base):
     rounding rule, pass grade); NULL means the default Falllösung table
     scaled to ``total_points``.
 
+    ``penalties`` (migration 192) is an optional list of penalty lines: a
+    mistake that deducts points and/or fails the exam when a grader applies
+    it (``services/shared/rubric_penalties.py``). The AI judge never reads
+    it; people apply penalties, and ``rubric_penalties.grade_with_penalties``
+    turns their decisions into the grading.
+
     Multiple rows per task are expected (candidate rubrics from different
     generator models, clones created when a graded rubric is edited); at most
     ONE row per task has ``status='active'`` — enforced by the partial unique
@@ -1989,6 +1995,12 @@ class TaskRubric(Base):
     structure = Column(JSONB, nullable=True)
     # Per-rubric Notenschlüssel; NULL → default table scaled to total_points.
     grade_scale = Column(JSONB, nullable=True)
+    # Optional penalty lines (migration 192): ``{"version": 1, "lines": [...]}``,
+    # each deducting points and/or failing the exam when a grader applies it
+    # (contract in ``services/shared/rubric_penalties.py``). NULL = none. Kept
+    # out of ``structure`` so adding a penalty never invalidates the
+    # generator's rendered text and alternative solution paths.
+    penalties = Column(JSONB, nullable=True)
 
     # 'llm' (generated), 'llm_edited' (generated, then human-edited), 'human'
     source = Column(String(16), nullable=False, server_default="llm")
@@ -2234,6 +2246,7 @@ TASK_RUBRIC_VERSION_FIELDS = (
     "total_points",
     "structure",
     "grade_scale",
+    "penalties",
     "source",
     "status",
     "review_state",
@@ -2313,6 +2326,7 @@ class TaskRubricVersion(Base):
     total_points = Column(Float, nullable=True)
     structure = Column(JSONB, nullable=True)
     grade_scale = Column(JSONB, nullable=True)
+    penalties = Column(JSONB, nullable=True)
     source = Column(String(16), nullable=True)
     status = Column(String(16), nullable=True)
     review_state = Column(String(16), nullable=True)
@@ -2330,9 +2344,9 @@ class TaskRubricVersion(Base):
     )
 
 
-# The trigger function that records the versions. Migration 190 runs the
-# same statements (kept verbatim there; a migration never imports the
-# models); a schema built with ``Base.metadata.create_all`` (the test
+# The trigger function that records the versions. Migrations 190 and 192
+# (which added ``penalties``) run the same statements (kept verbatim there;
+# a migration never imports the models); a schema built with ``Base.metadata.create_all`` (the test
 # databases) gets them through the ``after_create`` listener below. It runs
 # deferred, at commit, so it reads the row as committed instead of the row
 # the queued event saw.
@@ -2385,6 +2399,9 @@ BEGIN
         IF cur.grade_scale::jsonb IS DISTINCT FROM prev.grade_scale THEN
             changed := changed || '["grade_scale"]'::jsonb;
         END IF;
+        IF cur.penalties::jsonb IS DISTINCT FROM prev.penalties THEN
+            changed := changed || '["penalties"]'::jsonb;
+        END IF;
         IF cur.source IS DISTINCT FROM prev.source THEN
             changed := changed || '["source"]'::jsonb;
         END IF;
@@ -2434,15 +2451,15 @@ BEGIN
 
     INSERT INTO task_rubric_versions (
         rubric_id, task_id, project_id, lineage_root_id, cloned_from, version, change,
-        changed_fields, title, criteria, total_points, structure, grade_scale, source,
-        status, review_state, reviewed_at, reviewed_by, actor_id, actor_source
+        changed_fields, title, criteria, total_points, structure, grade_scale, penalties,
+        source, status, review_state, reviewed_at, reviewed_by, actor_id, actor_source
     ) VALUES (
         cur.id, cur.task_id, cur.project_id, root, parent, next_version,
         CASE WHEN has_prev THEN 'updated' ELSE 'created' END,
         CASE WHEN has_prev THEN changed END,
         cur.title, cur.criteria::jsonb, cur.total_points, cur.structure::jsonb,
-        cur.grade_scale::jsonb, cur.source, cur.status, cur.review_state, cur.reviewed_at,
-        cur.reviewed_by, actor, actor_from
+        cur.grade_scale::jsonb, cur.penalties::jsonb, cur.source, cur.status,
+        cur.review_state, cur.reviewed_at, cur.reviewed_by, actor, actor_from
     );
     RETURN NULL;
 END;
@@ -2456,8 +2473,8 @@ TASK_RUBRIC_VERSIONS_RECORD_TRIGGER_DROP = (
 )
 TASK_RUBRIC_VERSIONS_RECORD_TRIGGER = """
 CREATE CONSTRAINT TRIGGER trg_task_rubric_versions_record
-AFTER INSERT OR UPDATE OF title, criteria, total_points, structure, grade_scale, source,
-    status, review_state, reviewed_at, reviewed_by
+AFTER INSERT OR UPDATE OF title, criteria, total_points, structure, grade_scale, penalties,
+    source, status, review_state, reviewed_at, reviewed_by
 ON task_rubrics
 DEFERRABLE INITIALLY DEFERRED
 FOR EACH ROW EXECUTE FUNCTION task_rubric_versions_record()

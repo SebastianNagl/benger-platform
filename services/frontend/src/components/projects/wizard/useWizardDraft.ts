@@ -13,9 +13,10 @@
  *    seconds after an edit (409 = changed elsewhere: saving stops and the
  *    user is offered the latest version);
  * 3. syncs the tasks of the data step into the draft when the user moves
- *    past that step and before the finish (see ./draftSync.ts for the rule),
- *    asking first when grading sheets would be set aside or deleted, then
- *    runs the `tasksSynced` hooks;
+ *    past that step and before the finish (see ./draftSync.ts for the rule:
+ *    rows match tasks by their stable row id, else by position), asking
+ *    first when grading sheets would be set aside or deleted, then runs the
+ *    `tasksSynced` hooks;
  * 4. writes title, label config and evaluation configs into the draft
  *    when the user moves to the rubric step and once more on "Create", runs
  *    the `configSynced` hooks and reads the evaluation configs back (the
@@ -62,6 +63,8 @@ import {
   planTaskSync,
   restoreWizardState,
   serializeWizardState,
+  wizardRowInnerId,
+  wizardRowMeta,
   type DraftImportRecord,
 } from './draftSync'
 import { DEFAULT_LABEL_CONFIG, type WizardData } from './types'
@@ -654,7 +657,7 @@ export function useWizardDraft(options: {
     const projectId = current.projectId
     try {
       const source = await readWizardRows(data)
-      let statusById = new Map<string, WizardDraftSyncedTask['status']>()
+      const statusById = new Map<string, WizardDraftSyncedTask['status']>()
       if (source) {
         const rows = hashRows(source.rows)
         const wholeFile = Object.keys(source.extras).length > 0
@@ -663,13 +666,17 @@ export function useWizardDraft(options: {
         if (!planIsEmpty(plan)) {
           const affected = affectedTasks(plan)
           if (affected.length > 0) {
-            const updatedIds = new Set(plan.update.map((u) => u.task.id))
+            // An updated task is named by the row it now holds, a deleted
+            // one by the row it held.
+            const newRow = new Map(
+              plan.update.map((u) => [u.task.id, u.row.index] as const),
+            )
             const ok = await confirm({
               title: t('projects.creation.wizard.draft.taskChangeTitle'),
               message: taskImpactMessage(
-                affected.filter((a) => updatedIds.has(a.id)),
-                affected.filter((a) => !updatedIds.has(a.id)),
-                (task) => task.row_index ?? 0,
+                affected.filter((a) => newRow.has(a.id)),
+                affected.filter((a) => !newRow.has(a.id)),
+                (task) => newRow.get(task.id) ?? task.row_index ?? 0,
               ),
               confirmText: t(
                 'projects.creation.wizard.draft.taskChangeConfirm',
@@ -677,16 +684,24 @@ export function useWizardDraft(options: {
             })
             if (!ok) return false
           }
-          for (const { task, row } of plan.update) {
-            await wizardDraftsAPI.replaceTask(
+          for (const { task, row, dataChanged } of plan.update) {
+            const result = await wizardDraftsAPI.replaceTask(
               projectId,
               task.id,
               row.row.data,
               row.hash,
-              row.row.meta && typeof row.row.meta === 'object'
-                ? row.row.meta
-                : {},
+              wizardRowMeta(row),
+              {
+                rowIndex: row.index,
+                innerId: wizardRowInnerId(row),
+                title: row.row.title ?? null,
+                dataHash: row.dataHash,
+              },
             )
+            // The server's comparison decides whether the sheets were set
+            // aside; a task whose data stayed is reported as kept.
+            const changed = result?.data_changed ?? dataChanged
+            statusById.set(task.id, changed ? 'updated' : 'kept')
           }
           if (plan.remove.length > 0) {
             await projectsAPI.bulkDeleteTasks(
@@ -704,10 +719,7 @@ export function useWizardDraft(options: {
             })
           }
         }
-        statusById = new Map([
-          ...plan.keep.map((k) => [k.task.id, 'kept'] as const),
-          ...plan.update.map((u) => [u.task.id, 'updated'] as const),
-        ])
+        for (const { task } of plan.keep) statusById.set(task.id, 'kept')
         const record = { rowCount: rows.length, fileName: source.fileName }
         draftImportRef.current = record
         setDraftImport(record)
@@ -733,6 +745,7 @@ export function useWizardDraft(options: {
           .map((task) => ({
             id: task.id,
             rowIndex: task.row_index as number,
+            rowId: task.row_id ?? null,
             status: statusById.get(task.id) ?? 'created',
           })),
       })

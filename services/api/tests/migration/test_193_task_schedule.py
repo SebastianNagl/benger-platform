@@ -1,4 +1,4 @@
-"""Migration 192: the per-task schedule columns, constraints and index.
+"""Migration 193: the per-task schedule columns, constraints and index.
 
 The shared test DB is built from the models, so everything already exists:
 ``upgrade()`` must be a clean no-op, a downgrade drops the columns, the
@@ -25,7 +25,7 @@ from models import User
 from project_models import Project, Task
 
 API = Path(__file__).resolve().parents[2]
-REVISION = "192_task_schedule"
+REVISION = "193_task_schedule"
 COLUMNS = {"window_mode", "window_start_at", "window_end_at", "time_limit_mode", "time_limit_seconds"}
 CHECKS = {
     "ck_tasks_window_mode",
@@ -40,7 +40,7 @@ INDEX = "ix_tasks_own_window_project"
 
 def migration():
     spec = importlib.util.spec_from_file_location(
-        "mig_192", API / "alembic" / "versions" / f"{REVISION}.py"
+        "mig_193", API / "alembic" / "versions" / f"{REVISION}.py"
     )
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -65,7 +65,7 @@ def schema(conn):
 def test_revision_chain():
     mig = migration()
     assert mig.revision == REVISION
-    assert mig.down_revision == "191_task_title"
+    assert mig.down_revision == "192_task_rubric_penalties"
 
 
 def test_upgrade_is_a_no_op_and_downgrade_round_trips(test_db):
@@ -89,17 +89,17 @@ def test_upgrade_is_a_no_op_and_downgrade_round_trips(test_db):
 @pytest.fixture
 def task(test_db):
     owner = User(
-        id=f"mig192-{uuid.uuid4().hex[:8]}",
-        username=f"mig192-{uuid.uuid4().hex[:8]}@test.com",
-        email=f"mig192-{uuid.uuid4().hex[:8]}@test.com",
-        name="Migration 192",
+        id=f"mig193-{uuid.uuid4().hex[:8]}",
+        username=f"mig193-{uuid.uuid4().hex[:8]}@test.com",
+        email=f"mig193-{uuid.uuid4().hex[:8]}@test.com",
+        name="Migration 193",
         hashed_password="x",
         is_active=True,
     )
     test_db.add(owner)
     test_db.flush()
     project = Project(
-        id=str(uuid.uuid4()), title="mig192", created_by=owner.id, label_config="<View/>"
+        id=str(uuid.uuid4()), title="mig193", created_by=owner.id, label_config="<View/>"
     )
     test_db.add(project)
     test_db.flush()

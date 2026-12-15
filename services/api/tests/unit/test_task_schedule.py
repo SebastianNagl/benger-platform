@@ -1,6 +1,6 @@
 """Unit tests for the per-task schedule helpers in /shared/project_window.py.
 
-A task's window and time limit are two independent switches (migration 192):
+A task's window and time limit are two independent switches (migration 193):
 ``window_mode`` NULL inherits the project's window, ``'own'`` replaces it by
 the task's bounds (both NULL = no window); ``time_limit_mode`` NULL inherits
 the project's limit, ``'own'`` replaces it by ``time_limit_seconds`` (NULL =

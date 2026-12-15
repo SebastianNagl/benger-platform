@@ -112,7 +112,7 @@ BUG_REPORTS = "bug_reports"
 #: and the routes answer 404 ``feature_disabled``.
 LEADERBOARDS = "leaderboards"
 
-#: Per-task schedules (core 2.127): an editor gives one task of a project
+#: Per-task schedules (core 2.129): an editor gives one task of a project
 #: its own access window and time limit (PATCH of a task's window / time
 #: limit fields, the schedule action on the project data page and the task
 #: page). Off: those writes answer 404 ``feature_disabled`` and the action is

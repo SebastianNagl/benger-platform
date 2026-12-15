@@ -952,7 +952,7 @@ def build_select_org_exam_participant(user, project_id: str):
     cannot pre-read the Sachverhalt by browsing the org catalog. Once the
     window has started the grant holds (post-window too, so students keep
     their own review; the read-window enforcement governs the timeline).
-    With per-task windows (migration 192) "started" means some task's
+    With per-task windows (migration 193) "started" means some task's
     effective window has started (``project_task_started_sql``); the task
     guards keep every task that has not opened yet hidden.
     Decks (``flashcard_collection``, included 2026-08-26) have no windows —
@@ -977,7 +977,7 @@ def build_select_org_exam_participant(user, project_id: str):
             not_deleted(),
             or_(Project.is_archived.is_(None), Project.is_archived == False),  # noqa: E712
             # Once one of its exams has opened: a task's own window (migration
-            # 192) can open before the project's.
+            # 193) can open before the project's.
             project_task_started_sql(Project),
             # Group axis: a group-scoped attachment grants the participant
             # tier only to that group's members (org admins and the creator
@@ -2386,7 +2386,7 @@ async def enforce_project_write_window_async(db: AsyncSession, user, project) ->
     raise _window_403(project, project_window_state(project))
 
 
-# ── Per-task windows (migration 192) ─────────────────────────────────────────
+# ── Per-task windows (migration 193) ─────────────────────────────────────────
 # A task with ``window_mode = 'own'`` replaces the project's window by its own
 # (/shared/project_window.py). The guards below apply the effective window of
 # one task, or of the tasks an endpoint serves, with the same exemptions as
