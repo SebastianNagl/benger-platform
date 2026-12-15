@@ -44,6 +44,7 @@ from auth_module import require_user
 from auth_module.user_service import get_password_hash, verify_password
 from database import get_async_db
 from feature_flags.deps import require_leaderboards
+from metric_filters import metric_awaits_release, metric_key_counts_as_evaluation
 from models import User
 from project_models import (
     Annotation,
@@ -55,6 +56,7 @@ from project_models import (
     Task,
 )
 from models import EvaluationRun, TaskEvaluation
+from report_snapshot import headline_metric_rank
 from routers.projects.deps import ProjectAccess, require_project_access
 from routers.projects.helpers import attempt_score_from_metrics, student_grade_rows
 from services.project_access import (
@@ -147,10 +149,20 @@ async def _compute_member_scores(
     (``routers.projects.helpers.student_grade_rows``: an LLM judge or a
     Korrektur; lexical and semantic rows only where the project has no
     grade-bearing method). A row's score is read by :func:`attempt_score_from_metrics`
-    (nested and flat shapes). ``best`` = max across those gradings of all
-    attempts, ``last`` = the score of the newest attempt (its newest
-    grading). Returns ``{user_id: {"best": float|None, "last": float|None,
-    "attempts": int}}``.
+    (nested and flat shapes).
+
+    One score per attempt (a submitted, not cancelled annotation), by the
+    final-grade rule of the LMS grade passback (docs/lms-integration.md,
+    "Automated assessment"): the human Korrektur where one carries a score
+    (with several, the most recently edited), else the AI grading. Within
+    that lane the row of the headline metric counts
+    (``report_snapshot.headline_metric_rank``); among AI rows of the same
+    metric the lowest cell key (config id, field, row id), so the write
+    order never moves the score. A human grade replaces the AI grade,
+    so a passing AI grade never outranks a failing Korrektur of the same
+    answer. ``best`` = max across the attempts, ``last`` = the score of the
+    newest attempt. Returns ``{user_id: {"best": float|None, "last":
+    float|None, "attempts": int}}``.
     """
     if not user_ids:
         return {}
@@ -169,6 +181,7 @@ async def _compute_member_scores(
             TaskEvaluation.evaluation_config_id,
             TaskEvaluation.grading_origin,
             TaskEvaluation.created_at,
+            TaskEvaluation.updated_at,
             TaskEvaluation.metrics.label("metrics"),
             EvaluationRun.model_id.label("run_model_id"),
         )
@@ -180,8 +193,9 @@ async def _compute_member_scores(
         .where(
             Task.project_id == project_id,
             Annotation.completed_by.in_(user_ids),
+            Annotation.was_cancelled.is_(False),
         )
-        # Ascending by attempt, then by grading: the last scored one is "last".
+        # Ascending by attempt: the newest attempt is "last".
         .order_by(
             Annotation.created_at.asc(), TaskEvaluation.created_at.asc(), TaskEvaluation.id.asc()
         )
@@ -189,22 +203,58 @@ async def _compute_member_scores(
     rows = (await db.execute(stmt)).all()
     configs = {str(r.project_id): r.evaluation_config for r in rows}
 
-    out: dict[str, dict] = {uid: {"best": None, "last": None, "attempts": 0} for uid in user_ids}
-    scored_annotations: set[str] = set()
+    # Per attempt (in attempt order) the scored human and AI gradings.
+    attempts: dict[str, dict] = {}
     for r in student_grade_rows(rows, configs):
         score = attempt_score_from_metrics(r.metrics)
         if score is None:
             continue
-        agg = out.setdefault(r.user_id, {"best": None, "last": None, "attempts": 0})
-        # An attempt = a distinct scored annotation; one annotation may carry
-        # several current gradings (AI judge + human Korrektur) but is still
-        # one attempt.
-        if r.annotation_id not in scored_annotations:
-            scored_annotations.add(r.annotation_id)
-            agg["attempts"] += 1
+        attempt = attempts.setdefault(
+            r.annotation_id, {"user_id": r.user_id, "human": [], "ai": []}
+        )
+        attempt["human" if r.run_model_id == "human" else "ai"].append((r, score))
+
+    out: dict[str, dict] = {uid: {"best": None, "last": None, "attempts": 0} for uid in user_ids}
+    for attempt in attempts.values():
+        if attempt["human"]:
+            # With several graders the most recently edited grade is final.
+            _, score = min(
+                attempt["human"],
+                key=lambda item: (
+                    _headline_rank(item[0].metrics),
+                    -(item[0].updated_at or item[0].created_at).timestamp(),
+                ),
+            )
+        else:
+            _, score = min(
+                attempt["ai"],
+                key=lambda item: (
+                    _headline_rank(item[0].metrics),
+                    item[0].evaluation_config_id or "",
+                    item[0].field_name or "",
+                    str(item[0].id),
+                ),
+            )
+        agg = out.setdefault(attempt["user_id"], {"best": None, "last": None, "attempts": 0})
+        agg["attempts"] += 1
         agg["last"] = score
         agg["best"] = score if agg["best"] is None else max(agg["best"], score)
     return out
+
+
+def _headline_rank(metrics) -> int:
+    """The headline rank (``report_snapshot.headline_metric_rank``) of the
+    best-placed metric a grading row scores."""
+    if not isinstance(metrics, dict):
+        return headline_metric_rank("")
+    return min(
+        (
+            headline_metric_rank(key)
+            for key in metrics
+            if metric_key_counts_as_evaluation(key) and not metric_awaits_release(metrics, key)
+        ),
+        default=headline_metric_rank(""),
+    )
 
 
 def _display_name(user: User) -> str:
