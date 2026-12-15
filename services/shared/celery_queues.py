@@ -87,6 +87,12 @@ LEGACY_QUEUES: tuple[str, ...] = ()
 # (an unconsumed queue) and never a thief of student-facing slots.
 DEFAULT_QUEUE = MAINTENANCE
 
+# Queues whose tasks never call a model. A worker consuming only these skips
+# preloading the AI provider SDKs (worker_celery.PreloadAIServices). This is a
+# memory and start-up optimisation, not a contract: a task here that does call
+# a model still works, its process just loads the SDKs on first use.
+MODEL_FREE_QUEUES = frozenset({EMAILS, MAINTENANCE})
+
 # --- The table --------------------------------------------------------------
 #: The retired evaluation-lane half of a grading on submit with semantic
 #: metrics (until core 2.118). Its task only closes a hand-off still queued

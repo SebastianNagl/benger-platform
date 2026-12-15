@@ -507,9 +507,8 @@ services:
   # coalesced by a Redis lock, so a restart never runs it twice at once. If
   # no worker is up yet, the message waits in Redis until one is. The send
   # loads only the Celery app module (worker_celery, about 0.8 CPU-seconds)
-  # instead of all of tasks.py (about 5.5), which beat imports right after
-  # anyway; worker_celery imports its queue routes from /shared, hence the
-  # PYTHONPATH.
+  # instead of all of tasks.py (about 1.7), which beat imports right after
+  # anyway.
   #
   # Exactly one instance: a second beat would double-dispatch every periodic
   # task. Schedule state lives in /tmp because /app is mounted read-only.
@@ -525,7 +524,6 @@ services:
       - sh
       - -c
       - >-
-        PYTHONPATH="$${PYTHONPATH:+$$PYTHONPATH:}/shared"
         celery -A worker_celery call tasks.recompute_aggregates &&
         exec celery -A tasks beat --loglevel=info
         --schedule=/tmp/celerybeat-schedule --pidfile=
