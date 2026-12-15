@@ -114,7 +114,9 @@ def test_worker_celery_imports_alone_without_shared_on_the_path():
         timeout=120,
         check=False,
     )
-    assert result.returncode == 0, f"stdout: {result.stdout}\nstderr: {result.stderr[-2000:]}"
+    assert (
+        result.returncode == 0
+    ), f"stdout: {result.stdout}\nstderr: {result.stderr[-2000:]}"
 
 
 def _worker_loads_provider_sdks(queues, environment="development", block_openai=False):

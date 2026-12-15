@@ -28,7 +28,9 @@ from celery.schedules import crontab
 _shared_dir = (
     "/shared"
     if os.path.exists("/shared")
-    else os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "shared")
+    else os.path.join(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "shared"
+    )
 )
 if _shared_dir not in sys.path:
     sys.path.insert(0, _shared_dir)
@@ -351,7 +353,11 @@ class PreloadAIServices(bootsteps.Step):
         try:
             ai_services.preload_providers()
         except ImportError:
-            if os.getenv("ENVIRONMENT", "").lower() in ("production", "staging", "demo"):
+            if os.getenv("ENVIRONMENT", "").lower() in (
+                "production",
+                "staging",
+                "demo",
+            ):
                 logger.critical(
                     "❌ Failed to import AI services in production — refusing to start.",
                     exc_info=True,
