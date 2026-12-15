@@ -398,11 +398,17 @@ class TestRecomputeReplacesRows:
         before, _ = read_llm_leaderboard_project_rows(test_db, None, "overall")
         recompute_llm_leaderboard_scores(test_db)
         after, _ = read_llm_leaderboard_project_rows(test_db, None, "overall")
+        # The confidence bounds come from a float aggregation whose summation
+        # order the database may change between two runs (seen: a last-digit
+        # difference in ci_upper), so they are compared to 1e-12 as everywhere
+        # in this module; everything else must be exactly the same.
+        inexact = {"computed_at", "ci_lower", "ci_upper"}
         strip = lambda rows: sorted(  # noqa: E731
-            ({k: v for k, v in r.items() if k != "computed_at"} for r in rows),
+            ({k: v for k, v in r.items() if k not in inexact} for r in rows),
             key=lambda r: (r["model_id"], r["metric"]),
         )
         assert strip(before) == strip(after)
+        _assert_rows_equal(after, before)
 
     def test_snapshot_rows_no_longer_produced_are_deleted(self, test_db, projects):
         """A model whose runs left the weekly window used to keep its weekly
