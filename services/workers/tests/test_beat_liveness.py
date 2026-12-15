@@ -40,7 +40,9 @@ def test_the_worker_app_runs_beat_with_the_heartbeat_scheduler():
     from worker_celery import app
 
     assert app.conf.beat_scheduler == "beat_liveness:HeartbeatScheduler"
-    assert app.conf.beat_max_loop_interval == beat_liveness.BEAT_MAX_LOOP_INTERVAL_SECONDS
+    assert (
+        app.conf.beat_max_loop_interval == beat_liveness.BEAT_MAX_LOOP_INTERVAL_SECONDS
+    )
 
 
 @pytest.mark.unit
@@ -64,7 +66,9 @@ def test_scheduler_removes_a_stale_file_ticks_and_removes_it_on_close(
 
 
 @pytest.mark.unit
-def test_real_beat_loop_keeps_the_file_fresh_and_removes_it_on_stop(beat_file, tmp_path):
+def test_real_beat_loop_keeps_the_file_fresh_and_removes_it_on_stop(
+    beat_file, tmp_path
+):
     """Run beat's own service loop (embedded, in a thread) with a short sleep."""
     from celery.beat import Service
 

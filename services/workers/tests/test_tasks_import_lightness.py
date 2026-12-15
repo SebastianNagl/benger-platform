@@ -80,7 +80,9 @@ def test_import_tasks_module_count_stays_within_budget():
         "print('ADDED=%d' % len(set(sys.modules) - before))"
     )
     result = _fresh_import(code)
-    assert result.returncode == 0, f"stdout: {result.stdout}\nstderr: {result.stderr[-2000:]}"
+    assert (
+        result.returncode == 0
+    ), f"stdout: {result.stdout}\nstderr: {result.stderr[-2000:]}"
     added = int(result.stdout.rsplit("ADDED=", 1)[1].split()[0])
     assert added <= budget, (
         f"`import tasks` now loads {added} modules, above the budget of {budget}. Keep the "
@@ -103,7 +105,9 @@ def test_import_tasks_stays_within_the_beat_memory_budget():
         "print('PEAK_MIB=%d' % (int(hwm.split()[1]) // 1024))"
     )
     result = _fresh_import(code)
-    assert result.returncode == 0, f"stdout: {result.stdout}\nstderr: {result.stderr[-2000:]}"
+    assert (
+        result.returncode == 0
+    ), f"stdout: {result.stdout}\nstderr: {result.stderr[-2000:]}"
     peak = int(result.stdout.rsplit("PEAK_MIB=", 1)[1].split()[0])
     assert peak <= budget, (
         f"`import tasks` peaked at {peak} MiB RSS, above the {budget} MiB the beat container "
