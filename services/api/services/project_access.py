@@ -2293,7 +2293,9 @@ def _hooks_judge_tasks() -> bool:
         except Exception:
             logger.exception("exam open block hook of %s failed to load", package)
             continue
-        if block_fn is not None and extension_registry.accepts_keyword(block_fn, "task_id"):
+        if block_fn is not None and extension_registry.accepts_keyword(
+            block_fn, "task_id"
+        ):
             return True
     return False
 
@@ -2310,7 +2312,9 @@ def _task_open_block(db: Session, user, project, task_id) -> Optional[dict]:
     return exam_open_block(db, user, project, task_id=task_id)
 
 
-async def _task_open_block_async(db: AsyncSession, user, project, task_id) -> Optional[dict]:
+async def _task_open_block_async(
+    db: AsyncSession, user, project, task_id
+) -> Optional[dict]:
     if not _has_exam_open_hooks():
         return None
     return await db.run_sync(
@@ -2352,7 +2356,8 @@ def readable_tasks_open_block(
     if block is None or not _hooks_judge_tasks():
         return block, frozenset()
     readable = [
-        str(tid) for tid in db.execute(_build_select_readable_task_ids(project.id)).scalars()
+        str(tid)
+        for tid in db.execute(_build_select_readable_task_ids(project.id)).scalars()
     ]
     closed = _closed_task_blocks(db, user, project, readable)
     if len(closed) < len(readable):
