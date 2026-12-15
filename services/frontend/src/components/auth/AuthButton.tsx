@@ -1,6 +1,5 @@
 'use client'
 
-import { BugReportsMenuEntry } from '@/components/admin/bugReports/BugReportsMenuEntry'
 import { FeatureFlagsMenuEntry } from '@/components/admin/featureFlags/FeatureFlagsMenuEntry'
 import { LoginModal } from '@/components/auth/LoginModal'
 import { SignupModal } from '@/components/auth/SignupModal'
@@ -97,12 +96,10 @@ export function AuthButton() {
                 </div>
               )}
 
-              {/* Superadmins: the feature flag console and, with the
-                  bug_reports flag on, the list of problem reports. */}
+              {/* Superadmins: the feature flag console. */}
               <FeatureFlagsMenuEntry
                 onNavigate={() => setDropdownOpen(false)}
               />
-              <BugReportsMenuEntry onNavigate={() => setDropdownOpen(false)} />
 
               {/* Settings Section */}
               <Link

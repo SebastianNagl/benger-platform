@@ -100,7 +100,8 @@ platform: its link is the superadmin route
 
 ## Superadmin view
 
-`/admin/bug-reports` (account menu for superadmins, "Problem reports") lists the reports
+`/admin/bug-reports` (reached through the search and the link in each GitHub
+issue, not the account menu) lists the reports
 newest first with status filter, issue link and screenshot; a report opens
 below the list (`?report=<id>`, the link in the issue) with its texts,
 screenshot, technical context, delivery attempts and last error, and can be

@@ -130,10 +130,6 @@ jest.mock('@heroicons/react/24/outline', () => {
     return <svg data-testid="academic-cap-icon" {...props} />
   }
 
-  function InboxStackIcon(props: any) {
-    return <svg data-testid="inbox-stack-icon" {...props} />
-  }
-
   function CpuChipIcon(props: any) {
     return <svg data-testid="cpu-chip-icon" {...props} />
   }
@@ -151,7 +147,6 @@ jest.mock('@heroicons/react/24/outline', () => {
     ListBulletIcon,
     AcademicCapIcon,
     CpuChipIcon,
-    InboxStackIcon,
   }
 })
 
@@ -1098,7 +1093,7 @@ describe('AuthButton', () => {
     // The account menu no longer lists the memberships (they are on
     // Users & Organizations) nor "Report a problem" (footer and error
     // pages keep it), even with memberships and the bug_reports flag on.
-    it('lists no organizations and no report entry, only the superadmin list', async () => {
+    it('lists no organizations and no bug report entries, even for superadmins', async () => {
       const user = userEvent.setup()
       mockUseAuth.mockReturnValue({
         user: {
@@ -1127,10 +1122,9 @@ describe('AuthButton', () => {
       expect(
         screen.queryByTestId('auth-menu-report-problem'),
       ).not.toBeInTheDocument()
-      // Superadmins keep their one way to the list of reports.
       expect(
         document.querySelector('a[href="/admin/bug-reports"]'),
-      ).toBeInTheDocument()
+      ).not.toBeInTheDocument()
     })
   })
 

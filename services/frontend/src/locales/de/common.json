@@ -10960,7 +10960,6 @@
       "network": "Keine Verbindung zum Server. Bitte versuch es noch einmal."
     },
     "admin": {
-      "menu": "Problemmeldungen",
       "title": "Problemmeldungen",
       "description": "Mit \"Problem melden\" gesendete Meldungen, die neuesten zuerst.",
       "filterStatus": "Status",

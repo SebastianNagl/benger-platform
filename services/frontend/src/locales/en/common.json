@@ -10950,7 +10950,6 @@
       "network": "No connection to the server. Please try again."
     },
     "admin": {
-      "menu": "Problem reports",
       "title": "Problem reports",
       "description": "Reports sent with \"Report a problem\", newest first.",
       "filterStatus": "Status",
