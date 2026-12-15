@@ -10,11 +10,11 @@ body a test serves. The ``fake_http`` fixture in ``conftest.py`` wraps it.
 from __future__ import annotations
 
 import contextlib
+import importlib
 import json
 import pathlib
 from collections.abc import Callable, Iterator
 from typing import Any, ClassVar
-from unittest.mock import patch
 
 FIXTURES = pathlib.Path(__file__).parent / "fixtures" / "provider_reasoning"
 
@@ -85,22 +85,16 @@ def patched_http(monkeypatch: Any) -> Iterator[Callable[[dict], type]]:
         FakeSession.body = body
         return FakeSession
 
-    targets = [
-        "ai_services.openai_compatible_service.aiohttp.ClientSession",
-        "ai_services.deepinfra_service.aiohttp.ClientSession",
-        "ai_services.grok_service.aiohttp.ClientSession",
-    ]
-    patchers = [patch(t, FakeSession) for t in targets]
-    for p in patchers:
-        p.start()
-    try:
-        yield _serve
-    finally:
-        # The three targets are one attribute (the services share the
-        # aiohttp module): undo in reverse order, or the last stop restores
-        # the fake and it leaks into every later test that uses real aiohttp.
-        for p in reversed(patchers):
-            p.stop()
+    # The three services share one aiohttp module, so this is one attribute.
+    # Patch it through the test's monkeypatch, not unittest.mock: a test that
+    # also monkeypatches ClientSession then gets every change undone in one
+    # last-in-first-out stack. With a separate mock patcher the fixture
+    # restored the real class first and monkeypatch then put back the fake it
+    # had saved, which broke every later test using real aiohttp.
+    for name in ("openai_compatible_service", "deepinfra_service", "grok_service"):
+        module = importlib.import_module(f"ai_services.{name}")
+        monkeypatch.setattr(module.aiohttp, "ClientSession", FakeSession)
+    yield _serve
 
 
 def custom_service() -> Any:
