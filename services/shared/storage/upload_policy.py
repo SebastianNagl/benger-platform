@@ -294,13 +294,13 @@ def _import_upload_max_bytes() -> int:
 # Ceiling of a project import, the one number every import surface checks:
 # the content-length-range of the presigned upload policy
 # (/imports/upload-url, /project-imports/upload-url), the cloud-import size
-# check in the worker and the /health free-space warning. The decompression
+# check in the worker and the /health/deep free-space warning. The decompression
 # cap is separate (import_stream.max_decompressed_bytes). The default is the single-upload
 # maximum, so the largest real export (the ZJS-Fälle project, 1.99 GB as
 # ndjson_gz) uses less than 40% of it. Set IMPORT_UPLOAD_MAX_BYTES on api and
 # workers alike (the Helm chart does, from minio.importUploadMaxBytes).
 # MinIO refuses a streamed upload whose policy maximum exceeds its free space
-# (XMinioStorageFull), so the bucket needs at least this much free; /health
+# (XMinioStorageFull), so the bucket needs at least this much free; /health/deep
 # warns below it. Uploading the largest file takes minutes from a typical
 # uplink, so the proxy in front of storage must not cut a request short (see
 # infra/k3s/traefik-config.yaml).

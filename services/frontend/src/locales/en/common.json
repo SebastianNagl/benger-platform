@@ -10420,7 +10420,7 @@
           "Alembic migrations run at startup under an advisory lock; a schema validator then checks models against the database.",
           "The model catalog (`llm_models.yaml`) is the single source for models, prices and parameter constraints and is seeded into the database at startup.",
           "Extensions load through `extensions.py`: additional routers and lifecycle hooks (after annotation, after draft, after saving an evaluation config, on signup) with a version handshake between core and extension.",
-          "`/health` checks Postgres and Redis (required) and the workers (soft); third-party providers are deliberately not part of the liveness probe."
+          "`/health` checks Postgres (required) and Redis (soft, reports degraded); the workers and object storage free space are only checked on demand by `/health/deep`, and third-party providers are deliberately not part of the readiness probe."
         ]
       },
       "workers": {

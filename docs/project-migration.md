@@ -281,8 +281,8 @@ the presigned policy refuses a larger file. The cap is
 `IMPORT_UPLOAD_MAX_BYTES` (bytes, Helm value `minio.importUploadMaxBytes`),
 set on the API and the workers alike, because the same number bounds a cloud
 import in the worker. A value above 5 GiB is lowered to 5 GiB. Object storage needs at least that much free space, or
-MinIO refuses every import upload with 507; `/health` reports
-`low_free_space` below it. A file of several GB takes minutes to upload, so
+MinIO refuses every import upload with 507; the operator check
+`/health/deep` (superadmin) reports `low_free_space` below it. A file of several GB takes minutes to upload, so
 the proxy in front of the storage host must allow long requests (see
 `infra/k3s/traefik-config.yaml`).
 

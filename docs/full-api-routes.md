@@ -485,6 +485,7 @@ project (`any`) or only for its own projects (`bound`).
 | PATCH | `/api/users/{user_id}/verify-email` | `admin:platform` | any |
 | GET | `/health` | - | any |
 | GET | `/health/cors-auth` | never |  |
+| GET | `/health/deep` | never |  |
 | GET | `/health/email` | never |  |
 | GET | `/health/schema` | never |  |
 | GET | `/healthz` | - | any |

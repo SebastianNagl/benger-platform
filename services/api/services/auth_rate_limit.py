@@ -36,7 +36,9 @@ lever at exam start.
 
 Every bucket here fails CLOSED: when Redis is unreachable the route answers
 503 ``rate_limiter_unavailable`` instead of letting unlimited guesses through.
-Redis is already a hard dependency (``/health`` returns 503 without it).
+This is the limiter's own choice: Redis is only a soft readiness dependency
+(``/health`` reports ``degraded`` with 200 without it), so the pod stays in
+the load balancer while these routes answer 503.
 
 A limited request gets 429 with a ``Retry-After`` header and
 ``detail={"code": "rate_limited", "retry_after": <seconds>}``.
