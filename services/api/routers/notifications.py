@@ -18,8 +18,8 @@ must stay sync), so there are no async twins to call. Converting the handlers
 would mean wrapping each single service call in ``run_in_threadpool`` with a
 short-lived ``SessionLocal()`` — pure overhead with no async win, since the
 whole handler body is that one sync call. The SSE ``/stream`` endpoint is
-already ``async def`` for the streaming generator but uses a sync session for
-its periodic ``get_unread_count`` poll, for the same reason. Revisit only once
+already ``async def`` for the streaming generator but uses a short sync session
+for each read of the table, for the same reason. Revisit only once
 ``NotificationService`` itself grows async twins.
 """
 
@@ -37,6 +37,7 @@ from sqlalchemy.orm import Session
 from auth_module import User, require_user
 from database import get_db, release_db_sessions
 from notification_service import NotificationService
+from services.notification_hub import notification_hub
 
 # Import email service for testing
 try:
@@ -305,7 +306,89 @@ def send_test_digest_alias(
     raise HTTPException(status_code=501, detail="Digest feature has been removed")
 
 
-# Server-Sent Events endpoint for real-time notifications
+# Server-Sent Events endpoint for real-time notifications.
+#
+# An open stream reads the notifications table only when it has reason to:
+# when the notification hub wakes it (a per-user Redis message published after
+# each commit, see shared/notification_events.py and
+# services/notification_hub.py) and, as a backstop for rows nobody announced
+# or a message that got lost, at least every FALLBACK_CHECK_SECONDS. While the
+# hub has no Redis subscription the backstop runs every DEGRADED_CHECK_SECONDS.
+# The stream used to query the table every 2 s per open tab (30 queries a
+# minute each, whether anything happened or not).
+FALLBACK_CHECK_SECONDS = 60.0
+DEGRADED_CHECK_SECONDS = 15.0
+# A failed read is retried after this long (the old poll interval).
+ERROR_RETRY_SECONDS = 2.0
+# SSE keepalive, see the stream body.
+HEARTBEAT_SECONDS = 20.0
+# A stream ends after an hour; the client reconnects.
+STREAM_MAX_SECONDS = 3600.0
+# Rows per read; a full page is followed by the next read at once.
+STREAM_PAGE_SIZE = 50
+
+
+def _stream_start(db_session: Session, user_id: str):
+    """The unread count for the opening frame and the cursor: the newest
+    existing row, so only rows after it are sent as new."""
+    from datetime import datetime, timezone
+
+    from models import Notification
+
+    unread_count = NotificationService.get_unread_count(db=db_session, user_id=user_id)
+    newest = (
+        db_session.query(Notification)
+        .filter(Notification.user_id == user_id)
+        .order_by(Notification.created_at.desc(), Notification.id.desc())
+        .first()
+    )
+    if newest is not None:
+        return unread_count, newest.created_at, newest.id
+    # No rows yet: an "infinitely old" cursor lets the first arrival pass.
+    return unread_count, datetime(1970, 1, 1, tzinfo=timezone.utc), ""
+
+
+def _rows_after(db_session: Session, user_id: str, cursor_dt, cursor_id: str):
+    """Rows strictly after the cursor, oldest first. The comparison is on the
+    tuple (created_at, id): the id tie-break keeps rows committed in the same
+    transaction (same created_at) apart."""
+    from models import Notification
+
+    return (
+        db_session.query(Notification)
+        .filter(
+            Notification.user_id == user_id,
+            or_(
+                Notification.created_at > cursor_dt,
+                and_(
+                    Notification.created_at == cursor_dt,
+                    Notification.id > cursor_id,
+                ),
+            ),
+        )
+        .order_by(Notification.created_at.asc(), Notification.id.asc())
+        .limit(STREAM_PAGE_SIZE)
+        .all()
+    )
+
+
+def _new_notification_frame(notification) -> str:
+    notification_data = {
+        "type": "new_notification",
+        "notification": {
+            "id": notification.id,
+            "type": notification.type.value,
+            "title": notification.title,
+            "message": notification.message,
+            "data": notification.data,
+            "is_read": notification.is_read,
+            "created_at": notification.created_at.isoformat(),
+            "organization_id": notification.organization_id,
+        },
+    }
+    return f"data: {json.dumps(notification_data)}\n\n"
+
+
 @router.get("/stream")
 async def notification_stream(
     request: Request,
@@ -323,160 +406,124 @@ async def notification_stream(
     # after the response ends, i.e. when the stream ends. Left alone, it sat
     # idle in transaction for the whole stream, Postgres killed the backend
     # after 30 s and the cleanup crashed. Release it now; the generator below
-    # opens its own short-lived session per poll and only needs the user id.
+    # opens its own short-lived session per read and only needs the user id.
     user_id = current_user.id
     await release_db_sessions(db)
 
     async def event_generator():
+        loop = asyncio.get_running_loop()
+        wake = notification_hub.listen(user_id)
         try:
             # Send initial connection confirmation
             yield f"data: {json.dumps({'type': 'connected', 'message': 'Notification stream connected'})}\n\n"
 
             # Cursor-based delivery: track the highest `created_at + id` we've
             # already pushed and only ask the DB for rows strictly newer than
-            # that. The previous implementation pulled the full unread set
-            # every 2 s and discarded duplicates in Python — on a user with
-            # 500+ unread it kept doing a full scan-and-discard loop while
-            # the SSE connection stayed open.
-            from models import Notification
-
+            # that.
             cursor_dt = None
             cursor_id: Optional[str] = None
 
-            # Add counter to prevent infinite loops
-            loop_count = 0
-            max_loops = 1800  # 1 hour at 2-second intervals
+            # SSE keepalive. The stream only yields when a notification
+            # arrives, so an idle stream sent NOTHING, and every hop with an
+            # idle-body timeout eventually killed it (undici in the Next proxy
+            # defaults to 300 s: the recurring "SSE stream error:
+            # BodyTimeoutError" in the frontend logs, plus a reconnect gap in
+            # which notifications were missed). A comment line is the
+            # standard SSE keepalive: EventSource ignores it, proxies see
+            # traffic.
+            started = last_emit = loop.time()
+            last_read = None
+            retry_at = None
+            read_now = True
 
-            # SSE keepalive. The loop polls every 2 s but only yields when a
-            # notification actually arrives, so an idle stream sent NOTHING —
-            # and every hop with an idle-body timeout eventually killed it
-            # (undici in the Next proxy defaults to 300 s: the recurring
-            # "SSE stream error: BodyTimeoutError" in the frontend logs, one
-            # per connected client every few minutes, plus a reconnect gap in
-            # which notifications were missed). A comment line is the standard
-            # SSE keepalive: EventSource ignores it, proxies see traffic.
-            heartbeat_every = 20  # seconds
-            last_emit = asyncio.get_event_loop().time()
-
-            while loop_count < max_loops:
+            while loop.time() - started < STREAM_MAX_SECONDS:
                 # Check if client disconnected
                 if await request.is_disconnected():
                     logger.info(f"Client disconnected from notification stream: {user_id}")
                     break
 
-                try:
-                    db_session = None
-                    new_notifications = []
+                interval = (
+                    FALLBACK_CHECK_SECONDS if notification_hub.connected else DEGRADED_CHECK_SECONDS
+                )
+                if retry_at is not None:
+                    next_read = retry_at
+                elif last_read is None:
+                    next_read = started
+                else:
+                    next_read = last_read + interval
+                if read_now or wake.is_set() or loop.time() >= next_read:
+                    # Clear before reading: a row announced while this read
+                    # runs sets the event again and gets its own read.
+                    wake.clear()
+                    read_now = False
+                    last_read = loop.time()
+                    retry_at = None
                     try:
-                        db_session = next(get_db())
-                        if cursor_dt is None:
-                            # First iteration — send the current unread count
-                            # so the badge syncs without us touching the
-                            # unread list. Set the cursor to "now" via the
-                            # newest existing notification so subsequent
-                            # polls only fetch genuinely new rows.
-                            actual_unread_count = NotificationService.get_unread_count(
-                                db=db_session, user_id=user_id
-                            )
+                        db_session = None
+                        opening = None
+                        new_notifications = []
+                        try:
+                            db_session = next(get_db())
+                            if cursor_dt is None:
+                                # First read: send the current unread count so
+                                # the badge syncs, and start the cursor at the
+                                # newest existing row.
+                                opening = _stream_start(db_session, user_id)
+                            else:
+                                new_notifications = _rows_after(
+                                    db_session, user_id, cursor_dt, cursor_id
+                                )
+                        finally:
+                            if db_session:
+                                db_session.close()
+
+                        if opening is not None:
+                            unread_count, cursor_dt, cursor_id = opening
                             yield (
                                 "data: "
-                                + json.dumps(
-                                    {
-                                        "type": "unread_count",
-                                        "count": actual_unread_count,
-                                    }
-                                )
+                                + json.dumps({"type": "unread_count", "count": unread_count})
                                 + "\n\n"
                             )
-                            newest = (
-                                db_session.query(Notification)
-                                .filter(Notification.user_id == user_id)
-                                .order_by(
-                                    Notification.created_at.desc(),
-                                    Notification.id.desc(),
-                                )
-                                .first()
-                            )
-                            if newest is not None:
-                                cursor_dt = newest.created_at
-                                cursor_id = newest.id
-                            else:
-                                # No rows yet — set cursor to "infinitely old"
-                                # so the first real arrival passes the > test.
-                                from datetime import datetime, timezone
 
-                                cursor_dt = datetime(1970, 1, 1, tzinfo=timezone.utc)
-                                cursor_id = ""
-                        else:
-                            # Subsequent iterations — strict tuple comparison
-                            # (created_at, id) > (cursor_dt, cursor_id). The
-                            # tie-break on id keeps us correct when two rows
-                            # land in the same millisecond.
-                            new_notifications = (
-                                db_session.query(Notification)
-                                .filter(
-                                    Notification.user_id == user_id,
-                                    or_(
-                                        Notification.created_at > cursor_dt,
-                                        and_(
-                                            Notification.created_at == cursor_dt,
-                                            Notification.id > cursor_id,
-                                        ),
-                                    ),
-                                )
-                                .order_by(
-                                    Notification.created_at.asc(),
-                                    Notification.id.asc(),
-                                )
-                                .limit(50)
-                                .all()
-                            )
-                    finally:
-                        if db_session:
-                            db_session.close()
+                        # Send new notifications
+                        for notification in new_notifications:
+                            yield _new_notification_frame(notification)
+                            last_emit = loop.time()
+                            cursor_dt = notification.created_at
+                            cursor_id = notification.id
+                        # A full page means more rows may be waiting.
+                        read_now = len(new_notifications) >= STREAM_PAGE_SIZE
 
-                    # Send new notifications
-                    for notification in new_notifications:
-                        notification_data = {
-                            "type": "new_notification",
-                            "notification": {
-                                "id": notification.id,
-                                "type": notification.type.value,
-                                "title": notification.title,
-                                "message": notification.message,
-                                "data": notification.data,
-                                "is_read": notification.is_read,
-                                "created_at": notification.created_at.isoformat(),
-                                "organization_id": notification.organization_id,
-                            },
+                    except Exception as e:
+                        logger.error(f"Error in notification stream for user {user_id}: {e}")
+                        # Send error message but continue stream
+                        error_data = {
+                            "type": "error",
+                            "message": "Error fetching notifications",
                         }
-                        yield f"data: {json.dumps(notification_data)}\n\n"
-                        last_emit = asyncio.get_event_loop().time()
-                        cursor_dt = notification.created_at
-                        cursor_id = notification.id
+                        yield f"data: {json.dumps(error_data)}\n\n"
+                        retry_at = loop.time() + ERROR_RETRY_SECONDS
+                    continue
 
-                except Exception as e:
-                    logger.error(f"Error in notification stream for user {user_id}: {e}")
-                    # Send error message but continue stream
-                    error_data = {
-                        "type": "error",
-                        "message": "Error fetching notifications",
-                    }
-                    yield f"data: {json.dumps(error_data)}\n\n"
-
-                now = asyncio.get_event_loop().time()
-                if now - last_emit >= heartbeat_every:
+                now = loop.time()
+                if now - last_emit >= HEARTBEAT_SECONDS:
                     yield ": keepalive\n\n"
                     last_emit = now
 
-                # Wait before next check (reduced interval for better responsiveness)
-                await asyncio.sleep(2)
-                loop_count += 1
+                # Sleep until something happens for this user, the next
+                # backstop read, the next keepalive or the end of the stream.
+                timeout = min(next_read, last_emit + HEARTBEAT_SECONDS, started + STREAM_MAX_SECONDS) - now
+                if timeout > 0:
+                    try:
+                        await asyncio.wait_for(wake.wait(), timeout)
+                    except asyncio.TimeoutError:
+                        pass
 
         except Exception as e:
             logger.error(f"Fatal error in notification stream for user {user_id}: {e}")
             yield f"data: {json.dumps({'type': 'error', 'message': 'Stream terminated due to error'})}\n\n"
         finally:
+            notification_hub.stop_listening(user_id, wake)
             logger.info(f"Notification stream ended for user {user_id}")
 
     return StreamingResponse(
