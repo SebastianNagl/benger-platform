@@ -28,6 +28,7 @@ the same components through `@/components/shared/...`.
 | On/off setting | `Checkbox`, `ToggleSwitch` | Emerald accent |
 | Modal | `Dialog`, `ConfirmationDialog`, `AlertDialog` | |
 | Search and filters above a list | `FilterToolbar` | One row of pill controls |
+| A row of logos that moves on its own (partners, institutions) | `LogoCarousel` | `Card` tiles with the logo on a white plate, outline pill buttons for previous, pause/play and next; pauses on hover and focus, still under reduced motion |
 | Dropdown menu, filter panel, chart tooltip | `FloatingPanel` (position via `className`) | White (zinc-800 dark), ring, large shadow, like the `Select` list |
 
 The project page shows the reference look: its cards are `Card`s, and the

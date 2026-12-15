@@ -1,6 +1,10 @@
 'use client'
 
 import { Card } from '@/components/shared/Card'
+import {
+  LogoCarousel,
+  type LogoCarouselItem,
+} from '@/components/shared/LogoCarousel'
 import { ShowAllToggle } from '@/components/shared/ShowAllToggle'
 import { useI18n } from '@/contexts/I18nContext'
 import { UserIcon } from '@heroicons/react/24/outline'
@@ -36,6 +40,15 @@ export function PeopleSection() {
   const visibleMembers = showAll ? members : members.slice(0, COLLAPSED_COUNT)
   const network = t('landing.people.network') as unknown as NetworkPartner[]
   const networkPartners = Array.isArray(network) ? network : []
+  // Institutions where at least one chair, institute or lecturer uses
+  // BenGER; the wording above the carousel must not imply that the whole
+  // university adopted it.
+  const institutionList = t(
+    'landing.people.institutions',
+  ) as unknown as LogoCarouselItem[]
+  const institutions = Array.isArray(institutionList)
+    ? institutionList.filter((i) => i?.name)
+    : []
 
   const renderMemberCard = (member: TeamMember, key: number) => (
     <Card key={key} className="p-6">
@@ -125,13 +138,17 @@ export function PeopleSection() {
               <Card key={i} className="flex flex-col items-center p-6">
                 <div className="mb-4 flex h-16 w-full items-center justify-center">
                   {partner.logo ? (
-                    <Image
-                      src={partner.logo}
-                      alt={`${partner.name} Logo`}
-                      width={200}
-                      height={64}
-                      className="max-h-16 max-w-full object-contain"
-                    />
+                    // Partner logos are made for a white ground (the LTV
+                    // wordmark is black), so keep it in dark mode too.
+                    <span className="inline-flex max-w-full rounded-md bg-white p-2">
+                      <Image
+                        src={partner.logo}
+                        alt={`${partner.name} Logo`}
+                        width={200}
+                        height={48}
+                        className="h-12 w-48 max-w-full object-contain"
+                      />
+                    </span>
                   ) : (
                     <div className="h-12 w-12 rounded bg-zinc-200 dark:bg-zinc-700" />
                   )}
@@ -156,6 +173,25 @@ export function PeopleSection() {
               </Card>
             ))}
           </div>
+          {institutions.length > 0 && (
+            <div className="mt-12">
+              <h3
+                id="institutions-title"
+                className="text-sm font-medium tracking-wide text-zinc-500 uppercase dark:text-zinc-400"
+              >
+                {t('landing.people.institutionsTitle')}
+              </h3>
+              <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">
+                {t('landing.people.institutionsNote')}
+              </p>
+              <div className="mt-4">
+                <LogoCarousel
+                  items={institutions}
+                  labelledBy="institutions-title"
+                />
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </section>

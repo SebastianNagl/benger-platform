@@ -61,7 +61,7 @@ describe('PeopleSection', () => {
       name: 'Technical University of Munich',
       description: 'Chair of Legal Technology',
       url: 'https://www.tum.de',
-      logo: '/tum-logo-official.svg',
+      logo: '/institutions/tum.svg',
     },
     {
       name: 'LegalTechColab',
@@ -70,8 +70,18 @@ describe('PeopleSection', () => {
     },
   ]
 
+  const mockInstitutions = [
+    { name: 'University of Hamburg', logo: '/institutions/hamburg.svg' },
+    { name: 'Text Only University' },
+  ]
+
   const mockT = jest.fn((key: string) => {
     const translations: Record<string, any> = {
+      'landing.people.institutionsTitle':
+        'In use at the following institutions',
+      'landing.people.institutionsNote':
+        'Chairs, institutes and teaching staff at these universities work with BenGER.',
+      'landing.people.institutions': mockInstitutions,
       'landing.people.title': 'Group & Network',
       'landing.people.subtitle': 'Meet the team behind BenGER.',
       'landing.people.networkTitle': 'Network & Partners',
@@ -122,8 +132,9 @@ describe('PeopleSection', () => {
     it('renders correct number of cards', () => {
       render(<PeopleSection />)
       const cards = screen.getAllByTestId('card')
-      // 5 people (all fit in the collapsed view) plus 2 network = 7.
-      expect(cards).toHaveLength(7)
+      // 5 people (all fit in the collapsed view), 2 network partners and
+      // 2 institution tiles = 9.
+      expect(cards).toHaveLength(9)
     })
 
     it('renders team member names', () => {
@@ -185,7 +196,7 @@ describe('PeopleSection', () => {
     it('renders logo images when provided', () => {
       render(<PeopleSection />)
       const logo = screen.getByAltText('Technical University of Munich Logo')
-      expect(logo).toHaveAttribute('src', '/tum-logo-official.svg')
+      expect(logo).toHaveAttribute('src', '/institutions/tum.svg')
     })
 
     it('links network partners with URLs', () => {
@@ -197,6 +208,41 @@ describe('PeopleSection', () => {
     })
   })
 
+  describe('institutions carousel', () => {
+    it('frames the list as use at institutions, not university-wide adoption', () => {
+      render(<PeopleSection />)
+      expect(
+        screen.getByRole('heading', {
+          level: 3,
+          name: 'In use at the following institutions',
+        }),
+      ).toBeInTheDocument()
+      expect(
+        screen.getByText(
+          'Chairs, institutes and teaching staff at these universities work with BenGER.',
+        ),
+      ).toBeInTheDocument()
+    })
+
+    it('shows a logo tile per institution and a text tile without a logo', () => {
+      const { container } = render(<PeopleSection />)
+      expect(screen.getByText('University of Hamburg')).toBeInTheDocument()
+      expect(
+        container.querySelector('img[src="/institutions/hamburg.svg"]'),
+      ).toBeInTheDocument()
+      expect(screen.getByText('Text Only University')).toBeInTheDocument()
+    })
+
+    it('leaves the carousel out when there are no institutions', () => {
+      mockUseI18n.mockReturnValue({
+        t: (key: string) =>
+          key === 'landing.people.institutions' ? [] : mockT(key),
+      })
+      render(<PeopleSection />)
+      expect(screen.queryByRole('region')).not.toBeInTheDocument()
+    })
+  })
+
   describe('accessibility', () => {
     it('uses proper heading hierarchy', () => {
       render(<PeopleSection />)
@@ -204,11 +250,21 @@ describe('PeopleSection', () => {
       expect(h2).toHaveTextContent('Group & Network')
 
       // One block under the h2: every person name is an h3 (5 unique people
-      // in the mocks) plus the network label — no skipped heading level.
+      // in the mocks) plus the network and institutions labels - no skipped
+      // heading level.
       const h3s = screen.getAllByRole('heading', { level: 3 })
-      expect(h3s).toHaveLength(6)
+      expect(h3s).toHaveLength(7)
       expect(
         screen.getByRole('heading', { level: 3, name: 'Sebastian Nagl' }),
+      ).toBeInTheDocument()
+    })
+
+    it('names the institutions carousel by its heading', () => {
+      render(<PeopleSection />)
+      expect(
+        screen.getByRole('region', {
+          name: 'In use at the following institutions',
+        }),
       ).toBeInTheDocument()
     })
 
@@ -230,6 +286,8 @@ describe('PeopleSection', () => {
       expect(mockT).toHaveBeenCalledWith('landing.people.networkTitle')
       expect(mockT).toHaveBeenCalledWith('landing.people.members')
       expect(mockT).toHaveBeenCalledWith('landing.people.network')
+      expect(mockT).toHaveBeenCalledWith('landing.people.institutions')
+      expect(mockT).toHaveBeenCalledWith('landing.people.institutionsTitle')
     })
   })
 
@@ -272,7 +330,9 @@ describe('PeopleSection', () => {
 
     it('shows no button when everyone fits', () => {
       render(<PeopleSection />)
-      expect(screen.queryByRole('button')).not.toBeInTheDocument()
+      expect(
+        screen.queryByRole('button', { name: /show all/i }),
+      ).not.toBeInTheDocument()
     })
   })
 
