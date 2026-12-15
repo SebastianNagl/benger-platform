@@ -569,6 +569,15 @@ def recompute_llm_leaderboard_scores(db: Session) -> int:
     window, a relabelled metric), then rebuilds the per-project statistics
     behind explicit project filters (`_recompute_llm_leaderboard_project_stats`).
 
+    Every number comes from ONE scan of the metric values and ONE scan of
+    the counters (`_recompute_cells`), not from a scan per (scope, period)
+    and per period: each value is coerced once and then counted into every
+    (period, scope) and (period, project) group its run belongs to. Each
+    group aggregates exactly the values the scan of its own run set did
+    (`_aggregate_leaderboard_rows` for a scope, `_project_cells` for the
+    projects), so the rows are the same; only the order in which Postgres
+    adds up floats may differ.
+
     Returns the number of rows written across both.
     """
     now = datetime.now(timezone.utc)
@@ -576,16 +585,16 @@ def recompute_llm_leaderboard_scores(db: Session) -> int:
         text("SELECT pg_advisory_xact_lock(:key)"),
         {"key": _LEADERBOARD_RECOMPUTE_LOCK_KEY},
     )
+    cells = _recompute_cells(db)
     upserts = 0
-    for scope in SCOPES:
-        if scope == "tum" and not _TUM_SCOPE_ORG_IDS:
-            continue
+    for scope in _recompute_scopes():
         for period in PERIODS:
-            run_ids = _eval_run_ids_for_scope(db, scope, _period_cutoff(period))
-            rows = (
-                _aggregate_leaderboard_rows(db, run_ids, scope, period, now)
-                if run_ids
-                else []
+            rows = _leaderboard_rows_from_buckets(
+                cells.scope_buckets.get((period, scope), {}),
+                cells.scope_meta.get((period, scope), {}),
+                scope,
+                period,
+                now,
             )
             for row in rows:
                 _upsert_leaderboard_score(db, row)
@@ -597,28 +606,163 @@ def recompute_llm_leaderboard_scores(db: Session) -> int:
                     LLMLeaderboardScore.computed_at < now,
                 )
             )
-    upserts += _recompute_llm_leaderboard_project_stats(db, now)
+    upserts += _recompute_llm_leaderboard_project_stats(db, cells, now)
     db.commit()
     return upserts
 
 
-def _recompute_llm_leaderboard_project_stats(db: Session, computed_at: datetime) -> int:
+def _recompute_scopes() -> List[str]:
+    """The scopes the recompute writes: `tum` only while its org allowlist
+    is set."""
+    return [s for s in SCOPES if s != "tum" or _TUM_SCOPE_ORG_IDS]
+
+
+class _RecomputeCells:
+    """What `_recompute_cells` returns.
+
+    * `scope_buckets[(period, scope)]`: `(model_id, metric) -> (count, sum,
+      sample sd)`, as `_collect_metric_buckets` returns them.
+    * `scope_meta[(period, scope)]`: `model_id -> counters`, as
+      `_collect_bucket_meta` returns them.
+    * `project_stats[period]` / `project_rollups[period]`: the stat and
+      rollup cells of every (model, project), as `_project_cells` returns
+      them.
+    """
+
+    def __init__(self) -> None:
+        self.scope_buckets: Dict[
+            Tuple[str, str], Dict[Tuple[str, str], Tuple[int, float, Optional[float]]]
+        ] = {}
+        self.scope_meta: Dict[Tuple[str, str], Dict[str, Dict[str, Any]]] = {}
+        self.project_stats: Dict[str, List[Tuple]] = {}
+        self.project_rollups: Dict[str, List[Tuple]] = {}
+
+
+def _recompute_targets(db: Session) -> Tuple[List[str], Dict[str, List[Optional[str]]]]:
+    """The completed runs and the groups each one counts into.
+
+    Returns `(run_ids, targets)`: every run any group counts and the
+    `targets` binds of `_RECOMPUTE_TARGETS_SQL`, one entry per (run, period,
+    scope) and per (run, period, project). The run sets are the ones the
+    recompute always used (`_eval_run_ids_for_scope`); the per-project
+    statistics cover the `all` scope's runs.
+    """
+    targets: Dict[str, List[Optional[str]]] = {
+        "t_run_ids": [], "t_periods": [], "t_scopes": [], "t_project_ids": [],
+    }
+    all_runs: Dict[str, List[str]] = {}
+    for period in PERIODS:
+        cutoff = _period_cutoff(period)
+        for scope in _recompute_scopes():
+            run_ids = _eval_run_ids_for_scope(db, scope, cutoff)
+            if scope == "all":
+                all_runs[period] = run_ids
+            targets["t_run_ids"].extend(run_ids)
+            targets["t_periods"].extend([period] * len(run_ids))
+            targets["t_scopes"].extend([scope] * len(run_ids))
+            targets["t_project_ids"].extend([None] * len(run_ids))
+    project_of_run = _run_projects(
+        db, sorted({run_id for run_ids in all_runs.values() for run_id in run_ids})
+    )
+    for period, run_ids in all_runs.items():
+        targets["t_run_ids"].extend(run_ids)
+        targets["t_periods"].extend([period] * len(run_ids))
+        targets["t_scopes"].extend([None] * len(run_ids))
+        targets["t_project_ids"].extend(project_of_run.get(run_id) for run_id in run_ids)
+    return sorted(set(targets["t_run_ids"])), targets
+
+
+def _run_projects(db: Session, run_ids: List[str]) -> Dict[str, Optional[str]]:
+    """`run_id -> project_id` of the given runs."""
+    if not run_ids:
+        return {}
+    return dict(
+        db.execute(
+            select(EvaluationRun.id, EvaluationRun.project_id).where(
+                EvaluationRun.id.in_(run_ids)
+            )
+        ).all()
+    )
+
+
+def _recompute_cells(db: Session) -> _RecomputeCells:
+    """Every group of the recompute from one stats scan and one rollup scan
+    (`_recompute_stats_sql`, `_recompute_rollup_sql`).
+
+    The groups and how each one is cleaned up are exactly those of the
+    per-run-set scans they replace: `_collect_metric_buckets` /
+    `_collect_bucket_meta` for a (period, scope), `_project_cells` for the
+    (model, project) cells of a period.
+    """
+    cells = _RecomputeCells()
+    run_ids, targets = _recompute_targets(db)
+    if not run_ids or not targets["t_run_ids"]:
+        return cells
+    stats_sql = text(_recompute_stats_sql()).bindparams(
+        run_ids=run_ids,
+        eval_types=None,
+        gp_bases=list(GRADE_POINT_LIFT_BASES),
+        **targets,
+    )
+    for period, scope, project_id, bucket, metric_key, n, total, m2, min_v, max_v in (
+        db.execute(stats_sql).all()
+    ):
+        if not bucket or not _metric_key_is_real(metric_key):
+            continue
+        n = int(n)  # SUM of counts comes back as numeric
+        if scope is not None:
+            # STDDEV_SAMP of the group: NULL for a single value.
+            sd = math.sqrt(max(float(m2), 0.0) / (n - 1)) if n > 1 else None
+            cells.scope_buckets.setdefault((period, scope), {})[(bucket, metric_key)] = (
+                _metric_bucket(n, total, sd, min_v, max_v)
+            )
+        else:
+            cells.project_stats.setdefault(period, []).append(
+                (bucket, project_id, metric_key, *_stat_cell(n, total, m2, min_v, max_v))
+            )
+    rollup_sql = text(_recompute_rollup_sql()).bindparams(run_ids=run_ids, **targets)
+    for row in db.execute(rollup_sql).all():
+        if not row.bucket:
+            continue
+        if row.scope is not None:
+            cells.scope_meta.setdefault((row.period, row.scope), {})[row.bucket] = (
+                _bucket_meta(row)
+            )
+        else:
+            meta = _bucket_meta(row)
+            cells.project_rollups.setdefault(row.period, []).append(
+                (
+                    row.bucket,
+                    row.project_id,
+                    meta["evaluation_count"],
+                    meta["generation_count"],
+                    meta["samples_evaluated"],
+                    meta["last_evaluated_at"],
+                )
+            )
+    return cells
+
+
+def _recompute_llm_leaderboard_project_stats(
+    db: Session, cells: _RecomputeCells, computed_at: datetime
+) -> int:
     """Rebuild `llm_leaderboard_project_stats` and
     `llm_leaderboard_project_rollups` from every completed run.
 
-    One aggregation per period over all completed runs, grouped by
-    (model, project): the same SQL as the leaderboard, so a project's
-    statistics are exactly what a live aggregation of that project sums up.
-    Both tables are replaced as a whole inside the caller's transaction, so
-    readers see either the previous or the new set, never a mix, and rows of
-    deleted runs or projects disappear. Returns the number of rows written.
+    The (model, project) cells of each period come from the recompute's
+    scan (`_recompute_cells`), which groups them like `_project_cells`, so a
+    project's statistics are exactly what a live aggregation of that project
+    sums up. Both tables are replaced as a whole inside the caller's
+    transaction, so readers see either the previous or the new set, never a
+    mix, and rows of deleted runs or projects disappear. Returns the number
+    of rows written.
     """
     db.execute(delete(LLMLeaderboardProjectStat))
     db.execute(delete(LLMLeaderboardProjectRollup))
     written = 0
     for period in PERIODS:
-        run_ids = _eval_run_ids_for_scope(db, "all", _period_cutoff(period))
-        stat_cells, rollup_cells = _project_cells(db, run_ids)
+        stat_cells = cells.project_stats.get(period, [])
+        rollup_cells = cells.project_rollups.get(period, [])
         stats = [
             {
                 "id": str(uuid.uuid4()),
@@ -691,18 +835,7 @@ def _project_cells(
         **model_binds,
     )
     stat_cells = [
-        (
-            bucket,
-            project_id,
-            metric_key,
-            int(n),
-            float(total),
-            # Constant bucket: pin to 0 like `_collect_metric_buckets`
-            # pins its sd, so float noise cannot open a CI.
-            0.0 if min_v == max_v else max(float(m2), 0.0),
-            float(min_v),
-            float(max_v),
-        )
+        (bucket, project_id, metric_key, *_stat_cell(n, total, m2, min_v, max_v))
         for bucket, project_id, metric_key, n, total, _sd, min_v, max_v, m2
         in db.execute(agg_sql).all()
         if bucket and _metric_key_is_real(metric_key)
@@ -712,19 +845,55 @@ def _project_cells(
             "g.model_id", model_filter=model_filter, by_project=True
         )
     ).bindparams(run_ids=run_ids, **model_binds)
-    rollup_cells = [
-        (
-            row.bucket,
-            row.project_id,
-            int(row.evaluation_count or 0),
-            int(row.generation_count or 0),
-            int(row.samples_evaluated or 0),
-            row.last_evaluated_at,
+    rollup_cells = []
+    for row in db.execute(rollup_sql).all():
+        if not row.bucket:
+            continue
+        meta = _bucket_meta(row)
+        rollup_cells.append(
+            (
+                row.bucket,
+                row.project_id,
+                meta["evaluation_count"],
+                meta["generation_count"],
+                meta["samples_evaluated"],
+                meta["last_evaluated_at"],
+            )
         )
-        for row in db.execute(rollup_sql).all()
-        if row.bucket
-    ]
     return stat_cells, rollup_cells
+
+
+def _metric_bucket(
+    n, total, sd, min_v, max_v
+) -> Tuple[int, float, Optional[float]]:
+    """`(count, sum, sample sd)` of one aggregated group. A constant group
+    gets sd 0: Postgres' variance formula can leave float noise there,
+    which would open a confidence interval around identical values."""
+    if min_v == max_v:
+        sd = 0.0
+    return int(n), float(total), None if sd is None else float(sd)
+
+
+def _stat_cell(n, total, m2, min_v, max_v) -> Tuple[int, float, float, float, float]:
+    """`(n, total, m2, min, max)` of one aggregated (model, project) group,
+    m2 pinned to 0 for a constant group like `_metric_bucket` pins its sd."""
+    return (
+        int(n),
+        float(total),
+        0.0 if min_v == max_v else max(float(m2), 0.0),
+        float(min_v),
+        float(max_v),
+    )
+
+
+def _bucket_meta(row) -> Dict[str, Any]:
+    """The counters of one `_leaderboard_rollup_sql` row."""
+    return {
+        "evaluation_count": int(row.evaluation_count or 0),
+        "generation_count": int(row.generation_count or 0),
+        "samples_evaluated": int(row.samples_evaluated or 0),
+        "last_evaluated_at": row.last_evaluated_at,
+    }
 
 
 def _eval_run_ids_for_scope(
@@ -755,7 +924,11 @@ def _eval_run_ids_for_scope(
 
 
 def _leaderboard_src_sql(
-    bucket_expr: str, *, model_filter: bool = False, by_project: bool = False
+    bucket_expr: str,
+    *,
+    model_filter: bool = False,
+    by_project: bool = False,
+    by_run: bool = False,
 ) -> str:
     """Inner `src` subquery of the leaderboard aggregation: one row per
     (bucket, metric_key, raw jsonb value).
@@ -766,7 +939,9 @@ def _leaderboard_src_sql(
     `g.model_id = :model_id` to both branches (the `:model_id` bind only
     exists in that case, so callers must not bind it otherwise).
     `by_project=True` also emits `er.project_id AS project_id`, for the
-    per-(model, project) statistics.
+    per-(model, project) statistics. `by_run=True` also emits
+    `te.evaluation_id AS run_id`, for the recompute's fan-out of each value
+    into the groups of its run (`_recompute_stats_sql`).
 
     The UNION ALL branch synthesises a `<base>_grade_points` triple per row
     from `metrics.<base>.details.grade_points`, for every base metric whose
@@ -800,11 +975,13 @@ def _leaderboard_src_sql(
         if model_filter
         else ""
     )
-    project_col = "er.project_id AS project_id," if by_project else ""
+    extra_cols = ("er.project_id AS project_id," if by_project else "") + (
+        "te.evaluation_id AS run_id," if by_run else ""
+    )
     return f"""
             SELECT
                 {bucket_expr} AS bucket,
-                {project_col}
+                {extra_cols}
                 kv.key   AS metric_key,
                 kv.value AS metric_val
             FROM task_evaluations te
@@ -826,7 +1003,7 @@ def _leaderboard_src_sql(
 
             SELECT
                 {bucket_expr} AS bucket,
-                {project_col}
+                {extra_cols}
                 gp.base || '_grade_points' AS metric_key,
                 te.metrics::jsonb->gp.base->'details'->'grade_points' AS metric_val
             FROM task_evaluations te
@@ -919,6 +1096,217 @@ def _leaderboard_rollup_sql(
         """
 
 
+# The groups of the recompute, one row per (run, period, scope) with a NULL
+# project_id and per (run, period, project) with a NULL scope (the project
+# of a run without one is NULL too). Bound as four parallel arrays
+# (`_recompute_targets`); MATERIALIZED so Postgres builds it once.
+_RECOMPUTE_TARGETS_SQL = """
+        WITH targets AS MATERIALIZED (
+            SELECT run_id, period, scope, project_id
+            FROM unnest(
+                CAST(:t_run_ids AS text[]),
+                CAST(:t_periods AS text[]),
+                CAST(:t_scopes AS text[]),
+                CAST(:t_project_ids AS text[])
+            ) AS t(run_id, period, scope, project_id)
+        )
+"""
+
+
+def _recompute_stats_sql() -> str:
+    """The recompute's single scan of the metric values.
+
+    First every value is coerced once (the coercion of
+    `_leaderboard_bucket_stats_sql`) and aggregated per (run, model, metric);
+    then those few per-run groups are added up into each group of their run
+    (`targets`). Counts, sums and sums of squares are added as `numeric`,
+    which is exact, so a group's sum and squared deviations (`m2`) do not
+    depend on the order Postgres reads the rows in: the float `SUM` this
+    replaces could put a mean that sits on a rounding boundary of the
+    4-decimal score on either side from one hourly run to the next.
+    Fanning out the per-run groups instead of every value also keeps the
+    final aggregation small (a few thousand rows), so it needs no sort.
+    """
+    return _RECOMPUTE_TARGETS_SQL + f"""
+        , per_run AS (
+            SELECT
+                run_id,
+                bucket,
+                metric_key,
+                COUNT(*)                     AS n,
+                SUM(v::numeric)              AS total,
+                SUM(v::numeric * v::numeric) AS sumsq,
+                MIN(v)                       AS min_v,
+                MAX(v)                       AS max_v
+            FROM (
+                SELECT
+                    src.run_id,
+                    src.bucket,
+                    src.metric_key,
+                    {_LEADERBOARD_VALUE_SQL} AS v
+                FROM (
+                {_leaderboard_src_sql("g.model_id", by_run=True)}
+                ) AS src
+                OFFSET 0
+            ) AS coerced
+            WHERE abs(v) < 'Infinity'::float8
+            GROUP BY run_id, bucket, metric_key
+        )
+        SELECT
+            targets.period,
+            targets.scope,
+            targets.project_id,
+            per_run.bucket,
+            per_run.metric_key,
+            SUM(per_run.n)     AS n,
+            SUM(per_run.total) AS total,
+            SUM(per_run.sumsq)
+                - SUM(per_run.total) * SUM(per_run.total) / SUM(per_run.n) AS m2,
+            MIN(per_run.min_v) AS min_v,
+            MAX(per_run.max_v) AS max_v
+        FROM per_run
+        JOIN targets ON targets.run_id = per_run.run_id
+        GROUP BY targets.period, targets.scope, targets.project_id,
+                 per_run.bucket, per_run.metric_key
+        """
+
+
+def _recompute_rollup_sql() -> str:
+    """The recompute's single scan of the counters, grouped like
+    `_recompute_stats_sql` and equal to `_leaderboard_rollup_sql` per group.
+
+    Built without `COUNT(DISTINCT ...)` over rows fanned out to the groups,
+    which Postgres can only compute by sorting them all (a generation is
+    typically evaluated by several runs). Instead:
+
+    * `run_flags`: one row per run with its project and a flag per group
+      kind it belongs to (`_recompute_group_flags`);
+    * evaluation count, samples and the latest completion: the task
+      evaluations per (run, model), a few thousand rows, added up into the
+      groups of their run;
+    * generation count: the task evaluations per (model, generation,
+      project), each carrying whether any of its runs is in a group, then
+      per (model, generation) for the scopes, which may span projects; a
+      generation counts once in every group it has a run in.
+    """
+    flags = _recompute_group_flags()
+    run_flag_cols = ",\n".join(
+        f"bool_or({cond}) AS {name}" for name, (_p, _s, cond) in flags.items()
+    )
+    gen_flag_cols = ",\n".join(f"bool_or(rf.{name}) AS {name}" for name in flags)
+    scope_flags = [n for n, (_p, scope, _c) in flags.items() if scope is not None]
+    project_flags = [n for n, (_p, scope, _c) in flags.items() if scope is None]
+    scope_gen_cols = ",\n".join(f"bool_or({name}) AS {name}" for name in scope_flags)
+
+    def unpivot(names):
+        return ",\n".join(
+            f"('{flags[n][0]}', "
+            + (f"'{flags[n][1]}'" if flags[n][1] is not None else "NULL")
+            + f", {n})"
+            for n in names
+        )
+
+    return _RECOMPUTE_TARGETS_SQL + f"""
+        , run_flags AS (
+            SELECT
+                run_id,
+                MAX(project_id) AS project_id,
+                {run_flag_cols}
+            FROM targets
+            GROUP BY run_id
+        ), per_run AS (
+            SELECT
+                te.evaluation_id AS run_id,
+                g.model_id       AS bucket,
+                COUNT(te.id)     AS samples
+            FROM task_evaluations te
+            JOIN generations g ON g.id = te.generation_id
+            WHERE te.evaluation_id = ANY(:run_ids)
+              AND te.generation_id IS NOT NULL
+            GROUP BY te.evaluation_id, g.model_id
+        ), per_project_generation AS (
+            SELECT
+                g.model_id AS bucket,
+                te.generation_id,
+                rf.project_id,
+                {gen_flag_cols}
+            FROM task_evaluations te
+            JOIN generations g ON g.id = te.generation_id
+            JOIN run_flags rf ON rf.run_id = te.evaluation_id
+            WHERE te.evaluation_id = ANY(:run_ids)
+              AND te.generation_id IS NOT NULL
+            GROUP BY g.model_id, te.generation_id, rf.project_id
+        ), per_generation AS (
+            SELECT bucket, generation_id, {scope_gen_cols}
+            FROM per_project_generation
+            GROUP BY bucket, generation_id
+        ), generation_counters AS (
+            SELECT u.period, u.scope, NULL::text AS project_id, pg.bucket,
+                   COUNT(*) AS generation_count
+            FROM per_generation pg
+            CROSS JOIN LATERAL (VALUES
+                {unpivot(scope_flags)}
+            ) AS u(period, scope, hit)
+            WHERE u.hit
+            GROUP BY u.period, u.scope, pg.bucket
+            UNION ALL
+            SELECT u.period, NULL::text, ppg.project_id, ppg.bucket,
+                   COUNT(*)
+            FROM per_project_generation ppg
+            CROSS JOIN LATERAL (VALUES
+                {unpivot(project_flags)}
+            ) AS u(period, scope, hit)
+            WHERE u.hit
+            GROUP BY u.period, ppg.project_id, ppg.bucket
+        ), run_counters AS (
+            SELECT
+                targets.period,
+                targets.scope,
+                targets.project_id,
+                per_run.bucket,
+                COUNT(*)             AS evaluation_count,
+                SUM(per_run.samples) AS samples_evaluated,
+                MAX(er.completed_at) AS last_evaluated_at
+            FROM per_run
+            JOIN targets ON targets.run_id = per_run.run_id
+            JOIN evaluation_runs er ON er.id = per_run.run_id
+            GROUP BY targets.period, targets.scope, targets.project_id, per_run.bucket
+        )
+        SELECT
+            r.period,
+            r.scope,
+            r.project_id,
+            r.bucket,
+            r.evaluation_count,
+            gc.generation_count,
+            r.samples_evaluated,
+            r.last_evaluated_at
+        FROM run_counters r
+        JOIN generation_counters gc
+          ON gc.period = r.period
+         AND gc.scope IS NOT DISTINCT FROM r.scope
+         AND gc.project_id IS NOT DISTINCT FROM r.project_id
+         AND gc.bucket = r.bucket
+        """
+
+
+def _recompute_group_flags() -> Dict[str, Tuple[str, Optional[str], str]]:
+    """The kinds of recompute groups a run can belong to, as
+    `flag column -> (period, scope or None for the run's project, condition
+    on a targets row)`: every (period, scope) and the run's project per
+    period. Names and values are fixed identifiers (PERIODS, SCOPES)."""
+    flags: Dict[str, Tuple[str, Optional[str], str]] = {}
+    for period in PERIODS:
+        for scope in SCOPES:
+            flags[f"in_{scope}_{period}"] = (
+                period, scope, f"scope = '{scope}' AND period = '{period}'"
+            )
+        flags[f"in_project_{period}"] = (
+            period, None, f"scope IS NULL AND period = '{period}'"
+        )
+    return flags
+
+
 def _collect_metric_buckets(
     db: Session, agg_sql
 ) -> Dict[Tuple[str, str], Tuple[int, float, Optional[float]]]:
@@ -930,13 +1318,7 @@ def _collect_metric_buckets(
     for bucket, metric_key, n, total, sd, min_v, max_v in db.execute(agg_sql).all():
         if not bucket or not _metric_key_is_real(metric_key):
             continue
-        if min_v == max_v:
-            sd = 0.0
-        buckets[(bucket, metric_key)] = (
-            int(n),
-            float(total),
-            None if sd is None else float(sd),
-        )
+        buckets[(bucket, metric_key)] = _metric_bucket(n, total, sd, min_v, max_v)
     return buckets
 
 
@@ -944,12 +1326,7 @@ def _collect_bucket_meta(db: Session, rollup_sql) -> Dict[str, Dict[str, Any]]:
     """Run a `_leaderboard_rollup_sql` statement and return the counters
     keyed by bucket."""
     return {
-        row.bucket: {
-            "evaluation_count": int(row.evaluation_count or 0),
-            "generation_count": int(row.generation_count or 0),
-            "samples_evaluated": int(row.samples_evaluated or 0),
-            "last_evaluated_at": row.last_evaluated_at,
-        }
+        row.bucket: _bucket_meta(row)
         for row in db.execute(rollup_sql).all()
         if row.bucket
     }
