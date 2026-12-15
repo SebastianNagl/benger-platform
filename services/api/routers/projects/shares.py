@@ -153,7 +153,8 @@ async def _attempt_scores(
     grade-bearing method). A row's score is read by :func:`attempt_score_from_metrics`
     (nested and flat shapes).
 
-    One score per attempt (a submitted, not cancelled annotation), by the
+    One score per attempt (a submitted annotation, neither cancelled nor
+    a reference answer), by the
     final-grade rule of the LMS grade passback (docs/lms-integration.md,
     "Automated assessment"): the human Korrektur where one carries a score
     (with several, the most recently edited), else the AI grading. Within
@@ -194,6 +195,7 @@ async def _attempt_scores(
         .where(
             Task.project_id == project_id,
             Annotation.was_cancelled.is_(False),
+            Annotation.ground_truth.is_(False),
         )
         # Ascending by attempt: the newest attempt is "last".
         .order_by(

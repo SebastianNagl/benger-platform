@@ -328,6 +328,28 @@ async def test_cancelled_and_reference_answers_rank_nobody(async_test_client, as
     assert body["default_task_id"] is None
 
 
+async def test_reference_answer_of_a_submitter_is_no_attempt(
+    async_test_client, async_test_db, world
+):
+    """An editor who submits a real answer to task 1 is ranked by it; their
+    graded reference answer to task 2 is neither an attempt nor a score."""
+    owner = world["owner"]
+    at = T0 + timedelta(days=2)
+    await _submit(async_test_db, world["exam"], world["first"], owner, 0.6, at=at)
+    await _submit(async_test_db, world["exam"], world["second"], owner, 1.0, at=at,
+                  ground_truth=True)
+
+    body = await _board(async_test_client, owner, world["exam"])
+    (row,) = [r for r in body["leaderboard"] if r["user_id"] == owner.id]
+    assert row["attempts"] == 1
+    assert row["best_score"] == pytest.approx(0.6)
+    assert row["last_score"] == pytest.approx(0.6)
+    assert [(t["submitters"], t["scored"]) for t in body["tasks"]] == [(3, 3), (3, 2)]
+
+    second = await _board(async_test_client, owner, world["exam"], world["second"].id)
+    assert owner.id not in {r["user_id"] for r in second["leaderboard"]}
+
+
 async def test_share_members_see_each_other_as_before(async_test_client, async_test_db):
     """Share members keep the names they opted into by joining: another
     member shows by real name when they turned their pseudonym off, by
