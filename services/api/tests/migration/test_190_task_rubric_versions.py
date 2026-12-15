@@ -5,8 +5,9 @@ The shared test DB already carries the table and (through the metadata's
 there and must be safe to run twice. The backfill gives every sheet without
 a version its current state as version 1 (``change = 'backfill'``) with the
 lineage root found through ``generation_metadata.cloned_from`` (only a sheet
-of the same project counts as the parent); a re-run adds nothing. ``downgrade()`` removes the table, the triggers and the functions,
-and a re-run ``upgrade()`` rebuilds them.
+of the same project counts as the parent); a re-run adds nothing.
+``downgrade()`` removes the table, the triggers and the functions, and a
+re-run ``upgrade()`` rebuilds them.
 
 The test session never commits, so the deferred record trigger never fires
 on the rows seeded here: they stand for sheets that existed before the

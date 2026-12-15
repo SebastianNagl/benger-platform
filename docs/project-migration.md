@@ -461,7 +461,10 @@ and works out the current scores from the rows themselves.
 (`review_state`, `reviewed_at`, `reviewed_by`), and `task_rubric_review_events`
 their edit and check log; that key only appears when the project has a log,
 and the project's `rubric_review_required` switch travels in `project`. The
-import points every log entry at the imported task and sheet. The person who
+import points every log entry at the imported task and sheet, and the
+`cloned_from` and `superseded_by` keys in a sheet's `generation_metadata` at
+the imported sheet, dropping them when the sheet they name did not come
+along. The person who
 checked a sheet or wrote a log entry is kept when the import resolves them
 (the same account, the same person by email, or their placeholder) and left
 empty otherwise; it is never replaced by the person running the import. The
