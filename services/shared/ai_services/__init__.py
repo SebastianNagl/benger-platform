@@ -83,7 +83,8 @@ def __getattr__(name):
 
 
 _RESOLVER = "user_aware_ai_service"
-_resolver_override = None
+_NO_OVERRIDE = object()
+_resolver_override = _NO_OVERRIDE
 
 
 class _AIServicesModule(types.ModuleType):
@@ -94,7 +95,7 @@ class _AIServicesModule(types.ModuleType):
 
     @property
     def user_aware_ai_service(self):
-        if _resolver_override is not None:
+        if _resolver_override is not _NO_OVERRIDE:
             return _resolver_override
         submodule = importlib.import_module(f".{_RESOLVER}", __name__)
         return getattr(submodule, _RESOLVER)
@@ -105,6 +106,11 @@ class _AIServicesModule(types.ModuleType):
         if value is sys.modules.get(f"{__name__}.{_RESOLVER}"):
             return
         _resolver_override = value
+
+    @user_aware_ai_service.deleter
+    def user_aware_ai_service(self):
+        global _resolver_override
+        _resolver_override = _NO_OVERRIDE
 
 
 sys.modules[__name__].__class__ = _AIServicesModule

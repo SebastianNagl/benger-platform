@@ -8,6 +8,7 @@ import importlib
 import os
 import subprocess
 import sys
+from unittest import mock
 
 import pytest
 
@@ -108,3 +109,14 @@ def test_user_aware_ai_service_can_be_monkeypatched(monkeypatch):
     assert ai_services.user_aware_ai_service is replacement
     monkeypatch.undo()
     assert ai_services.user_aware_ai_service is original
+
+
+@pytest.mark.parametrize("replacement", [object(), None], ids=["object", "none"])
+def test_user_aware_ai_service_can_be_mock_patched(replacement):
+    from ai_services.user_aware_ai_service import UserAwareAIService
+
+    original = ai_services.user_aware_ai_service
+    with mock.patch("ai_services.user_aware_ai_service", replacement):
+        assert ai_services.user_aware_ai_service is replacement
+    assert ai_services.user_aware_ai_service is original
+    assert isinstance(ai_services.user_aware_ai_service, UserAwareAIService)
