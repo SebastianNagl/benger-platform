@@ -3189,6 +3189,8 @@
       "newsLabel": "News",
       "publicationLabel": "Publication",
       "readMore": "Read more",
+      "showAll": "Show all",
+      "showLess": "Show less",
       "items": [
         {
           "title": "SoK: How Should Open-Text Legal Answers Be Graded?",

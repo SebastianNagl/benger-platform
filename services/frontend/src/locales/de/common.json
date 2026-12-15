@@ -3189,6 +3189,8 @@
       "newsLabel": "News",
       "publicationLabel": "Publikation",
       "readMore": "Weiterlesen",
+      "showAll": "Alle anzeigen",
+      "showLess": "Weniger anzeigen",
       "items": [
         {
           "title": "SoK: Wie bewertet man juristische Freitextantworten?",

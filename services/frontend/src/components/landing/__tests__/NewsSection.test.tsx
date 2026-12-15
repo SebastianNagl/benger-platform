@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { NewsSection } from '../NewsSection'
 
 jest.mock('@/contexts/I18nContext', () => ({
@@ -82,34 +82,105 @@ describe('NewsSection', () => {
   })
 
   describe('cards', () => {
-    it('renders correct number of cards', () => {
-      // Sized off the actual locale list — assert non-zero so the test
-      // doesn't break every time a release / publication is added.
+    const catalog: { date: string; title: string }[] =
+      require('../../../locales/en/common.json').landing.news.items
+    const newestFirst = [...catalog].sort((x, y) =>
+      y.date.localeCompare(x.date),
+    )
+
+    it('shows only the three newest entries at first', () => {
       render(<NewsSection />)
       const cards = screen.getAllByTestId('card')
-      expect(cards.length).toBeGreaterThanOrEqual(3)
+      expect(cards).toHaveLength(3)
+      newestFirst.slice(0, 3).forEach((item, i) => {
+        expect(cards[i]).toHaveTextContent(item.title)
+      })
+      newestFirst.slice(3).forEach((item) => {
+        expect(screen.queryByText(item.title)).not.toBeInTheDocument()
+      })
     })
 
-    it('renders card titles', () => {
+    it('shows every entry, newest first, after "Show all"', () => {
       render(<NewsSection />)
+      const toggle = screen.getByRole('button', {
+        name: `Show all (${catalog.length})`,
+      })
+      expect(toggle).toHaveAttribute('aria-expanded', 'false')
+      expect(toggle).toHaveAttribute('aria-controls', 'news-list')
+
+      fireEvent.click(toggle)
+      const cards = screen.getAllByTestId('card')
+      expect(cards).toHaveLength(catalog.length)
+      newestFirst.forEach((item, i) => {
+        expect(cards[i]).toHaveTextContent(item.title)
+      })
       expect(screen.getByText('BenGER Benchathon 2026')).toBeInTheDocument()
-      expect(
-        screen.getByText('BenGER Platform Update and Roadmap'),
-      ).toBeInTheDocument()
-      expect(screen.getByText(/First glimpse into BenGER/)).toBeInTheDocument()
-    })
-
-    it('renders dates on cards', () => {
-      render(<NewsSection />)
-      expect(screen.getByText('2026-02-25')).toBeInTheDocument()
       expect(screen.getByText('2026-01-25')).toBeInTheDocument()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Show less' }))
+      expect(screen.getAllByTestId('card')).toHaveLength(3)
     })
 
     it('renders read more text on cards', () => {
       render(<NewsSection />)
-      // Read more text appears on all cards
       const readMoreTexts = screen.getAllByText(/Read more/)
       expect(readMoreTexts.length).toBeGreaterThan(0)
+    })
+  })
+
+  describe('order and toggle from the catalog', () => {
+    const withItems = (items: object[]) => {
+      const i18nModule = require('@/contexts/I18nContext')
+      const original = i18nModule.useI18n
+      const base = original()
+      i18nModule.useI18n = () => ({
+        ...base,
+        t: (key: string) =>
+          key === 'landing.news.items' ? items : base.t(key),
+      })
+      return () => {
+        i18nModule.useI18n = original
+      }
+    }
+    const item = (title: string, date: string) => ({
+      title,
+      description: 'desc',
+      date,
+      type: 'news',
+      url: 'https://example.org',
+    })
+
+    it('picks the newest entries by date, not by catalog order', () => {
+      const restore = withItems([
+        item('Oldest', '2025-01-01'),
+        item('Newest', '2026-12-01'),
+        item('Middle', '2026-03-01'),
+        item('Second', '2026-06-01'),
+      ])
+      try {
+        render(<NewsSection />)
+        const titles = screen
+          .getAllByRole('heading', { level: 3 })
+          .map((h) => h.textContent)
+        expect(titles).toEqual(['Newest', 'Second', 'Middle'])
+      } finally {
+        restore()
+      }
+    })
+
+    it('has no toggle when there are three entries or fewer', () => {
+      const restore = withItems([
+        item('A', '2026-01-01'),
+        item('B', '2026-02-01'),
+        item('C', '2026-03-01'),
+      ])
+      try {
+        render(<NewsSection />)
+        expect(screen.getAllByTestId('card')).toHaveLength(3)
+        expect(screen.queryByRole('button')).not.toBeInTheDocument()
+      } finally {
+        restore()
+      }
     })
   })
 
@@ -127,6 +198,7 @@ describe('NewsSection', () => {
 
     it('uses secondary variant for news items', () => {
       render(<NewsSection />)
+      fireEvent.click(screen.getByRole('button', { name: /Show all/ }))
       const newsBadges = screen
         .getAllByTestId('badge')
         .filter((b) => b.getAttribute('data-variant') === 'secondary')
@@ -161,7 +233,7 @@ describe('NewsSection', () => {
   })
 
   describe('items from locale', () => {
-    it('renders all items from the locale file', () => {
+    it('renders items from the locale file', () => {
       render(<NewsSection />)
       const cards = screen.getAllByTestId('card')
       expect(cards.length).toBeGreaterThan(0)
