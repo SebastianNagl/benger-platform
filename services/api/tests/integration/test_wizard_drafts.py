@@ -10,7 +10,7 @@ routes while its creator still opens it.
 """
 
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -728,3 +728,160 @@ async def test_import_into_a_draft_keeps_row_positions_and_demotes_unchecked_she
         listed = (await async_test_client.get(f"/api/projects/{pid}/wizard-draft/tasks")).json()
     assert [(t["row_index"], t["row_hash"]) for t in listed["items"]] == [(3, "h4"), (4, "h5")]
     assert listed["items"][0]["sheets"][0]["status"] == "candidate"
+
+
+async def _draft_with_sheet(db, client, teacher, *, title=None):
+    """A draft whose wizard row 0 holds one checked, active sheet."""
+    with _as_user(teacher):
+        draft = await _create(client)
+    pid = draft["project_id"]
+    task = Task(
+        id=str(uuid.uuid4()), project_id=pid, inner_id=1, title=title,
+        data={"sachverhalt": "Fall 1"},
+        meta={"wizard_row_hash": "h1", "wizard_row_index": 0,
+              "wizard_row_id": "row-a", "wizard_data_hash": "d1"},
+        created_by=teacher.id,
+    )
+    db.add(task)
+    await db.flush()
+    sheet = TaskRubric(
+        id=str(uuid.uuid4()), task_id=task.id, project_id=pid, status="active",
+        review_state="confirmed",
+        criteria={"s01": {"name": "A", "rubric": "r", "max_score": 10}}, total_points=10,
+    )
+    db.add(sheet)
+    await db.commit()
+    return pid, task, sheet
+
+
+async def test_a_title_or_meta_change_keeps_the_sheets(async_test_client, async_test_db):
+    """Only a change of the task's data sets its sheets aside: a row whose
+    title or meta changed (the data the sheet was made for is the same)
+    updates the task in place and keeps every sheet."""
+    db = async_test_db
+    teacher = await _user(db)
+    c = async_test_client
+    pid, task, sheet = await _draft_with_sheet(db, c, teacher, title="Alt")
+
+    with _as_user(teacher):
+        listed = (await c.get(f"/api/projects/{pid}/wizard-draft/tasks")).json()["items"]
+        assert [(t["row_id"], t["data_hash"], t["title"]) for t in listed] == [
+            ("row-a", "d1", "Alt"),
+        ]
+        r = await c.put(
+            f"/api/projects/{pid}/wizard-draft/tasks/{task.id}",
+            json={
+                "data": {"sachverhalt": "Fall 1"},
+                "meta": {"wizard_row_id": "row-a", "points": 20},
+                "title": "  Klausur 1: Kaufvertrag ",
+                "data_hash": "d1",
+                "row_hash": "h1b",
+            },
+        )
+        assert r.status_code == 200, r.text
+        assert r.json()["archived_sheet_ids"] == []
+        assert r.json()["data_changed"] is False
+    await db.refresh(task)
+    await db.refresh(sheet)
+    assert sheet.status == "active"
+    assert task.title == "Klausur 1: Kaufvertrag"
+    assert task.meta == {
+        "wizard_row_id": "row-a", "points": 20, "wizard_row_index": 0,
+        "wizard_row_hash": "h1b", "wizard_data_hash": "d1",
+    }
+
+    # The row owns the title: a row without one clears it, still without
+    # touching the sheets.
+    await db.refresh(teacher)
+    with _as_user(teacher):
+        r = await c.put(
+            f"/api/projects/{pid}/wizard-draft/tasks/{task.id}",
+            json={"data": {"sachverhalt": "Fall 1"}, "meta": {"wizard_row_id": "row-a"},
+                  "title": None, "data_hash": "d1", "row_hash": "h1c"},
+        )
+        assert r.status_code == 200, r.text
+        assert r.json()["archived_sheet_ids"] == []
+    await db.refresh(task)
+    await db.refresh(sheet)
+    assert task.title is None and sheet.status == "active"
+
+    # A changed data still sets them aside, whatever the client's hashes say.
+    await db.refresh(teacher)
+    with _as_user(teacher):
+        r = await c.put(
+            f"/api/projects/{pid}/wizard-draft/tasks/{task.id}",
+            json={"data": {"sachverhalt": "Fall 1, neu"}, "data_hash": "d1",
+                  "row_hash": "h1d"},
+        )
+        assert r.status_code == 200, r.text
+        assert r.json()["archived_sheet_ids"] == [sheet.id]
+        assert r.json()["data_changed"] is True
+    await db.refresh(sheet)
+    assert sheet.status == "archived"
+
+
+async def test_a_moved_row_takes_its_new_position_and_number(
+    async_test_client, async_test_db
+):
+    """A row the teacher moved (another row was inserted, removed or the
+    rows were reordered) moves its task: the wizard position and the task
+    number follow the row, the sheets stay. A replacement without a
+    position keeps the old one, as before."""
+    db = async_test_db
+    teacher = await _user(db)
+    c = async_test_client
+    pid, task, sheet = await _draft_with_sheet(db, c, teacher)
+
+    with _as_user(teacher):
+        r = await c.put(
+            f"/api/projects/{pid}/wizard-draft/tasks/{task.id}",
+            json={"data": {"sachverhalt": "Fall 1"}, "meta": {"wizard_row_id": "row-a"},
+                  "row_index": 2, "inner_id": 3, "data_hash": "d1", "row_hash": "h1"},
+        )
+        assert r.status_code == 200, r.text
+        assert r.json()["inner_id"] == 3
+        assert r.json()["archived_sheet_ids"] == []
+        listed = (await c.get(f"/api/projects/{pid}/wizard-draft/tasks")).json()["items"]
+        assert [(t["row_index"], t["inner_id"], len(t["sheets"])) for t in listed] == [(2, 3, 1)]
+
+        for bad in ({"row_index": -1}, {"inner_id": 0}):
+            r = await c.put(
+                f"/api/projects/{pid}/wizard-draft/tasks/{task.id}",
+                json={"data": {"sachverhalt": "Fall 1"}, "row_hash": "h1", **bad},
+            )
+            assert r.status_code == 422, (bad, r.text)
+        # Without a position, number or title the task keeps them (a client
+        # from before core 2.127 sends none of the three).
+        r = await c.put(
+            f"/api/projects/{pid}/wizard-draft/tasks/{task.id}",
+            json={"data": {"sachverhalt": "Fall 1"}, "row_hash": "h1"},
+        )
+        assert r.status_code == 200, r.text
+    await db.refresh(task)
+    await db.refresh(sheet)
+    # The meta stays, the data hash that was not sent is dropped.
+    assert task.meta == {
+        "wizard_row_id": "row-a", "wizard_row_index": 2, "wizard_row_hash": "h1",
+    }
+    assert task.inner_id == 3
+    assert sheet.status == "active"
+
+
+async def test_a_row_title_is_stored_like_an_imported_one(async_test_client, async_test_db):
+    """The row's title goes through the import's rule, so replacing a row
+    and importing it again store the same title: normalized, cut to 200
+    characters, and dropped when it is not text."""
+    db = async_test_db
+    teacher = await _user(db)
+    c = async_test_client
+    pid, task, _sheet = await _draft_with_sheet(db, c, teacher, title="Alt")
+    for sent, stored in (("x" * 300, "x" * 200), (17, None), ("Zwei\nZeilen", "Zwei Zeilen")):
+        await db.refresh(teacher)
+        with _as_user(teacher):
+            r = await c.put(
+                f"/api/projects/{pid}/wizard-draft/tasks/{task.id}",
+                json={"data": {"sachverhalt": "Fall 1"}, "title": sent, "row_hash": "h1"},
+            )
+            assert r.status_code == 200, r.text
+        await db.refresh(task)
+        assert task.title == stored

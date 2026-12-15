@@ -23,8 +23,9 @@ Routes (all under ``/api/projects``):
 - ``DELETE /{id}/wizard-draft``: discard (soft delete, then the batched
   purge); ``DELETE /{id}`` on a draft does the same.
 - ``GET /{id}/wizard-draft/tasks`` and ``PUT /{id}/wizard-draft/tasks/{tid}``:
-  the wizard's task sync (row hashes, the sheets a change would set aside,
-  in-place replacement of a changed row).
+  the wizard's task sync (stable row ids, row and data hashes, the sheets a
+  change would set aside, in-place update of a changed or moved row, which
+  sets the sheets aside only when the task's data changed).
 
 Only the creator (and superadmins) may use a draft. A deleted draft (discarded
 or swept after :data:`wizard_drafts.WIZARD_DRAFT_RETENTION`) answers 404
@@ -63,6 +64,7 @@ from rubric_structure import with_sheet_default_marker
 from routers.projects.helpers import require_org_key_own_organization
 from services.project_access import get_project_access_tier_async
 from services.label_config.validator import LabelConfigValidator
+from task_labels import import_task_title
 from task_rubric_service import archive_task_rubric
 from wizard_drafts import WIZARD_DRAFT_STATE_MAX_BYTES, draft_expires_at
 
@@ -134,11 +136,24 @@ class WizardDraftFinish(BaseModel):
 
 class WizardDraftTaskUpdate(BaseModel):
     data: Dict[str, Any]
-    # The row's own meta; replaces the task's meta except the wizard's keys
-    # (``wizard_row_index`` is kept, ``wizard_row_hash`` set). Omitted: the
-    # task keeps its meta.
+    # The row's own meta; replaces the task's meta except the keys this
+    # route owns (``wizard_row_index``, ``wizard_row_hash``,
+    # ``wizard_data_hash``). Omitted: the task keeps its meta.
     meta: Optional[Dict[str, Any]] = None
     row_hash: str = Field(..., min_length=1, max_length=128)
+    # The hash of the row's data alone (``meta.wizard_data_hash``), which the
+    # wizard compares to tell a content change from a title, meta or
+    # position change. Omitted: the stored one is dropped.
+    data_hash: Optional[str] = Field(None, min_length=1, max_length=128)
+    # The row's new position when it moved (another row was inserted,
+    # removed or the rows were reordered). Omitted: the task keeps its own.
+    row_index: Optional[int] = Field(None, ge=0)
+    # The task number that goes with the new position (the wizard numbers a
+    # row without its own id by its position). Omitted: kept.
+    inner_id: Optional[int] = Field(None, ge=1, le=2_147_483_647)
+    # The row's title, read like an imported one (``task_labels.
+    # import_task_title``); null clears it. Not sent: the task keeps it.
+    title: Any = None
 
 
 # ---------------------------------------------------------------------------
@@ -289,6 +304,12 @@ def _row_index(meta) -> Optional[int]:
     wizard_row_index``), or None for a task the wizard did not import."""
     value = meta.get("wizard_row_index") if isinstance(meta, dict) else None
     return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _meta_text(meta, key: str) -> Optional[str]:
+    """A string the wizard stored in a task's meta, or None."""
+    value = meta.get(key) if isinstance(meta, dict) else None
+    return value if isinstance(value, str) and value else None
 
 
 def _row_order(row):
@@ -678,21 +699,22 @@ async def list_wizard_draft_tasks(
     current_user: AuthUser = Depends(require_user),
     db: AsyncSession = Depends(get_async_db),
 ):
-    """The draft's tasks in wizard row order with the row hash and position
-    the wizard stored (``meta.wizard_row_hash`` / ``meta.wizard_row_index``;
-    tasks without a position follow, by ``inner_id``), their grading sheets
-    that are not archived (status and check state) and the number of rubric
-    generations still running for them: what the wizard matches its rows
-    against and what a change would set aside."""
+    """The draft's tasks in wizard row order with what the wizard stored of
+    their row (``meta.wizard_row_hash``, ``wizard_row_index``, the stable
+    ``wizard_row_id`` and ``wizard_data_hash``; tasks without a position
+    follow, by ``inner_id``), their title, their grading sheets that are not
+    archived (status and check state) and the number of rubric generations
+    still running for them: what the wizard matches its rows against and
+    what a change would set aside."""
     await _load_draft(db, project_id, current_user)
     rows = (
         await db.execute(
-            select(Task.id, Task.inner_id, Task.meta, Task.created_at).where(
-                Task.project_id == project_id
-            )
+            select(
+                Task.id, Task.inner_id, Task.meta, Task.created_at, Task.title
+            ).where(Task.project_id == project_id)
         )
     ).all()
-    tasks = sorted(rows, key=_row_order)
+    tasks = sorted(rows, key=lambda row: _row_order(row[:4]))
     sheets: Dict[str, List[Dict[str, Any]]] = {}
     for rid, tid, rstatus, review_state in (
         await db.execute(
@@ -723,12 +745,15 @@ async def list_wizard_draft_tasks(
             {
                 "id": tid,
                 "inner_id": inner_id,
+                "title": title,
                 "row_index": _row_index(meta),
-                "row_hash": meta.get("wizard_row_hash") if isinstance(meta, dict) else None,
+                "row_id": _meta_text(meta, "wizard_row_id"),
+                "row_hash": _meta_text(meta, "wizard_row_hash"),
+                "data_hash": _meta_text(meta, "wizard_data_hash"),
                 "sheets": sheets.get(str(tid), []),
                 "generating": generating.get(str(tid), 0),
             }
-            for tid, inner_id, meta, _created in tasks
+            for tid, inner_id, meta, _created, title in tasks
         ]
     }
 
@@ -741,11 +766,13 @@ async def replace_wizard_draft_task(
     current_user: AuthUser = Depends(require_user),
     db: AsyncSession = Depends(get_async_db),
 ):
-    """Replace the data (and, when sent, the meta) of one draft task with the
-    changed wizard row; the task keeps its id and position
-    (``meta.wizard_row_index``) and stores the row's hash. Its grading sheets
-    that are not archived are archived in the same transaction, since they
-    were made for the old content; their check log stays."""
+    """Apply a changed or moved wizard row to its draft task in place: the
+    task keeps its id and takes the row's data, meta (when sent), title
+    (when sent), position and number (when sent), and stores the row's
+    hashes. Only when the data itself changed are its grading sheets that
+    are not archived archived in the same transaction, since they were made
+    for the old content (their check log stays); a row that changed only its
+    title, meta or position keeps them."""
     project, draft = await _load_draft(db, project_id, current_user, lock=True)
     if not body.data:
         raise HTTPException(status_code=400, detail="No data provided for update")
@@ -756,33 +783,47 @@ async def replace_wizard_draft_task(
     ).scalar_one_or_none()
     if task is None:
         raise HTTPException(status_code=404, detail="Task not found in this project")
-    rubrics = (
-        await db.execute(
-            select(TaskRubric).where(
-                TaskRubric.task_id == task_id, TaskRubric.status != "archived"
-            )
-        )
-    ).scalars().all()
+    # The server's own comparison decides, not the client's hashes: a sheet
+    # is set aside only when the content it was made for changed.
+    data_changed = task.data != body.data
     archived = []
-    for rubric in rubrics:
-        await archive_task_rubric(db, rubric, task, actor_id=str(current_user.id))
-        archived.append(rubric.id)
-    task.data = dict(body.data)
+    if data_changed:
+        rubrics = (
+            await db.execute(
+                select(TaskRubric).where(
+                    TaskRubric.task_id == task_id, TaskRubric.status != "archived"
+                )
+            )
+        ).scalars().all()
+        for rubric in rubrics:
+            await archive_task_rubric(db, rubric, task, actor_id=str(current_user.id))
+            archived.append(rubric.id)
+        task.data = dict(body.data)
+        flag_modified(task, "data")
     old_meta = task.meta if isinstance(task.meta, dict) else {}
     meta = dict(body.meta) if body.meta is not None else dict(old_meta)
-    meta.pop("wizard_row_index", None)
-    if "wizard_row_index" in old_meta:
+    for key in ("wizard_row_index", "wizard_row_hash", "wizard_data_hash"):
+        meta.pop(key, None)
+    if body.row_index is not None:
+        meta["wizard_row_index"] = body.row_index
+    elif "wizard_row_index" in old_meta:
         meta["wizard_row_index"] = old_meta["wizard_row_index"]
     meta["wizard_row_hash"] = body.row_hash
+    if body.data_hash is not None:
+        meta["wizard_data_hash"] = body.data_hash
     task.meta = meta
-    task.updated_by = str(current_user.id)
-    flag_modified(task, "data")
     flag_modified(task, "meta")
+    if body.inner_id is not None:
+        task.inner_id = body.inner_id
+    if "title" in body.model_fields_set:
+        task.title = import_task_title(body.title)
+    task.updated_by = str(current_user.id)
     _touch(draft)
     await db.commit()
     return {
         "id": task.id,
         "inner_id": task.inner_id,
         "row_hash": body.row_hash,
+        "data_changed": data_changed,
         "archived_sheet_ids": archived,
     }

@@ -318,7 +318,12 @@ class TestExtensionLoader:
         # 2.126 gives the cohort leaderboard a task filter and every
         # submitter, with an opt-in {leaderboard, total, tasks} response
         # (include_tasks=true or task_id).
-        assert CORE_API_VERSION == "2.126"
+        # 2.127 matches wizard rows to draft tasks by a stable row id and
+        # sets a task's sheets aside only when its data changed.
+        # 2.128 adds the penalty lines of grading sheets
+        # (task_rubrics.penalties, migration 192) and the shared module
+        # rubric_penalties.
+        assert CORE_API_VERSION == "2.128"
 
     def test_tasks_with_feedback_for_user_empty_without_package(self):
         """Community edition: no human-feedback workflow -> empty set."""

@@ -37,6 +37,20 @@ project.evaluation_config)`` — the exact call every writer makes
 (``workers/evaluation/{cell,judge}_evaluator.py``, the extended Korrektur
 grader), so a recomputed row is bit-identical to a freshly graded one.
 
+Penalties (``rubric_penalties``): a grading with penalties stores its net
+points as ``total_score``, so the grade is recomputed from them. A grading
+in which a grader applied a cardinal error (``details.knockout`` true) is
+different: its cardinal error deducts as many points as the key needs to
+grade it one below the pass grade, so a new key means a new amount. Such a
+grading is graded again from its step points and the lines the grader applied
+(``rubric_penalties.regrade_with_penalties``, the same computation a fresh
+grading makes), which also rewrites ``total_score``, ``penalty_points``,
+``knockout_points``, the lines' computed amounts and ``value`` (and the
+row's ``raw_score`` where it is the same score). Without that, a key change
+would quietly turn a failed exam into a pass. ``gross_score``, the applied
+lines and their own points are what the grader decided and are never
+rewritten.
+
 What is written back, per row:
 
 * ``details.grade_points``
@@ -79,6 +93,7 @@ from sqlalchemy.orm.attributes import flag_modified
 from grade_scale_history import latest_grade_scale_change, mark_recomputed
 from models import EvaluationRun, TaskEvaluation, User
 from project_models import Project, TaskRubric
+from rubric_penalties import regrade_with_penalties
 from rubric_structure import grade_for_rubric, grade_scale_is_default
 from run_metrics_aggregate import aggregate_runs_metrics_from_db
 
@@ -168,6 +183,45 @@ def _blob_points_and_total(details: Dict[str, Any]) -> Optional[Tuple[float, flo
     return float(points), float(total)
 
 
+# The fields of a grading with a cardinal error that follow from the key
+# (``rubric_penalties.regrade_with_penalties``) besides the grade itself.
+_PENALTY_DERIVED_FIELDS: Tuple[str, ...] = (
+    "total_score",
+    "penalty_points",
+    "knockout_points",
+    "penalties",
+)
+
+
+def _rewrite_penalty_fields(
+    metrics: Dict[str, Any],
+    blob: Dict[str, Any],
+    details: Dict[str, Any],
+    grading: Dict[str, Any],
+    total: float,
+) -> bool:
+    """Bring the key-dependent fields of a grading with a cardinal error onto
+    the fresh ``grading``: its net points, the deduction totals, the lines
+    (the cardinal error's computed amount) and the score the net points
+    give, ``value`` and the row's ``raw_score`` where they are that score.
+    Returns whether anything moved."""
+    old_total = details.get("total_score")
+    moved = False
+    for name in _PENALTY_DERIVED_FIELDS:
+        if name in grading and details.get(name) != grading[name]:
+            details[name] = grading[name]
+            moved = True
+    if not moved or not _is_number(old_total) or total <= 0:
+        return moved
+    old_value, new_value = float(old_total) / total, float(grading["total_score"]) / total
+    if _is_number(blob.get("value")) and math.isclose(float(blob["value"]), old_value):
+        blob["value"] = new_value
+        raw = metrics.get("raw_score")
+        if _is_number(raw) and math.isclose(float(raw), old_value):
+            metrics["raw_score"] = new_value
+    return moved
+
+
 def _row_grade_key(keys: List[str]) -> str:
     """The in-scope metric key whose grade is the row's grade."""
 
@@ -218,7 +272,19 @@ def _plan_row(
             continue
         points, fallback_total = measured
         rubric = rubrics.get(details.get("rubric_id"))
-        grade, passed, source = grade_for_rubric(rubric, points, fallback_total, project_config)
+        if details.get("knockout") is True:
+            grading = regrade_with_penalties(rubric, details, fallback_total, project_config)
+            grade, passed, source = (
+                grading["grade_points"],
+                grading["passed"],
+                grading["grade_scale_source"],
+            )
+            if _rewrite_penalty_fields(updated, blob, details, grading, fallback_total):
+                changed = True
+        else:
+            grade, passed, source = grade_for_rubric(
+                rubric, points, fallback_total, project_config
+            )
         sources.add(source)
         graded_keys.append(key)
         passed_by_key[key] = passed

@@ -12,7 +12,7 @@ import {
   registerWizardDraftPolicy,
 } from '@/lib/extensions/wizardDraft'
 import { act, renderHook } from '@testing-library/react'
-import { serializeWizardState } from '../draftSync'
+import { hashRows, serializeWizardState } from '../draftSync'
 import { INITIAL_WIZARD_DATA, type WizardData } from '../types'
 import { useWizardDraft } from '../useWizardDraft'
 
@@ -387,6 +387,108 @@ describe('useWizardDraft', () => {
       { sv: 'A' },
       expect.stringMatching(/^[0-9a-f]{64}$/),
       { points: 20 },
+      {
+        rowIndex: 0,
+        innerId: 1,
+        title: null,
+        dataHash: expect.stringMatching(/^[0-9a-f]{64}$/),
+      },
+    )
+  })
+
+  it('moves the tasks of rows with stable ids when a row is inserted, without asking', async () => {
+    const synced = jest.fn()
+    registerWizardDraftHook('tasksSynced', synced)
+    const exam = (id: string, sv: string, title: string) => ({
+      title,
+      data: { sachverhalt: sv },
+      meta: { wizard_row_id: id },
+    })
+    const before = hashRows([exam('a', 'Fall A', 'Klausur A')])
+    const rows = [
+      exam('n', 'Neu', 'Klausur N'),
+      exam('a', 'Fall A', 'Klausur A'),
+    ]
+    const { result, confirm } = setup({
+      ...ORG_DATA,
+      pastedData: JSON.stringify(rows),
+    })
+    await create(result)
+    const sheet = { id: 's', status: 'active', review_state: 'confirmed' }
+    draftsAPI()
+      .tasks.mockResolvedValueOnce([
+        {
+          id: 't-a',
+          inner_id: 1,
+          title: 'Klausur A',
+          row_index: 0,
+          row_id: 'a',
+          row_hash: before[0].hash,
+          data_hash: before[0].dataHash,
+          sheets: [sheet],
+          generating: 0,
+        },
+      ])
+      .mockResolvedValueOnce([
+        {
+          id: 't-n',
+          inner_id: 1,
+          row_index: 0,
+          row_id: 'n',
+          row_hash: 'x',
+          sheets: [],
+          generating: 0,
+        },
+        {
+          id: 't-a',
+          inner_id: 2,
+          row_index: 1,
+          row_id: 'a',
+          row_hash: 'y',
+          sheets: [sheet],
+          generating: 0,
+        },
+      ])
+    draftsAPI().replaceTask.mockResolvedValue({
+      id: 't-a',
+      data_changed: false,
+      archived_sheet_ids: [],
+    })
+    await act(async () => {
+      expect(await result.current.syncTasks()).toBe(true)
+    })
+    // Nothing is set aside, so nothing is asked.
+    expect(confirm).not.toHaveBeenCalled()
+    expect(draftsAPI().replaceTask).toHaveBeenCalledTimes(1)
+    expect(draftsAPI().replaceTask).toHaveBeenCalledWith(
+      'p1',
+      't-a',
+      { sachverhalt: 'Fall A' },
+      before[0].hash,
+      { wizard_row_id: 'a' },
+      {
+        rowIndex: 1,
+        innerId: 2,
+        title: 'Klausur A',
+        dataHash: before[0].dataHash,
+      },
+    )
+    expect(projectsAPI().bulkDeleteTasks).not.toHaveBeenCalled()
+    const file = projectsAPI().runNestedImportJob.mock.calls[0][1] as File
+    const imported = JSON.parse(await file.text())
+    expect(imported.data).toHaveLength(1)
+    expect(imported.data[0]).toMatchObject({
+      id: 1,
+      title: 'Klausur N',
+      meta: { wizard_row_id: 'n', wizard_row_index: 0 },
+    })
+    expect(synced).toHaveBeenCalledWith(
+      expect.objectContaining({
+        tasks: [
+          { id: 't-n', rowIndex: 0, rowId: 'n', status: 'created' },
+          { id: 't-a', rowIndex: 1, rowId: 'a', status: 'kept' },
+        ],
+      }),
     )
   })
 
