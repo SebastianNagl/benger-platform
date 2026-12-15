@@ -319,6 +319,42 @@ class TestServiceAndRoutes:
         assert second_version.cloned_from == clone.id
         assert second_version.lineage_root_id == sheet.id
 
+    async def test_a_parent_outside_the_project_starts_a_lineage_of_its_own(
+        self, async_test_db
+    ):
+        owner = await _user(async_test_db)
+        project, task = await _project_and_task(async_test_db, owner)
+        other_project, other_task = await _project_and_task(async_test_db, owner)
+        foreign = _sheet(other_project, other_task)
+        async_test_db.add(foreign)
+        await _commit(async_test_db)
+
+        gone = _sheet(project, task)
+        async_test_db.add(gone)
+        await _commit(async_test_db)
+        await async_test_db.delete(gone)
+        await async_test_db.flush()
+
+        sheets = {
+            "foreign": _sheet(project, task, generation_metadata={"cloned_from": foreign.id}),
+            "unknown": _sheet(project, task, generation_metadata={"cloned_from": "no-sheet"}),
+            "deleted": _sheet(project, task, generation_metadata={"cloned_from": gone.id}),
+        }
+        async_test_db.add_all(sheets.values())
+        await _commit(async_test_db)
+
+        lineage = {}
+        for name, sheet in sheets.items():
+            [version] = await _versions(async_test_db, sheet.id)
+            lineage[name] = (version.lineage_root_id, version.cloned_from)
+        assert lineage == {
+            "foreign": (sheets["foreign"].id, None),
+            "unknown": (sheets["unknown"].id, None),
+            # A deleted sheet of the project keeps its history, so a clone
+            # of it still joins its lineage.
+            "deleted": (gone.id, gone.id),
+        }
+
     async def test_the_platform_edit_route_records_the_signed_in_editor(
         self, async_test_client, async_test_db
     ):

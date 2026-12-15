@@ -3096,7 +3096,8 @@ generated sheet to the sheet cleared for grading can be measured.
     structure, Notenschlüssel, source, status and the check columns, listed
     in `TASK_RUBRIC_VERSION_FIELDS`), with `rubric_id` (no foreign key, so a
     deleted sheet keeps its history), task and project (cascade),
-    `lineage_root_id` and `cloned_from` (the chain of edit clones),
+    `lineage_root_id` and `cloned_from` (the chain of edit clones within
+    the project),
     `version` per sheet, `change` (`created`, `updated`, `backfill`),
     `changed_fields`, `actor_id` with `actor_source` (`session`,
     `created_by`, `reviewed_by`) and `created_at`.
@@ -3107,6 +3108,9 @@ generated sheet to the sheet cleared for grading can be measured.
     writes and changes undone in the same transaction record nothing).
     Migration 190 backfills the current state of every existing sheet as
     version 1 with `change = 'backfill'`.
+  - Project import points `generation_metadata.cloned_from` and
+    `superseded_by` of the imported sheets at the imported sheets, and
+    drops them when the sheet they name did not come along.
   - `task_rubric_service.set_rubric_actor(db, actor_id)` and
     `set_rubric_actor_sync(db, actor_id)` name the person behind the sheet
     writes of the current transaction (the transaction setting

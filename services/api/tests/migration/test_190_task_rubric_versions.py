@@ -4,8 +4,8 @@ The shared test DB already carries the table and (through the metadata's
 ``after_create`` listener) both triggers, so ``upgrade()`` only backfills
 there and must be safe to run twice. The backfill gives every sheet without
 a version its current state as version 1 (``change = 'backfill'``) with the
-lineage root found through ``generation_metadata.cloned_from``; a re-run adds
-nothing. ``downgrade()`` removes the table, the triggers and the functions,
+lineage root found through ``generation_metadata.cloned_from`` (only a sheet
+of the same project counts as the parent); a re-run adds nothing. ``downgrade()`` removes the table, the triggers and the functions,
 and a re-run ``upgrade()`` rebuilds them.
 
 The test session never commits, so the deferred record trigger never fires
@@ -82,8 +82,9 @@ def _installed_ddl(conn) -> dict:
 
 
 def _seed(test_db: Session):
-    """A sheet, its clone, the clone's clone, a clone of a sheet that is gone
-    and an unrelated sheet, all of one task."""
+    """A sheet, its clone, the clone's clone, a clone of a sheet that is gone,
+    a clone of a sheet of another project and an unrelated sheet, all of one
+    task."""
     from models import User
     from project_models import Project, Task, TaskRubric
 
@@ -101,9 +102,18 @@ def _seed(test_db: Session):
     test_db.add(task)
     test_db.flush()
 
-    def sheet(**fields):
+    other_project = Project(id=str(uuid.uuid4()), title="mig190-other", created_by=owner.id)
+    test_db.add(other_project)
+    test_db.flush()
+    other_task = Task(
+        id=str(uuid.uuid4()), project_id=other_project.id, data={"text": "y"}, inner_id=1
+    )
+    test_db.add(other_task)
+    test_db.flush()
+
+    def sheet(of=task, **fields):
         row = TaskRubric(
-            id=str(uuid.uuid4()), task_id=task.id, project_id=project.id,
+            id=str(uuid.uuid4()), task_id=of.id, project_id=of.project_id,
             criteria={"s01": {"name": "A", "rubric": "r", "max_score": 10}}, total_points=10,
             created_by=owner.id, **fields,
         )
@@ -121,9 +131,12 @@ def _seed(test_db: Session):
         reviewed_by=owner.id, generation_metadata={"cloned_from": clone.id},
     )
     orphan = sheet(source="human", generation_metadata={"cloned_from": "gone-sheet"})
+    foreign = sheet(of=other_task, source="llm")
+    imported = sheet(source="llm_edited", generation_metadata={"cloned_from": foreign.id})
     plain = sheet(source="human", generation_metadata=["not", "an", "object"])
     return owner, task, {
-        "root": root, "clone": clone, "grandchild": grandchild, "orphan": orphan, "plain": plain,
+        "root": root, "clone": clone, "grandchild": grandchild, "orphan": orphan,
+        "imported": imported, "plain": plain,
     }
 
 
@@ -231,7 +244,8 @@ class TestBackfill:
             "root": (root, None),
             "clone": (root, root),
             "grandchild": (root, sheets["clone"].id),
-            "orphan": ("gone-sheet", "gone-sheet"),
+            "orphan": (sheets["orphan"].id, None),
+            "imported": (sheets["imported"].id, None),
             "plain": (sheets["plain"].id, None),
         }
         grandchild = _versions(conn, sheets["grandchild"].id)[0]

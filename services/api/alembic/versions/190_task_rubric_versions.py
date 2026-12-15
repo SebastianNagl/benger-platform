@@ -20,7 +20,8 @@
   ``actor_id`` and/or ``reviewed_by`` to NULL (their ``ON DELETE SET NULL``).
 - Backfill: every existing sheet gets its current state as version 1 with
   ``change = 'backfill'`` (earlier states were not kept), its lineage root
-  found by following ``generation_metadata.cloned_from``. Sheets that
+  found by following ``generation_metadata.cloned_from`` within the
+  project. Sheets that
   already have a version are skipped, so a re-run adds nothing.
 
 The function and trigger SQL are the same as
@@ -70,6 +71,16 @@ BEGIN
     IF jsonb_typeof(cur.generation_metadata::jsonb) = 'object' THEN
         parent := NULLIF(cur.generation_metadata::jsonb ->> 'cloned_from', '');
     END IF;
+    IF parent IS NOT NULL
+       AND NOT EXISTS (
+           SELECT 1 FROM task_rubrics o WHERE o.id = parent AND o.project_id = cur.project_id
+       )
+       AND NOT EXISTS (
+           SELECT 1 FROM task_rubric_versions o
+            WHERE o.rubric_id = parent AND o.project_id = cur.project_id
+       ) THEN
+        parent := NULL;
+    END IF;
     SELECT * INTO prev FROM task_rubric_versions
      WHERE rubric_id = cur.id ORDER BY version DESC LIMIT 1;
     has_prev := FOUND;
@@ -112,7 +123,8 @@ BEGIN
     ELSE
         IF parent IS NOT NULL THEN
             SELECT v.lineage_root_id INTO root FROM task_rubric_versions v
-             WHERE v.rubric_id = parent ORDER BY v.version DESC LIMIT 1;
+             WHERE v.rubric_id = parent AND v.project_id = cur.project_id
+             ORDER BY v.version DESC LIMIT 1;
         END IF;
         root := COALESCE(root, parent, cur.id);
     END IF;
@@ -183,22 +195,23 @@ FOR EACH ROW EXECUTE FUNCTION task_rubric_versions_append_only()
 """
 
 # The current state of every sheet that has no version yet, as version 1.
-# The lineage walk starts at the sheets that were cloned from nothing that
-# still exists (their root is the sheet they name, else themselves) and
-# follows ``generation_metadata.cloned_from`` down; the depth bound only
-# guards against a cycle no writer can make.
+# A sheet's parent is the sheet its ``generation_metadata.cloned_from``
+# names, when that is a sheet of the same project; else it has none. The
+# lineage walk starts at the sheets without a parent (their own root) and
+# follows the parents down; the depth bound only guards against a cycle no
+# writer can make.
 _BACKFILL = """
 WITH RECURSIVE parents AS (
-    SELECT r.id,
-           CASE WHEN jsonb_typeof(r.generation_metadata::jsonb) = 'object'
-                THEN NULLIF(r.generation_metadata::jsonb ->> 'cloned_from', '')
-           END AS parent
+    SELECT r.id, o.id AS parent
       FROM task_rubrics r
+      LEFT JOIN task_rubrics o
+        ON jsonb_typeof(r.generation_metadata::jsonb) = 'object'
+       AND o.id = r.generation_metadata::jsonb ->> 'cloned_from'
+       AND o.project_id = r.project_id
 ), lineage AS (
-    SELECT p.id, COALESCE(p.parent, p.id) AS root, 0 AS depth
+    SELECT p.id, p.id AS root, 0 AS depth
       FROM parents p
      WHERE p.parent IS NULL
-        OR NOT EXISTS (SELECT 1 FROM task_rubrics o WHERE o.id = p.parent)
     UNION ALL
     SELECT c.id, l.root, l.depth + 1
       FROM parents c

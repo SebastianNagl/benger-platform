@@ -2221,7 +2221,9 @@ class TaskRubricVersion(Base):
     - ``lineage_root_id`` is the sheet an edit chain started from: an edit
       of a sheet that already graded answers makes a clone
       (``generation_metadata.cloned_from``), which inherits the lineage of
-      the sheet it was cloned from; ``cloned_from`` is that sheet.
+      the sheet it was cloned from; ``cloned_from`` is that sheet. Only a
+      sheet of the same project counts: a ``cloned_from`` naming anything
+      else leaves the sheet its own root with ``cloned_from`` NULL.
     - ``actor_id`` is who made the change: the transaction setting
       :data:`RUBRIC_ACTOR_SETTING`, which ``task_rubric_service`` sets when
       the caller names the person; without it the creator of a new sheet
@@ -2302,6 +2304,16 @@ BEGIN
     IF jsonb_typeof(cur.generation_metadata::jsonb) = 'object' THEN
         parent := NULLIF(cur.generation_metadata::jsonb ->> 'cloned_from', '');
     END IF;
+    IF parent IS NOT NULL
+       AND NOT EXISTS (
+           SELECT 1 FROM task_rubrics o WHERE o.id = parent AND o.project_id = cur.project_id
+       )
+       AND NOT EXISTS (
+           SELECT 1 FROM task_rubric_versions o
+            WHERE o.rubric_id = parent AND o.project_id = cur.project_id
+       ) THEN
+        parent := NULL;
+    END IF;
     SELECT * INTO prev FROM task_rubric_versions
      WHERE rubric_id = cur.id ORDER BY version DESC LIMIT 1;
     has_prev := FOUND;
@@ -2344,7 +2356,8 @@ BEGIN
     ELSE
         IF parent IS NOT NULL THEN
             SELECT v.lineage_root_id INTO root FROM task_rubric_versions v
-             WHERE v.rubric_id = parent ORDER BY v.version DESC LIMIT 1;
+             WHERE v.rubric_id = parent AND v.project_id = cur.project_id
+             ORDER BY v.version DESC LIMIT 1;
         END IF;
         root := COALESCE(root, parent, cur.id);
     END IF;
