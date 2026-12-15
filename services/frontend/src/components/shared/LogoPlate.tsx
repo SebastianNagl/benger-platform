@@ -23,13 +23,17 @@ export function LogoPlate({ name, logo, alt = '' }: LogoPlateProps) {
       className="flex h-16 w-52 max-w-full items-center justify-center rounded-md bg-white p-2"
     >
       {logo ? (
-        <Image
-          src={logo}
-          alt={alt}
-          width={192}
-          height={48}
-          className="h-full w-full object-contain"
-        />
+        // `fill` sizes the logo from the box: with fixed width and height
+        // next/image warns whenever a narrow tile shrinks only the width.
+        <div className="relative h-full w-full">
+          <Image
+            src={logo}
+            alt={alt}
+            fill
+            sizes="192px"
+            className="object-contain"
+          />
+        </div>
       ) : (
         <span
           aria-hidden="true"

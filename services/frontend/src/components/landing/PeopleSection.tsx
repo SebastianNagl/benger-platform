@@ -32,8 +32,8 @@ export function PeopleSection() {
   const members = Array.isArray(list) ? list.filter((m) => m?.name) : []
   const visibleMembers = showAll ? members : members.slice(0, COLLAPSED_COUNT)
   // Institutions where at least one chair, institute or lecturer uses
-  // BenGER; the wording above the carousel must not imply that the whole
-  // university adopted it.
+  // BenGER, plus the foundation that supports the project; the wording above
+  // the carousel must not imply that the whole university adopted it.
   const institutionList = t(
     'landing.people.institutions',
   ) as unknown as LogoCarouselItem[]

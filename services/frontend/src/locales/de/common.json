@@ -3286,8 +3286,8 @@
     "people": {
       "title": "Gruppe & Netzwerk",
       "subtitle": "Das Team hinter BenGER, alle Mitwirkenden am Datensatz und die Institutionen, an denen BenGER im Einsatz ist.",
-      "institutionsTitle": "Im Einsatz an folgenden Institutionen",
-      "institutionsNote": "Lehrstühle, Institute und Lehrende dieser Hochschulen arbeiten mit BenGER.",
+      "institutionsTitle": "Institutionen und Förderer",
+      "institutionsNote": "Lehrstühle, Institute und Lehrende dieser Hochschulen arbeiten mit BenGER, und die Daimler und Benz Stiftung fördert das Projekt.",
       "showAll": "Alle anzeigen",
       "showLess": "Weniger anzeigen",
       "members": [
@@ -3476,6 +3476,10 @@
         {
           "name": "Universität des Saarlandes",
           "logo": "/institutions/saarland.svg"
+        },
+        {
+          "name": "Daimler und Benz Stiftung",
+          "logo": "/institutions/daimler-benz-stiftung.svg"
         }
       ]
     },

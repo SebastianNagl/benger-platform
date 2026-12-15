@@ -3286,8 +3286,8 @@
     "people": {
       "title": "Group & Network",
       "subtitle": "The team behind BenGER, everyone who contributed to the dataset, and the institutions where BenGER is in use.",
-      "institutionsTitle": "In use at the following institutions",
-      "institutionsNote": "Chairs, institutes and teaching staff at these universities work with BenGER.",
+      "institutionsTitle": "Institutions and supporters",
+      "institutionsNote": "Chairs, institutes and teaching staff at these universities work with BenGER, and the Daimler and Benz Foundation supports the project.",
       "showAll": "Show all",
       "showLess": "Show less",
       "members": [
@@ -3476,6 +3476,10 @@
         {
           "name": "Saarland University",
           "logo": "/institutions/saarland.svg"
+        },
+        {
+          "name": "Daimler and Benz Foundation",
+          "logo": "/institutions/daimler-benz-stiftung.svg"
         }
       ]
     },
