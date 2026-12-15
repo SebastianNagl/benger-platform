@@ -3,8 +3,9 @@
 A grading sheet (``task_rubrics`` row) may carry, beside its outline, an
 optional list of penalty lines in its own column ``task_rubrics.penalties``.
 A line names a mistake (``text``) and what applying it does: it deducts
-``points`` from the sheet total, and/or it is a ``knockout``, which caps the
-grade below the pass grade. Penalties are off by default (``NULL``), every
+``points`` from the sheet total, and/or it is a cardinal error
+(``knockout``), which deducts as many points as it takes to fail the exam.
+Penalties are off by default (``NULL``), every
 line is the examiner's choice, and no list of mistakes is built in: which
 errors justify a deduction or a failed exam is not settled in the literature,
 so the platform only provides the mechanism.
@@ -20,27 +21,32 @@ The document::
           "points": 5,              # BE deducted (0 or more, half points)
           "mode": "fixed",          # "fixed": exactly ``points``;
                                     # "up_to": the grader picks 0..points
-          "knockout": false,        # true: the exam is not passed
+          "knockout": false,        # true: a cardinal error, the exam
+                                    # is not passed
           "boundary": "...",        # optional: where the line does NOT apply
           "hints": ["..."]          # optional: how to recognise the mistake
         }
       ]
     }
 
-A line deducts points or is a knockout or both; a line that does neither is
-refused. Keys are kept across edits (a line without one gets the next free
+A line deducts points or is a cardinal error or both; a line that does
+neither is refused. Keys are kept across edits (a line without one gets the next free
 ``p<n>``), because a grading records the key of every line it applied.
 
 Applying penalties (:func:`apply_penalties`) takes the grader's decision
 per line (applied or not, the points of an ``up_to`` line, and a reason,
 which every applied line needs: a deduction is a grading decision the
 candidate is owed the reason for). :func:`grade_with_penalties` then computes
-the grading: the step points (gross), minus the applied points, floored at 0
-(net, stored as ``details.total_score`` so every reader of the total keeps
-reading the right number), and the grade from the net points with the
-sheet's Notenschlüssel; a knockout caps the grade at one below the pass
-grade (``min(grade, pass_grade - 1)``, at most 3 of 18 on the standard key,
-never raising a lower grade) and the grading does not pass.
+the grading: the step points (gross), minus the applied points, and for an
+applied cardinal error minus exactly as many further points as bring the
+score to the highest score the sheet's Notenschlüssel grades one below the
+pass grade (3 of 18 on the standard key; nothing when the score is already
+there, never below 0). That amount is computed from the key at grading time
+and again whenever the key changes (:func:`regrade_with_penalties`), and it
+is recorded and shown as a deduction in points like every other line. The
+net points (floored at 0) are stored as ``details.total_score``, so every
+reader of the total keeps reading the number the grade was computed from;
+an answer with a cardinal error never passes.
 
 This module is never imported by ``rubric_structure`` or the judge modules
 (``ml_evaluation``): the AI judge does not see or apply penalties, people
@@ -53,7 +59,7 @@ from __future__ import annotations
 import math
 import re
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Mapping, Optional, Tuple
+from typing import Any, Dict, List, Mapping, Optional
 
 from rubric_structure import (
     effective_grade_scale,
@@ -213,7 +219,9 @@ def validate_penalties(document: Any) -> List[str]:
                     f"{where}: a line deducting up to some points needs points above 0"
                 )
             elif not knockout:
-                errors.append(f"{where}: a line must deduct points or be a knockout")
+                errors.append(
+                    f"{where}: a line must deduct points or be a cardinal error, or both"
+                )
         boundary = line.get("boundary")
         if boundary is not None:
             if not isinstance(boundary, str):
@@ -338,9 +346,12 @@ class PenaltyOutcome:
 
     ``lines`` holds one entry per penalty line of the sheet, applied or not,
     in the sheet's order: ``{key, text, mode, max_points, knockout,
-    applied, points, reason, evidence, source}``, ``points`` being what the
-    line deducts (0 when not applied) and ``knockout`` whether the line is
-    one (it fails the answer only when applied).
+    applied, points, knockout_points, reason, evidence, source}``,
+    ``points`` being what the line deducts (0 when not applied) and
+    ``knockout`` whether the line is a cardinal error (it fails the answer
+    only when applied). ``penalty_points`` adds up the lines' own points;
+    the amount a cardinal error deducts on top depends on the key and is
+    added by :func:`grade_with_penalties` (``knockout_points``).
     """
 
     penalty_points: Any = 0
@@ -441,6 +452,7 @@ def apply_penalties(document: Any, decisions: Any) -> PenaltyOutcome:
                 "knockout": line.get("knockout") is True,
                 "applied": applied,
                 "points": _points(deducted),
+                "knockout_points": 0,
                 "reason": reason,
                 "evidence": evidence,
                 "source": source,
@@ -483,8 +495,8 @@ def _decided_points(
 
 
 def knockout_grade_cap(pass_grade: Any) -> int:
-    """The highest grade a knocked-out answer can get: one below the pass
-    grade (3 of 18 on the standard key), never below 0."""
+    """The highest grade an answer with a cardinal error can get: one below
+    the pass grade (3 of 18 on the standard key), never below 0."""
     try:
         return max(0, int(pass_grade) - 1)
     except (TypeError, ValueError):
@@ -501,29 +513,45 @@ def _pass_grade(rubric: Any, fallback_total: Any, project_config: Any) -> int:
     return int(effective_grade_scale(scale, total)["pass_grade"])
 
 
-def grade_with_knockout(
-    rubric: Any,
-    points: Any,
-    fallback_total: Any,
-    project_config: Any = None,
-    *,
-    knockout: bool = False,
-) -> Tuple[int, bool, str]:
-    """``(grade, passed, scale_source)`` like ``rubric_structure.grade_for_rubric``,
-    and for a ``knockout`` the grade capped at :func:`knockout_grade_cap`
-    and ``passed`` false.
+def _finite_points(value: Any) -> float:
+    """A finite number of points of at least 0 (anything else counts as 0)."""
+    number = float(value) if _is_number(value) else 0.0
+    return max(0.0, number) if math.isfinite(number) else 0.0
 
-    ``points`` are the points the grade is computed from (the net points
-    of a grading with penalties). Without a knockout the result is exactly
-    ``grade_for_rubric``'s.
+
+def knockout_deduction(
+    rubric: Any, points: Any, fallback_total: Any, project_config: Any = None
+) -> Any:
+    """The BE a cardinal error (an applied ``knockout`` line) deducts from
+    ``points``, the net points after every other deduction.
+
+    Exactly as many BE as bring the score down to the highest score, in half
+    points, whose grade on the key that grades ``rubric`` is at most one
+    below the pass grade (:func:`knockout_grade_cap`): 0 when ``points``
+    already grade there, never more than ``points`` (the score never goes
+    below 0). The amount follows from the key, so it is computed again
+    whenever the points, the other deductions or the key change.
     """
-    grade, passed, source = grade_for_rubric(
-        rubric, points, fallback_total, project_config
-    )
-    if knockout:
-        cap = knockout_grade_cap(_pass_grade(rubric, fallback_total, project_config))
-        return min(grade, cap), False, source
-    return grade, passed, source
+    value = _finite_points(points)
+    cap = knockout_grade_cap(_pass_grade(rubric, fallback_total, project_config))
+
+    def grade(score: float) -> int:
+        return grade_for_rubric(rubric, score, fallback_total, project_config)[0]
+
+    if grade(value) <= cap:
+        return 0
+    if grade(0.0) > cap:
+        return _points(value)
+    # The highest half-point step k / 2 below ``value`` that grades at most
+    # ``cap``; the grade only rises with the score, so a binary search finds it.
+    low, high = 0, math.ceil(value * 2) - 1
+    while low < high:
+        middle = (low + high + 1) // 2
+        if grade(middle / 2) <= cap:
+            low = middle
+        else:
+            high = middle - 1
+    return _points(round(value - low / 2, 6))
 
 
 def grade_with_penalties(
@@ -537,40 +565,119 @@ def grade_with_penalties(
 
     ``gross_points`` is the sum of the step points; ``outcome`` what
     :func:`apply_penalties` made of the grader's decisions (``None``: no
-    penalty applied). Returns the keys a writer stores in the grading's
-    ``details``::
+    penalty applied). The applied lines' points are deducted first; when an
+    applied line is a cardinal error (``knockout``), it then also deducts
+    :func:`knockout_deduction` of what is left, so the cardinal error shows
+    as a deduction in points like every other line. Returns the keys a
+    writer stores in the grading's ``details``::
 
         gross_score      the step points
-        penalty_points   the points the applied lines deduct
+        penalty_points   every deduction together, the cardinal error's
+                         computed amount included
+        knockout_points  the cardinal error's computed amount (0 without one)
         total_score      max(0, gross_score - penalty_points)
-        knockout         whether an applied line is a knockout
-        grade_points     the grade from total_score, capped on a knockout
-        passed           grade_points reaches the pass grade, never on a knockout
+        knockout         whether an applied line is a cardinal error
+        grade_points     the grade from total_score
+        passed           grade_points reaches the pass grade, never with a
+                         cardinal error
         grade_scale_source
-        penalties        the outcome's lines (:class:`PenaltyOutcome`)
+        penalties        the outcome's lines; the first applied cardinal
+                         error line carries the computed amount in
+                         ``knockout_points`` and in its ``points``
 
     ``total_score`` is the net points, so the readers of a grading's total
-    (the Notenschlüssel recompute, exports, the LMS) keep reading the
-    number the grade was computed from; ``gross_score`` keeps the step
-    points apart for anyone measuring the steps alone.
+    (exports, the LMS) keep reading the number the grade was computed from;
+    ``gross_score`` keeps the step points apart for anyone measuring the
+    steps alone.
     """
     if outcome is None:
         outcome = PenaltyOutcome()
-    gross = float(gross_points) if _is_number(gross_points) else 0.0
-    if not math.isfinite(gross):
-        gross = 0.0
-    deducted = float(outcome.penalty_points or 0)
+    gross = _finite_points(gross_points)
+    deducted = _finite_points(outcome.penalty_points)
     net = max(0.0, gross - deducted)
-    grade, passed, source = grade_with_knockout(
-        rubric, net, fallback_total, project_config, knockout=outcome.knockout
+    lines = [dict(line) for line in outcome.lines]
+    knockout_points = 0.0
+    if outcome.knockout:
+        knockout_points = float(
+            knockout_deduction(rubric, net, fallback_total, project_config)
+        )
+        net = max(0.0, net - knockout_points)
+        for line in lines:
+            if line.get("applied") and line.get("knockout"):
+                line["knockout_points"] = _points(knockout_points)
+                line["points"] = _points(
+                    float(line.get("points") or 0) + knockout_points
+                )
+                break
+    grade, passed, source = grade_for_rubric(
+        rubric, net, fallback_total, project_config
     )
+    if outcome.knockout:
+        # The deduction already brought the grade below the pass grade; a key
+        # whose pass grade is 0 (every grade passes) still fails the answer.
+        cap = knockout_grade_cap(_pass_grade(rubric, fallback_total, project_config))
+        grade, passed = min(grade, cap), False
     return {
         "gross_score": _points(gross),
-        "penalty_points": _points(deducted),
+        "penalty_points": _points(deducted + knockout_points),
+        "knockout_points": _points(knockout_points),
         "total_score": _points(net),
         "knockout": bool(outcome.knockout),
         "grade_points": grade,
         "passed": passed,
         "grade_scale_source": source,
-        "penalties": list(outcome.lines),
+        "penalties": lines,
     }
+
+
+def regrade_with_penalties(
+    rubric: Any,
+    details: Mapping[str, Any],
+    fallback_total: Any,
+    project_config: Any = None,
+) -> Dict[str, Any]:
+    """:func:`grade_with_penalties` again for a stored grading's ``details``,
+    under the key that grades ``rubric`` now.
+
+    What the grader decided stays: the step points (``gross_score``), the
+    lines they applied and the points those lines deduct. What follows from
+    the key is computed again: the cardinal error's amount, the net points
+    and the grade, exactly as a fresh grading would compute them. A grading
+    stored without ``gross_score`` counts its net points plus its
+    deductions as the step points.
+    """
+    stored_lines = [
+        dict(line)
+        for line in details.get("penalties") or []
+        if isinstance(line, Mapping)
+    ]
+    lines_knockout_points = sum(
+        _finite_points(line.get("knockout_points")) for line in stored_lines
+    )
+    stored_knockout_points = (
+        _finite_points(details.get("knockout_points"))
+        if _is_number(details.get("knockout_points"))
+        else lines_knockout_points
+    )
+    other = max(
+        0.0, _finite_points(details.get("penalty_points")) - stored_knockout_points
+    )
+    gross = details.get("gross_score")
+    if not _is_number(gross):
+        gross = (
+            _finite_points(details.get("total_score")) + other + stored_knockout_points
+        )
+    for line in stored_lines:
+        computed = _finite_points(line.get("knockout_points"))
+        if computed:
+            line["points"] = _points(
+                max(0.0, _finite_points(line.get("points")) - computed)
+            )
+        if "knockout_points" in line:
+            line["knockout_points"] = 0
+    outcome = PenaltyOutcome(
+        penalty_points=_points(other),
+        knockout=details.get("knockout") is True,
+        lines=stored_lines,
+    )
+    return grade_with_penalties(rubric, gross, fallback_total, project_config, outcome)

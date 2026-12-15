@@ -139,7 +139,7 @@ class TestRoutes:
                 json={"task_id": task.id, "structure": _structure(), "penalties": bad},
             )
         assert resp.status_code == 422, resp.text
-        assert "must deduct points or be a knockout" in resp.json()["detail"]
+        assert "must deduct points or be a cardinal error" in resp.json()["detail"]
         rows = (
             (
                 await async_test_db.execute(

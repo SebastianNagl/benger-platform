@@ -6,14 +6,16 @@ Pinned here:
     stable keys, unknown fields refused, no lines = no penalties)
   * applying penalties: a reason for every applied line, exact points on a
     fixed line, 0..max on an up-to line, unknown keys refused
-  * the grade: gross, net floored at 0, net points graded with the key, a
-    knockout capped at one below the pass grade and never passing, never
-    raising a lower grade, under both presets, every rounding mode, a
-    custom key and the exam key over the sheet's
+  * the grade: gross, net floored at 0, net points graded with the key
+  * a cardinal error (``knockout``) is a deduction computed from the key:
+    exactly the points down to the highest half-point score graded one
+    below the pass grade, 0 when already there, never below 0, at grade-band
+    boundaries, under both presets, every rounding mode, a custom key and
+    the exam key over the sheet's, recorded on its line and in the totals
+  * a stored grading regraded under a new key equals a fresh grading
   * without penalties the grade is exactly ``grade_for_rubric``'s
 """
 
-import itertools
 from types import SimpleNamespace
 
 import pytest
@@ -23,14 +25,15 @@ from rubric_penalties import (
     PenaltyApplicationError,
     PenaltyOutcome,
     apply_penalties,
-    grade_with_knockout,
     grade_with_penalties,
     has_knockout,
     has_penalties,
+    knockout_deduction,
     knockout_grade_cap,
     normalize_penalties,
     penalties_equal,
     penalties_without_guidance,
+    regrade_with_penalties,
     total_penalty_points,
     validate_penalties,
 )
@@ -139,10 +142,10 @@ def test_keys_are_kept_and_new_lines_get_the_next_free_key():
         (_doc({"text": "A", "points": True}), "points must be"),
         (_doc({"text": "A", "points": 1001}), "points must be 0 to 1000"),
         (_doc({"text": "A", "points": float("nan")}), "points must be"),
-        (_doc({"text": "A"}), "must deduct points or be a knockout"),
+        (_doc({"text": "A"}), "must deduct points or be a cardinal error"),
         (
             _doc({"text": "A", "points": 0, "knockout": False}),
-            "must deduct points or be a knockout",
+            "must deduct points or be a cardinal error",
         ),
         (
             _doc({"text": "A", "points": 0, "mode": "up_to", "knockout": True}),
@@ -251,6 +254,7 @@ def test_applied_lines_deduct_and_knock_out():
             "knockout": True,
             "applied": True,
             "points": 0,
+            "knockout_points": 0,
             "reason": "Eigentum geht mit dem Kaufvertrag über",
             "evidence": "Das Eigentum ging mit dem Kaufvertrag über.",
             "source": "human",
@@ -263,6 +267,7 @@ def test_applied_lines_deduct_and_knock_out():
             "knockout": False,
             "applied": True,
             "points": 2.5,
+            "knockout_points": 0,
             "reason": "Ergebnis vor Prüfung",
             "evidence": None,
             "source": "human",
@@ -275,6 +280,7 @@ def test_applied_lines_deduct_and_knock_out():
             "knockout": False,
             "applied": False,
             "points": 0,
+            "knockout_points": 0,
             "reason": "verworfen, nur als Gegenansicht",
             "evidence": None,
             "source": "human",
@@ -366,14 +372,34 @@ def test_every_violation_is_reported_at_once():
 # ---------------------------------------------------------------------------
 
 
-def _outcome(points=0, knockout=False):
-    return PenaltyOutcome(penalty_points=points, knockout=knockout, lines=[])
+def _outcome(points=0, knockout=False, lines=None):
+    return PenaltyOutcome(penalty_points=points, knockout=knockout, lines=lines or [])
+
+
+def _brute_force_target(sheet, points, total, config):
+    """The highest half-point score at most ``points`` that grades at most
+    one below the pass grade, found by trying every step."""
+    cap = knockout_grade_cap(
+        (config or {}).get("grade_scale", {}).get("pass_grade", 4)
+        if config
+        else (getattr(sheet, "grade_scale", None) or {}).get("pass_grade", 4)
+    )
+    if grade_for_rubric(sheet, points, total, config)[0] <= cap:
+        return points
+    best = 0.0
+    k = 0
+    while k / 2 < points:
+        if grade_for_rubric(sheet, k / 2, total, config)[0] <= cap:
+            best = k / 2
+        k += 1
+    return best
 
 
 def test_net_points_are_gross_minus_penalties_floored_at_zero():
     result = grade_with_penalties(_sheet(), 62, 100, None, _outcome(10))
     assert result["gross_score"] == 62
     assert result["penalty_points"] == 10
+    assert result["knockout_points"] == 0
     assert result["total_score"] == 52
     assert (result["grade_points"], result["passed"]) == grade_for_rubric(
         _sheet(), 52, 100
@@ -391,6 +417,7 @@ def test_without_penalties_the_grade_is_grade_for_rubric():
         assert result == {
             "gross_score": points,
             "penalty_points": 0,
+            "knockout_points": 0,
             "total_score": points,
             "knockout": False,
             "grade_points": grade,
@@ -398,13 +425,16 @@ def test_without_penalties_the_grade_is_grade_for_rubric():
             "grade_scale_source": source,
             "penalties": [],
         }
-        assert grade_with_knockout(sheet, points, 72.5) == (grade, passed, source)
 
 
-def test_a_knockout_caps_a_passing_grade_at_three_and_fails():
+def test_a_cardinal_error_deducts_down_to_the_top_of_grade_three():
+    """Standard key on 100 BE: grade 4 starts at 50 BE, so the highest score
+    graded 3 is 49.5 BE. 95 BE lose 45.5 BE and end at 49.5 BE, grade 3."""
     result = grade_with_penalties(_sheet(), 95, 100, None, _outcome(0, knockout=True))
     assert grade_for_rubric(_sheet(), 95, 100)[0] == 17
-    assert result["total_score"] == 95
+    assert result["knockout_points"] == 45.5
+    assert result["penalty_points"] == 45.5
+    assert result["total_score"] == 49.5
     assert (result["grade_points"], result["passed"], result["knockout"]) == (
         3,
         False,
@@ -412,54 +442,118 @@ def test_a_knockout_caps_a_passing_grade_at_three_and_fails():
     )
 
 
-def test_a_knockout_never_raises_a_lower_grade():
-    for points, expected in ((0, 0), (12, 0), (13, 1), (30, 2), (45, 3)):
-        assert grade_with_knockout(_sheet(), points, 100, knockout=True)[:2] == (
-            expected,
-            False,
-        )
+@pytest.mark.parametrize(
+    "points, deducted, net, grade",
+    [
+        (50, 0.5, 49.5, 3),  # the first score of grade 4: one half point
+        (50.5, 1, 49.5, 3),
+        (49.5, 0, 49.5, 3),  # the top of grade 3: nothing
+        (49, 0, 49, 3),
+        (39, 0, 39, 3),  # the first score of grade 3
+        (30, 0, 30, 2),  # a lower grade is never raised
+        (0, 0, 0, 0),
+    ],
+)
+def test_the_deduction_at_the_grade_band_boundary(points, deducted, net, grade):
+    result = grade_with_penalties(
+        _sheet(), points, 100, None, _outcome(0, knockout=True)
+    )
+    assert (
+        result["knockout_points"],
+        result["total_score"],
+        result["grade_points"],
+    ) == (
+        deducted,
+        net,
+        grade,
+    )
+    assert result["passed"] is False
+
+
+def test_other_deductions_come_first_and_the_cardinal_error_tops_them_up():
+    lines = apply_penalties(
+        SHEET_PENALTIES,
+        {
+            "p1": {"applied": True, "reason": "Kardinalfehler"},
+            "p3": {"applied": True, "reason": "Sanktion"},
+        },
+    )
+    result = grade_with_penalties(_sheet(), 80, 100, None, lines)
+    # 80 - 10 = 70, then 20.5 more down to 49.5.
+    assert result["penalty_points"] == 30.5
+    assert result["knockout_points"] == 20.5
+    assert result["total_score"] == 49.5
+    by_key = {line["key"]: line for line in result["penalties"]}
+    assert (by_key["p1"]["points"], by_key["p1"]["knockout_points"]) == (20.5, 20.5)
+    assert (by_key["p3"]["points"], by_key["p3"]["knockout_points"]) == (10, 0)
+    # The outcome itself is not changed.
+    assert lines.lines[0]["knockout_points"] == 0
+
+
+def test_a_cardinal_error_line_with_own_points_adds_the_computed_amount():
+    doc = normalize_penalties(_doc({"text": "beides", "points": 5, "knockout": True}))
+    outcome = apply_penalties(doc, {"p1": {"applied": True, "reason": "r"}})
+    result = grade_with_penalties(_sheet(), 70, 100, None, outcome)
+    assert result["total_score"] == 49.5
+    assert result["penalties"][0]["points"] == 20.5
+    assert result["penalties"][0]["knockout_points"] == 15.5
+
+
+def test_two_cardinal_errors_deduct_once():
+    doc = normalize_penalties(
+        _doc({"text": "A", "knockout": True}, {"text": "B", "knockout": True})
+    )
+    outcome = apply_penalties(
+        doc,
+        {
+            "p1": {"applied": True, "reason": "a"},
+            "p2": {"applied": True, "reason": "b"},
+        },
+    )
+    result = grade_with_penalties(_sheet(), 90, 100, None, outcome)
+    assert result["total_score"] == 49.5
+    assert [line["knockout_points"] for line in result["penalties"]] == [40.5, 0]
 
 
 @pytest.mark.parametrize("preset", ["standard", "uebungsklausur"])
 @pytest.mark.parametrize("rounding", ROUNDING_MODES)
-def test_the_knockout_cap_holds_for_every_preset_and_rounding(preset, rounding):
+def test_the_deduction_is_minimal_for_every_preset_and_rounding(preset, rounding):
     config = {"grade_scale": {**grade_scale_from_preset(preset), "rounding": rounding}}
-    for points in itertools.chain(range(0, 101, 3), (39.5, 49.5, 99.5)):
-        grade, passed, source = grade_for_rubric(_sheet(), points, 100, config)
-        capped = grade_with_knockout(_sheet(), points, 100, config, knockout=True)
-        assert capped == (min(grade, 3), False, source)
-        assert grade_with_knockout(_sheet(), points, 100, config) == (
-            grade,
-            passed,
-            source,
-        )
+    for total in (100, 72.5):
+        sheet = _sheet(total)
+        for k in range(0, int(total * 2) + 1, 3):
+            points = k / 2
+            result = grade_with_penalties(
+                sheet, points, total, config, _outcome(0, knockout=True)
+            )
+            target = _brute_force_target(sheet, points, total, config)
+            assert result["total_score"] == target, (total, points)
+            assert result["knockout_points"] == points - target
+            assert result["grade_points"] == min(
+                grade_for_rubric(sheet, points, total, config)[0], 3
+            )
+            assert result["passed"] is False
 
 
-def test_the_cap_follows_a_custom_pass_grade_and_the_key_that_grades():
+def test_the_deduction_follows_a_custom_pass_grade_and_the_key_that_grades():
     custom = {
         **grade_scale_from_preset("standard"),
         "preset": "custom",
         "pass_grade": 7,
     }
-    assert grade_with_knockout(
-        _sheet(), 95, 100, {"grade_scale": custom}, knockout=True
-    )[:2] == (
-        6,
-        False,
+    # Grade 7 starts at 60 BE: the cardinal error brings 95 BE to 59.5 BE, grade 6.
+    result = grade_with_penalties(
+        _sheet(), 95, 100, {"grade_scale": custom}, _outcome(0, knockout=True)
     )
-    # The sheet's own key (pass grade 10) when the exam has none ...
-    sheet = _sheet(grade_scale={**custom, "pass_grade": 10})
-    assert grade_with_knockout(sheet, 95, 100, None, knockout=True)[:2] == (9, False)
+    assert (result["total_score"], result["grade_points"]) == (59.5, 6)
+    # The sheet's own key (pass grade 10, from 70 BE) when the exam has none ...
+    sheet = _sheet(grade_scale={**custom, "pass_grade": 10, "unit": "BE"})
+    assert knockout_deduction(sheet, 95, 100) == 25.5
     # ... and the exam's key over the sheet's when the exam has one.
-    assert grade_with_knockout(sheet, 95, 100, {"grade_scale": custom}, knockout=True)[
-        :2
-    ] == (
-        6,
-        False,
-    )
+    assert knockout_deduction(sheet, 95, 100, {"grade_scale": custom}) == 35.5
 
 
-def test_the_cap_for_a_pass_grade_of_zero_or_garbage():
+def test_a_pass_grade_of_zero_takes_everything_and_still_fails():
     assert knockout_grade_cap(4) == 3
     assert knockout_grade_cap(0) == 0
     assert knockout_grade_cap(None) == 0
@@ -468,9 +562,12 @@ def test_the_cap_for_a_pass_grade_of_zero_or_garbage():
         "preset": "custom",
         "pass_grade": 0,
     }
-    assert grade_with_knockout(
-        _sheet(), 95, 100, {"grade_scale": custom}, knockout=True
-    )[:2] == (
+    result = grade_with_penalties(
+        _sheet(), 95, 100, {"grade_scale": custom}, _outcome(0, knockout=True)
+    )
+    # Grade 0 ends below 13 BE, so 12.5 BE stay.
+    assert (result["total_score"], result["grade_points"], result["passed"]) == (
+        12.5,
         0,
         False,
     )
@@ -478,17 +575,19 @@ def test_the_cap_for_a_pass_grade_of_zero_or_garbage():
 
 def test_a_sheet_without_a_usable_total_uses_the_fallback_total():
     sheet = SimpleNamespace(total_points=None, grade_scale=None)
-    assert grade_with_knockout(sheet, 40, 50, knockout=True) == (3, False, "default")
+    # 50 BE total: grade 4 starts at 25 BE.
+    assert knockout_deduction(sheet, 40, 50) == 15.5
 
 
-def test_garbage_gross_points_count_as_zero():
-    for gross in (None, "12", float("nan"), float("inf")):
+def test_garbage_points_count_as_zero():
+    for gross in (None, "12", float("nan"), float("inf"), -5):
         result = grade_with_penalties(_sheet(), gross, 100)
         assert (
             result["gross_score"],
             result["total_score"],
             result["grade_points"],
         ) == (0, 0, 0)
+        assert knockout_deduction(_sheet(), gross, 100) == 0
 
 
 def test_the_outcome_lines_travel_into_the_grading():
@@ -496,3 +595,41 @@ def test_the_outcome_lines_travel_into_the_grading():
     result = grade_with_penalties(_sheet(), 60, 100, None, outcome)
     assert result["penalties"] == outcome.lines
     assert result["total_score"] == 50
+
+
+# ---------------------------------------------------------------------------
+# Grading again under a new key
+# ---------------------------------------------------------------------------
+
+
+UEBUNG = {"grade_scale": grade_scale_from_preset("uebungsklausur")}
+
+
+@pytest.mark.parametrize("gross", [95, 60, 45, 20])
+def test_a_regrade_under_a_new_key_equals_a_fresh_grading(gross):
+    outcome = apply_penalties(
+        SHEET_PENALTIES,
+        {
+            "p1": {"applied": True, "reason": "Kardinalfehler"},
+            "p2": {"applied": True, "points": 2.5, "reason": "Stil"},
+        },
+    )
+    stored = grade_with_penalties(_sheet(), gross, 100, None, outcome)
+    fresh = grade_with_penalties(_sheet(), gross, 100, UEBUNG, outcome)
+    assert regrade_with_penalties(_sheet(), stored, 100, UEBUNG) == fresh
+    # And back: nothing of the first key is left over.
+    assert regrade_with_penalties(_sheet(), fresh, 100, None) == stored
+
+
+def test_a_regrade_under_the_same_key_changes_nothing():
+    outcome = apply_penalties(SHEET_PENALTIES, {"p1": {"applied": True, "reason": "r"}})
+    stored = grade_with_penalties(_sheet(), 88, 100, None, outcome)
+    assert regrade_with_penalties(_sheet(), stored, 100, None) == stored
+
+
+def test_a_grading_stored_without_its_step_points_counts_net_plus_deductions():
+    details = {"total_score": 60, "penalty_points": 5, "knockout": True}
+    result = regrade_with_penalties(_sheet(), details, 100)
+    assert result["gross_score"] == 65
+    assert result["total_score"] == 49.5
+    assert result["penalty_points"] == 15.5
