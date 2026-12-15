@@ -3359,4 +3359,8 @@ exams with their own dates.
     off, 404 `feature_disabled` while off). A stored schedule is enforced
     whatever the flag says.
   - Project exports carry the schedule as top-level task fields; nested
-    and full imports restore it.
+    and full imports restore it while `task_schedules` is on for the
+    importing user. While it is off, an imported task inherits the
+    project's window and limit, and the result lists each task whose
+    schedule was left out under `skipped_task_schedules` (`source_task_id`
+    and `title`; in `statistics` for a full import).

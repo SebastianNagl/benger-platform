@@ -619,6 +619,16 @@ export function ProjectListTable({
           'warning',
         )
       }
+      const skippedSchedules =
+        result.statistics?.skipped_task_schedules?.length || 0
+      if (skippedSchedules > 0) {
+        addToast(
+          t('projects.list.importSkippedTaskSchedules', {
+            count: skippedSchedules,
+          }),
+          'warning',
+        )
+      }
 
       // Clear file input
       if (fileInputRef.current) {

@@ -684,6 +684,7 @@
       "importTargetCancel": "Abbrechen",
       "importStats": " - {tasks} Aufgaben, {annotations} Annotationen, {generations} Generierungen, {evaluations} Evaluationsläufe, {rows} bewertete Zeilen",
       "importSkippedAnnotations": "{count} Antworten wurden nicht importiert: Ihre Verfasser sind hier unbekannt und wurden deinem Konto zugeordnet, das pro Aufgabe nur eine aktive Antwort halten kann. Lege die Nutzer vor dem Import mit derselben E-Mail-Adresse an.",
+      "importSkippedTaskSchedules": "{count} Aufgaben hatten einen eigenen Zeitplan, der nicht übernommen wurde, weil Zeitpläne pro Aufgabe für dich nicht freigeschaltet sind: Für sie gelten Bearbeitungszeitraum und Bearbeitungszeit des Projekts.",
       "importSuccess": "\"{title}\" erfolgreich importiert{stats} ({time}s)",
       "importAlreadyImported": "Diese Datei wurde am {date} bereits als „{title}“ importiert. Es wurde kein neues Projekt angelegt; das vorhandene wird geöffnet.",
       "importFailed": "Import des Projekts fehlgeschlagen",

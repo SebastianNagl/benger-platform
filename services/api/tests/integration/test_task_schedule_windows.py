@@ -593,6 +593,45 @@ async def test_guards_without_task_windows_keep_the_project_rule(async_test_db):
     assert await task_window_filter_async(db, w.annotator, w.project) is None
 
 
+@pytest.mark.integration
+def test_evaluation_run_checks_only_the_tasks_it_names(client, test_db):
+    """A public CONTRIBUTOR visitor passes the launch gate without being an
+    editor, so the window guard applies: a run over the whole project is
+    refused while one task is closed, a run naming only the open task is not."""
+    from unittest.mock import MagicMock, patch
+
+    w = _sync_world(test_db, "none")
+    w.project.is_public = True
+    w.project.public_role = "CONTRIBUTOR"
+    visitor = _user()
+    test_db.add(visitor)
+    test_db.commit()
+    body = {
+        "project_id": w.project.id,
+        "evaluation_configs": [{
+            "id": "cfg-bleu", "metric": "bleu", "prediction_fields": ["loesung"],
+            "reference_fields": ["sachverhalt"], "enabled": True,
+        }],
+    }
+    with _as_user(visitor), patch(
+        "routers.evaluations.multi_field.run.celery_app.send_task",
+        MagicMock(return_value=MagicMock(id="celery-run")),
+    ), patch(
+        "routers.evaluations.multi_field.run.resolve_user_org_for_project",
+        return_value=None,
+    ):
+        r = client.post("/api/evaluations/run", json=body)
+        assert r.status_code == 403 and _code(r) == "task_window_upcoming", r.text
+        r = client.post(
+            "/api/evaluations/run", json={**body, "task_ids": [w.tasks["closed"].id]}
+        )
+        assert r.status_code == 403 and _code(r) == "task_window_closed", r.text
+        r = client.post(
+            "/api/evaluations/run", json={**body, "task_ids": [w.tasks["open"].id]}
+        )
+        assert r.status_code == 200, r.text
+
+
 # ── participant grants ──────────────────────────────────────────────────────
 
 
@@ -900,12 +939,18 @@ def _schedules_by_title(db, project_id):
 
 
 @pytest.mark.integration
+@pytest.mark.parametrize("flag_on", [True, False], ids=["flag_on", "flag_off"])
 @pytest.mark.parametrize("fmt", ["nested", "comprehensive", "ndjson"])
-def test_export_and_import_carry_the_schedule(test_db, fmt):
+def test_export_and_import_carry_the_schedule(test_db, fmt, flag_on):
+    """With task_schedules on for the importer the schedule is restored;
+    off, every task inherits the project's values and the result names each
+    task whose schedule was left out."""
     import io
     import json
 
     from export_stream import stream_export_json
+    from feature_flags import TASK_SCHEDULES
+    from feature_flags.scope import flag_scope
     from import_stream import run_full_project_import, run_nested_import
     from routers.projects._export_stream import (
         stream_comprehensive_project_data_json,
@@ -917,27 +962,43 @@ def test_export_and_import_carry_the_schedule(test_db, fmt):
     w.tasks["open"].time_limit_seconds = 5400
     w.tasks["inherit"].time_limit_mode = "own"  # own, no limit
     test_db.commit()
-    expected = _schedules_by_title(test_db, w.project.id)
-    assert expected["Klausur open"][0] == "own"
+    exported_schedules = _schedules_by_title(test_db, w.project.id)
+    assert exported_schedules["Klausur open"][0] == "own"
+    # Every task of the world carries an own window or an own limit.
+    with_schedule = {(t.id, t.title) for t in w.tasks.values()}
 
-    if fmt == "nested":
-        exported = json.loads("".join(stream_export_json(test_db, w.project.id, None, {})))
-        target = Project(
-            id=str(uuid.uuid4()), title="Ziel", created_by=w.owner.id, kind="exam",
-            label_config=EXAM_CONFIG,
-        )
-        test_db.add(target)
-        test_db.commit()
-        run_nested_import(
-            test_db, target.id,
-            io.BytesIO(json.dumps({"data": exported["tasks"]}).encode("utf-8")),
-            w.owner.id,
-        )
-        target_id = target.id
+    with flag_scope({TASK_SCHEDULES: flag_on}):
+        if fmt == "nested":
+            exported = json.loads("".join(stream_export_json(test_db, w.project.id, None, {})))
+            target = Project(
+                id=str(uuid.uuid4()), title="Ziel", created_by=w.owner.id, kind="exam",
+                label_config=EXAM_CONFIG,
+            )
+            test_db.add(target)
+            test_db.commit()
+            result = run_nested_import(
+                test_db, target.id,
+                io.BytesIO(json.dumps({"data": exported["tasks"]}).encode("utf-8")),
+                w.owner.id,
+            )
+            target_id = target.id
+            skipped = result["skipped_task_schedules"]
+        else:
+            gen = (
+                stream_export_ndjson if fmt == "ndjson"
+                else stream_comprehensive_project_data_json
+            )
+            text = "".join(gen(test_db, w.project.id))
+            result = run_full_project_import(
+                test_db, io.BytesIO(text.encode("utf-8")), w.owner.id
+            )
+            target_id = result["project_id"]
+            skipped = result["statistics"]["skipped_task_schedules"]
+
+    imported = _schedules_by_title(test_db, target_id)
+    if flag_on:
+        assert imported == exported_schedules
+        assert skipped == []
     else:
-        gen = stream_export_ndjson if fmt == "ndjson" else stream_comprehensive_project_data_json
-        text = "".join(gen(test_db, w.project.id))
-        target_id = run_full_project_import(
-            test_db, io.BytesIO(text.encode("utf-8")), w.owner.id
-        )["project_id"]
-    assert _schedules_by_title(test_db, target_id) == expected
+        assert imported == {title: (None,) * 5 for title in exported_schedules}
+        assert {(s["source_task_id"], s["title"]) for s in skipped} == with_schedule

@@ -684,6 +684,7 @@
       "importTargetCancel": "Cancel",
       "importStats": " - {tasks} tasks, {annotations} annotations, {generations} generations, {evaluations} evaluation runs, {rows} evaluated rows",
       "importSkippedAnnotations": "{count} answers were not imported: their authors are unknown here and were mapped to your account, which can hold only one active answer per task. Create the users with the same email address before importing.",
+      "importSkippedTaskSchedules": "{count} tasks carried their own schedule, which was not applied because per-task schedules are not enabled for you: they use the project's access window and time limit.",
       "importSuccess": "Successfully imported \"{title}\"{stats} ({time}s)",
       "importAlreadyImported": "This file was already imported as \"{title}\" on {date}. No new project was created; the existing one opens.",
       "importFailed": "Failed to import project",

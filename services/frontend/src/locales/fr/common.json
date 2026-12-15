@@ -684,6 +684,7 @@
       "importTargetCancel": "Annuler",
       "importStats": " - {tasks} tâches, {annotations} annotations, {generations} générations, {evaluations} évaluations, {rows} lignes évaluées",
       "importSkippedAnnotations": "{count} réponses n'ont pas été importées : leurs auteurs sont inconnus ici et ont été associés à votre compte, qui ne peut détenir qu'une seule réponse active par tâche. Créez les utilisateurs avec la même adresse e-mail avant l'import.",
+      "importSkippedTaskSchedules": "{count} tâches avaient leur propre calendrier, qui n'a pas été appliqué car les calendriers par tâche ne sont pas activés pour vous : elles utilisent la période d'accès et la durée limite du projet.",
       "importSuccess": "« {title} » importé avec succès{stats} ({time} s)",
       "importAlreadyImported": "Ce fichier a déjà été importé sous le nom « {title} » le {date}. Aucun nouveau projet n'a été créé ; le projet existant s'ouvre.",
       "importFailed": "Échec de l'import du projet",

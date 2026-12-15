@@ -85,7 +85,10 @@ The flag only gates setting a schedule. A schedule already stored is
 enforced on every platform endpoint whatever the flag says, so switching it
 off never opens a task early. It stays off until the extension packages
 honour per-task schedules too (their timer, auto-submit and student exam
-views still read the project's values).
+views still read the project's values). For the same reason an import
+restores a task's schedule only while the flag is on for the importing
+user; off, the task inherits the project's values and the import result
+lists it under `skipped_task_schedules`.
 
 ## `variant_experiments`
 

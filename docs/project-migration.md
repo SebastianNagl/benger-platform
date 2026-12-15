@@ -321,7 +321,12 @@ A task's own schedule travels the same way, as the top-level fields
 `time_limit_seconds` (null modes inherit the project's access window and time
 limit). An import keeps a valid schedule and lets a row with an unknown mode,
 an unreadable or inverted window or a non-positive limit inherit the
-project's values instead of failing.
+project's values instead of failing. The schedule is only restored while the
+feature flag `task_schedules` is on for the importing user; while it is off,
+every imported task inherits the project's access window and time limit, and
+the import result lists each task whose schedule was left out under
+`skipped_task_schedules` (its `source_task_id` and `title`; in `statistics`
+for a full import, where the project list also shows a warning).
 
 ### Merge Import (results back into an existing project)
 

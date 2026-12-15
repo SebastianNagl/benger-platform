@@ -236,9 +236,10 @@ def run_evaluation(
         # Timed access window: the access group can only run evaluations while
         # the window is open (editors exempt). The launch gate above still
         # admits public CONTRIBUTOR visitors, who are not editors, so this
-        # gate is load-bearing here. No-op without a window. A run covers
-        # every task, so with per-task windows each task's window must be open.
-        enforce_tasks_write_window(db, current_user, project)
+        # gate is load-bearing here. No-op without a window. With per-task
+        # windows every task the run touches (task_ids, else every task of the
+        # project) must be open.
+        enforce_tasks_write_window(db, current_user, project, request.task_ids or None)
 
         # Organization context for API key resolution (Issue #1180): the
         # default rule, or the payer the caller picked among their options.
