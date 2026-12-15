@@ -498,8 +498,8 @@ describe('ProjectCreationWizard — draft mode', () => {
       expect.objectContaining({
         projectId: 'p1',
         tasks: [
-          { id: 't1', rowIndex: 0, status: 'created' },
-          { id: 't2', rowIndex: 1, status: 'created' },
+          { id: 't1', rowIndex: 0, rowId: null, status: 'created' },
+          { id: 't2', rowIndex: 1, rowId: null, status: 'created' },
         ],
       }),
     )
@@ -566,6 +566,12 @@ describe('ProjectCreationWizard — draft mode', () => {
       { sachverhalt: 'Fall 1 (neu)' },
       expect.stringMatching(/^[0-9a-f]{64}$/),
       {},
+      {
+        rowIndex: 0,
+        innerId: 1,
+        title: null,
+        dataHash: expect.stringMatching(/^[0-9a-f]{64}$/),
+      },
     )
     expect(projectsAPI().bulkDeleteTasks).toHaveBeenCalledWith('p1', ['t2'])
     expect(projectsAPI().runNestedImportJob).not.toHaveBeenCalled()
