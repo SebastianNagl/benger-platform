@@ -282,3 +282,31 @@ async def test_cancelled_and_reference_answers_rank_nobody(async_test_client, as
     assert body["total"] == 0
     assert body["tasks"] == []
     assert body["default_task_id"] is None
+
+
+async def test_share_members_see_each_other_as_before(async_test_client, async_test_db):
+    """Share members keep the names they opted into by joining: another
+    member shows by real name when they turned their pseudonym off, by
+    pseudonym otherwise, with the account id, as before core 2.126. Only
+    the submitters who never joined are masked."""
+    db = async_test_db
+    owner = await _user(db, name="Owner")
+    named = await _user(db, name="Nora Named", pseudonym="Stiller See", use_pseudonym=False)
+    aliased = await _user(db, name="Paul Pseudo", pseudonym="Kühler Wind")
+    outsider = await _user(db, name="Olga Outside", pseudonym="Leiser Bach", use_pseudonym=False)
+    exam = await _make_exam(db, owner)
+    await _join(async_test_client, owner, named, exam)
+    await _join(async_test_client, owner, aliased, exam)
+    task = await _task(db, exam, 1)
+    await _submit(db, exam, task, named, 0.9)
+    await _submit(db, exam, task, aliased, 0.6)
+    await _submit(db, exam, task, outsider, 0.3)
+
+    body = await _board(async_test_client, aliased, exam)
+    assert [(r["user_id"], r["display_name"], r["is_current_user"]) for r in body["leaderboard"]][:2] == [
+        (named.id, "Nora Named", False),
+        (aliased.id, "Kühler Wind", True),
+    ]
+    third = body["leaderboard"][2]
+    assert third["display_name"] == "Leiser Bach"
+    assert third["user_id"].startswith("anon-")
