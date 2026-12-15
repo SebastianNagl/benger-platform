@@ -16,6 +16,7 @@ import {
   rowHash,
   serializeWizardState,
   sha256Hex,
+  wizardRowInnerId,
 } from '../draftSync'
 import { INITIAL_WIZARD_DATA } from '../types'
 
@@ -193,6 +194,23 @@ describe('planTaskSync', () => {
     expect(plan.create.map((r) => r.index)).toEqual([0])
   })
 
+  it('replaces a row that carries a title in place instead of re-importing it', () => {
+    const titled = hashRows([{ data: { sv: 'Fall 1' }, title: 'Neu' }])
+    const plan = planTaskSync(titled, [
+      task('t0', 0, rowHash({ data: { sv: 'Fall 1' }, title: 'Alt' })),
+    ])
+    expect(plan.update.map((u) => u.task.id)).toEqual(['t0'])
+    expect(plan.remove).toEqual([])
+    expect(plan.create).toEqual([])
+    // The old draft stored no data hash; its row held only data, so the
+    // content is known to be unchanged when the data alone hashes alike.
+    const dataOnly = planTaskSync(titled, [
+      task('t0', 0, rowHash({ data: { sv: 'Fall 1' } })),
+    ])
+    expect(dataOnly.update[0].dataChanged).toBe(false)
+    expect(plan.update[0].dataChanged).toBe(true)
+  })
+
   it('removes a duplicate task at one position', () => {
     const plan = planTaskSync(rows.slice(0, 1), [
       task('a', 0, rows[0].hash),
@@ -226,6 +244,165 @@ describe('planTaskSync', () => {
   })
 })
 
+describe('planTaskSync with stable row ids', () => {
+  // Rows of the structured exam entry: each carries a stable id in its meta.
+  const exam = (id: string, sv: string, title?: string) => ({
+    data: { sv },
+    meta: { wizard_row_id: id },
+    ...(title === undefined ? {} : { title }),
+  })
+  const sheet = { id: 's', status: 'active', review_state: 'confirmed' }
+  // The draft's tasks as the server lists them after rows were synced.
+  const synced = (rows: ReturnType<typeof hashRows>) =>
+    rows.map((r) =>
+      task(`t-${r.rowId}`, r.index, r.hash, {
+        row_id: r.rowId,
+        data_hash: r.dataHash,
+        sheets: [sheet],
+      }),
+    )
+  const before = hashRows([
+    exam('a', 'Fall A'),
+    exam('b', 'Fall B'),
+    exam('c', 'Fall C'),
+  ])
+
+  it('moves the following tasks when a row is inserted, and keeps their sheets', () => {
+    const rows = hashRows([
+      exam('n', 'Neu'),
+      exam('a', 'Fall A'),
+      exam('b', 'Fall B'),
+      exam('c', 'Fall C'),
+    ])
+    const plan = planTaskSync(rows, synced(before))
+    expect(plan.create.map((r) => r.rowId)).toEqual(['n'])
+    expect(plan.remove).toEqual([])
+    expect(
+      plan.update.map((u) => [u.task.id, u.row.index, u.dataChanged]),
+    ).toEqual([
+      ['t-a', 1, false],
+      ['t-b', 2, false],
+      ['t-c', 3, false],
+    ])
+    // Nothing is set aside, so there is nothing to confirm.
+    expect(affectedTasks(plan)).toEqual([])
+  })
+
+  it('deletes only the removed row and moves the rest up', () => {
+    const rows = hashRows([exam('a', 'Fall A'), exam('c', 'Fall C')])
+    const plan = planTaskSync(rows, synced(before))
+    expect(plan.keep.map((k) => k.task.id)).toEqual(['t-a'])
+    expect(plan.update.map((u) => [u.task.id, u.row.index])).toEqual([
+      ['t-c', 1],
+    ])
+    expect(plan.remove.map((t) => t.id)).toEqual(['t-b'])
+    expect(plan.create).toEqual([])
+    expect(affectedTasks(plan).map((t) => t.id)).toEqual(['t-b'])
+  })
+
+  it('reorders tasks without touching their content', () => {
+    const rows = hashRows([
+      exam('c', 'Fall C'),
+      exam('a', 'Fall A'),
+      exam('b', 'Fall B'),
+    ])
+    const plan = planTaskSync(rows, synced(before))
+    expect(
+      plan.update.map((u) => [u.task.id, u.row.index, u.dataChanged]),
+    ).toEqual([
+      ['t-c', 0, false],
+      ['t-a', 1, false],
+      ['t-b', 2, false],
+    ])
+    expect(plan.create).toEqual([])
+    expect(plan.remove).toEqual([])
+  })
+
+  it('updates a task in place when only its title changed', () => {
+    const titled = hashRows([
+      exam('a', 'Fall A', 'Kaufvertrag'),
+      exam('b', 'Fall B'),
+    ])
+    const tasks = synced(
+      hashRows([exam('a', 'Fall A', 'Alt'), exam('b', 'Fall B')]),
+    )
+    const plan = planTaskSync(titled, tasks)
+    expect(plan.update.map((u) => [u.task.id, u.dataChanged])).toEqual([
+      ['t-a', false],
+    ])
+    expect(plan.remove).toEqual([])
+    expect(plan.create).toEqual([])
+    expect(affectedTasks(plan)).toEqual([])
+  })
+
+  it('names a task whose content changed as setting its sheets aside', () => {
+    const rows = hashRows([
+      exam('a', 'Fall A, neu'),
+      exam('b', 'Fall B'),
+      exam('c', 'Fall C'),
+    ])
+    const plan = planTaskSync(rows, synced(before))
+    expect(plan.update.map((u) => [u.task.id, u.dataChanged])).toEqual([
+      ['t-a', true],
+    ])
+    expect(affectedTasks(plan).map((t) => t.id)).toEqual(['t-a'])
+  })
+
+  it('matches rows with ids by position to the tasks of an older draft', () => {
+    const legacy = hashRows([
+      { data: { sv: 'Fall A' } },
+      { data: { sv: 'Fall B' } },
+    ])
+    const tasks = legacy.map((r) => task(`t${r.index}`, r.index, r.hash))
+    const rows = hashRows([exam('a', 'Fall A', 'Titel'), exam('b', 'Fall B')])
+    const plan = planTaskSync(rows, tasks)
+    expect(
+      plan.update.map((u) => [u.task.id, u.row.rowId, u.dataChanged]),
+    ).toEqual([
+      ['t0', 'a', false],
+      ['t1', 'b', false],
+    ])
+    expect(plan.create).toEqual([])
+    expect(plan.remove).toEqual([])
+  })
+
+  it('never hands a task with one row id to a row with another', () => {
+    const tasks = synced(hashRows([exam('a', 'Fall A')]))
+    const plan = planTaskSync(hashRows([exam('z', 'Fall A')]), tasks)
+    expect(plan.create.map((r) => r.rowId)).toEqual(['z'])
+    expect(plan.remove.map((t) => t.id)).toEqual(['t-a'])
+  })
+
+  it('treats a repeated row id as no id, and imports that row without it', () => {
+    const rows = hashRows([exam('a', 'Fall A'), exam('a', 'Kopie')])
+    expect(rows.map((r) => r.rowId)).toEqual(['a', null])
+    const out = draftImportRows(rows)
+    expect(out[0].meta.wizard_row_id).toBe('a')
+    expect(out[1].meta).not.toHaveProperty('wizard_row_id')
+    // Synced once, the next run is empty (the copy sits at its position).
+    const tasks = [
+      task('t-a', 0, rows[0].hash, { row_id: 'a' }),
+      task('t-copy', 1, rows[1].hash, { row_id: null }),
+    ]
+    expect(planIsEmpty(planTaskSync(rows, tasks))).toBe(true)
+    // Two tasks with one id: the first one keeps it, the other goes.
+    const doubled = planTaskSync(hashRows([exam('a', 'Fall A')]), [
+      task('t1', 0, rows[0].hash, { row_id: 'a' }),
+      task('t2', 1, rows[0].hash, { row_id: 'a' }),
+    ])
+    expect(doubled.keep.map((k) => k.task.id)).toEqual(['t1'])
+    expect(doubled.remove.map((t) => t.id)).toEqual(['t2'])
+  })
+
+  it('carries the row number only for a row without its own string id', () => {
+    const rows = hashRows([
+      exam('a', 'Fall A'),
+      { ...exam('b', 'Fall B'), id: 'task-9' },
+    ])
+    expect(rows.map((r) => wizardRowInnerId(r))).toEqual([1, undefined])
+  })
+})
+
 describe('draftImportRows', () => {
   it('carries the position as id and the hash and position in meta', () => {
     const rows = hashRows([
@@ -237,7 +414,12 @@ describe('draftImportRows', () => {
     expect(out[0]).toEqual({
       id: 1,
       data: { sv: 'A' },
-      meta: { source: 'x', wizard_row_hash: rows[0].hash, wizard_row_index: 0 },
+      meta: {
+        source: 'x',
+        wizard_row_hash: rows[0].hash,
+        wizard_row_index: 0,
+        wizard_data_hash: rowHash({ sv: 'A' }),
+      },
     })
     expect(out[1].id).toBe(2)
     expect(out[2].id).toBe('export-uuid')
