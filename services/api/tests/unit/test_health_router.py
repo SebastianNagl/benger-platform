@@ -198,6 +198,44 @@ class TestHealthRouter:
             app.dependency_overrides.clear()
             server.close()
 
+    @pytest.mark.parametrize("path", ["/health", "/healthz"])
+    def test_probe_routes_never_touch_celery_control_and_stay_fast(self, client, path):
+        """Guard for the probe routes (readiness, liveness, Compose, Traefik):
+        they must never reach the Celery control API, whose inspect ping is a
+        broadcast to every worker that waits out its full timeout, and must
+        answer well under a second. Any use of the control API raises here, so
+        putting a worker ping back on a probe path fails this test; calls are
+        also recorded, since a route may swallow the error and still answer."""
+        import time
+
+        from celery.app.control import Control
+
+        from main import app
+
+        calls = []
+
+        def _forbidden(*args, **kwargs):
+            calls.append(args)
+            raise AssertionError("probe route used the Celery control API")
+
+        self._override_db()
+        try:
+            with patch("celery_client.get_celery_app", side_effect=_forbidden), patch.object(
+                Control, "inspect", _forbidden
+            ), patch.object(Control, "broadcast", _forbidden), patch(
+                # create=True: the guard does not depend on this helper's name.
+                "routers.health._ping_redis", new=AsyncMock(), create=True
+            ):
+                started = time.monotonic()
+                response = client.get(path)
+                elapsed = time.monotonic() - started
+
+            assert calls == [], f"{path} used the Celery control API"
+            assert response.status_code == status.HTTP_200_OK
+            assert elapsed < 1.0, f"{path} took {elapsed:.2f}s"
+        finally:
+            app.dependency_overrides.clear()
+
     def test_health_deep_requires_superadmin(self, client):
         """The deep check broadcasts to every worker: never anonymous."""
         response = client.get("/health/deep")
