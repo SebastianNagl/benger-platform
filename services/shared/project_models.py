@@ -2173,6 +2173,277 @@ for _statement in TASK_RUBRIC_REVIEW_EVENTS_APPEND_ONLY_DDL:
 del _statement
 
 
+#: The ``task_rubrics`` columns a version records, in table order. A change
+#: of any of them (and nothing else: ``generation_metadata``, the generator
+#: provenance and ``updated_at`` are no content) makes a new version.
+TASK_RUBRIC_VERSION_FIELDS = (
+    "title",
+    "criteria",
+    "total_points",
+    "structure",
+    "grade_scale",
+    "source",
+    "status",
+    "review_state",
+    "reviewed_at",
+    "reviewed_by",
+)
+#: The transaction setting that names the person behind a sheet write
+#: (``task_rubric_service.set_rubric_actor``), and the session setting that
+#: names the running deployment (``app_version.postgres_settings``).
+RUBRIC_ACTOR_SETTING = "benger.actor_id"
+APP_VERSION_SETTING = "benger.app_version"
+
+
+class TaskRubricVersion(Base):
+    """One recorded state of a grading sheet (a ``task_rubrics`` row): the
+    content history that makes the change from a generated sheet to the
+    sheet that was cleared for grading measurable.
+
+    Written only by the database: a deferred constraint trigger on
+    ``task_rubrics`` (migration 190, and :data:`TASK_RUBRIC_VERSIONS_DDL` on
+    a schema built from the models) records, when a transaction commits, the
+    committed state of every sheet the transaction inserted or whose
+    :data:`TASK_RUBRIC_VERSION_FIELDS` it updated, unless that state equals
+    the sheet's latest version. A sheet inserted and then activated, or
+    changed and changed back, in one transaction therefore gets one version
+    or none, never a state that was only seen inside the transaction. Every
+    writer is covered (the platform routes, the overlay's routes and its
+    generation worker, imports, raw SQL), without any writer having to call
+    something.
+
+    - ``rubric_id`` is the sheet. It is no foreign key: the history of a
+      sheet that is deleted (a discarded candidate) is kept; the project and
+      task cascades still remove it.
+    - ``version`` counts the recorded states of one sheet from 1;
+      ``change`` is ``"created"`` (the first state of a sheet created after
+      migration 190), ``"updated"``, or ``"backfill"`` (the state migration
+      190 found; earlier states were not kept). ``changed_fields`` lists the
+      fields that differ from the previous version (``None`` on the first).
+    - ``lineage_root_id`` is the sheet an edit chain started from: an edit
+      of a sheet that already graded answers makes a clone
+      (``generation_metadata.cloned_from``), which inherits the lineage of
+      the sheet it was cloned from; ``cloned_from`` is that sheet.
+    - ``actor_id`` is who made the change: the transaction setting
+      :data:`RUBRIC_ACTOR_SETTING`, which ``task_rubric_service`` sets when
+      the caller names the person; without it the creator of a new sheet
+      (``created_by``) or, for a change of the check, the checker
+      (``reviewed_by``). ``actor_source`` says which of the three
+      (``"session"``, ``"created_by"``, ``"reviewed_by"``), so an
+      attribution that is only inferred can be told apart; both are NULL
+      when nobody is known, and an id that is no user is not stored.
+    - ``app_version`` is the deployment that wrote the change (the session
+      setting :data:`APP_VERSION_SETTING`, see ``app_version``).
+
+    Append-only: a ``BEFORE UPDATE`` trigger refuses every UPDATE except
+    setting ``actor_id`` and/or ``reviewed_by`` to NULL (their ``ON DELETE SET
+    NULL`` actions). DELETE stays allowed (project and task cascades).
+    """
+
+    __tablename__ = "task_rubric_versions"
+
+    id = Column(BigInteger, sa.Identity(always=False), primary_key=True)
+    rubric_id = Column(String, nullable=False)
+    task_id = Column(
+        String, ForeignKey("tasks.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    project_id = Column(
+        String, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    lineage_root_id = Column(String, nullable=False, index=True)
+    cloned_from = Column(String, nullable=True)
+    version = Column(Integer, nullable=False)
+    # 'created' | 'updated' | 'backfill'
+    change = Column(String(16), nullable=False)
+    changed_fields = Column(JSONB, nullable=True)
+
+    # The content of the sheet in this version (TASK_RUBRIC_VERSION_FIELDS).
+    title = Column(String, nullable=True)
+    criteria = Column(JSONB, nullable=True)
+    total_points = Column(Float, nullable=True)
+    structure = Column(JSONB, nullable=True)
+    grade_scale = Column(JSONB, nullable=True)
+    source = Column(String(16), nullable=True)
+    status = Column(String(16), nullable=True)
+    review_state = Column(String(16), nullable=True)
+    reviewed_at = Column(DateTime(timezone=True), nullable=True)
+    reviewed_by = Column(String, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+
+    actor_id = Column(String, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    # 'session' | 'created_by' | 'reviewed_by'
+    actor_source = Column(String(16), nullable=True)
+    app_version = Column(String(128), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (
+        sa.UniqueConstraint("rubric_id", "version", name="uq_task_rubric_versions_rubric_version"),
+        sa.Index("ix_task_rubric_versions_project_created", "project_id", "created_at"),
+    )
+
+
+# The trigger function that records the versions. Migration 190 runs the
+# same statements (kept verbatim there; a migration never imports the
+# models); a schema built with ``Base.metadata.create_all`` (the test
+# databases) gets them through the ``after_create`` listener below. It runs
+# deferred, at commit, so it reads the row as committed instead of the row
+# the queued event saw.
+TASK_RUBRIC_VERSIONS_RECORD_FUNCTION = """
+CREATE OR REPLACE FUNCTION task_rubric_versions_record() RETURNS trigger AS $fn$
+DECLARE
+    cur record;
+    prev record;
+    has_prev boolean;
+    next_version integer := 1;
+    changed jsonb := '[]'::jsonb;
+    parent text;
+    root text;
+    actor text;
+    actor_from text;
+BEGIN
+    SELECT * INTO cur FROM task_rubrics WHERE id = NEW.id;
+    IF NOT FOUND THEN
+        RETURN NULL;
+    END IF;
+    IF jsonb_typeof(cur.generation_metadata::jsonb) = 'object' THEN
+        parent := NULLIF(cur.generation_metadata::jsonb ->> 'cloned_from', '');
+    END IF;
+    SELECT * INTO prev FROM task_rubric_versions
+     WHERE rubric_id = cur.id ORDER BY version DESC LIMIT 1;
+    has_prev := FOUND;
+    IF has_prev THEN
+        IF cur.title IS DISTINCT FROM prev.title THEN
+            changed := changed || '["title"]'::jsonb;
+        END IF;
+        IF cur.criteria::jsonb IS DISTINCT FROM prev.criteria THEN
+            changed := changed || '["criteria"]'::jsonb;
+        END IF;
+        IF cur.total_points IS DISTINCT FROM prev.total_points THEN
+            changed := changed || '["total_points"]'::jsonb;
+        END IF;
+        IF cur.structure::jsonb IS DISTINCT FROM prev.structure THEN
+            changed := changed || '["structure"]'::jsonb;
+        END IF;
+        IF cur.grade_scale::jsonb IS DISTINCT FROM prev.grade_scale THEN
+            changed := changed || '["grade_scale"]'::jsonb;
+        END IF;
+        IF cur.source IS DISTINCT FROM prev.source THEN
+            changed := changed || '["source"]'::jsonb;
+        END IF;
+        IF cur.status IS DISTINCT FROM prev.status THEN
+            changed := changed || '["status"]'::jsonb;
+        END IF;
+        IF cur.review_state IS DISTINCT FROM prev.review_state THEN
+            changed := changed || '["review_state"]'::jsonb;
+        END IF;
+        IF cur.reviewed_at IS DISTINCT FROM prev.reviewed_at THEN
+            changed := changed || '["reviewed_at"]'::jsonb;
+        END IF;
+        IF cur.reviewed_by IS DISTINCT FROM prev.reviewed_by THEN
+            changed := changed || '["reviewed_by"]'::jsonb;
+        END IF;
+        IF changed = '[]'::jsonb THEN
+            RETURN NULL;
+        END IF;
+        root := prev.lineage_root_id;
+        next_version := prev.version + 1;
+    ELSE
+        IF parent IS NOT NULL THEN
+            SELECT v.lineage_root_id INTO root FROM task_rubric_versions v
+             WHERE v.rubric_id = parent ORDER BY v.version DESC LIMIT 1;
+        END IF;
+        root := COALESCE(root, parent, cur.id);
+    END IF;
+
+    actor := NULLIF(current_setting('benger.actor_id', true), '');
+    actor_from := 'session';
+    IF actor IS NULL THEN
+        IF NOT has_prev THEN
+            actor := cur.created_by;
+            actor_from := 'created_by';
+        ELSIF changed ?| ARRAY['review_state', 'reviewed_at', 'reviewed_by'] THEN
+            actor := cur.reviewed_by;
+            actor_from := 'reviewed_by';
+        END IF;
+    END IF;
+    IF actor IS NOT NULL AND NOT EXISTS (SELECT 1 FROM users WHERE id = actor) THEN
+        actor := NULL;
+    END IF;
+    IF actor IS NULL THEN
+        actor_from := NULL;
+    END IF;
+
+    INSERT INTO task_rubric_versions (
+        rubric_id, task_id, project_id, lineage_root_id, cloned_from, version, change,
+        changed_fields, title, criteria, total_points, structure, grade_scale, source,
+        status, review_state, reviewed_at, reviewed_by, actor_id, actor_source, app_version
+    ) VALUES (
+        cur.id, cur.task_id, cur.project_id, root, parent, next_version,
+        CASE WHEN has_prev THEN 'updated' ELSE 'created' END,
+        CASE WHEN has_prev THEN changed END,
+        cur.title, cur.criteria::jsonb, cur.total_points, cur.structure::jsonb,
+        cur.grade_scale::jsonb, cur.source, cur.status, cur.review_state, cur.reviewed_at,
+        cur.reviewed_by, actor, actor_from,
+        NULLIF(current_setting('benger.app_version', true), '')
+    );
+    RETURN NULL;
+END;
+$fn$ LANGUAGE plpgsql
+"""
+# Deferred, so it fires once per queued event at commit; the function reads
+# the committed row and skips a state that is already the latest version.
+# ``CREATE OR REPLACE`` does not exist for constraint triggers, hence the drop.
+TASK_RUBRIC_VERSIONS_RECORD_TRIGGER_DROP = (
+    "DROP TRIGGER IF EXISTS trg_task_rubric_versions_record ON task_rubrics"
+)
+TASK_RUBRIC_VERSIONS_RECORD_TRIGGER = """
+CREATE CONSTRAINT TRIGGER trg_task_rubric_versions_record
+AFTER INSERT OR UPDATE OF title, criteria, total_points, structure, grade_scale, source,
+    status, review_state, reviewed_at, reviewed_by
+ON task_rubrics
+DEFERRABLE INITIALLY DEFERRED
+FOR EACH ROW EXECUTE FUNCTION task_rubric_versions_record()
+"""
+TASK_RUBRIC_VERSIONS_APPEND_ONLY_FUNCTION = """
+CREATE OR REPLACE FUNCTION task_rubric_versions_append_only() RETURNS trigger AS $fn$
+BEGIN
+    IF (to_jsonb(NEW) - 'actor_id' - 'reviewed_by') IS DISTINCT FROM (to_jsonb(OLD) - 'actor_id' - 'reviewed_by')
+       OR (NEW.actor_id IS DISTINCT FROM OLD.actor_id AND NEW.actor_id IS NOT NULL)
+       OR (NEW.reviewed_by IS DISTINCT FROM OLD.reviewed_by AND NEW.reviewed_by IS NOT NULL) THEN
+        RAISE EXCEPTION 'task_rubric_versions is append-only'
+            USING ERRCODE = 'restrict_violation';
+    END IF;
+    RETURN NEW;
+END;
+$fn$ LANGUAGE plpgsql
+"""
+TASK_RUBRIC_VERSIONS_APPEND_ONLY_TRIGGER_DROP = (
+    "DROP TRIGGER IF EXISTS trg_task_rubric_versions_append_only ON task_rubric_versions"
+)
+TASK_RUBRIC_VERSIONS_APPEND_ONLY_TRIGGER = """
+CREATE TRIGGER trg_task_rubric_versions_append_only
+BEFORE UPDATE ON task_rubric_versions
+FOR EACH ROW EXECUTE FUNCTION task_rubric_versions_append_only()
+"""
+TASK_RUBRIC_VERSIONS_DDL = (
+    TASK_RUBRIC_VERSIONS_RECORD_FUNCTION,
+    TASK_RUBRIC_VERSIONS_RECORD_TRIGGER_DROP,
+    TASK_RUBRIC_VERSIONS_RECORD_TRIGGER,
+    TASK_RUBRIC_VERSIONS_APPEND_ONLY_FUNCTION,
+    TASK_RUBRIC_VERSIONS_APPEND_ONLY_TRIGGER_DROP,
+    TASK_RUBRIC_VERSIONS_APPEND_ONLY_TRIGGER,
+)
+# On the metadata, not a table: the trigger lives on ``task_rubrics`` and
+# writes ``task_rubric_versions``, so both must exist first. Every statement
+# is idempotent, as this listener fires on each create_all.
+for _statement in TASK_RUBRIC_VERSIONS_DDL:
+    sa.event.listen(
+        Base.metadata,
+        "after_create",
+        sa.DDL(_statement).execute_if(dialect="postgresql"),
+    )
+del _statement
+
+
 class GradingFeedback(Base):
     """Solver reaction to ONE grading of ONE own submission: thumbs + optional comment.
 

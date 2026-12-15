@@ -765,7 +765,7 @@ async def replace_wizard_draft_task(
     ).scalars().all()
     archived = []
     for rubric in rubrics:
-        await archive_task_rubric(db, rubric, task)
+        await archive_task_rubric(db, rubric, task, actor_id=str(current_user.id))
         archived.append(rubric.id)
     task.data = dict(body.data)
     old_meta = task.meta if isinstance(task.meta, dict) else {}

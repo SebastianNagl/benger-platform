@@ -468,7 +468,10 @@ empty otherwise; it is never replaced by the person running the import. The
 per-task data export carries the same log under `rubric_review_events` next to
 each task's `rubrics`. A merge import leaves the log out. An import into an
 existing project that requires the check (nested or merge) brings an exported
-active sheet that is not confirmed in as a candidate.
+active sheet that is not confirmed in as a candidate. The content history of
+the sheets (`task_rubric_versions`) is not exported: the imported project
+starts its own, as the database records the state each sheet is imported with
+as its first version.
 
 `grading_review_events` holds the review history of the gradings in
 `task_evaluations` (who drafted, edited, checked or released which grading

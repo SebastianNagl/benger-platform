@@ -3087,3 +3087,36 @@ so a metric cell can show what only an overlay can compute.
     `error_message`, `extensions`, ...); `SampleResultsTable` passes it in
     the table cell and in the expanded grid. A renderer written for the
     one-argument form keeps working.
+
+2.124 (2026-12-15): versions of the grading sheets, so the change from a
+generated sheet to the sheet cleared for grading can be measured.
+  - New append-only table `task_rubric_versions`
+    (`project_models.TaskRubricVersion`, migration 190): one row per
+    recorded state of a `task_rubrics` row (title, criteria, total points,
+    structure, Notenschlüssel, source, status and the check columns, listed
+    in `TASK_RUBRIC_VERSION_FIELDS`), with `rubric_id` (no foreign key, so a
+    deleted sheet keeps its history), task and project (cascade),
+    `lineage_root_id` and `cloned_from` (the chain of edit clones),
+    `version` per sheet, `change` (`created`, `updated`, `backfill`),
+    `changed_fields`, `actor_id` with `actor_source` (`session`,
+    `created_by`, `reviewed_by`), `app_version` and `created_at`.
+  - A deferred constraint trigger on `task_rubrics` writes it at commit for
+    every writer, overlays and their workers included, without any call:
+    one version per sheet and transaction, of the committed state, none
+    when that state equals the latest version (so `generation_metadata`
+    writes and changes undone in the same transaction record nothing).
+    Migration 190 backfills the current state of every existing sheet as
+    version 1 with `change = 'backfill'`.
+  - `task_rubric_service.set_rubric_actor(db, actor_id)` and
+    `set_rubric_actor_sync(db, actor_id)` name the person behind the sheet
+    writes of the current transaction (the transaction setting
+    `benger.actor_id`, `RUBRIC_ACTOR_SETTING`). `create_task_rubric` and
+    `edit_task_rubric` call it with their `actor_id`;
+    `activate_task_rubric` and `archive_task_rubric` take a new optional
+    keyword `actor_id` for the same. An overlay route that writes sheets by
+    other means calls it before its writes; without it a version names the
+    creator of a new sheet or the checker of a changed check, or nobody.
+  - `app_version.postgres_options()` / `postgres_server_settings()`: the
+    api and worker engines put the deployed version on every connection as
+    the session setting `benger.app_version` (`APP_VERSION_SETTING`), which
+    the trigger stores.

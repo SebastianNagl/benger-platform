@@ -50,3 +50,13 @@ def test_env_overrides(monkeypatch):
     )
     assert "-c idle_in_transaction_session_timeout=0" in database.connect_args["options"]
     assert "-c lock_timeout=30000" in database.connect_args["options"]
+
+
+def test_the_deployed_version_is_a_session_setting(monkeypatch):
+    """Rows a database trigger writes (task_rubric_versions) read the version
+    from the session setting benger.app_version."""
+    database = _load_database(monkeypatch, BENGER_APP_VERSION="v2026.12.15-abc-def")
+    assert database.connect_args["options"].endswith(" -c benger.app_version=v2026.12.15-abc-def")
+    monkeypatch.delenv("BENGER_APP_VERSION")
+    database = _load_database(monkeypatch)
+    assert "benger.app_version" not in database.connect_args["options"]

@@ -58,6 +58,16 @@ WORKER_APPLICATION_NAME = "benger-workers"
 IDLE_IN_TX_TIMEOUT_MS = _env_ms("WORKER_IDLE_IN_TX_TIMEOUT_MS", 30 * 60 * 1000)
 LOCK_TIMEOUT_MS = _env_ms("WORKER_LOCK_TIMEOUT_MS", 30 * 1000)
 
+# The deployed version as the session setting benger.app_version, which the
+# rows a database trigger writes record (task_rubric_versions.app_version).
+# A process without the shared modules on its path (a bare script) sets none.
+try:
+    from app_version import postgres_options
+except ImportError:  # pragma: no cover - the workers always have /shared
+    def postgres_options() -> str:
+        return ""
+
+
 # TCP keepalives prevent K8s/NAT from dropping idle connections during
 # long-running LLM generation (thinking models can take 2-4+ minutes).
 connect_args = {
@@ -70,6 +80,7 @@ connect_args = {
     "options": (
         f"-c idle_in_transaction_session_timeout={IDLE_IN_TX_TIMEOUT_MS} "
         f"-c lock_timeout={LOCK_TIMEOUT_MS}"
+        + postgres_options()
     ),
 }
 
