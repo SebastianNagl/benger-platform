@@ -466,7 +466,9 @@ current score, else the current score of another config of the group, whose
 and works out the current scores from the rows themselves.
 
 `task_rubrics` holds the grading sheets (Bewertungsbogen) with their check
-(`review_state`, `reviewed_at`, `reviewed_by`), and `task_rubric_review_events`
+(`review_state`, `reviewed_at`, `reviewed_by`) and their optional penalty
+lines (`penalties`; the import leaves out lines that break the contract of
+`services/shared/rubric_penalties.py`, with a warning), and `task_rubric_review_events`
 their edit and check log; that key only appears when the project has a log,
 and the project's `rubric_review_required` switch travels in `project`. The
 import points every log entry at the imported task and sheet, and the

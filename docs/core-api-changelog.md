@@ -3223,3 +3223,43 @@ a task or sets its grading sheets aside (no migration).
     `kept`. `wizardDraftsAPI.replaceTask` takes an optional sixth argument
     `{rowIndex, innerId, title, dataHash}`; `WizardDraftTask` gains
     `title`, `row_id` and `data_hash`.
+
+2.128 (2026-12-15): penalty lines on grading sheets: a mistake that deducts
+points and/or fails the exam when a grader applies it.
+  - New nullable JSONB column `task_rubrics.penalties` (migration 192),
+    `{"version": 1, "lines": [...]}`; each line has `key` (stable, `p<n>`
+    when the writer gives none), `text`, `points` (0 or more, half points),
+    `mode` (`fixed`: exactly `points`; `up_to`: the grader picks 0 to
+    `points`), `knockout`, an optional `boundary` (where the line does not
+    apply) and `hints`. A line deducts points or is a knockout or both.
+    NULL, the default, means no penalties; no list of mistakes is built in.
+    The AI judge never reads the column.
+  - New shared module `rubric_penalties`: `validate_penalties`,
+    `normalize_penalties`, `penalties_equal`, `penalties_without_guidance`,
+    `apply_penalties(document, decisions)` (checks a grader's decisions per
+    line key: `applied`, the points of an `up_to` line, a `reason` for every
+    applied line, optional `evidence` and `source` `human` or `ai`; raises
+    `PenaltyApplicationError`) and `grade_with_penalties(rubric,
+    gross_points, fallback_total, project_config, outcome)`, which returns
+    the grading fields `gross_score`, `penalty_points`, `total_score` (net:
+    gross minus the applied points, at least 0), `knockout`, `grade_points`,
+    `passed`, `grade_scale_source` and `penalties`. A knockout caps the
+    grade at one below the pass grade (`min(grade, pass_grade - 1)`, 3 of 18
+    on the standard key) and never passes (`grade_with_knockout`,
+    `knockout_grade_cap`). Writers store these fields in the grading's
+    `details`; `total_score` stays the number the grade is computed from.
+    The module is never imported by `rubric_structure` or the judge modules.
+  - `task_rubric_service.create_task_rubric` takes `penalties`;
+    `edit_task_rubric` takes `penalties` (`None` removes every line). A
+    change of the lines is a content change: a sheet that already graded
+    answers is cloned, and every clone keeps the lines the edit does not
+    change. The platform routes `POST` / `PUT
+    /api/projects/{id}/task-rubrics[/{rubric_id}]` accept and return
+    `penalties` (422 when the lines break the contract); a participant who
+    may see only the outline gets the lines without `boundary` and `hints`.
+  - `task_rubric_versions` records the lines (`penalties` column,
+    `TASK_RUBRIC_VERSION_FIELDS`), and a change of them is a version.
+  - The Notenschlüssel recompute keeps the cap of a grading whose
+    `details.knockout` is true.
+  - Project export and import carry the lines; the import leaves out a
+    document that breaks the contract, with a warning.

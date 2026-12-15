@@ -453,3 +453,74 @@ class TestPerStepEvidenceFields:
         assert (got[0], got[2], got[3]) == (expected[0], expected[2], expected[3])
         assert got_details["scores"] == steps
         assert got_details["total_score"] == 40.0
+
+
+class TestKnockout:
+    """A grading in which a grader applied a knockout penalty
+    (``rubric_penalties``) keeps its cap when the key changes: the grade is
+    recomputed from the net points and capped one below the pass grade, and
+    it never passes."""
+
+    def _knocked_out(self, **details):
+        # 73.5 net points on a 100-point sheet, capped at Notenpunkt 3.
+        stored = {
+            "grade_points": 3,
+            "passed": False,
+            "gross_score": 78.5,
+            "penalty_points": 5,
+            "knockout": True,
+            **details,
+        }
+        metrics = _rubric_lane(**stored)
+        metrics["llm_judge_rubric_grade_points"] = float(stored["grade_points"])
+        metrics["llm_judge_rubric_passed"] = 1.0 if stored["passed"] else 0.0
+        return metrics
+
+    def test_a_key_change_keeps_the_cap(self):
+        metrics = self._knocked_out()
+        assert _plan_row(metrics, False, UEBUNGSKLAUSUR, {"r1": _rubric()}) == (
+            True,
+            None,
+            None,
+            {"project"},
+        )
+
+    def test_a_grade_below_the_cap_is_recomputed_and_stays_failed(self):
+        metrics = self._knocked_out(total_score=12.0)
+        _, updated, row_passed, _ = _plan_row(metrics, False, UEBUNGSKLAUSUR, {"r1": _rubric()})
+        details = updated["llm_judge_rubric"]["details"]
+        assert (details["grade_points"], details["passed"]) == (1, False)
+        assert updated["llm_judge_rubric_grade_points"] == 1.0
+        assert updated["llm_judge_rubric_passed"] == 0.0
+        assert row_passed is False
+
+    def test_a_stored_pass_on_a_knockout_is_corrected(self):
+        """A knocked-out grading somebody stored as passed (or with a grade
+        above the cap) is brought back to the cap."""
+        metrics = self._knocked_out(grade_points=12, passed=True)
+        _, updated, row_passed, _ = _plan_row(metrics, True, UEBUNGSKLAUSUR, {"r1": _rubric()})
+        details = updated["llm_judge_rubric"]["details"]
+        assert (details["grade_points"], details["passed"]) == (3, False)
+        assert row_passed is False
+
+    def test_the_cap_follows_the_new_pass_grade(self):
+        key = copy.deepcopy(STANDARD)
+        key["grade_scale"]["pass_grade"] = 6
+        _, updated, _, _ = _plan_row(self._knocked_out(), False, key, {"r1": _rubric()})
+        assert updated["llm_judge_rubric"]["details"]["grade_points"] == 5
+
+    def test_the_gross_points_and_penalties_are_never_touched(self):
+        metrics = self._knocked_out(total_score=12.0, penalties=[{"key": "p1", "applied": True}])
+        _, updated, _, _ = _plan_row(metrics, False, UEBUNGSKLAUSUR, {"r1": _rubric()})
+        details = updated["llm_judge_rubric"]["details"]
+        assert details["gross_score"] == 78.5
+        assert details["penalty_points"] == 5
+        assert details["total_score"] == 12.0
+        assert details["knockout"] is True
+        assert details["penalties"] == [{"key": "p1", "applied": True}]
+
+    def test_a_grading_without_a_knockout_is_graded_as_before(self):
+        metrics = self._knocked_out(knockout=False)
+        _, updated, row_passed, _ = _plan_row(metrics, False, UEBUNGSKLAUSUR, {"r1": _rubric()})
+        assert updated["llm_judge_rubric"]["details"]["grade_points"] == 12
+        assert row_passed is True

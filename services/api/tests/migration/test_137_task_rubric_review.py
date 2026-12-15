@@ -149,10 +149,13 @@ class TestMigration137Shape:
     def test_downgrade_then_upgrade_rebuilds(self, test_db: Session):
         conn = test_db.get_bind()
         mig = _load()
-        # Migration 190's version trigger watches the check columns, so the
-        # chain steps down through it first, as alembic would.
+        # Migration 190's version trigger (as 192 left it) watches the check
+        # columns, so the chain steps down through both first, as alembic
+        # would.
         versions = _load("190_task_rubric_versions")
+        penalties = _load("192_task_rubric_penalties")
         with _op_context(conn):
+            penalties.downgrade()
             versions.downgrade()
             mig.downgrade()
         assert "task_rubric_review_events" not in inspect(conn).get_table_names()
@@ -165,6 +168,7 @@ class TestMigration137Shape:
         with _op_context(conn):
             mig.upgrade()
             versions.upgrade()
+            penalties.upgrade()
         assert "task_rubric_review_events" in inspect(conn).get_table_names()
         assert "reviewed_by" in _columns(conn, "task_rubrics")
         assert _has_trigger(conn)

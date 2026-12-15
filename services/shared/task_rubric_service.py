@@ -5,12 +5,16 @@ router (``routers/task_rubrics.py``) and the extended overlay (the
 Bewertungsbogen PATCH endpoint, the Vertretbar exam create/content PUT):
 
 - ``create_task_rubric``: validate → normalize → derive ``criteria`` and
-  ``total_points`` from the structure → row (optionally activated).
+  ``total_points`` from the structure → row (optionally activated). The
+  optional penalty lines (``rubric_penalties``) are validated and stored in
+  their own column.
 - ``edit_task_rubric``: a rubric that already scored gradings is never
   rewritten in place — its ``details.rubric_id`` references must keep
   resolving to the instrument the grade was computed against. Such a rubric
   is CLONED (new row carries the edit, old row archived with
-  ``superseded_by``); an unreferenced rubric is edited in place.
+  ``superseded_by``); an unreferenced rubric is edited in place. A change of
+  the outline, the Notenschlüssel or the penalty lines is a content change;
+  the clone keeps whatever the edit does not change, penalties included.
 - ``activate_task_rubric`` / ``archive_task_rubric``: the one-active-per-task
   invariant (``ux_task_rubrics_one_active`` is non-deferred, so demotion is
   flushed before promotion) plus the ``task.data["bewertungsbogen"]`` mirror.
@@ -48,6 +52,7 @@ from sqlalchemy.orm import Session
 
 from grade_scale_history import GRADE_SCALE_KEY, grade_scale_changed
 from project_models import RUBRIC_ACTOR_SETTING, Project, Task, TaskRubric
+from rubric_penalties import normalize_penalties, penalties_equal, validate_penalties
 from rubric_structure import (
     criteria_from_structure,
     grade_scale_applies,
@@ -259,6 +264,16 @@ def _clean_title(title: Any) -> Optional[str]:
     return str(title).strip() or None
 
 
+def _validated_penalties(penalties: Any, errors: List[str]) -> Any:
+    """The stored form of ``penalties`` (``None`` for none), or ``UNSET``
+    when not supplied; violations are appended to ``errors``."""
+    if penalties is UNSET:
+        return UNSET
+    penalty_errors = validate_penalties(penalties)
+    errors.extend(penalty_errors)
+    return None if penalty_errors else normalize_penalties(penalties)
+
+
 def _validated(structure: Any, grade_scale: Any, *, total_fallback: Any = None):
     """``(normalized_structure|None, normalized_scale|None|UNSET, errors)``."""
     errors: List[str] = []
@@ -297,8 +312,12 @@ async def create_task_rubric(
     status: str = "candidate",
     generation_metadata: Optional[Dict[str, Any]] = None,
     origin: Optional[Dict[str, Any]] = None,
+    penalties: Optional[Dict[str, Any]] = None,
 ) -> TaskRubric:
     """Persist a new rubric row from a structure (raises RubricValidationError).
+
+    ``penalties`` is the sheet's optional penalty document
+    (``rubric_penalties``); ``None`` or one without lines stores none.
 
     ``origin`` (where the sheet came from, e.g. ``{"kind": "upload",
     "file_name": ..., "file_sha256": ..., "parser": "table"}`` or
@@ -308,6 +327,7 @@ async def create_task_rubric(
     ``RubricReviewRequired`` before the row is added.
     """
     normalized, scale, errors = _validated(structure, grade_scale)
+    stored_penalties = _validated_penalties(penalties, errors)
     if errors:
         raise RubricValidationError(errors)
     assert normalized is not None
@@ -328,6 +348,7 @@ async def create_task_rubric(
         total_points=float(total_points_from_structure(normalized)),
         structure=normalized,
         grade_scale=None if scale is UNSET else scale,
+        penalties=stored_penalties,
         source=source,
         status="candidate",
         generation_metadata=generation_metadata,
@@ -351,18 +372,21 @@ async def edit_task_rubric(
     structure: Any = UNSET,
     grade_scale: Any = UNSET,
     title: Any = UNSET,
+    penalties: Any = UNSET,
     actor_id: Optional[str],
 ) -> TaskRubric:
     """Apply an edit; returns the row that now carries it (a clone when the
     rubric already scored gradings — callers re-point to ``result.id``).
 
     Omitted fields (``UNSET``) are left alone; ``grade_scale=None`` clears
-    the scale (default table applies); ``title=None`` clears the title.
-    A no-op edit (same structure and scale) never clones.
+    the scale (default table applies); ``title=None`` clears the title;
+    ``penalties=None`` removes every penalty line. A no-op edit (same
+    structure, scale and penalties) never clones.
     """
     normalized, scale, errors = _validated(
         structure, grade_scale, total_fallback=rubric.total_points
     )
+    new_penalties = _validated_penalties(penalties, errors)
     if errors:
         raise RubricValidationError(errors)
     await set_rubric_actor(db, actor_id)
@@ -371,7 +395,10 @@ async def edit_task_rubric(
     current_scale = normalize_grade_scale(rubric.grade_scale) if isinstance(rubric.grade_scale, dict) else None
     scale_changed = scale is not UNSET and scale != current_scale
     title_changed = title is not UNSET and _clean_title(title) != rubric.title
-    content_changed = structure_changed or scale_changed
+    penalties_changed = new_penalties is not UNSET and not penalties_equal(
+        new_penalties, rubric.penalties
+    )
+    content_changed = structure_changed or scale_changed or penalties_changed
 
     if content_changed and await rubric_referenced_by_gradings(db, rubric.id, task.id):
         return await _clone_for_edit(
@@ -380,6 +407,7 @@ async def edit_task_rubric(
             task,
             structure=normalized if structure_changed else UNSET,
             grade_scale=scale if scale_changed else UNSET,
+            penalties=new_penalties if penalties_changed else UNSET,
             title=title,
             actor_id=actor_id,
         )
@@ -402,6 +430,8 @@ async def edit_task_rubric(
             rubric.generation_metadata = metadata
     if scale_changed:
         rubric.grade_scale = scale
+    if penalties_changed:
+        rubric.penalties = new_penalties
     if content_changed and rubric.source == "llm":
         rubric.source = "llm_edited"
     if title_changed:
@@ -423,6 +453,7 @@ async def _clone_for_edit(
     grade_scale: Any,
     title: Any,
     actor_id: Optional[str],
+    penalties: Any = UNSET,
 ) -> TaskRubric:
     old_meta = dict(old.generation_metadata or {})
     clone_meta: Dict[str, Any] = {"cloned_from": old.id}
@@ -436,10 +467,10 @@ async def _clone_for_edit(
         if key in old_meta:
             clone_meta[key] = old_meta[key]
     if structure is UNSET:
-        # Only the Notenschlüssel changed: the rendered texts and the scoring
-        # data written for the outline still describe the clone, as they do
-        # after the same edit in place. Without them the clone would lose
-        # the sheet's alternative solution paths.
+        # Only the Notenschlüssel or the penalty lines changed: the rendered
+        # texts and the scoring data written for the outline still describe
+        # the clone, as they do after the same edit in place. Without them
+        # the clone would lose the sheet's alternative solution paths.
         for key in ("rendered_text", "rendered_text_replace", "checklist_spec"):
             if key in old_meta:
                 clone_meta[key] = old_meta[key]
@@ -471,6 +502,7 @@ async def _clone_for_edit(
         total_points=clone_total,
         structure=clone_structure,
         grade_scale=old.grade_scale if grade_scale is UNSET else grade_scale,
+        penalties=old.penalties if penalties is UNSET else penalties,
         source="human" if old.source == "human" else "llm_edited",
         generator_model_id=old.generator_model_id,
         prompt_key=old.prompt_key,

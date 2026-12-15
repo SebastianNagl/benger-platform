@@ -148,6 +148,7 @@ from serializers import (
 # Shared batch helper extracted alongside the export side. See
 # stream_io/__init__.py for why the package is named stream_io and not io.
 from stream_io.batch_utils import flush_every, stream_array_rows
+from rubric_penalties import normalize_penalties, validate_penalties
 from task_labels import import_task_title
 from task_rubric_service import REVIEW_STATE_CONFIRMED
 from user_display import masked_name
@@ -1150,6 +1151,7 @@ def run_nested_import(
                         if isinstance(rub_data.get("grade_scale"), dict)
                         else None
                     ),
+                    penalties=_imported_penalties(rub_data, f"[import {project_id}]"),
                     source=rub_data.get("source") or "llm",
                     generator_model_id=rub_data.get("generator_model_id"),
                     prompt_key=rub_data.get("prompt_key"),
@@ -2444,6 +2446,7 @@ def _insert_task_rubric(ctx: _FullImportContext, rubric_data: dict) -> None:
                 if isinstance(rubric_data.get("grade_scale"), dict)
                 else None
             ),
+            penalties=_imported_penalties(rubric_data, f"[import {ctx.new_project_id}]"),
             source=rubric_data.get("source") or "llm",
             generator_model_id=rubric_data.get("generator_model_id"),
             prompt_key=rubric_data.get("prompt_key"),
@@ -2461,6 +2464,28 @@ def _insert_task_rubric(ctx: _FullImportContext, rubric_data: dict) -> None:
         )
     )
     ctx.imported_rubric_ids.append(new_id)
+
+
+def _imported_penalties(rubric_data: dict, where: str) -> Optional[dict]:
+    """The penalty lines of an exported sheet in their stored form.
+
+    Unlike the outline, which is imported as exported, the lines are
+    validated: the graders apply them and the grade is computed from them,
+    so a document that breaks the contract (a hand-edited export) is left
+    out, with a warning, rather than stored. ``None`` when the sheet has
+    none (every export before the column existed).
+    """
+    penalties = rubric_data.get("penalties")
+    if penalties is None:
+        return None
+    errors = validate_penalties(penalties)
+    if errors:
+        logger.warning(
+            f"{where} sheet {rubric_data.get('id')!r}: dropping its penalty lines, "
+            f"which break the contract: {'; '.join(errors)}"
+        )
+        return None
+    return normalize_penalties(penalties)
 
 
 def _activation_needs_check(review_required: bool, rubric_data: dict) -> bool:

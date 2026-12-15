@@ -37,6 +37,15 @@ project.evaluation_config)`` — the exact call every writer makes
 (``workers/evaluation/{cell,judge}_evaluator.py``, the extended Korrektur
 grader), so a recomputed row is bit-identical to a freshly graded one.
 
+Penalties (``rubric_penalties``): a grading with penalties stores its net
+points as ``total_score``, so the grade is recomputed from them, and one in
+which a grader applied a knockout (``details.knockout`` true) keeps its grade
+capped one below the new key's pass grade and never passes
+(``rubric_penalties.grade_with_knockout``, the call the penalty writers make).
+Without the cap a key change would quietly turn a failed exam into a pass.
+``gross_score``, ``penalty_points`` and the applied lines are what the grader
+decided and are never rewritten.
+
 What is written back, per row:
 
 * ``details.grade_points``
@@ -79,7 +88,8 @@ from sqlalchemy.orm.attributes import flag_modified
 from grade_scale_history import latest_grade_scale_change, mark_recomputed
 from models import EvaluationRun, TaskEvaluation, User
 from project_models import Project, TaskRubric
-from rubric_structure import grade_for_rubric, grade_scale_is_default
+from rubric_penalties import grade_with_knockout
+from rubric_structure import grade_scale_is_default
 from run_metrics_aggregate import aggregate_runs_metrics_from_db
 
 logger = logging.getLogger(__name__)
@@ -218,7 +228,13 @@ def _plan_row(
             continue
         points, fallback_total = measured
         rubric = rubrics.get(details.get("rubric_id"))
-        grade, passed, source = grade_for_rubric(rubric, points, fallback_total, project_config)
+        grade, passed, source = grade_with_knockout(
+            rubric,
+            points,
+            fallback_total,
+            project_config,
+            knockout=details.get("knockout") is True,
+        )
         sources.add(source)
         graded_keys.append(key)
         passed_by_key[key] = passed
