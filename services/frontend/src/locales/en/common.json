@@ -1685,6 +1685,11 @@
       "confirmSkip": "Are you sure you want to skip this task?",
       "taskSkipped": "Task skipped successfully",
       "taskLabel": "Task {id}",
+      "titleEdit": "Edit title",
+      "titleSave": "Save title",
+      "titleCancel": "Cancel",
+      "titleSaved": "Title saved",
+      "titleSaveFailed": "The title could not be saved",
       "annotationCount": "This task has {count} annotation(s).",
       "loadFailed": "Failed to load task",
       "noAnnotationsAvailable": "No annotations available for this task",
@@ -6222,7 +6227,8 @@
       "created": "Created",
       "view": "View",
       "edit": "Edit",
-      "rubrics": "Grading sheets"
+      "rubrics": "Grading sheets",
+      "title": "Title"
     },
     "rubrics": {
       "checked": "checked",

@@ -148,6 +148,7 @@ from serializers import (
 # Shared batch helper extracted alongside the export side. See
 # stream_io/__init__.py for why the package is named stream_io and not io.
 from stream_io.batch_utils import flush_every, stream_array_rows
+from task_labels import import_task_title
 from task_rubric_service import REVIEW_STATE_CONFIRMED
 from user_display import masked_name
 import variant_designs as _vd
@@ -1013,11 +1014,15 @@ def run_nested_import(
         rubrics_to_import = []
         review_events_to_import = []
         original_task_id = None
+        task_title = None
 
         # If item has 'data' field, it's Label Studio format
         if isinstance(item, dict) and "data" in item:
             task_data = item["data"]
             original_task_id = item.get("id")  # Store original ID for mapping
+            # The task's name sits next to "data", never inside it: a
+            # dataset's own "title" field stays data (task_labels).
+            task_title = import_task_title(item.get("title"))
 
             # Merge item meta with global meta, item meta takes precedence
             if "meta" in item and item["meta"]:
@@ -1074,6 +1079,7 @@ def run_nested_import(
             data=task_data,
             meta=task_meta,
             inner_id=inner_id_value,  # Integer value for database
+            title=task_title,
             source_task_id=_source_task_id(
                 item.get("source_task_id"), original_task_id
             ),
@@ -2352,6 +2358,7 @@ def _insert_task(ctx: _FullImportContext, task_data: dict) -> None:
         project_id=ctx.new_project_id,
         source_task_id=_source_task_id(task_data.get("source_task_id"), task_data.get("id")),
         inner_id=ctx.task_counter,  # Recalculate inner IDs
+        title=import_task_title(task_data.get("title")),
         data=task_data.get("data", {}),
         meta=task_data.get("meta"),
         created_by=created_by,

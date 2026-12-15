@@ -12,6 +12,7 @@ the same components through `@/components/shared/...`.
 | Need | Use | Look |
 | --- | --- | --- |
 | Single-line text, number, date, search | `Input` (`SearchInput` with a search icon) | Pill: `rounded-full`, 32px high, thin zinc ring, emerald focus ring |
+| A short text editors change where it is shown (a task title) | `InlineTextEdit` | The text with a pencil; opens an `Input` with save and cancel icons, Enter saves, Escape cancels |
 | Multi-line text | `Textarea` | `rounded-2xl`, same ring and focus as `Input` |
 | Choice from a list | `Select`, `SelectTrigger`, `SelectContent`, `SelectItem`, `SelectValue` (`searchable` for loaded lists) | Pill trigger like `Input`, floating list |
 | Field label | `Label` | `text-sm font-medium` |

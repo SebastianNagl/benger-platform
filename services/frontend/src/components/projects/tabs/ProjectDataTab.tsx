@@ -69,6 +69,16 @@ const defaultColumns: TableColumn[] = [
     width: 'w-20',
     type: 'system',
   },
+  // The task's name (an exam project names each exam); editors set it in
+  // the cell.
+  {
+    id: 'title',
+    label: 'annotationTab.columns.title',
+    visible: true,
+    sortable: true,
+    width: 'w-56',
+    type: 'system',
+  },
   {
     id: 'completed',
     label: 'annotationTab.columns.completed',
@@ -207,6 +217,7 @@ export function ProjectDataTab({ projectId }: ProjectDataTabProps) {
     totalTasks,
     totalPages,
     reloadCurrentPage,
+    updateTaskInPlace,
   } = useProjectData({ projectId, userId: user?.id })
 
   const [selectedTasks, setSelectedTasks] = useState<Set<string>>(new Set())
@@ -604,6 +615,27 @@ export function ProjectDataTab({ projectId }: ProjectDataTabProps) {
   const canManageProject =
     !isDeletedProject &&
     (!!user?.is_superadmin || currentProject?.can_edit === true)
+
+  // Inline title edit of the Titel column: saved through the API, then
+  // applied to the row so the table keeps its page and sort.
+  const handleSaveTitle = useCallback(
+    async (task: LabelStudioTask, title: string | null) => {
+      try {
+        const saved = await projectsAPI.updateTaskTitle(
+          projectId,
+          task.id,
+          title,
+        )
+        updateTaskInPlace(task.id, { title: saved.title })
+        addToast(t('tasks.detail.titleSaved'), 'success')
+      } catch (error) {
+        logger.error('Failed to save the task title', error)
+        addToast(t('tasks.detail.titleSaveFailed'), 'error')
+        throw error
+      }
+    },
+    [projectId, updateTaskInPlace, addToast, t],
+  )
 
   // State for annotation comparison modal
   const [selectedTaskForComparison, setSelectedTaskForComparison] =
@@ -1202,6 +1234,8 @@ export function ProjectDataTab({ projectId }: ProjectDataTabProps) {
             rows={filteredTasks}
             columns={columns}
             canEditTasks={canEditTasks}
+            canEditTitles={canManageProject}
+            onSaveTitle={handleSaveTitle}
             dataColumns={dataColumns}
             metadataColumns={metadataColumns}
             useDataColumns={useDataColumns}

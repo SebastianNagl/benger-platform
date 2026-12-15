@@ -2433,6 +2433,18 @@
             "type": "integer",
             "title": "Inner Id"
           },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title",
+            "description": "The task's name in its project; null when it has none"
+          },
           "data": {
             "title": "Data",
             "description": "task.data; reduced to bound_fields when the project is blinded"

@@ -303,6 +303,9 @@ export interface AssignTasksRequest {
 export interface Task {
   id: string
   inner_id?: number
+  // The task's name in its project (null when it has none; then it shows
+  // as "Aufgabe {inner_id}", see taskDisplayLabel).
+  title?: string | null
   project_id: string
   data: Record<string, any> // Flexible JSON data
   meta?: Record<string, any>

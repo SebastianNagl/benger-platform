@@ -636,6 +636,7 @@ def get_my_tasks(
         task_data = {
             "id": task.id,
             "inner_id": task.inner_id,
+            "title": task.title,
             "is_labeled": task.is_labeled,
             "has_feedback": task.id in feedback_task_ids,
             "has_evaluation": task.id in evaluation_task_ids,

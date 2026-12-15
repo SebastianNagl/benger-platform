@@ -29,7 +29,7 @@ class TestIsoformat:
 class TestSerializeTask:
     def _mock_task(self, **overrides):
         defaults = {
-            "id": "t1", "inner_id": 1, "data": {"text": "hello"},
+            "id": "t1", "inner_id": 1, "title": None, "data": {"text": "hello"},
             "meta": {}, "is_labeled": False,
             "created_at": _mock_dt(), "updated_at": _mock_dt(),
             "project_id": "p1", "created_by": "u1", "updated_by": None,
@@ -46,6 +46,7 @@ class TestSerializeTask:
         task = self._mock_task()
         d = serialize_task(task, mode="data")
         assert d["id"] == "t1"
+        assert d["title"] is None
         assert "project_id" not in d
 
     def test_full_mode(self):

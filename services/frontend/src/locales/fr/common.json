@@ -1685,6 +1685,11 @@
       "confirmSkip": "Voulez-vous vraiment ignorer cette tâche ?",
       "taskSkipped": "Tâche ignorée avec succès",
       "taskLabel": "Tâche {id}",
+      "titleEdit": "Modifier le titre",
+      "titleSave": "Enregistrer le titre",
+      "titleCancel": "Annuler",
+      "titleSaved": "Titre enregistré",
+      "titleSaveFailed": "Le titre n’a pas pu être enregistré",
       "annotationCount": "Cette tâche comporte {count} annotation(s).",
       "loadFailed": "Impossible de charger la tâche",
       "noAnnotationsAvailable": "Aucune annotation disponible pour cette tâche",
@@ -6215,7 +6220,8 @@
       "created": "Créé",
       "view": "Afficher",
       "edit": "Modifier",
-      "rubrics": "Grilles d'évaluation"
+      "rubrics": "Grilles d'évaluation",
+      "title": "Titre"
     },
     "rubrics": {
       "checked": "vérifiée",

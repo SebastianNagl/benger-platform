@@ -1,5 +1,6 @@
 """Task data mutation endpoints: update data, bulk delete, bulk archive, skip."""
 from fastapi.concurrency import run_in_threadpool
+from pydantic import BaseModel, ConfigDict, Field
 
 from database import SessionLocal
 
@@ -175,6 +176,72 @@ async def update_task_data(
         if mapped is not None:
             raise mapped
         raise HTTPException(status_code=500, detail=f"Failed to update task data: {str(e)}")
+
+
+class TaskPatch(BaseModel):
+    """The task fields an editor sets without touching its content.
+
+    Only the fields sent change; an unknown field is a 422.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: Optional[str] = Field(
+        None,
+        description=(
+            "The task's name (at most 200 characters, one line). Blank or "
+            "null removes it, so the task shows as 'Aufgabe {inner_id}' again."
+        ),
+    )
+
+
+@router.patch("/{project_id}/tasks/{task_id}")
+async def patch_task(
+    project_id: str,
+    task_id: str,
+    body: TaskPatch,
+    current_user: AuthUser = Depends(require_user),
+    db: AsyncSession = Depends(get_async_db),
+    _access: ProjectAccess = Depends(
+        require_project_access(min_role="edit", edit_denied_detail="Permission denied")
+    ),
+):
+    """Set a task's title.
+
+    The title belongs to the project, like task metadata, so the edit gate is
+    the project one (creator, superadmin, CONTRIBUTOR or higher of an
+    attached org), not the stricter task-data one. It is not task content:
+    the change leaves ``data`` and ``meta`` alone, so it also works on a task
+    of a frozen variant design.
+    """
+    from task_labels import TaskTitleError, normalize_task_title
+
+    task = (
+        await db.execute(
+            select(Task).where(Task.id == task_id, Task.project_id == project_id)
+        )
+    ).scalar_one_or_none()
+    if not task:
+        raise HTTPException(status_code=404, detail="Task not found in this project")
+
+    if "title" in body.model_fields_set:
+        try:
+            title = normalize_task_title(body.title)
+        except TaskTitleError as exc:
+            raise HTTPException(status_code=422, detail=str(exc))
+        if title != task.title:
+            task.title = title
+            task.updated_by = current_user.id
+            await db.commit()
+            await db.refresh(task)
+
+    return {
+        "id": task.id,
+        "project_id": task.project_id,
+        "inner_id": task.inner_id,
+        "title": task.title,
+        "updated_at": task.updated_at.isoformat() if task.updated_at else None,
+    }
 
 
 @router.post("/{project_id}/tasks/bulk-delete")

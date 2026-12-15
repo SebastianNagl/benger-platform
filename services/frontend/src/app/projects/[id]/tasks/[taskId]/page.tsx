@@ -11,6 +11,7 @@ import { ExamNotReadyNotice } from '@/components/projects/ExamNotReadyNotice'
 import { Breadcrumb } from '@/components/shared/Breadcrumb'
 import { Button } from '@/components/shared/Button'
 import { Card } from '@/components/shared/Card'
+import { InlineTextEdit } from '@/components/shared/InlineTextEdit'
 import { Textarea } from '@/components/shared/Textarea'
 import { useToast } from '@/components/shared/Toast'
 import { useAuth } from '@/contexts/AuthContext'
@@ -20,7 +21,7 @@ import { isExamNotReadyError } from '@/lib/api/errors'
 import { projectsAPI } from '@/lib/api/projects'
 import { useSlot } from '@/lib/extensions/slots'
 import { logger } from '@/lib/utils/logger'
-import { shortTaskLabel } from '@/lib/utils/taskLabel'
+import { TASK_TITLE_MAX_LENGTH, taskDisplayLabel } from '@/lib/utils/taskLabel'
 import { Task } from '@/types/labelStudio'
 import { CheckIcon, PencilIcon, XMarkIcon } from '@heroicons/react/24/outline'
 import { useRouter } from 'next/navigation'
@@ -86,6 +87,26 @@ export default function TaskDetailPage({ params }: TaskDetailPageProps) {
   const [showAnnotations, setShowAnnotations] = useState(false)
   const [annotations, setAnnotations] = useState<any[]>([])
   const [loadingAnnotations, setLoadingAnnotations] = useState(false)
+
+  // Project editors name the task here (and in the data table's Titel
+  // column); the API re-checks the same edit right. A soft-deleted project
+  // is read-only.
+  const canEditTitle =
+    !currentProject?.deleted_at &&
+    (!!user?.is_superadmin || currentProject?.can_edit === true)
+
+  const saveTitle = async (title: string | null) => {
+    if (!projectId || !task) return
+    try {
+      const saved = await projectsAPI.updateTaskTitle(projectId, task.id, title)
+      setTask((prev) => (prev ? { ...prev, title: saved.title } : prev))
+      addToast(t('tasks.detail.titleSaved'), 'success')
+    } catch (error) {
+      logger.error('Failed to save the task title', error)
+      addToast(t('tasks.detail.titleSaveFailed'), 'error')
+      throw error
+    }
+  }
 
   // Editing state
   const [isEditing, setIsEditing] = useState(false)
@@ -284,9 +305,7 @@ export default function TaskDetailPage({ params }: TaskDetailPageProps) {
                   href: `/projects/${projectId}/data`,
                 },
                 {
-                  label: t('tasks.detail.taskLabel', {
-                    id: shortTaskLabel(task),
-                  }),
+                  label: taskDisplayLabel(task, t),
                   href: `/projects/${projectId}/tasks/${task.id}`,
                 },
               ]}
@@ -311,7 +330,18 @@ export default function TaskDetailPage({ params }: TaskDetailPageProps) {
             <Card className="p-4 sm:p-6">
               <div className="mb-4">
                 <h2 className="text-xl font-semibold wrap-anywhere text-zinc-900 dark:text-white">
-                  {t('tasks.detail.taskLabel', { id: shortTaskLabel(task) })}
+                  <InlineTextEdit
+                    value={task.title}
+                    placeholder={taskDisplayLabel({ ...task, title: null }, t)}
+                    editable={canEditTitle}
+                    maxLength={TASK_TITLE_MAX_LENGTH}
+                    onSave={saveTitle}
+                    editLabel={t('tasks.detail.titleEdit')}
+                    saveLabel={t('tasks.detail.titleSave')}
+                    cancelLabel={t('tasks.detail.titleCancel')}
+                    textClassName="text-xl font-semibold"
+                    data-testid="task-detail-title"
+                  />
                 </h2>
                 <p
                   className="mt-0.5 font-mono text-xs wrap-anywhere text-zinc-500 dark:text-zinc-400"

@@ -37,6 +37,7 @@ from .metadata_ops import (  # noqa: F401
 from .mutations import (  # noqa: F401
     bulk_archive_tasks,
     bulk_delete_tasks,
+    patch_task,
     skip_task,
     update_task_data,
 )
@@ -61,6 +62,7 @@ __all__ = [
     "get_task",
     "update_task_metadata",
     "bulk_update_task_metadata",
+    "patch_task",
     "update_task_data",
     "bulk_delete_tasks",
     "bulk_archive_tasks",

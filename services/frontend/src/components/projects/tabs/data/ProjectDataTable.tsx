@@ -22,8 +22,10 @@ import { AnnotatorBadges } from '@/components/projects/AnnotatorBadges'
 import { TableCheckbox } from '@/components/projects/TableCheckbox'
 import { UserAvatar } from '@/components/projects/UserAvatar'
 import { Card } from '@/components/shared/Card'
+import { InlineTextEdit } from '@/components/shared/InlineTextEdit'
 import { useI18n } from '@/contexts/I18nContext'
 import { dateFnsLocale } from '@/lib/i18n/locales'
+import { TASK_TITLE_MAX_LENGTH, shortTaskLabel } from '@/lib/utils/taskLabel'
 import { Task as LabelStudioTask, TaskRubricSummary } from '@/types/labelStudio'
 import { formatCellValue } from '@/utils/dataColumnHelpers'
 import {
@@ -66,6 +68,9 @@ interface ProjectDataTableProps {
   rows: LabelStudioTask[]
   columns: TableColumn[]
   canEditTasks: boolean
+  // Project editors set task titles in place (PATCH .../tasks/{id}).
+  canEditTitles?: boolean
+  onSaveTitle?: (task: LabelStudioTask, title: string | null) => Promise<void>
   dataColumns: DataColumnDescriptor[]
   metadataColumns: MetadataColumnDescriptor[]
   useDataColumns: boolean
@@ -99,6 +104,8 @@ export function ProjectDataTable({
   rows,
   columns,
   canEditTasks,
+  canEditTitles = false,
+  onSaveTitle,
   dataColumns,
   metadataColumns,
   useDataColumns,
@@ -355,6 +362,37 @@ export function ProjectDataTable({
                               </div>
                             </td>
                           )
+                        case 'title': {
+                          const editable = canEditTitles && !!onSaveTitle
+                          return (
+                            <td
+                              key={column.id}
+                              className="border-r border-zinc-200 px-4 py-2 dark:border-zinc-700"
+                              // Editing stays in the cell; a read-only title
+                              // opens the task like the rest of the row.
+                              onClick={
+                                editable
+                                  ? (e) => e.stopPropagation()
+                                  : undefined
+                              }
+                            >
+                              <InlineTextEdit
+                                value={task.title}
+                                placeholder={t('tasks.detail.taskLabel', {
+                                  id: shortTaskLabel(task),
+                                })}
+                                editable={editable}
+                                maxLength={TASK_TITLE_MAX_LENGTH}
+                                onSave={(title) => onSaveTitle!(task, title)}
+                                editLabel={t('tasks.detail.titleEdit')}
+                                saveLabel={t('tasks.detail.titleSave')}
+                                cancelLabel={t('tasks.detail.titleCancel')}
+                                className="max-w-[20rem] min-w-[10rem]"
+                                data-testid={`task-title-${task.id}`}
+                              />
+                            </td>
+                          )
+                        }
                         case 'completed':
                           return (
                             <td

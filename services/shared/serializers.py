@@ -41,6 +41,8 @@ def serialize_task(task, *, mode: str = "data", total_generations: int = 0) -> d
     d = {
         "id": task.id,
         "inner_id": task.inner_id,
+        # The task's name (NULL when it has none); an import carries it on.
+        "title": task.title,
         "data": task.data,
         "meta": task.meta,
         "is_labeled": task.is_labeled,

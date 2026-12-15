@@ -3120,3 +3120,35 @@ generated sheet to the sheet cleared for grading can be measured.
     keyword `actor_id` for the same. An overlay route that writes sheets by
     other means calls it before its writes; without it a version names the
     creator of a new sheet or the checker of a changed check, or nobody.
+
+2.125 (2026-12-15): a title per task, so the exams of one project can be
+told apart.
+  - New column `tasks.title` (`String(200)`, nullable; migration 191) and
+    the ORM attribute `Task.title`. The migration copies `data.title`, else
+    `data.titel` (never `name`), into it for the tasks of exam projects
+    (`projects.kind = 'exam'`), reading a key only when the project's label
+    config binds it, so the title shows a blinded reader nothing `data` hid
+    from them; every other task starts without one. It is
+    metadata, not content: it is outside `data`, so it never reaches a
+    prompt, a label-config binding or the frozen-design guard.
+  - New shared module `task_labels`: `normalize_task_title(value,
+    truncate=False)` (one line, trimmed, at most `TASK_TITLE_MAX_LENGTH` =
+    200, raises `TaskTitleError`) and `import_task_title(value)` (the same,
+    cut to length, `None` for anything unusable).
+  - New `PATCH /api/projects/{project_id}/tasks/{task_id}` with body
+    `{"title": str | null}` (project edit access; blank or null removes the
+    title; other fields are a 422). Every task payload of the platform
+    (project task list, single task, next task, my tasks, `/api/data`, the
+    public `/api/v1` tasks and the exports) carries `title`; the project
+    task list sorts by it (`sort_by=title`) and searches it.
+  - Exports carry `title` as a top-level task field (JSON, NDJSON and
+    comprehensive formats; `task_title` as the last column of the flat
+    CSV/TSV; a `Title:` line in TXT). Imports of the nested and the full formats read it back;
+    tabular imports leave a `title` column in the task data.
+  - Frontend: `Task.title` in `@/types/labelStudio`; `taskDisplayLabel(task,
+    t)` and `TASK_TITLE_MAX_LENGTH` in `@/lib/utils/taskLabel`;
+    `projectsAPI.updateTaskTitle(projectId, taskId, title)`; the shared
+    `InlineTextEdit` (`@/components/shared/InlineTextEdit`), a short text
+    editors change in place. The project data table has a sortable "Titel"
+    column that editors edit in the cell, and the task page shows and edits
+    the title in its heading.
