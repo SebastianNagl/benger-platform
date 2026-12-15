@@ -1,9 +1,9 @@
 """In-app problem reports: limits, the technical context, the issue text and
 the delivery to an issue tracker.
 
-A report ("Report a problem" in the account menu, the footer and the error
-pages) is stored in ``bug_reports`` (``models.BugReport``) by
-``routers/bug_reports.py`` and then delivered by the worker task
+A report ("Report a problem" in the footer and the error pages) is stored
+in ``bug_reports`` (``models.BugReport``) by ``routers/bug_reports.py`` and
+then delivered by the worker task
 ``tasks.deliver_bug_report`` as an issue of a GitHub repository. Everything
 that decides what a report may hold and what the issue says lives here, so
 the API and the workers share one definition.

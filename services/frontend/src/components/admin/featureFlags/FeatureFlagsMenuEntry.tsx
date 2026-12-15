@@ -26,7 +26,7 @@ export function FeatureFlagsMenuEntry({ onNavigate }: Props) {
       data-testid="auth-menu-feature-flags"
       className="flex items-center px-4 py-2 text-sm text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-700"
     >
-      <BeakerIcon className="mr-3 h-4 w-4 shrink-0" />
+      <BeakerIcon className="mr-3 h-4 w-4" />
       {t('admin.featureFlagsConsole.menu')}
     </Link>
   )

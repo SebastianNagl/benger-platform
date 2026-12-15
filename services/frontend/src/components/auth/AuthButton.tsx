@@ -85,7 +85,7 @@ export function AuthButton() {
                 className="flex items-center px-4 py-2 text-sm text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-700"
                 onClick={() => setDropdownOpen(false)}
               >
-                <UserIcon className="mr-3 h-4 w-4 shrink-0" />
+                <UserIcon className="mr-3 h-4 w-4" />
                 {t('auth.profileSettings')}
               </Link>
 
@@ -107,7 +107,7 @@ export function AuthButton() {
                 className="flex items-center px-4 py-2 text-sm text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-700"
                 onClick={() => setDropdownOpen(false)}
               >
-                <BellIcon className="mr-3 h-4 w-4 shrink-0" />
+                <BellIcon className="mr-3 h-4 w-4" />
                 {t('auth.notificationSettings')}
               </Link>
 
@@ -124,7 +124,7 @@ export function AuthButton() {
                 className="flex items-center px-4 py-2 text-sm text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-700"
                 onClick={() => setDropdownOpen(false)}
               >
-                <ListBulletIcon className="mr-3 h-4 w-4 shrink-0" />
+                <ListBulletIcon className="mr-3 h-4 w-4" />
                 {t('navigation.runs')}
               </Link>
 
@@ -134,7 +134,7 @@ export function AuthButton() {
                 className="flex items-center px-4 py-2 text-sm text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-700"
                 onClick={() => setDropdownOpen(false)}
               >
-                <UsersIcon className="mr-3 h-4 w-4 shrink-0" />
+                <UsersIcon className="mr-3 h-4 w-4" />
                 {t('admin.usersOrganizations')}
               </Link>
               {/* Student⇄expert view switch (issue #35) — only for users with
@@ -152,7 +152,7 @@ export function AuthButton() {
                   className="flex w-full items-center px-4 py-2 text-sm text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-700"
                   data-testid="account-view-switch"
                 >
-                  <AcademicCapIcon className="mr-3 h-4 w-4 shrink-0" />
+                  <AcademicCapIcon className="mr-3 h-4 w-4" />
                   {viewMode.resolved === 'student'
                     ? t('student.view.expert')
                     : t('student.view.student')}
@@ -169,7 +169,7 @@ export function AuthButton() {
                 className="flex w-full items-center px-4 py-2 text-sm text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-700"
                 data-testid="logout-button"
               >
-                <ArrowRightOnRectangleIcon className="mr-3 h-4 w-4 shrink-0" />
+                <ArrowRightOnRectangleIcon className="mr-3 h-4 w-4" />
                 {t('auth.signOut')}
               </button>
             </div>
