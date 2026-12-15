@@ -840,11 +840,27 @@ async def _seed_graded_attempt(db, exam, student, *, grader_id):
     db.add(judge_run)
     await db.flush()
 
+    # The Korrektur is the teacher's own grading run (model_id "human").
+    human_run = EvaluationRun(
+        id=str(uuid.uuid4()),
+        project_id=exam.id,
+        model_id="human",
+        evaluation_type_ids=[],
+        metrics={},
+        created_by=grader_id,
+    )
+    db.add(human_run)
+    await db.flush()
+    human_judge_run = EvaluationJudgeRun(id=str(uuid.uuid4()), evaluation_id=human_run.id)
+    db.add(human_judge_run)
+    await db.flush()
+
     def _eval_row(metric_key: str, value: float, grade_points: int, created_at, created_by):
+        human = metric_key.startswith("korrektur_")
         return TaskEvaluation(
             id=str(uuid.uuid4()),
-            evaluation_id=run.id,
-            judge_run_id=judge_run.id,
+            evaluation_id=(human_run if human else run).id,
+            judge_run_id=(human_judge_run if human else judge_run).id,
             task_id=task.id,
             annotation_id=annotation.id,
             field_name="loesung",
@@ -938,8 +954,9 @@ async def test_roster_scores_read_nested_canonical_metrics(
 async def _seed_attempt_rows(db, exam, student, rows, *, cancelled=False, attempted_at=None):
     """A task, one annotation of ``student`` (``was_cancelled=cancelled``,
     created at ``attempted_at`` when given) and one ``task_evaluations`` row
-    per ``(model_id, config_id, metrics, created_at[, grading_origin])`` in
-    ``rows``, each in its own run."""
+    per ``(model_id, config_id, metrics, created_at[, grading_origin[,
+    field_name]]])`` in ``rows`` (field ``loesung`` by default), each in its
+    own run."""
     from models import EvaluationJudgeRun, EvaluationRun, TaskEvaluation
     from project_models import Annotation, Task
 
@@ -955,7 +972,9 @@ async def _seed_attempt_rows(db, exam, student, rows, *, cancelled=False, attemp
         annotation.created_at = attempted_at
     db.add(annotation)
     await db.flush()
-    for model_id, config_id, metrics, created_at, *origin in rows:
+    for model_id, config_id, metrics, created_at, *rest in rows:
+        origin = rest[0] if rest else None
+        field_name = rest[1] if len(rest) > 1 else "loesung"
         run = EvaluationRun(
             id=str(uuid.uuid4()), project_id=exam.id, model_id=model_id,
             evaluation_type_ids=[], metrics={}, created_by=exam.created_by,
@@ -967,10 +986,10 @@ async def _seed_attempt_rows(db, exam, student, rows, *, cancelled=False, attemp
         await db.flush()
         db.add(TaskEvaluation(
             id=str(uuid.uuid4()), evaluation_id=run.id, judge_run_id=judge_run.id,
-            task_id=task.id, annotation_id=annotation.id, field_name="loesung",
+            task_id=task.id, annotation_id=annotation.id, field_name=field_name,
             evaluation_config_id=config_id, answer_type="long_text",
             ground_truth="M", prediction="...", metrics=metrics, passed=True,
-            created_at=created_at, grading_origin=origin[0] if origin else None,
+            created_at=created_at, grading_origin=origin,
         ))
     await db.commit()
     return annotation
@@ -1071,14 +1090,15 @@ async def test_cohort_scores_take_the_korrektur_over_the_ai_grade(
         ("immediate", "cfg-judge", _graded("llm_judge_falloesung", 0.95),
          t0 + timedelta(minutes=2), "regrade"),
     ], attempted_at=t0)
-    # Second attempt: two graders. The first-written Korrektur (0.2) was
-    # edited last, so it is final over the later-written one (0.7).
+    # Second attempt: two graders of the same method. The first-written
+    # Korrektur (0.2) was edited last, so it is final over the later-written
+    # one (0.7).
     second = await _seed_attempt_rows(async_test_db, exam, corrected, [
         ("immediate", "cfg-judge", _graded("llm_judge_falloesung", 0.8),
          t0 + timedelta(hours=1)),
         ("human", "korrektur_custom", _graded("korrektur_custom", 0.2),
          t0 + timedelta(hours=1, minutes=1)),
-        ("human", "korrektur_frei", _graded("korrektur_frei", 0.7),
+        ("human", "korrektur_custom_b", _graded("korrektur_custom", 0.7),
          t0 + timedelta(hours=1, minutes=2)),
     ], attempted_at=t0 + timedelta(hours=1))
     edited_first = (
@@ -1114,6 +1134,51 @@ async def test_cohort_scores_take_the_korrektur_over_the_ai_grade(
         ranked = r.json()
         assert [row["user_id"] for row in ranked] == [ai_only.id, corrected.id]
         assert ranked[1]["best_score"] == pytest.approx(0.3)
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_cohort_score_of_several_ai_cells_ignores_the_write_order(
+    async_test_client, async_test_db
+):
+    """An attempt with several current AI gradings takes the one of the
+    headline metric (the report's headline order: the Falllösung judge
+    before the custom judge), and among cells of the same metric the same
+    one whichever was written first."""
+    from datetime import timedelta
+
+    owner = await _make_user(async_test_db)
+    exam = await _make_exam(async_test_db, owner)
+    t0 = datetime.now(timezone.utc)
+    later = t0 + timedelta(minutes=1)
+    custom = ("immediate", "cfg-custom", _graded("llm_judge_custom", 0.2))
+    falloesung = ("immediate", "cfg-falloesung", _graded("llm_judge_falloesung", 0.9))
+    field_a = ("immediate", "cfg-judge", _graded("llm_judge_falloesung", 0.6))
+    field_b = ("immediate", "cfg-judge", _graded("llm_judge_falloesung", 0.3))
+    seeds = {
+        "metrics_custom_first": [(*custom, t0), (*falloesung, later)],
+        "metrics_falloesung_first": [(*falloesung, t0), (*custom, later)],
+        "fields_a_first": [(*field_a, t0, None, "teil_a"), (*field_b, later, None, "teil_b")],
+        "fields_b_first": [(*field_b, t0, None, "teil_b"), (*field_a, later, None, "teil_a")],
+    }
+    members = {}
+    for name, rows in seeds.items():
+        members[name] = await _make_user(async_test_db)
+        await _join(async_test_client, owner, members[name], exam)
+        await _seed_attempt_rows(async_test_db, exam, members[name], rows, attempted_at=t0)
+
+    with _as_user(owner):
+        r = await async_test_client.get(f"/api/projects/{exam.id}/shares/roster")
+        assert r.status_code == 200, r.text
+        by_user = {row["user_id"]: row for row in r.json()}
+    scores = {
+        name: (by_user[m.id]["best_score"], by_user[m.id]["last_score"])
+        for name, m in members.items()
+    }
+    assert scores["metrics_custom_first"] == pytest.approx((0.9, 0.9))
+    assert scores["metrics_falloesung_first"] == pytest.approx((0.9, 0.9))
+    assert scores["fields_a_first"][0] is not None
+    assert scores["fields_a_first"] == scores["fields_b_first"]
 
 
 @pytest.mark.integration
@@ -1179,6 +1244,32 @@ async def test_score_history_reads_the_flat_judge_row(async_test_client, async_t
         assert r.status_code == 200, r.text
         scores = sorted(round(p["score"], 2) for p in r.json())
     assert scores == [0.32, 0.71]
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_score_history_leaves_out_a_cancelled_attempt(async_test_client, async_test_db):
+    """A withdrawn, already graded attempt is no point of the progress
+    chart; the resubmitted attempt is."""
+    from datetime import timedelta
+
+    owner = await _make_user(async_test_db)
+    student = await _make_user(async_test_db)
+    exam = await _make_exam(async_test_db, owner)
+    t0 = datetime.now(timezone.utc)
+    await _seed_attempt_rows(async_test_db, exam, student, [
+        ("immediate", "cfg-judge", _graded("llm_judge_falloesung", 0.9), t0),
+    ], cancelled=True, attempted_at=t0)
+    await _seed_attempt_rows(async_test_db, exam, student, [
+        ("immediate", "cfg-judge", _graded("llm_judge_falloesung", 0.4),
+         t0 + timedelta(hours=1)),
+    ], attempted_at=t0 + timedelta(hours=1))
+
+    with _as_user(student):
+        r = await async_test_client.get("/api/student/score-history")
+        assert r.status_code == 200, r.text
+        scores = [round(p["score"], 2) for p in r.json()]
+    assert scores == [0.4]
 
 
 async def _configure(db, exam, metrics_by_config, key="evaluation_configs"):

@@ -50,7 +50,8 @@ async def score_history(
 ):
     """The current user's exam attempt scores over time.
 
-    One point per graded attempt on the user's own student exam projects
+    One point per graded attempt (a not cancelled annotation) on the user's
+    own student exam projects
     (``origin='student'``, ``kind='exam'``): the unified 0..1 ``value`` of the
     evaluation attached to the user's annotation, extracted from the
     nested-canonical ``metrics`` shape via
@@ -104,7 +105,7 @@ async def score_history(
         .join(Project, Project.id == Task.project_id)
         .where(Project.deleted_at.is_(None))
         .join(EvaluationRun, EvaluationRun.id == TaskEvaluation.evaluation_id)
-        .where(Annotation.completed_by == uid)
+        .where(Annotation.completed_by == uid, Annotation.was_cancelled.is_(False))
         .order_by(Annotation.created_at.asc(), TaskEvaluation.created_at.asc())
     )
     if scope == "student":
