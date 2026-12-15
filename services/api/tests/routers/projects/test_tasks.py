@@ -34,9 +34,10 @@ def test_tasks_route_methods():
     """Test HTTP methods for each route."""
     from routers.projects.tasks import router
 
+    # One path can serve several methods through separate routes.
     route_methods = {}
     for route in router.routes:
-        route_methods[route.path] = route.methods
+        route_methods.setdefault(route.path, set()).update(route.methods)
 
     # GET routes
     assert "GET" in route_methods["/{project_id}/tasks"]
@@ -45,6 +46,7 @@ def test_tasks_route_methods():
 
     # UPDATE routes
     assert "PUT" in route_methods["/{project_id}/tasks/{task_id}"]
+    assert "PATCH" in route_methods["/{project_id}/tasks/{task_id}"]
     assert "PATCH" in route_methods["/tasks/{task_id}/metadata"]
     assert "PATCH" in route_methods["/tasks/bulk-metadata"]
 
@@ -55,14 +57,15 @@ def test_tasks_route_methods():
 
 
 def test_tasks_route_count():
-    """Test that we have exactly 11 routes."""
+    """Test that we have exactly 12 routes."""
     from routers.projects.tasks import router
 
-    # 11 routes total:
+    # 12 routes total:
     # 1. GET /{project_id}/tasks
     # 2. GET /{project_id}/next
     # 3. GET /tasks/{task_id}
     # 4. PUT /{project_id}/tasks/{task_id}
+    # 4b. PATCH /{project_id}/tasks/{task_id} (title)
     # 5. PATCH /tasks/{task_id}/metadata
     # 6. PATCH /tasks/bulk-metadata
     # 7. POST /{project_id}/tasks/bulk-delete
@@ -70,7 +73,7 @@ def test_tasks_route_count():
     # 9. POST /{project_id}/tasks/bulk-archive
     # 10. POST /{project_id}/tasks/{task_id}/skip
     # 11. GET /{project_id}/task-fields
-    assert len(router.routes) == 11
+    assert len(router.routes) == 12
 
 
 def test_tasks_route_names():

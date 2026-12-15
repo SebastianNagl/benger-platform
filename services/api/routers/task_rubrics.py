@@ -512,7 +512,7 @@ async def activate_task_rubric_endpoint(
     rubric = await _get_project_rubric(db, project_id, rubric_id)
     task = await _get_project_task(db, project_id, rubric.task_id)
     try:
-        await activate_task_rubric(db, rubric, task)
+        await activate_task_rubric(db, rubric, task, actor_id=str(current_user.id))
     except RubricReviewRequired as exc:
         raise _review_required_error(exc)
     await db.commit()
@@ -531,7 +531,7 @@ async def archive_task_rubric_endpoint(
     await _get_editable_project(project_id, current_user, db)
     rubric = await _get_project_rubric(db, project_id, rubric_id)
     task = await _get_project_task(db, project_id, rubric.task_id)
-    await archive_task_rubric(db, rubric, task)
+    await archive_task_rubric(db, rubric, task, actor_id=str(current_user.id))
     await db.commit()
     await db.refresh(rubric)
     return _status_response(rubric)

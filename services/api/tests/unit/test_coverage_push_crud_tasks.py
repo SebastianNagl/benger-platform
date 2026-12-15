@@ -843,6 +843,7 @@ class TestSerializers:
         class FakeTask:
             id = "t1"
             inner_id = 1
+            title = "Klausur 1"
             data = {"text": "hello"}
             meta = {"tags": ["a"]}
             is_labeled = True
@@ -852,6 +853,7 @@ class TestSerializers:
 
         result = serialize_task(FakeTask(), mode="data")
         assert result["id"] == "t1"
+        assert result["title"] == "Klausur 1"
         assert "project_id" not in result
 
     def test_serialize_task_full_mode(self):
@@ -860,6 +862,7 @@ class TestSerializers:
         class FakeTask:
             id = "t1"
             inner_id = 1
+            title = None
             data = {"text": "hello"}
             meta = None
             is_labeled = False

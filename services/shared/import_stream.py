@@ -76,7 +76,7 @@ from typing import Any, Callable, Dict, Iterator, List, Optional, Set, Tuple
 
 import ijson
 from ijson.common import ObjectBuilder
-from sqlalchemy import exists, func, select, update
+from sqlalchemy import exists, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError
@@ -148,6 +148,7 @@ from serializers import (
 # Shared batch helper extracted alongside the export side. See
 # stream_io/__init__.py for why the package is named stream_io and not io.
 from stream_io.batch_utils import flush_every, stream_array_rows
+from task_labels import import_task_title
 from task_rubric_service import REVIEW_STATE_CONFIRMED
 from user_display import masked_name
 import variant_designs as _vd
@@ -755,6 +756,47 @@ def _remap_rubric_ids(metrics, rubric_id_mapping):
     return metrics if out is None else out
 
 
+_RUBRIC_LINK_KEYS = ("cloned_from", "superseded_by")
+
+
+def _remap_rubric_links(metadata, rubric_id_mapping):
+    """``generation_metadata`` of an imported sheet with the sheets it names
+    (``cloned_from``, ``superseded_by``) pointed at the imported sheets; a
+    link to a sheet that did not come along is dropped, so no id of the
+    source project stays behind. Returns ``metadata`` itself when it has no
+    link, otherwise a copy."""
+    if not isinstance(metadata, dict) or not any(k in metadata for k in _RUBRIC_LINK_KEYS):
+        return metadata
+    out = dict(metadata)
+    for key in _RUBRIC_LINK_KEYS:
+        if key not in out:
+            continue
+        old_id = out.pop(key)
+        new_id = rubric_id_mapping.get(old_id) if isinstance(old_id, str) else None
+        if new_id:
+            out[key] = new_id
+    return out
+
+
+def _remap_imported_rubric_links(db, rubric_ids, rubric_id_mapping) -> None:
+    """Apply :func:`_remap_rubric_links` to the sheets an import inserted,
+    once every sheet of the import has its new id (a sheet can name a later
+    one). Before the commit, so the version trigger reads the new links."""
+    if not rubric_ids:
+        return
+    db.flush()
+    linked = (
+        db.query(TaskRubric)
+        .filter(TaskRubric.id.in_(list(rubric_ids)))
+        .filter(or_(*(TaskRubric.generation_metadata.has_key(k) for k in _RUBRIC_LINK_KEYS)))
+    )
+    for sheet in linked:
+        sheet.generation_metadata = _remap_rubric_links(
+            sheet.generation_metadata, rubric_id_mapping
+        )
+    db.flush()
+
+
 def _project_organization_id(db, project_id: str) -> Optional[str]:
     """The org imported generation jobs of ``project_id`` are attributed to:
     the first org the project is attached to, None for a private project."""
@@ -803,6 +845,7 @@ def run_nested_import(
     total_items = 0
     task_id_mapping: Dict[str, str] = {}
     rubric_id_mapping: Dict[str, str] = {}  # old task_rubric id -> new task_rubric id
+    imported_rubric_ids: List[str] = []
     generation_id_mapping: Dict[str, str] = {}  # old generation id -> new generation id
     annotation_id_mapping: Dict[str, str] = {}  # old annotation id -> new annotation id
 
@@ -971,11 +1014,15 @@ def run_nested_import(
         rubrics_to_import = []
         review_events_to_import = []
         original_task_id = None
+        task_title = None
 
         # If item has 'data' field, it's Label Studio format
         if isinstance(item, dict) and "data" in item:
             task_data = item["data"]
             original_task_id = item.get("id")  # Store original ID for mapping
+            # The task's name sits next to "data", never inside it: a
+            # dataset's own "title" field stays data (task_labels).
+            task_title = import_task_title(item.get("title"))
 
             # Merge item meta with global meta, item meta takes precedence
             if "meta" in item and item["meta"]:
@@ -1032,6 +1079,7 @@ def run_nested_import(
             data=task_data,
             meta=task_meta,
             inner_id=inner_id_value,  # Integer value for database
+            title=task_title,
             source_task_id=_source_task_id(
                 item.get("source_task_id"), original_task_id
             ),
@@ -1112,6 +1160,7 @@ def run_nested_import(
                     created_by=user_id,
                 )
             )
+            imported_rubric_ids.append(new_rubric_id)
             created_rubrics += 1
 
         # The sheets' edit and check log. The person keeps their id (the
@@ -1609,6 +1658,7 @@ def run_nested_import(
         ))
         created_grading_feedback += 1
 
+    _remap_imported_rubric_links(db, imported_rubric_ids, rubric_id_mapping)
     _enforce_linked_exam_task_limit(db, project_id)
     designs.finalize()
     relabelled = relabel_legacy_imports(db, project_id)
@@ -1801,6 +1851,7 @@ class _FullImportContext:
         "questionnaire_by_trigger",
         "questionnaire_subjects_seen",
         "active_rubric_tasks",
+        "imported_rubric_ids",
         "rubric_review_required",
         "rubric_review_events",
         "grading_review_events",
@@ -1862,6 +1913,8 @@ class _FullImportContext:
         }
         # New task ids that already received an active Bewertungsbogen.
         self.active_rubric_tasks: Set[str] = set()
+        # The sheets this import inserted (_remap_imported_rubric_links).
+        self.imported_rubric_ids: List[str] = []
         # The target project requires a confirmed check before a sheet is
         # active (set by the imports into an existing project).
         self.rubric_review_required = False
@@ -2305,6 +2358,7 @@ def _insert_task(ctx: _FullImportContext, task_data: dict) -> None:
         project_id=ctx.new_project_id,
         source_task_id=_source_task_id(task_data.get("source_task_id"), task_data.get("id")),
         inner_id=ctx.task_counter,  # Recalculate inner IDs
+        title=import_task_title(task_data.get("title")),
         data=task_data.get("data", {}),
         meta=task_data.get("meta"),
         created_by=created_by,
@@ -2406,6 +2460,7 @@ def _insert_task_rubric(ctx: _FullImportContext, rubric_data: dict) -> None:
             **_timestamps(rubric_data, "created_at", "updated_at"),
         )
     )
+    ctx.imported_rubric_ids.append(new_id)
 
 
 def _activation_needs_check(review_required: bool, rubric_data: dict) -> bool:
@@ -4315,6 +4370,9 @@ def run_ndjson_import(
         raise ImportValidationError(
             400, "Truncated NDJSON export: missing end record"
         )
+    _remap_imported_rubric_links(
+        db, ctx.imported_rubric_ids, ctx.id_mappings["task_rubrics"]
+    )
     ctx.variant_designs.finalize()
     _default_imported_grade_scale(ctx)
     # Results of earlier metric implementations in an older export get their
@@ -4530,6 +4588,9 @@ def run_full_project_import(
         _insert_questionnaire_response(ctx, qr_data)
     for par_data in _stream_rows(db, fileobj, "post_annotation_responses.item"):
         _insert_post_annotation_response(ctx, par_data)
+    _remap_imported_rubric_links(
+        db, ctx.imported_rubric_ids, ctx.id_mappings["task_rubrics"]
+    )
     ctx.variant_designs.finalize()
     _default_imported_grade_scale(ctx)
     # Results of earlier metric implementations in an older export get their
@@ -5367,6 +5428,9 @@ def run_merge_import(
         handled += 1
         flush_every(db, handled, _IMPORT_BATCH)
     _merge_check_tasks(state)
+    _remap_imported_rubric_links(
+        db, ctx.imported_rubric_ids, ctx.id_mappings["task_rubrics"]
+    )
     model_report = _merge_model_report(ctx, state)
     if not dry_run:
         _merge_check_models(model_report)

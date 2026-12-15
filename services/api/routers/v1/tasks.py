@@ -106,6 +106,7 @@ def serialize_task_public(
     return {
         "id": task.id,
         "inner_id": task.inner_id,
+        "title": task.title,
         "data": task.data if full else blind_task_data(task.data, bound),
         "meta": meta if meta is not None else {},
         "updated_at": _iso(task.updated_at or task.created_at),

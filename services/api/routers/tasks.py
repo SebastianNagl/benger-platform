@@ -27,6 +27,9 @@ class TaskResponse(BaseModel):
     id: str
     project_id: str
     project: Dict[str, Any]
+    # The task's name within its project; NULL shows as "Aufgabe {inner_id}".
+    title: Optional[str] = None
+    inner_id: Optional[int] = None
     data: Any  # Can be Dict, List, or other JSON-serializable type
     meta: Dict[str, Any]
     is_labeled: bool
@@ -645,6 +648,8 @@ async def list_all_tasks(
                 "title": task.project.title,
                 "organization": org_name,
             },
+            title=task.title,
+            inner_id=task.inner_id,
             data=_served_task_data(task, page_decisions, revealed_ids),
             meta=_served_task_meta(task, page_decisions) or {},
             is_labeled=task.is_labeled,

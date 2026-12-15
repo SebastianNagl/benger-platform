@@ -200,7 +200,8 @@ class TestFlatExport:
 
         rows = list(csv.reader(io.StringIO(body), delimiter=delimiter))
         header = rows[0]
-        assert header[-1] == "task_rubrics"
-        by_task = {row[0]: row[-1] for row in rows[1:]}
+        assert "task_rubrics" in header
+        column = header.index("task_rubrics")
+        by_task = {row[0]: row[column] for row in rows[1:]}
         assert json.loads(by_task[w["first"].id]) == _expected(w)
         assert by_task[w["second"].id] == ""

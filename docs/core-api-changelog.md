@@ -3087,3 +3087,108 @@ so a metric cell can show what only an overlay can compute.
     `error_message`, `extensions`, ...); `SampleResultsTable` passes it in
     the table cell and in the expanded grid. A renderer written for the
     one-argument form keeps working.
+
+2.124 (2026-12-15): versions of the grading sheets, so the change from a
+generated sheet to the sheet cleared for grading can be measured.
+  - New append-only table `task_rubric_versions`
+    (`project_models.TaskRubricVersion`, migration 190): one row per
+    recorded state of a `task_rubrics` row (title, criteria, total points,
+    structure, Notenschlüssel, source, status and the check columns, listed
+    in `TASK_RUBRIC_VERSION_FIELDS`), with `rubric_id` (no foreign key, so a
+    deleted sheet keeps its history), task and project (cascade),
+    `lineage_root_id` and `cloned_from` (the chain of edit clones within
+    the project),
+    `version` per sheet, `change` (`created`, `updated`, `backfill`),
+    `changed_fields`, `actor_id` with `actor_source` (`session`,
+    `created_by`, `reviewed_by`) and `created_at`.
+  - A deferred constraint trigger on `task_rubrics` writes it at commit for
+    every writer, overlays and their workers included, without any call:
+    one version per sheet and transaction, of the committed state, none
+    when that state equals the latest version (so `generation_metadata`
+    writes and changes undone in the same transaction record nothing).
+    Migration 190 backfills the current state of every existing sheet as
+    version 1 with `change = 'backfill'`.
+  - Project import points `generation_metadata.cloned_from` and
+    `superseded_by` of the imported sheets at the imported sheets, and
+    drops them when the sheet they name did not come along.
+  - `task_rubric_service.set_rubric_actor(db, actor_id)` and
+    `set_rubric_actor_sync(db, actor_id)` name the person behind the sheet
+    writes of the current transaction (the transaction setting
+    `benger.actor_id`, `RUBRIC_ACTOR_SETTING`). `create_task_rubric` and
+    `edit_task_rubric` call it with their `actor_id`;
+    `activate_task_rubric` and `archive_task_rubric` take a new optional
+    keyword `actor_id` for the same. An overlay route that writes sheets by
+    other means calls it before its writes; without it a version names the
+    creator of a new sheet or the checker of a changed check, or nobody.
+
+2.125 (2026-12-15): a title per task, so the exams of one project can be
+told apart.
+  - New column `tasks.title` (`String(200)`, nullable; migration 191) and
+    the ORM attribute `Task.title`. The migration copies `data.title`, else
+    `data.titel` (never `name`), into it for the tasks of exam projects
+    (`projects.kind = 'exam'`), reading a key only when the project's label
+    config binds it, so the title shows a blinded reader nothing `data` hid
+    from them; every other task starts without one. It is
+    metadata, not content: it is outside `data`, so it never reaches a
+    prompt, a label-config binding or the frozen-design guard.
+  - New shared module `task_labels`: `normalize_task_title(value,
+    truncate=False)` (one line, trimmed, at most `TASK_TITLE_MAX_LENGTH` =
+    200, raises `TaskTitleError`) and `import_task_title(value)` (the same,
+    cut to length, `None` for anything unusable).
+  - New `PATCH /api/projects/{project_id}/tasks/{task_id}` with body
+    `{"title": str | null}` (project edit access; blank or null removes the
+    title; other fields are a 422). Every task payload of the platform
+    (project task list, single task, next task, my tasks, `/api/data`, the
+    public `/api/v1` tasks and the exports) carries `title`; the project
+    task list sorts by it (`sort_by=title`) and searches it.
+  - Exports carry `title` as a top-level task field (JSON, NDJSON and
+    comprehensive formats; `task_title` as the last column of the flat
+    CSV/TSV; a `Title:` line in TXT). Imports of the nested and the full formats read it back;
+    tabular imports leave a `title` column in the task data.
+  - Frontend: `Task.title` in `@/types/labelStudio`; `taskDisplayLabel(task,
+    t)` and `TASK_TITLE_MAX_LENGTH` in `@/lib/utils/taskLabel`;
+    `projectsAPI.updateTaskTitle(projectId, taskId, title)`; the shared
+    `InlineTextEdit` (`@/components/shared/InlineTextEdit`), a short text
+    editors change in place. The project data table has a sortable "Titel"
+    column that editors edit in the cell, and the task page shows and edits
+    the title in its heading.
+
+2.126 (2026-12-15): the cohort leaderboard per task, for a project that
+holds several exams, and with every submitter ranked for teachers.
+  - `GET /api/projects/{project_id}/cohort-leaderboard` still returns the
+    bare list of rows by default. With the new query `include_tasks=true`,
+    or whenever `task_id` is given, it returns `{"leaderboard": [...],
+    "total": n, "task_id", "score_rule", "tasks": [...],
+    "default_task_id"}` instead. The rows keep their keys (`user_id`,
+    `display_name`, `best_score`, `last_score`, `attempts`,
+    `is_current_user`, `rank`) in both shapes and gain
+    `real_name_via_admin_setting`. The extended client
+    (`studentAPI.getCohortLeaderboard`) has to opt in with
+    `include_tasks=true` to get the task list; that change belongs to its
+    own repository.
+  - New optional query `task_id` ranks one task by each person's best
+    attempt at it (`score_rule` `best_attempt`); 404 for a task of another
+    project. The bare list keeps ranking by the best single attempt across
+    the tasks, as before. The all-exams object view (`include_tasks=true`
+    without `task_id`, `score_rule` `mean_of_task_bests`) ranks each person
+    by the mean of their best score per task over every task with a graded
+    attempt in the cohort (everyone the full tier ranks, so the same tasks
+    for every viewer), a task without their score counting as 0, so one
+    good exam does not outrank steady results across all of them; in a
+    project with one graded task that is the same number. A person without
+    any graded attempt stays unscored and ranks last.
+  - `tasks` lists the tasks with at least one submission (`id`,
+    `inner_id`, `title`, `submitters`, `scored`) in task order, the same
+    with and without the filter; `default_task_id` is the newest of them
+    when there are several (the task a picker opens on), else null.
+  - The full tier ranks the share members who consented plus everyone
+    with a submitted (non-cancelled, non-reference) answer to the project,
+    or to the task, so organisation and LMS participants, who never join
+    through a share link, are ranked too. It sees each row by the name the
+    project's lists show (LMS accounts masked, real-name switches applied).
+    A participant sees only the consented share members and their own row,
+    as before, and the `submitters` and `scored` counts in `tasks` cover
+    only those people.
+  - The roster (`GET /api/projects/{project_id}/shares/roster`) no
+    longer counts reference answers as attempts; otherwise it is
+    unchanged.

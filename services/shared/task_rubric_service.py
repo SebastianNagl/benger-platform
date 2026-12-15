@@ -25,6 +25,10 @@ Bewertungsbogen PATCH endpoint, the Vertretbar exam create/content PUT):
   after a key change. Two entry points over one SQL builder: the extended
   exam router and the project PATCH run on the async lane, the eval-config
   PUT on the sync one.
+- ``set_rubric_actor`` / ``set_rubric_actor_sync``: name the person behind
+  the sheet writes of a transaction, for the versions the database records
+  at commit (``task_rubric_versions``). The write functions above call it
+  with their ``actor_id``.
 
 Callers own the transaction (``await db.commit()``); every function flushes
 so ids and the unique index are settled when it returns.
@@ -43,7 +47,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
 from grade_scale_history import GRADE_SCALE_KEY, grade_scale_changed
-from project_models import Project, Task, TaskRubric
+from project_models import RUBRIC_ACTOR_SETTING, Project, Task, TaskRubric
 from rubric_structure import (
     criteria_from_structure,
     grade_scale_applies,
@@ -159,6 +163,40 @@ async def ensure_activation_allowed(
         return
     if await _review_required(db, project_id):
         raise RubricReviewRequired(rubric_id)
+
+
+_SET_ACTOR_SQL = text("SELECT set_config(:name, :actor, true)")
+
+
+def _set_actor_statement(dialect_name: str, actor_id: Optional[str]):
+    if not actor_id or dialect_name != "postgresql":
+        return None
+    return _SET_ACTOR_SQL.bindparams(name=RUBRIC_ACTOR_SETTING, actor=str(actor_id))
+
+
+async def set_rubric_actor(db: AsyncSession, actor_id: Optional[str]) -> None:
+    """Name ``actor_id`` as the person behind the sheet writes of the current
+    transaction, for the versions the database records at commit
+    (``task_rubric_versions.actor_id``; see ``TaskRubricVersion``).
+
+    Transaction-local (``set_config(..., true)``), so a pooled connection
+    never carries it into another request; a caller that commits and then
+    writes again sets it again. ``None`` leaves the setting as it is. The
+    write functions of this module call it themselves; a writer that changes
+    ``task_rubrics`` rows by other means calls it before its writes.
+    """
+    connection = await db.connection()
+    statement = _set_actor_statement(connection.dialect.name, actor_id)
+    if statement is not None:
+        await db.execute(statement)
+
+
+def set_rubric_actor_sync(db: Session, actor_id: Optional[str]) -> None:
+    """:func:`set_rubric_actor` for a sync session."""
+    connection = db.connection()
+    statement = _set_actor_statement(connection.dialect.name, actor_id)
+    if statement is not None:
+        db.execute(statement)
 
 
 def _validated_origin(origin: Any) -> Dict[str, Any]:
@@ -280,6 +318,7 @@ async def create_task_rubric(
         await ensure_activation_allowed(
             db, rubric_id=rubric_id, project_id=project_id, review_state=None
         )
+    await set_rubric_actor(db, actor_id)
     rubric = TaskRubric(
         id=rubric_id,
         task_id=task.id,
@@ -297,7 +336,7 @@ async def create_task_rubric(
     db.add(rubric)
     await db.flush()
     if status == "active":
-        await activate_task_rubric(db, rubric, task)
+        await activate_task_rubric(db, rubric, task, actor_id=actor_id)
     elif status == "archived":
         rubric.status = "archived"
         await db.flush()
@@ -326,6 +365,7 @@ async def edit_task_rubric(
     )
     if errors:
         raise RubricValidationError(errors)
+    await set_rubric_actor(db, actor_id)
 
     structure_changed = normalized is not None and not structure_equal(normalized, rubric.structure)
     current_scale = normalize_grade_scale(rubric.grade_scale) if isinstance(rubric.grade_scale, dict) else None
@@ -452,21 +492,28 @@ async def _clone_for_edit(
     # partial unique index).
     await db.flush()
     if was_active:
-        await activate_task_rubric(db, clone, task)
+        await activate_task_rubric(db, clone, task, actor_id=actor_id)
     return clone
 
 
 async def activate_task_rubric(
-    db: AsyncSession, rubric: TaskRubric, task, *, demote_to: str = "candidate"
+    db: AsyncSession,
+    rubric: TaskRubric,
+    task,
+    *,
+    demote_to: str = "candidate",
+    actor_id: Optional[str] = None,
 ) -> None:
     """Make ``rubric`` the task's active rubric (others → ``demote_to``) and mirror it.
 
     Raises ``RubricReviewRequired`` before any write when the rubric's
-    project requires a confirmed check and the rubric has none.
+    project requires a confirmed check and the rubric has none. ``actor_id``
+    names who activates it (:func:`set_rubric_actor`).
     """
     await ensure_activation_allowed(
         db, rubric_id=rubric.id, project_id=rubric.project_id, review_state=rubric.review_state
     )
+    await set_rubric_actor(db, actor_id)
     others = await db.execute(
         select(TaskRubric).where(
             TaskRubric.task_id == rubric.task_id,
@@ -485,8 +532,12 @@ async def activate_task_rubric(
         )
 
 
-async def archive_task_rubric(db: AsyncSession, rubric: TaskRubric, task) -> None:
-    """Archive ``rubric``; when it was active the task-data mirror is removed."""
+async def archive_task_rubric(
+    db: AsyncSession, rubric: TaskRubric, task, *, actor_id: Optional[str] = None
+) -> None:
+    """Archive ``rubric``; when it was active the task-data mirror is removed.
+    ``actor_id`` names who archives it (:func:`set_rubric_actor`)."""
+    await set_rubric_actor(db, actor_id)
     was_active = rubric.status == "active"
     rubric.status = "archived"
     await db.flush()

@@ -247,6 +247,27 @@ class TestImportValidation:
             {"id": task_id},
         )
 
+    def test_frozen_rows_keep_their_title_editable(self, test_db, world):
+        """The title is not task content: a frozen design leaves it editable,
+        through SQL and the ORM alike (core 2.125)."""
+        _nested(test_db, world["project"], world["admin"], full_items(("u1",)))
+        freeze_design(test_db, world["project"].id, "swap", world["admin"].id)
+        test_db.commit()
+        task = test_db.query(Task).filter(Task.project_id == world["project"].id).first()
+
+        test_db.execute(
+            text("UPDATE tasks SET title = 'Fall 1' WHERE id = :id"), {"id": task.id}
+        )
+        test_db.commit()
+        test_db.refresh(task)
+        assert task.title == "Fall 1"
+
+        task.title = "Fall 1 (Zaun)"
+        test_db.commit()
+        test_db.refresh(task)
+        assert task.title == "Fall 1 (Zaun)"
+        assert task.variant_design == "swap"
+
 
 class TestRoundTrip:
     @pytest.fixture

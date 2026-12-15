@@ -464,7 +464,8 @@ export const projectsAPI = {
       search?: string
       dateFrom?: string
       dateTo?: string
-      sortBy?: 'id' | 'created' | 'completed' | 'annotations' | 'generations'
+      sortBy?:
+        'id' | 'title' | 'created' | 'completed' | 'annotations' | 'generations'
       sortOrder?: 'asc' | 'desc'
     },
   ): Promise<Task[]> => {
@@ -531,7 +532,8 @@ export const projectsAPI = {
       search?: string
       dateFrom?: string
       dateTo?: string
-      sortBy?: 'id' | 'created' | 'completed' | 'annotations' | 'generations'
+      sortBy?:
+        'id' | 'title' | 'created' | 'completed' | 'annotations' | 'generations'
       sortOrder?: 'asc' | 'desc'
     },
   ): Promise<{
@@ -1266,6 +1268,26 @@ export const projectsAPI = {
   > => {
     const response = await apiClient.get(`/projects/${projectId}/members`)
     return response
+  },
+
+  /**
+   * Set a task's title (project editors). Blank or null removes it; the
+   * response carries the stored, normalized title.
+   */
+  updateTaskTitle: async (
+    projectId: string,
+    taskId: string,
+    title: string | null,
+  ): Promise<{
+    id: string
+    project_id: string
+    inner_id: number
+    title: string | null
+    updated_at: string | null
+  }> => {
+    return apiClient.patch(`/projects/${projectId}/tasks/${taskId}`, {
+      title,
+    })
   },
 
   /**
