@@ -58,3 +58,53 @@ def test_light_helpers_do_not_load_the_provider_sdks():
         check=False,
     )
     assert result.returncode == 0, result.stderr[-2000:]
+
+
+def _run_fresh(code):
+    env = dict(os.environ, PYTHONPATH=os.pathsep.join(p for p in sys.path if p))
+    return subprocess.run(
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=120,
+        check=False,
+    )
+
+
+@pytest.mark.parametrize(
+    "setup",
+    [
+        "",
+        "import ai_services.user_aware_ai_service\n",
+        "from ai_services.user_aware_ai_service import UserAwareAIService\n",
+    ],
+    ids=["package-only", "submodule-imported-first", "from-submodule-first"],
+)
+def test_user_aware_ai_service_is_the_resolver_instance(setup):
+    # The extended overlay does ``from ai_services import user_aware_ai_service``
+    # and calls get_ai_service_for_model_row on it, as it could when the
+    # package imported the instance eagerly.
+    code = (
+        "import sys\n"
+        "import ai_services\n"
+        "assert 'openai' not in sys.modules and 'anthropic' not in sys.modules\n"
+        f"{setup}"
+        "from ai_services import user_aware_ai_service\n"
+        "import ai_services.user_aware_ai_service\n"
+        "from ai_services.user_aware_ai_service import UserAwareAIService\n"
+        "assert isinstance(user_aware_ai_service, UserAwareAIService), type(user_aware_ai_service)\n"
+        "assert ai_services.user_aware_ai_service is user_aware_ai_service\n"
+        "assert hasattr(user_aware_ai_service, 'get_ai_service_for_model_row')\n"
+    )
+    result = _run_fresh(code)
+    assert result.returncode == 0, result.stderr[-2000:]
+
+
+def test_user_aware_ai_service_can_be_monkeypatched(monkeypatch):
+    original = ai_services.user_aware_ai_service
+    replacement = object()
+    monkeypatch.setattr(ai_services, "user_aware_ai_service", replacement)
+    assert ai_services.user_aware_ai_service is replacement
+    monkeypatch.undo()
+    assert ai_services.user_aware_ai_service is original

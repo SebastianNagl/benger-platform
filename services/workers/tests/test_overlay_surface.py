@@ -27,6 +27,14 @@ CONTRACT = Path(__file__).resolve().parent / "contracts" / "overlay_imports.json
 REGENERATE = "make update-overlay-surface PLATFORM_DIR=<path to benger-platform> (run in benger-extended)"
 WORKER_IMPORTER_PREFIX = "benger_extended/workers/"
 
+# Names the overlay uses as objects, not as modules: (module, name) -> an
+# attribute the overlay calls on it. A package attribute that shares its name
+# with a submodule can silently become that submodule, and the from-import
+# fallback would still succeed.
+OBJECT_ATTRIBUTES = {
+    ("ai_services", "user_aware_ai_service"): "get_ai_service_for_model_row",
+}
+
 _WORKERS_ROOT = Path(__file__).resolve().parent.parent
 _SHARED_DIR = Path("/shared") if os.path.isdir("/shared") else _WORKERS_ROOT.parent / "shared"
 
@@ -51,18 +59,42 @@ def _worker_entries() -> list[dict]:
     return doc["workers"] + shared_from_workers
 
 
-def resolve(module: str, name: str | None) -> None:
+def resolve(module: str, name: str | None) -> object:
     """Import ``module`` and look up ``name`` the way ``from module import
     name`` does, including the fallback to a submodule of a package."""
     mod = importlib.import_module(module)
-    if name is None or hasattr(mod, name):
-        return
+    if name is None:
+        return mod
+    if hasattr(mod, name):
+        return getattr(mod, name)
     try:
-        importlib.import_module(f"{module}.{name}")
+        return importlib.import_module(f"{module}.{name}")
     except ModuleNotFoundError as exc:
         if exc.name != f"{module}.{name}":
             raise
         raise AttributeError(f"module {module!r} has no attribute {name!r}") from None
+
+
+def check_object(module: str, name: str | None, value: object) -> None:
+    """Raise AttributeError when an entry the overlay uses as an object
+    resolves to something without the attribute the overlay calls."""
+    attribute = OBJECT_ATTRIBUTES.get((module, name))
+    if attribute is not None and not hasattr(value, attribute):
+        raise AttributeError(
+            f"{module}:{name} resolves to {type(value).__name__} {value!r}, "
+            f"which has no {attribute!r}"
+        )
+
+
+def test_object_attribute_entries_are_in_the_contract():
+    listed = {(entry["module"], entry["name"]) for entry in _worker_entries()}
+    assert set(OBJECT_ATTRIBUTES) <= listed
+
+
+def test_check_object_rejects_a_submodule_in_place_of_the_object():
+    submodule = importlib.import_module("ai_services.user_aware_ai_service")
+    with pytest.raises(AttributeError):
+        check_object("ai_services", "user_aware_ai_service", submodule)
 
 
 def test_contract_file_is_present_and_non_empty():
@@ -79,7 +111,7 @@ def test_overlay_import_resolves(entry):
     module, name = entry["module"], entry["name"]
     target = module if name is None else f"{module}:{name}"
     try:
-        resolve(module, name)
+        check_object(module, name, resolve(module, name))
     except (ImportError, AttributeError) as exc:
         importers = "\n  ".join(entry["importers"])
         pytest.fail(

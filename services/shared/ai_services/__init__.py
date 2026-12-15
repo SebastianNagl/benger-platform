@@ -12,12 +12,10 @@ the SDKs. Worker pools that do call models preload them before forking (see
 """
 
 import importlib
+import sys
+import types
 
-# Exported name -> submodule that defines it. The per-user resolver instance is
-# deliberately not exported: its name equals its submodule's, and importing
-# ai_services.user_aware_ai_service anywhere rebinds the package attribute
-# to the submodule, so a lazy export could hand out either object. Import it as
-# from ai_services.user_aware_ai_service import user_aware_ai_service.
+# Exported name -> submodule that defines it.
 _EXPORTS = {
     "BaseAIService": "base_service",
     "Attachment": "attachments",
@@ -31,6 +29,7 @@ _EXPORTS = {
     "GrokService": "grok_service",
     "MistralService": "mistral_service",
     "CohereService": "cohere_service",
+    "user_aware_ai_service": "user_aware_ai_service",
     "generate_json_schema_from_label_config": "schema_generator",
     "generate_format_instructions": "schema_generator",
     "extract_field_names": "schema_generator",
@@ -81,6 +80,34 @@ def __getattr__(name):
     value = getattr(importlib.import_module(f".{module_name}", __name__), name)
     globals()[name] = value
     return value
+
+
+_RESOLVER = "user_aware_ai_service"
+_resolver_override = None
+
+
+class _AIServicesModule(types.ModuleType):
+    """The per-user resolver instance shares its name with the submodule that
+    defines it, and importing a submodule binds it on the package. This
+    property keeps ``ai_services.user_aware_ai_service`` the instance however
+    the submodule gets imported."""
+
+    @property
+    def user_aware_ai_service(self):
+        if _resolver_override is not None:
+            return _resolver_override
+        submodule = importlib.import_module(f".{_RESOLVER}", __name__)
+        return getattr(submodule, _RESOLVER)
+
+    @user_aware_ai_service.setter
+    def user_aware_ai_service(self, value):
+        global _resolver_override
+        if value is sys.modules.get(f"{__name__}.{_RESOLVER}"):
+            return
+        _resolver_override = value
+
+
+sys.modules[__name__].__class__ = _AIServicesModule
 
 
 def preload_providers():
