@@ -9,7 +9,10 @@
 import '@testing-library/jest-dom'
 import { act, render, screen } from '@testing-library/react'
 
-import { openBugReport } from '@/lib/bugReport/store'
+import {
+  openBugReport,
+  resetBugReportDialogForTests,
+} from '@/lib/bugReport/store'
 
 let mockStatus: 'loading' | 'on' | 'off' = 'loading'
 jest.mock('@/lib/featureFlags', () => ({
@@ -100,5 +103,14 @@ describe('BugReportHost', () => {
     const ctx = previewContext()
     expect(ctx.errors).toBeUndefined()
     expect(ctx.failed_requests).toBeUndefined()
+  })
+
+  it('sends the exam support button as the report source', () => {
+    resetBugReportDialogForTests()
+    mockStatus = 'on'
+    render(<BugReportHost />)
+    act(() => openBugReport('exam-support'))
+
+    expect(previewContext().source).toBe('exam-support')
   })
 })

@@ -1,14 +1,19 @@
 /**
  * Open state of the app-wide problem report dialog (BugReportHost renders
- * it). Entry points (footer, error page) call
+ * it). Entry points (footer, error page, the support button of an exam
+ * interface) call
  * `openBugReport(source)`; module state read through useSyncExternalStore,
  * so no provider is needed.
  */
 
 import { useSyncExternalStore } from 'react'
 
-/** Where the dialog was opened from; travels with the report. */
-export type BugReportSource = 'footer' | 'error-page' | 'crash'
+/**
+ * Where the dialog was opened from; travels with the report and shows as
+ * "Opened from" in its issue. `exam-support` is the support button an exam
+ * interface offers in place of the footer.
+ */
+export type BugReportSource = 'footer' | 'error-page' | 'crash' | 'exam-support'
 
 interface DialogState {
   open: boolean

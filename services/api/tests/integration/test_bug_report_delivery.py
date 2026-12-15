@@ -180,6 +180,13 @@ def test_render_without_identity_keeps_the_id_only_line(test_db):
     assert "Visible Name" not in body
 
 
+def test_the_issue_names_the_exam_support_entry_point(test_db):
+    row = _stored_report(test_db)
+    row.context = reports.clean_context({**_context(), "source": "exam-support"})
+    _, body = reports.render_issue(row, frontend_url="https://app.example")
+    assert "Opened from: exam-support" in body
+
+
 def test_reporter_identity_label():
     ident = reports.ReporterIdentity
     assert ident("Ann Lee", "ann").label() == "Ann Lee (@ann)"
