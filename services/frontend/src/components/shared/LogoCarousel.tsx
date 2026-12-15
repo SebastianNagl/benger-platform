@@ -2,6 +2,7 @@
 
 import { Button } from '@/components/shared/Button'
 import { Card } from '@/components/shared/Card'
+import { LogoPlate } from '@/components/shared/LogoPlate'
 import { useI18n } from '@/contexts/I18nContext'
 import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion'
 import {
@@ -10,12 +11,11 @@ import {
   PauseIcon,
   PlayIcon,
 } from '@heroicons/react/24/outline'
-import Image from 'next/image'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 export interface LogoCarouselItem {
   name: string
-  /** Path of a local logo file; without one the name is shown as text. */
+  /** Path of a local logo file; without one the name fills the plate. */
   logo?: string
 }
 
@@ -110,27 +110,10 @@ export function LogoCarousel({
         {items.map((item) => (
           <li key={item.name} className="w-44 shrink-0 snap-start sm:w-52">
             <Card className="flex h-full flex-col items-center gap-3 p-4">
-              {item.logo ? (
-                <>
-                  {/* The logos are made for a white ground; keep it in dark mode. */}
-                  <div className="flex h-16 w-full items-center justify-center rounded-md bg-white px-3 py-2">
-                    <Image
-                      src={item.logo}
-                      alt=""
-                      width={176}
-                      height={48}
-                      className="h-full w-full object-contain"
-                    />
-                  </div>
-                  <p className="text-center text-xs text-zinc-600 dark:text-zinc-400">
-                    {item.name}
-                  </p>
-                </>
-              ) : (
-                <p className="flex h-full min-h-16 items-center text-center text-sm font-semibold text-zinc-900 dark:text-white">
-                  {item.name}
-                </p>
-              )}
+              <LogoPlate name={item.name} logo={item.logo} />
+              <p className="text-center text-xs text-zinc-600 dark:text-zinc-400">
+                {item.name}
+              </p>
             </Card>
           </li>
         ))}

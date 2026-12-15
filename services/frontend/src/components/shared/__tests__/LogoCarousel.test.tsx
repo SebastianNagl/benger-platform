@@ -93,7 +93,20 @@ describe('LogoCarousel', () => {
     expect(images[0]).toHaveAttribute('src', '/institutions/hamburg.svg')
     // The visible name labels the tile, so the image itself is decorative.
     expect(images[0]).toHaveAttribute('alt', '')
-    expect(screen.getByText('Text Only University')).toBeInTheDocument()
+    expect(screen.getAllByTestId('logo-plate')).toHaveLength(3)
+  })
+
+  it('gives a tile without a logo the same plate and caption as the others', () => {
+    renderCarousel()
+    const [logoTile, , textTile] = screen.getAllByRole('listitem')
+    const structure = (tile: HTMLElement) =>
+      Array.from(tile.firstElementChild!.children).map((el) => el.tagName)
+    expect(structure(textTile)).toEqual(structure(logoTile))
+    const names = screen.getAllByText('Text Only University')
+    expect(names).toHaveLength(2)
+    // The plate text repeats the caption, so screen readers hear the name once.
+    expect(names[0]).toHaveAttribute('aria-hidden', 'true')
+    expect(names[1]).not.toHaveAttribute('aria-hidden')
   })
 
   it('makes the track reachable by keyboard', () => {

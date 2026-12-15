@@ -5,6 +5,7 @@ import {
   LogoCarousel,
   type LogoCarouselItem,
 } from '@/components/shared/LogoCarousel'
+import { LogoPlate } from '@/components/shared/LogoPlate'
 import { ShowAllToggle } from '@/components/shared/ShowAllToggle'
 import { useI18n } from '@/contexts/I18nContext'
 import { UserIcon } from '@heroicons/react/24/outline'
@@ -138,17 +139,11 @@ export function PeopleSection() {
               <Card key={i} className="flex flex-col items-center p-6">
                 <div className="mb-4 flex h-16 w-full items-center justify-center">
                   {partner.logo ? (
-                    // Partner logos are made for a white ground (the LTV
-                    // wordmark is black), so keep it in dark mode too.
-                    <span className="inline-flex max-w-full rounded-md bg-white p-2">
-                      <Image
-                        src={partner.logo}
-                        alt={`${partner.name} Logo`}
-                        width={200}
-                        height={48}
-                        className="h-12 w-48 max-w-full object-contain"
-                      />
-                    </span>
+                    <LogoPlate
+                      name={partner.name}
+                      logo={partner.logo}
+                      alt={`${partner.name} Logo`}
+                    />
                   ) : (
                     <div className="h-12 w-12 rounded bg-zinc-200 dark:bg-zinc-700" />
                   )}

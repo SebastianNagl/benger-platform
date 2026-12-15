@@ -1,6 +1,7 @@
 /**
- * The institutions carousel reads its list from the locale files; every
- * locale must list the same institutions with logos that exist in public/.
+ * The institutions carousel and the partner cards read their lists from the
+ * locale files; every locale must list the same institutions, and every logo
+ * must exist in public/.
  */
 import fs from 'fs'
 import path from 'path'
@@ -12,6 +13,11 @@ const locales = ['de', 'en', 'fr'] as const
 function institutions(locale: string): Institution[] {
   const file = path.join(__dirname, `../../../locales/${locale}/common.json`)
   return JSON.parse(fs.readFileSync(file, 'utf8')).landing.people.institutions
+}
+
+function partners(locale: string): Institution[] {
+  const file = path.join(__dirname, `../../../locales/${locale}/common.json`)
+  return JSON.parse(fs.readFileSync(file, 'utf8')).landing.people.network
 }
 
 describe('landing institutions data', () => {
@@ -29,7 +35,7 @@ describe('landing institutions data', () => {
   })
 
   it.each(locales)('%s logo files exist in public/', (locale) => {
-    institutions(locale)
+    ;[...institutions(locale), ...partners(locale)]
       .filter((item) => item.logo)
       .forEach((item) => {
         const file = path.join(__dirname, '../../../../public', item.logo!)

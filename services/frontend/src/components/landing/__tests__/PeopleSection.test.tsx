@@ -61,7 +61,7 @@ describe('PeopleSection', () => {
       name: 'Technical University of Munich',
       description: 'Chair of Legal Technology',
       url: 'https://www.tum.de',
-      logo: '/institutions/tum.svg',
+      logo: '/tum-logo-official.svg',
     },
     {
       name: 'LegalTechColab',
@@ -196,7 +196,7 @@ describe('PeopleSection', () => {
     it('renders logo images when provided', () => {
       render(<PeopleSection />)
       const logo = screen.getByAltText('Technical University of Munich Logo')
-      expect(logo).toHaveAttribute('src', '/institutions/tum.svg')
+      expect(logo).toHaveAttribute('src', '/tum-logo-official.svg')
     })
 
     it('links network partners with URLs', () => {
@@ -230,7 +230,13 @@ describe('PeopleSection', () => {
       expect(
         container.querySelector('img[src="/institutions/hamburg.svg"]'),
       ).toBeInTheDocument()
-      expect(screen.getByText('Text Only University')).toBeInTheDocument()
+      // Plate text and caption, but the name is announced once.
+      expect(screen.getAllByText('Text Only University')).toHaveLength(2)
+      expect(
+        screen
+          .getAllByText('Text Only University')
+          .filter((el) => el.getAttribute('aria-hidden') !== 'true'),
+      ).toHaveLength(1)
     })
 
     it('leaves the carousel out when there are no institutions', () => {

@@ -3446,6 +3446,12 @@
       ],
       "network": [
         {
+          "name": "Technical University of Munich",
+          "description": "Chair of Legal Technology",
+          "url": "https://www.tum.de",
+          "logo": "/tum-logo-official.svg"
+        },
+        {
           "name": "Daimler Benz Stiftung",
           "description": "Supporting excellence in science and education",
           "url": "",
@@ -3458,10 +3464,28 @@
           "logo": "/tu-braunschweig-logo.svg"
         },
         {
+          "name": "University of Konstanz",
+          "description": "Universität Konstanz",
+          "url": "",
+          "logo": "/uni-konstanz-logo.svg"
+        },
+        {
+          "name": "Saarland University",
+          "description": "Universität des Saarlandes",
+          "url": "",
+          "logo": "/uni-saarland-logo.svg"
+        },
+        {
           "name": "University of Freiburg",
           "description": "Albert-Ludwigs-Universität Freiburg",
           "url": "",
           "logo": "/uni-freiburg-logo.svg"
+        },
+        {
+          "name": "University of Göttingen",
+          "description": "Georg-August-Universität Göttingen",
+          "url": "",
+          "logo": "/uni-goettingen-logo-compact.svg"
         },
         {
           "name": "Legal Tech Verband (LTV)",
