@@ -2,12 +2,11 @@
 
 ``GET /api/projects/{id}/cohort-leaderboard`` ranks one task with
 ``?task_id=`` or, without it, everyone by the mean of their best score per
-task. It ranks the consented share members plus every submitter, since
-organisation and LMS participants never join through a share link. The full
-tier sees every row by the project's names; a participant sees the share
-members as before and every other submitter only by pseudonym, without the
-account id. The response keeps ``{leaderboard, total}`` and adds the tasks
-for a picker.
+task. For the full tier it ranks the consented share members plus every
+submitter, since organisation and LMS participants never join through a
+share link. A participant sees only the consented share members and their
+own row, as before. These tests opt in to the object response
+(``include_tasks=true``), which adds the tasks for a picker.
 """
 
 import uuid
@@ -16,7 +15,6 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from tests.routers.projects.test_student_sharing import _as_user, _join, _make_exam
-
 
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
 
@@ -122,11 +120,11 @@ async def world(async_test_client, async_test_db):
 
 
 async def _board(client, viewer, exam, task_id=None):
-    url = f"/api/projects/{exam.id}/cohort-leaderboard"
+    params = {"include_tasks": "true"}
     if task_id:
-        url += f"?task_id={task_id}"
+        params["task_id"] = task_id
     with _as_user(viewer):
-        r = await client.get(url)
+        r = await client.get(f"/api/projects/{exam.id}/cohort-leaderboard", params=params)
     assert r.status_code == 200, r.text
     return r.json()
 
@@ -185,40 +183,86 @@ async def test_task_filter_ranks_the_submitters_of_that_task(async_test_client, 
     assert rows[1]["best_score"] == pytest.approx(0.2)
 
 
-async def test_participant_sees_other_submitters_only_by_pseudonym(async_test_client, world):
-    body = await _board(async_test_client, world["member"], world["exam"], world["second"].id)
-    rows = body["leaderboard"]
-    assert [r["display_name"] for r in rows] == [
-        f"User {world['org_b'].id[:8]}",  # no pseudonym: the neutral label
-        "Blauer Falke",
-        "Roter Fuchs",  # the pseudonym, although Anna shows her real name
+async def _withhold_consent(db, exam, user):
+    """``user`` is a share member of ``exam`` who never gave GDPR consent."""
+    from project_models import ProjectShareMember
+    from sqlalchemy import update
+
+    await db.execute(
+        update(ProjectShareMember)
+        .where(ProjectShareMember.project_id == exam.id, ProjectShareMember.user_id == user.id)
+        .values(gdpr_consent_at=None, consent_version=None)
+    )
+    await db.commit()
+
+
+@pytest.fixture
+async def withheld(async_test_client, async_test_db, world):
+    """A share member of ``world``'s exam without consent, graded 0.7 on
+    task 2."""
+    user = await _user(async_test_db, name="Walter Withheld", pseudonym="Grauer Stein")
+    await _join(async_test_client, world["owner"], user, world["exam"])
+    await _withhold_consent(async_test_db, world["exam"], user)
+    await _submit(async_test_db, world["exam"], world["second"], user, 0.7,
+                  at=T0 + timedelta(days=1))
+    return user
+
+
+async def test_teacher_ranks_the_member_who_withheld_consent(
+    async_test_client, world, withheld
+):
+    body = await _board(async_test_client, world["owner"], world["exam"], world["second"].id)
+    assert [r["user_id"] for r in body["leaderboard"]] == [
+        world["org_b"].id, withheld.id, world["member"].id, world["org_a"].id,
     ]
-    own = rows[1]
-    assert own["is_current_user"] is True
-    assert own["user_id"] == world["member"].id
-    # No account id of a person who never opted in to the cohort.
-    for row in (rows[0], rows[2]):
-        assert row["user_id"].startswith("anon-")
-        assert row["user_id"] not in (world["org_a"].id, world["org_b"].id)
-    assert len({r["user_id"] for r in rows}) == 3
-    # The row keys are stable between calls.
-    again = await _board(async_test_client, world["member"], world["exam"], world["second"].id)
-    assert [r["user_id"] for r in again["leaderboard"]] == [r["user_id"] for r in rows]
-    serialized = str(body)
-    assert "Anna Real" not in serialized and "Ben Real" not in serialized
+    assert body["tasks"][1]["submitters"] == 4
+    assert body["tasks"][1]["scored"] == 3
+
+
+async def test_participant_sees_only_consented_members_and_themself(
+    async_test_client, world, withheld
+):
+    hidden = {world["org_a"].id, world["org_b"].id, withheld.id}
+    for task_id in (None, world["first"].id, world["second"].id):
+        body = await _board(async_test_client, world["member"], world["exam"], task_id)
+        (own,) = body["leaderboard"]
+        assert own["user_id"] == world["member"].id
+        assert own["display_name"] == "Blauer Falke"
+        assert own["is_current_user"] is True
+        assert own["rank"] == 1
+        assert body["total"] == 1
+        serialized = str(body)
+        for uid in hidden:
+            assert uid not in serialized
+        for name in ("Anna Real", "Roter Fuchs", "Ben Real", "Walter Withheld", "Grauer Stein"):
+            assert name not in serialized
+    # The picker still lists both tasks, counting only the member.
+    assert [(t["id"], t["submitters"], t["scored"]) for t in body["tasks"]] == [
+        (world["first"].id, 1, 1),
+        (world["second"].id, 1, 1),
+    ]
+    assert body["default_task_id"] == world["second"].id
 
 
 async def test_submitter_without_membership_sees_the_share_member_and_themself(
-    async_test_client, world
+    async_test_client, world, withheld
 ):
-    body = await _board(async_test_client, world["org_a"], world["exam"], world["first"].id)
+    body = await _board(async_test_client, world["org_a"], world["exam"], world["second"].id)
     rows = body["leaderboard"]
-    assert [(r["display_name"], r["is_current_user"]) for r in rows] == [
-        ("Blauer Falke", False),  # consented on joining
-        ("Anna Real", True),  # their own row, as they show themself
+    # The member who consented on joining, then their own ungraded row; org_b
+    # and the member without consent stay hidden.
+    assert [(r["user_id"], r["display_name"], r["is_current_user"]) for r in rows] == [
+        (world["member"].id, "Blauer Falke", False),
+        (world["org_a"].id, "Anna Real", True),
     ]
-    assert rows[0]["user_id"] == world["member"].id
-    assert rows[1]["user_id"] == world["org_a"].id
+    assert rows[1]["best_score"] is None
+    assert [(t["submitters"], t["scored"]) for t in body["tasks"]] == [(2, 2), (2, 1)]
+
+    first = await _board(async_test_client, world["org_a"], world["exam"], world["first"].id)
+    assert [(r["user_id"], r["best_score"]) for r in first["leaderboard"]] == [
+        (world["member"].id, pytest.approx(0.9)),
+        (world["org_a"].id, pytest.approx(0.5)),
+    ]
 
 
 async def test_task_of_another_project_is_not_found(async_test_client, async_test_db, world):
@@ -287,8 +331,8 @@ async def test_cancelled_and_reference_answers_rank_nobody(async_test_client, as
 async def test_share_members_see_each_other_as_before(async_test_client, async_test_db):
     """Share members keep the names they opted into by joining: another
     member shows by real name when they turned their pseudonym off, by
-    pseudonym otherwise, with the account id, as before core 2.126. Only
-    the submitters who never joined are masked."""
+    pseudonym otherwise, with the account id, as before core 2.126. A
+    submitter who never joined stays hidden from them."""
     db = async_test_db
     owner = await _user(db, name="Owner")
     named = await _user(db, name="Nora Named", pseudonym="Stiller See", use_pseudonym=False)
@@ -303,10 +347,8 @@ async def test_share_members_see_each_other_as_before(async_test_client, async_t
     await _submit(db, exam, task, outsider, 0.3)
 
     body = await _board(async_test_client, aliased, exam)
-    assert [(r["user_id"], r["display_name"], r["is_current_user"]) for r in body["leaderboard"]][:2] == [
+    assert [(r["user_id"], r["display_name"], r["is_current_user"]) for r in body["leaderboard"]] == [
         (named.id, "Nora Named", False),
         (aliased.id, "Kühler Wind", True),
     ]
-    third = body["leaderboard"][2]
-    assert third["display_name"] == "Leiser Bach"
-    assert third["user_id"].startswith("anon-")
+    assert outsider.id not in str(body)

@@ -494,21 +494,6 @@ SCORE_RULE_TASK = "best_attempt"
 SCORE_RULE_ALL_TASKS = "mean_of_task_bests"
 
 
-def _anonymous_row_id(project_id: str, user_id: str) -> str:
-    """A stable row key for a person a viewer sees only by pseudonym: keyed
-    on the server secret, so it neither reveals the account id nor links
-    the person across projects."""
-    import hashlib
-    import hmac
-
-    from auth_module.config import SECRET_KEY
-
-    digest = hmac.new(
-        SECRET_KEY.encode(), f"cohort:{project_id}:{user_id}".encode(), hashlib.sha256
-    ).hexdigest()
-    return f"anon-{digest[:20]}"
-
-
 @router.get(
     "/{project_id}/cohort-leaderboard",
     dependencies=[Depends(require_leaderboards)],
@@ -520,7 +505,14 @@ async def cohort_leaderboard(
         description=(
             "Rank one task (one exam of the project) by each person's best "
             "attempt at it. Without it every person is ranked by the mean of "
-            "their best score per task."
+            "their best score per task. Implies the object response."
+        ),
+    ),
+    include_tasks: bool = Query(
+        False,
+        description=(
+            "Return the object response with the task list instead of the "
+            "bare list of rows."
         ),
     ),
     current_user=Depends(require_user),
@@ -537,18 +529,19 @@ async def cohort_leaderboard(
 
     Visible to the full tier (owner, editors, org members) and to any
     participant. The full tier, which already reads every grading, sees
-    each person under the name the project's lists show them by
+    every ranked person under the name the project's lists show them by
     (pseudonym-aware, LMS accounts masked, real names through a real-name
-    switch). A participant sees the consented share members as before and
-    every other submitter only by pseudonym (``user_display.masked_name``)
-    with an opaque row key in place of the account id; their own row is
-    always theirs.
+    switch). A participant sees only the consented share members and their
+    own row, as before; every other submitter stays with the full tier.
 
-    Response: ``{"leaderboard": [...], "total": n, "task_id", "score_rule",
-    "tasks": [...], "default_task_id"}``. ``tasks`` lists the tasks with at
-    least one submission (id, inner_id, title, submitters, scored) for a
-    task picker; ``default_task_id`` is the newest of them when there are
-    several, else ``null`` (one board covers the project).
+    Response: the bare list of rows, as before core 2.126. With
+    ``include_tasks=true`` or a ``task_id`` it is ``{"leaderboard": [...],
+    "total": n, "task_id", "score_rule", "tasks": [...],
+    "default_task_id"}``. ``tasks`` lists the tasks with at least one
+    submission (id, inner_id, title, submitters, scored) for a task picker,
+    the counts covering the people the viewer may see; ``default_task_id``
+    is the newest of them when there are several, else ``null`` (one board
+    covers the project).
     """
     from services.member_privacy import project_name_mask, real_name_access
     from services.project_access import TIER_FULL, get_project_access_tier_async
@@ -594,9 +587,14 @@ async def cohort_leaderboard(
     everyone = set(consented)
     for uids in submitters_by_task.values():
         everyone |= uids
+    viewer_id = str(current_user.id)
+    full_tier = tier == TIER_FULL
+    # A participant sees the members who consented on joining to share their
+    # results with the cohort, and themself.
+    visible = everyone if full_tier else everyone & (consented | {viewer_id})
 
     attempts = [
-        a for a in await _attempt_scores(db, project_id, None) if a["user_id"] in everyone
+        a for a in await _attempt_scores(db, project_id, None) if a["user_id"] in visible
     ]
 
     # The picker: every task someone submitted to, in task order.
@@ -617,7 +615,7 @@ async def cohort_leaderboard(
             "id": str(row.id),
             "inner_id": row.inner_id,
             "title": row.title,
-            "submitters": len(submitters_by_task.get(str(row.id), ())),
+            "submitters": len(submitters_by_task.get(str(row.id), set()) & visible),
             "scored": len(scored_by_task.get(str(row.id), ())),
         }
         for row in task_rows
@@ -625,13 +623,13 @@ async def cohort_leaderboard(
     default_task_id = tasks[-1]["id"] if len(tasks) > 1 else None
 
     if task_id is not None:
-        ranked_ids = consented | submitters_by_task.get(str(task_id), set())
+        ranked_ids = (consented | submitters_by_task.get(str(task_id), set())) & visible
         scores = _aggregate_attempts(
             [a for a in attempts if a["task_id"] == str(task_id)], sorted(ranked_ids)
         )
         score_rule = SCORE_RULE_TASK
     else:
-        ranked_ids = everyone
+        ranked_ids = visible
         scores = _aggregate_attempts(attempts, sorted(ranked_ids))
         # best = the mean of the person's best per task.
         best_per_task: dict[str, dict[str, float]] = {}
@@ -651,8 +649,6 @@ async def cohort_leaderboard(
         if ranked_ids
         else []
     )
-    viewer_id = str(current_user.id)
-    full_tier = tier == TIER_FULL
     if full_tier and users:
         # The names the project's lists show (LMS accounts masked), with the
         # real names a real-name switch reveals, as on the roster.
@@ -675,17 +671,11 @@ async def cohort_leaderboard(
                 label = masked_name(user)
             else:
                 label = _display_name(user)
-            row_id = uid
-        elif own or uid in consented:
-            # The viewer's own row, and the members who consented on joining
-            # to share their results with the cohort.
-            label, row_id = _display_name(user), uid
         else:
-            # Everyone else is shown to a participant only by pseudonym.
-            label, row_id = masked_name(user), _anonymous_row_id(project_id, uid)
+            label = _display_name(user)
         ranked.append(
             {
-                "user_id": row_id,
+                "user_id": uid,
                 "display_name": label,
                 "real_name_via_admin_setting": by_switch,
                 "best_score": s.get("best"),
@@ -709,6 +699,8 @@ async def cohort_leaderboard(
     )
     for i, r in enumerate(ranked, start=1):
         r["rank"] = i
+    if task_id is None and not include_tasks:
+        return ranked
     return {
         "leaderboard": ranked,
         "total": len(ranked),
