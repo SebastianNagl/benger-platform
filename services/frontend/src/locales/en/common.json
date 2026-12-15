@@ -3199,6 +3199,13 @@
           "url": "https://legalplusplus.net/articles/sok-grading-legal-answers"
         },
         {
+          "title": "BenGER Transformation: Exploring Automated Rubric Generation to Reduce LLM Grading Variance in German Legal Exams",
+          "description": "Working paper: we auto-generate exam-specific 100-point grading rubrics for German law exams and test whether grading against them makes LLM judges more reliable. First experiments and initial findings; a larger study is in progress.",
+          "date": "2026-08-10",
+          "type": "publication",
+          "url": "https://legalplusplus.net/articles/transformation-working-paper"
+        },
+        {
           "title": "BenGER: Dataset & Benchmark Released",
           "description": "Our first open, large-scale benchmark for subsumption-based reasoning in German law — 12 LLM systems, a real human baseline, human-AI co-creation data, and an LLM judge validated against seven human reviewers. Open under CC BY 4.0.",
           "date": "2026-06-07",

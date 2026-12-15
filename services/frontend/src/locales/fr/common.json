@@ -3199,6 +3199,13 @@
           "url": "https://legalplusplus.net/articles/sok-grading-legal-answers"
         },
         {
+          "title": "BenGER Transformation : des grilles d'évaluation générées automatiquement pour réduire la variance de la notation par LLM des examens juridiques allemands",
+          "description": "Document de travail : nous générons automatiquement des grilles d'évaluation sur 100 points propres à chaque examen de droit allemand et vérifions si la notation selon ces grilles rend les juges LLM plus fiables. Premières expériences et résultats préliminaires ; une étude plus large est en cours.",
+          "date": "2026-08-10",
+          "type": "publication",
+          "url": "https://legalplusplus.net/articles/transformation-working-paper"
+        },
+        {
           "title": "BenGER : jeu de données et benchmark publiés",
           "description": "Notre premier benchmark ouvert et à grande échelle pour le raisonnement par subsomption en droit allemand : 12 systèmes LLM, une véritable référence humaine, des données de co-création humain-IA et un juge LLM validé par rapport à sept évaluateurs humains. Ouvert sous licence CC BY 4.0.",
           "date": "2026-06-07",

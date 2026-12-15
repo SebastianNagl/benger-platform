@@ -3199,6 +3199,13 @@
           "url": "https://legalplusplus.net/articles/sok-grading-legal-answers"
         },
         {
+          "title": "BenGER Transformation: Automatisch erzeugte Bewertungsbögen gegen die Streuung bei der LLM-Bewertung juristischer Klausuren",
+          "description": "Working Paper: Wir erzeugen automatisch klausurspezifische Bewertungsbögen mit 100 Punkten für juristische Klausuren und prüfen, ob die Bewertung nach diesen Bögen LLM-Judges zuverlässiger macht. Erste Experimente und vorläufige Ergebnisse; eine größere Studie ist in Arbeit.",
+          "date": "2026-08-10",
+          "type": "publication",
+          "url": "https://legalplusplus.net/articles/transformation-working-paper"
+        },
+        {
           "title": "BenGER: Datensatz & Benchmark veröffentlicht",
           "description": "Unser erster offener, großangelegter Benchmark für subsumtionsbasiertes Reasoning im deutschen Recht — 12 LLM-Systeme, echtes Human-Baseline, Co-Creation-Daten und ein gegen sieben menschliche Bewerter validierter LLM-Judge. Offen unter CC BY 4.0.",
           "date": "2026-06-07",
