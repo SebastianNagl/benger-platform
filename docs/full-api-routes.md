@@ -418,6 +418,7 @@ project (`any`) or only for its own projects (`bound`).
 | POST | `/api/projects/{project_id}/tasks/bulk-archive` | `tasks:write` | bound |
 | POST | `/api/projects/{project_id}/tasks/bulk-delete` | `tasks:write` | bound |
 | POST | `/api/projects/{project_id}/tasks/bulk-export` | `exports:read`, `tasks:read_reference` | bound |
+| PATCH | `/api/projects/{project_id}/tasks/{task_id}` | `tasks:write` | bound |
 | PUT | `/api/projects/{project_id}/tasks/{task_id}` | `tasks:write` | bound |
 | GET | `/api/projects/{project_id}/tasks/{task_id}/assignments` | `tasks:read` | bound |
 | DELETE | `/api/projects/{project_id}/tasks/{task_id}/assignments/{assignment_id}` | `tasks:write` | bound |

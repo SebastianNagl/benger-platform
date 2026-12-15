@@ -308,6 +308,11 @@ Every imported task records the id of the task it was copied from
 (`source_task_id`, kept across repeated imports), which is what a merge import
 matches on.
 
+A task's title (its name in the project, such as the name of one exam of
+several) travels as the top-level `title` field of each exported task, next
+to `data`, and an import restores it. A `title` key inside `data` stays task
+data and never becomes the title.
+
 ### Merge Import (results back into an existing project)
 
 ```http

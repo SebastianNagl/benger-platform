@@ -1685,6 +1685,11 @@
       "confirmSkip": "Möchtest du diese Aufgabe wirklich überspringen?",
       "taskSkipped": "Aufgabe erfolgreich übersprungen",
       "taskLabel": "Aufgabe {id}",
+      "titleEdit": "Titel bearbeiten",
+      "titleSave": "Titel speichern",
+      "titleCancel": "Abbrechen",
+      "titleSaved": "Titel gespeichert",
+      "titleSaveFailed": "Der Titel konnte nicht gespeichert werden",
       "annotationCount": "Diese Aufgabe hat {count} Annotation(en).",
       "loadFailed": "Aufgabe konnte nicht geladen werden",
       "noAnnotationsAvailable": "Keine Annotationen für diese Aufgabe verfügbar",
@@ -6232,7 +6237,8 @@
       "created": "Erstellt",
       "view": "Ansicht",
       "edit": "Bearbeiten",
-      "rubrics": "Bewertungsbögen"
+      "rubrics": "Bewertungsbögen",
+      "title": "Titel"
     },
     "rubrics": {
       "checked": "geprüft",

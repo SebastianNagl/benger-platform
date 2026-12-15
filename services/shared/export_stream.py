@@ -685,6 +685,9 @@ EXPORT_FLAT_CSV_COLUMNS: list[str] = [
     # (``task_rubric_summaries.summaries``): ``task_data`` carries only the
     # active one, mirrored into ``bewertungsbogen``.
     "task_rubrics",
+    # The task's name (empty when it has none). Appended last so the earlier
+    # columns keep their positions.
+    "task_title",
 ]
 
 
@@ -745,6 +748,7 @@ def stream_export_flat_csv(
                 json.dumps(ev["metrics"]) if ev else "",
                 ev["passed"] if ev else "",
                 sheets_cell,
+                task_obj.get("title") or "",
             ])
         chunk = buf.getvalue()
         buf.seek(0); buf.truncate()
@@ -1790,6 +1794,8 @@ def stream_export_ndjson(
 def _format_task_txt(task_obj: dict) -> str:
     lines: list[str] = []
     lines.append(f"\nTask {task_obj['id']}:")
+    if task_obj.get("title"):
+        lines.append(f"Title: {task_obj['title']}")
     lines.append(f"Data: {json.dumps(task_obj.get('data'))}")
     anns = task_obj.get("annotations") or []
     if anns:

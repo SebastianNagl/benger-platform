@@ -313,7 +313,9 @@ class TestExtensionLoader:
         # the frontend metric cell renderers.
         # 2.124 adds the grading sheet versions (task_rubric_versions,
         # migration 190) and task_rubric_service.set_rubric_actor.
-        assert CORE_API_VERSION == "2.124"
+        # 2.125 adds tasks.title (migration 191), the task_labels module and
+        # PATCH /api/projects/{project_id}/tasks/{task_id}.
+        assert CORE_API_VERSION == "2.125"
 
     def test_tasks_with_feedback_for_user_empty_without_package(self):
         """Community edition: no human-feedback workflow -> empty set."""

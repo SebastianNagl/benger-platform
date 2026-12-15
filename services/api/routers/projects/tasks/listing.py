@@ -47,7 +47,7 @@ async def list_project_tasks(
     exclude_my_annotations: Optional[bool] = None,  # Exclude tasks current user has annotated
     search: Optional[str] = Query(
         None,
-        description="ILIKE match against the task's JSON data or task id.",
+        description="ILIKE match against the task's JSON data, title or task id.",
     ),
     date_from: Optional[str] = Query(
         None, description="ISO date; lower bound on Task.created_at."
@@ -58,8 +58,9 @@ async def list_project_tasks(
     sort_by: Optional[str] = Query(
         None,
         description=(
-            "id | created | completed | annotations | generations. Overrides the "
-            "project's randomize_task_order when set."
+            "id | title | created | completed | annotations | generations. "
+            "Overrides the project's randomize_task_order when set. Tasks "
+            "without a title sort last, by their number."
         ),
     ),
     sort_order: str = Query("asc", pattern="^(asc|desc)$"),
@@ -208,6 +209,7 @@ async def list_project_tasks(
             query = query.where(
                 or_(
                     func.cast(Task.data, String).ilike(like),
+                    Task.title.ilike(like),
                     func.cast(Task.id, String).ilike(like),
                 )
             )
@@ -215,7 +217,8 @@ async def list_project_tasks(
             data_keys = (
                 await visible_data_keys_by_project_async(db, {project_id: _bound_fields})
             )[project_id]
-            clauses = [func.cast(Task.id, String).ilike(like)]
+            # The title is a label every reader sees, never blinded content.
+            clauses = [func.cast(Task.id, String).ilike(like), Task.title.ilike(like)]
             if data_keys:
                 clauses.append(visible_keys_match(Task.data, data_keys, like))
             query = query.where(or_(*clauses))
@@ -244,7 +247,12 @@ async def list_project_tasks(
     # batch-imported rows share an exact created_at).
     direction = (lambda c: c.desc() if sort_order == "desc" else c.asc())
 
-    if sort_by in {"id", "created", "completed", "annotations", "generations"}:
+    if sort_by == "title":
+        # Untitled tasks last in either direction, in their numbered order.
+        query = query.order_by(
+            direction(Task.title).nulls_last(), Task.inner_id, Task.id
+        )
+    elif sort_by in {"id", "created", "completed", "annotations", "generations"}:
         sort_columns = {
             "id": Task.id,
             "created": Task.created_at,
@@ -467,6 +475,7 @@ async def list_project_tasks(
         task_dict = {
             "id": task.id,
             "inner_id": task.inner_id,
+            "title": task.title,
             "data": (
                 task.data
                 if _bound_fields is None or task.id in _revealed_ids
@@ -980,6 +989,7 @@ async def get_next_task(
     task_dict = {
         "id": next_task.id,
         "inner_id": next_task.inner_id,
+        "title": next_task.title,
         "data": (
             next_task.data
             if _bound_fields is None or next_task.id in _revealed_ids
@@ -1087,6 +1097,7 @@ async def get_task(
         "total_generations": total_generations,
         "project_id": task.project_id,
         "inner_id": task.inner_id,
+        "title": task.title,
         "comment_count": task.comment_count,
         "unresolved_comment_count": task.unresolved_comment_count,
         "last_comment_updated_at": task.last_comment_updated_at,

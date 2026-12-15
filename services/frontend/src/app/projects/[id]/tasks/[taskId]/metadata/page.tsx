@@ -16,7 +16,7 @@ import { useAuth } from '@/contexts/AuthContext'
 import { useI18n } from '@/contexts/I18nContext'
 import apiClient from '@/lib/api'
 import { isExamNotReadyError } from '@/lib/api/errors'
-import { shortTaskLabel } from '@/lib/utils/taskLabel'
+import { shortTaskLabel, taskDisplayLabel } from '@/lib/utils/taskLabel'
 import { CheckIcon, PencilIcon, XMarkIcon } from '@heroicons/react/24/outline'
 import { useRouter } from 'next/navigation'
 import { use, useEffect, useState } from 'react'
@@ -168,9 +168,7 @@ export default function TaskMetadataPage({ params }: TaskMetadataPageProps) {
                 href: `/projects/${projectId}/data`,
               },
               {
-                label: t('tasks.detail.taskLabel', {
-                  id: shortTaskLabel(task),
-                }),
+                label: taskDisplayLabel(task, t),
                 href: `/projects/${projectId}/tasks/${task.id}`,
               },
               {

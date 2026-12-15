@@ -1327,6 +1327,40 @@ describe('projectsAPI', () => {
       expect(result).toEqual(mockTask)
     })
 
+    it('sets a task title with a PATCH on the task', async () => {
+      const saved = {
+        id: 'task-1',
+        project_id: 'proj-1',
+        inner_id: 1,
+        title: 'Klausur 1',
+        updated_at: null,
+      }
+      ;(apiClient.patch as jest.Mock).mockResolvedValue(saved)
+
+      const result = await projectsAPI.updateTaskTitle(
+        'proj-1',
+        'task-1',
+        'Klausur 1',
+      )
+
+      expect(apiClient.patch).toHaveBeenCalledWith(
+        '/projects/proj-1/tasks/task-1',
+        { title: 'Klausur 1' },
+      )
+      expect(result).toEqual(saved)
+    })
+
+    it('removes a task title by sending null', async () => {
+      ;(apiClient.patch as jest.Mock).mockResolvedValue({ title: null })
+
+      await projectsAPI.updateTaskTitle('proj-1', 'task-1', null)
+
+      expect(apiClient.patch).toHaveBeenCalledWith(
+        '/projects/proj-1/tasks/task-1',
+        { title: null },
+      )
+    })
+
     it('should assign tasks to users', async () => {
       const assignData = {
         task_ids: ['task-1', 'task-2'],

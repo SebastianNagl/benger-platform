@@ -115,6 +115,9 @@ class ProjectOut(_Model):
 class TaskOut(_Model):
     id: str
     inner_id: int
+    title: Optional[str] = Field(
+        None, description="The task's name in its project; null when it has none"
+    )
     data: Any = Field(
         ..., description="task.data; reduced to bound_fields when the project is blinded"
     )

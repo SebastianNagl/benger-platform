@@ -94,10 +94,17 @@ export function useProjectData({ projectId, userId }: UseProjectDataOptions) {
   // (e.g. people columns) map to undefined and fall back to the default
   // server ordering.
   const serverSortBy = useMemo<
-    'id' | 'created' | 'completed' | 'annotations' | 'generations' | undefined
+    | 'id'
+    | 'title'
+    | 'created'
+    | 'completed'
+    | 'annotations'
+    | 'generations'
+    | undefined
   >(() => {
     if (sortBy === 'id' || sortBy === 'created' || sortBy === 'completed')
       return sortBy
+    if (sortBy === 'title') return sortBy
     if (sortBy === 'annotations' || sortBy === 'generations') return sortBy
     return undefined
   }, [sortBy])
@@ -106,6 +113,18 @@ export function useProjectData({ projectId, userId }: UseProjectDataOptions) {
   // round-trip. Pre-refactor the store walked every page of the project
   // and concatenated them into memory — for 50k-task projects that was
   // tens of MB streamed across the wire on every filter change.
+  // Apply a saved change to one row of the page without refetching it (an
+  // inline title edit), in both the page rows and the filtered rows.
+  const updateTaskInPlace = useCallback(
+    (taskId: string, changes: Partial<LabelStudioTask>) => {
+      const apply = (rows: LabelStudioTask[]) =>
+        rows.map((row) => (row.id === taskId ? { ...row, ...changes } : row))
+      setTasks(apply)
+      setFilteredTasks(apply)
+    },
+    [],
+  )
+
   const reloadCurrentPage = useCallback(async () => {
     setIsLoading(true)
     try {
@@ -228,5 +247,6 @@ export function useProjectData({ projectId, userId }: UseProjectDataOptions) {
 
     // Actions
     reloadCurrentPage,
+    updateTaskInPlace,
   }
 }
