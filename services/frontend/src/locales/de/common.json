@@ -3286,7 +3286,6 @@
     "people": {
       "title": "Gruppe & Netzwerk",
       "subtitle": "Das Team hinter BenGER, alle Mitwirkenden am Datensatz und unsere Partner in der juristischen KI-Forschung.",
-      "networkTitle": "Netzwerk & Partner",
       "institutionsTitle": "Im Einsatz an folgenden Institutionen",
       "institutionsNote": "Lehrstühle, Institute und Lehrende dieser Hochschulen arbeiten mit BenGER.",
       "showAll": "Alle anzeigen",
@@ -3477,62 +3476,6 @@
         {
           "name": "Universität des Saarlandes",
           "logo": "/institutions/saarland.svg"
-        }
-      ],
-      "network": [
-        {
-          "name": "Technische Universität München",
-          "description": "Lehrstuhl für Legal Technology",
-          "url": "https://www.tum.de",
-          "logo": "/tum-logo-official.svg"
-        },
-        {
-          "name": "Daimler Benz Stiftung",
-          "description": "Förderung von Exzellenz in Wissenschaft und Bildung",
-          "url": "",
-          "logo": "/daimler-benz-stiftung-logo.svg"
-        },
-        {
-          "name": "TU Braunschweig",
-          "description": "Technische Universität Braunschweig",
-          "url": "",
-          "logo": "/tu-braunschweig-logo.svg"
-        },
-        {
-          "name": "Universität Konstanz",
-          "description": "University of Konstanz",
-          "url": "",
-          "logo": "/uni-konstanz-logo.svg"
-        },
-        {
-          "name": "Universität des Saarlandes",
-          "description": "Saarland University",
-          "url": "",
-          "logo": "/uni-saarland-logo.svg"
-        },
-        {
-          "name": "Universität Freiburg",
-          "description": "Albert-Ludwigs-Universität Freiburg",
-          "url": "",
-          "logo": "/uni-freiburg-logo.svg"
-        },
-        {
-          "name": "Universität Göttingen",
-          "description": "Georg-August-Universität Göttingen",
-          "url": "",
-          "logo": "/uni-goettingen-logo-compact.svg"
-        },
-        {
-          "name": "Legal Tech Verband (LTV)",
-          "description": "Deutscher Legal Tech Verband",
-          "url": "",
-          "logo": "/ltv-logo.svg"
-        },
-        {
-          "name": "Noxtua",
-          "description": "Kooperationspartner",
-          "url": "",
-          "logo": "/noxtua-logo.png"
         }
       ]
     },
