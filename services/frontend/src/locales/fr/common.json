@@ -3189,6 +3189,8 @@
       "newsLabel": "Actualité",
       "publicationLabel": "Publication",
       "readMore": "Lire la suite",
+      "showAll": "Tout afficher",
+      "showLess": "Afficher moins",
       "items": [
         {
           "title": "SoK : comment évaluer les réponses juridiques rédigées ?",
