@@ -10430,7 +10430,7 @@
           "Alembic-Migrationen laufen beim Start unter einem Advisory-Lock; ein Schema-Validator prüft danach Modell und Datenbank gegeneinander.",
           "Der Modellkatalog (`llm_models.yaml`) ist die einzige Quelle für Modelle, Preise und Parameter-Constraints und wird beim Start in die Datenbank geseedet.",
           "Die Erweiterungen laden über `extensions.py`: zusätzliche Router und Lifecycle-Hooks (nach Annotation, nach Entwurf, nach Speichern einer Evaluationskonfiguration, bei Registrierung) mit einem Versions-Handshake zwischen Kern und Erweiterung.",
-          "`/health` prüft Postgres und Redis (Pflicht) sowie die Worker (weich); Drittanbieter werden bewusst nicht in der Liveness-Probe abgefragt."
+          "`/health` prüft Postgres (Pflicht) und Redis (weich, meldet degraded); die Worker und der freie Speicher im Object Storage werden nur auf Abruf über `/health/deep` geprüft, und Drittanbieter werden bewusst nicht in der Readiness-Probe abgefragt."
         ]
       },
       "workers": {
