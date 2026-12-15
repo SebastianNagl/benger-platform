@@ -3143,7 +3143,7 @@ told apart.
     task list sorts by it (`sort_by=title`) and searches it.
   - Exports carry `title` as a top-level task field (JSON, NDJSON and
     comprehensive formats; `task_title` as the last column of the flat
-    CSV/TSV). Imports of the nested and the full formats read it back;
+    CSV/TSV; a `Title:` line in TXT). Imports of the nested and the full formats read it back;
     tabular imports leave a `title` column in the task data.
   - Frontend: `Task.title` in `@/types/labelStudio`; `taskDisplayLabel(task,
     t)` and `TASK_TITLE_MAX_LENGTH` in `@/lib/utils/taskLabel`;
