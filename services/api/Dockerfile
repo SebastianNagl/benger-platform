@@ -73,12 +73,24 @@ EXPOSE 8000
 # Production setup: No reload for stability, development uses override
 CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "4", "--access-log"]
 
+# Default healthcheck for a container started from this image without one of
+# its own: /health, the readiness route the compose healthchecks and the
+# chart's readinessProbe ask too. The compose files set theirs, Kubernetes
+# ignores this one and runs the chart's probes; scripts/check_healthchecks.py
+# keeps all of them on the same targets. The one difference is the chart's
+# liveness and startup probes, which ask /healthz (no database), so a
+# database outage never restarts API pods.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+    CMD ["curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8000/health"]
+
 # Test runner image (infra/docker-compose.test.yml test-api-runner, built with
 # `target: test`). Adds the `test` extra and stays root: the runner bind-mounts
 # the source over /app, writes coverage files into it from hosts with
 # arbitrary uids, and pip-installs requirements-test.txt at start.
 FROM runner AS test
 USER root
+# The runner serves nothing to check.
+HEALTHCHECK NONE
 # Same locked set as the stage above plus the `test` extra; --inexact keeps
 # pip and uv for the runtime requirements-test.txt install.
 RUN UV_PROJECT_ENVIRONMENT=/usr/local uv sync --locked --no-dev --extra test --no-install-project --inexact --no-cache

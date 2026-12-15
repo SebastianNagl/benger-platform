@@ -26,6 +26,12 @@ name: benger-test
 x-test-labels: &test-labels
   managed-by: firstmate
 
+# Container labels: the above plus the healthcheck revision that `make status`
+# compares (see the traefik service in docker-compose.yml).
+x-test-container-labels: &test-container-labels
+  managed-by: firstmate
+  com.benger.healthcheck.rev: "1"
+
 services:
   # ==================== Core Infrastructure ====================
 
@@ -33,7 +39,7 @@ services:
   test-db:
     image: postgres:18-alpine
     hostname: test-db
-    labels: *test-labels
+    labels: *test-container-labels
     restart: unless-stopped
     ports:
       - "127.0.0.1:${TEST_DB_PORT-5433}:5432"
@@ -76,7 +82,7 @@ services:
   test-redis:
     image: redis:7-alpine
     hostname: test-redis
-    labels: *test-labels
+    labels: *test-container-labels
     restart: unless-stopped
     ports:
       - "127.0.0.1:${TEST_REDIS_PORT-6380}:6379"
@@ -113,7 +119,7 @@ services:
     # directions. RELEASE.2026-08-04T00-00-00Z, multi-arch index.
     image: docker.io/pgsty/minio@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372
     hostname: test-minio
-    labels: *test-labels
+    labels: *test-container-labels
     restart: unless-stopped
     ports:
       - "9100:9000"
@@ -186,6 +192,7 @@ services:
       - "traefik.http.routers.dashboard-test.entrypoints=web"
       - "traefik.http.routers.dashboard-test.service=api@internal"
       - "managed-by=firstmate"
+      - "com.benger.healthcheck.rev=1"
     networks:
       - benger-test-network
     healthcheck:
@@ -290,6 +297,7 @@ services:
       - "traefik.http.routers.test-api.service=test-api-service"
       - "traefik.http.services.test-api-service.loadbalancer.server.port=8000"
       - "managed-by=firstmate"
+      - "com.benger.healthcheck.rev=1"
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
       interval: 10s
@@ -312,7 +320,7 @@ services:
         BUILDKIT_INLINE_CACHE: 0
       labels: *test-labels
     hostname: test-worker
-    labels: *test-labels
+    labels: *test-container-labels
     # The image's CMD with two forks, like the Helm worker pools and the dev
     # stack. Without --concurrency Celery starts one fork per host CPU (16 on
     # a developer machine) inside the 4G limit below, and the forks of an
@@ -412,7 +420,7 @@ services:
         BUILDKIT_INLINE_CACHE: 0
       labels: *test-labels
     hostname: test-scheduler
-    labels: *test-labels
+    labels: *test-container-labels
     restart: unless-stopped
     working_dir: /tmp
     command: sh -c "export PYTHONPATH=/app:$PYTHONPATH && celery -A tasks beat --loglevel=info"
@@ -464,11 +472,14 @@ services:
     networks:
       - benger-test-network
     healthcheck:
-      test: ["CMD-SHELL", "ps aux | grep -q 'celery.*beat'"]
+      # Heartbeat-file age, as for the dev scheduler (services/workers/
+      # beat_liveness.py). The former `ps aux | grep -q 'celery.*beat'`
+      # matched its own command line and passed with no beat running.
+      test: ["CMD", "sh", "/app/scripts/beat_healthcheck.sh"]
       interval: 10s
       timeout: 5s
       retries: 5
-      start_period: 20s
+      start_period: 60s
     deploy:
       resources:
         limits:
@@ -503,6 +514,7 @@ services:
       - "traefik.http.routers.test-frontend.service=test-frontend"
       - "traefik.http.services.test-frontend.loadbalancer.server.port=3000"
       - "managed-by=firstmate"
+      - "com.benger.healthcheck.rev=1"
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:3000/api/health"]
       interval: 15s        # Increased from 10s - less frequent checks during E2E
@@ -559,7 +571,7 @@ services:
         condition: service_healthy
       test-redis:
         condition: service_healthy
-    labels: *test-labels
+    labels: *test-container-labels
     # The pytest cache, the Hypothesis store and pytest's tmp_path files live
     # under /tmp; in memory they go with the container instead of growing its
     # writable layer on the host disk.
@@ -608,7 +620,7 @@ services:
         condition: service_healthy
       test-redis:
         condition: service_healthy
-    labels: *test-labels
+    labels: *test-container-labels
     # The pytest cache, the Hypothesis store and pytest's tmp_path files live
     # under /tmp; in memory they go with the container instead of growing its
     # writable layer on the host disk.

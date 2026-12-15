@@ -30,6 +30,12 @@ API_DIR := services/api
 FRONTEND_DIR := services/frontend
 WORKERS_DIR := services/workers
 TIMESTAMP := $(shell date +%Y%m%d_%H%M%S)
+# Warns about running containers of any local BenGER stack (every compose
+# project on this Docker daemon) whose healthcheck is older than the compose
+# files' or still expensive: Docker keeps a container's healthcheck from when
+# it was created, so a stack that is never recreated keeps an old one.
+# Never fails; see scripts/check_healthchecks.py.
+STALE_HEALTHCHECKS := python3 scripts/check_healthchecks.py stale || true
 
 # Colors for output
 RED := $(shell printf '\033[0;31m')
@@ -135,6 +141,7 @@ dev: ## Start all services in development mode with hot reload
 	@echo "  Traefik Dashboard: http://traefik.localhost:8080"
 	@echo ""
 	@echo "Run 'make logs' to see logs or 'make stop' to stop services"
+	@$(STALE_HEALTHCHECKS)
 
 .PHONY: dev-api
 dev-api: ## Start API in development mode (standalone)
@@ -742,6 +749,7 @@ status: ## Show status of all services
 	@echo ""
 	@echo "$(BLUE)🔍 Port Usage:$(NC)"
 	@lsof -i :3000,8000,5432,6379 2>/dev/null | grep LISTEN || echo "No services running on standard ports"
+	@$(STALE_HEALTHCHECKS)
 
 .PHONY: health-check
 health-check: ## Run health checks
