@@ -3183,5 +3183,6 @@ holds several exams, and with every submitter ranked for teachers.
     A participant sees only the consented share members and their own row,
     as before, and the `submitters` and `scored` counts in `tasks` cover
     only those people.
-  - The roster (`GET /api/projects/{project_id}/shares/roster`) is
+  - The roster (`GET /api/projects/{project_id}/shares/roster`) no
+    longer counts reference answers as attempts; otherwise it is
     unchanged.

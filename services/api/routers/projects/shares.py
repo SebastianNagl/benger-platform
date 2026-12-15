@@ -596,7 +596,9 @@ async def cohort_leaderboard(
     visible = everyone if full_tier else everyone & (consented | {viewer_id})
 
     attempts = [
-        a for a in await _attempt_scores(db, project_id, None) if a["user_id"] in visible
+        a
+        for a in await _attempt_scores(db, project_id, None if full_tier else sorted(visible))
+        if a["user_id"] in visible
     ]
 
     # The picker: every task someone submitted to, in task order.
