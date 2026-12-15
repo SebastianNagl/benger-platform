@@ -935,7 +935,7 @@ async def test_roster_scores_read_nested_canonical_metrics(
 
         r = await async_test_client.get(f"/api/projects/{exam.id}/cohort-leaderboard")
         assert r.status_code == 200
-        (ranked,) = r.json()
+        (ranked,) = r.json()["leaderboard"]
         assert ranked["best_score"] == pytest.approx(0.66)
         assert ranked["rank"] == 1
         # The owner looks at someone else's row.
@@ -946,7 +946,7 @@ async def test_roster_scores_read_nested_canonical_metrics(
     with _as_user(invitee):
         r = await async_test_client.get(f"/api/projects/{exam.id}/cohort-leaderboard")
         assert r.status_code == 200
-        (own,) = r.json()
+        (own,) = r.json()["leaderboard"]
         assert own["user_id"] == invitee.id
         assert own["is_current_user"] is True
 
@@ -1048,7 +1048,7 @@ async def test_cohort_scores_read_only_the_current_grading_of_each_cell(
         assert row["attempts"] == 1
         r = await async_test_client.get(f"/api/projects/{exam.id}/cohort-leaderboard")
         assert r.status_code == 200, r.text
-        (ranked,) = r.json()
+        (ranked,) = r.json()["leaderboard"]
         assert ranked["best_score"] == pytest.approx(0.4)
 
 
@@ -1131,9 +1131,14 @@ async def test_cohort_scores_take_the_korrektur_over_the_ai_grade(
 
         r = await async_test_client.get(f"/api/projects/{exam.id}/cohort-leaderboard")
         assert r.status_code == 200, r.text
-        ranked = r.json()
+        body = r.json()
+        ranked = body["leaderboard"]
         assert [row["user_id"] for row in ranked] == [ai_only.id, corrected.id]
-        assert ranked[1]["best_score"] == pytest.approx(0.3)
+        # Each seeded attempt is its own task, so across the tasks the
+        # member ranks by the mean of their best per task (0.3 and 0.2).
+        assert body["score_rule"] == "mean_of_task_bests"
+        assert ranked[1]["best_score"] == pytest.approx(0.25)
+        assert ranked[1]["last_score"] == pytest.approx(0.2)
 
 
 @pytest.mark.integration
@@ -1212,7 +1217,7 @@ async def test_cohort_scores_leave_out_cancelled_annotations(
         assert row["attempts"] == 1
         r = await async_test_client.get(f"/api/projects/{exam.id}/cohort-leaderboard")
         assert r.status_code == 200, r.text
-        (ranked,) = r.json()
+        (ranked,) = r.json()["leaderboard"]
         assert ranked["best_score"] == pytest.approx(0.4)
 
 
@@ -1321,7 +1326,7 @@ async def test_member_grade_is_the_judge_not_the_semantic_metric(
         assert row["attempts"] == 1
         r = await async_test_client.get(f"/api/projects/{exam.id}/cohort-leaderboard")
         assert r.status_code == 200, r.text
-        (ranked,) = r.json()
+        (ranked,) = r.json()["leaderboard"]
         assert ranked["best_score"] == pytest.approx(0.55)
     with _as_user(member):
         r = await async_test_client.get("/api/student/score-history")

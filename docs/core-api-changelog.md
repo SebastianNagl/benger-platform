@@ -3152,3 +3152,34 @@ told apart.
     editors change in place. The project data table has a sortable "Titel"
     column that editors edit in the cell, and the task page shows and edits
     the title in its heading.
+
+2.126 (2026-12-15): the cohort leaderboard per task, for a project that
+holds several exams, and with every submitter ranked.
+  - `GET /api/projects/{project_id}/cohort-leaderboard` returns
+    `{"leaderboard": [...], "total": n, "task_id", "score_rule", "tasks":
+    [...], "default_task_id"}` instead of a bare list. The rows keep their
+    keys (`user_id`, `display_name`, `best_score`, `last_score`,
+    `attempts`, `is_current_user`, `rank`) and gain
+    `real_name_via_admin_setting`. A client that already reads
+    `{leaderboard, total}` and the bare list (the extended
+    `studentAPI.getCohortLeaderboard`) works unchanged.
+  - New optional query `task_id` ranks one task by each person's best
+    attempt at it (`score_rule` `best_attempt`); 404 for a task of another
+    project. Without it each person ranks by the mean of their best score
+    per task (`mean_of_task_bests`), the same number as before in a project
+    with one graded task.
+  - `tasks` lists the tasks with at least one submission (`id`,
+    `inner_id`, `title`, `submitters`, `scored`) in task order, the same
+    with and without the filter; `default_task_id` is the newest of them
+    when there are several (the task a picker opens on), else null.
+  - Ranked are the share members who consented plus everyone with a
+    submitted (non-cancelled, non-reference) answer to the project, or to
+    the task, so organisation and LMS participants, who never join through
+    a share link, are ranked too. The full tier sees each row by the name
+    the project's lists show (LMS accounts masked, real-name switches
+    applied). A participant sees the consented share members and their own
+    row as before and everyone else only by pseudonym
+    (`user_display.masked_name`), with an opaque `anon-...` key in
+    `user_id` instead of the account id.
+  - The roster (`GET /api/projects/{project_id}/shares/roster`) is
+    unchanged.
