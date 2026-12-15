@@ -3252,6 +3252,8 @@
       "title": "Gruppe & Netzwerk",
       "subtitle": "Das Team hinter BenGER, alle Mitwirkenden am Datensatz und unsere Partner in der juristischen KI-Forschung.",
       "networkTitle": "Netzwerk & Partner",
+      "institutionsTitle": "Im Einsatz an folgenden Institutionen",
+      "institutionsNote": "Lehrstühle, Institute und Lehrende dieser Hochschulen arbeiten mit BenGER.",
       "showAll": "Alle anzeigen",
       "showLess": "Weniger anzeigen",
       "members": [
@@ -3347,13 +3349,6 @@
           "image": ""
         },
         {
-          "name": "Peter Moser",
-          "role": "Koordination",
-          "institution": "LMU München",
-          "url": "",
-          "image": ""
-        },
-        {
           "name": "Markus Langer",
           "role": "Psychologie",
           "institution": "Universität Freiburg",
@@ -3366,20 +3361,87 @@
           "institution": "Universität Freiburg",
           "url": "",
           "image": ""
+        }
+      ],
+      "institutions": [
+        {
+          "name": "BSP Business & Law School Berlin",
+          "logo": "/institutions/bsp.svg"
         },
         {
-          "name": "Clemens Hufeld",
-          "role": "Organisation",
-          "institution": "Legal Tech Verband / Noxtua",
-          "url": "",
-          "image": ""
+          "name": "Universität Bielefeld",
+          "logo": "/institutions/bielefeld.svg"
         },
         {
-          "name": "Daniella Domokos",
-          "role": "Organisation",
-          "institution": "Legal Tech Verband / Liquid Legal Institute",
-          "url": "",
-          "image": ""
+          "name": "Ruhr-Universität Bochum",
+          "logo": "/institutions/bochum.png"
+        },
+        {
+          "name": "FAU Erlangen-Nürnberg",
+          "logo": "/institutions/fau.svg"
+        },
+        {
+          "name": "Justus-Liebig-Universität Gießen",
+          "logo": "/institutions/giessen.png"
+        },
+        {
+          "name": "Universität Göttingen",
+          "logo": "/institutions/goettingen.svg"
+        },
+        {
+          "name": "Martin-Luther-Universität Halle-Wittenberg"
+        },
+        {
+          "name": "Universität Hamburg",
+          "logo": "/institutions/hamburg.svg"
+        },
+        {
+          "name": "Universität Heidelberg",
+          "logo": "/institutions/heidelberg.svg"
+        },
+        {
+          "name": "Christian-Albrechts-Universität zu Kiel",
+          "logo": "/institutions/kiel.svg"
+        },
+        {
+          "name": "Universität zu Köln",
+          "logo": "/institutions/koeln.svg"
+        },
+        {
+          "name": "Universität Konstanz",
+          "logo": "/institutions/konstanz.svg"
+        },
+        {
+          "name": "Universität Leipzig",
+          "logo": "/institutions/leipzig.png"
+        },
+        {
+          "name": "Johannes Gutenberg-Universität Mainz",
+          "logo": "/institutions/mainz.svg"
+        },
+        {
+          "name": "LMU München",
+          "logo": "/institutions/lmu.svg"
+        },
+        {
+          "name": "Technische Universität München",
+          "logo": "/institutions/tum.svg"
+        },
+        {
+          "name": "Universität Münster",
+          "logo": "/institutions/muenster.svg"
+        },
+        {
+          "name": "EBS Universität für Wirtschaft und Recht",
+          "logo": "/institutions/ebs.svg"
+        },
+        {
+          "name": "Universität Potsdam",
+          "logo": "/institutions/potsdam.svg"
+        },
+        {
+          "name": "Universität des Saarlandes",
+          "logo": "/institutions/saarland.svg"
         }
       ],
       "network": [
@@ -3708,6 +3770,13 @@
     "comingSoon": "Demnächst verfügbar",
     "comingSoonMessage": "Diese Funktion befindet sich derzeit in Entwicklung und wird bald verfügbar sein.",
     "goBack": "Zurück",
+    "carousel": {
+      "roleDescription": "Karussell",
+      "previous": "Vorherige Logos",
+      "next": "Nächste Logos",
+      "pause": "Automatisches Weiterlaufen anhalten",
+      "play": "Automatisches Weiterlaufen starten"
+    },
     "pagination": {
       "showingResults": "Zeige {start} bis {end} von {total} Ergebnissen",
       "perPage": "Pro Seite:",

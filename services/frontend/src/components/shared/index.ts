@@ -19,6 +19,8 @@ export {
   PromptListSkeleton,
   Skeleton,
 } from './LoadingStates'
+export { LogoCarousel, type LogoCarouselItem } from './LogoCarousel'
+export { LogoPlate } from './LogoPlate'
 export { OperationToast } from './OperationToast'
 export { LegacyContainer, ResponsiveContainer } from './ResponsiveContainer'
 export { RotatingText } from './RotatingText'

@@ -3252,6 +3252,8 @@
       "title": "Équipe et réseau",
       "subtitle": "L'équipe derrière BenGER, toutes les personnes ayant contribué au jeu de données et nos partenaires de la recherche en IA juridique.",
       "networkTitle": "Réseau et partenaires",
+      "institutionsTitle": "Utilisé dans les établissements suivants",
+      "institutionsNote": "Des chaires, des instituts et des enseignants de ces universités travaillent avec BenGER.",
       "showAll": "Tout afficher",
       "showLess": "Afficher moins",
       "members": [
@@ -3347,13 +3349,6 @@
           "image": ""
         },
         {
-          "name": "Peter Moser",
-          "role": "Coordination",
-          "institution": "LMU Munich",
-          "url": "",
-          "image": ""
-        },
-        {
           "name": "Markus Langer",
           "role": "Psychologie",
           "institution": "Université de Fribourg-en-Brisgau",
@@ -3366,20 +3361,87 @@
           "institution": "Université de Fribourg-en-Brisgau",
           "url": "",
           "image": ""
+        }
+      ],
+      "institutions": [
+        {
+          "name": "BSP Business & Law School Berlin",
+          "logo": "/institutions/bsp.svg"
         },
         {
-          "name": "Clemens Hufeld",
-          "role": "Organisation",
-          "institution": "Legal Tech Verband / Noxtua",
-          "url": "",
-          "image": ""
+          "name": "Université de Bielefeld",
+          "logo": "/institutions/bielefeld.svg"
         },
         {
-          "name": "Daniella Domokos",
-          "role": "Organisation",
-          "institution": "Legal Tech Verband / Liquid Legal Institute",
-          "url": "",
-          "image": ""
+          "name": "Université de la Ruhr à Bochum",
+          "logo": "/institutions/bochum.png"
+        },
+        {
+          "name": "FAU Erlangen-Nuremberg",
+          "logo": "/institutions/fau.svg"
+        },
+        {
+          "name": "Université Justus-Liebig de Giessen",
+          "logo": "/institutions/giessen.png"
+        },
+        {
+          "name": "Université de Göttingen",
+          "logo": "/institutions/goettingen.svg"
+        },
+        {
+          "name": "Université Martin-Luther de Halle-Wittenberg"
+        },
+        {
+          "name": "Université de Hambourg",
+          "logo": "/institutions/hamburg.svg"
+        },
+        {
+          "name": "Université de Heidelberg",
+          "logo": "/institutions/heidelberg.svg"
+        },
+        {
+          "name": "Université de Kiel",
+          "logo": "/institutions/kiel.svg"
+        },
+        {
+          "name": "Université de Cologne",
+          "logo": "/institutions/koeln.svg"
+        },
+        {
+          "name": "Université de Constance",
+          "logo": "/institutions/konstanz.svg"
+        },
+        {
+          "name": "Université de Leipzig",
+          "logo": "/institutions/leipzig.png"
+        },
+        {
+          "name": "Université Johannes-Gutenberg de Mayence",
+          "logo": "/institutions/mainz.svg"
+        },
+        {
+          "name": "LMU Munich",
+          "logo": "/institutions/lmu.svg"
+        },
+        {
+          "name": "Université technique de Munich",
+          "logo": "/institutions/tum.svg"
+        },
+        {
+          "name": "Université de Münster",
+          "logo": "/institutions/muenster.svg"
+        },
+        {
+          "name": "EBS Universität für Wirtschaft und Recht",
+          "logo": "/institutions/ebs.svg"
+        },
+        {
+          "name": "Université de Potsdam",
+          "logo": "/institutions/potsdam.svg"
+        },
+        {
+          "name": "Université de la Sarre",
+          "logo": "/institutions/saarland.svg"
         }
       ],
       "network": [
@@ -3708,6 +3770,13 @@
     "comingSoon": "Bientôt disponible",
     "comingSoonMessage": "Cette fonction est en cours de développement et sera bientôt disponible.",
     "goBack": "Retour",
+    "carousel": {
+      "roleDescription": "carrousel",
+      "previous": "Logos précédents",
+      "next": "Logos suivants",
+      "pause": "Mettre en pause le défilement automatique",
+      "play": "Lancer le défilement automatique"
+    },
     "pagination": {
       "showingResults": "Affichage de {start} à {end} sur {total} résultats",
       "perPage": "Par page :",

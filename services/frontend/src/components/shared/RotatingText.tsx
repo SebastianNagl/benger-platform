@@ -2,31 +2,13 @@
 
 import { useHydration } from '@/contexts/HydrationContext'
 import { useI18n } from '@/contexts/I18nContext'
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion'
+import { useEffect, useMemo, useState } from 'react'
 
 interface RotatingTextProps {
   words: string[]
   interval?: number
   className?: string
-}
-
-// Subscribe/getSnapshot for reduced motion media query
-const reducedMotionQuery = '(prefers-reduced-motion: reduce)'
-
-function subscribeToReducedMotion(callback: () => void) {
-  if (typeof window === 'undefined') return () => {}
-  const mediaQuery = window.matchMedia(reducedMotionQuery)
-  mediaQuery.addEventListener('change', callback)
-  return () => mediaQuery.removeEventListener('change', callback)
-}
-
-function getReducedMotionSnapshot() {
-  if (typeof window === 'undefined') return false
-  return window.matchMedia(reducedMotionQuery).matches
-}
-
-function getReducedMotionServerSnapshot() {
-  return false
 }
 
 export function RotatingText({
@@ -38,12 +20,7 @@ export function RotatingText({
   const [currentWordIndex, setCurrentWordIndex] = useState(0)
   const mounted = useHydration()
 
-  // Use useSyncExternalStore for media query
-  const prefersReducedMotion = useSyncExternalStore(
-    subscribeToReducedMotion,
-    getReducedMotionSnapshot,
-    getReducedMotionServerSnapshot,
-  )
+  const prefersReducedMotion = usePrefersReducedMotion()
 
   // Ensure words is always an array
   const safeWords = useMemo(() => (Array.isArray(words) ? words : []), [words])
