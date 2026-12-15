@@ -1,6 +1,7 @@
 'use client'
 
 import { Card } from '@/components/shared/Card'
+import { ShowAllToggle } from '@/components/shared/ShowAllToggle'
 import { useI18n } from '@/contexts/I18nContext'
 import { UserIcon } from '@heroicons/react/24/outline'
 import Image from 'next/image'
@@ -104,19 +105,14 @@ export function PeopleSection() {
           {visibleMembers.map((member, i) => renderMemberCard(member, i))}
         </div>
         {members.length > COLLAPSED_COUNT && (
-          <div className="mt-6 text-center">
-            <button
-              type="button"
-              onClick={() => setShowAll((v) => !v)}
-              aria-expanded={showAll}
-              aria-controls="people-list"
-              className="text-sm font-medium text-emerald-600 hover:text-emerald-700 dark:text-emerald-400 dark:hover:text-emerald-300"
-            >
-              {showAll
-                ? t('landing.people.showLess')
-                : `${t('landing.people.showAll')} (${members.length})`}
-            </button>
-          </div>
+          <ShowAllToggle
+            expanded={showAll}
+            onToggle={() => setShowAll((v) => !v)}
+            total={members.length}
+            controls="people-list"
+            showAllLabel={t('landing.people.showAll')}
+            showLessLabel={t('landing.people.showLess')}
+          />
         )}
 
         {/* Network partners — same block, logo cards below the people. */}
