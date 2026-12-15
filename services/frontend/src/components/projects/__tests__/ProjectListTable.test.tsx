@@ -1344,6 +1344,47 @@ describe('ProjectListTable', () => {
       })
     })
 
+    it('warns when task schedules of the file were not applied', async () => {
+      // task_schedules off for the importer: the tasks inherit the
+      // project's window and limit, and the result names them.
+      ;(projectsAPI.runProjectImportJob as jest.Mock).mockResolvedValue({
+        job_id: 'job-1',
+        status: 'completed',
+        project_id: 'imported-1',
+        result: {
+          project_title: 'Imported Project',
+          statistics: {
+            imported_counts: { tasks: 2, annotations: 0 },
+            skipped_counts: { annotations: 0 },
+            skipped_task_schedules: [
+              { source_task_id: 't1', title: 'Klausur 1' },
+              { source_task_id: 't2', title: 'Klausur 2' },
+            ],
+          },
+        },
+      })
+      ;(useProjectStore as unknown as jest.Mock).mockReturnValue({
+        ...defaultStoreState,
+        projects: mockProjects,
+      })
+
+      render(<ProjectListTable />)
+
+      fireEvent.click(screen.getByTestId('projects-more-button'))
+      fireEvent.click(screen.getByTestId('projects-import-button'))
+      await userEvent.upload(
+        screen.getByTestId('project-import-file-input'),
+        new File(['{}'], 'project.json', { type: 'application/json' }),
+      )
+
+      await waitFor(() => {
+        expect(mockAddToast).toHaveBeenCalledWith(
+          expect.stringContaining('2 tasks carried their own schedule'),
+          'warning',
+        )
+      })
+    })
+
     it('does not warn when every answer was stored', async () => {
       ;(projectsAPI.runProjectImportJob as jest.Mock).mockResolvedValue({
         job_id: 'job-1',

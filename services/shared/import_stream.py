@@ -149,6 +149,7 @@ from serializers import (
 # stream_io/__init__.py for why the package is named stream_io and not io.
 from stream_io.batch_utils import flush_every, stream_array_rows
 from rubric_penalties import normalize_penalties, validate_penalties
+from project_window import import_task_schedule
 from task_labels import import_task_title
 from task_rubric_service import REVIEW_STATE_CONFIRMED
 from user_display import masked_name
@@ -844,6 +845,7 @@ def run_nested_import(
     created_evaluation_runs = 0
     created_task_evaluations = 0
     total_items = 0
+    skipped_task_schedules: List[dict] = []
     task_id_mapping: Dict[str, str] = {}
     rubric_id_mapping: Dict[str, str] = {}  # old task_rubric id -> new task_rubric id
     imported_rubric_ids: List[str] = []
@@ -1016,6 +1018,7 @@ def run_nested_import(
         review_events_to_import = []
         original_task_id = None
         task_title = None
+        task_schedule = import_task_schedule(None)
 
         # If item has 'data' field, it's Label Studio format
         if isinstance(item, dict) and "data" in item:
@@ -1024,6 +1027,8 @@ def run_nested_import(
             # The task's name sits next to "data", never inside it: a
             # dataset's own "title" field stays data (task_labels).
             task_title = import_task_title(item.get("title"))
+            # The task's own schedule, also next to "data".
+            task_schedule = _imported_schedule(item, skipped_task_schedules)
 
             # Merge item meta with global meta, item meta takes precedence
             if "meta" in item and item["meta"]:
@@ -1081,6 +1086,7 @@ def run_nested_import(
             meta=task_meta,
             inner_id=inner_id_value,  # Integer value for database
             title=task_title,
+            **task_schedule,
             source_task_id=_source_task_id(
                 item.get("source_task_id"), original_task_id
             ),
@@ -1679,6 +1685,7 @@ def run_nested_import(
         "created_task_evaluations": created_task_evaluations,
         "created_grading_feedback": created_grading_feedback,
         "total_items": total_items,
+        "skipped_task_schedules": skipped_task_schedules,
         "project_id": project_id,
         "task_id_mapping": task_id_mapping,  # Return mapping for debugging/reference
     }, before_commit)
@@ -1859,6 +1866,7 @@ class _FullImportContext:
         "grading_review_events",
         "active_annotation_keys",
         "skipped_annotations",
+        "skipped_task_schedules",
         "stub_users_created",
         "assignment_keys",
         "model_id_map",
@@ -1945,6 +1953,8 @@ class _FullImportContext:
         # Answers dropped because their author collapsed onto a user who
         # already holds the task's active annotation. Reported in the stats.
         self.skipped_annotations = 0
+        # Imported tasks whose own schedule was left out (_imported_schedule).
+        self.skipped_task_schedules: List[dict] = []
         # Placeholder accounts created for exported users unknown here.
         self.stub_users_created = 0
         # (new task id, new user id, target type, new target id) of imported
@@ -2299,6 +2309,30 @@ def _call_telemetry_kwargs(data: dict) -> dict:
 _SHA256_HEX = re.compile(r"^[0-9a-f]{64}$")
 
 
+def _schedules_on() -> bool:
+    """Whether the import runs with the task_schedules flag: the job opens a
+    ``feature_flags.scope`` with the requester's answer, other callers fall
+    back to their request or task context."""
+    from feature_flags.registry import TASK_SCHEDULES
+    from feature_flags.scope import scoped_flag
+
+    return scoped_flag(TASK_SCHEDULES)
+
+
+def _imported_schedule(item, skipped: List[dict]) -> Dict[str, Any]:
+    """The schedule columns of an imported task. While task_schedules is off
+    the task inherits the project's window and limit, so the extension
+    packages that only read the project's values never disagree with it;
+    a schedule left out that way is listed in ``skipped``."""
+    schedule = import_task_schedule(item)
+    if _schedules_on() or (
+        schedule["window_mode"] is None and schedule["time_limit_mode"] is None
+    ):
+        return schedule
+    skipped.append({"source_task_id": item.get("id"), "title": item.get("title")})
+    return import_task_schedule(None)
+
+
 def _experiments_on() -> bool:
     """Whether the import runs with the variant_experiments flag (core
     2.69): the job opens a ``feature_flags.scope`` with the requester's
@@ -2361,6 +2395,7 @@ def _insert_task(ctx: _FullImportContext, task_data: dict) -> None:
         source_task_id=_source_task_id(task_data.get("source_task_id"), task_data.get("id")),
         inner_id=ctx.task_counter,  # Recalculate inner IDs
         title=import_task_title(task_data.get("title")),
+        **_imported_schedule(task_data, ctx.skipped_task_schedules),
         data=task_data.get("data", {}),
         meta=task_data.get("meta"),
         created_by=created_by,
@@ -4047,6 +4082,9 @@ def _build_full_import_stats(
         "skipped_counts": {
             "annotations": ctx.skipped_annotations,
         },
+        # Tasks whose own schedule was not applied because task_schedules is
+        # off for the importer: they inherit the project's window and limit.
+        "skipped_task_schedules": list(ctx.skipped_task_schedules),
         # Exported users unknown on this deployment, kept 1:1 as pseudonymous
         # placeholder accounts instead of being merged into the importer.
         "placeholder_users_created": ctx.stub_users_created,

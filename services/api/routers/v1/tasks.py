@@ -37,7 +37,9 @@ from routers.projects.deps import ProjectAccess
 from services.project_access import (
     TIER_ATTEMPTED,
     check_task_assigned_to_user_async,
-    enforce_project_read_window_async,
+    enforce_task_read_window_async,
+    enforce_tasks_read_window_async,
+    task_window_filter_async,
     enforce_seb_async,
     get_effective_project_role_async,
     get_user_with_memberships_async,
@@ -227,10 +229,14 @@ async def list_tasks(
     """Tasks ordered by ``inner_id``. ``data`` and ``meta`` are blinded as
     described for the project's ``access.blinded``."""
     project = access.project
-    tier = await enforce_project_read_window_async(
+    tier = await enforce_tasks_read_window_async(
         db, user, project, tier=access.tier, allow_attempted=True
     )
     clause, assigned_only = await _visible_tasks_filter(db, request, user, project, tier)
+    # Per-task windows: the access group lists only the tasks it may read.
+    window_clause = await task_window_filter_async(db, user, project)
+    if window_clause is not None:
+        clause = window_clause if clause is None else and_(clause, window_clause)
     position = decode_cursor(_CURSOR_KIND, cursor)
     bound = await v1_task_blinding(db, request, user, project)
     blinded = bound is not None
@@ -314,8 +320,8 @@ async def get_task(
         raise V1Error(404, "task_not_found", "Task not found")
     if not await check_task_assigned_to_user_async(db, user, task_id, project):
         raise V1Error(404, "task_not_found", "Task not found")
-    tier = await enforce_project_read_window_async(
-        db, user, project, tier=access.tier, allow_attempted=True
+    tier = await enforce_task_read_window_async(
+        db, user, project, task, tier=access.tier, allow_attempted=True
     )
     if tier == TIER_ATTEMPTED and not await user_attempted_task_async(db, user.id, task_id):
         raise V1Error(404, "task_not_found", "Task not found")

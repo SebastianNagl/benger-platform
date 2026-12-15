@@ -23,9 +23,9 @@ from services.project_access import (
     check_task_assigned_to_user,
     check_task_assigned_to_user_async,
     check_user_can_edit_project_async,
-    enforce_project_read_window_async,
-    enforce_project_write_window,
-    enforce_project_write_window_async,
+    enforce_task_read_window_async,
+    enforce_task_write_window,
+    enforce_task_write_window_async,
     enforce_seb,
     enforce_seb_async,
     get_effective_project_role_async,
@@ -67,12 +67,13 @@ def create_annotation(
     if project and not check_task_assigned_to_user(db, current_user, task_id, project):
         raise HTTPException(status_code=404, detail="Task not found")
 
-    # Timed access window: the access group may only submit while the window is
-    # open; editors (owner / admin / contributor) are exempt. No-op when the
-    # project has no window. Guards manual submits AND client-present auto-submits
-    # (both land here); the server-side timer worker is gated separately.
+    # Timed access window: the access group may only submit while the task's
+    # effective window is open; editors (owner / admin / contributor) are
+    # exempt. No-op without a window. Guards manual submits AND client-present
+    # auto-submits (both land here); the server-side timer worker is gated
+    # separately.
     if project is not None:
-        enforce_project_write_window(db, current_user, project)
+        enforce_task_write_window(db, current_user, project, task)
         # Safe Exam Browser: client submits (manual and client auto-submit)
         # must come from SEB; the server-side timer worker never lands here.
         enforce_seb(db, current_user, project, request, tier=tier)
@@ -86,6 +87,13 @@ def create_annotation(
     return persist_annotation_submission(
         db, task=task, project=project, user_id=current_user.id, annotation=annotation
     )
+
+
+async def _annotation_task(db: AsyncSession, annotation) -> Optional[Task]:
+    """The task an annotation answers (its window governs edits)."""
+    return (
+        await db.execute(select(Task).where(Task.id == annotation.task_id))
+    ).scalar_one_or_none()
 
 
 def _run_before_annotation_write(
@@ -158,11 +166,12 @@ async def list_task_annotations(
     ).scalar_one_or_none()
     if project and not await check_task_assigned_to_user_async(db, current_user, task_id, project):
         raise HTTPException(status_code=404, detail="Task not found")
-    # Timed access window: hide data from the access group before the window
-    # opens (editors exempt, attempted exempt). No-op without a window.
+    # Timed access window: hide data from the access group before the task's
+    # effective window opens (editors exempt, attempted exempt). No-op without
+    # a window.
     if project is not None:
-        tier = await enforce_project_read_window_async(
-            db, current_user, project, tier=tier, allow_attempted=True
+        tier = await enforce_task_read_window_async(
+            db, current_user, project, task, tier=tier, allow_attempted=True
         )
     # Attempted tier: only the tasks the caller submitted exist for them, and
     # they only ever see their own rows.
@@ -290,9 +299,12 @@ async def update_annotation(
         raise HTTPException(status_code=404, detail="Annotation not found")
 
     # Timed access window: the access group can't edit an annotation once the
-    # window has closed (immutable after) or before it opens; editors exempt.
+    # task's effective window has closed (immutable after) or before it
+    # opens; editors exempt.
     if project is not None:
-        await enforce_project_write_window_async(db, current_user, project)
+        await enforce_task_write_window_async(
+            db, current_user, project, await _annotation_task(db, db_annotation)
+        )
         await enforce_seb_async(db, current_user, project, request, tier=tier)
 
     # Check if user owns this annotation or has admin rights
@@ -407,7 +419,9 @@ async def withdraw_annotation(
         ):
             raise HTTPException(status_code=404, detail="Annotation not found")
         if project is not None:
-            await enforce_project_write_window_async(db, current_user, project)
+            await enforce_task_write_window_async(
+                db, current_user, project, await _annotation_task(db, db_annotation)
+            )
             await enforce_seb_async(db, current_user, project, request, tier=tier)
     elif not await check_user_can_edit_project_async(
         db, current_user, db_annotation.project_id

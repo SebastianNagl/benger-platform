@@ -17,6 +17,7 @@ coupled to no overlay's master flag.
 | `report_paper` | off | the project report as the project's paper, see below |
 | `bug_reports` | off | "Report a problem": in-app problem reports delivered as issues ([bug-reports.md](bug-reports.md)) |
 | `leaderboards` | everyone | the leaderboards, see below |
+| `task_schedules` | off | setting a task's own access window and time limit, see below |
 
 ## The state `everyone_except`
 
@@ -68,6 +69,26 @@ them appear late while the answer loads. If the flags request fails, the
 browser keeps them (the frontend's `DEFAULT_ON_FLAGS`) unless the viewer's
 last answer had them off, and the API still decides what it serves. Stored
 data (scores, rankings, pseudonyms) is not touched.
+
+## `task_schedules`
+
+Covers setting a schedule per task, for a project that holds several exams
+with their own dates: the Zeitplan column on the project data page and the
+schedule badge on the task page, from which project editors open the dialog
+that gives one task its own access window and time limit (or returns it to
+the project's values), and the schedule fields of
+`PATCH /api/projects/{project_id}/tasks/{task_id}`. Off: the column, badge
+and dialog are gone and those fields answer 404 `{"code":
+"feature_disabled", "flag": "task_schedules"}`; the title stays editable.
+
+The flag only gates setting a schedule. A schedule already stored is
+enforced on every platform endpoint whatever the flag says, so switching it
+off never opens a task early. It stays off until the extension packages
+honour per-task schedules too (their timer, auto-submit and student exam
+views still read the project's values). For the same reason an import
+restores a task's schedule only while the flag is on for the importing
+user; off, the task inherits the project's values and the import result
+lists it under `skipped_task_schedules`.
 
 ## `variant_experiments`
 

@@ -885,6 +885,12 @@ async def get_project(
     response.created_by_name = await _creator_label(db, project, current_user)
     await _apply_caller_fields(db, current_user, project, response, tier)
 
+    # Per-task windows: the labeling page then counts the tasks the caller
+    # can reach, not every task of the project.
+    from services.project_access import project_has_task_windows_async
+
+    response.has_task_windows = await project_has_task_windows_async(db, project)
+
     # Calculate statistics
     await calculate_project_stats_async(db, project.id, response, project=project)
     await calculate_generation_stats_async(db, project, response)

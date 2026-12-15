@@ -1,6 +1,15 @@
 """Task data mutation endpoints: update data, bulk delete, bulk archive, skip."""
 from fastapi.concurrency import run_in_threadpool
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field
+
+from feature_flags import TASK_SCHEDULES
+from feature_flags.deps import feature_disabled_error, flag_on
+from project_window import task_schedule_payload
+
+#: Longest time limit a task may set: seven days.
+MAX_TASK_TIME_LIMIT_SECONDS = 7 * 24 * 3600
 
 from database import SessionLocal
 
@@ -193,6 +202,89 @@ class TaskPatch(BaseModel):
             "null removes it, so the task shows as 'Aufgabe {inner_id}' again."
         ),
     )
+    # The task's schedule (flag task_schedules). Each switch is written as
+    # a group: sending a bound without its mode is a 422, and a mode sent
+    # without bounds stores none.
+    window_mode: Optional[Literal["own"]] = Field(
+        None,
+        description=(
+            "null inherits the project's access window; 'own' uses "
+            "window_start_at / window_end_at instead (both null = no window)."
+        ),
+    )
+    window_start_at: Optional[datetime] = Field(
+        None, description="Start of the task's own window (window_mode 'own')."
+    )
+    window_end_at: Optional[datetime] = Field(
+        None, description="End of the task's own window (window_mode 'own')."
+    )
+    time_limit_mode: Optional[Literal["own"]] = Field(
+        None,
+        description=(
+            "null inherits the project's time limit; 'own' uses "
+            "time_limit_seconds instead (null = no limit)."
+        ),
+    )
+    time_limit_seconds: Optional[int] = Field(
+        None,
+        gt=0,
+        le=MAX_TASK_TIME_LIMIT_SECONDS,
+        description="The task's own time limit in seconds (time_limit_mode 'own').",
+    )
+
+
+_WINDOW_FIELDS = ("window_mode", "window_start_at", "window_end_at")
+_TIME_LIMIT_FIELDS = ("time_limit_mode", "time_limit_seconds")
+
+
+def _apply_task_schedule(task, body: "TaskPatch") -> bool:
+    """Write the schedule groups ``body`` sends onto ``task``; True when
+    something changed. Raises ``HTTPException`` 422 for an incomplete or
+    inconsistent group."""
+    sent = body.model_fields_set
+    changed = False
+    if sent & set(_WINDOW_FIELDS):
+        if "window_mode" not in sent:
+            raise HTTPException(
+                status_code=422,
+                detail="window_start_at and window_end_at need window_mode ('own' or null)",
+            )
+        if body.window_mode is None:
+            if body.window_start_at is not None or body.window_end_at is not None:
+                raise HTTPException(
+                    status_code=422,
+                    detail="An inherited window (window_mode null) takes no bounds",
+                )
+            start = end = None
+        else:
+            start, end = body.window_start_at, body.window_end_at
+            if start is not None and end is not None and end <= start:
+                raise HTTPException(
+                    status_code=422, detail="window_end_at must be after window_start_at"
+                )
+        new = (body.window_mode, start, end)
+        if new != (task.window_mode, task.window_start_at, task.window_end_at):
+            task.window_mode, task.window_start_at, task.window_end_at = new
+            changed = True
+    if sent & set(_TIME_LIMIT_FIELDS):
+        if "time_limit_mode" not in sent:
+            raise HTTPException(
+                status_code=422,
+                detail="time_limit_seconds needs time_limit_mode ('own' or null)",
+            )
+        if body.time_limit_mode is None and body.time_limit_seconds is not None:
+            raise HTTPException(
+                status_code=422,
+                detail="An inherited time limit (time_limit_mode null) takes no seconds",
+            )
+        new = (
+            body.time_limit_mode,
+            body.time_limit_seconds if body.time_limit_mode is not None else None,
+        )
+        if new != (task.time_limit_mode, task.time_limit_seconds):
+            task.time_limit_mode, task.time_limit_seconds = new
+            changed = True
+    return changed
 
 
 @router.patch("/{project_id}/tasks/{task_id}")
@@ -206,13 +298,18 @@ async def patch_task(
         require_project_access(min_role="edit", edit_denied_detail="Permission denied")
     ),
 ):
-    """Set a task's title.
+    """Set a task's title and its schedule.
 
     The title belongs to the project, like task metadata, so the edit gate is
     the project one (creator, superadmin, CONTRIBUTOR or higher of an
     attached org), not the stricter task-data one. It is not task content:
     the change leaves ``data`` and ``meta`` alone, so it also works on a task
     of a frozen variant design.
+
+    The schedule (``window_*``, ``time_limit_*``, flag ``task_schedules``,
+    404 ``feature_disabled`` while it is off) follows the same gate: an own
+    window replaces the project's window for this task, an own time limit
+    the project's limit, and null modes inherit the project's values again.
     """
     from task_labels import TaskTitleError, normalize_task_title
 
@@ -224,22 +321,34 @@ async def patch_task(
     if not task:
         raise HTTPException(status_code=404, detail="Task not found in this project")
 
-    if "title" in body.model_fields_set:
+    sent = body.model_fields_set
+    if sent & set(_WINDOW_FIELDS + _TIME_LIMIT_FIELDS) and not await flag_on(
+        db, current_user, TASK_SCHEDULES
+    ):
+        raise feature_disabled_error(TASK_SCHEDULES)
+
+    changed = False
+    if "title" in sent:
         try:
             title = normalize_task_title(body.title)
         except TaskTitleError as exc:
             raise HTTPException(status_code=422, detail=str(exc))
         if title != task.title:
             task.title = title
-            task.updated_by = current_user.id
-            await db.commit()
-            await db.refresh(task)
+            changed = True
+    if _apply_task_schedule(task, body):
+        changed = True
+    if changed:
+        task.updated_by = current_user.id
+        await db.commit()
+        await db.refresh(task)
 
     return {
         "id": task.id,
         "project_id": task.project_id,
         "inner_id": task.inner_id,
         "title": task.title,
+        **task_schedule_payload(_access.project, task),
         "updated_at": task.updated_at.isoformat() if task.updated_at else None,
     }
 

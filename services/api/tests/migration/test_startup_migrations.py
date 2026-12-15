@@ -18,6 +18,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+import tempfile
 import time
 
 import psycopg2
@@ -73,6 +74,13 @@ def test_concurrent_startups_migrate_an_empty_database(empty_database_url):
     holder = psycopg2.connect(empty_database_url)
     holder.autocommit = True
     processes = []
+    # Each process logs into a file, not a pipe: the processes are waited
+    # for one after the other, so a pipe of the winner would only be read
+    # once the processes before it ended, and those wait for the winner.
+    # Under pipe pressure (fs.pipe-user-pages-soft, reached with parallel
+    # test workers) Linux gives a new pipe one page, the winner's migration
+    # log fills it and the startup deadlocks.
+    logs = [tempfile.TemporaryFile(mode="w+") for _ in range(PROCESSES)]
     try:
         with holder.cursor() as cur:
             cur.execute("SELECT pg_advisory_lock(%s)", (ALEMBIC_LOCK_ID,))
@@ -81,25 +89,27 @@ def test_concurrent_startups_migrate_an_empty_database(empty_database_url):
                     [sys.executable, "-c", _STARTUP, empty_database_url],
                     cwd=API_DIR,
                     env=env,
-                    stdout=subprocess.PIPE,
+                    stdout=log,
                     stderr=subprocess.STDOUT,
                     text=True,
                 )
-                for _ in range(PROCESSES)
+                for log in logs
             ]
             _wait_for_lock_sessions(cur, PROCESSES)
             cur.execute("SELECT pg_advisory_unlock(%s)", (ALEMBIC_LOCK_ID,))
 
             outputs = []
             deadline = time.monotonic() + TIME_LIMIT_SECONDS
-            for process in processes:
+            for process, log in zip(processes, logs):
                 try:
-                    out, _ = process.communicate(timeout=max(deadline - time.monotonic(), 1))
+                    process.wait(timeout=max(deadline - time.monotonic(), 1))
                 except subprocess.TimeoutExpired:
                     raise AssertionError(
                         f"startup migration did not finish within {TIME_LIMIT_SECONDS} s; "
                         f"sessions:\n{_sessions(cur)}"
                     ) from None
+                log.seek(0)
+                out = log.read()
                 assert process.returncode == 0, f"startup migration failed:\n{out[-5000:]}"
                 outputs.append(out)
 
@@ -110,6 +120,8 @@ def test_concurrent_startups_migrate_an_empty_database(empty_database_url):
             if process.poll() is None:
                 process.kill()
                 process.wait()
+        for log in logs:
+            log.close()
         holder.close()
 
     assert versions == [head], f"database is at {versions}, the head is {head}"

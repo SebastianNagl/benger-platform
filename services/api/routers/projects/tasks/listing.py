@@ -9,6 +9,7 @@ from .blinding import (
     visible_keys_match,
 )
 from annotation_submission import tasks_closed_to
+from project_window import task_schedule_payload
 from routers.projects.deps import ProjectAccess, require_project_access
 from sqlalchemy import exists
 from services.member_privacy import NameMask, project_name_mask
@@ -99,10 +100,13 @@ async def list_project_tasks(
 
     # Timed access window: hide the task list from the access group before the
     # window opens (editors exempt, attempted tier exempt). No-op when the
-    # project has no window.
-    tier = await enforce_project_read_window_async(
+    # project has no window. With per-task windows the list opens once one
+    # task is readable and shows the access group only the readable tasks
+    # (and their own submissions).
+    tier = await enforce_tasks_read_window_async(
         db, current_user, project, tier=access.tier, allow_attempted=True
     )
+    window_clause = await task_window_filter_async(db, current_user, project)
     # Safe Exam Browser: outside SEB a non-editor lists only the tasks they
     # already submitted (the exam itself is handed out inside SEB).
     seb_ok = await seb_request_allowed_async(
@@ -129,6 +133,8 @@ async def list_project_tasks(
         )
 
     query = select(Task).where(Task.project_id == project_id)
+    if window_clause is not None:
+        query = query.where(window_clause)
 
     # Apply role-based filtering
     if tier == TIER_ATTEMPTED or not seb_ok:
@@ -517,6 +523,8 @@ async def list_project_tasks(
             ),
             # Keep tags for backward compatibility temporarily
             "tags": task.meta.get("tags", []) if task.meta else [],
+            # The task's own schedule and the effective window / time limit.
+            **task_schedule_payload(project, task),
         }
         if rubrics_by_task is not None:
             # [{id, title, status, review_state, source, generator_model_id,
@@ -560,6 +568,11 @@ async def list_project_tasks(
         "page_size": page_size,
         "pages": math.ceil(total / page_size) if total > 0 else 0,
     }
+
+
+def _window_where(clause) -> tuple:
+    """``clause`` as extra ``where`` arguments (none when it is None)."""
+    return () if clause is None else (clause,)
 
 
 def _next_task_order(project, current_user) -> tuple:
@@ -652,8 +665,10 @@ async def get_next_task(
         return await _nothing_left(db, project_id, current_user.id, "No tasks available")
 
     # Timed access window: no next task to hand out before the window opens
-    # (editors exempt).
-    await enforce_project_read_window_async(db, current_user, project, tier=tier)
+    # (editors exempt). With per-task windows: none before the first task
+    # opens, and only a task whose effective window takes answers now.
+    await enforce_tasks_read_window_async(db, current_user, project, tier=tier)
+    writable = await task_window_filter_async(db, current_user, project, write=True)
     # Safe Exam Browser: the next task is by definition unsubmitted content.
     # Outside SEB, a user with nothing left to do gets the normal "done"
     # answer instead of a 403.
@@ -696,6 +711,7 @@ async def get_next_task(
                     Task.project_id == project_id,
                     TaskAssignment.user_id == current_user.id,
                     TaskAssignment.status.in_(["assigned", "in_progress"]),
+                    *_window_where(writable),
                 )
                 .order_by(
                     TaskAssignment.priority.desc(),
@@ -742,6 +758,7 @@ async def get_next_task(
                     TaskAssignment.user_id == current_user.id,
                     TaskAssignment.status.in_(["assigned", "in_progress"]),
                     TaskAssignment.task_id.notin_(user_skipped_tasks),
+                    *_window_where(writable),
                 )
                 .order_by(
                     TaskAssignment.priority.desc(),
@@ -795,6 +812,7 @@ async def get_next_task(
                 .where(
                     Task.project_id == project_id,
                     Task.id.notin_(user_annotated_tasks),
+                    *_window_where(writable),
                 )
             )
 
@@ -866,6 +884,7 @@ async def get_next_task(
                 .join(Annotation, Annotation.task_id == Task.id)
                 .where(
                     Task.project_id == project_id,
+                    *_window_where(writable),
                     Annotation.completed_by == current_user.id,
                     Annotation.draft.isnot(None),
                     func.length(func.cast(Annotation.draft, String)) > 2,  # Not empty "[]"
@@ -901,7 +920,7 @@ async def get_next_task(
             # No draft found, find any task the user hasn't annotated yet
             unannotated_query = (
                 select(Task)
-                .where(Task.project_id == project_id)
+                .where(Task.project_id == project_id, *_window_where(writable))
                 .outerjoin(
                     Annotation,
                     and_(
@@ -990,6 +1009,7 @@ async def get_next_task(
         "id": next_task.id,
         "inner_id": next_task.inner_id,
         "title": next_task.title,
+        **task_schedule_payload(project, next_task),
         "data": (
             next_task.data
             if _bound_fields is None or next_task.id in _revealed_ids
@@ -1044,10 +1064,11 @@ async def get_task(
         raise HTTPException(status_code=404, detail="Task not found")
 
     # Timed access window: hide task data from the access group before the
-    # window opens (editors exempt, attempted exempt). Serves task.data below.
+    # task's effective window opens (editors exempt, attempted exempt).
+    # Serves task.data below.
     if project is not None:
-        tier = await enforce_project_read_window_async(
-            db, current_user, project, tier=tier, allow_attempted=True
+        tier = await enforce_task_read_window_async(
+            db, current_user, project, task, tier=tier, allow_attempted=True
         )
     # Attempted tier: only the tasks the caller submitted exist for them.
     if tier == TIER_ATTEMPTED and not await user_attempted_task_async(
@@ -1108,6 +1129,8 @@ async def get_task(
         # Keep tags for backward compatibility temporarily (meta may be a
         # non-object JSON payload on imported rows; then there are no tags).
         "tags": task.meta.get("tags", []) if isinstance(task.meta, dict) else [],
+        # The task's own schedule and the effective window / time limit.
+        **(task_schedule_payload(project, task) if project is not None else {}),
     }
 
     return task_dict

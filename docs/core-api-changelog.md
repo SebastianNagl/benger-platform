@@ -3299,3 +3299,68 @@ when a grader applies it.
   - Project export and import carry the lines; the import leaves out a
     document that breaks the contract (an anchor that names no step of the
     sheet's own outline included), with a warning.
+
+2.129 (2026-12-15): a schedule per task, for a project that holds several
+exams with their own dates.
+  - Migration 193 adds five nullable task columns with two independent
+    switches: `window_mode` (NULL inherits the project's access window,
+    `'own'` uses `window_start_at` / `window_end_at` instead, both NULL
+    meaning no window) and `time_limit_mode` (NULL inherits the project's
+    time limit, `'own'` uses `time_limit_seconds`, NULL meaning no limit).
+    An own window replaces the project's window for that task. Existing
+    tasks inherit, so nothing changes until an editor sets a schedule.
+  - `project_window` gains the effective-value helpers `window_state`,
+    `effective_window`, `task_window_state`, `task_reads_allowed`,
+    `task_writes_allowed`, `project_time_limit_seconds`,
+    `effective_time_limit_seconds` (a project limit switched on without a
+    number counts as `FALLBACK_TIME_LIMIT_SECONDS`, 300, the extended
+    timer's long-standing fallback), `task_schedule_payload`,
+    `import_task_schedule`, and the SQL builders `task_readable_sql`,
+    `task_writable_sql`, `task_effective_start_sql`,
+    `task_effective_end_sql` and `project_task_started_sql`.
+  - `services.project_access` gains the task guards
+    `enforce_task_read_window[_async]` and
+    `enforce_task_write_window[_async]` (one task; the window exemption
+    for an own submission is per task), `enforce_tasks_read_window[_async]`
+    (an endpoint serving several tasks passes while one of them is
+    readable) with the query filter `task_window_filter[_async]` /
+    `task_window_clause`, the all-or-nothing bulk guards
+    `enforce_tasks_write_window[_async]` and
+    `enforce_tasks_all_readable[_async]`, `task_content_clause` and
+    `project_has_task_windows[_async]`. A refusal by a task's own window
+    answers 403 `task_window_upcoming` / `task_window_closed` with
+    `task_id`, `window_start_at` and `window_end_at`; an inherited window
+    answers the project codes as before. Without own task windows every
+    guard behaves exactly like the project guard. The project guards
+    `enforce_project_read_window` / `enforce_project_write_window` keep
+    their strict project meaning, so an overlay endpoint still calling
+    them refuses instead of serving a task early; overlays move to the
+    task guards before the flag below is switched on.
+  - Every platform endpoint that serves or writes task data now applies
+    the effective window: the single task and its annotations (also in
+    `/api/v1`), annotation create, edit and withdraw, the project task
+    list, `/next` (hands out only writable tasks), `task-fields`, the
+    `/api/v1` task list, `/api/data`, the my-tasks search (which also no
+    longer matches the content of a project whose own window has not
+    opened), task and project exports, generation and evaluation runs of
+    non-editors, the dashboard's open tasks, and the org exam and peer
+    review participant rules (an exam counts as started once one of its
+    tasks has opened).
+  - Every task payload (list, single task, `/next`, my-tasks, the
+    task PATCH) carries `window_mode`, `window_start_at`, `window_end_at`,
+    `time_limit_mode`, `time_limit_seconds` and the effective
+    `effective_window_start_at`, `effective_window_end_at`,
+    `window_source` (`task` / `project`), `window_state` and
+    `effective_time_limit_seconds`.
+  - `PATCH /api/projects/{project_id}/tasks/{task_id}` sets and clears the
+    schedule (project edit access; each switch sent as a group, 422 for a
+    bound without its mode, an inverted window or a limit outside 1 s to
+    seven days) behind the new platform flag `task_schedules` (default
+    off, 404 `feature_disabled` while off). A stored schedule is enforced
+    whatever the flag says.
+  - Project exports carry the schedule as top-level task fields; nested
+    and full imports restore it while `task_schedules` is on for the
+    importing user. While it is off, an imported task inherits the
+    project's window and limit, and the result lists each task whose
+    schedule was left out under `skipped_task_schedules` (`source_task_id`
+    and `title`; in `statistics` for a full import).

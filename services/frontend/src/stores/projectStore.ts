@@ -691,6 +691,16 @@ export const useProjectStore = create<ProjectStore>()(
               job.result?.total_items ??
               data.length
             toast(t('store.project.imported', { count: created }), 'success')
+            const skippedSchedules =
+              job.result?.skipped_task_schedules?.length || 0
+            if (skippedSchedules > 0) {
+              toast(
+                t('projects.list.importSkippedTaskSchedules', {
+                  count: skippedSchedules,
+                }),
+                'warning',
+              )
+            }
           }
 
           // Update project task count

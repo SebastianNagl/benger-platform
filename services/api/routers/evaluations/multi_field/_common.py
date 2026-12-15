@@ -37,6 +37,7 @@ from services.project_access import (
     check_project_write_access,
     check_user_can_edit_project,
     enforce_project_write_window,
+    enforce_tasks_write_window,
 )
 from services.evaluation.human_eval_runs import (
     get_or_create_human_eval_run,
@@ -209,6 +210,7 @@ __all__ = [
     "check_project_write_access",
     "check_user_can_edit_project",
     "enforce_project_write_window",
+    "enforce_tasks_write_window",
     # services.evaluation.human_eval_runs
     "get_or_create_human_eval_run",
     "get_or_create_human_eval_run_async",

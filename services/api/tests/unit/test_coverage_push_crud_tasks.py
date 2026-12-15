@@ -848,12 +848,20 @@ class TestSerializers:
             meta = {"tags": ["a"]}
             is_labeled = True
             source_task_id = None
+            window_mode = None
+            window_start_at = None
+            window_end_at = None
+            time_limit_mode = "own"
+            time_limit_seconds = 5400
             created_at = datetime(2024, 1, 1)
             updated_at = None
 
         result = serialize_task(FakeTask(), mode="data")
         assert result["id"] == "t1"
         assert result["title"] == "Klausur 1"
+        assert result["time_limit_mode"] == "own"
+        assert result["time_limit_seconds"] == 5400
+        assert result["window_mode"] is None
         assert "project_id" not in result
 
     def test_serialize_task_full_mode(self):
@@ -866,6 +874,11 @@ class TestSerializers:
             data = {"text": "hello"}
             meta = None
             is_labeled = False
+            window_mode = None
+            window_start_at = None
+            window_end_at = None
+            time_limit_mode = None
+            time_limit_seconds = None
             created_at = datetime(2024, 1, 1)
             updated_at = datetime(2024, 1, 2)
             project_id = "p1"

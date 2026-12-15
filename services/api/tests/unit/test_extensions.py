@@ -323,7 +323,10 @@ class TestExtensionLoader:
         # 2.128 adds the penalty lines of grading sheets
         # (task_rubrics.penalties, migration 192) and the shared module
         # rubric_penalties.
-        assert CORE_API_VERSION == "2.128"
+        # 2.129 adds per-task schedules: the task window guards in
+        # services.project_access and the effective-window helpers in
+        # project_window.
+        assert CORE_API_VERSION == "2.129"
 
     def test_tasks_with_feedback_for_user_empty_without_package(self):
         """Community edition: no human-feedback workflow -> empty set."""
