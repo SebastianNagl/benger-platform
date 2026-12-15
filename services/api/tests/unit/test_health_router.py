@@ -54,23 +54,29 @@ class TestHealthRouter:
         assert data["status"] == "healthy"
         assert "timestamp" in data
 
-    def test_health_endpoint(self, client):
-        """Test Docker health check at /health — happy path with all deps up."""
+    @staticmethod
+    def _override_db(execute=None):
+        """Override get_async_db with a mock session; returns the session."""
         from database import get_async_db
         from main import app
 
+        mock_db = AsyncMock()
+        mock_db.execute = execute or AsyncMock(return_value=Mock())
+
         async def override_async_db():
-            mock_db = AsyncMock()
-            mock_db.execute = AsyncMock(return_value=Mock())
             yield mock_db
 
         app.dependency_overrides[get_async_db] = override_async_db
+        return mock_db
 
+    def test_health_endpoint(self, client):
+        """/health happy path: Postgres and Redis up -> 200 healthy, and only
+        the readiness fields (no worker or storage check)."""
+        from main import app
+
+        self._override_db()
         try:
-            with patch("celery_client.get_celery_app") as mock_get_app:
-                mock_get_app.return_value.control.inspect.return_value.ping.return_value = {
-                    "celery@worker1": {"ok": "pong"},
-                }
+            with patch("routers.health._ping_redis", new=AsyncMock()):
                 response = client.get("/health")
 
             assert response.status_code == status.HTTP_200_OK
@@ -78,56 +84,186 @@ class TestHealthRouter:
             assert data["status"] == "healthy"
             assert data["redis"] == "connected"
             assert data["database"] == "connected"
-            assert "reachable" in data["celery_workers"]
             assert "timestamp" in data
+            assert "celery_workers" not in data
+            assert "storage" not in data
+        finally:
+            app.dependency_overrides.clear()
+
+    def test_health_never_pings_workers_or_storage(self, client):
+        """The probe path must not broadcast to the workers (inspect ping
+        waits out its full timeout) or read object storage."""
+        from main import app
+
+        self._override_db()
+        try:
+            with patch("routers.health._ping_redis", new=AsyncMock()), patch(
+                "celery_client.get_celery_app"
+            ) as mock_get_app, patch(
+                "routers.health._storage_free_bytes", new=AsyncMock()
+            ) as mock_free:
+                response = client.get("/health")
+
+            assert response.status_code == status.HTTP_200_OK
+            mock_get_app.assert_not_called()
+            mock_free.assert_not_called()
+        finally:
+            app.dependency_overrides.clear()
+
+    def test_health_releases_db_session_after_select(self, client):
+        """The session goes back to the pool right after SELECT 1, before the
+        Redis check, so no connection sits idle in a transaction."""
+        from main import app
+
+        mock_db = self._override_db()
+        order = []
+        mock_db.execute.side_effect = lambda *a, **k: order.append("select")
+        mock_db.close.side_effect = lambda: order.append("close")
+
+        async def _ping():
+            order.append("redis")
+
+        try:
+            with patch("routers.health._ping_redis", new=_ping):
+                response = client.get("/health")
+            assert response.status_code == status.HTTP_200_OK
+            assert order[:3] == ["select", "close", "redis"]
         finally:
             app.dependency_overrides.clear()
 
     def test_health_endpoint_503_on_db_failure(self, client):
-        """If Postgres is down, /health must return 503 so K8s evicts.
-        Previously /health only checked Redis — DB outage went unnoticed."""
-        from database import get_async_db
+        """If Postgres is down, /health must return 503 so K8s pulls the pod
+        from the load balancer."""
         from main import app
 
-        async def override_async_db():
-            mock_db = AsyncMock()
-            mock_db.execute = AsyncMock(side_effect=Exception("DB unreachable"))
-            yield mock_db
-
-        app.dependency_overrides[get_async_db] = override_async_db
-
+        mock_db = self._override_db(AsyncMock(side_effect=Exception("DB unreachable")))
         try:
             response = client.get("/health")
             assert response.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
             data = response.json()
             assert data["status"] == "unhealthy"
             assert data["database"] == "error"
+            mock_db.close.assert_awaited()
         finally:
             app.dependency_overrides.clear()
 
-    def test_health_endpoint_degraded_on_no_workers(self, client):
-        """Celery being unreachable → 200 + 'degraded' (not 503). The API
-        can still serve sync requests; only async tasks queue up. Operators
-        alert on the body field rather than K8s evicting the pod."""
-        from database import get_async_db
+    def test_health_redis_down_is_degraded_not_503(self, client):
+        """Redis is soft: a Redis restart must not pull every API replica out
+        of the load balancer. 200 + degraded, redis=error."""
         from main import app
 
-        async def override_async_db():
-            mock_db = AsyncMock()
-            mock_db.execute = AsyncMock(return_value=Mock())
-            yield mock_db
-
-        app.dependency_overrides[get_async_db] = override_async_db
-
+        self._override_db()
         try:
-            with patch("celery_client.get_celery_app") as mock_get_app:
-                mock_get_app.return_value.control.inspect.return_value.ping.return_value = None
+            with patch(
+                "routers.health._ping_redis",
+                new=AsyncMock(side_effect=ConnectionError("refused")),
+            ):
                 response = client.get("/health")
+            assert response.status_code == status.HTTP_200_OK
+            data = response.json()
+            assert data["status"] == "degraded"
+            assert data["redis"] == "error"
+            assert data["database"] == "connected"
+        finally:
+            app.dependency_overrides.clear()
+
+    def test_health_redis_ping_is_bounded(self, client):
+        """A Redis that accepts the connection but never answers costs the
+        check about a second, not the cache client's 5 s socket timeout."""
+        import socket
+        import threading
+        import time
+
+        from main import app
+
+        server = socket.socket()
+        server.bind(("127.0.0.1", 0))
+        server.listen(1)
+        port = server.getsockname()[1]
+        accepted = []
+        threading.Thread(
+            target=lambda: accepted.append(server.accept()), daemon=True
+        ).start()
+
+        self._override_db()
+        try:
+            with patch("services.redis_cache.REDIS_URI", f"redis://127.0.0.1:{port}/0"):
+                started = time.monotonic()
+                response = client.get("/health")
+                elapsed = time.monotonic() - started
+            assert response.status_code == status.HTTP_200_OK
+            assert response.json()["redis"] == "error"
+            assert elapsed < 2.0
+        finally:
+            app.dependency_overrides.clear()
+            server.close()
+
+    def test_health_deep_requires_superadmin(self, client):
+        """The deep check broadcasts to every worker: never anonymous."""
+        response = client.get("/health/deep")
+        assert response.status_code in [401, 403]
+
+    def test_health_deep_reports_workers(self, client, mock_superadmin_user):
+        from main import app
+        from routers.health import require_superadmin
+
+        self._override_db()
+        app.dependency_overrides[require_superadmin] = lambda: mock_superadmin_user
+        try:
+            with patch("routers.health._ping_redis", new=AsyncMock()), patch(
+                "celery_client.get_celery_app"
+            ) as mock_get_app, patch(
+                "routers.health._storage_free_bytes", new=AsyncMock(return_value=None)
+            ):
+                mock_get_app.return_value.control.inspect.return_value.ping.return_value = {
+                    "celery@worker1": {"ok": "pong"},
+                }
+                response = client.get("/health/deep")
+
+            assert response.status_code == status.HTTP_200_OK
+            data = response.json()
+            assert data["status"] == "healthy"
+            assert data["redis"] == "connected"
+            assert data["database"] == "connected"
+            assert "reachable" in data["celery_workers"]
+        finally:
+            app.dependency_overrides.clear()
+
+    def test_health_deep_degraded_on_no_workers(self, client, mock_superadmin_user):
+        """Celery being unreachable -> 200 + 'degraded' (not 503)."""
+        from main import app
+        from routers.health import require_superadmin
+
+        self._override_db()
+        app.dependency_overrides[require_superadmin] = lambda: mock_superadmin_user
+        try:
+            with patch("routers.health._ping_redis", new=AsyncMock()), patch(
+                "celery_client.get_celery_app"
+            ) as mock_get_app, patch(
+                "routers.health._storage_free_bytes", new=AsyncMock(return_value=None)
+            ):
+                mock_get_app.return_value.control.inspect.return_value.ping.return_value = None
+                response = client.get("/health/deep")
 
             assert response.status_code == status.HTTP_200_OK
             data = response.json()
             assert data["status"] == "degraded"
             assert data["celery_workers"] == "no_workers_responding"
+        finally:
+            app.dependency_overrides.clear()
+
+    def test_health_deep_503_on_db_failure(self, client, mock_superadmin_user):
+        from main import app
+        from routers.health import require_superadmin
+
+        self._override_db(AsyncMock(side_effect=Exception("DB unreachable")))
+        app.dependency_overrides[require_superadmin] = lambda: mock_superadmin_user
+        try:
+            with patch("celery_client.get_celery_app") as mock_get_app:
+                response = client.get("/health/deep")
+            assert response.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
+            assert response.json()["database"] == "error"
+            mock_get_app.assert_not_called()
         finally:
             app.dependency_overrides.clear()
 
@@ -538,7 +674,8 @@ class TestHealthRouterIntegration:
 
 class TestHealthStorageFreeSpace:
     """Defect 12: MinIO refuses an import upload whose policy maximum (the
-    2 GiB cap) exceeds its free space, with 507; /health warns before that."""
+    2 GiB cap) exceeds its free space, with 507; /health/deep warns before
+    that."""
 
     @pytest.fixture(autouse=True)
     def _fresh_cache(self):
@@ -550,6 +687,7 @@ class TestHealthStorageFreeSpace:
 
     def _get(self, free):
         from database import get_async_db
+        from routers.health import require_superadmin
 
         async def override_async_db():
             mock_db = AsyncMock()
@@ -557,14 +695,17 @@ class TestHealthStorageFreeSpace:
             yield mock_db
 
         app.dependency_overrides[get_async_db] = override_async_db
+        app.dependency_overrides[require_superadmin] = lambda: Mock(is_superadmin=True)
         try:
-            with patch("celery_client.get_celery_app") as mock_get_app, patch(
+            with patch("routers.health._ping_redis", new=AsyncMock()), patch(
+                "celery_client.get_celery_app"
+            ) as mock_get_app, patch(
                 "object_storage.object_storage.free_bytes", return_value=free
             ):
                 mock_get_app.return_value.control.inspect.return_value.ping.return_value = {
                     "celery@worker1": {"ok": "pong"},
                 }
-                return TestClient(app).get("/health")
+                return TestClient(app).get("/health/deep")
         finally:
             app.dependency_overrides.clear()
 

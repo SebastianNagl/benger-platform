@@ -75,11 +75,12 @@ class TestAPIHealth:
     def test_unauthenticated_health_endpoints(self, client: TestClient):
         """Test health endpoints that don't require authentication.
 
-        /health now depends on a working DB session + Celery worker
-        ping; both need mocks in the bare-test-client environment
-        (see test_health_router.py for the canonical override pattern).
+        /health depends on a working DB session, which needs a mock in the
+        bare-test-client environment (see test_health_router.py for the
+        canonical override pattern). Redis is a soft dependency, so /health
+        answers 200 whether or not the test env's Redis answers.
         """
-        from unittest.mock import AsyncMock, Mock, patch
+        from unittest.mock import AsyncMock, Mock
 
         from database import get_async_db
         from main import app
@@ -91,11 +92,7 @@ class TestAPIHealth:
 
         app.dependency_overrides[get_async_db] = override_async_db
         try:
-            with patch("celery_client.get_celery_app") as mock_get_app:
-                mock_get_app.return_value.control.inspect.return_value.ping.return_value = {
-                    "celery@w": {"ok": "pong"}
-                }
-                response = client.get("/health")
+            response = client.get("/health")
             assert response.status_code == status.HTTP_200_OK
 
             # Test alternative health endpoint (may not exist)
@@ -262,8 +259,8 @@ class TestAPIHealth:
     @pytest.mark.parametrize(
         "endpoint,method,expected_status",
         [
-            # /health intentionally removed from this list — it now needs
-            # DB + Celery dep mocks (see test_unauthenticated_health_endpoints
+            # /health intentionally removed from this list — it needs a DB
+            # dep mock (see test_unauthenticated_health_endpoints
             # above). Without mocks the bare TestClient hits a real async
             # engine that returns 503 on the SELECT 1 probe.
             ("/api/health", "GET", [200, 404]),
@@ -314,43 +311,39 @@ class TestAPIHealth:
 @pytest.mark.health
 @pytest.mark.integration
 class TestHealthDegradedContract:
-    """Dependency-matrix tests for GET /health (extended#33).
+    """Dependency-matrix tests for GET /health and GET /health/deep.
 
     Contract as implemented in services/api/routers/health.py:
 
-      - Postgres is REQUIRED: DB failure -> 503 + status="unhealthy"
-        (K8s evicts the pod). The DB check short-circuits before the
-        Celery probe, so celery_workers stays "unknown".
-      - Celery is SOFT: workers unreachable -> 200 + status="degraded".
-        The API still serves sync traffic; async tasks just queue, so
-        operators alert on the body field instead of K8s evicting.
-      - Redis is REQUIRED: unavailable -> 503 + status="unhealthy".
+      - Postgres is the only hard dependency: DB failure -> 503 +
+        status="unhealthy" (K8s pulls the pod from the load balancer).
+        The DB check runs first, so redis stays "unknown".
+      - Redis is SOFT: unreachable -> 200 + status="degraded". A Redis
+        restart must not take every API replica out of rotation; a lasting
+        outage alerts through the API's Redis-backed ops counters.
       - Everything up -> 200 + status="healthy".
+      - /health never checks the Celery workers or object storage (the
+        inspect ping is a broadcast that waits out its full timeout);
+        /health/deep (superadmin) does, as soft dependencies.
 
-    DB and Celery are mocked via dependency override / patch (same
-    pattern as test_unauthenticated_health_endpoints above); Redis comes
-    from the real test container except in the explicit Redis-down test.
+    The DB is mocked via dependency override and the Redis ping via
+    ``routers.health._ping_redis``.
     """
 
-    @pytest.mark.parametrize(
-        "db_up,celery_up,expected_http,expected_status",
-        [
-            (True, True, 200, "healthy"),
-            (True, False, 200, "degraded"),
-            (False, True, 503, "unhealthy"),
-            (False, False, 503, "unhealthy"),
-        ],
-        ids=["all-up", "celery-down", "db-down", "db-and-celery-down"],
-    )
-    def test_health_dependency_matrix(
-        self,
-        client: TestClient,
-        db_up: bool,
-        celery_up: bool,
-        expected_http: int,
-        expected_status: str,
-    ):
-        from unittest.mock import AsyncMock, Mock, patch
+    @pytest.fixture
+    def superadmin(self):
+        from unittest.mock import Mock
+
+        from auth_module import require_superadmin
+        from main import app
+
+        app.dependency_overrides[require_superadmin] = lambda: Mock(is_superadmin=True)
+        yield
+        app.dependency_overrides.pop(require_superadmin, None)
+
+    @staticmethod
+    def _override_db(db_up: bool):
+        from unittest.mock import AsyncMock, Mock
 
         from database import get_async_db
         from main import app
@@ -364,12 +357,38 @@ class TestHealthDegradedContract:
             yield mock_db
 
         app.dependency_overrides[get_async_db] = override_async_db
+
+    @pytest.mark.parametrize(
+        "db_up,redis_up,expected_http,expected_status",
+        [
+            (True, True, 200, "healthy"),
+            (True, False, 200, "degraded"),
+            (False, True, 503, "unhealthy"),
+            (False, False, 503, "unhealthy"),
+        ],
+        ids=["all-up", "redis-down", "db-down", "db-and-redis-down"],
+    )
+    def test_health_dependency_matrix(
+        self,
+        client: TestClient,
+        db_up: bool,
+        redis_up: bool,
+        expected_http: int,
+        expected_status: str,
+    ):
+        from unittest.mock import AsyncMock, patch
+
+        from database import get_async_db
+        from main import app
+
+        self._override_db(db_up)
+        ping = AsyncMock(
+            side_effect=None if redis_up else ConnectionError("Redis unreachable")
+        )
         try:
-            with patch("celery_client.get_celery_app") as mock_get_app:
-                ping = mock_get_app.return_value.control.inspect.return_value.ping
-                ping.return_value = (
-                    {"celery@worker1": {"ok": "pong"}} if celery_up else None
-                )
+            with patch("routers.health._ping_redis", new=ping), patch(
+                "celery_client.get_celery_app"
+            ) as mock_get_app:
                 response = client.get("/health")
         finally:
             app.dependency_overrides.pop(get_async_db, None)
@@ -377,63 +396,58 @@ class TestHealthDegradedContract:
         assert response.status_code == expected_http
         data = response.json()
         assert data["status"] == expected_status
+        assert "celery_workers" not in data
+        mock_get_app.assert_not_called()
 
         if db_up:
-            assert data["redis"] == "connected"
             assert data["database"] == "connected"
-            if celery_up:
-                assert "reachable" in data["celery_workers"]
-            else:
-                assert data["celery_workers"] == "no_workers_responding"
+            assert data["redis"] == ("connected" if redis_up else "error")
         else:
             assert data["database"] == "error"
-            # DB failure returns before the Celery probe runs.
-            assert data["celery_workers"] == "unknown"
+            # DB failure returns before the Redis check runs.
+            assert data["redis"] == "unknown"
 
-    def test_celery_inspect_exception_marks_degraded(self, client: TestClient):
-        """A broker error (not just silence) is also a soft failure:
-        celery_workers="error", status="degraded", still HTTP 200."""
-        from unittest.mock import AsyncMock, Mock, patch
+    @pytest.mark.parametrize(
+        "pong,expected_workers,expected_status",
+        [
+            ({"celery@worker1": {"ok": "pong"}}, "reachable (1 node(s))", "healthy"),
+            (None, "no_workers_responding", "degraded"),
+            (Exception("broker unreachable"), "error", "degraded"),
+        ],
+        ids=["workers-up", "workers-silent", "broker-error"],
+    )
+    def test_deep_reports_workers_as_soft(
+        self, client: TestClient, superadmin, pong, expected_workers, expected_status
+    ):
+        """Workers silent or a broker error: celery_workers says so,
+        status="degraded", still HTTP 200."""
+        from unittest.mock import AsyncMock, patch
 
         from database import get_async_db
         from main import app
 
-        async def override_async_db():
-            mock_db = AsyncMock()
-            mock_db.execute = AsyncMock(return_value=Mock())
-            yield mock_db
-
-        app.dependency_overrides[get_async_db] = override_async_db
+        self._override_db(True)
         try:
-            with patch("celery_client.get_celery_app") as mock_get_app:
-                mock_get_app.return_value.control.inspect.return_value.ping.side_effect = Exception(
-                    "broker unreachable"
-                )
-                response = client.get("/health")
+            with patch("routers.health._ping_redis", new=AsyncMock()), patch(
+                "celery_client.get_celery_app"
+            ) as mock_get_app, patch(
+                "routers.health._storage_free_bytes", new=AsyncMock(return_value=None)
+            ):
+                ping = mock_get_app.return_value.control.inspect.return_value.ping
+                if isinstance(pong, Exception):
+                    ping.side_effect = pong
+                else:
+                    ping.return_value = pong
+                response = client.get("/health/deep")
         finally:
             app.dependency_overrides.pop(get_async_db, None)
 
         assert response.status_code == status.HTTP_200_OK
         data = response.json()
-        assert data["status"] == "degraded"
-        assert data["celery_workers"] == "error"
-
-    def test_redis_unavailable_returns_503(self, client: TestClient):
-        """Redis is a hard dependency: unavailable -> 503 + "unhealthy".
-        The Redis check runs first, so database/celery stay "unknown"."""
-        from unittest.mock import patch
-
-        with patch("services.redis_cache.cache") as mock_cache:
-            mock_cache.is_available = False
-            mock_cache.redis_client = None
-            response = client.get("/health")
-
-        assert response.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
-        data = response.json()
-        assert data["status"] == "unhealthy"
-        assert data["redis"] == "unavailable"
-        assert data["database"] == "unknown"
-        assert data["celery_workers"] == "unknown"
+        assert data["status"] == expected_status
+        assert data["celery_workers"] == expected_workers
+        assert data["redis"] == "connected"
+        assert data["database"] == "connected"
 
 
 @pytest.mark.health
@@ -443,8 +457,8 @@ class TestHealthSummary:
     def test_critical_endpoints_availability(self, client: TestClient, auth_headers):
         """Verify all critical endpoints are available and responding"""
         critical_endpoints = [
-            # /health needs DB + Celery dep mocks to return 200 in the bare test
-            # client (the SELECT 1 / Redis probe 503s unmocked — see the
+            # /health needs a DB dep mock to return 200 in the bare test
+            # client (the SELECT 1 probe 503s unmocked — see the
             # documented note in test_documentation_endpoints and the mocked
             # TestHealthDegradedContract). For this availability smoke we only
             # assert it's *reachable and responds*, so 503 is acceptable here.

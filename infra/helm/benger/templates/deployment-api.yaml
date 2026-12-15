@@ -45,9 +45,10 @@ spec:
               protocol: TCP
           livenessProbe:
             httpGet:
-              # /healthz is dependency-free (no DB, no Redis). /health pings
-              # Redis and is reserved for readiness — a sick Redis should
-              # pull the pod from the LB but not get it SIGKILLed.
+              # /healthz is dependency-free (no DB, no Redis). /health runs
+              # SELECT 1 and a Redis PING in a few ms and is reserved for
+              # readiness: an unreachable database pulls the pod from the LB
+              # without getting it SIGKILLed; Redis only marks it degraded.
               path: /healthz
               port: http
             initialDelaySeconds: 120

@@ -2,6 +2,7 @@
 Health check and system monitoring endpoints.
 """
 
+import asyncio
 import logging
 from datetime import datetime, timezone
 
@@ -11,7 +12,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from auth_module import User, require_superadmin, require_user
-from database import get_async_db
+from database import aclose_session_safely, get_async_db
 from extensions import emit_ops_event
 
 logger = logging.getLogger(__name__)
@@ -22,9 +23,11 @@ router = APIRouter(tags=["health"])
 _STORAGE_FREE_TTL_SECONDS = 60.0
 _storage_free_cache: list = [None, None]
 
+# Socket timeouts of the Redis ping in the health checks.
+_REDIS_PING_TIMEOUT_SECONDS = 0.5
+
 
 async def _storage_free_bytes():
-    import asyncio
     import time
 
     from object_storage import object_storage
@@ -50,28 +53,130 @@ async def health_check():
     return {"status": "healthy", "timestamp": datetime.now(timezone.utc)}
 
 
+async def _ping_redis() -> None:
+    """Ping Redis within a short bound; raises when it does not answer.
+
+    An asyncio client of its own with short socket timeouts, so the ping
+    never blocks the event loop and a hung Redis costs the check about a
+    second instead of the shared cache client's 5 s (twice, with its retry on
+    timeout). A new connection per check: one connect and PING every few
+    seconds is cheap, and an asyncio connection cannot outlive its loop.
+    """
+    import redis.asyncio as redis_async
+
+    from services import redis_cache
+
+    options = {
+        "socket_connect_timeout": _REDIS_PING_TIMEOUT_SECONDS,
+        "socket_timeout": _REDIS_PING_TIMEOUT_SECONDS,
+    }
+    if redis_cache.REDIS_URI:
+        client = redis_async.from_url(redis_cache.REDIS_URI, **options)
+    else:
+        client = redis_async.Redis(
+            host=redis_cache.REDIS_HOST,
+            port=redis_cache.REDIS_PORT,
+            db=redis_cache.REDIS_DB,
+            password=redis_cache.REDIS_PASSWORD,
+            **options,
+        )
+    async with client:
+        await asyncio.wait_for(client.ping(), timeout=2 * _REDIS_PING_TIMEOUT_SECONDS)
+
+
+async def _check_redis(health_status: dict) -> None:
+    """Fill ``redis``; a failure only degrades the status (soft dependency)."""
+    try:
+        await _ping_redis()
+        health_status["redis"] = "connected"
+    except Exception as e:
+        logger.warning(f"Health check: Redis ping failed: {e!r}")
+        health_status["redis"] = "error"
+        health_status["status"] = "degraded"
+        emit_ops_event("health_check_failed", dependency="redis")
+        return
+    from services.redis_cache import cache
+
+    if not cache.is_available:
+        # First-boot race: Redis came up after the api's import-time connect,
+        # which left the shared cache client unavailable. Redis answers now,
+        # so reconnect it (off the event loop; the connect is synchronous).
+        await asyncio.to_thread(cache.reconnect)
+
+
+async def _check_database(health_status: dict, db: AsyncSession) -> bool:
+    """Fill ``database``; False when Postgres is unreachable (hard dependency).
+
+    The session goes back to the pool right after ``SELECT 1``, so the probe
+    never leaves a connection idle in a transaction while the rest of the
+    check runs.
+    """
+    try:
+        await db.execute(text("SELECT 1"))
+        health_status["database"] = "connected"
+        return True
+    except Exception as e:
+        logger.warning(f"Health check: DB ping failed: {e}")
+        health_status["database"] = "error"
+        health_status["status"] = "unhealthy"
+        emit_ops_event("health_check_failed", dependency="database")
+        return False
+    finally:
+        await aclose_session_safely(db)
+
+
 @router.get("/health")
 async def health(db: AsyncSession = Depends(get_async_db)):
-    """Health check endpoint for Docker healthcheck and Kubernetes probes.
+    """Readiness check of this API process (Kubernetes readinessProbe, the
+    Compose healthchecks, the Traefik load balancer check, deploy checks).
 
-    Required deps (return 503 → K8s evicts the pod):
-      - Redis: pre-existing — API can't serve cached endpoints or WS
-        pub/sub without it.
-      - Postgres: API can't serve anything without it. Newly added.
+    Probes call it every few seconds, so it only does what readiness needs,
+    in a few milliseconds: ``SELECT 1`` on Postgres and a Redis ``PING``.
 
-    Soft deps (mark `degraded` but still 200):
-      - Celery workers: API can still serve sync requests; only async
-        tasks queue up. K8s shouldn't evict for this — operators
-        should alert on the body field.
-      - Object storage free space (``storage_free_bytes``, read once a
-        minute): below the import upload cap MinIO refuses every import
-        upload larger than about 128 KB with 507 (it checks the policy's
-        maximum against its free space), so ``storage`` turns
-        ``low_free_space``.
+    - Postgres is the only hard dependency: unreachable answers 503, so the
+      pod leaves the load balancer. The API can serve nothing without it.
+    - Redis is soft: unreachable answers 200 with ``status: degraded`` and
+      ``redis: error``. Requests that need Redis fail on their own, while
+      the rest of the API keeps serving; pulling every replica out of the
+      load balancer would turn a Redis restart into a full API outage. A
+      lasting Redis outage still alerts (the API's Redis-backed ops
+      counters go down).
 
-    Pre-existing /health only checked Redis: if all workers were down
-    or the DB was unreachable, /health still returned 200 and K8s kept
-    the pod in rotation.
+    Worker reachability and object storage free space are not checked here:
+    the Celery ping is a broadcast that wakes every worker and waits out its
+    full timeout. They are in ``GET /health/deep``, for operators.
+    """
+    health_status = {
+        "status": "healthy",
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "redis": "unknown",
+        "database": "unknown",
+    }
+    if not await _check_database(health_status, db):
+        return JSONResponse(status_code=503, content=health_status)
+    await _check_redis(health_status)
+    return health_status
+
+
+@router.get("/health/deep")
+async def health_deep(
+    db: AsyncSession = Depends(get_async_db),
+    current_user: User = Depends(require_superadmin),
+):
+    """Full diagnostic check for operators (superadmin), never for probes.
+
+    The readiness checks of ``/health`` plus the two expensive ones:
+
+    - Celery workers (soft): ``inspect().ping()`` broadcasts to every worker
+      and waits its full 2 s timeout for replies.
+    - Object storage free space (soft, ``storage_free_bytes``, read at most
+      once a minute): below the import upload cap MinIO refuses every import
+      upload larger than about 128 KB with 507 (it checks the policy's
+      maximum against its free space), so ``storage`` turns
+      ``low_free_space``.
+
+    503 only when Postgres is unreachable, like ``/health``; anything else
+    unhealthy reports ``status: degraded``.
     """
     health_status = {
         "status": "healthy",
@@ -82,76 +187,30 @@ async def health(db: AsyncSession = Depends(get_async_db)):
         "storage": "unknown",
         "storage_free_bytes": None,
     }
-
-    # Redis check (required)
-    try:
-        from services.redis_cache import cache
-
-        if not cache.is_available:
-            # First-boot race: Redis may have come up after the api's
-            # import-time connect. Retry once instead of reporting a dead
-            # cache for the rest of the pod's life.
-            cache.reconnect()
-        if cache.is_available and cache.redis_client:
-            cache.redis_client.ping()
-            health_status["redis"] = "connected"
-        else:
-            health_status["redis"] = "unavailable"
-            health_status["status"] = "unhealthy"
-            emit_ops_event("health_check_failed", dependency="redis")
-            return JSONResponse(status_code=503, content=health_status)
-    except Exception as e:
-        logger.warning(f"Health check: Redis ping failed: {e}")
-        health_status["redis"] = "error"
-        health_status["status"] = "unhealthy"
-        emit_ops_event("health_check_failed", dependency="redis")
+    if not await _check_database(health_status, db):
         return JSONResponse(status_code=503, content=health_status)
+    await _check_redis(health_status)
 
-    # Database check (required). Tight timeout via the async engine's
-    # server_settings statement_timeout (15s); SELECT 1 finishes in
-    # single-digit ms when DB is healthy.
+    # Celery workers (soft). Run the sync inspect in a thread so it cannot
+    # block the event loop, with a 3 s ceiling.
     try:
-        await db.execute(text("SELECT 1"))
-        health_status["database"] = "connected"
-    except Exception as e:
-        logger.warning(f"Health check: DB ping failed: {e}")
-        health_status["database"] = "error"
-        health_status["status"] = "unhealthy"
-        emit_ops_event("health_check_failed", dependency="database")
-        return JSONResponse(status_code=503, content=health_status)
-
-    # Celery worker check (soft — degraded but 200). Inspect.ping()
-    # broadcasts to all workers; we accept any pong as "workers reachable".
-    # Wrap in a hard timeout so a broker hiccup can't slow /health to a
-    # crawl. Pre-existing behavior: total silence; now at least the
-    # body reflects the state so operators can alert on it.
-    try:
-        import asyncio
-
         from celery_client import get_celery_app
 
         def _ping_workers():
             return get_celery_app().control.inspect(timeout=2.0).ping()
 
-        # Run the sync celery inspect in a thread so it can't block the
-        # event loop, with a 3s ceiling.
-        pong = await asyncio.wait_for(
-            asyncio.to_thread(_ping_workers), timeout=3.0
-        )
+        pong = await asyncio.wait_for(asyncio.to_thread(_ping_workers), timeout=3.0)
         if pong:
             health_status["celery_workers"] = f"reachable ({len(pong)} node(s))"
         else:
             health_status["celery_workers"] = "no_workers_responding"
-            health_status["status"] = "degraded"
     except asyncio.TimeoutError:
         health_status["celery_workers"] = "timeout"
-        health_status["status"] = "degraded"
     except Exception as e:
         logger.warning(f"Health check: Celery inspect failed: {e}")
         health_status["celery_workers"] = "error"
+    if not health_status["celery_workers"].startswith("reachable"):
         health_status["status"] = "degraded"
-
-    if health_status["status"] == "degraded":
         emit_ops_event("health_check_failed", dependency="celery")
 
     # Object storage free space (soft).

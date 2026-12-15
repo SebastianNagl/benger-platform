@@ -96,10 +96,12 @@ class TestEmitOpsEvent:
 
 
 class TestHealthEmitsFailures:
-    """/health reports the dependency that made it 503 or degraded."""
+    """/health reports the dependency that made it 503 or degraded;
+    /health/deep also reports unreachable workers."""
 
     @pytest.fixture
     def client(self):
+        from auth_module import require_superadmin
         from database import get_async_db
         from main import app
 
@@ -110,35 +112,41 @@ class TestHealthEmitsFailures:
             yield self.db
 
         app.dependency_overrides[get_async_db] = override
+        app.dependency_overrides[require_superadmin] = lambda: Mock(is_superadmin=True)
         yield TestClient(app)
         app.dependency_overrides.pop(get_async_db, None)
+        app.dependency_overrides.pop(require_superadmin, None)
 
-    def _get(self, client, pong):
-        with patch("celery_client.get_celery_app") as get_app:
+    def _get(self, client, redis_error=None, path="/health", pong=None):
+        ping = AsyncMock(side_effect=redis_error)
+        with patch("routers.health._ping_redis", new=ping), patch(
+            "celery_client.get_celery_app"
+        ) as get_app, patch(
+            "routers.health._storage_free_bytes", new=AsyncMock(return_value=None)
+        ):
             get_app.return_value.control.inspect.return_value.ping.return_value = pong
-            return client.get("/health")
+            return client.get(path)
 
     def test_healthy_emits_nothing(self, client, events):
-        response = self._get(client, {"celery@w": {"ok": "pong"}})
+        response = self._get(client)
         assert response.status_code == 200
         assert response.json()["status"] == "healthy"
         assert events == []
 
     def test_redis_down(self, client, events):
-        with patch("services.redis_cache.cache") as cache:
-            cache.is_available = False
-            response = self._get(client, {"celery@w": {"ok": "pong"}})
-        assert response.status_code == 503
+        response = self._get(client, redis_error=ConnectionError("refused"))
+        assert response.status_code == 200
+        assert response.json()["status"] == "degraded"
         assert events == [("health_check_failed", {"dependency": "redis"})]
 
     def test_database_down(self, client, events):
         self.db.execute = AsyncMock(side_effect=RuntimeError("db gone"))
-        response = self._get(client, {"celery@w": {"ok": "pong"}})
+        response = self._get(client)
         assert response.status_code == 503
         assert events == [("health_check_failed", {"dependency": "database"})]
 
-    def test_no_workers_is_degraded(self, client, events):
-        response = self._get(client, None)
+    def test_deep_no_workers_is_degraded(self, client, events):
+        response = self._get(client, path="/health/deep", pong=None)
         assert response.status_code == 200
         assert response.json()["status"] == "degraded"
         assert events == [("health_check_failed", {"dependency": "celery"})]

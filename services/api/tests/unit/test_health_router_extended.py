@@ -62,8 +62,8 @@ class TestHealthEndpoints:
         assert response.status_code == status.HTTP_200_OK
         assert response.json()["status"] == "healthy"
 
-    def test_health_redis_connected(self, client):
-        """Test /health with connected Redis (and DB + Celery mocked OK)."""
+    @staticmethod
+    def _override_db():
         from database import get_async_db
 
         async def override_async_db():
@@ -72,64 +72,32 @@ class TestHealthEndpoints:
             yield mock_db
 
         app.dependency_overrides[get_async_db] = override_async_db
+
+    def test_health_redis_connected(self, client):
+        """Test /health with Redis answering the ping (DB mocked OK)."""
+        self._override_db()
         try:
-            mock_redis = Mock()
-            mock_redis.ping.return_value = True
-            with patch("services.redis_cache.cache") as mock_cache, \
-                 patch("celery_client.get_celery_app") as mock_get_app:
-                mock_cache.is_available = True
-                mock_cache.redis_client = mock_redis
-                mock_get_app.return_value.control.inspect.return_value.ping.return_value = {
-                    "celery@w": {"ok": "pong"}
-                }
+            with patch("routers.health._ping_redis", new=AsyncMock()):
                 response = client.get("/health")
-                assert response.status_code == status.HTTP_200_OK
+            assert response.status_code == status.HTTP_200_OK
+            assert response.json()["redis"] == "connected"
         finally:
             app.dependency_overrides.clear()
-
-    def test_health_redis_unavailable(self, client):
-        """Test /health with unavailable Redis returns 503."""
-        with patch("services.redis_cache.cache") as mock_cache:
-            mock_cache.is_available = False
-            mock_cache.redis_client = None
-
-            response = client.get("/health")
-            assert response.status_code == 503
-            data = response.json()
-            assert data["redis"] == "unavailable"
 
     def test_health_redis_reconnects_after_first_boot_race(self, client):
         """Redis that came up AFTER the api's import-time connect is retried.
 
         On a fresh environment the cache singleton's one-shot connect can fail
-        (Redis pod not ready yet); /health must call reconnect() and report
-        healthy once that succeeds instead of 503-ing for the pod's lifetime.
+        (Redis pod not ready yet); once Redis answers the /health ping, the
+        shared cache client must be reconnected instead of staying unavailable
+        for the pod's lifetime.
         """
-        from database import get_async_db
-
-        async def override_async_db():
-            mock_db = AsyncMock()
-            mock_db.execute = AsyncMock(return_value=Mock())
-            yield mock_db
-
-        app.dependency_overrides[get_async_db] = override_async_db
+        self._override_db()
         try:
-            mock_redis = Mock()
-            mock_redis.ping.return_value = True
-            with patch("services.redis_cache.cache") as mock_cache, \
-                 patch("celery_client.get_celery_app") as mock_get_app:
+            with patch("routers.health._ping_redis", new=AsyncMock()), patch(
+                "services.redis_cache.cache"
+            ) as mock_cache:
                 mock_cache.is_available = False
-                mock_cache.redis_client = None
-
-                def _reconnect():
-                    mock_cache.is_available = True
-                    mock_cache.redis_client = mock_redis
-                    return True
-
-                mock_cache.reconnect.side_effect = _reconnect
-                mock_get_app.return_value.control.inspect.return_value.ping.return_value = {
-                    "celery@w": {"ok": "pong"}
-                }
                 response = client.get("/health")
                 assert response.status_code == status.HTTP_200_OK
                 assert response.json()["redis"] == "connected"
@@ -137,20 +105,40 @@ class TestHealthEndpoints:
         finally:
             app.dependency_overrides.clear()
 
-    def test_health_redis_ping_error(self, client):
-        """Test /health with Redis ping error returns 503 + 'unhealthy'.
-        Redis is a required dep — failure means K8s must evict (`unhealthy`
-        is what the 503 body now carries; the prior "degraded" string was
-        inconsistent with the 503 status code)."""
-        with patch("services.redis_cache.cache") as mock_cache:
-            mock_cache.is_available = True
-            mock_cache.redis_client = Mock()
-            mock_cache.redis_client.ping.side_effect = Exception("Connection refused")
+    def test_health_no_reconnect_while_redis_is_down(self, client):
+        """While Redis does not answer, /health does not retry the cache
+        client's blocking 5 s connect on every probe."""
+        self._override_db()
+        try:
+            with patch(
+                "routers.health._ping_redis",
+                new=AsyncMock(side_effect=ConnectionError("refused")),
+            ), patch("services.redis_cache.cache") as mock_cache:
+                mock_cache.is_available = False
+                response = client.get("/health")
+                assert response.status_code == status.HTTP_200_OK
+                assert response.json()["redis"] == "error"
+                mock_cache.reconnect.assert_not_called()
+        finally:
+            app.dependency_overrides.clear()
 
-            response = client.get("/health")
-            assert response.status_code == 503
+    def test_health_redis_ping_error(self, client):
+        """A Redis ping error marks /health degraded, still 200: Redis is a
+        soft dependency, so a Redis restart does not pull every API replica
+        out of the load balancer."""
+        self._override_db()
+        try:
+            with patch(
+                "routers.health._ping_redis",
+                new=AsyncMock(side_effect=Exception("Connection refused")),
+            ):
+                response = client.get("/health")
+            assert response.status_code == status.HTTP_200_OK
             data = response.json()
-            assert data["status"] == "unhealthy"
+            assert data["status"] == "degraded"
+            assert data["redis"] == "error"
+        finally:
+            app.dependency_overrides.clear()
 
     def test_health_cors_auth(self, client, mock_user):
         """Test /health/cors-auth endpoint."""
