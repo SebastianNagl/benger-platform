@@ -53,9 +53,16 @@ spec:
               {{- end }}
             {{- end }}
           {{- end }}
+          # Liveness and startup ask only whether the Next.js server answers:
+          # /api/health is a few lines of JSON with no rendering and no
+          # backend call (src/app/api/health/route.ts), the target the compose
+          # healthchecks and the Traefik load-balancer checks use too.
+          # Readiness stays on the landing page, so a release whose pages fail
+          # to render never becomes Ready and never replaces the running pods
+          # during a rollout.
           livenessProbe:
             httpGet:
-              path: /
+              path: /api/health
               port: http
             initialDelaySeconds: 120
             periodSeconds: 15
@@ -72,7 +79,7 @@ spec:
             successThreshold: 1
           startupProbe:
             httpGet:
-              path: /
+              path: /api/health
               port: http
             initialDelaySeconds: 30
             periodSeconds: 10

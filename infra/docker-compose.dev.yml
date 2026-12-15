@@ -126,6 +126,7 @@ services:
       - "traefik.http.services.frontend-dev.loadbalancer.healthcheck.path=/api/health"
       - "traefik.http.services.frontend-dev.loadbalancer.healthcheck.interval=30s"
       - "traefik.http.services.frontend-dev.loadbalancer.healthcheck.timeout=10s"
+      - "com.benger.healthcheck.rev=1"
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:3000/api/health"]
       interval: 30s
@@ -239,6 +240,8 @@ services:
       - minio-data:/data
     networks:
       - benger-network
+    labels:
+      - "com.benger.healthcheck.rev=1"
     deploy:
       resources:
         limits:
@@ -287,6 +290,8 @@ services:
         mc ilm rule ls local/benger-exports || true
     networks:
       - benger-network
+    labels:
+      - "com.benger.healthcheck.rev=1"
 
 volumes:
   minio-data:

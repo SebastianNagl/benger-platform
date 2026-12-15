@@ -246,12 +246,20 @@ docker-compose exec frontend curl -f http://localhost:3000
 ```
 
 ### Health Check Endpoints
-- **API**: `GET /health` - Application health & dependencies
-- **Frontend**: `GET /` - Application availability
-- **Native Annotation**: Integrated health checks within API
+- **API**: `GET /healthz` - process alive (liveness, no dependencies); `GET /health` - readiness
+- **Frontend**: `GET /api/health` - Next.js server alive (healthchecks, liveness); `GET /` - landing page renders (Kubernetes readiness)
+- **Workers**: `scripts/worker_healthcheck.sh` - age of the heartbeat file the worker's main loop touches
+- **Beat (scheduler)**: `scripts/beat_healthcheck.sh` - age of the heartbeat file the scheduler touches on every tick
 - **Database**: `pg_isready` - Connection health
-- **Redis**: `redis-cli ping` - Cache availability
+- **Redis**: authenticated `redis-cli ping` - Cache availability
 - **Traefik**: `traefik healthcheck --ping` - Proxy health
+
+`scripts/check_healthchecks.py` (CI) keeps the compose files, the Dockerfiles'
+`HEALTHCHECK` and the Helm probes on these targets and rejects probes that
+start Python or the Celery CLI. Docker keeps the healthcheck a container was
+created with, so `make status` and `make dev` list running containers of any
+local stack whose healthcheck is older than the compose files' (the
+`com.benger.healthcheck.rev` label); recreate those.
 
 ### Monitoring Access
 - **Traefik Dashboard**: http://traefik.localhost (development)

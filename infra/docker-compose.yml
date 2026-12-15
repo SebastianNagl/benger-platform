@@ -49,6 +49,14 @@ services:
 
       - "--global.sendanonymoususage=false"
     labels:
+      # Revision of the healthchecks in the compose files. Docker copies a
+      # healthcheck into the container when it creates it, so a container
+      # that outlives a healthcheck change keeps running the old one (local
+      # stacks kept a 5 CPU-second `celery inspect ping` for weeks).
+      # `make status` and `make dev` warn about every running container whose
+      # label is older; scripts/check_healthchecks.py fails CI when a
+      # healthcheck changes without a new revision on every service.
+      - "com.benger.healthcheck.rev=1"
       # Dashboard routing
       - "traefik.enable=true"
       - "traefik.http.routers.dashboard.rule=Host(`traefik.localhost`)"
@@ -83,6 +91,8 @@ services:
       - postgres-data:/var/lib/postgresql/data
     networks:
       - benger-network
+    labels:
+      - "com.benger.healthcheck.rev=1"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-benger}"]
       interval: 10s
@@ -106,13 +116,21 @@ services:
     command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:-dev-redis-123}
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD:-dev-redis-123}
+      # redis-cli reads the password from here, so the healthcheck runs an
+      # authenticated PING.
+      REDISCLI_AUTH: ${REDIS_PASSWORD:-dev-redis-123}
     volumes:
       - redis-data:/data
       - ./redis/redis.conf:/usr/local/etc/redis/redis.conf:ro
     networks:
       - benger-network
+    labels:
+      - "com.benger.healthcheck.rev=1"
     healthcheck:
-      test: ["CMD", "redis-cli", "--raw", "incr", "ping"]
+      # redis-cli exits 0 on an error reply too, so only a PONG counts. The
+      # former `redis-cli --raw incr ping` ran without the password: Redis
+      # answered NOAUTH and the check passed whenever the port was open.
+      test: ["CMD-SHELL", "redis-cli ping | grep -qx PONG"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -232,6 +250,7 @@ services:
       
       # Service definition
       - "traefik.http.services.benger-api-service.loadbalancer.server.port=8000"
+      - "com.benger.healthcheck.rev=1"
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
       interval: 30s
@@ -338,6 +357,8 @@ services:
       - ../services/shared:/shared:ro  # Shared services directory
     networks:
       - benger-network
+    labels:
+      - "com.benger.healthcheck.rev=1"
     healthcheck:
       # Reads the age of the heartbeat file the worker touches every 10 s from
       # its main event loop (services/workers/worker_liveness.py), so a hung
@@ -403,6 +424,8 @@ services:
       - ../services/shared:/shared:ro
     networks:
       - benger-network
+    labels:
+      - "com.benger.healthcheck.rev=1"
     healthcheck:
       test: ["CMD", "sh", "/app/scripts/worker_healthcheck.sh"]
       interval: 30s
@@ -455,6 +478,8 @@ services:
       - ../services/shared:/shared:ro
     networks:
       - benger-network
+    labels:
+      - "com.benger.healthcheck.rev=1"
     healthcheck:
       test: ["CMD", "sh", "/app/scripts/worker_healthcheck.sh"]
       interval: 30s
@@ -480,7 +505,11 @@ services:
   # a fresh stack fills the table within minutes instead of at the next full
   # hour. The task is routed to the `maintenance` queue (worker-fast) and
   # coalesced by a Redis lock, so a restart never runs it twice at once. If
-  # no worker is up yet, the message waits in Redis until one is.
+  # no worker is up yet, the message waits in Redis until one is. The send
+  # loads only the Celery app module (worker_celery, about 0.8 CPU-seconds)
+  # instead of all of tasks.py (about 5.5), which beat imports right after
+  # anyway; worker_celery imports its queue routes from /shared, hence the
+  # PYTHONPATH.
   #
   # Exactly one instance: a second beat would double-dispatch every periodic
   # task. Schedule state lives in /tmp because /app is mounted read-only.
@@ -496,7 +525,8 @@ services:
       - sh
       - -c
       - >-
-        celery -A tasks call tasks.recompute_aggregates &&
+        PYTHONPATH="$${PYTHONPATH:+$$PYTHONPATH:}/shared"
+        celery -A worker_celery call tasks.recompute_aggregates &&
         exec celery -A tasks beat --loglevel=info
         --schedule=/tmp/celerybeat-schedule --pidfile=
     env_file:
@@ -510,6 +540,17 @@ services:
       - ../services/shared:/shared:ro
     networks:
       - benger-network
+    labels:
+      - "com.benger.healthcheck.rev=1"
+    healthcheck:
+      # Age of the heartbeat file beat's scheduler touches on every tick
+      # (services/workers/beat_liveness.py); beat wakes at least once a
+      # minute, the script allows 180 s.
+      test: ["CMD", "sh", "/app/scripts/beat_healthcheck.sh"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
     deploy:
       resources:
         limits:
@@ -561,6 +602,7 @@ services:
       - "traefik.http.services.frontend-prod.loadbalancer.healthcheck.path=/api/health"
       - "traefik.http.services.frontend-prod.loadbalancer.healthcheck.interval=30s"
       - "traefik.http.services.frontend-prod.loadbalancer.healthcheck.timeout=10s"
+      - "com.benger.healthcheck.rev=1"
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:3000/api/health"]
       interval: 15s
