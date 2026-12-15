@@ -3,9 +3,10 @@
 The shared test DB is built from the models, so the column already exists:
 ``upgrade()`` must be a clean no-op on the schema, a downgrade drops it and a
 re-run adds it back. The backfill fills the titles of exam projects only, from
-``data.title`` else ``data.titel`` (never ``name``), with the normalization of
-``task_labels.normalize_task_title``. Everything runs inside the test
-transaction and is rolled back afterwards.
+``data.title`` else ``data.titel`` (never ``name``) and only from a key the
+project's label config binds (what a blinded reader already sees), with the
+normalization of ``task_labels.normalize_task_title``. Everything runs inside
+the test transaction and is rolled back afterwards.
 """
 
 from __future__ import annotations
@@ -22,7 +23,7 @@ from alembic.script import ScriptDirectory
 
 from models import User
 from project_models import Project, Task
-from task_labels import legacy_data_title
+from task_labels import normalize_task_title
 
 API = Path(__file__).resolve().parents[2]
 REVISION = "191_task_title"
@@ -62,9 +63,24 @@ def owner(test_db):
     return user
 
 
-def make_project(db, owner, kind=None) -> Project:
+def config(*bindings: str) -> str:
+    """A label config rendering each of ``bindings`` (``$key``) as text."""
+    texts = "".join(
+        f'<Text name="shown{i}" value="{binding}"/>' for i, binding in enumerate(bindings)
+    )
+    return f'<View>{texts}<TextArea name="answer" toName="shown0"/></View>'
+
+
+BOTH_KEYS = config("$title", "$titel", "$sachverhalt")
+
+
+def make_project(db, owner, kind=None, label_config=BOTH_KEYS) -> Project:
     project = Project(
-        id=str(uuid.uuid4()), title=f"mig191 {kind}", created_by=owner.id, kind=kind
+        id=str(uuid.uuid4()),
+        title=f"mig191 {kind}",
+        created_by=owner.id,
+        kind=kind,
+        label_config=label_config,
     )
     db.add(project)
     db.flush()
@@ -145,23 +161,68 @@ def test_backfill_fills_exam_titles_only(test_db, owner):
 
 
 def test_backfill_matches_the_python_normalization(test_db, owner):
-    """The SQL backfill and ``legacy_data_title`` agree, so a title read from
-    ``data`` by a fallback reader equals the backfilled one."""
+    """The SQL backfill stores what ``normalize_task_title(..., truncate=True)``
+    (the import rule) makes of the key it reads."""
     exam = make_project(test_db, owner, kind="exam")
     samples = [
-        {"title": "\tTabs\tand  spaces\r\n"},
-        {"titel": "  trailing space cut " + "x" * 190},
-        {"title": "   ", "titel": "Second key"},
-        {"title": "Mixed nbsp"},
+        ({"title": "\tTabs\tand  spaces\r\n"}, "title"),
+        ({"titel": "  trailing space cut " + "x" * 190}, "titel"),
+        ({"title": "   ", "titel": "Second key"}, "titel"),
+        ({"title": "Mixed\u00a0nbsp"}, "title"),
     ]
-    for index, data in enumerate(samples, start=1):
+    for index, (data, _) in enumerate(samples, start=1):
         make_task(test_db, exam, data, index)
 
     run(test_db.get_bind(), "upgrade")
     test_db.expire_all()
 
-    got = titles(test_db, exam)
-    assert got == {i: legacy_data_title(d) for i, d in enumerate(samples, start=1)}
+    assert titles(test_db, exam) == {
+        i: normalize_task_title(data[key], truncate=True)
+        for i, (data, key) in enumerate(samples, start=1)
+    }
+
+
+def test_backfill_skips_a_project_that_does_not_render_the_title(test_db, owner):
+    """A blinded reader of these projects never saw ``data.title``, so the
+    title must not show it to them either."""
+    hidden = make_project(test_db, owner, kind="exam", label_config=config("$sachverhalt"))
+    no_config = make_project(test_db, owner, kind="exam", label_config=None)
+    for project in (hidden, no_config):
+        make_task(test_db, project, {"title": "Klausur", "titel": "Titel", "sachverhalt": "S"}, 1)
+
+    run(test_db.get_bind(), "upgrade")
+    test_db.expire_all()
+
+    assert titles(test_db, hidden) == {1: None}
+    assert titles(test_db, no_config) == {1: None}
+
+
+def test_backfill_reads_only_the_bound_key(test_db, owner):
+    only_title = make_project(test_db, owner, kind="exam", label_config=config("$title"))
+    only_titel = make_project(test_db, owner, kind="exam", label_config=config("$titel"))
+    data = {"title": "From title", "titel": "From titel"}
+    make_task(test_db, only_title, data, 1)
+    make_task(test_db, only_titel, data, 1)
+    make_task(test_db, only_titel, {"title": "Hidden"}, 2)
+
+    run(test_db.get_bind(), "upgrade")
+    test_db.expire_all()
+
+    assert titles(test_db, only_title) == {1: "From title"}
+    assert titles(test_db, only_titel) == {1: "From titel", 2: None}
+
+
+@pytest.mark.parametrize("binding", ["$Title", "$TITLE", "$title.text", "$title[0]"])
+def test_backfill_counts_a_binding_as_blinding_does(test_db, owner, binding):
+    """Blinding keeps a data key whose case-folded name is the top-level
+    segment of a binding, so the backfill reads it in the same cases."""
+    exam = make_project(test_db, owner, kind="exam", label_config=config(binding))
+    make_task(test_db, exam, {"title": "Klausur"}, 1)
+
+    run(test_db.get_bind(), "upgrade")
+    test_db.expire_all()
+
+    assert titles(test_db, exam) == {1: "Klausur"}
 
 
 def test_backfill_leaves_data_untouched_and_runs_twice(test_db, owner):

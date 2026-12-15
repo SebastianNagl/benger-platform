@@ -424,7 +424,7 @@ class Task(Base):
     meta = Column(JSON, nullable=True)  # Optional metadata
     # The task's name (an exam project names each of its exams), set by
     # editors and carried by export and import; NULL shows as "Aufgabe
-    # {inner_id}" (task_labels.task_label). Metadata, not content: it is not
+    # {inner_id}". Metadata, not content: it is not
     # part of ``data``, so it never reaches a prompt, a label-config binding
     # or the frozen-design guard (migration 191).
     title = Column(String(200), nullable=True)

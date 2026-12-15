@@ -17,8 +17,7 @@ export const TASK_TITLE_MAX_LENGTH = 200
 
 /**
  * The name a task is shown under: its title, else "Aufgabe {n}" (en "Task",
- * fr "Tâche") with its number from {@link shortTaskLabel}. The backend's
- * `task_labels.task_label` applies the same rule to exports.
+ * fr "Tâche") with its number from {@link shortTaskLabel}.
  */
 export function taskDisplayLabel(
   task: { id: string; inner_id?: number | null; title?: string | null },

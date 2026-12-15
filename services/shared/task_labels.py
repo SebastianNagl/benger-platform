@@ -1,16 +1,10 @@
-"""Task titles and the label a task is shown under.
+"""Task titles: the rules a stored title follows.
 
 A task's title (``tasks.title``, migration 191) is metadata, not content: it
 names the task in lists, exports and headings (an exam project holds several
 exams, one per task, and each needs a name), and it never reaches a prompt, a
-label-config binding or a content hash. Tasks without a title are shown as
-"Aufgabe {inner_id}" (en "Task", fr "Tâche").
-
-Every reader that needs a task's name goes through :func:`task_label`, so the
-fallback is the same everywhere. Before the column existed, a few readers took
-the name from ``task.data["title"]`` (or ``titel``); :func:`legacy_data_title`
-reads that convention for readers that still fall back to it for one release,
-and migration 191 copies it into the column for exam projects.
+label-config binding or a content hash. The frontend shows a task without a
+title as "Aufgabe {inner_id}" (en "Task", fr "Tâche").
 """
 
 from __future__ import annotations
@@ -20,14 +14,6 @@ from typing import Any, Optional
 
 #: Width of ``tasks.title`` (``String(200)``).
 TASK_TITLE_MAX_LENGTH = 200
-
-#: The word a task without a title is labelled with, per UI language.
-_TASK_WORD = {"de": "Aufgabe", "en": "Task", "fr": "Tâche"}
-_DEFAULT_LANGUAGE = "de"
-
-#: The keys of ``task.data`` earlier readers took a title from. Not ``name``:
-#: in research datasets that can be a person's name.
-LEGACY_DATA_TITLE_KEYS = ("title", "titel")
 
 # ASCII whitespace only, so migration 191's SQL backfill (which uses the same
 # class) normalizes exactly like this module; a no-break space stays.
@@ -70,38 +56,3 @@ def import_task_title(value: Any) -> Optional[str]:
         return normalize_task_title(value, truncate=True)
     except TaskTitleError:
         return None
-
-
-def legacy_data_title(data: Any) -> Optional[str]:
-    """The title the ``task.data`` convention gives (``title``, else
-    ``titel``), normalized; ``None`` when neither holds a usable string."""
-    if not isinstance(data, dict):
-        return None
-    for key in LEGACY_DATA_TITLE_KEYS:
-        title = import_task_title(data.get(key))
-        if title:
-            return title
-    return None
-
-
-def task_label(
-    title: Optional[str],
-    inner_id: Optional[int],
-    language: Optional[str] = None,
-) -> str:
-    """The name a task is shown under: its title, else "Aufgabe {inner_id}"
-    in ``language`` (``de``, ``en`` or ``fr``; German when unknown).
-
-    A blank title counts as none. A task without a number (``inner_id`` is
-    ``None``) is labelled with the bare word.
-    """
-    if isinstance(title, str) and title.strip():
-        return title.strip()
-    word = _TASK_WORD.get((language or "").split("-")[0].lower(), _TASK_WORD[_DEFAULT_LANGUAGE])
-    return word if inner_id is None else f"{word} {inner_id}"
-
-
-def label_for_task(task: Any, language: Optional[str] = None) -> str:
-    """:func:`task_label` for a task row (anything with ``title`` and
-    ``inner_id``)."""
-    return task_label(getattr(task, "title", None), getattr(task, "inner_id", None), language)

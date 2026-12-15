@@ -723,7 +723,7 @@ class TaskResponse(TaskBase):
     comment_authors: Optional[Dict[str, Any]] = None
     file_upload_id: Optional[str] = None
     inner_id: int
-    # The task's name; NULL shows as "Aufgabe {inner_id}" (task_labels).
+    # The task's name; NULL shows as "Aufgabe {inner_id}".
     title: Optional[str] = None
     created_at: datetime
     updated_at: Optional[datetime] = None

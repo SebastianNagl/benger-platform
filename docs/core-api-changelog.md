@@ -3126,16 +3126,15 @@ told apart.
   - New column `tasks.title` (`String(200)`, nullable; migration 191) and
     the ORM attribute `Task.title`. The migration copies `data.title`, else
     `data.titel` (never `name`), into it for the tasks of exam projects
-    (`projects.kind = 'exam'`); every other task starts without one. It is
+    (`projects.kind = 'exam'`), reading a key only when the project's label
+    config binds it, so the title shows a blinded reader nothing `data` hid
+    from them; every other task starts without one. It is
     metadata, not content: it is outside `data`, so it never reaches a
     prompt, a label-config binding or the frozen-design guard.
-  - New shared module `task_labels`: `task_label(title, inner_id, language)`
-    (the title, else "Aufgabe {inner_id}" / "Task" / "Tâche"),
-    `label_for_task(task, language)`, `normalize_task_title(value,
+  - New shared module `task_labels`: `normalize_task_title(value,
     truncate=False)` (one line, trimmed, at most `TASK_TITLE_MAX_LENGTH` =
-    200, raises `TaskTitleError`), `import_task_title(value)` and
-    `legacy_data_title(data)` for readers that still fall back to
-    `data.title` / `data.titel` for one release.
+    200, raises `TaskTitleError`) and `import_task_title(value)` (the same,
+    cut to length, `None` for anything unusable).
   - New `PATCH /api/projects/{project_id}/tasks/{task_id}` with body
     `{"title": str | null}` (project edit access; blank or null removes the
     title; other fields are a 422). Every task payload of the platform
