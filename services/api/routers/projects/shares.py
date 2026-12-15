@@ -487,11 +487,14 @@ async def evict_member(
         await db.commit()
 
 
-#: How a cohort row's ``best_score`` is formed (the response's ``score_rule``):
-#: the best attempt at the chosen task, or, with no task chosen, the mean of
-#: each person's best per task (so in a project of several exams one good exam
-#: does not outrank steady results across all of them). In a project with one
-#: graded task the two are the same number.
+#: How a cohort row's ``best_score`` is formed in the object response (the
+#: response's ``score_rule``): the best attempt at the chosen task, or, in the
+#: all-exams view without a task, the mean of each person's best per task over
+#: every task with a graded attempt in the cohort (the people the full tier
+#: ranks), a task without their score counting as 0, so in a project of
+#: several exams one good exam does not outrank steady results across all of
+#: them. In a project with one graded task the two are the same number. The
+#: bare list keeps the best single attempt across the tasks.
 SCORE_RULE_TASK = "best_attempt"
 SCORE_RULE_ALL_TASKS = "mean_of_task_bests"
 
@@ -506,15 +509,16 @@ async def cohort_leaderboard(
         None,
         description=(
             "Rank one task (one exam of the project) by each person's best "
-            "attempt at it. Without it every person is ranked by the mean of "
-            "their best score per task. Implies the object response."
+            "attempt at it. Implies the object response."
         ),
     ),
     include_tasks: bool = Query(
         False,
         description=(
             "Return the object response with the task list instead of the "
-            "bare list of rows."
+            "bare list of rows. Without task_id it ranks every person by the "
+            "mean of their best score per task over every task with a graded "
+            "attempt in the cohort, a missing score counting as 0."
         ),
     ),
     current_user=Depends(require_user),
@@ -535,6 +539,15 @@ async def cohort_leaderboard(
     (pseudonym-aware, LMS accounts masked, real names through a real-name
     switch). A participant sees only the consented share members and their
     own row, as before; every other submitter stays with the full tier.
+
+    Scores: the bare list ranks by the best single attempt across the
+    tasks (``best_score``) and the newest attempt (``last_score``), as
+    before core 2.126. With ``task_id`` ``best_score`` is the best attempt
+    at that task. With ``include_tasks=true`` and no ``task_id`` it is the
+    mean of the person's best per task over every task with a graded
+    attempt in the cohort (everyone the full tier ranks, so the same tasks
+    for every viewer), a task without their score counting as 0. A person
+    without any graded attempt stays unscored and ranks last.
 
     Response: the bare list of rows, as before core 2.126. With
     ``include_tasks=true`` or a ``task_id`` it is ``{"leaderboard": [...],
@@ -595,11 +608,17 @@ async def cohort_leaderboard(
     # results with the cohort, and themself.
     visible = everyone if full_tier else everyone & (consented | {viewer_id})
 
-    attempts = [
+    mean_view = task_id is None and include_tasks
+    # The all-exams view needs the graded tasks of the whole cohort; else a
+    # participant's request loads only the people they see.
+    cohort_attempts = [
         a
-        for a in await _attempt_scores(db, project_id, None if full_tier else sorted(visible))
-        if a["user_id"] in visible
+        for a in await _attempt_scores(
+            db, project_id, None if full_tier or mean_view else sorted(visible)
+        )
+        if a["user_id"] in everyone
     ]
+    attempts = [a for a in cohort_attempts if a["user_id"] in visible]
 
     # The picker: every task someone submitted to, in task order.
     task_rows = []
@@ -635,16 +654,16 @@ async def cohort_leaderboard(
     else:
         ranked_ids = visible
         scores = _aggregate_attempts(attempts, sorted(ranked_ids))
-        # best = the mean of the person's best per task.
-        best_per_task: dict[str, dict[str, float]] = {}
-        for attempt in attempts:
-            per_task = best_per_task.setdefault(attempt["user_id"], {})
-            tid = attempt["task_id"]
-            per_task[tid] = max(per_task.get(tid, attempt["score"]), attempt["score"])
-        for uid, per_task in best_per_task.items():
-            if uid in scores:
-                scores[uid]["best"] = sum(per_task.values()) / len(per_task)
         score_rule = SCORE_RULE_ALL_TASKS
+        if mean_view:
+            graded_tasks = {a["task_id"] for a in cohort_attempts}
+            best_per_task: dict[str, dict[str, float]] = {}
+            for attempt in attempts:
+                per_task = best_per_task.setdefault(attempt["user_id"], {})
+                tid = attempt["task_id"]
+                per_task[tid] = max(per_task.get(tid, attempt["score"]), attempt["score"])
+            for uid, per_task in best_per_task.items():
+                scores[uid]["best"] = sum(per_task.values()) / len(graded_tasks)
 
     users = (
         (await db.execute(select(User).where(User.id.in_(sorted(ranked_ids)))))

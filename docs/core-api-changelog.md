@@ -3168,9 +3168,15 @@ holds several exams, and with every submitter ranked for teachers.
     own repository.
   - New optional query `task_id` ranks one task by each person's best
     attempt at it (`score_rule` `best_attempt`); 404 for a task of another
-    project. Without it each person ranks by the mean of their best score
-    per task (`mean_of_task_bests`), the same number as before in a project
-    with one graded task. The rule applies to both shapes.
+    project. The bare list keeps ranking by the best single attempt across
+    the tasks, as before. The all-exams object view (`include_tasks=true`
+    without `task_id`, `score_rule` `mean_of_task_bests`) ranks each person
+    by the mean of their best score per task over every task with a graded
+    attempt in the cohort (everyone the full tier ranks, so the same tasks
+    for every viewer), a task without their score counting as 0, so one
+    good exam does not outrank steady results across all of them; in a
+    project with one graded task that is the same number. A person without
+    any graded attempt stays unscored and ranks last.
   - `tasks` lists the tasks with at least one submission (`id`,
     `inner_id`, `title`, `submitters`, `scored`) in task order, the same
     with and without the filter; `default_task_id` is the newest of them

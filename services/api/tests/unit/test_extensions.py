@@ -315,8 +315,9 @@ class TestExtensionLoader:
         # migration 190) and task_rubric_service.set_rubric_actor.
         # 2.125 adds tasks.title (migration 191), the task_labels module and
         # PATCH /api/projects/{project_id}/tasks/{task_id}.
-        # 2.126 gives the cohort leaderboard a task filter, a task list and
-        # every submitter, in the {leaderboard, total} response shape.
+        # 2.126 gives the cohort leaderboard a task filter and every
+        # submitter, with an opt-in {leaderboard, total, tasks} response
+        # (include_tasks=true or task_id).
         assert CORE_API_VERSION == "2.126"
 
     def test_tasks_with_feedback_for_user_empty_without_package(self):

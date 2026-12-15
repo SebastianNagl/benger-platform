@@ -1133,9 +1133,7 @@ async def test_cohort_scores_take_the_korrektur_over_the_ai_grade(
         assert r.status_code == 200, r.text
         ranked = r.json()
         assert [row["user_id"] for row in ranked] == [ai_only.id, corrected.id]
-        # Each seeded attempt is its own task, so across the tasks the
-        # member ranks by the mean of their best per task (0.3 and 0.2).
-        assert ranked[1]["best_score"] == pytest.approx(0.25)
+        assert ranked[1]["best_score"] == pytest.approx(0.3)
         assert ranked[1]["last_score"] == pytest.approx(0.2)
 
 

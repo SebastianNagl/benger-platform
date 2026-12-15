@@ -136,16 +136,19 @@ async def test_teacher_ranks_every_submitter_across_the_tasks(async_test_client,
     assert body["score_rule"] == "mean_of_task_bests"
     rows = body["leaderboard"]
     assert body["total"] == len(rows) == 3
-    # org_b 0.8; member mean(0.9, 0.2) = 0.55; org_a 0.5 (task 2 not graded).
+    # Both tasks are graded, a missing score counts as 0: member
+    # (0.9 + 0.2) / 2 = 0.55, org_b (0 + 0.8) / 2 = 0.4, org_a (0.5 + 0) / 2.
     assert [r["user_id"] for r in rows] == [
-        world["org_b"].id, world["member"].id, world["org_a"].id,
+        world["member"].id, world["org_b"].id, world["org_a"].id,
     ]
     assert [r["rank"] for r in rows] == [1, 2, 3]
-    assert rows[1]["best_score"] == pytest.approx(0.55)
-    assert rows[1]["last_score"] == pytest.approx(0.2)
-    assert rows[1]["attempts"] == 2
+    assert [r["best_score"] for r in rows] == [
+        pytest.approx(0.55), pytest.approx(0.4), pytest.approx(0.25),
+    ]
+    assert rows[0]["last_score"] == pytest.approx(0.2)
+    assert rows[0]["attempts"] == 2
     # The teacher sees the names the project's lists show.
-    assert [r["display_name"] for r in rows] == ["Ben Real", "Blauer Falke", "Anna Real"]
+    assert [r["display_name"] for r in rows] == ["Blauer Falke", "Ben Real", "Anna Real"]
     assert not any(r["is_current_user"] for r in rows)
 
     assert body["tasks"] == [
@@ -342,7 +345,8 @@ async def test_reference_answer_of_a_submitter_is_no_attempt(
     body = await _board(async_test_client, owner, world["exam"])
     (row,) = [r for r in body["leaderboard"] if r["user_id"] == owner.id]
     assert row["attempts"] == 1
-    assert row["best_score"] == pytest.approx(0.6)
+    # 0.6 on task 1 and nothing on task 2: (0.6 + 0) / 2.
+    assert row["best_score"] == pytest.approx(0.3)
     assert row["last_score"] == pytest.approx(0.6)
     assert [(t["submitters"], t["scored"]) for t in body["tasks"]] == [(3, 3), (3, 2)]
 
@@ -374,3 +378,37 @@ async def test_share_members_see_each_other_as_before(async_test_client, async_t
         (aliased.id, "Kühler Wind", True),
     ]
     assert outsider.id not in str(body)
+
+
+async def test_all_exams_view_ranks_steady_results_above_one_good_exam(
+    async_test_client, async_test_db
+):
+    """A takes only exam 1 and scores 1.0; B scores 0.9 on exams 1, 2 and
+    3. Over the three graded exams A has 1.0 / 3 and B 0.9, so B ranks
+    first; the bare list keeps the best single attempt and A first."""
+    db = async_test_db
+    owner = await _user(db, name="Owner")
+    a = await _user(db, name="A", pseudonym="Gelbe Eule")
+    b = await _user(db, name="B", pseudonym="Grüner Hase")
+    exam = await _make_exam(db, owner)
+    exams = [await _task(db, exam, i) for i in (1, 2, 3)]
+    await _submit(db, exam, exams[0], a, 1.0)
+    for task in exams:
+        await _submit(db, exam, task, b, 0.9)
+
+    body = await _board(async_test_client, owner, exam)
+    assert [(r["user_id"], r["best_score"]) for r in body["leaderboard"]] == [
+        (b.id, pytest.approx(0.9)), (a.id, pytest.approx(1.0 / 3)),
+    ]
+    # A participant's mean covers the same exams as the teacher's.
+    own = await _board(async_test_client, a, exam)
+    assert [(r["user_id"], r["best_score"]) for r in own["leaderboard"]] == [
+        (a.id, pytest.approx(1.0 / 3)),
+    ]
+
+    with _as_user(owner):
+        r = await async_test_client.get(f"/api/projects/{exam.id}/cohort-leaderboard")
+    assert r.status_code == 200, r.text
+    assert [(row["user_id"], row["best_score"]) for row in r.json()] == [
+        (a.id, pytest.approx(1.0)), (b.id, pytest.approx(0.9)),
+    ]
