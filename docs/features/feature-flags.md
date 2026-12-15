@@ -159,7 +159,7 @@ needs the overlay's master flag `extension.compliance`.
 
 ## `bug_reports`
 
-Covers "Report a problem" (account menu, footer, error pages), the report
+Covers "Report a problem" (footer, error pages), the report
 endpoint `POST /api/bug-reports`, the superadmin list at
 `/admin/bug-reports` with its routes, the recorder of recent errors, failed
 requests and page changes, the how-to guide and the search entry of the

@@ -1,9 +1,9 @@
 'use client'
 
+import { BugReportsMenuEntry } from '@/components/admin/bugReports/BugReportsMenuEntry'
 import { FeatureFlagsMenuEntry } from '@/components/admin/featureFlags/FeatureFlagsMenuEntry'
 import { LoginModal } from '@/components/auth/LoginModal'
 import { SignupModal } from '@/components/auth/SignupModal'
-import { ReportProblemMenuEntry } from '@/components/bugReport/ReportProblemEntries'
 import { useIsPublicShell } from '@/components/layout/ShellVariant'
 import { Button } from '@/components/shared/Button'
 import { FloatingPanel } from '@/components/shared/FloatingPanel'
@@ -16,7 +16,6 @@ import {
   AcademicCapIcon,
   ArrowRightOnRectangleIcon,
   BellIcon,
-  BuildingOfficeIcon,
   ChevronDownIcon,
   ListBulletIcon,
   UserIcon,
@@ -25,15 +24,8 @@ import {
 import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
 
-/** Locale keys of the membership roles shown next to each organization. */
-const ORG_ROLE_LABEL_KEY: Record<string, string> = {
-  ORG_ADMIN: 'profile.roles.orgAdmin',
-  CONTRIBUTOR: 'profile.roles.contributor',
-  ANNOTATOR: 'profile.roles.annotator',
-}
-
 export function AuthButton() {
-  const { user, logout, isLoading, organizations } = useAuth()
+  const { user, logout, isLoading } = useAuth()
   const { t } = useI18n()
   // Extended: account-menu entries (e.g. Abo & Abrechnung + tier badge).
   const AuthMenuExtended = useSlot('AuthMenuExtended')
@@ -94,7 +86,7 @@ export function AuthButton() {
                 className="flex items-center px-4 py-2 text-sm text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-700"
                 onClick={() => setDropdownOpen(false)}
               >
-                <UserIcon className="mr-3 h-4 w-4" />
+                <UserIcon className="mr-3 h-4 w-4 shrink-0" />
                 {t('auth.profileSettings')}
               </Link>
 
@@ -105,10 +97,12 @@ export function AuthButton() {
                 </div>
               )}
 
-              {/* Superadmins: the feature flag console. */}
+              {/* Superadmins: the feature flag console and, with the
+                  bug_reports flag on, the list of problem reports. */}
               <FeatureFlagsMenuEntry
                 onNavigate={() => setDropdownOpen(false)}
               />
+              <BugReportsMenuEntry onNavigate={() => setDropdownOpen(false)} />
 
               {/* Settings Section */}
               <Link
@@ -116,54 +110,13 @@ export function AuthButton() {
                 className="flex items-center px-4 py-2 text-sm text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-700"
                 onClick={() => setDropdownOpen(false)}
               >
-                <BellIcon className="mr-3 h-4 w-4" />
+                <BellIcon className="mr-3 h-4 w-4 shrink-0" />
                 {t('auth.notificationSettings')}
               </Link>
 
               {/* Custom models (BYOM) live on /models now — the catalog
                   page hosts registration + management, so no separate
                   dropdown entry. */}
-
-              {/* The organizations the user belongs to, with their role.
-                  Informational only: nothing is selected here any more,
-                  every page already shows what the user may see through
-                  any membership, and a new project names its organization
-                  in the wizard. */}
-              {organizations.length > 0 && (
-                <>
-                  <hr className="my-1 border-zinc-200 dark:border-zinc-700" />
-                  <div className="px-4 py-1 text-xs font-semibold tracking-wider text-zinc-400 uppercase">
-                    {t('auth.myOrganizations')}
-                  </div>
-                  {/* Long org lists scroll here so the entries below
-                      (Läufe, admin links, logout) stay reachable. */}
-                  <div
-                    className="max-h-60 overflow-y-auto overscroll-contain"
-                    data-testid="account-organizations"
-                  >
-                    {organizations.map((org) => (
-                      <div
-                        key={org.id}
-                        className="flex w-full min-w-0 items-start px-4 py-1.5 text-sm text-zinc-600 dark:text-zinc-400"
-                        title={org.name}
-                      >
-                        <BuildingOfficeIcon className="mt-0.5 mr-3 h-4 w-4 shrink-0" />
-                        <div className="min-w-0 flex-1">
-                          {/* One line only: a long org name is cut with an
-                              ellipsis (full name in the tooltip); the role
-                              sits below so it never squeezes the name. */}
-                          <span className="block truncate">{org.name}</span>
-                          {org.role && ORG_ROLE_LABEL_KEY[org.role] && (
-                            <span className="block truncate text-xs text-zinc-400 dark:text-zinc-500">
-                              {t(ORG_ROLE_LABEL_KEY[org.role])}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </>
-              )}
 
               {/* Run inventory — direct link to the per-run drill-down view.
                   Sits above Users & Organizations because users open it more
@@ -174,7 +127,7 @@ export function AuthButton() {
                 className="flex items-center px-4 py-2 text-sm text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-700"
                 onClick={() => setDropdownOpen(false)}
               >
-                <ListBulletIcon className="mr-3 h-4 w-4" />
+                <ListBulletIcon className="mr-3 h-4 w-4 shrink-0" />
                 {t('navigation.runs')}
               </Link>
 
@@ -184,7 +137,7 @@ export function AuthButton() {
                 className="flex items-center px-4 py-2 text-sm text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-700"
                 onClick={() => setDropdownOpen(false)}
               >
-                <UsersIcon className="mr-3 h-4 w-4" />
+                <UsersIcon className="mr-3 h-4 w-4 shrink-0" />
                 {t('admin.usersOrganizations')}
               </Link>
               {/* Student⇄expert view switch (issue #35) — only for users with
@@ -202,7 +155,7 @@ export function AuthButton() {
                   className="flex w-full items-center px-4 py-2 text-sm text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-700"
                   data-testid="account-view-switch"
                 >
-                  <AcademicCapIcon className="mr-3 h-4 w-4" />
+                  <AcademicCapIcon className="mr-3 h-4 w-4 shrink-0" />
                   {viewMode.resolved === 'student'
                     ? t('student.view.expert')
                     : t('student.view.student')}
@@ -210,12 +163,6 @@ export function AuthButton() {
               )}
 
               <hr className="my-1 border-zinc-200 dark:border-zinc-700" />
-
-              {/* "Report a problem" (flag bug_reports), and for
-                  superadmins the list of reports. */}
-              <ReportProblemMenuEntry
-                onNavigate={() => setDropdownOpen(false)}
-              />
 
               <button
                 onClick={() => {
@@ -225,7 +172,7 @@ export function AuthButton() {
                 className="flex w-full items-center px-4 py-2 text-sm text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-700"
                 data-testid="logout-button"
               >
-                <ArrowRightOnRectangleIcon className="mr-3 h-4 w-4" />
+                <ArrowRightOnRectangleIcon className="mr-3 h-4 w-4 shrink-0" />
                 {t('auth.signOut')}
               </button>
             </div>

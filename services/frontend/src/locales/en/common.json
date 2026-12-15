@@ -52,7 +52,6 @@
       "goToSignIn": "Go to Sign In",
       "cancel": "Cancel"
     },
-    "myOrganizations": "My organizations",
     "private": "Private",
     "rateLimited": "Too many attempts. Please try again in {minutes} min."
   },

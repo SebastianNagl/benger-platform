@@ -2,9 +2,8 @@
  * @jest-environment jsdom
  *
  * The entry points of "Report a problem" and the host: nothing renders and
- * nothing records while the `bug_reports` flag is off; with it on the menu
- * row, the footer link and the error page button open the shared dialog
- * with their source, and superadmins get the link to the report list.
+ * nothing records while the `bug_reports` flag is off; with it on the footer
+ * link and the error page button open the shared dialog with their source.
  */
 import '@testing-library/jest-dom'
 import { act, fireEvent, render, screen } from '@testing-library/react'
@@ -19,7 +18,6 @@ import { BugReportHost } from '../BugReportHost'
 import {
   ReportProblemButton,
   ReportProblemFooterLink,
-  ReportProblemMenuEntry,
 } from '../ReportProblemEntries'
 
 let mockFlagOn = false
@@ -69,7 +67,6 @@ describe('report a problem entries', () => {
     const originalFetch = window.fetch
     const { container } = render(
       <>
-        <ReportProblemMenuEntry />
         <ReportProblemFooterLink />
         <ReportProblemButton />
         <BugReportHost />
@@ -81,33 +78,17 @@ describe('report a problem entries', () => {
 
   it('open the shared dialog with their source', () => {
     mockFlagOn = true
-    const onNavigate = jest.fn()
     render(
       <>
-        <ReportProblemMenuEntry onNavigate={onNavigate} />
         <ReportProblemFooterLink />
         <ReportProblemButton source="error-page" />
         <DialogState />
       </>,
     )
-    expect(screen.queryByTestId('auth-menu-bug-reports')).toBeNull()
-    fireEvent.click(screen.getByTestId('auth-menu-report-problem'))
-    expect(onNavigate).toHaveBeenCalled()
-    expect(screen.getByTestId('state')).toHaveTextContent('true:menu')
     fireEvent.click(screen.getByTestId('footer-report-problem'))
     expect(screen.getByTestId('state')).toHaveTextContent('true:footer')
     fireEvent.click(screen.getByTestId('error-report-problem'))
     expect(screen.getByTestId('state')).toHaveTextContent('true:error-page')
-  })
-
-  it('link superadmins to the report list', () => {
-    mockFlagOn = true
-    mockUser = { id: 'admin', is_superadmin: true }
-    render(<ReportProblemMenuEntry />)
-    expect(screen.getByTestId('auth-menu-bug-reports')).toHaveAttribute(
-      'href',
-      '/admin/bug-reports',
-    )
   })
 
   it('the host records while on and shows the dialog when opened', async () => {

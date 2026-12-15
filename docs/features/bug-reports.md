@@ -7,9 +7,8 @@ it can be picked up. Everything sits behind the platform flag `bug_reports`
 
 ## Where people report
 
-- the account menu ("Problem melden" / "Report a problem" / "Signaler un
-  problème"),
-- the footer of every page, signed in or not,
+- the footer of every page, signed in or not ("Problem melden" / "Report a
+  problem" / "Signaler un problème"),
 - the error page that replaces a crashed page, and the last-resort crash card.
 
 The dialog asks for a short summary, what happened and (optionally) what was
@@ -101,7 +100,7 @@ platform: its link is the superadmin route
 
 ## Superadmin view
 
-`/admin/bug-reports` (account menu, "Problem reports") lists the reports
+`/admin/bug-reports` (account menu for superadmins, "Problem reports") lists the reports
 newest first with status filter, issue link and screenshot; a report opens
 below the list (`?report=<id>`, the link in the issue) with its texts,
 screenshot, technical context, delivery attempts and last error, and can be

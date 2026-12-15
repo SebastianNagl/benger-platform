@@ -52,7 +52,6 @@
       "goToSignIn": "Aller à la connexion",
       "cancel": "Annuler"
     },
-    "myOrganizations": "Mes organisations",
     "private": "Privé",
     "rateLimited": "Trop de tentatives. Veuillez réessayer dans {minutes} min."
   },

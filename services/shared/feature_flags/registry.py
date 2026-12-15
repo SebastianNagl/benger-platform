@@ -349,8 +349,8 @@ def platform_flags() -> Tuple[FlagDefinition, ...]:
         ),
         FlagDefinition(
             BUG_REPORTS,
-            "Problem melden: Einträge im Kontomenü, in der Fußzeile und auf der "
-            "Fehlerseite, ein kurzes Formular mit technischem Kontext und "
+            "Problem melden: Einträge in der Fußzeile und auf der Fehlerseite, "
+            "ein kurzes Formular mit technischem Kontext und "
             "optionalem Screenshot, die Übergabe jeder Meldung als Issue an den "
             "eingerichteten Tracker und die Liste der Meldungen für Superadmins. "
             "Aus: Einträge fehlen, Routen antworten mit 404; gespeicherte "

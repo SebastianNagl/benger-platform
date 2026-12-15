@@ -57,6 +57,14 @@ jest.mock('@/contexts/HydrationContext', () => ({
   useHydration: jest.fn(() => true),
 }))
 
+// Every platform flag on, bug_reports included, so the account menu is
+// checked with "Report a problem" enabled everywhere else.
+jest.mock('@/lib/featureFlags', () => ({
+  useFeatureFlag: () => true,
+  useFeatureFlagStatus: () => 'on',
+  getFeatureFlagMap: () => ({ bug_reports: true }),
+}))
+
 jest.mock('@/lib/utils/subdomain', () => ({
   parseSubdomain: jest.fn(() => ({ orgSlug: null, isPrivateMode: true })),
 }))
@@ -122,6 +130,10 @@ jest.mock('@heroicons/react/24/outline', () => {
     return <svg data-testid="academic-cap-icon" {...props} />
   }
 
+  function InboxStackIcon(props: any) {
+    return <svg data-testid="inbox-stack-icon" {...props} />
+  }
+
   function CpuChipIcon(props: any) {
     return <svg data-testid="cpu-chip-icon" {...props} />
   }
@@ -139,6 +151,7 @@ jest.mock('@heroicons/react/24/outline', () => {
     ListBulletIcon,
     AcademicCapIcon,
     CpuChipIcon,
+    InboxStackIcon,
   }
 })
 
@@ -155,7 +168,6 @@ describe('AuthButton', () => {
     'auth.profileSettings': 'Profile Settings',
     'auth.notificationSettings': 'Notification Settings',
     'auth.userManagement': 'User Management',
-    'auth.myOrganizations': 'My organizations',
     'auth.private': 'Private',
     'profile.roles.orgAdmin': 'Org admin',
     'profile.roles.contributor': 'Contributor',
@@ -1082,15 +1094,18 @@ describe('AuthButton', () => {
     })
   })
 
-  describe('organization display', () => {
-    it('lists every membership with its role in the menu, without a switch', async () => {
+  describe('trimmed entries', () => {
+    // The account menu no longer lists the memberships (they are on
+    // Users & Organizations) nor "Report a problem" (footer and error
+    // pages keep it), even with memberships and the bug_reports flag on.
+    it('lists no organizations and no report entry, only the superadmin list', async () => {
       const user = userEvent.setup()
       mockUseAuth.mockReturnValue({
         user: {
           id: '1',
           username: 'testuser',
           email: 'test@example.com',
-          is_superadmin: false,
+          is_superadmin: true,
         },
         logout: mockLogout,
         isLoading: false,
@@ -1101,41 +1116,21 @@ describe('AuthButton', () => {
       })
 
       render(<AuthButton />)
-      expect(screen.queryByText('(Private)')).not.toBeInTheDocument()
-      expect(screen.queryByText('(My Org)')).not.toBeInTheDocument()
-
       await user.click(screen.getByText('testuser'))
 
-      const list = screen.getByTestId('account-organizations')
-      expect(list).toHaveTextContent('My Org')
-      expect(list).toHaveTextContent('Other Org')
-      expect(list).toHaveTextContent('Contributor')
-      expect(list).toHaveTextContent('Annotator')
-      // Rows are informational, not buttons that switch a context.
-      expect(list.querySelectorAll('button')).toHaveLength(0)
-      expect(screen.queryByText('Switch Context')).not.toBeInTheDocument()
-    })
-
-    it('shows no organization section for a user without memberships', async () => {
-      const user = userEvent.setup()
-      mockUseAuth.mockReturnValue({
-        user: {
-          id: '1',
-          username: 'testuser',
-          email: 'test@example.com',
-          is_superadmin: false,
-        },
-        logout: mockLogout,
-        isLoading: false,
-        organizations: [],
-      })
-
-      render(<AuthButton />)
-      await user.click(screen.getByText('testuser'))
-
+      expect(screen.getByTestId('logout-button')).toBeInTheDocument()
+      expect(screen.queryByText('My Org')).not.toBeInTheDocument()
+      expect(screen.queryByText('Other Org')).not.toBeInTheDocument()
       expect(
         screen.queryByTestId('account-organizations'),
       ).not.toBeInTheDocument()
+      expect(
+        screen.queryByTestId('auth-menu-report-problem'),
+      ).not.toBeInTheDocument()
+      // Superadmins keep their one way to the list of reports.
+      expect(
+        document.querySelector('a[href="/admin/bug-reports"]'),
+      ).toBeInTheDocument()
     })
   })
 
@@ -1281,54 +1276,6 @@ describe('AuthButton', () => {
       expect(
         screen.getByText('verylongusernamethatmightbreakthelayout'),
       ).toBeInTheDocument()
-    })
-
-    it('keeps a very long organization name on one line in the menu', async () => {
-      const user = userEvent.setup()
-      const name = 'Very Long Organization Name That Might Break Layout'
-      mockUseAuth.mockReturnValue({
-        user: {
-          id: '1',
-          username: 'testuser',
-          email: 'test@example.com',
-          is_superadmin: false,
-        },
-        logout: mockLogout,
-        isLoading: false,
-        organizations: [{ id: '1', name, role: 'ORG_ADMIN' }],
-      })
-
-      render(<AuthButton />)
-      await user.click(screen.getByText('testuser'))
-
-      const row = screen.getByText(name)
-      expect(row).toHaveClass('truncate')
-      expect(row.closest('[title]')).toHaveAttribute('title', name)
-    })
-
-    it('lists several organizations in order', async () => {
-      const user = userEvent.setup()
-      mockUseAuth.mockReturnValue({
-        user: {
-          id: '1',
-          username: 'testuser',
-          email: 'test@example.com',
-          is_superadmin: false,
-        },
-        logout: mockLogout,
-        isLoading: false,
-        organizations: [
-          { id: '1', name: 'Org 1', role: 'ANNOTATOR' },
-          { id: '2', name: 'Org 2', role: 'ORG_ADMIN' },
-          { id: '3', name: 'Org 3', role: 'CONTRIBUTOR' },
-        ],
-      })
-
-      render(<AuthButton />)
-      await user.click(screen.getByText('testuser'))
-
-      const list = screen.getByTestId('account-organizations')
-      expect(list.textContent).toMatch(/Org 1.*Org 2.*Org 3/)
     })
   })
 })
