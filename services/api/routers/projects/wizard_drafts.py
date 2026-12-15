@@ -709,9 +709,9 @@ async def list_wizard_draft_tasks(
     await _load_draft(db, project_id, current_user)
     rows = (
         await db.execute(
-            select(Task.id, Task.inner_id, Task.meta, Task.created_at, Task.title).where(
-                Task.project_id == project_id
-            )
+            select(
+                Task.id, Task.inner_id, Task.meta, Task.created_at, Task.title
+            ).where(Task.project_id == project_id)
         )
     ).all()
     tasks = sorted(rows, key=lambda row: _row_order(row[:4]))
