@@ -870,8 +870,9 @@ async def _seed_graded_attempt(db, exam, student, *, grader_id):
         )
 
     # AI judge first (0.83 → 12 Punkte), human Korrektur later (0.66 → 8
-    # Punkte): "best" is the max, "last" is the later human row, and both
-    # rows on ONE annotation are ONE attempt. They must differ by grader:
+    # Punkte): the Korrektur is the attempt's grade, so "best" and "last"
+    # are 0.66 although the AI graded higher, and both rows on ONE
+    # annotation are ONE attempt. They must differ by grader:
     # uq_task_evaluations_cell (migration 049) is unique per grader, so the
     # AI row is grader-less (created_by=None) and the human Korrektur row
     # carries the grader — otherwise the two rows collide on the same cell.
@@ -911,14 +912,15 @@ async def test_roster_scores_read_nested_canonical_metrics(
         assert r.status_code == 200, r.text
         (member,) = r.json()
         assert member["user_id"] == invitee.id
-        assert member["best_score"] == pytest.approx(0.83)
-        assert member["last_score"] == pytest.approx(0.66)  # later human row wins
+        # The human Korrektur replaces the higher AI grade of the same answer.
+        assert member["best_score"] == pytest.approx(0.66)
+        assert member["last_score"] == pytest.approx(0.66)
         assert member["attempts"] == 1  # two eval rows, one annotation
 
         r = await async_test_client.get(f"/api/projects/{exam.id}/cohort-leaderboard")
         assert r.status_code == 200
         (ranked,) = r.json()
-        assert ranked["best_score"] == pytest.approx(0.83)
+        assert ranked["best_score"] == pytest.approx(0.66)
         assert ranked["rank"] == 1
         # The owner looks at someone else's row.
         assert ranked["is_current_user"] is False
@@ -933,8 +935,9 @@ async def test_roster_scores_read_nested_canonical_metrics(
         assert own["is_current_user"] is True
 
 
-async def _seed_attempt_rows(db, exam, student, rows):
-    """A task, one annotation of ``student`` and one ``task_evaluations`` row
+async def _seed_attempt_rows(db, exam, student, rows, *, cancelled=False, attempted_at=None):
+    """A task, one annotation of ``student`` (``was_cancelled=cancelled``,
+    created at ``attempted_at`` when given) and one ``task_evaluations`` row
     per ``(model_id, config_id, metrics, created_at[, grading_origin])`` in
     ``rows``, each in its own run."""
     from models import EvaluationJudgeRun, EvaluationRun, TaskEvaluation
@@ -946,7 +949,10 @@ async def _seed_attempt_rows(db, exam, student, rows):
     annotation = Annotation(
         id=str(uuid.uuid4()), task_id=task.id, project_id=exam.id, completed_by=student.id,
         result=[{"from_name": "loesung", "value": {"text": ["..."]}}],
+        was_cancelled=cancelled,
     )
+    if attempted_at is not None:
+        annotation.created_at = attempted_at
     db.add(annotation)
     await db.flush()
     for model_id, config_id, metrics, created_at, *origin in rows:
@@ -1013,6 +1019,124 @@ async def test_cohort_scores_read_only_the_current_grading_of_each_cell(
             "bertscore": {"value": 0.99, "method": "bertscore", "details": {}},
         }, t0 + timedelta(minutes=3), "batch"),
     ])
+
+    with _as_user(owner):
+        r = await async_test_client.get(f"/api/projects/{exam.id}/shares/roster")
+        assert r.status_code == 200, r.text
+        (row,) = r.json()
+        assert row["best_score"] == pytest.approx(0.4)
+        assert row["last_score"] == pytest.approx(0.4)
+        assert row["attempts"] == 1
+        r = await async_test_client.get(f"/api/projects/{exam.id}/cohort-leaderboard")
+        assert r.status_code == 200, r.text
+        (ranked,) = r.json()
+        assert ranked["best_score"] == pytest.approx(0.4)
+
+
+def _graded(metric: str, value: float) -> dict:
+    """A nested-canonical grading row of ``metric`` scoring ``value``."""
+    return {metric: {"value": value, "method": metric, "details": {}, "error": None}}
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_cohort_scores_take_the_korrektur_over_the_ai_grade(
+    async_test_client, async_test_db
+):
+    """A human Korrektur is the attempt's grade, as in the LMS grade
+    passback: a passing AI grade never outranks a failing Korrektur of the
+    same answer, also when the AI grading is newer; with several graders
+    the most recently edited Korrektur counts; an attempt without a
+    Korrektur keeps its AI grade."""
+    from datetime import timedelta
+
+    from sqlalchemy import update
+
+    from models import TaskEvaluation
+
+    owner = await _make_user(async_test_db)
+    corrected = await _make_user(async_test_db)
+    ai_only = await _make_user(async_test_db)
+    exam = await _make_exam(async_test_db, owner)
+    await _join(async_test_client, owner, corrected, exam)
+    await _join(async_test_client, owner, ai_only, exam)
+    t0 = datetime.now(timezone.utc)
+
+    # First attempt: AI 0.9, a failing Korrektur 0.3, then a newer AI
+    # re-grade 0.95 of the same answer. The Korrektur stays the grade.
+    await _seed_attempt_rows(async_test_db, exam, corrected, [
+        ("immediate", "cfg-judge", _graded("llm_judge_falloesung", 0.9), t0),
+        ("human", "korrektur_falloesung", _graded("korrektur_falloesung", 0.3),
+         t0 + timedelta(minutes=1)),
+        ("immediate", "cfg-judge", _graded("llm_judge_falloesung", 0.95),
+         t0 + timedelta(minutes=2), "regrade"),
+    ], attempted_at=t0)
+    # Second attempt: two graders. The first-written Korrektur (0.2) was
+    # edited last, so it is final over the later-written one (0.7).
+    second = await _seed_attempt_rows(async_test_db, exam, corrected, [
+        ("immediate", "cfg-judge", _graded("llm_judge_falloesung", 0.8),
+         t0 + timedelta(hours=1)),
+        ("human", "korrektur_custom", _graded("korrektur_custom", 0.2),
+         t0 + timedelta(hours=1, minutes=1)),
+        ("human", "korrektur_frei", _graded("korrektur_frei", 0.7),
+         t0 + timedelta(hours=1, minutes=2)),
+    ], attempted_at=t0 + timedelta(hours=1))
+    edited_first = (
+        await async_test_db.execute(
+            select(TaskEvaluation.id).where(
+                TaskEvaluation.annotation_id == second.id,
+                TaskEvaluation.evaluation_config_id == "korrektur_custom",
+            )
+        )
+    ).scalar_one()
+    await async_test_db.execute(
+        update(TaskEvaluation)
+        .where(TaskEvaluation.id == edited_first)
+        .values(updated_at=t0 + timedelta(hours=2))
+    )
+    await async_test_db.commit()
+    # A member graded by the AI only keeps the AI grade.
+    await _seed_attempt_rows(async_test_db, exam, ai_only, [
+        ("immediate", "cfg-judge", _graded("llm_judge_falloesung", 0.5), t0),
+    ], attempted_at=t0)
+
+    with _as_user(owner):
+        r = await async_test_client.get(f"/api/projects/{exam.id}/shares/roster")
+        assert r.status_code == 200, r.text
+        by_user = {row["user_id"]: row for row in r.json()}
+        assert by_user[corrected.id]["best_score"] == pytest.approx(0.3)
+        assert by_user[corrected.id]["last_score"] == pytest.approx(0.2)
+        assert by_user[corrected.id]["attempts"] == 2
+        assert by_user[ai_only.id]["best_score"] == pytest.approx(0.5)
+
+        r = await async_test_client.get(f"/api/projects/{exam.id}/cohort-leaderboard")
+        assert r.status_code == 200, r.text
+        ranked = r.json()
+        assert [row["user_id"] for row in ranked] == [ai_only.id, corrected.id]
+        assert ranked[1]["best_score"] == pytest.approx(0.3)
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_cohort_scores_leave_out_cancelled_annotations(
+    async_test_client, async_test_db
+):
+    """A cancelled annotation is no attempt: its grading neither raises the
+    best score nor counts as an attempt."""
+    from datetime import timedelta
+
+    owner = await _make_user(async_test_db)
+    member = await _make_user(async_test_db)
+    exam = await _make_exam(async_test_db, owner)
+    await _join(async_test_client, owner, member, exam)
+    t0 = datetime.now(timezone.utc)
+    await _seed_attempt_rows(async_test_db, exam, member, [
+        ("immediate", "cfg-judge", _graded("llm_judge_falloesung", 0.4), t0),
+    ], attempted_at=t0)
+    await _seed_attempt_rows(async_test_db, exam, member, [
+        ("immediate", "cfg-judge", _graded("llm_judge_falloesung", 0.9),
+         t0 + timedelta(hours=1)),
+    ], cancelled=True, attempted_at=t0 + timedelta(hours=1))
 
     with _as_user(owner):
         r = await async_test_client.get(f"/api/projects/{exam.id}/shares/roster")

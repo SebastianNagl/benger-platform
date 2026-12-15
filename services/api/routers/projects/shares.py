@@ -147,10 +147,17 @@ async def _compute_member_scores(
     (``routers.projects.helpers.student_grade_rows``: an LLM judge or a
     Korrektur; lexical and semantic rows only where the project has no
     grade-bearing method). A row's score is read by :func:`attempt_score_from_metrics`
-    (nested and flat shapes). ``best`` = max across those gradings of all
-    attempts, ``last`` = the score of the newest attempt (its newest
-    grading). Returns ``{user_id: {"best": float|None, "last": float|None,
-    "attempts": int}}``.
+    (nested and flat shapes).
+
+    One score per attempt (a submitted, not cancelled annotation), by the
+    final-grade rule of the LMS grade passback (docs/lms-integration.md,
+    "Automated assessment"): the human Korrektur where one carries a score
+    (with several, the most recently edited), else the AI grading (the
+    newest scored one). A human grade replaces the AI grade,
+    so a passing AI grade never outranks a failing Korrektur of the same
+    answer. ``best`` = max across the attempts, ``last`` = the score of the
+    newest attempt. Returns ``{user_id: {"best": float|None, "last":
+    float|None, "attempts": int}}``.
     """
     if not user_ids:
         return {}
@@ -169,6 +176,7 @@ async def _compute_member_scores(
             TaskEvaluation.evaluation_config_id,
             TaskEvaluation.grading_origin,
             TaskEvaluation.created_at,
+            TaskEvaluation.updated_at,
             TaskEvaluation.metrics.label("metrics"),
             EvaluationRun.model_id.label("run_model_id"),
         )
@@ -180,6 +188,7 @@ async def _compute_member_scores(
         .where(
             Task.project_id == project_id,
             Annotation.completed_by.in_(user_ids),
+            Annotation.was_cancelled.is_(False),
         )
         # Ascending by attempt, then by grading: the last scored one is "last".
         .order_by(
@@ -189,19 +198,29 @@ async def _compute_member_scores(
     rows = (await db.execute(stmt)).all()
     configs = {str(r.project_id): r.evaluation_config for r in rows}
 
-    out: dict[str, dict] = {uid: {"best": None, "last": None, "attempts": 0} for uid in user_ids}
-    scored_annotations: set[str] = set()
+    # Per attempt (in attempt order) the scored human and AI gradings; rows
+    # arrive oldest first within an attempt.
+    attempts: dict[str, dict] = {}
     for r in student_grade_rows(rows, configs):
         score = attempt_score_from_metrics(r.metrics)
         if score is None:
             continue
-        agg = out.setdefault(r.user_id, {"best": None, "last": None, "attempts": 0})
-        # An attempt = a distinct scored annotation; one annotation may carry
-        # several current gradings (AI judge + human Korrektur) but is still
-        # one attempt.
-        if r.annotation_id not in scored_annotations:
-            scored_annotations.add(r.annotation_id)
-            agg["attempts"] += 1
+        attempt = attempts.setdefault(
+            r.annotation_id, {"user_id": r.user_id, "human": [], "ai": []}
+        )
+        attempt["human" if r.run_model_id == "human" else "ai"].append((r, score))
+
+    out: dict[str, dict] = {uid: {"best": None, "last": None, "attempts": 0} for uid in user_ids}
+    for attempt in attempts.values():
+        if attempt["human"]:
+            # With several graders the most recently edited grade is final.
+            _, score = max(
+                attempt["human"], key=lambda item: item[0].updated_at or item[0].created_at
+            )
+        else:
+            _, score = attempt["ai"][-1]
+        agg = out.setdefault(attempt["user_id"], {"best": None, "last": None, "attempts": 0})
+        agg["attempts"] += 1
         agg["last"] = score
         agg["best"] = score if agg["best"] is None else max(agg["best"], score)
     return out
