@@ -2189,10 +2189,8 @@ TASK_RUBRIC_VERSION_FIELDS = (
     "reviewed_by",
 )
 #: The transaction setting that names the person behind a sheet write
-#: (``task_rubric_service.set_rubric_actor``), and the session setting that
-#: names the running deployment (``app_version.postgres_settings``).
+#: (``task_rubric_service.set_rubric_actor``).
 RUBRIC_ACTOR_SETTING = "benger.actor_id"
-APP_VERSION_SETTING = "benger.app_version"
 
 
 class TaskRubricVersion(Base):
@@ -2232,8 +2230,6 @@ class TaskRubricVersion(Base):
       (``"session"``, ``"created_by"``, ``"reviewed_by"``), so an
       attribution that is only inferred can be told apart; both are NULL
       when nobody is known, and an id that is no user is not stored.
-    - ``app_version`` is the deployment that wrote the change (the session
-      setting :data:`APP_VERSION_SETTING`, see ``app_version``).
 
     Append-only: a ``BEFORE UPDATE`` trigger refuses every UPDATE except
     setting ``actor_id`` and/or ``reviewed_by`` to NULL (their ``ON DELETE SET
@@ -2272,7 +2268,6 @@ class TaskRubricVersion(Base):
     actor_id = Column(String, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     # 'session' | 'created_by' | 'reviewed_by'
     actor_source = Column(String(16), nullable=True)
-    app_version = Column(String(128), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
     __table_args__ = (
@@ -2375,15 +2370,14 @@ BEGIN
     INSERT INTO task_rubric_versions (
         rubric_id, task_id, project_id, lineage_root_id, cloned_from, version, change,
         changed_fields, title, criteria, total_points, structure, grade_scale, source,
-        status, review_state, reviewed_at, reviewed_by, actor_id, actor_source, app_version
+        status, review_state, reviewed_at, reviewed_by, actor_id, actor_source
     ) VALUES (
         cur.id, cur.task_id, cur.project_id, root, parent, next_version,
         CASE WHEN has_prev THEN 'updated' ELSE 'created' END,
         CASE WHEN has_prev THEN changed END,
         cur.title, cur.criteria::jsonb, cur.total_points, cur.structure::jsonb,
         cur.grade_scale::jsonb, cur.source, cur.status, cur.review_state, cur.reviewed_at,
-        cur.reviewed_by, actor, actor_from,
-        NULLIF(current_setting('benger.app_version', true), '')
+        cur.reviewed_by, actor, actor_from
     );
     RETURN NULL;
 END;

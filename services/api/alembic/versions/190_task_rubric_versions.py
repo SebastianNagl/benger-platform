@@ -4,8 +4,8 @@
   (title, criteria, total points, outline, Notenschlüssel, source, status and
   the check), with the sheet, its task and project, the lineage root (the
   sheet an edit chain of clones started from), a version number per sheet,
-  what changed, who changed it (``actor_id`` and ``actor_source``), the
-  deployment (``app_version``) and the time.
+  what changed, who changed it (``actor_id`` and ``actor_source``) and the
+  time.
 - A deferred constraint trigger on ``task_rubrics``
   (``trg_task_rubric_versions_record``) records, when a transaction commits,
   the committed state of every sheet the transaction inserted or whose
@@ -15,8 +15,7 @@
   one transaction gets one version, and a state that existed only inside a
   transaction gets none. The person comes from the transaction setting
   ``benger.actor_id`` (``task_rubric_service.set_rubric_actor``), else the
-  creator of a new sheet or the checker of a changed check; the deployment
-  from the session setting ``benger.app_version``.
+  creator of a new sheet or the checker of a changed check.
 - A ``BEFORE UPDATE`` trigger keeps the table append-only, except setting
   ``actor_id`` and/or ``reviewed_by`` to NULL (their ``ON DELETE SET NULL``).
 - Backfill: every existing sheet gets its current state as version 1 with
@@ -139,15 +138,14 @@ BEGIN
     INSERT INTO task_rubric_versions (
         rubric_id, task_id, project_id, lineage_root_id, cloned_from, version, change,
         changed_fields, title, criteria, total_points, structure, grade_scale, source,
-        status, review_state, reviewed_at, reviewed_by, actor_id, actor_source, app_version
+        status, review_state, reviewed_at, reviewed_by, actor_id, actor_source
     ) VALUES (
         cur.id, cur.task_id, cur.project_id, root, parent, next_version,
         CASE WHEN has_prev THEN 'updated' ELSE 'created' END,
         CASE WHEN has_prev THEN changed END,
         cur.title, cur.criteria::jsonb, cur.total_points, cur.structure::jsonb,
         cur.grade_scale::jsonb, cur.source, cur.status, cur.review_state, cur.reviewed_at,
-        cur.reviewed_by, actor, actor_from,
-        NULLIF(current_setting('benger.app_version', true), '')
+        cur.reviewed_by, actor, actor_from
     );
     RETURN NULL;
 END;
@@ -210,12 +208,12 @@ WITH RECURSIVE parents AS (
 INSERT INTO task_rubric_versions (
     rubric_id, task_id, project_id, lineage_root_id, cloned_from, version, change,
     changed_fields, title, criteria, total_points, structure, grade_scale, source,
-    status, review_state, reviewed_at, reviewed_by, actor_id, actor_source, app_version
+    status, review_state, reviewed_at, reviewed_by, actor_id, actor_source
 )
 SELECT r.id, r.task_id, r.project_id, COALESCE(l.root, r.id), p.parent, 1, 'backfill',
        NULL, r.title, r.criteria::jsonb, r.total_points, r.structure::jsonb,
        r.grade_scale::jsonb, r.source, r.status, r.review_state, r.reviewed_at,
-       r.reviewed_by, NULL, NULL, NULLIF(current_setting('benger.app_version', true), '')
+       r.reviewed_by, NULL, NULL
   FROM task_rubrics r
   JOIN parents p ON p.id = r.id
   LEFT JOIN (SELECT DISTINCT ON (id) id, root FROM lineage ORDER BY id, depth) l
@@ -282,7 +280,6 @@ def upgrade() -> None:
                 sa.ForeignKey("users.id", ondelete="SET NULL"), nullable=True,
             ),
             sa.Column("actor_source", sa.String(16), nullable=True),
-            sa.Column("app_version", sa.String(128), nullable=True),
             sa.Column(
                 "created_at", sa.DateTime(timezone=True),
                 server_default=sa.func.now(), nullable=False,

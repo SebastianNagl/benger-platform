@@ -53,19 +53,6 @@ pool_config = {
     "pool_timeout": 5,
 }
 
-# The deployed version as the session setting benger.app_version, which the
-# rows a database trigger writes record (task_rubric_versions.app_version).
-# A process without the shared modules on its path (a bare script) sets none.
-try:
-    from app_version import postgres_options, postgres_server_settings
-except ImportError:  # pragma: no cover - the api always has /shared
-    def postgres_options() -> str:
-        return ""
-
-    def postgres_server_settings() -> Dict[str, str]:
-        return {}
-
-
 # Postgres-side timeouts so a single hot path can't pin a backend forever.
 # statement_timeout: kill any query that runs longer than 15s.
 # idle_in_transaction_session_timeout: Postgres force-closes a backend that
@@ -74,12 +61,8 @@ except ImportError:  # pragma: no cover - the api always has /shared
 #   across `await asyncio.sleep(2)` and SQLAlchemy's auto-begin left the
 #   connection IDLE IN TRANSACTION between polls).
 # application_name: makes pg_stat_activity immediately diagnostic.
-# benger.app_version: see above.
 connect_args = {
-    "options": (
-        "-c statement_timeout=15000 -c idle_in_transaction_session_timeout=30000"
-        + postgres_options()
-    ),
+    "options": "-c statement_timeout=15000 -c idle_in_transaction_session_timeout=30000",
     "application_name": "benger-api",
 }
 
@@ -126,7 +109,6 @@ if DATABASE_URL and DATABASE_URL.startswith("postgresql"):
             "statement_timeout": "15000",
             "idle_in_transaction_session_timeout": "30000",
             "application_name": "benger-api-async",
-            **postgres_server_settings(),
         },
     }
 

@@ -56,6 +56,31 @@ def _triggers(conn) -> set:
     )
 
 
+def _installed_ddl(conn) -> dict:
+    """The definitions Postgres reports for the two functions and the two
+    triggers, with whether each trigger is deferred."""
+    functions = dict(
+        conn.execute(
+            text(
+                "SELECT proname, pg_get_functiondef(oid) FROM pg_proc WHERE proname IN "
+                "('task_rubric_versions_record', 'task_rubric_versions_append_only')"
+            )
+        ).all()
+    )
+    triggers = {
+        row[0]: tuple(row[1:])
+        for row in conn.execute(
+            text(
+                "SELECT tgname, pg_get_triggerdef(oid), tgdeferrable, tginitdeferred "
+                "FROM pg_trigger WHERE NOT tgisinternal AND tgname IN "
+                "('trg_task_rubric_versions_record', 'trg_task_rubric_versions_append_only')"
+            )
+        ).all()
+    }
+    assert len(functions) == 2 and len(triggers) == 2
+    return {"functions": functions, "triggers": triggers}
+
+
 def _seed(test_db: Session):
     """A sheet, its clone, the clone's clone, a clone of a sheet that is gone
     and an unrelated sheet, all of one task."""
@@ -143,19 +168,21 @@ class TestMigration190Shape:
         ).scalar_one()
         assert deferred is True
 
-    def test_the_migration_creates_what_the_models_create(self):
-        from project_models import (
-            TASK_RUBRIC_VERSIONS_APPEND_ONLY_FUNCTION,
-            TASK_RUBRIC_VERSIONS_APPEND_ONLY_TRIGGER,
-            TASK_RUBRIC_VERSIONS_RECORD_FUNCTION,
-            TASK_RUBRIC_VERSIONS_RECORD_TRIGGER,
-        )
+    def test_the_migration_creates_what_the_models_create(self, test_db: Session):
+        """The schema built from the models (the metadata's ``after_create``
+        listener) is the reference: after ``downgrade()`` and ``upgrade()``
+        the database holds the same columns, functions and triggers."""
+        from project_models import TaskRubricVersion
 
+        conn = test_db.get_bind()
+        built_by_models = _installed_ddl(conn)
         mig = _load()
-        assert mig._RECORD_FUNCTION == TASK_RUBRIC_VERSIONS_RECORD_FUNCTION
-        assert mig._RECORD_TRIGGER == TASK_RUBRIC_VERSIONS_RECORD_TRIGGER
-        assert mig._APPEND_ONLY_FUNCTION == TASK_RUBRIC_VERSIONS_APPEND_ONLY_FUNCTION
-        assert mig._APPEND_ONLY_TRIGGER == TASK_RUBRIC_VERSIONS_APPEND_ONLY_TRIGGER
+        with _op_context(conn):
+            mig.downgrade()
+            mig.upgrade()
+        assert _installed_ddl(conn) == built_by_models
+        columns = {c["name"] for c in inspect(conn).get_columns("task_rubric_versions")}
+        assert columns == {c.name for c in TaskRubricVersion.__table__.columns}
 
     def test_downgrade_then_upgrade_rebuilds(self, test_db: Session):
         conn = test_db.get_bind()

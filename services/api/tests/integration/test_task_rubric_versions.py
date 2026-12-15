@@ -10,7 +10,7 @@ Covered: one version per transaction of the committed state (insert plus
 activation, change and change back), no version for writes outside the
 content columns, the changed fields, the person behind a change (the
 transaction setting the service sets, else the creator or the checker, never
-an id that is no user), the deployment, clone lineages through the service
+an id that is no user), clone lineages through the service
 and the platform route, and what deleting a sheet or a task does to them.
 """
 
@@ -251,19 +251,6 @@ class TestActor:
         [version] = await _versions(async_test_db, sheet.id)
         assert version.actor_id is None and version.actor_source is None
 
-    async def test_the_deployment_comes_from_the_session_setting(self, async_test_db):
-        owner = await _user(async_test_db)
-        project, task = await _project_and_task(async_test_db, owner)
-        await async_test_db.execute(
-            text("SELECT set_config('benger.app_version', 'v2026.12.15-aaa-bbb', true)")
-        )
-        sheet = _sheet(project, task)
-        async_test_db.add(sheet)
-        await _commit(async_test_db)
-
-        [version] = await _versions(async_test_db, sheet.id)
-        assert version.app_version == "v2026.12.15-aaa-bbb"
-
 
 class TestServiceAndRoutes:
     async def test_service_writes_carry_their_actor(self, async_test_db):
@@ -435,31 +422,3 @@ class TestAppendOnly:
             text("UPDATE task_rubric_versions SET actor_id = NULL WHERE id = :id"),
             {"id": version.id},
         )
-
-
-class TestConnectionSetting:
-    def test_a_connection_made_with_the_options_carries_the_version(self, monkeypatch):
-        """The api and worker engines append ``postgres_options()`` to their
-        startup options; a connection made that way has the setting the
-        trigger reads, for every transaction."""
-        import os
-
-        from sqlalchemy import create_engine
-
-        from app_version import ENV_VAR, postgres_options
-
-        monkeypatch.setenv(ENV_VAR, "v2026.12.15-abc1234-def5678")
-        engine = create_engine(
-            os.environ["DATABASE_URL"],
-            connect_args={"options": "-c statement_timeout=15000" + postgres_options()},
-        )
-        try:
-            with engine.connect() as conn:
-                for _ in range(2):
-                    with conn.begin():
-                        value = conn.execute(
-                            text("SELECT current_setting('benger.app_version', true)")
-                        ).scalar_one()
-                        assert value == "v2026.12.15-abc1234-def5678"
-        finally:
-            engine.dispose()

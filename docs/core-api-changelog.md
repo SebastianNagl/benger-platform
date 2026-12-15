@@ -3099,7 +3099,7 @@ generated sheet to the sheet cleared for grading can be measured.
     `lineage_root_id` and `cloned_from` (the chain of edit clones),
     `version` per sheet, `change` (`created`, `updated`, `backfill`),
     `changed_fields`, `actor_id` with `actor_source` (`session`,
-    `created_by`, `reviewed_by`), `app_version` and `created_at`.
+    `created_by`, `reviewed_by`) and `created_at`.
   - A deferred constraint trigger on `task_rubrics` writes it at commit for
     every writer, overlays and their workers included, without any call:
     one version per sheet and transaction, of the committed state, none
@@ -3116,7 +3116,3 @@ generated sheet to the sheet cleared for grading can be measured.
     keyword `actor_id` for the same. An overlay route that writes sheets by
     other means calls it before its writes; without it a version names the
     creator of a new sheet or the checker of a changed check, or nobody.
-  - `app_version.postgres_options()` / `postgres_server_settings()`: the
-    api and worker engines put the deployed version on every connection as
-    the session setting `benger.app_version` (`APP_VERSION_SETTING`), which
-    the trigger stores.
