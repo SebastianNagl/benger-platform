@@ -546,10 +546,10 @@ test-workers: ## Run worker tests only (use GREP="pattern" to filter, FILE="path
 # ERROR on collection while the full `make test-workers` (compose default) passes.
 ifdef GREP
 	@$(DOCKER_COMPOSE_TEST) --profile test run --rm test-workers-runner \
-		"pip install -q -r requirements-test.txt && pytest $(if $(FILE),$(FILE),tests/) -v --tb=short --maxfail=10 --timeout=120 --cov=. --cov-branch --cov-report=term --cov-fail-under=60 -k '$(GREP)'"
+		"pip install -q -r requirements-test.txt && pytest $(if $(FILE),$(FILE),tests/) -v --tb=short --maxfail=10 --timeout=120 --no-cov -k '$(GREP)'"
 else ifdef FILE
 	@$(DOCKER_COMPOSE_TEST) --profile test run --rm test-workers-runner \
-		"pip install -q -r requirements-test.txt && pytest $(FILE) -v --tb=short --maxfail=10 --timeout=120 --cov=. --cov-branch --cov-report=term --cov-fail-under=60"
+		"pip install -q -r requirements-test.txt && pytest $(FILE) -v --tb=short --maxfail=10 --timeout=120 --no-cov"
 else
 	@$(DOCKER_COMPOSE_TEST) --profile test run --rm test-workers-runner
 endif
