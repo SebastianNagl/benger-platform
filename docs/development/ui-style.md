@@ -28,7 +28,7 @@ the same components through `@/components/shared/...`.
 | On/off setting | `Checkbox`, `ToggleSwitch` | Emerald accent |
 | Modal | `Dialog`, `ConfirmationDialog`, `AlertDialog` | |
 | Search and filters above a list | `FilterToolbar` | One row of pill controls |
-| An organisation logo (partner cards, carousel tiles) | `LogoPlate` | Fixed-size white `rounded-md` plate, also in dark mode, logo kept with `object-contain`; without a logo the name as text in the same slot |
+| An organisation logo (carousel tiles) | `LogoPlate` | Fixed-size white `rounded-md` plate, also in dark mode, logo kept with `object-contain`; without a logo the name as text in the same slot |
 | A row of logos that moves on its own (partners, institutions) | `LogoCarousel` | `Card` tiles with a `LogoPlate` and the name below it, outline pill buttons for previous, pause/play and next; pauses on hover and focus, still under reduced motion |
 | Dropdown menu, filter panel, chart tooltip | `FloatingPanel` (position via `className`) | White (zinc-800 dark), ring, large shadow, like the `Select` list |
 
