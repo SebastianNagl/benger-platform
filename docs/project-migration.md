@@ -326,7 +326,8 @@ feature flag `task_schedules` is on for the importing user; while it is off,
 every imported task inherits the project's access window and time limit, and
 the import result lists each task whose schedule was left out under
 `skipped_task_schedules` (its `source_task_id` and `title`; in `statistics`
-for a full import, where the project list also shows a warning).
+for a full import). The app shows a warning for it after a project import and
+after a data import into an existing project.
 
 ### Merge Import (results back into an existing project)
 

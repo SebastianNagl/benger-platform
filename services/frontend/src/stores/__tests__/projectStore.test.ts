@@ -13,7 +13,11 @@ import { useProjectStore } from '../projectStore'
 // The setupTests global mock dispatches toast() to per-type mocks. Alias them
 // under the legacy `toast.success`/`toast.error` shape so existing assertions
 // keep working without rewriting every call site.
-const toast = { success: mockToastSetup.success, error: mockToastSetup.error }
+const toast = {
+  success: mockToastSetup.success,
+  error: mockToastSetup.error,
+  warning: mockToastSetup.warning,
+}
 
 // Mock dependencies
 jest.mock('@/lib/api/projects')
@@ -1356,6 +1360,36 @@ describe('ProjectStore', () => {
       )
       expect(mockToast.success).toHaveBeenCalledWith('store.project.imported')
       expect(mockProjectsAPI.get).toHaveBeenCalledWith('1')
+    })
+
+    it('warns when task schedules of the file were not applied', async () => {
+      // task_schedules off for the importer: the tasks inherit the
+      // project's window and limit, and the job result names them.
+      mockProjectsAPI.runNestedImportJob.mockResolvedValue({
+        job_id: 'job-2',
+        status: 'completed',
+        result: {
+          created_tasks: 2,
+          skipped_task_schedules: [
+            { source_task_id: 't1', title: 'Klausur 1' },
+            { source_task_id: 't2', title: 'Klausur 2' },
+          ],
+        },
+      } as any)
+      mockProjectsAPI.get.mockResolvedValue(createMockProject({ id: '1' }))
+      act(() => {
+        useProjectStore.setState({
+          currentProject: createMockProject({ id: '1' }),
+        })
+      })
+
+      await act(async () => {
+        await useProjectStore.getState().importData('1', [{ text: 'a' }])
+      })
+
+      expect(mockToast.warning).toHaveBeenCalledWith(
+        'projects.list.importSkippedTaskSchedules',
+      )
     })
 
     it('says nothing was added when the project already imported the data', async () => {
