@@ -1134,6 +1134,7 @@ async def test_cohort_scores_take_the_korrektur_over_the_ai_grade(
         ranked = r.json()
         assert [row["user_id"] for row in ranked] == [ai_only.id, corrected.id]
         assert ranked[1]["best_score"] == pytest.approx(0.3)
+        assert ranked[1]["last_score"] == pytest.approx(0.2)
 
 
 @pytest.mark.integration
@@ -1214,6 +1215,52 @@ async def test_cohort_scores_leave_out_cancelled_annotations(
         assert r.status_code == 200, r.text
         (ranked,) = r.json()
         assert ranked["best_score"] == pytest.approx(0.4)
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_cohort_leaderboard_shape_is_the_bare_list_unless_opted_in(
+    async_test_client, async_test_db
+):
+    """Callers from before core 2.126 (API keys with results:read included)
+    keep the bare list of rows; ``include_tasks=true`` or a ``task_id``
+    returns the object with the task list, ranking the same rows."""
+    owner = await _make_user(async_test_db)
+    member = await _make_user(async_test_db)
+    exam = await _make_exam(async_test_db, owner)
+    await _join(async_test_client, owner, member, exam)
+    t0 = datetime.now(timezone.utc)
+    annotation = await _seed_attempt_rows(async_test_db, exam, member, [
+        ("immediate", "cfg-judge", _graded("llm_judge_falloesung", 0.4), t0),
+    ], attempted_at=t0)
+    url = f"/api/projects/{exam.id}/cohort-leaderboard"
+
+    with _as_user(owner):
+        r = await async_test_client.get(url)
+        assert r.status_code == 200, r.text
+        bare = r.json()
+        assert isinstance(bare, list)
+        (row,) = bare
+        assert row["user_id"] == member.id
+        assert row["best_score"] == pytest.approx(0.4)
+        assert row["rank"] == 1
+
+        r = await async_test_client.get(url, params={"include_tasks": "true"})
+        assert r.status_code == 200, r.text
+        body = r.json()
+        assert body["leaderboard"] == bare
+        assert body["total"] == 1
+        assert body["task_id"] is None
+        assert body["score_rule"] == "mean_of_task_bests"
+        assert [t["id"] for t in body["tasks"]] == [annotation.task_id]
+        assert body["default_task_id"] is None
+
+        r = await async_test_client.get(url, params={"task_id": annotation.task_id})
+        assert r.status_code == 200, r.text
+        body = r.json()
+        assert body["leaderboard"] == bare
+        assert body["task_id"] == annotation.task_id
+        assert body["score_rule"] == "best_attempt"
 
 
 @pytest.mark.integration

@@ -3,7 +3,8 @@
 An owner mints a password-protected share link; an invitee (who must already
 have a BenGER account) joins by entering the password, which records a
 ``ProjectShareMember`` and captures GDPR consent. The owner sees an invitee
-roster ranked by score; the cohort leaderboard ranks the same members.
+roster ranked by score; the cohort leaderboard ranks the same members plus
+everyone who submitted an answer, per task or across the tasks.
 
 Two routers:
 - ``router`` — project-scoped owner operations, mounted under ``/api/projects``.
@@ -132,10 +133,11 @@ def _share_public_dict(link: ProjectShareLink) -> dict:
     }
 
 
-async def _compute_member_scores(
-    db: AsyncSession, project_id: str, user_ids: list[str]
-) -> dict[str, dict]:
-    """Best/last score per member, computed from ``task_evaluations``.
+async def _attempt_scores(
+    db: AsyncSession, project_id: str, user_ids: Optional[list[str]]
+) -> list[dict]:
+    """The final score of every graded attempt of ``user_ids`` (``None``:
+    of everyone) in the project, oldest attempt first.
 
     Scores live canonically in ``task_evaluations`` (never denormalized onto
     the membership row, which drifts on re-grades). Only the gradings a
@@ -151,7 +153,8 @@ async def _compute_member_scores(
     grade-bearing method). A row's score is read by :func:`attempt_score_from_metrics`
     (nested and flat shapes).
 
-    One score per attempt (a submitted, not cancelled annotation), by the
+    One score per attempt (a submitted annotation, neither cancelled nor
+    a reference answer), by the
     final-grade rule of the LMS grade passback (docs/lms-integration.md,
     "Automated assessment"): the human Korrektur where one carries a score
     (with several, the most recently edited), else the AI grading. Within
@@ -160,12 +163,11 @@ async def _compute_member_scores(
     metric the lowest cell key (config id, field, row id), so the write
     order never moves the score. A human grade replaces the AI grade,
     so a passing AI grade never outranks a failing Korrektur of the same
-    answer. ``best`` = max across the attempts, ``last`` = the score of the
-    newest attempt. Returns ``{user_id: {"best": float|None, "last":
-    float|None, "attempts": int}}``.
+    answer. Returns ``[{"user_id", "task_id", "score"}]``; an attempt
+    without a scored grading is left out.
     """
-    if not user_ids:
-        return {}
+    if user_ids is not None and not user_ids:
+        return []
 
     stmt = (
         select(
@@ -192,14 +194,16 @@ async def _compute_member_scores(
         .join(EvaluationRun, EvaluationRun.id == TaskEvaluation.evaluation_id)
         .where(
             Task.project_id == project_id,
-            Annotation.completed_by.in_(user_ids),
             Annotation.was_cancelled.is_(False),
+            Annotation.ground_truth.is_(False),
         )
         # Ascending by attempt: the newest attempt is "last".
         .order_by(
             Annotation.created_at.asc(), TaskEvaluation.created_at.asc(), TaskEvaluation.id.asc()
         )
     )
+    if user_ids is not None:
+        stmt = stmt.where(Annotation.completed_by.in_(user_ids))
     rows = (await db.execute(stmt)).all()
     configs = {str(r.project_id): r.evaluation_config for r in rows}
 
@@ -210,11 +214,12 @@ async def _compute_member_scores(
         if score is None:
             continue
         attempt = attempts.setdefault(
-            r.annotation_id, {"user_id": r.user_id, "human": [], "ai": []}
+            r.annotation_id,
+            {"user_id": r.user_id, "task_id": str(r.task_id), "human": [], "ai": []},
         )
         attempt["human" if r.run_model_id == "human" else "ai"].append((r, score))
 
-    out: dict[str, dict] = {uid: {"best": None, "last": None, "attempts": 0} for uid in user_ids}
+    out = []
     for attempt in attempts.values():
         if attempt["human"]:
             # With several graders the most recently edited grade is final.
@@ -235,11 +240,33 @@ async def _compute_member_scores(
                     str(item[0].id),
                 ),
             )
+        out.append({"user_id": attempt["user_id"], "task_id": attempt["task_id"], "score": score})
+    return out
+
+
+def _aggregate_attempts(attempts: list[dict], user_ids: list[str]) -> dict[str, dict]:
+    """``{user_id: {"best", "last", "attempts"}}`` over ``attempts`` (oldest
+    first, as :func:`_attempt_scores` returns them): ``best`` = max across
+    the attempts, ``last`` = the score of the newest attempt."""
+    out: dict[str, dict] = {uid: {"best": None, "last": None, "attempts": 0} for uid in user_ids}
+    for attempt in attempts:
+        score = attempt["score"]
         agg = out.setdefault(attempt["user_id"], {"best": None, "last": None, "attempts": 0})
         agg["attempts"] += 1
         agg["last"] = score
         agg["best"] = score if agg["best"] is None else max(agg["best"], score)
     return out
+
+
+async def _compute_member_scores(
+    db: AsyncSession, project_id: str, user_ids: list[str]
+) -> dict[str, dict]:
+    """Best/last score per member across all tasks of the project, by the
+    attempt rule of :func:`_attempt_scores`. ``best`` = max across the
+    attempts, ``last`` = the score of the newest attempt. Returns
+    ``{user_id: {"best": float|None, "last": float|None, "attempts": int}}``.
+    """
+    return _aggregate_attempts(await _attempt_scores(db, project_id, user_ids), user_ids)
 
 
 def _headline_rank(metrics) -> int:
@@ -460,58 +487,231 @@ async def evict_member(
         await db.commit()
 
 
+#: How a cohort row's ``best_score`` is formed in the object response (the
+#: response's ``score_rule``): the best attempt at the chosen task, or, in the
+#: all-exams view without a task, the mean of each person's best per task over
+#: every task with a graded attempt in the cohort (the people the full tier
+#: ranks), a task without their score counting as 0, so in a project of
+#: several exams one good exam does not outrank steady results across all of
+#: them. In a project with one graded task the two are the same number. The
+#: bare list keeps the best single attempt across the tasks.
+SCORE_RULE_TASK = "best_attempt"
+SCORE_RULE_ALL_TASKS = "mean_of_task_bests"
+
+
 @router.get(
     "/{project_id}/cohort-leaderboard",
     dependencies=[Depends(require_leaderboards)],
 )
 async def cohort_leaderboard(
     project_id: str,
+    task_id: Optional[str] = Query(
+        None,
+        description=(
+            "Rank one task (one exam of the project) by each person's best "
+            "attempt at it. Implies the object response."
+        ),
+    ),
+    include_tasks: bool = Query(
+        False,
+        description=(
+            "Return the object response with the task list instead of the "
+            "bare list of rows. Without task_id it ranks every person by the "
+            "mean of their best score per task over every task with a graded "
+            "attempt in the cohort, a missing score counting as 0."
+        ),
+    ),
     current_user=Depends(require_user),
     db: AsyncSession = Depends(get_async_db),
 ):
-    """Rank the shared exam's consented invitees by best (then last) score.
+    """Rank a project's cohort per task or across its tasks.
 
-    A per-exam *cohort* view — NOT a global human ranking. Visible to the owner
-    and to any member of the cohort (so students see where they stand). Honors
-    pseudonyms and the consent gate.
+    A per-project *cohort* view, NOT a global human ranking. Who is ranked:
+    the members who joined through a share link and consented, plus everyone
+    who submitted an answer (a non-cancelled annotation) to the project, or
+    with ``task_id`` to that task. Organisation and LMS participants never
+    join through a share link, so without the second group an organisation
+    exam would rank nobody.
+
+    Visible to the full tier (owner, editors, org members) and to any
+    participant. The full tier, which already reads every grading, sees
+    every ranked person under the name the project's lists show them by
+    (pseudonym-aware, LMS accounts masked, real names through a real-name
+    switch). A participant sees only the consented share members and their
+    own row, as before; every other submitter stays with the full tier.
+
+    Scores: the bare list ranks by the best single attempt across the
+    tasks (``best_score``) and the newest attempt (``last_score``), as
+    before core 2.126. With ``task_id`` ``best_score`` is the best attempt
+    at that task. With ``include_tasks=true`` and no ``task_id`` it is the
+    mean of the person's best per task over every task with a graded
+    attempt in the cohort (everyone the full tier ranks, so the same tasks
+    for every viewer), a task without their score counting as 0. A person
+    without any graded attempt stays unscored and ranks last.
+
+    Response: the bare list of rows, as before core 2.126. With
+    ``include_tasks=true`` or a ``task_id`` it is ``{"leaderboard": [...],
+    "total": n, "task_id", "score_rule", "tasks": [...],
+    "default_task_id"}``. ``tasks`` lists the tasks with at least one
+    submission (id, inner_id, title, submitters, scored) for a task picker,
+    the counts covering the people the viewer may see; ``default_task_id``
+    is the newest of them when there are several, else ``null`` (one board
+    covers the project).
     """
-    # Access: full tier (owner/editor/org member) OR any participant (share
-    # member, entitled/enrolled student, org-exam participant).
-    from services.project_access import get_project_access_tier_async
+    from services.member_privacy import project_name_mask, real_name_access
+    from services.project_access import TIER_FULL, get_project_access_tier_async
+    from user_display import display_name, masked_name
 
-    if await get_project_access_tier_async(db, current_user, project_id) is None:
+    tier = await get_project_access_tier_async(db, current_user, project_id)
+    if tier is None:
         raise HTTPException(status_code=403, detail="Access denied")
+    if task_id is not None:
+        task_in_project = (
+            await db.execute(
+                select(Task.id).where(Task.id == task_id, Task.project_id == project_id)
+            )
+        ).first()
+        if task_in_project is None:
+            raise HTTPException(status_code=404, detail="Task not found in this project")
 
     members = (
         await db.execute(
-            select(ProjectShareMember, User)
-            .join(User, User.id == ProjectShareMember.user_id)
-            .where(
+            select(ProjectShareMember.user_id).where(
                 ProjectShareMember.project_id == project_id,
                 ProjectShareMember.gdpr_consent_at.isnot(None),
             )
         )
+    ).scalars().all()
+    consented = {str(uid) for uid in members}
+    # Every (person, task) with a submitted answer; reference answers
+    # (ground truth) are no attempt.
+    submissions = (
+        await db.execute(
+            select(Annotation.completed_by, Annotation.task_id)
+            .where(
+                Annotation.project_id == project_id,
+                Annotation.was_cancelled.is_(False),
+                Annotation.ground_truth.is_(False),
+            )
+            .distinct()
+        )
     ).all()
-    user_ids = [m.ProjectShareMember.user_id for m in members]
-    scores = await _compute_member_scores(db, project_id, user_ids)
-    by_user = {row.User.id: row.User for row in members}
+    submitters_by_task: dict[str, set[str]] = {}
+    for uid, tid in submissions:
+        submitters_by_task.setdefault(str(tid), set()).add(str(uid))
+    everyone = set(consented)
+    for uids in submitters_by_task.values():
+        everyone |= uids
+    viewer_id = str(current_user.id)
+    full_tier = tier == TIER_FULL
+    # A participant sees the members who consented on joining to share their
+    # results with the cohort, and themself.
+    visible = everyone if full_tier else everyone & (consented | {viewer_id})
+
+    mean_view = task_id is None and include_tasks
+    # The all-exams view needs the graded tasks of the whole cohort; else a
+    # participant's request loads only the people they see.
+    cohort_attempts = [
+        a
+        for a in await _attempt_scores(
+            db, project_id, None if full_tier or mean_view else sorted(visible)
+        )
+        if a["user_id"] in everyone
+    ]
+    attempts = [a for a in cohort_attempts if a["user_id"] in visible]
+
+    # The picker: every task someone submitted to, in task order.
+    task_rows = []
+    if submitters_by_task:
+        task_rows = (
+            await db.execute(
+                select(Task.id, Task.inner_id, Task.title)
+                .where(Task.project_id == project_id, Task.id.in_(list(submitters_by_task)))
+                .order_by(Task.inner_id.asc(), Task.id.asc())
+            )
+        ).all()
+    scored_by_task: dict[str, set[str]] = {}
+    for attempt in attempts:
+        scored_by_task.setdefault(attempt["task_id"], set()).add(attempt["user_id"])
+    tasks = [
+        {
+            "id": str(row.id),
+            "inner_id": row.inner_id,
+            "title": row.title,
+            "submitters": len(submitters_by_task.get(str(row.id), set()) & visible),
+            "scored": len(scored_by_task.get(str(row.id), ())),
+        }
+        for row in task_rows
+    ]
+    default_task_id = tasks[-1]["id"] if len(tasks) > 1 else None
+
+    if task_id is not None:
+        ranked_ids = (consented | submitters_by_task.get(str(task_id), set())) & visible
+        scores = _aggregate_attempts(
+            [a for a in attempts if a["task_id"] == str(task_id)], sorted(ranked_ids)
+        )
+        score_rule = SCORE_RULE_TASK
+    else:
+        ranked_ids = visible
+        scores = _aggregate_attempts(attempts, sorted(ranked_ids))
+        score_rule = SCORE_RULE_ALL_TASKS
+        if mean_view:
+            graded_tasks = {a["task_id"] for a in cohort_attempts}
+            best_per_task: dict[str, dict[str, float]] = {}
+            for attempt in attempts:
+                per_task = best_per_task.setdefault(attempt["user_id"], {})
+                tid = attempt["task_id"]
+                per_task[tid] = max(per_task.get(tid, attempt["score"]), attempt["score"])
+            for uid, per_task in best_per_task.items():
+                scores[uid]["best"] = sum(per_task.values()) / len(graded_tasks)
+
+    users = (
+        (await db.execute(select(User).where(User.id.in_(sorted(ranked_ids)))))
+        .scalars()
+        .all()
+        if ranked_ids
+        else []
+    )
+    if full_tier and users:
+        # The names the project's lists show (LMS accounts masked), with the
+        # real names a real-name switch reveals, as on the roster.
+        mask = await project_name_mask(db, users, viewer=current_user, project_id=project_id)
+        switch = await real_name_access(
+            db, current_user, [str(u.id) for u in users], project_id=project_id
+        )
 
     ranked = []
-    for uid in user_ids:
+    for user in users:
+        uid = str(user.id)
         s = scores.get(uid, {})
+        own = uid == viewer_id
+        by_switch = False
+        if full_tier:
+            real = display_name(user, True)
+            if switch.reveals(uid) and real and real != _display_name(user):
+                label, by_switch = real, True
+            elif mask.is_masked(uid):
+                label = masked_name(user)
+            else:
+                label = _display_name(user)
+        else:
+            label = _display_name(user)
         ranked.append(
             {
                 "user_id": uid,
-                "display_name": _display_name(by_user[uid]),
+                "display_name": label,
+                "real_name_via_admin_setting": by_switch,
                 "best_score": s.get("best"),
                 "last_score": s.get("last"),
                 "attempts": s.get("attempts", 0),
                 # Names may be pseudonyms, so the client cannot tell which
                 # row is the viewer's own; the table marks it ("Du").
-                "is_current_user": uid == current_user.id,
+                "is_current_user": own,
             }
         )
-    # Rank by best score desc, then last score desc; unscored members last.
+    # Rank by best score desc, then last score desc; unscored people last;
+    # equal scores in name order, so the order never depends on the query.
+    ranked.sort(key=lambda r: (r["display_name"].casefold(), r["user_id"]))
     ranked.sort(
         key=lambda r: (
             r["best_score"] is not None,
@@ -522,7 +722,16 @@ async def cohort_leaderboard(
     )
     for i, r in enumerate(ranked, start=1):
         r["rank"] = i
-    return ranked
+    if task_id is None and not include_tasks:
+        return ranked
+    return {
+        "leaderboard": ranked,
+        "total": len(ranked),
+        "task_id": task_id,
+        "score_rule": score_rule,
+        "tasks": tasks,
+        "default_task_id": default_task_id,
+    }
 
 
 # --------------------------------------------------------------------------- #

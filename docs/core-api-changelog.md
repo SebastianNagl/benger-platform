@@ -3152,3 +3152,43 @@ told apart.
     editors change in place. The project data table has a sortable "Titel"
     column that editors edit in the cell, and the task page shows and edits
     the title in its heading.
+
+2.126 (2026-12-15): the cohort leaderboard per task, for a project that
+holds several exams, and with every submitter ranked for teachers.
+  - `GET /api/projects/{project_id}/cohort-leaderboard` still returns the
+    bare list of rows by default. With the new query `include_tasks=true`,
+    or whenever `task_id` is given, it returns `{"leaderboard": [...],
+    "total": n, "task_id", "score_rule", "tasks": [...],
+    "default_task_id"}` instead. The rows keep their keys (`user_id`,
+    `display_name`, `best_score`, `last_score`, `attempts`,
+    `is_current_user`, `rank`) in both shapes and gain
+    `real_name_via_admin_setting`. The extended client
+    (`studentAPI.getCohortLeaderboard`) has to opt in with
+    `include_tasks=true` to get the task list; that change belongs to its
+    own repository.
+  - New optional query `task_id` ranks one task by each person's best
+    attempt at it (`score_rule` `best_attempt`); 404 for a task of another
+    project. The bare list keeps ranking by the best single attempt across
+    the tasks, as before. The all-exams object view (`include_tasks=true`
+    without `task_id`, `score_rule` `mean_of_task_bests`) ranks each person
+    by the mean of their best score per task over every task with a graded
+    attempt in the cohort (everyone the full tier ranks, so the same tasks
+    for every viewer), a task without their score counting as 0, so one
+    good exam does not outrank steady results across all of them; in a
+    project with one graded task that is the same number. A person without
+    any graded attempt stays unscored and ranks last.
+  - `tasks` lists the tasks with at least one submission (`id`,
+    `inner_id`, `title`, `submitters`, `scored`) in task order, the same
+    with and without the filter; `default_task_id` is the newest of them
+    when there are several (the task a picker opens on), else null.
+  - The full tier ranks the share members who consented plus everyone
+    with a submitted (non-cancelled, non-reference) answer to the project,
+    or to the task, so organisation and LMS participants, who never join
+    through a share link, are ranked too. It sees each row by the name the
+    project's lists show (LMS accounts masked, real-name switches applied).
+    A participant sees only the consented share members and their own row,
+    as before, and the `submitters` and `scored` counts in `tasks` cover
+    only those people.
+  - The roster (`GET /api/projects/{project_id}/shares/roster`) no
+    longer counts reference answers as attempts; otherwise it is
+    unchanged.
