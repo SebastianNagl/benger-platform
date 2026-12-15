@@ -320,7 +320,10 @@ class TestExtensionLoader:
         # (include_tasks=true or task_id).
         # 2.127 matches wizard rows to draft tasks by a stable row id and
         # sets a task's sheets aside only when its data changed.
-        assert CORE_API_VERSION == "2.127"
+        # 2.128 adds the penalty lines of grading sheets
+        # (task_rubrics.penalties, migration 192) and the shared module
+        # rubric_penalties.
+        assert CORE_API_VERSION == "2.128"
 
     def test_tasks_with_feedback_for_user_empty_without_package(self):
         """Community edition: no human-feedback workflow -> empty set."""
