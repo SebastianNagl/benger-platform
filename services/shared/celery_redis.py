@@ -1,4 +1,5 @@
-"""Bounded Redis sockets for the worker Celery app: every pool and beat.
+"""Bounded Redis sockets for the Celery apps: every worker pool, beat and
+the API's publishing client (services/api/celery_client.py).
 
 kombu and redis-py open their Redis sockets with no timeout. A broker that
 disappears without closing its connections (a Redis pod replaced during a

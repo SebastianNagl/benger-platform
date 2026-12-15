@@ -26,6 +26,19 @@ describe('Metric Cell Renderer Registry', () => {
     expect(hasMetricCell('test_metric_cell')).toBe(true)
   })
 
+  test('a renderer receives the sample row when the host passes one', () => {
+    registerMetricCell('test_metric_cell_row', (v: any, row) => {
+      const ext = row?.extensions as { review_state?: string } | undefined
+      return ext?.review_state ?? v?.value ?? null
+    })
+    const fn = getMetricCell('test_metric_cell_row')!
+    expect(
+      fn({ value: 3 }, { extensions: { review_state: 'confirmed' } }),
+    ).toBe('confirmed')
+    // Older hosts call it with the value only.
+    expect(fn({ value: 3 })).toBe(3)
+  })
+
   test('register overwrites prior renderer for same metric', () => {
     registerMetricCell('test_metric_cell_overwrite', () => 'first')
     registerMetricCell('test_metric_cell_overwrite', () => 'second')

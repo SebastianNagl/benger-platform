@@ -636,6 +636,8 @@ async def retry_generation(
         # _commit_and_dispatch revokes the prior epoch's survivors off the lock.
         generation.status = "running"
         generation.error_message = None
+        generation.failure_details = None
+        generation.failure_reasoning = None
         generation.completed_at = None
         generation.retry_count = (generation.retry_count or 0) + 1
 

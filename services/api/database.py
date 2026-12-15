@@ -634,7 +634,8 @@ def _upsert_llm_model(db: Session, model_data: Dict[str, any]) -> str:
 
 
 #: Postgres advisory lock key of the LLM model seed (0xBE9E71, next to the
-#: alembic runner's 0xBE9E70 in main.py). Arbitrary but stable.
+#: startup migration lock 0xBE9E70 in app/core/startup_migrations.py).
+#: Arbitrary but stable.
 LLM_SEED_LOCK_ID = 0xBE9E71
 #: Statement timeout of the seed transaction (waiting for the lock included).
 LLM_SEED_LOCK_TIMEOUT_MS = 120_000

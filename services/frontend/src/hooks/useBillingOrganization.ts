@@ -11,6 +11,11 @@
  * lists, the generation and evaluation dialogs, single-cell re-runs). A pick
  * that is no longer an option is ignored, so the server's default rule
  * applies (`billingOrganizationId` null).
+ *
+ * The options are staff data: the endpoint answers 403 to a participant or
+ * attempted viewer. Callers that render for such viewers too pass
+ * `enabled: false` until the project is known to grant full access, so no
+ * request is sent that can only be refused.
  */
 
 import { api } from '@/lib/api'
@@ -85,6 +90,7 @@ export interface UseBillingOrganizationReturn {
 
 export function useBillingOrganization(
   projectId?: string | null,
+  { enabled = true }: { enabled?: boolean } = {},
 ): UseBillingOrganizationReturn {
   const choice = useSyncExternalStore(
     subscribe,
@@ -100,7 +106,8 @@ export function useBillingOrganization(
   // Every mount refreshes the shared copy, so opening a dialog updates the
   // options for every component on the page, not only for itself.
   useEffect(() => {
-    if (!projectId || typeof api.getBillingOptions !== 'function') return
+    if (!enabled || !projectId || typeof api.getBillingOptions !== 'function')
+      return
     let cancelled = false
     const settle = (
       options: BillingOption[],
@@ -122,12 +129,15 @@ export function useBillingOrganization(
     return () => {
       cancelled = true
     }
-  }, [projectId])
+  }, [enabled, projectId])
 
   const options = current?.options ?? []
   const defaultOrganizationId = current?.defaultOrganizationId ?? null
   const loading =
-    !!projectId && !current && typeof api.getBillingOptions === 'function'
+    enabled &&
+    !!projectId &&
+    !current &&
+    typeof api.getBillingOptions === 'function'
   const billingOrganizationId =
     choice && options.some((o) => o.id === choice) ? choice : null
 

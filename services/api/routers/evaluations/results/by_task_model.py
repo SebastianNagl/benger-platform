@@ -12,6 +12,7 @@ from ._common import *  # noqa: F401,F403  (binds _common.__all__ — the shared
 import current_scores
 from evaluation_run_models import without_moverscore_corpora
 from human_graded_metrics import sql_scored_run
+from result_judges import result_config_label
 from services.member_privacy import real_name_access
 from user_display import display_name, masked_name
 
@@ -30,44 +31,6 @@ async def _require_content_access(db, user, project_id: str) -> None:
     ).scalar_one_or_none()
     if not await can_read_all_task_content_async(db, user, project):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
-
-
-def _current_generation_ids(*filters):
-    """The current generation of every (task, model, prompt structure): the
-    newest completed one. A subquery with one column, ``gen_id``.
-
-    A model answers a task once per prompt structure (ZJS Fälle: the
-    Falllösung prompt and the LEXam prompt), and each method grades the
-    answers of its structure. The newest answer of a (task, model) pair
-    across structures hid every other structure's answer and its scores
-    (the Falllösung judge scores of most models under the newer LEXam runs),
-    and a regenerated answer of one structure would hide the others'. Within
-    a structure the newest answer still wins, so a regenerated answer leaves
-    its cell empty until it is graded. Generations without a structure
-    (``structure_key`` NULL) share one partition. ``filters`` narrow the
-    generations (a project's tasks, one task and model).
-    """
-    from models import Generation, ResponseGeneration
-
-    ranked = (
-        select(
-            Generation.id.label("gen_id"),
-            func.row_number()
-            .over(
-                partition_by=[
-                    Generation.task_id,
-                    Generation.model_id,
-                    ResponseGeneration.structure_key,
-                ],
-                order_by=[Generation.created_at.desc(), Generation.id.desc()],
-            )
-            .label("rn"),
-        )
-        .join(ResponseGeneration, Generation.generation_id == ResponseGeneration.id)
-        .where(Generation.status == "completed", *filters)
-        .subquery()
-    )
-    return select(ranked.c.gen_id).where(ranked.c.rn == 1).subquery()
 
 
 async def _add_annotator_cells(
@@ -320,7 +283,7 @@ async def get_results_by_task_model(
         else:
             # Two-step dedup:
             # 1. the current generation per (task_id, model_id, prompt
-            #    structure) (_current_generation_ids) — the answer that
+            #    structure) (current_scores.sql_current_generation_ids) — the answer that
             #    should drive the cell; the run grades its own structure's.
             # 2. latest eval per (generation_id, field_name) within the set
             #    of current gens — picks the freshest eval if a gen was
@@ -329,7 +292,7 @@ async def get_results_by_task_model(
             # Without step 1, the previous implementation kept the latest
             # eval of EVERY historical generation, then averaged them all
             # into the cell (silently — the user expected "latest only").
-            latest_gen_ids = _current_generation_ids(
+            latest_gen_ids = current_scores.sql_current_generation_ids(
                 GenerationModel.task_id.in_(
                     select(Task.id).where(Task.project_id == evaluation.project_id)
                 )
@@ -431,25 +394,7 @@ async def get_results_by_task_model(
                 if not current_scores.row_awaits_release(row)
             ]
         else:
-            latest_ann = (
-                select(
-                    Annotation.id.label("ann_id"),
-                    func.row_number()
-                    .over(
-                        partition_by=[Annotation.task_id, Annotation.completed_by],
-                        order_by=Annotation.created_at.desc(),
-                    )
-                    .label("rn"),
-                )
-                .where(
-                    Annotation.completed_by.isnot(None),
-                    Annotation.was_cancelled == False,  # noqa: E712
-                )
-                .subquery()
-            )
-            latest_ann_ids = (
-                select(latest_ann.c.ann_id).where(latest_ann.c.rn == 1).subquery()
-            )
+            latest_ann_ids = current_scores.sql_latest_annotation_ids()
             candidate_ann_evals = (
                 await db.execute(
                     select(
@@ -722,6 +667,68 @@ async def _get_task_data_availability(db, task_ids: list) -> tuple:
     return tasks_with_annotations, generation_model_by_task, annotator_displays_by_task
 
 
+async def _failed_generation_cells(db, project_id: str) -> dict:
+    """``{task_id: {model_id: {error_message, structure_key, finish_reason,
+    truncated}}}`` of the cells whose newest generation job failed.
+
+    A failed job writes no answer, so its cell has no score and the grid
+    showed it as "n/a", the same as a cell never generated (in the
+    Qwen/Qwen4-35B-A3B benchmark of 2026-12-12, 174 of 581 ZJS Fälle cells
+    reasoned until max_tokens and answered nothing). The newest job per (task, model,
+    prompt structure) counts, so a cell answered by a later run is no
+    failure; of several failed structures of one (task, model) the newest
+    is named. ``finish_reason`` and ``truncated`` come from the failed call
+    (``failure_details``, migration 189), None for older rows.
+    """
+    from sqlalchemy.orm import aliased
+
+    from models import ResponseGeneration
+
+    newer = aliased(ResponseGeneration)
+    superseded = (
+        select(newer.id)
+        .where(
+            newer.task_id == ResponseGeneration.task_id,
+            newer.model_id == ResponseGeneration.model_id,
+            newer.structure_key.is_not_distinct_from(ResponseGeneration.structure_key),
+            newer.created_at > ResponseGeneration.created_at,
+        )
+        .exists()
+    )
+    # From the project's failed jobs (index on project_id, status), those
+    # no newer job of the same cell replaced.
+    rows = (
+        await db.execute(
+            select(
+                ResponseGeneration.task_id,
+                ResponseGeneration.model_id,
+                ResponseGeneration.structure_key,
+                ResponseGeneration.error_message,
+                ResponseGeneration.failure_details,
+            )
+            .where(
+                ResponseGeneration.project_id == project_id,
+                ResponseGeneration.status == "failed",
+                ~superseded,
+            )
+            .order_by(ResponseGeneration.created_at.desc())
+        )
+    ).all()
+    failed: dict = {}
+    for row in rows:
+        cells = failed.setdefault(row.task_id, {})
+        if row.model_id in cells:
+            continue
+        details = row.failure_details if isinstance(row.failure_details, dict) else {}
+        cells[row.model_id] = {
+            "error_message": row.error_message,
+            "structure_key": row.structure_key,
+            "finish_reason": details.get("finish_reason"),
+            "truncated": details.get("truncated"),
+        }
+    return failed
+
+
 async def _task_preview_rows(db, project_id: str) -> list:
     """Return `[(task_id, preview)]` for every task in a project.
 
@@ -887,7 +894,7 @@ async def get_project_results_by_task_model(
 
         # F1: when `include_history` is OFF, the cell must reflect the
         # current generation per (task_id, model_id, prompt structure)
-        # (_current_generation_ids) — not the latest eval row across all
+        # (current_scores.sql_current_generation_ids) — not the latest eval row across all
         # historical gens. Without this scope, an older
         # gen's eval row silently feeds the cell when the latest gen has no
         # valid eval (e.g. the only eval row for the latest gen came from a
@@ -900,28 +907,11 @@ async def get_project_results_by_task_model(
         latest_ann_ids_subq = None
         if not include_history:
             project_task_ids = select(Task.id).where(Task.project_id == project_id).subquery()
-            latest_gen_ids_subq = _current_generation_ids(
+            latest_gen_ids_subq = current_scores.sql_current_generation_ids(
                 GenerationModel.task_id.in_(select(project_task_ids.c.id))
             )
-            latest_ann = (
-                select(
-                    Annotation.id.label("ann_id"),
-                    func.row_number()
-                    .over(
-                        partition_by=[Annotation.task_id, Annotation.completed_by],
-                        order_by=Annotation.created_at.desc(),
-                    )
-                    .label("rn"),
-                )
-                .where(
-                    Annotation.completed_by.isnot(None),
-                    Annotation.was_cancelled == False,  # noqa: E712
-                    Annotation.task_id.in_(select(project_task_ids.c.id)),
-                )
-                .subquery()
-            )
-            latest_ann_ids_subq = (
-                select(latest_ann.c.ann_id).where(latest_ann.c.rn == 1).subquery()
+            latest_ann_ids_subq = current_scores.sql_latest_annotation_ids(
+                Annotation.task_id.in_(select(project_task_ids.c.id))
             )
 
         # Every row this grid reads comes from the narrow, trigger-kept mirror
@@ -1052,6 +1042,7 @@ async def get_project_results_by_task_model(
                     ranked.c.field_name,
                     ranked.c.metrics,
                     GenerationModel.model_id,
+                    GenerationModel.truncated,
                     ranked.c.created_at,
                 )
                 .join(GenerationModel, ranked.c.generation_id == GenerationModel.id)
@@ -1202,7 +1193,8 @@ async def get_project_results_by_task_model(
         # Single-row cells render the same value either way.
         task_scores: dict = {}
         task_previews: dict = {}
-        cell_score_buckets: dict = {}  # {(task_id, model_id): [(official, created_at, score), ...]}
+        # {(task_id, model_id): [(official, created_at, score, truncated), ...]}
+        cell_score_buckets: dict = {}
         model_scores: dict = {mid: [] for mid in model_ids}
 
         for result in sample_results:
@@ -1215,21 +1207,28 @@ async def get_project_results_by_task_model(
             if score is not None and model_id:
                 own = gen_shown is None or gen_shown[str(result.id)] is None
                 cell_score_buckets.setdefault((task_id, model_id), []).append(
-                    (own, result.created_at, score)
+                    (own, result.created_at, score, bool(result.truncated))
                 )
 
+        # Scored cells whose answer was cut off at max_tokens
+        # (generations.truncated, #854): scored as they are, marked.
+        task_truncated: dict = {}
         for (task_id, model_id), entries in cell_score_buckets.items():
             if include_history:
                 cell_score = sum(e[2] for e in entries) / len(entries)
+                cell_truncated = any(e[3] for e in entries)
             else:
                 # Latest-wins, a score of the official config over a
                 # stand-in's: the max (official, created_at).
-                cell_score = max(
+                winner = max(
                     entries,
                     key=lambda e: (e[0], e[1] or datetime.min.replace(tzinfo=timezone.utc)),
-                )[2]
+                )
+                cell_score, cell_truncated = winner[2], winner[3]
             task_scores.setdefault(task_id, {})[model_id] = cell_score
             model_scores[model_id].append(cell_score)
+            if cell_truncated:
+                task_truncated.setdefault(task_id, set()).add(model_id)
 
         # Process annotation-based results: add as synthetic annotator "models"
         task_drafts: dict = {}
@@ -1264,6 +1263,9 @@ async def get_project_results_by_task_model(
         tasks_with_annotations, generation_model_by_task, annot_displays_by_task = (
             await _get_task_data_availability(db, all_task_ids)
         )
+        # Cells of a model column with no score because the model gave no
+        # answer: shown as such instead of "n/a".
+        failed_cells = await _failed_generation_cells(db, project_id)
 
         # Sort models by average score (descending)
         model_avgs = {
@@ -1293,10 +1295,32 @@ async def get_project_results_by_task_model(
                     # never instead of it): {value, review_status,
                     # created_at, task_evaluation_id}.
                     "drafts": task_drafts.get(tid, {}),
+                    # Model columns without a score whose newest generation
+                    # failed: {model_id: {error_message, structure_key,
+                    # finish_reason, truncated}} (_failed_generation_cells).
+                    "failed_generations": {
+                        mid: info
+                        for mid, info in failed_cells.get(tid, {}).items()
+                        if mid in model_scores and mid not in task_scores.get(tid, {})
+                    },
+                    # Model columns whose scored answer was cut off at
+                    # max_tokens.
+                    "truncated_models": sorted(task_truncated.get(tid, set())),
                 }
             )
 
-        # Build summary
+        # Build summary. ``no_answer``: the model's tasks without a score
+        # because its generation failed; ``truncated``: its scored answers
+        # cut off at max_tokens. The average covers scored answers only.
+        no_answer_counts: dict = {}
+        for tid in all_task_ids:
+            for mid in failed_cells.get(tid, {}):
+                if mid not in task_scores.get(tid, {}):
+                    no_answer_counts[mid] = no_answer_counts.get(mid, 0) + 1
+        truncated_counts: dict = {}
+        for mids in task_truncated.values():
+            for mid in mids:
+                truncated_counts[mid] = truncated_counts.get(mid, 0) + 1
         summary = {}
         for model_id in sorted_models:
             scores = model_scores[model_id]
@@ -1305,6 +1329,8 @@ async def get_project_results_by_task_model(
                     "avg": sum(scores) / len(scores),
                     "count": len(scores),
                     "model_name": model_name_map.get(model_id, model_id),
+                    "no_answer": no_answer_counts.get(model_id, 0),
+                    "truncated": truncated_counts.get(model_id, 0),
                 }
 
         return {
@@ -1575,10 +1601,32 @@ async def get_sample_result_by_task_model(
         if wanted_configs or (method_group and selection is not None):
             sample_results = [sr for sr in sample_results if _config_of(sr) in wanted_configs]
 
-        def _config_label(config_id):
+        # The judge model that graded each row (its judge run), which the
+        # config's saved judge need not be any more (shared/result_judges.py).
+        from models import EvaluationJudgeRun
+
+        judge_run_ids = list({sr.judge_run_id for sr in sample_results if sr.judge_run_id})
+        judge_of_run = (
+            dict(
+                (
+                    await db.execute(
+                        select(EvaluationJudgeRun.id, EvaluationJudgeRun.judge_model_id).where(
+                            EvaluationJudgeRun.id.in_(judge_run_ids)
+                        )
+                    )
+                ).all()
+            )
+            if judge_run_ids
+            else {}
+        )
+
+        def _config_label(config_id, judge_model_id=None):
             config = project_configs_by_id.get(config_id or "") or {}
             label = config.get("display_name")
-            return label.strip() if isinstance(label, str) and label.strip() else None
+            if not (isinstance(label, str) and label.strip()):
+                return None
+            judges = [{"judge_model_id": judge_model_id, "rows": 1}] if judge_model_id else None
+            return result_config_label(config, judges, name=label.strip())
 
         def _stands_in_for(sr):
             return shown.get(str(sr.id))
@@ -1614,7 +1662,7 @@ async def get_sample_result_by_task_model(
                     (
                         await db.execute(
                             select(
-                                _current_generation_ids(
+                                current_scores.sql_current_generation_ids(
                                     GenerationModel.task_id == task_id,
                                     GenerationModel.model_id == model_id,
                                 )
@@ -1671,6 +1719,7 @@ async def get_sample_result_by_task_model(
         for sr in sample_results:
             evaluation = eval_map.get(sr.evaluation_id)
             full = full_texts.get(str(sr.id), {})
+            judge_model_id = judge_of_run.get(sr.judge_run_id)
 
             result_data = {
                 "id": sr.id,
@@ -1684,7 +1733,7 @@ async def get_sample_result_by_task_model(
                 "review_status": current_scores.row_review_status(sr),
                 "is_waiting_draft": sr.id in draft_ids,
                 # How the grading came about (submit / regrade / batch /
-                # gap_fill, None before core 2.101), and whether it is a plain batch row
+                # gap_fill, mostly None before core 2.101), and whether it is a plain batch row
                 # that is not the student's grade (labelled "Batch-Ergebnis").
                 "grading_origin": sr.grading_origin,
                 "is_batch_result": current_scores.is_batch_result(sr, current_ids, draft_ids),
@@ -1693,7 +1742,9 @@ async def get_sample_result_by_task_model(
                 # The official config this row's score stands in for, when
                 # that config has no score for the subject; else None.
                 "stands_in_for_config_id": _stands_in_for(sr),
-                "evaluation_config_label": _config_label(_config_of(sr)),
+                "evaluation_config_label": _config_label(_config_of(sr), judge_model_id),
+                # The judge model that produced this row (None: no judge).
+                "judge_model_id": judge_model_id,
                 "field_name": sr.field_name,
                 "answer_type": sr.answer_type,
                 "ground_truth": full.get("ground_truth", sr.ground_truth),

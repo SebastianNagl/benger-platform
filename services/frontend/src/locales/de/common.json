@@ -2651,7 +2651,9 @@
       "cellGenerationQueued": "Generierung in Warteschlange",
       "cellGenerationFailed": "Generierung konnte nicht gestartet werden",
       "allStructures": "Alle Strukturen",
-      "structures": "Prompt-Strukturen"
+      "structures": "Prompt-Strukturen",
+      "cutOff": "abgeschnitten",
+      "cutOffHint": "{count} Antwort(en) bei max_tokens abgeschnitten"
     },
     "comparison": {
       "modal": {
@@ -2753,6 +2755,20 @@
     "seedNotSent": {
       "unsupportedByModel": "Seed {seed} wurde nicht gesendet: Dieses Modell nimmt keinen Seed an, die Antworten sind ohne Seed entstanden.",
       "declaredUnsupported": "Seed {seed} wurde nicht gesendet: Dieses eigene Modell ist als Modell ohne Seed registriert (parameter_constraints.seed.supported ist false), die Antworten sind ohne Seed entstanden."
+    },
+    "outcome": {
+      "hitLimit": "Das Modell hat sein Token-Limit aufgebraucht, bevor es eine Antwort geschrieben hat.",
+      "finishReason": "Abbruchgrund: {reason}",
+      "outputTokens": "Ausgabe: {output} von {max} Tokens (max_tokens)",
+      "outputTokensNoMax": "Ausgabe: {output} Tokens",
+      "reasoningTokens": "Davon Reasoning: {tokens} Tokens",
+      "inputTokens": "Eingabe: {tokens} Tokens",
+      "cost": "Kosten: {cost} $",
+      "noUsage": "Der Aufruf hat keinen Tokenverbrauch gemeldet.",
+      "viewReasoning": "Reasoning anzeigen ({chars} Zeichen)",
+      "reasoningHint": "Das Reasoning, das das Modell statt einer Antwort geliefert hat. Es wird für die Forschung gespeichert.",
+      "truncatedSingle": "Diese Antwort wurde am Token-Limit (max_tokens) abgeschnitten und bricht mitten im Text ab. Sie wird so bewertet, wie sie ist.",
+      "truncatedRuns": "Die Durchläufe {runs} wurden am Token-Limit (max_tokens) abgeschnitten und brechen mitten im Text ab. Sie werden so bewertet, wie sie sind."
     }
   },
   "notifications": {
@@ -4309,6 +4325,7 @@
       "moreCount": "+{count} weitere"
     },
     "results": {
+      "mixedJudges": "gemischt",
       "showing": "Zeige {current} von {total} evaluierten Aufgaben",
       "title": "Evaluierungsergebnisse",
       "allTime": "Gesamter Zeitraum",
@@ -4898,7 +4915,15 @@
       "byRunChart": "Diagramm pro Lauf splitten",
       "runsAggregateTooltip": "Standardabweichung über verschiedene Evaluierungsläufe (Mehrfachlauf-Funktion)",
       "tabsLabel": "Reiter",
-      "metricDetails": "Details: {metric}"
+      "metricDetails": "Details: {metric}",
+      "noAnswer": "keine Antwort",
+      "noAnswerHint": "Das Modell hat keine Antwort gegeben: {error}",
+      "noAnswerUnknown": "die Generierung ist fehlgeschlagen",
+      "cutOff": "abgeschnitten",
+      "cutOffHint": "Die Antwort wurde am Token-Limit (max_tokens) abgeschnitten und wird so bewertet, wie sie ist.",
+      "summaryNoAnswer": "{count} ohne Antwort",
+      "summaryNoAnswerHint": "Aufgaben ohne Bewertung, weil das Modell keine Antwort gegeben hat. Der Durchschnitt umfasst nur beantwortete Aufgaben.",
+      "summaryCutOff": "{count} abgeschnitten"
     },
     "confusionMatrix": {
       "count": "Anzahl",
@@ -8147,8 +8172,11 @@
       "countingMissing": "Gezählt werden nur Zellen, die tatsächlich ausgeführt würden.",
       "countingOutdated": "Gezählt werden nur Bewertungen, die auf einer älteren Fassung des Bewertungsbogens oder des Bewertungsschemas beruhen (Neubewertung).",
       "countingAll": "Gezählt wird jede Zelle (Task × Struktur).",
-      "perJudgeCells": "Evaluierungen zählen Zellen pro Judge mit den Läufen der jeweiligen Konfiguration und lassen bereits erfolgreich bewertete Zellen weg. Lückenhafte Vorhersagefelder können die Kosten zusätzlich verschieben."
-    }
+      "perJudgeCells": "Evaluierungen zählen Zellen pro Judge mit den Läufen der jeweiligen Konfiguration und lassen bereits erfolgreich bewertete Zellen weg. Lückenhafte Vorhersagefelder können die Kosten zusätzlich verschieben.",
+      "outputGenerationHistory": "Als Output pro Aufruf gilt der Mittelwert der bisherigen Aufrufe des Modells (in diesem Projekt, sonst in allen Projekten; Reasoning-Tokens und Aufrufe ohne Antwort eingerechnet), höchstens max_tokens. Für ein Modell mit weniger bisherigen Aufrufen werden bei Reasoning-Modellen 90 % von max_tokens angenommen, sonst 60 %."
+    },
+    "outputPerCallHistory": "{tokens} Output-Tokens pro Aufruf, Mittelwert aus {count} bisherigen Aufrufen",
+    "outputPerCallShare": "{tokens} Output-Tokens pro Aufruf, ein Anteil von max_tokens"
   },
   "eval": {
     "judgeAgreement": {

@@ -1,5 +1,6 @@
 'use client'
 
+import { Badge } from '@/components/shared/Badge'
 import { Button } from '@/components/shared/Button'
 import { Card } from '@/components/shared/Card'
 import { FilterToolbar } from '@/components/shared/FilterToolbar'
@@ -47,6 +48,8 @@ interface TaskGenerationStatus {
   runs_requested?: number
   runs_completed?: number
   runs_failed?: number
+  /** A completed cell whose answer was cut off at max_tokens. */
+  truncated?: boolean
 }
 
 interface TaskWithGenerationStatus {
@@ -721,6 +724,18 @@ export function GenerationTaskList({
                       (sum, s) => sum + (s.runs_failed ?? 0),
                       0,
                     )
+                    // An answer cut off at max_tokens counts as completed
+                    // and is scored; the cell says so.
+                    const truncatedCount = modelStatuses.filter(
+                      (s) => s.status === 'completed' && s.truncated,
+                    ).length
+                    if (truncatedCount > 0) {
+                      tooltip +=
+                        ' - ' +
+                        t('generation.taskList.cutOffHint', {
+                          count: truncatedCount,
+                        })
+                    }
                     const showMultiRunBadge = runsRequestedMax > 1
                     if (showMultiRunBadge) {
                       tooltip += ` — runs ${runsCompletedSum}/${runsRequestedMax * Math.max(1, structureCount)}`
@@ -782,6 +797,15 @@ export function GenerationTaskList({
                               </span>
                             )}
                           </span>
+                        )}
+                        {truncatedCount > 0 && (
+                          <Badge
+                            variant="warning"
+                            className="ml-1 align-middle"
+                            data-testid="cell-cut-off"
+                          >
+                            {t('generation.taskList.cutOff')}
+                          </Badge>
                         )}
                       </td>
                     )

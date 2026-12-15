@@ -2651,7 +2651,9 @@
       "cellGenerationQueued": "Génération en file d'attente",
       "cellGenerationFailed": "Impossible de lancer la génération",
       "allStructures": "Toutes les structures",
-      "structures": "Structures de prompt"
+      "structures": "Structures de prompt",
+      "cutOff": "tronquée",
+      "cutOffHint": "{count} réponse(s) coupée(s) à max_tokens"
     },
     "comparison": {
       "modal": {
@@ -2753,6 +2755,20 @@
     "seedNotSent": {
       "unsupportedByModel": "Le seed {seed} n’a pas été envoyé : ce modèle n’accepte pas de seed, ses réponses ont donc été générées sans.",
       "declaredUnsupported": "Le seed {seed} n’a pas été envoyé : ce modèle personnalisé est enregistré comme n’acceptant pas de seed (parameter_constraints.seed.supported vaut false), ses réponses ont donc été générées sans."
+    },
+    "outcome": {
+      "hitLimit": "Le modèle a épuisé sa limite de tokens avant d’écrire une réponse.",
+      "finishReason": "Motif d’arrêt : {reason}",
+      "outputTokens": "Sortie : {output} sur {max} tokens (max_tokens)",
+      "outputTokensNoMax": "Sortie : {output} tokens",
+      "reasoningTokens": "Dont raisonnement : {tokens} tokens",
+      "inputTokens": "Entrée : {tokens} tokens",
+      "cost": "Coût : {cost} $",
+      "noUsage": "L’appel n’a signalé aucune consommation de tokens.",
+      "viewReasoning": "Afficher le raisonnement ({chars} caractères)",
+      "reasoningHint": "Le raisonnement que le modèle a renvoyé à la place d’une réponse. Il est conservé pour la recherche.",
+      "truncatedSingle": "Cette réponse a été coupée à la limite de tokens (max_tokens) et s’arrête au milieu du texte. Elle est notée telle quelle.",
+      "truncatedRuns": "Les exécutions {runs} ont été coupées à la limite de tokens (max_tokens) et s’arrêtent au milieu du texte. Elles sont notées telles quelles."
     }
   },
   "notifications": {
@@ -4309,6 +4325,7 @@
       "moreCount": "+{count} de plus"
     },
     "results": {
+      "mixedJudges": "mixte",
       "showing": "Affichage de {current} sur {total} tâches évaluées",
       "title": "Résultats d'évaluation",
       "allTime": "Toute la période",
@@ -4898,7 +4915,15 @@
       "byRunChart": "Scinder le graphique par exécution",
       "runsAggregateTooltip": "Écart type entre différentes exécutions d'évaluation (fonction d'exécutions multiples)",
       "tabsLabel": "Onglets",
-      "metricDetails": "Détails : {metric}"
+      "metricDetails": "Détails : {metric}",
+      "noAnswer": "pas de réponse",
+      "noAnswerHint": "Le modèle n’a donné aucune réponse : {error}",
+      "noAnswerUnknown": "la génération a échoué",
+      "cutOff": "tronquée",
+      "cutOffHint": "La réponse a été coupée à la limite de tokens (max_tokens) et est notée telle quelle.",
+      "summaryNoAnswer": "{count} sans réponse",
+      "summaryNoAnswerHint": "Tâches sans note parce que le modèle n’a donné aucune réponse. La moyenne ne couvre que les tâches répondues.",
+      "summaryCutOff": "{count} tronquées"
     },
     "confusionMatrix": {
       "count": "Nombre",
@@ -8130,8 +8155,11 @@
       "countingMissing": "Seules les cellules qui seraient effectivement exécutées sont comptées.",
       "countingOutdated": "Seules les évaluations fondées sur une version antérieure de la grille d'évaluation ou du barème sont comptées (nouvelle évaluation).",
       "countingAll": "Chaque cellule (tâche × structure) est comptée.",
-      "perJudgeCells": "Les évaluations comptent les cellules par juge avec les exécutions de chaque configuration et omettent les cellules déjà notées avec succès. Des champs de prédiction lacunaires peuvent encore faire varier le coût."
-    }
+      "perJudgeCells": "Les évaluations comptent les cellules par juge avec les exécutions de chaque configuration et omettent les cellules déjà notées avec succès. Des champs de prédiction lacunaires peuvent encore faire varier le coût.",
+      "outputGenerationHistory": "La sortie par appel est la moyenne des appels précédents de chaque modèle (dans ce projet, sinon dans tous les projets ; tokens de raisonnement et appels sans réponse inclus), au plus max_tokens. Pour un modèle avec moins d’appels précédents, la sortie est estimée à 90 % de max_tokens pour les modèles de raisonnement, 60 % sinon."
+    },
+    "outputPerCallHistory": "{tokens} tokens de sortie par appel, moyenne de {count} appels précédents",
+    "outputPerCallShare": "{tokens} tokens de sortie par appel, une part de max_tokens"
   },
   "eval": {
     "judgeAgreement": {

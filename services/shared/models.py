@@ -11,7 +11,7 @@ from sqlalchemy import Enum as SQLEnum
 from sqlalchemy import BigInteger, Float, ForeignKey, Index, Integer, Numeric, String, Text, UniqueConstraint
 from sqlalchemy import event as sa_event
 from sqlalchemy import text
-from sqlalchemy.orm import relationship
+from sqlalchemy.orm import deferred, relationship
 from sqlalchemy.sql import func
 
 import compliance_records
@@ -2170,6 +2170,22 @@ class ResponseGeneration(Base):
     # un-revoked. See generation_revoke.py.
     dispatch_epoch = Column(Integer, default=0, nullable=False, server_default=text("0"))
     error_message = Column(Text, nullable=True)  # Error message if failed
+    # Migration 189: what the provider reported for the call that failed the
+    # job (a failed trial writes no generations row): finish_reason,
+    # truncated, max_tokens, usage (token counts incl. reasoning_tokens and
+    # cost_usd, None when the call reported none), reasoning_chars,
+    # error_type, response_time_ms and run_index. None for a failure that
+    # was no provider answer.
+    failure_details = Column(JSON(none_as_null=True), nullable=True)
+    # The reasoning that failed call returned without an answer (a model
+    # that reasoned until max_tokens). Deferred: only the result view and
+    # exports read it, never the generation grid.
+    failure_reasoning = deferred(Column(Text, nullable=True))
+    # Migration 189: every failed provider call of the job, append-only
+    # (never reset by a retry): the failure_details record of each call
+    # plus failed_at. Its usage and cost stay recorded after a retry
+    # succeeds or a sibling trial fails later.
+    failed_attempts = Column(JSON(none_as_null=True), nullable=True)
     # Generation result (actual generated content)
     result = Column(JSON, nullable=True)
     # Prompt used for generation
@@ -2493,7 +2509,9 @@ class TaskEvaluation(Base):
     # re-grade run), ``batch`` (a plain batch run, "Evaluation starten" or
     # a research run) or ``gap_fill`` (a batch row its run's finalize found
     # to fill a gap, the student's grade). NULL for a model generation's row, a human grading
-    # and every row written before 2.101. A ``batch`` row never replaces an
+    # and every row written before 2.101 (but a re-grade run's row and a
+    # teacher-released batch row, which migration 187 gave their origin).
+    # A ``batch`` row never replaces an
     # on-submit or re-grade row as the current grading of its cell
     # (``current_scores``, ``task_evaluation_gap_fill_only``).
     grading_origin = Column(String(16), nullable=True)

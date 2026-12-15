@@ -64,3 +64,23 @@ it('a pick that is no longer an option falls back to the default rule', async ()
   expect(result.current.billingOrganizationId).toBeNull()
   expect(result.current.defaultOrganizationId).toBe('org-tum')
 })
+
+it('sends nothing while disabled and loads once enabled', async () => {
+  mockGetBillingOptions.mockResolvedValue({
+    options: [TUM],
+    default_organization_id: 'org-tum',
+  })
+  const { result, rerender } = renderHook(
+    ({ enabled }) => useBillingOrganization('p3', { enabled }),
+    { initialProps: { enabled: false } },
+  )
+  // A participant viewer: the endpoint would only answer 403.
+  await new Promise((r) => setTimeout(r, 0))
+  expect(mockGetBillingOptions).not.toHaveBeenCalled()
+  expect(result.current.loading).toBe(false)
+  expect(result.current.options).toEqual([])
+
+  rerender({ enabled: true })
+  await waitFor(() => expect(result.current.options).toHaveLength(1))
+  expect(mockGetBillingOptions).toHaveBeenCalledWith('p3')
+})

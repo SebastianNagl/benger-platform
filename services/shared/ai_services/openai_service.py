@@ -26,7 +26,11 @@ from .base_service import (
 from .call_deadline import CallTimeoutError, stream_time_limits, stream_timeout_message
 from .chat_stream import ChatCompletionStream, stream_error
 from .request_capture import record_request
-from .reasoning import chat_message_reasoning, responses_api_reasoning
+from .reasoning import (
+    chat_message_reasoning,
+    responses_api_reasoning,
+    with_reasoning_tokens,
+)
 from .provider_capabilities import (
     is_openai_gpt5_or_later,
     model_supports_seed,
@@ -295,15 +299,19 @@ class OpenAIService(BaseAIService):
 
     @staticmethod
     def _chat_usage(usage: Dict[str, Any]) -> Dict[str, int]:
-        """The three token counts of a chat completion's usage."""
+        """The three token counts of a chat completion's usage, plus the
+        reasoning tokens when the API reports them."""
         prompt_tokens = usage.get("prompt_tokens") or 0
         completion_tokens = usage.get("completion_tokens") or 0
         total_tokens = usage.get("total_tokens") or prompt_tokens + completion_tokens
-        return {
-            "prompt_tokens": prompt_tokens,
-            "completion_tokens": completion_tokens,
-            "total_tokens": total_tokens,
-        }
+        return with_reasoning_tokens(
+            {
+                "prompt_tokens": prompt_tokens,
+                "completion_tokens": completion_tokens,
+                "total_tokens": total_tokens,
+            },
+            usage,
+        )
 
     def _chat_completion(
         self, api_params: Dict[str, Any]
@@ -742,11 +750,14 @@ class OpenAIService(BaseAIService):
         return self._create_response_dict(
             content=content,
             model=model_name,
-            usage={
-                "prompt_tokens": prompt_tokens,
-                "completion_tokens": completion_tokens,
-                "total_tokens": total_tokens,
-            },
+            usage=with_reasoning_tokens(
+                {
+                    "prompt_tokens": prompt_tokens,
+                    "completion_tokens": completion_tokens,
+                    "total_tokens": total_tokens,
+                },
+                usage,
+            ),
             metadata={
                 "temperature": api_params["temperature"],
                 "requested_temperature": requested_temperature,

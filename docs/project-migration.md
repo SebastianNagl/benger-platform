@@ -427,7 +427,9 @@ the draft of its cell that waits for a teacher's release, shown next to the
 current score and never instead of it. `grading_origin` says how a
 submission's grading came about (`submit`, `regrade`, `batch` or `gap_fill`, a
 `batch` row whose run decided it filled a gap and is the student's grade; empty for
-model generations, human gradings and rows written before core 2.101) and
+model generations, human gradings and rows written before core 2.101, except
+re-grades and teacher-released batch rows, which migration 187 gave their
+origin) and
 travels with the row: a `batch` row of a plain batch run no teacher released
 never replaces another grading of its cell, it only fills a cell without
 one (the oldest such row with a result fills it and stays, until a re-grade

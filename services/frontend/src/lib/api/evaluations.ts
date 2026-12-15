@@ -3,6 +3,7 @@
  * Handles evaluation, model, and data-related operations
  */
 
+import type { ResultJudgesByConfig } from '@/lib/evaluation/evalName'
 import type { SheetRef } from '@/lib/evaluation/gradingSheets'
 import { translate } from '@/lib/utils/translate'
 
@@ -1380,6 +1381,18 @@ export class EvaluationsClient extends BaseApiClient {
       scores: Record<string, number>
       has_annotation?: boolean
       generation_models?: string[]
+      /** Model columns without a score whose newest generation failed. */
+      failed_generations?: Record<
+        string,
+        {
+          error_message: string | null
+          structure_key: string | null
+          finish_reason?: string | null
+          truncated?: boolean | null
+        }
+      >
+      /** Model columns whose scored answer was cut off at max_tokens. */
+      truncated_models?: string[]
     }>
     summary: Record<
       string,
@@ -1387,6 +1400,10 @@ export class EvaluationsClient extends BaseApiClient {
         avg: number
         count: number
         model_name: string
+        /** Tasks without a score because the model gave no answer. */
+        no_answer?: number
+        /** Scored answers cut off at max_tokens. */
+        truncated?: number
       }
     >
   }> {
@@ -1716,6 +1733,19 @@ export class EvaluationsClient extends BaseApiClient {
   }
 
   /**
+   * The judge models that graded each config's stored results (from their
+   * judge runs), most rows first. Results views name a config by these
+   * where they differ from the judge the config names now
+   * (`resultEvalConfigName`).
+   */
+  async getResultJudges(projectId: string): Promise<{
+    project_id: string
+    configs: ResultJudgesByConfig
+  }> {
+    return this.request(`/evaluations/projects/${projectId}/result-judges`)
+  }
+
+  /**
    * How many current gradings rest on an older grading sheet or scheme, per
    * config. A run with `outdated_only` re-grades the model-graded ones.
    */
@@ -1764,6 +1794,8 @@ export class EvaluationsClient extends BaseApiClient {
       error_message?: string
       processing_time_ms?: number
       created_at: string
+      /** Values an extension package adds to the row (core 2.123). */
+      extensions?: Record<string, unknown> | null
     }>
     total: number
     page: number

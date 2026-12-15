@@ -750,6 +750,61 @@ async def test_before_task_questionnaire_is_gated(async_test_db, async_test_clie
         r = await async_test_client.get(status, headers=_proof(status))
         assert r.json()["due"] is False
 
+
+@pytest.mark.asyncio
+async def test_after_submit_questionnaire_is_gated(async_test_db, async_test_client):
+    """The post-annotation (after_submit) questionnaire is shown inside SEB
+    once the submission is saved, and refuses status/answers outside SEB."""
+    from project_models import ProjectQuestionnaire
+
+    db = async_test_db
+    w = await _async_world(db)
+    p, task = w["project"], w["tasks"][0]
+    ann = Annotation(
+        id=_uid(),
+        task_id=task.id,
+        project_id=p.id,
+        completed_by=w["student"].id,
+        result=[{"from_name": "a", "type": "textarea", "value": {"text": ["done"]}}],
+        lead_time=45.0,
+    )
+    db.add(ann)
+    db.add(
+        ProjectQuestionnaire(
+            id=_uid(),
+            project_id=p.id,
+            trigger="after_submit",
+            enabled=True,
+            config='<View><Rating name="q" toName="q" maxRating="5"/></View>',
+            required=True,
+            frequency="once_per_submission",
+            version=1,
+        )
+    )
+    await db.flush()
+    status = (
+        f"/api/projects/{p.id}/questionnaires/after_submit/status"
+        f"?task_id={task.id}&annotation_id={ann.id}"
+    )
+    answer = f"/api/projects/{p.id}/questionnaires/after_submit/responses"
+    body = {
+        "task_id": task.id,
+        "annotation_id": ann.id,
+        "result": [{"from_name": "q", "type": "rating", "value": 4}],
+    }
+    with _as_user(w["student"]):
+        r = await async_test_client.get(status)
+        assert r.status_code == 403 and r.json()["detail"]["code"] == "seb_required"
+        r = await async_test_client.post(answer, json=body)
+        assert r.status_code == 403 and r.json()["detail"]["code"] == "seb_required"
+        r = await async_test_client.get(status, headers=_proof(status))
+        assert r.status_code == 200 and r.json()["due"] is True, r.text
+        r = await async_test_client.post(answer, json=body, headers=_proof(answer))
+        assert r.status_code == 200, r.text
+        r = await async_test_client.get(status, headers=_proof(status))
+        assert r.json()["due"] is False
+
+
 def _public_contributor_project(w):
     visitor = User(
         id=_uid(), username=f"v-{_uid()[:8]}", email=f"{_uid()[:8]}@example.com", name="V"

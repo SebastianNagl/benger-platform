@@ -256,3 +256,66 @@ class TestSampleEndpointsReturnFullText:
         item = await _samples(async_test_client, user, run)
         assert item["prediction"] == ANSWER
         assert item["ground_truth"] == MUSTER
+
+
+class _AnnotatingPackage:
+    """Stand-in for an overlay that adds a value per sample row."""
+
+    def __init__(self, hook):
+        self._hook = hook
+
+    def get_hooks(self):
+        return {"sample_row_annotations": self._hook}
+
+
+@pytest.mark.integration
+class TestSamplesCarryExtensionValues:
+    """The samples endpoint passes each row the values an extension package
+    adds (hook ``sample_row_annotations``), e.g. the extended grading
+    review's state, so the table cell shows what the review page shows."""
+
+    @pytest.mark.asyncio
+    async def test_the_hook_answer_lands_on_the_row(
+        self, async_test_client, async_test_db, monkeypatch
+    ):
+        import extensions
+
+        user, run, _, row = await _seed(async_test_db)
+        seen = {}
+
+        def hook(db, run_arg, rows):
+            seen["run"] = run_arg.id
+            seen["rows"] = [r.id for r in rows]
+            # The rows are usable on the sync side of the session.
+            return {r.id: {"review_state": "confirmed" if r.passed else "open"} for r in rows}
+
+        monkeypatch.setattr(extensions, "_extended", _AnnotatingPackage(hook))
+        item = await _samples(async_test_client, user, run)
+        assert item["extensions"] == {"review_state": "confirmed"}
+        assert seen == {"run": run.id, "rows": [row.id]}
+
+    @pytest.mark.asyncio
+    async def test_without_a_package_the_field_is_null(
+        self, async_test_client, async_test_db, monkeypatch
+    ):
+        import extensions
+
+        monkeypatch.setattr(extensions, "_extended", None)
+        user, run, _, _ = await _seed(async_test_db)
+        item = await _samples(async_test_client, user, run)
+        assert item["extensions"] is None
+
+    @pytest.mark.asyncio
+    async def test_a_failing_hook_leaves_the_table_working(
+        self, async_test_client, async_test_db, monkeypatch
+    ):
+        import extensions
+
+        def hook(db, run_arg, rows):
+            raise RuntimeError("hook exploded")
+
+        monkeypatch.setattr(extensions, "_extended", _AnnotatingPackage(hook))
+        user, run, _, _ = await _seed(async_test_db)
+        item = await _samples(async_test_client, user, run)
+        assert item["extensions"] is None
+        assert item["prediction"] == ANSWER

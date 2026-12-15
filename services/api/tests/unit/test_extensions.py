@@ -308,7 +308,10 @@ class TestExtensionLoader:
         # (custom_model_key_resolution), a judge fallback for overlays.
         # 2.122 exports the frontend request options (timeoutMs,
         # retryUnavailable) and their timeouts from @/lib/api.
-        assert CORE_API_VERSION == "2.122"
+        # 2.123 adds the optional hook key sample_row_annotations (the
+        # samples endpoint's row ``extensions``) and the row argument of
+        # the frontend metric cell renderers.
+        assert CORE_API_VERSION == "2.123"
 
     def test_tasks_with_feedback_for_user_empty_without_package(self):
         """Community edition: no human-feedback workflow -> empty set."""
@@ -1141,3 +1144,96 @@ class TestEvaluationMethodSelectionHook:
             _FakeExtended({"evaluation_method_selection": lambda *a: ["not", "a", "dict"]}),
         )
         assert extensions.evaluation_method_selection(None, object(), [], []) is None
+
+
+class _Row:
+    def __init__(self, row_id):
+        self.id = row_id
+
+
+class TestSampleRowAnnotationsHook:
+    """``sample_row_annotations``: optional, merged per row and key, never raises."""
+
+    def test_is_optional_and_gated(self):
+        import extension_activation as activation
+        import extensions
+
+        assert extensions.HOOK_SPECS["sample_row_annotations"] == extensions.DICT_FIRST_WINS
+        assert extensions.HOOK_GATING["sample_row_annotations"] == activation.GATED
+        assert "sample_row_annotations" in extensions.OPTIONAL_HOOK_KEYS
+        assert "sample_row_annotations" in extensions.PENDING_HOOK_KEYS
+
+    def test_community_edition_answers_empty(self, monkeypatch):
+        import extensions
+
+        monkeypatch.setattr(extensions, "_extended", None)
+        assert extensions.sample_row_annotations(None, object(), [_Row("r1")]) == {}
+
+    def test_no_call_for_an_empty_page(self, monkeypatch):
+        import extensions
+
+        monkeypatch.setattr(
+            extensions, "_extended", _FakeExtended({"sample_row_annotations": _boom})
+        )
+        assert extensions.sample_row_annotations(None, object(), []) == {}
+
+    def test_passes_run_and_rows_and_keeps_only_page_rows_with_dicts(self, monkeypatch):
+        import extensions
+
+        seen = {}
+        run = object()
+        rows = [_Row("r1"), _Row("r2")]
+
+        def hook(db, run_arg, rows_arg):
+            seen["args"] = (db, run_arg, rows_arg)
+            return {
+                "r1": {"review_state": "confirmed"},
+                "r2": "not a dict",
+                "elsewhere": {"review_state": "open"},
+            }
+
+        monkeypatch.setattr(
+            extensions, "_extended", _FakeExtended({"sample_row_annotations": hook})
+        )
+        out = extensions.sample_row_annotations("db", run, rows)
+        assert out == {"r1": {"review_state": "confirmed"}}
+        assert seen["args"] == ("db", run, rows)
+
+    def test_failing_hook_answers_empty(self, monkeypatch):
+        import extensions
+
+        monkeypatch.setattr(
+            extensions, "_extended", _FakeExtended({"sample_row_annotations": _boom})
+        )
+        assert extensions.sample_row_annotations(None, object(), [_Row("r1")]) == {}
+
+    def test_two_packages_merge_per_key_earlier_wins(self, monkeypatch):
+        extensions = TestHookMergePolicies._install(
+            monkeypatch,
+            _FakeExtended(
+                {"sample_row_annotations": lambda db, run, rows: {"r1": {"review_state": "a"}}}
+            ),
+            _FakeExtended(
+                {
+                    "sample_row_annotations": lambda db, run, rows: {
+                        "r1": {"review_state": "b", "badge": "x"},
+                        "r2": {"badge": "y"},
+                    }
+                }
+            ),
+        )
+        out = extensions.sample_row_annotations(None, object(), [_Row("r1"), _Row("r2")])
+        assert out == {"r1": {"review_state": "a", "badge": "x"}, "r2": {"badge": "y"}}
+        extensions.logger.warning.assert_called_once()
+
+    def test_a_failing_package_keeps_the_others_answer(self, monkeypatch):
+        extensions = TestHookMergePolicies._install(
+            monkeypatch,
+            _FakeExtended({"sample_row_annotations": _boom}),
+            _FakeExtended(
+                {"sample_row_annotations": lambda db, run, rows: {"r1": {"badge": "x"}}}
+            ),
+        )
+        out = extensions.sample_row_annotations(None, object(), [_Row("r1")])
+        assert out == {"r1": {"badge": "x"}}
+        extensions.logger.exception.assert_called_once()

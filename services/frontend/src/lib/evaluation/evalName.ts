@@ -251,3 +251,89 @@ function customJudgeSuffixPattern(
     .join('[^\\n]+')
   return new RegExp(`^${pattern}$`)
 }
+
+/** One judge model that graded a config's stored results, with its rows
+ * (`GET /evaluations/projects/{id}/result-judges`). */
+export interface ResultJudge {
+  judge_model_id: string
+  rows: number
+}
+
+/** Per evaluation config id, the judges that graded its stored results,
+ * most rows first. */
+export type ResultJudgesByConfig = Record<string, ResultJudge[]>
+
+/** The distinct judge model ids a config names, in order. */
+function configuredJudgeIds(metricParams: MetricParamsLike): string[] {
+  const ids: string[] = []
+  const judges = metricParams?.judges
+  if (Array.isArray(judges) && judges.length > 0) {
+    for (const j of judges) {
+      const id = (j as any)?.judge_model_id
+      if (typeof id === 'string' && id.length > 0 && !ids.includes(id))
+        ids.push(id)
+    }
+  } else {
+    const legacy = metricParams?.judge_model
+    if (typeof legacy === 'string' && legacy.length > 0) ids.push(legacy)
+  }
+  return ids
+}
+
+/**
+ * The judges that graded `judges` as one label: `gpt-5-nano`, or
+ * `gpt-5-nano / gpt-6-luna, <mixed>` when several did. `undefined` without
+ * any.
+ */
+export function resultJudgesLabel(
+  judges: ReadonlyArray<ResultJudge> | undefined | null,
+  t: Translate,
+  modelName?: ModelNameLookup,
+): string | undefined {
+  const ids = (judges ?? []).map((j) => j.judge_model_id).filter(Boolean)
+  if (ids.length === 0) return undefined
+  const labels = ids.map((id) => modelName?.(id)?.trim() || id)
+  if (labels.length === 1) return labels[0]
+  return `${labels.join(' / ')}, ${t('evaluation.results.mixedJudges')}`
+}
+
+/**
+ * The name of an evaluation config next to its stored results.
+ *
+ * A config's saved judge is the one its next gradings use; its stored
+ * results keep the judge that produced them (their judge runs), and the two
+ * part when the judge changes after grading, as when the retired-model
+ * migrations moved saved configs to replacement models. While every judge
+ * that graded (`resultJudges`) is one the config names, this is
+ * `localizedEvalConfigName`. Otherwise the config's own judge suffix is
+ * dropped from the name, where it ends in one, and the judges that graded
+ * are named instead (`… (gpt-5-nano)`, `… (gpt-5-nano / gpt-6-luna,
+ * mixed)`), so a score never stands under a model that did not produce it.
+ * Same rule as `services/shared/result_judges.py`.
+ */
+export function resultEvalConfigName(
+  config: EvalConfigNameLike & { id?: string | null },
+  t: Translate,
+  resultJudges: ResultJudgesByConfig | undefined | null,
+  modelName?: ModelNameLookup,
+  definitions: Record<string, AvailableMetric> = getMetricDefinitions(),
+): string {
+  const stored = config.display_name?.trim()
+  const name = stored
+    ? localizedEvalConfigName(config, t, definitions, modelName)
+    : config.metric || config.id || ''
+  const judges = config.id ? resultJudges?.[config.id] : undefined
+  if (!judges || judges.length === 0) return name
+  const named = new Set(configuredJudgeIds(config.metric_parameters))
+  if (judges.every((j) => named.has(j.judge_model_id))) return name
+  let base = name
+  for (const lookup of [modelName, undefined]) {
+    const model = resolveJudgeModel(config.metric_parameters, lookup)
+    const suffix = model ? ` (${model})` : undefined
+    if (suffix && base.endsWith(suffix)) {
+      base = base.slice(0, -suffix.length)
+      break
+    }
+  }
+  return `${base} (${resultJudgesLabel(judges, t, modelName)})`
+}

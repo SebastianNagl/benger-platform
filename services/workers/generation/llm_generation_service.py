@@ -21,8 +21,12 @@ names, and decorator args) remain in ``tasks.py`` and delegate here.
 import re
 
 import tasks
-from typing import Any, Dict, Optional
-from ai_services.base_service import append_reasoning, split_leaked_reasoning
+from typing import Any, Dict, List, Optional
+from ai_services.base_service import (
+    append_reasoning,
+    derive_truncated,
+    split_leaked_reasoning,
+)
 from ai_services.request_capture import build_request_record, request_sha256
 from generation.endpoint_slots import is_custom_model_id
 from generation_fidelity import (
@@ -130,6 +134,79 @@ def _reasoning_only_note(response_data: Dict[str, Any]) -> str:
     return ""
 
 
+#: Token and cost counts a failure record keeps of a call's usage.
+_USAGE_KEYS = ("prompt_tokens", "completion_tokens", "total_tokens", "reasoning_tokens", "cost_usd")
+
+
+class GenerationCallFailed(Exception):
+    """A provider call that produced no usable answer, with what the call
+    reported: ``details`` (finish reason, usage, truncation, the size of
+    the reasoning) and the ``reasoning`` text itself.
+
+    A failed trial writes no generation row, so without this record a cell
+    whose model reasoned until ``max_tokens`` left neither its usage, its
+    finish reason nor its reasoning anywhere (the Qwen/Qwen4-35B-A3B
+    benchmark, 2026-12-12: 267 such cells, their spend unrecorded). The job
+    keeps them in ``response_generations.failure_details`` and
+    ``failure_reasoning``.
+    """
+
+    def __init__(self, message: str, details: Dict[str, Any], reasoning: Optional[str]):
+        super().__init__(message)
+        self.details = details
+        self.reasoning = reasoning
+
+
+def _failure_record(
+    response_data: Dict[str, Any], max_tokens: Any
+) -> "tuple[Dict[str, Any], Optional[str]]":
+    """``(details, reasoning)`` of a call that produced no answer.
+
+    ``usage`` is None when the call reported no tokens (an error response
+    carries zeros, which are no counts). ``truncated`` applies the rule of
+    a stored answer (``derive_truncated``): the finish reason names the
+    limit, or the output reached ``max_tokens``.
+    """
+    metadata = response_data.get("metadata") or {}
+    raw_usage = response_data.get("usage")
+    if not isinstance(raw_usage, dict):
+        # The flat shape some clients return (response_text, *_tokens).
+        raw_usage = {k: response_data.get(k) for k in _USAGE_KEYS if k in response_data}
+    usage = {
+        k: raw_usage[k]
+        for k in _USAGE_KEYS
+        if isinstance(raw_usage.get(k), (int, float)) and not isinstance(raw_usage.get(k), bool)
+    }
+    if "cost_usd" not in usage and isinstance(metadata.get("cost_usd"), (int, float)):
+        usage["cost_usd"] = metadata["cost_usd"]
+    if not any(usage.get(k) for k in ("prompt_tokens", "completion_tokens", "total_tokens")):
+        usage = None
+    finish_reason = metadata.get("finish_reason")
+    limit = max_tokens if max_tokens is not None else metadata.get("max_tokens")
+    reasoning = response_data.get("reasoning")
+    if not (isinstance(reasoning, str) and reasoning.strip()):
+        reasoning = None
+    details = {
+        "finish_reason": finish_reason,
+        "truncated": bool(
+            metadata.get("truncated") or derive_truncated(finish_reason, usage, limit)
+        ),
+        "max_tokens": limit,
+        "usage": usage,
+        "reasoning_chars": len(reasoning) if reasoning else 0,
+        "error_type": metadata.get("error_type"),
+        "response_time_ms": metadata.get("response_time_ms"),
+    }
+    return details, reasoning
+
+
+def _call_failed(
+    message: str, response_data: Dict[str, Any], max_tokens: Any
+) -> GenerationCallFailed:
+    details, reasoning = _failure_record(response_data, max_tokens)
+    return GenerationCallFailed(message, details, reasoning)
+
+
 def _call_provider(
     ai_service: Any,
     structured: bool,
@@ -200,11 +277,13 @@ def _extract_response(
     model_id: str,
     ai_service: Any,
     base_metadata: Dict[str, Any],
+    max_tokens: Any = None,
 ):
     """``(text, usage, metadata)`` of one successful provider response.
 
-    Raises on a provider error and on an empty answer, like the trial did
-    inline before format retries needed it twice.
+    Raises :class:`GenerationCallFailed` on a provider error and on an empty
+    answer, like the trial did inline before format retries needed it twice;
+    it carries what the call reported (``max_tokens``: the call's limit).
 
     Reasoning a reasoning server passed into the answer ahead of a stray
     ``</think>`` (``split_leaked_reasoning``; 17 Bienenelfe answers on ZJS
@@ -217,7 +296,9 @@ def _extract_response(
         # Try to extract the human-readable message from API error JSON
         match = re.search(r"'message':\s*'([^']+)'", str(raw_error))
         error_msg = match.group(1) if match else str(raw_error)
-        raise Exception(error_msg + _reasoning_only_note(response_data))
+        raise _call_failed(
+            error_msg + _reasoning_only_note(response_data), response_data, max_tokens
+        )
 
     audit = {
         # Phase 6.1+6.2+6.5: merge the AI-service-side audit trail
@@ -273,10 +354,14 @@ def _extract_response(
     if not response_text or not response_text.strip():
         reasoning_note = _reasoning_only_note(response_data)
         if reasoning_note:
-            raise Exception(
-                f"AI service returned an empty answer for {model_id}{reasoning_note}"
+            raise _call_failed(
+                f"AI service returned an empty answer for {model_id}{reasoning_note}",
+                response_data,
+                max_tokens,
             )
-        raise Exception(f"AI service returned empty response for {model_id}")
+        raise _call_failed(
+            f"AI service returned empty response for {model_id}", response_data, max_tokens
+        )
     return response_text, usage_stats, metadata
 
 
@@ -302,7 +387,7 @@ def _add_usage(total: Dict[str, Any], extra: Dict[str, Any]) -> Dict[str, Any]:
     if not isinstance(extra, dict):
         return total
     merged = dict(total)
-    for key in ("prompt_tokens", "completion_tokens", "total_tokens", "cost_usd"):
+    for key in _USAGE_KEYS:
         a, b = total.get(key), extra.get(key)
         if isinstance(a, (int, float)) or isinstance(b, (int, float)):
             merged[key] = (a or 0) + (b or 0)
@@ -597,7 +682,7 @@ def generate_llm_responses_impl(
         # Import additional modules needed for generation
         import json
         import uuid
-        from datetime import datetime
+        from datetime import datetime, timezone
 
         # Check if database is available
         if not tasks.HAS_DATABASE:
@@ -925,6 +1010,12 @@ def generate_llm_responses_impl(
             )
             _captured_parameters = None
             _last_error = None
+            # What the failed call reported (GenerationCallFailed), kept on
+            # the job when this trial turns it failed.
+            _last_failure: Optional[GenerationCallFailed] = None
+            # Every failed provider call of this trial, appended to the job's
+            # failed_attempts whatever status the job ends in.
+            _failed_calls: List[Dict[str, Any]] = []
             from sqlalchemy import text as _sql_text
 
             # Cooperative cancel (issue #198): set when the parent status flips
@@ -1388,6 +1479,7 @@ def generate_llm_responses_impl(
                             model_id=model_id,
                             ai_service=ai_service,
                             base_metadata=base_metadata,
+                            max_tokens=max_tokens,
                         )
                         tasks.logger.info(
                             f"✅ Response received, content length: {len(response_text)}"
@@ -1558,6 +1650,7 @@ def generate_llm_responses_impl(
                                         model_id=model_id,
                                         ai_service=ai_service,
                                         base_metadata=base_metadata,
+                                        max_tokens=max_tokens,
                                     )
                                 except Exception as retry_error:
                                     # The retry call failed: the first answer
@@ -1822,6 +1915,15 @@ def generate_llm_responses_impl(
 
                     except Exception as e:
                         _last_error = str(e)
+                        _last_failure = e if isinstance(e, GenerationCallFailed) else None
+                        if _last_failure is not None:
+                            _failed_calls.append(
+                                {
+                                    **_last_failure.details,
+                                    "run_index": run_index,
+                                    "failed_at": datetime.now(timezone.utc).isoformat(),
+                                }
+                            )
                         tasks.logger.error(
                             f"❌ Failed to generate response for task {task_data['id']}, prompt {prompt_id}: {_last_error}"
                         )
@@ -1848,7 +1950,9 @@ def generate_llm_responses_impl(
                 responses_generated == 0 and total_expected > 0 and not _reused_existing
             )
 
-            db.refresh(generation)
+            # Locked until the commit below, so sibling trials that finish
+            # together append to failed_attempts one after the other.
+            db.refresh(generation, with_for_update={"key_share": True})
 
             # Bare Mocks (unit tests) / legacy rows may not coerce cleanly.
             def _as_int(v: Any, default: int) -> int:
@@ -1949,6 +2053,16 @@ def generate_llm_responses_impl(
                 generation.runs_failed = max(_runs_requested - _completed, 1)
                 generation.status = "failed"
                 generation.error_message = _last_error or generation.error_message or "Trial failed"
+                # The failed call's finish reason, usage and reasoning (None
+                # for a failure that was no provider answer, e.g. a DB error).
+                generation.failure_details = (
+                    {**_last_failure.details, "run_index": run_index}
+                    if _last_failure is not None
+                    else None
+                )
+                generation.failure_reasoning = (
+                    _last_failure.reasoning if _last_failure is not None else None
+                )
                 generation.completed_at = datetime.now()
                 _became_failed = True
             else:
@@ -1957,6 +2071,12 @@ def generate_llm_responses_impl(
                 generation.runs_failed = 0
                 generation.status = "running"
 
+            if _failed_calls:
+                _earlier = generation.failed_attempts
+                generation.failed_attempts = [
+                    *(_earlier if isinstance(_earlier, list) else []),
+                    *_failed_calls,
+                ]
             generation.responses_generated = (generation.responses_generated or 0) + responses_generated
             metadata = {
                 "total_expected": total_expected,

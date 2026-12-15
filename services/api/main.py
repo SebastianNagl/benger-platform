@@ -169,13 +169,9 @@ async def lifespan(app: FastAPI):
             database_available = False
             try:
                 # Use Alembic for database migrations instead of create_all()
-                from sqlalchemy import create_engine
-
-                from alembic import command
                 from alembic.config import Config
-                from alembic.runtime.migration import MigrationContext
+                from app.core.startup_migrations import run_startup_migrations
 
-                # Run migrations
                 alembic_cfg = Config("/app/alembic.ini")
                 alembic_cfg.set_main_option(
                     "sqlalchemy.url",
@@ -183,48 +179,10 @@ async def lifespan(app: FastAPI):
                 )
 
                 try:
-                    # application_name marks the advisory-lock session in
-                    # pg_stat_activity (the upgrade itself connects as
-                    # "benger-migrations", see alembic/env.py).
-                    _lock_connect_args = (
-                        {"application_name": "benger-api-migrate-lock"}
-                        if settings.database_url.startswith("postgresql")
-                        else {}
-                    )
-                    engine = create_engine(
-                        settings.database_url,
-                        connect_args=_lock_connect_args,
-                    )
-
-                    # Postgres advisory lock so concurrent processes (multiple
-                    # uvicorn workers, replicas) don't race on `alembic
-                    # upgrade`. The first holder runs migrations; the rest
-                    # block on `pg_advisory_lock` until the lock is released,
-                    # then see "Already at head" and proceed. The constant ID
-                    # (0xBE9E70 ≈ "BENGER0") is arbitrary but stable.
-                    ALEMBIC_LOCK_ID = 0xBE9E70
-
-                    with engine.connect() as conn:
-                        from sqlalchemy import text
-                        # Take the lock, then check the current revision.
-                        conn.execute(text(f"SELECT pg_advisory_lock({ALEMBIC_LOCK_ID})"))
-                        try:
-                            context = MigrationContext.configure(conn)
-                            current_rev = context.get_current_revision()
-
-                            if current_rev is None:
-                                logger.info("No migrations found, running initial setup...")
-                                command.upgrade(alembic_cfg, "head")
-                                logger.info("Database schema created via Alembic migrations")
-                            else:
-                                logger.info(f"Current migration: {current_rev}")
-                                command.upgrade(alembic_cfg, "head")
-                                logger.info("Database migrations up to date")
-                        finally:
-                            conn.execute(text(f"SELECT pg_advisory_unlock({ALEMBIC_LOCK_ID})"))
-                    # Close the pooled lock connection; it would otherwise
-                    # stay open for the life of every uvicorn worker.
-                    engine.dispose()
+                    # One API process at a time migrates; see the module
+                    # docstring for why the lock wait must not block the
+                    # upgrade's CREATE INDEX CONCURRENTLY.
+                    run_startup_migrations(settings.database_url, alembic_cfg)
 
                 except Exception as migration_error:
                     logger.warning(f"Migration error (non-fatal): {migration_error}")
@@ -695,6 +653,7 @@ async def get_all_default_configs(
 
 
 # Exception handlers
+from kombu.exceptions import OperationalError as BrokerOperationalError  # noqa: E402
 from sqlalchemy.exc import DBAPIError  # noqa: E402
 
 from variant_design_guard import VariantDesignError, error_from_db  # noqa: E402
@@ -716,6 +675,20 @@ async def variant_design_db_error_handler(request, exc: DBAPIError):
     if mapped is None:
         raise exc
     return JSONResponse(status_code=mapped.status_code, content={"detail": mapped.detail})
+
+
+@app.exception_handler(BrokerOperationalError)
+async def task_queue_unavailable_handler(request, exc: BrokerOperationalError):
+    """A task publish the broker did not take (Redis unreachable, or silent
+    past the bounded sockets of celery_client.py) on an endpoint without its
+    own failure path: a 503 the caller can retry instead of a 500."""
+    logger.error(f"Task queue unavailable: {exc}", exc_info=exc)
+    from routers.v1._errors import v1_http_exception_handler
+
+    return await v1_http_exception_handler(
+        request,
+        HTTPException(status_code=503, detail="Task queue unavailable, please retry"),
+    )
 
 
 @app.exception_handler(Exception)

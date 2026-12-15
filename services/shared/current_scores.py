@@ -673,3 +673,73 @@ def sql_cell_partition(
         sql_cell_pred(field_col),
         sql_cell_ref(config_col, field_col, configs_by_id),
     ]
+
+
+def sql_current_generation_ids(*filters):
+    """The current generation of every (task, model, prompt structure): the
+    newest completed one. A subquery with one column, ``gen_id``; the
+    subjects whose generation rows the results grid shows.
+
+    A model answers a task once per prompt structure (ZJS Fälle: the
+    Falllösung prompt and the LEXam prompt), and each method grades the
+    answers of its structure. The newest answer of a (task, model) pair
+    across structures hid every other structure's answer and its scores
+    (the Falllösung judge scores of most models under the newer LEXam runs),
+    and a regenerated answer of one structure would hide the others'. Within
+    a structure the newest answer still wins, so a regenerated answer leaves
+    its cell empty until it is graded. Generations without a structure
+    (``structure_key`` NULL) share one partition. ``filters`` narrow the
+    generations (a project's tasks, one task and model).
+    """
+    from sqlalchemy import func, select
+
+    from models import Generation, ResponseGeneration
+
+    ranked = (
+        select(
+            Generation.id.label("gen_id"),
+            func.row_number()
+            .over(
+                partition_by=[
+                    Generation.task_id,
+                    Generation.model_id,
+                    ResponseGeneration.structure_key,
+                ],
+                order_by=[Generation.created_at.desc(), Generation.id.desc()],
+            )
+            .label("rn"),
+        )
+        .join(ResponseGeneration, Generation.generation_id == ResponseGeneration.id)
+        .where(Generation.status == "completed", *filters)
+        .subquery()
+    )
+    return select(ranked.c.gen_id).where(ranked.c.rn == 1).subquery()
+
+
+def sql_latest_annotation_ids(*filters):
+    """Every submitter's newest non-cancelled annotation per task. A
+    subquery with one column, ``ann_id``; the subjects whose annotation
+    rows the results grid shows. ``filters`` narrow the annotations (a
+    project's tasks)."""
+    from sqlalchemy import func, select
+
+    from project_models import Annotation
+
+    ranked = (
+        select(
+            Annotation.id.label("ann_id"),
+            func.row_number()
+            .over(
+                partition_by=[Annotation.task_id, Annotation.completed_by],
+                order_by=Annotation.created_at.desc(),
+            )
+            .label("rn"),
+        )
+        .where(
+            Annotation.completed_by.isnot(None),
+            Annotation.was_cancelled == False,  # noqa: E712
+            *filters,
+        )
+        .subquery()
+    )
+    return select(ranked.c.ann_id).where(ranked.c.rn == 1).subquery()

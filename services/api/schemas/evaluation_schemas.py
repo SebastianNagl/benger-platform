@@ -58,6 +58,12 @@ class SampleEvaluationResult(BaseModel):
     processing_time_ms: Optional[int] = None
     created_at: datetime
 
+    # Values an extension package adds to the row (hook
+    # ``sample_row_annotations``), e.g. the extended grading review's
+    # ``review_state``. Opaque to the platform; None when no package
+    # answers for the row.
+    extensions: Optional[Dict[str, Any]] = None
+
     class Config:
         from_attributes = True
 

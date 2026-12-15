@@ -2651,7 +2651,9 @@
       "cellGenerationQueued": "Generation queued",
       "cellGenerationFailed": "Failed to queue generation",
       "allStructures": "All structures",
-      "structures": "Prompt structures"
+      "structures": "Prompt structures",
+      "cutOff": "cut off",
+      "cutOffHint": "{count} answer(s) cut off at max_tokens"
     },
     "comparison": {
       "modal": {
@@ -2753,6 +2755,20 @@
     "seedNotSent": {
       "unsupportedByModel": "Seed {seed} was not sent: this model does not accept a seed, so its answers were generated without one.",
       "declaredUnsupported": "Seed {seed} was not sent: this custom model is registered as not accepting a seed (parameter_constraints.seed.supported is false), so its answers were generated without one."
+    },
+    "outcome": {
+      "hitLimit": "The model used up its token limit before it wrote an answer.",
+      "finishReason": "Finish reason: {reason}",
+      "outputTokens": "Output: {output} of {max} tokens (max_tokens)",
+      "outputTokensNoMax": "Output: {output} tokens",
+      "reasoningTokens": "Of these, reasoning: {tokens} tokens",
+      "inputTokens": "Input: {tokens} tokens",
+      "cost": "Cost: ${cost}",
+      "noUsage": "The call reported no token usage.",
+      "viewReasoning": "View the reasoning ({chars} characters)",
+      "reasoningHint": "The reasoning the model returned instead of an answer. It is kept for research.",
+      "truncatedSingle": "This answer was cut off at the token limit (max_tokens) and ends mid-text. It is scored as it is.",
+      "truncatedRuns": "Runs {runs} were cut off at the token limit (max_tokens) and end mid-text. They are scored as they are."
     }
   },
   "notifications": {
@@ -4309,6 +4325,7 @@
       "moreCount": "+{count} more"
     },
     "results": {
+      "mixedJudges": "mixed",
       "showing": "Showing {current} of {total} evaluated tasks",
       "title": "Evaluation Results",
       "allTime": "All Time",
@@ -4898,7 +4915,15 @@
       "byRunChart": "Split chart by run",
       "runsAggregateTooltip": "Standard deviation across distinct evaluation runs (multi-run feature)",
       "tabsLabel": "Tabs",
-      "metricDetails": "Details: {metric}"
+      "metricDetails": "Details: {metric}",
+      "noAnswer": "no answer",
+      "noAnswerHint": "The model gave no answer: {error}",
+      "noAnswerUnknown": "the generation failed",
+      "cutOff": "cut off",
+      "cutOffHint": "The answer was cut off at the token limit (max_tokens) and is scored as it is.",
+      "summaryNoAnswer": "{count} without answer",
+      "summaryNoAnswerHint": "Tasks without a score because the model gave no answer. The average covers answered tasks only.",
+      "summaryCutOff": "{count} cut off"
     },
     "confusionMatrix": {
       "count": "Count",
@@ -8137,8 +8162,11 @@
       "countingMissing": "Only cells that would actually run are counted.",
       "countingOutdated": "Only gradings that rest on an older version of the grading sheet or scheme are counted (re-grade).",
       "countingAll": "Every cell (task × structure) is counted.",
-      "perJudgeCells": "Evaluations count cells per judge with each configuration's own runs and skip cells already scored successfully. Sparse prediction fields can shift the cost further."
-    }
+      "perJudgeCells": "Evaluations count cells per judge with each configuration's own runs and skip cells already scored successfully. Sparse prediction fields can shift the cost further.",
+      "outputGenerationHistory": "Output per call is the mean output of each model's earlier calls (on this project, else on any project; reasoning tokens and calls that ended without an answer included), at most max_tokens. A model with fewer earlier calls is assumed at 90 % of max_tokens for reasoning models and 60 % otherwise."
+    },
+    "outputPerCallHistory": "{tokens} output tokens per call, the mean of {count} earlier calls",
+    "outputPerCallShare": "{tokens} output tokens per call, a share of max_tokens"
   },
   "eval": {
     "judgeAgreement": {
