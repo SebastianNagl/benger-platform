@@ -373,6 +373,19 @@ def test_stale_scan_flags_old_and_expensive_healthchecks_only():
     ) in report
 
 
+def test_stale_scan_skips_one_off_run_containers():
+    # A `docker compose run` test runner from an older checkout has no
+    # healthcheck and no revision label, but `up --force-recreate` on it would
+    # start the runner as a service, so the scan must not suggest that.
+    runner = _container("test-api-runner", None)
+    runner["Config"]["Labels"]["com.docker.compose.oneoff"] = "True"
+    service = _container("test-db", None)
+    service["Config"]["Labels"]["com.docker.compose.oneoff"] = "False"
+    found = hc.stale_containers([runner, service])
+    [(_, services)] = found.items()
+    assert [name for name, _ in services] == ["test-db"]
+
+
 def test_stale_scan_is_silent_without_findings_or_docker(monkeypatch, capsys):
     assert hc.stale_report({}) == ""
     monkeypatch.setattr(hc, "running_containers", list)

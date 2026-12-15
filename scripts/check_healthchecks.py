@@ -468,6 +468,11 @@ def stale_containers(containers: list[dict]) -> dict:
         config_files = labels.get("com.docker.compose.project.config_files", "")
         if not any(f.endswith(STACK_CONFIG_SUFFIXES) for f in config_files.split(",")):
             continue
+        # `docker compose run` containers (the test runners) are one-offs that
+        # end with their command; `up --force-recreate` would start a new
+        # long-running service instead of updating them.
+        if labels.get("com.docker.compose.oneoff") == "True":
+            continue
         test = ((c.get("Config") or {}).get("Healthcheck") or {}).get("Test") or []
         command = compose_test_command(test)
         reasons = [f"runs `{command}`"] if command and banned_reasons(command) else []
