@@ -4,17 +4,18 @@
  * suite (tests/unit/test_graded_human_metrics_contract.py) keeps equal to
  * human_graded_metrics.HUMAN_GRADED_METRICS minus FEEDBACK_ONLY_HUMAN_METRICS.
  */
+import { sharedContractPath } from '@/test-utils/sharedContracts'
 import fs from 'fs'
-import path from 'path'
 
 import {
   GRADED_HUMAN_METRICS,
   isGradedHumanMetric,
 } from '../humanGradedMetrics'
 
-const CONTRACT = path.resolve(
+const CONTRACT = sharedContractPath(
   __dirname,
-  '../../../../../shared/contracts/human_graded_metrics/graded.json',
+  'human_graded_metrics',
+  'graded.json',
 )
 
 describe('GRADED_HUMAN_METRICS', () => {

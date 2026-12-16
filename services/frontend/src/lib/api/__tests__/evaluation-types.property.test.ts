@@ -32,9 +32,9 @@
 
 import fc from 'fast-check'
 import fs from 'fs'
-import path from 'path'
 
 import { translate } from '@/lib/utils/translate'
+import { sharedContractPath } from '@/test-utils/sharedContracts'
 import {
   FIELD_SPECIFIERS,
   generateEvaluationId,
@@ -63,9 +63,10 @@ import {
 } from '../evaluation-types'
 
 // metric_filters.BATCH_ONLY_METRICS, shared with the API suite.
-const BATCH_ONLY_CONTRACT = path.resolve(
+const BATCH_ONLY_CONTRACT = sharedContractPath(
   __dirname,
-  '../../../../../shared/contracts/batch_only_metrics/metrics.json',
+  'batch_only_metrics',
+  'metrics.json',
 )
 
 // Catalog stand-in with the English labels these assertions were written for.
