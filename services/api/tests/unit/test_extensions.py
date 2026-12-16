@@ -328,7 +328,10 @@ class TestExtensionLoader:
         # project_window.
         # 2.130 asks the exam readiness hook per task (keyword task_id) in
         # projects with own task windows.
-        assert CORE_API_VERSION == "2.130"
+        # 2.131 adds the project page slot project-evaluation-rubric-section,
+        # projects.enable_questionnaires and the frontend module
+        # components/projects/projectSections.
+        assert CORE_API_VERSION == "2.131"
 
     def test_tasks_with_feedback_for_user_empty_without_package(self):
         """Community edition: no human-feedback workflow -> empty set."""

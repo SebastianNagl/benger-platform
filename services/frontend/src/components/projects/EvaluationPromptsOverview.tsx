@@ -10,8 +10,8 @@
  * - other judge methods show their custom template if they carry one, else
  *   a note that they assemble the prompt at grading time.
  *
- * Below the methods, the default judge templates are listed as a reference
- * for writing own prompts.
+ * The default judge templates are a group of their own
+ * (`JudgeDefaultTemplates`), a reference for writing own prompts.
  */
 
 'use client'
@@ -46,6 +46,13 @@ interface EvaluationPromptsOverviewProps {
 
 function isPromptMethod(metric: string): boolean {
   return metric.startsWith('llm_judge_') || getPromptPreview(metric) !== null
+}
+
+/** The configs that grade with a prompt (with their position). */
+export function evaluationPromptMethods(evaluationConfigs: EvaluationConfig[]) {
+  return evaluationConfigs
+    .map((config, index) => ({ config, index }))
+    .filter(({ config }) => isPromptMethod(config.metric))
 }
 
 /**
@@ -177,9 +184,7 @@ export function EvaluationPromptsOverview({
   const definitions = getMetricDefinitions()
   // Configs are identified by their position: legacy rows may carry no id
   // (or a shared one), so neither keys nor edits can rely on `id`.
-  const methods = evaluationConfigs
-    .map((config, index) => ({ config, index }))
-    .filter(({ config }) => isPromptMethod(config.metric))
+  const methods = evaluationPromptMethods(evaluationConfigs)
   const siblingConfigs = evaluationConfigs.map((c) => ({
     metric: c.metric,
     metric_parameters: c.metric_parameters,
@@ -192,10 +197,7 @@ export function EvaluationPromptsOverview({
     return def ? metricDisplayName(def, t) : config.metric
   }
 
-  const answerTypeName = (answerType: string) => {
-    const tpl = LLM_JUDGE_TEMPLATES[answerType]
-    return tpl ? t(tpl.nameKey) : answerType
-  }
+  const answerTypeName = useAnswerTypeName()
 
   const renderMethodPrompts = (config: EvaluationConfig, index: number) => {
     const params = config.metric_parameters || {}
@@ -257,78 +259,80 @@ export function EvaluationPromptsOverview({
     )
   }
 
+  if (methods.length === 0) {
+    return (
+      <p
+        className="text-sm text-zinc-500 dark:text-zinc-400"
+        data-testid="evaluation-prompts-empty"
+      >
+        {t('project.prompts.evaluation.empty')}
+      </p>
+    )
+  }
   return (
-    <div className="space-y-6">
-      <div>
-        <p className="mb-3 text-xs text-zinc-500 dark:text-zinc-400">
-          {t('project.prompts.evaluation.help')}
-        </p>
-        {methods.length === 0 ? (
-          <p
-            className="py-4 text-center text-sm text-zinc-500 dark:text-zinc-400"
-            data-testid="evaluation-prompts-empty"
-          >
-            {t('project.prompts.evaluation.empty')}
-          </p>
-        ) : (
-          <div className="space-y-3" data-testid="evaluation-prompts-methods">
-            {methods.map(({ config, index }) => (
-              <Collapsible
-                key={`${config.id ?? ''}-${index}`}
-                title={methodName(config)}
-                badge={
-                  config.enabled === false
-                    ? t('project.prompts.evaluation.disabled')
-                    : undefined
-                }
-                bodyClassName="space-y-3"
-              >
-                {renderMethodPrompts(config, index)}
-              </Collapsible>
-            ))}
-          </div>
-        )}
-      </div>
+    <div className="space-y-3" data-testid="evaluation-prompts-methods">
+      {methods.map(({ config, index }) => (
+        <Collapsible
+          key={`${config.id ?? ''}-${index}`}
+          title={methodName(config)}
+          badge={
+            config.enabled === false
+              ? t('project.prompts.evaluation.disabled')
+              : undefined
+          }
+          bodyClassName="space-y-3"
+        >
+          {renderMethodPrompts(config, index)}
+        </Collapsible>
+      ))}
+    </div>
+  )
+}
 
-      <div>
-        <h3 className="mb-1 text-sm font-semibold text-zinc-900 dark:text-white">
-          {t('project.prompts.templates.title')}
-        </h3>
-        <p className="mb-3 text-xs text-zinc-500 dark:text-zinc-400">
-          {t('project.prompts.templates.help')}
-        </p>
-        <div className="space-y-3" data-testid="evaluation-prompts-templates">
-          {Object.entries(DEFAULT_PROMPT_TEMPLATES).map(([key, tpl]) => (
-            <Collapsible
-              key={key}
-              title={answerTypeName(key)}
-              bodyClassName="space-y-3"
-            >
-              <PromptText
-                label={t('generation.prompts.system')}
-                value={JUDGE_SYSTEM_PROMPT}
-              />
-              <PromptText
-                label={t('project.prompts.evaluation.prompt')}
-                value={tpl.template}
-              />
-            </Collapsible>
-          ))}
-          <Collapsible
-            title={t('project.prompts.evaluation.sourceFallback')}
-            bodyClassName="space-y-3"
-          >
-            <PromptText
-              label={t('generation.prompts.system')}
-              value={JUDGE_SYSTEM_PROMPT}
-            />
-            <PromptText
-              label={t('project.prompts.evaluation.prompt')}
-              value={JUDGE_FALLBACK_PROMPT_TEMPLATE}
-            />
-          </Collapsible>
-        </div>
-      </div>
+function useAnswerTypeName() {
+  const { t } = useI18n()
+  return (answerType: string) => {
+    const tpl = LLM_JUDGE_TEMPLATES[answerType]
+    return tpl ? t(tpl.nameKey) : answerType
+  }
+}
+
+/** The judge's default templates per answer type and the general fallback,
+ *  read-only: what a method without its own template grades with. */
+export function JudgeDefaultTemplates() {
+  const { t } = useI18n()
+  const answerTypeName = useAnswerTypeName()
+  return (
+    <div className="space-y-3" data-testid="evaluation-prompts-templates">
+      {Object.entries(DEFAULT_PROMPT_TEMPLATES).map(([key, tpl]) => (
+        <Collapsible
+          key={key}
+          title={answerTypeName(key)}
+          bodyClassName="space-y-3"
+        >
+          <PromptText
+            label={t('generation.prompts.system')}
+            value={JUDGE_SYSTEM_PROMPT}
+          />
+          <PromptText
+            label={t('project.prompts.evaluation.prompt')}
+            value={tpl.template}
+          />
+        </Collapsible>
+      ))}
+      <Collapsible
+        title={t('project.prompts.evaluation.sourceFallback')}
+        bodyClassName="space-y-3"
+      >
+        <PromptText
+          label={t('generation.prompts.system')}
+          value={JUDGE_SYSTEM_PROMPT}
+        />
+        <PromptText
+          label={t('project.prompts.evaluation.prompt')}
+          value={JUDGE_FALLBACK_PROMPT_TEMPLATE}
+        />
+      </Collapsible>
     </div>
   )
 }

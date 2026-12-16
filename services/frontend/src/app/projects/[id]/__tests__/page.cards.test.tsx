@@ -373,6 +373,183 @@ describe('ProjectDetailPage — 4-card structure', () => {
     ).not.toBeInTheDocument()
   })
 
+  const renderWith = (overrides: Record<string, unknown>) => {
+    const updateProject = jest.fn().mockResolvedValue({})
+    ;(useProjectStore as jest.Mock).mockReturnValue({
+      currentProject: { ...mockProject, ...overrides },
+      loading: false,
+      fetchProject: jest.fn(),
+      updateProject,
+      deleteProject: jest.fn().mockResolvedValue({}),
+    })
+    render(
+      <ProjectDetailPage
+        params={Promise.resolve({ id: 'test-project-123' })}
+      />,
+    )
+    return { updateProject }
+  }
+
+  describe('questionnaires visibility', () => {
+    it('hides the Fragebögen card unless switched on', async () => {
+      renderWith({})
+      await screen.findByText('project.annotationConfiguration.title')
+      expect(
+        screen.queryByText('questionnaires.card.title'),
+      ).not.toBeInTheDocument()
+    })
+
+    it('shows the Fragebögen card when enable_questionnaires is on', async () => {
+      renderWith({ enable_questionnaires: true })
+      expect(
+        await screen.findByText('questionnaires.card.title'),
+      ).toBeInTheDocument()
+    })
+
+    it('keeps it hidden with annotation off', async () => {
+      renderWith({ enable_questionnaires: true, enable_annotation: false })
+      await screen.findByText('project.generationConfiguration.title')
+      expect(
+        screen.queryByText('questionnaires.card.title'),
+      ).not.toBeInTheDocument()
+    })
+
+    it('offers the switch in Sichtbarkeit der Bereiche and saves only it', async () => {
+      const { updateProject } = renderWith({})
+      fireEvent.click(await screen.findByText('project.settings.title'))
+      fireEvent.click(
+        screen.getByText('project.settings.featureVisibility.title'),
+      )
+      const box = screen.getByLabelText(
+        'questionnaires.card.title',
+      ) as HTMLInputElement
+      expect(box.checked).toBe(false)
+      fireEvent.click(box)
+      await waitFor(
+        () =>
+          expect(updateProject).toHaveBeenCalledWith('test-project-123', {
+            enable_questionnaires: true,
+          }),
+        { timeout: 3000 },
+      )
+    })
+  })
+
+  describe('quick actions follow the section visibility', () => {
+    it('shows Generierung and Evaluierungen while their sections show', async () => {
+      renderWith({})
+      expect(
+        await screen.findByText('project.quickActions.generation'),
+      ).toBeInTheDocument()
+      expect(
+        screen.getByText('project.quickActions.evaluations'),
+      ).toBeInTheDocument()
+    })
+
+    it('hides Generierung with the generation section', async () => {
+      renderWith({ enable_generation: false })
+      await screen.findByText('project.quickActions.evaluations')
+      expect(
+        screen.queryByText('project.quickActions.generation'),
+      ).not.toBeInTheDocument()
+    })
+
+    it('hides Evaluierungen with the evaluation section', async () => {
+      renderWith({ enable_evaluation: false })
+      await screen.findByText('project.quickActions.generation')
+      expect(
+        screen.queryByText('project.quickActions.evaluations'),
+      ).not.toBeInTheDocument()
+    })
+  })
+
+  describe('Prompts card', () => {
+    it('has no intro text and groups the prompts by section', async () => {
+      renderWith({})
+      fireEvent.click(await screen.findByText('project.prompts.title'))
+      expect(screen.queryByText('project.prompts.help')).not.toBeInTheDocument()
+      expect(
+        screen.getByTestId('prompt-structures-manager'),
+      ).toBeInTheDocument()
+      expect(
+        screen.getByText('project.prompts.evaluation.title'),
+      ).toBeInTheDocument()
+      expect(
+        screen.getByText('project.prompts.templates.title'),
+      ).toBeInTheDocument()
+    })
+
+    it('leaves out the generation prompts while generation is hidden', async () => {
+      renderWith({ enable_generation: false })
+      fireEvent.click(await screen.findByText('project.prompts.title'))
+      expect(
+        screen.queryByTestId('prompt-structures-manager'),
+      ).not.toBeInTheDocument()
+      expect(
+        screen.getByText('project.prompts.evaluation.title'),
+      ).toBeInTheDocument()
+    })
+
+    it('leaves out the evaluation prompts while evaluation is hidden', async () => {
+      renderWith({ enable_evaluation: false })
+      fireEvent.click(await screen.findByText('project.prompts.title'))
+      expect(
+        screen.getByTestId('prompt-structures-manager'),
+      ).toBeInTheDocument()
+      expect(
+        screen.queryByText('project.prompts.evaluation.title'),
+      ).not.toBeInTheDocument()
+      expect(
+        screen.queryByText('project.prompts.templates.title'),
+      ).not.toBeInTheDocument()
+    })
+
+    it('is hidden when neither generation nor evaluation shows', async () => {
+      renderWith({ enable_generation: false, enable_evaluation: false })
+      await screen.findByText('project.annotationConfiguration.title')
+      expect(
+        screen.queryByText('project.prompts.title'),
+      ).not.toBeInTheDocument()
+    })
+  })
+
+  describe('grading sheets slot', () => {
+    afterEach(() => {
+      const { registerSlot } = jest.requireActual('@/lib/extensions/slots')
+      registerSlot('project-evaluation-rubric-section', (() => null) as any)
+    })
+
+    it('renders the slot in the evaluation card with the project', async () => {
+      const { registerSlot } = jest.requireActual('@/lib/extensions/slots')
+      registerSlot(
+        'project-evaluation-rubric-section',
+        ({ project, projectId }: any) => (
+          <div>{`sheets ${project.id} ${projectId}`}</div>
+        ),
+      )
+      renderWith({})
+      fireEvent.click(await screen.findByText('project.evaluation.title'))
+      expect(
+        await screen.findByTestId('project-evaluation-rubric-section'),
+      ).toHaveTextContent('sheets test-project-123 test-project-123')
+    })
+
+    it('is not rendered for viewers without edit rights', async () => {
+      const { registerSlot } = jest.requireActual('@/lib/extensions/slots')
+      registerSlot('project-evaluation-rubric-section', () => <div>sheets</div>)
+      ;(useAuth as jest.Mock).mockReturnValue({
+        user: { ...mockUser, is_superadmin: false },
+        currentOrganization: null,
+      })
+      renderWith({ effective_role: 'ANNOTATOR' })
+      const card = await screen.findByText('project.evaluation.title')
+      fireEvent.click(card)
+      expect(
+        screen.queryByTestId('project-evaluation-rubric-section'),
+      ).not.toBeInTheDocument()
+    })
+  })
+
   it('triggers fetchProject on mount', async () => {
     const fetchProject = jest.fn()
     ;(useProjectStore as jest.Mock).mockReturnValue({

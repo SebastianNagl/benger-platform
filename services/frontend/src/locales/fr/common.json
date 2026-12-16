@@ -877,11 +877,7 @@
       "invalidJson": "JSON invalide dans la configuration de la structure",
       "missingPrompts": "La structure doit comporter au moins system_prompt ou instruction_prompt",
       "saveFailed": "Impossible d'enregistrer la structure",
-      "deleteFailed": "Impossible de supprimer la structure",
-      "activeTooltip": "Active",
-      "inactiveTooltip": "Inactive",
-      "editTooltip": "Modifier",
-      "deleteTooltip": "Supprimer"
+      "deleteFailed": "Impossible de supprimer la structure"
     },
     "wizard": {
       "projectCreatedWithTasks": "Projet créé avec succès, {count} tâches importées !",
@@ -1040,13 +1036,8 @@
     "promptStructures": {
       "title": "Structures de prompt",
       "notConfigured": "Non configurées",
-      "activeStatus": "{active} actives / {total} au total",
-      "activeStatusSingle": "{active} active / {total} au total",
-      "addStructure": "Ajouter une structure",
       "createFirstStructure": "Créer la première structure",
       "noStructuresYet": "Aucune structure de prompt configurée pour l'instant. Créez votre première structure pour définir différentes stratégies de prompting pour la génération.",
-      "active": "Active",
-      "referencesFields": "Fait référence aux champs :",
       "addPromptStructure": "Ajouter une structure de prompt",
       "editPromptStructure": "Modifier la structure de prompt",
       "structureKey": "Clé de structure",
@@ -1083,14 +1074,23 @@
     },
     "prompts": {
       "title": "Prompts",
-      "help": "Tous les prompts de ce projet au même endroit : les prompts système et d'instruction de la génération, les prompts des méthodes d'évaluation et les modèles par défaut auxquels le juge LLM a recours.",
-      "showPrompts": "Afficher les prompts",
-      "hidePrompts": "Masquer les prompts",
       "empty": "(vide)",
       "noStructures": "Aucune structure de prompt n'est configurée pour ce projet.",
+      "generation": {
+        "title": "Génération",
+        "none": "Aucun prompt",
+        "usedStatus": "{active} sur {total} utilisés",
+        "used": "Utilisé",
+        "add": "Ajouter un prompt",
+        "useForGeneration": "Utiliser pour la génération",
+        "edit": "Modifier",
+        "editAdvanced": "Modifier en JSON",
+        "save": "Enregistrer",
+        "editHint": "Vous modifiez ici les textes des prompts. Les correspondances de champs et le format de réponse se modifient via « Modifier en JSON ».",
+        "fields": "Champs utilisés : {fields}"
+      },
       "evaluation": {
-        "title": "Prompts d'évaluation",
-        "help": "Pour chaque méthode de juge LLM configurée, le prompt avec lequel elle évalue. Les espaces réservés entre accolades sont remplacés pour chaque tâche au moment de l'évaluation.",
+        "title": "Évaluation",
         "prompt": "Prompt d'évaluation",
         "sourceCustom": "Modèle personnalisé",
         "sourceAnswerType": "Modèle par défaut pour {type}",
@@ -1102,7 +1102,10 @@
         "useDefault": "Utiliser le modèle par défaut",
         "apply": "Appliquer",
         "cancel": "Annuler",
-        "editHint": "La modification est enregistrée automatiquement avec la configuration de l'évaluation et s'applique à la prochaine évaluation."
+        "editHint": "La modification est enregistrée automatiquement avec la configuration de l'évaluation et s'applique à la prochaine évaluation.",
+        "none": "Aucune méthode",
+        "countOne": "1 méthode",
+        "countMany": "{count} méthodes"
       },
       "templates": {
         "title": "Modèles par défaut",

@@ -50,6 +50,12 @@ jest.mock('@/lib/api/client', () => ({
   },
 }))
 
+// The field list of the modal fetches through an API module this test does
+// not mock; it is not part of what these tests check.
+jest.mock('@/components/shared/TaskFieldReferencePanel', () => ({
+  TaskFieldReferencePanel: () => <div data-testid="task-field-reference" />,
+}))
+
 jest.mock('../GenerationStructureEditor', () => ({
   GenerationStructureEditor: ({
     initialConfig,
@@ -73,6 +79,35 @@ jest.mock('../GenerationStructureEditor', () => ({
     </div>
   ),
 }))
+
+const LOADING = 'Loading prompt structures...'
+
+/** Waits for the first load to finish. */
+const waitLoaded = async () => {
+  await waitFor(() => {
+    expect(screen.queryByText(LOADING)).not.toBeInTheDocument()
+  })
+}
+
+/** Opens the "Generation" sub-section after the first load. */
+const openSection = async () => {
+  await waitLoaded()
+  await userEvent.click(screen.getByRole('button', { name: /Generation/ }))
+}
+
+/** Opens the collapsible entry of one structure and returns it. */
+const openEntry = async (key: string) => {
+  await userEvent.click(screen.getByTestId(`prompt-structure-${key}-toggle`))
+  return screen.getByTestId(`prompt-structure-${key}`)
+}
+
+/** The delete confirmation dialog (its backdrop). */
+const deleteDialog = async () => {
+  const title = await screen.findByText('Delete Prompt Structure')
+  const backdrop = title.closest('.fixed') as HTMLElement
+  expect(backdrop).not.toBeNull()
+  return backdrop
+}
 
 describe('PromptStructuresManager', () => {
   const mockProjectId = 'test-project-123'
@@ -109,51 +144,40 @@ describe('PromptStructuresManager', () => {
 
   beforeEach(() => {
     jest.clearAllMocks()
+    setMockFeatureFlags({})
     ;(apiClient.get as jest.Mock).mockResolvedValue(mockStructures)
     ;(apiClient.getProject as jest.Mock).mockResolvedValue(mockProject)
   })
 
   describe('Manager Rendering', () => {
-    it('should show loading state initially', () => {
+    it('should show loading state initially', async () => {
       render(<PromptStructuresManager projectId={mockProjectId} />)
-      expect(
-        screen.getByText('Loading prompt structures...'),
-      ).toBeInTheDocument()
+      expect(screen.getByText(LOADING)).toBeInTheDocument()
+      await waitLoaded()
     })
 
     it('should render collapsed by default', async () => {
       render(<PromptStructuresManager projectId={mockProjectId} />)
+      await waitLoaded()
 
-      await waitFor(() => {
-        expect(
-          screen.queryByText('Loading prompt structures...'),
-        ).not.toBeInTheDocument()
-      })
-
-      expect(screen.getByText('Prompt Structures')).toBeInTheDocument()
-      expect(screen.getByText('1 active / 2 total')).toBeInTheDocument()
+      expect(screen.getByText('Generation')).toBeInTheDocument()
+      expect(screen.getByText('1 of 2 used')).toBeInTheDocument()
       expect(screen.queryByText('Legal Analysis')).not.toBeInTheDocument()
     })
 
     it('should expand to show structures when clicked', async () => {
       render(<PromptStructuresManager projectId={mockProjectId} />)
-
-      await waitFor(() => {
-        expect(
-          screen.queryByText('Loading prompt structures...'),
-        ).not.toBeInTheDocument()
-      })
-
-      const headerButton = screen.getByRole('button', {
-        name: /Prompt Structures/i,
-      })
-      await userEvent.click(headerButton)
+      await openSection()
 
       expect(screen.getByText('Legal Analysis')).toBeInTheDocument()
       expect(screen.getByText('Simple Q&A')).toBeInTheDocument()
+      // The entries themselves start closed.
+      expect(
+        screen.queryByTestId('prompt-structure-texts-legal-analysis'),
+      ).not.toBeInTheDocument()
     })
 
-    it('should show "Not configured" when no structures exist', async () => {
+    it('should show "No prompts" when no structures exist', async () => {
       ;(apiClient.get as jest.Mock).mockResolvedValue({})
       ;(apiClient.getProject as jest.Mock).mockResolvedValue({
         id: mockProjectId,
@@ -163,14 +187,9 @@ describe('PromptStructuresManager', () => {
       })
 
       render(<PromptStructuresManager projectId={mockProjectId} />)
+      await waitLoaded()
 
-      await waitFor(() => {
-        expect(
-          screen.queryByText('Loading prompt structures...'),
-        ).not.toBeInTheDocument()
-      })
-
-      expect(screen.getByText('Not configured')).toBeInTheDocument()
+      expect(screen.getByText('No prompts')).toBeInTheDocument()
     })
 
     it('should show empty state when expanded with no structures', async () => {
@@ -183,17 +202,7 @@ describe('PromptStructuresManager', () => {
       })
 
       render(<PromptStructuresManager projectId={mockProjectId} />)
-
-      await waitFor(() => {
-        expect(
-          screen.queryByText('Loading prompt structures...'),
-        ).not.toBeInTheDocument()
-      })
-
-      const headerButton = screen.getByRole('button', {
-        name: /Prompt Structures/i,
-      })
-      await userEvent.click(headerButton)
+      await openSection()
 
       expect(
         screen.getByText(/No prompt structures configured yet/i),
@@ -205,40 +214,32 @@ describe('PromptStructuresManager', () => {
 
     it('should display structure details correctly', async () => {
       render(<PromptStructuresManager projectId={mockProjectId} />)
+      await openSection()
 
-      await waitFor(() => {
-        expect(
-          screen.queryByText('Loading prompt structures...'),
-        ).not.toBeInTheDocument()
-      })
+      const legal = screen.getByTestId('prompt-structure-legal-analysis')
+      const legalToggle = screen.getByTestId(
+        'prompt-structure-legal-analysis-toggle',
+      )
+      expect(
+        within(legalToggle).getByText('Legal Analysis'),
+      ).toBeInTheDocument()
+      expect(within(legalToggle).getByText('Used')).toBeInTheDocument()
+      expect(
+        within(legal).getByText('Analyze legal documents'),
+      ).toBeInTheDocument()
 
-      const headerButton = screen.getByRole('button', {
-        name: /Prompt Structures/i,
-      })
-      await userEvent.click(headerButton)
-
-      expect(screen.getByText('Legal Analysis')).toBeInTheDocument()
-      expect(screen.getByText('Analyze legal documents')).toBeInTheDocument()
-      expect(screen.getByText('legal-analysis')).toBeInTheDocument()
-      expect(screen.getByText('Active')).toBeInTheDocument()
+      // The inactive structure carries no "Used" badge.
+      const qaToggle = screen.getByTestId('prompt-structure-simple-qa-toggle')
+      expect(within(qaToggle).getByText('Simple Q&A')).toBeInTheDocument()
+      expect(within(qaToggle).queryByText('Used')).not.toBeInTheDocument()
     })
 
-    it('should show Add Structure button when expanded', async () => {
+    it('should show Add prompt button when expanded', async () => {
       render(<PromptStructuresManager projectId={mockProjectId} />)
-
-      await waitFor(() => {
-        expect(
-          screen.queryByText('Loading prompt structures...'),
-        ).not.toBeInTheDocument()
-      })
-
-      const headerButton = screen.getByRole('button', {
-        name: /Prompt Structures/i,
-      })
-      await userEvent.click(headerButton)
+      await openSection()
 
       expect(
-        screen.getByRole('button', { name: /Add Structure/i }),
+        screen.getByRole('button', { name: /Add prompt/i }),
       ).toBeInTheDocument()
     })
   })
@@ -248,25 +249,13 @@ describe('PromptStructuresManager', () => {
       ;(apiClient.put as jest.Mock).mockResolvedValue({})
 
       render(<PromptStructuresManager projectId={mockProjectId} />)
+      await openSection()
 
-      await waitFor(() => {
-        expect(
-          screen.queryByText('Loading prompt structures...'),
-        ).not.toBeInTheDocument()
+      // Simple Q&A is not active; turn it on.
+      const entry = await openEntry('simple-qa')
+      const checkbox = within(entry).getByRole('checkbox', {
+        name: 'Use for generation',
       })
-
-      const headerButton = screen.getByRole('button', {
-        name: /Prompt Structures/i,
-      })
-      await userEvent.click(headerButton)
-
-      // Find the Simple Q&A card (which is not active) and toggle it
-      const simpleQaCard = screen
-        .getByText('Simple Q&A')
-        .closest('[class*="p-4"]')
-      expect(simpleQaCard).toBeInTheDocument()
-
-      const checkbox = within(simpleQaCard!).getByRole('checkbox')
       expect(checkbox).not.toBeChecked()
 
       await userEvent.click(checkbox)
@@ -277,6 +266,8 @@ describe('PromptStructuresManager', () => {
           ['legal-analysis', 'simple-qa'],
         )
       })
+      expect(checkbox).toBeChecked()
+      expect(screen.getByText('2 of 2 used')).toBeInTheDocument()
     })
 
     it('should handle toggle errors and revert state', async () => {
@@ -285,26 +276,25 @@ describe('PromptStructuresManager', () => {
       )
 
       render(<PromptStructuresManager projectId={mockProjectId} />)
+      await openSection()
 
-      await waitFor(() => {
-        expect(
-          screen.queryByText('Loading prompt structures...'),
-        ).not.toBeInTheDocument()
+      const entry = await openEntry('legal-analysis')
+      const checkbox = within(entry).getByRole('checkbox', {
+        name: 'Use for generation',
       })
-
-      const headerButton = screen.getByRole('button', {
-        name: /Prompt Structures/i,
-      })
-      await userEvent.click(headerButton)
-
-      const checkboxes = screen.getAllByRole('checkbox')
-      await userEvent.click(checkboxes[0])
+      expect(checkbox).toBeChecked()
+      await userEvent.click(checkbox)
 
       await waitFor(() => {
         expect(
           screen.getByText('Failed to update active structures'),
         ).toBeInTheDocument()
       })
+      expect(apiClient.put).toHaveBeenCalledWith(
+        `/projects/${mockProjectId}/generation-config/structures`,
+        [],
+      )
+      expect(checkbox).toBeChecked()
     })
 
     it('should call onStructuresChange callback after toggle', async () => {
@@ -317,20 +307,10 @@ describe('PromptStructuresManager', () => {
           onStructuresChange={onStructuresChange}
         />,
       )
+      await openSection()
 
-      await waitFor(() => {
-        expect(
-          screen.queryByText('Loading prompt structures...'),
-        ).not.toBeInTheDocument()
-      })
-
-      const headerButton = screen.getByRole('button', {
-        name: /Prompt Structures/i,
-      })
-      await userEvent.click(headerButton)
-
-      const checkboxes = screen.getAllByRole('checkbox')
-      await userEvent.click(checkboxes[0])
+      const entry = await openEntry('legal-analysis')
+      await userEvent.click(within(entry).getByRole('checkbox'))
 
       await waitFor(() => {
         expect(onStructuresChange).toHaveBeenCalled()
@@ -339,22 +319,14 @@ describe('PromptStructuresManager', () => {
   })
 
   describe('Add Structure Modal', () => {
-    it('should open add modal when Add Structure button is clicked', async () => {
+    const openAddModal = async () => {
+      await openSection()
+      await userEvent.click(screen.getByRole('button', { name: /Add prompt/i }))
+    }
+
+    it('should open add modal when Add prompt button is clicked', async () => {
       render(<PromptStructuresManager projectId={mockProjectId} />)
-
-      await waitFor(() => {
-        expect(
-          screen.queryByText('Loading prompt structures...'),
-        ).not.toBeInTheDocument()
-      })
-
-      const headerButton = screen.getByRole('button', {
-        name: /Prompt Structures/i,
-      })
-      await userEvent.click(headerButton)
-
-      const addButton = screen.getByRole('button', { name: /Add Structure/i })
-      await userEvent.click(addButton)
+      await openAddModal()
 
       expect(screen.getByText('Add Prompt Structure')).toBeInTheDocument()
       expect(screen.getByLabelText('Structure Key')).toBeInTheDocument()
@@ -363,25 +335,11 @@ describe('PromptStructuresManager', () => {
 
     it('should validate required fields in add modal', async () => {
       render(<PromptStructuresManager projectId={mockProjectId} />)
+      await openAddModal()
 
-      await waitFor(() => {
-        expect(
-          screen.queryByText('Loading prompt structures...'),
-        ).not.toBeInTheDocument()
-      })
-
-      const headerButton = screen.getByRole('button', {
-        name: /Prompt Structures/i,
-      })
-      await userEvent.click(headerButton)
-
-      const addButton = screen.getByRole('button', { name: /Add Structure/i })
-      await userEvent.click(addButton)
-
-      const createButton = screen.getByRole('button', {
-        name: /Create Structure/i,
-      })
-      await userEvent.click(createButton)
+      await userEvent.click(
+        screen.getByRole('button', { name: /Create Structure/i }),
+      )
 
       await waitFor(() => {
         expect(screen.getByText('Name is required')).toBeInTheDocument()
@@ -390,20 +348,7 @@ describe('PromptStructuresManager', () => {
 
     it('should validate structure key format', async () => {
       render(<PromptStructuresManager projectId={mockProjectId} />)
-
-      await waitFor(() => {
-        expect(
-          screen.queryByText('Loading prompt structures...'),
-        ).not.toBeInTheDocument()
-      })
-
-      const headerButton = screen.getByRole('button', {
-        name: /Prompt Structures/i,
-      })
-      await userEvent.click(headerButton)
-
-      const addButton = screen.getByRole('button', { name: /Add Structure/i })
-      await userEvent.click(addButton)
+      await openAddModal()
 
       const keyInput = screen.getByLabelText('Structure Key')
       const nameInput = screen.getByLabelText('Name')
@@ -416,10 +361,9 @@ describe('PromptStructuresManager', () => {
         '{"system_prompt": "test", "instruction_prompt": "test"}',
       )
 
-      const createButton = screen.getByRole('button', {
-        name: /Create Structure/i,
-      })
-      await userEvent.click(createButton)
+      await userEvent.click(
+        screen.getByRole('button', { name: /Create Structure/i }),
+      )
 
       await waitFor(() => {
         expect(
@@ -432,20 +376,7 @@ describe('PromptStructuresManager', () => {
 
     it('should validate duplicate structure keys', async () => {
       render(<PromptStructuresManager projectId={mockProjectId} />)
-
-      await waitFor(() => {
-        expect(
-          screen.queryByText('Loading prompt structures...'),
-        ).not.toBeInTheDocument()
-      })
-
-      const headerButton = screen.getByRole('button', {
-        name: /Prompt Structures/i,
-      })
-      await userEvent.click(headerButton)
-
-      const addButton = screen.getByRole('button', { name: /Add Structure/i })
-      await userEvent.click(addButton)
+      await openAddModal()
 
       const keyInput = screen.getByLabelText('Structure Key')
       const nameInput = screen.getByLabelText('Name')
@@ -458,10 +389,9 @@ describe('PromptStructuresManager', () => {
         '{"system_prompt": "test", "instruction_prompt": "test"}',
       )
 
-      const createButton = screen.getByRole('button', {
-        name: /Create Structure/i,
-      })
-      await userEvent.click(createButton)
+      await userEvent.click(
+        screen.getByRole('button', { name: /Create Structure/i }),
+      )
 
       await waitFor(() => {
         expect(
@@ -472,20 +402,7 @@ describe('PromptStructuresManager', () => {
 
     it('should validate JSON in structure configuration', async () => {
       render(<PromptStructuresManager projectId={mockProjectId} />)
-
-      await waitFor(() => {
-        expect(
-          screen.queryByText('Loading prompt structures...'),
-        ).not.toBeInTheDocument()
-      })
-
-      const headerButton = screen.getByRole('button', {
-        name: /Prompt Structures/i,
-      })
-      await userEvent.click(headerButton)
-
-      const addButton = screen.getByRole('button', { name: /Add Structure/i })
-      await userEvent.click(addButton)
+      await openAddModal()
 
       const keyInput = screen.getByLabelText('Structure Key')
       const nameInput = screen.getByLabelText('Name')
@@ -496,10 +413,9 @@ describe('PromptStructuresManager', () => {
       await userEvent.click(configTextarea)
       await userEvent.paste('invalid json')
 
-      const createButton = screen.getByRole('button', {
-        name: /Create Structure/i,
-      })
-      await userEvent.click(createButton)
+      await userEvent.click(
+        screen.getByRole('button', { name: /Create Structure/i }),
+      )
 
       await waitFor(() => {
         expect(
@@ -510,20 +426,7 @@ describe('PromptStructuresManager', () => {
 
     it('should validate that at least one prompt is defined', async () => {
       render(<PromptStructuresManager projectId={mockProjectId} />)
-
-      await waitFor(() => {
-        expect(
-          screen.queryByText('Loading prompt structures...'),
-        ).not.toBeInTheDocument()
-      })
-
-      const headerButton = screen.getByRole('button', {
-        name: /Prompt Structures/i,
-      })
-      await userEvent.click(headerButton)
-
-      const addButton = screen.getByRole('button', { name: /Add Structure/i })
-      await userEvent.click(addButton)
+      await openAddModal()
 
       const keyInput = screen.getByLabelText('Structure Key')
       const nameInput = screen.getByLabelText('Name')
@@ -534,10 +437,9 @@ describe('PromptStructuresManager', () => {
       await userEvent.click(configTextarea)
       await userEvent.paste('{"evaluation_prompt": "test"}')
 
-      const createButton = screen.getByRole('button', {
-        name: /Create Structure/i,
-      })
-      await userEvent.click(createButton)
+      await userEvent.click(
+        screen.getByRole('button', { name: /Create Structure/i }),
+      )
 
       await waitFor(() => {
         expect(
@@ -563,23 +465,9 @@ describe('PromptStructuresManager', () => {
             evaluation_prompt: null,
           },
         })
-      ;(apiClient.getProject as jest.Mock).mockResolvedValue(mockProject)
 
       render(<PromptStructuresManager projectId={mockProjectId} />)
-
-      await waitFor(() => {
-        expect(
-          screen.queryByText('Loading prompt structures...'),
-        ).not.toBeInTheDocument()
-      })
-
-      const headerButton = screen.getByRole('button', {
-        name: /Prompt Structures/i,
-      })
-      await userEvent.click(headerButton)
-
-      const addButton = screen.getByRole('button', { name: /Add Structure/i })
-      await userEvent.click(addButton)
+      await openAddModal()
 
       const keyInput = screen.getByLabelText('Structure Key')
       const nameInput = screen.getByLabelText('Name')
@@ -595,10 +483,9 @@ describe('PromptStructuresManager', () => {
         '{"system_prompt": "test", "instruction_prompt": "test"}',
       )
 
-      const createButton = screen.getByRole('button', {
-        name: /Create Structure/i,
-      })
-      await userEvent.click(createButton)
+      await userEvent.click(
+        screen.getByRole('button', { name: /Create Structure/i }),
+      )
 
       await waitFor(() => {
         expect(apiClient.put).toHaveBeenCalledWith(
@@ -611,29 +498,19 @@ describe('PromptStructuresManager', () => {
           }),
         )
       })
+      expect(
+        await screen.findByTestId('prompt-structure-new-structure'),
+      ).toBeInTheDocument()
+      expect(screen.queryByText('Add Prompt Structure')).not.toBeInTheDocument()
     })
 
     it('should close modal on cancel', async () => {
       render(<PromptStructuresManager projectId={mockProjectId} />)
-
-      await waitFor(() => {
-        expect(
-          screen.queryByText('Loading prompt structures...'),
-        ).not.toBeInTheDocument()
-      })
-
-      const headerButton = screen.getByRole('button', {
-        name: /Prompt Structures/i,
-      })
-      await userEvent.click(headerButton)
-
-      const addButton = screen.getByRole('button', { name: /Add Structure/i })
-      await userEvent.click(addButton)
+      await openAddModal()
 
       expect(screen.getByText('Add Prompt Structure')).toBeInTheDocument()
 
-      const cancelButton = screen.getByRole('button', { name: /Cancel/i })
-      await userEvent.click(cancelButton)
+      await userEvent.click(screen.getByRole('button', { name: /Cancel/i }))
 
       await waitFor(() => {
         expect(
@@ -644,34 +521,29 @@ describe('PromptStructuresManager', () => {
   })
 
   describe('Edit Structure Modal', () => {
-    it('should open edit modal when edit button is clicked', async () => {
-      render(<PromptStructuresManager projectId={mockProjectId} />)
-
-      await waitFor(() => {
-        expect(
-          screen.queryByText('Loading prompt structures...'),
-        ).not.toBeInTheDocument()
-      })
-
-      const headerButton = screen.getByRole('button', {
-        name: /Prompt Structures/i,
-      })
-      await userEvent.click(headerButton)
-
-      // Find the Legal Analysis card and click its edit button
-      const legalAnalysisCard = screen
-        .getByText('Legal Analysis')
-        .closest('[class*="p-4"]')
-      expect(legalAnalysisCard).toBeInTheDocument()
-
-      await userEvent.click(within(legalAnalysisCard!).getByTitle('Edit'))
-
+    const openJsonEditor = async (key: string) => {
+      const entry = await openEntry(key)
+      await userEvent.click(
+        within(entry).getByRole('button', { name: 'Edit as JSON' }),
+      )
       await waitFor(() => {
         expect(screen.getByText('Edit Prompt Structure')).toBeInTheDocument()
       })
+    }
+
+    it('should open edit modal when Edit as JSON is clicked', async () => {
+      render(<PromptStructuresManager projectId={mockProjectId} />)
+      await openSection()
+      await openJsonEditor('legal-analysis')
 
       expect(screen.getByDisplayValue('Legal Analysis')).toBeInTheDocument()
       expect(screen.queryByLabelText('Structure Key')).not.toBeInTheDocument()
+      const config = JSON.parse(
+        (screen.getByTestId('structure-config-textarea') as HTMLTextAreaElement)
+          .value,
+      )
+      expect(config.system_prompt).toBe('You are a legal expert')
+      expect(config.instruction_prompt).toBe('$question')
     })
 
     it('should successfully update an existing structure', async () => {
@@ -685,39 +557,18 @@ describe('PromptStructuresManager', () => {
             name: 'Updated Legal Analysis',
           },
         })
-      ;(apiClient.getProject as jest.Mock).mockResolvedValue(mockProject)
 
       render(<PromptStructuresManager projectId={mockProjectId} />)
-
-      await waitFor(() => {
-        expect(
-          screen.queryByText('Loading prompt structures...'),
-        ).not.toBeInTheDocument()
-      })
-
-      const headerButton = screen.getByRole('button', {
-        name: /Prompt Structures/i,
-      })
-      await userEvent.click(headerButton)
-
-      // Find the Legal Analysis card and click its edit button
-      const legalAnalysisCard = screen
-        .getByText('Legal Analysis')
-        .closest('[class*="p-4"]')
-      await userEvent.click(within(legalAnalysisCard!).getByTitle('Edit'))
-
-      await waitFor(() => {
-        expect(screen.getByText('Edit Prompt Structure')).toBeInTheDocument()
-      })
+      await openSection()
+      await openJsonEditor('legal-analysis')
 
       const nameInput = screen.getByDisplayValue('Legal Analysis')
       await userEvent.clear(nameInput)
       await userEvent.type(nameInput, 'Updated Legal Analysis')
 
-      const updateButton = screen.getByRole('button', {
-        name: /Update Structure/i,
-      })
-      await userEvent.click(updateButton)
+      await userEvent.click(
+        screen.getByRole('button', { name: /Update Structure/i }),
+      )
 
       await waitFor(() => {
         expect(apiClient.put).toHaveBeenCalledWith(
@@ -736,34 +587,12 @@ describe('PromptStructuresManager', () => {
       })
 
       render(<PromptStructuresManager projectId={mockProjectId} />)
+      await openSection()
+      await openJsonEditor('legal-analysis')
 
-      await waitFor(() => {
-        expect(
-          screen.queryByText('Loading prompt structures...'),
-        ).not.toBeInTheDocument()
-      })
-
-      const headerButton = screen.getByRole('button', {
-        name: /Prompt Structures/i,
-      })
-      await userEvent.click(headerButton)
-
-      // Find the Legal Analysis card and click its edit button
-      const legalAnalysisCard = screen
-        .getByText('Legal Analysis')
-        .closest('[class*="p-4"]')
-      expect(legalAnalysisCard).toBeInTheDocument()
-
-      await userEvent.click(within(legalAnalysisCard!).getByTitle('Edit'))
-
-      await waitFor(() => {
-        expect(screen.getByText('Edit Prompt Structure')).toBeInTheDocument()
-      })
-
-      const updateButton = screen.getByRole('button', {
-        name: /Update Structure/i,
-      })
-      await userEvent.click(updateButton)
+      await userEvent.click(
+        screen.getByRole('button', { name: /Update Structure/i }),
+      )
 
       await waitFor(() => {
         expect(
@@ -773,39 +602,242 @@ describe('PromptStructuresManager', () => {
     })
   })
 
-  describe('Delete Structure', () => {
-    it('should open delete confirmation modal', async () => {
-      render(<PromptStructuresManager projectId={mockProjectId} />)
+  describe('Inline prompt editing', () => {
+    const startInlineEdit = async (key: string) => {
+      const entry = await openEntry(key)
+      await userEvent.click(within(entry).getByRole('button', { name: 'Edit' }))
+      return entry
+    }
 
+    const replaceText = async (field: HTMLElement, text: string) => {
+      await userEvent.clear(field)
+      if (text) {
+        await userEvent.click(field)
+        await userEvent.paste(text)
+      }
+    }
+
+    it('saves an edited plain system prompt with the full structure', async () => {
+      const onStructuresChange = jest.fn()
+      ;(apiClient.put as jest.Mock).mockResolvedValue({})
+      render(
+        <PromptStructuresManager
+          projectId={mockProjectId}
+          onStructuresChange={onStructuresChange}
+        />,
+      )
+      await openSection()
+      const entry = await startInlineEdit('legal-analysis')
+
+      const system = within(entry).getByLabelText('System Prompt')
+      expect(system).toHaveValue('You are a legal expert')
+      expect(within(entry).getByLabelText('Instruction Prompt')).toHaveValue(
+        '$question',
+      )
+      await replaceText(system, 'You are a careful judge')
+      await userEvent.click(within(entry).getByRole('button', { name: 'Save' }))
+
+      await waitFor(() => expect(apiClient.put).toHaveBeenCalledTimes(1))
+      expect(apiClient.put).toHaveBeenCalledWith(
+        `/projects/${mockProjectId}/generation-config/structures/legal-analysis`,
+        {
+          name: 'Legal Analysis',
+          description: 'Analyze legal documents',
+          system_prompt: 'You are a careful judge',
+          instruction_prompt: '$question',
+          evaluation_prompt: null,
+          exclude_from_generation: false,
+        },
+      )
+      await waitFor(() => expect(onStructuresChange).toHaveBeenCalled())
+      // Back to the read view.
       await waitFor(() => {
         expect(
-          screen.queryByText('Loading prompt structures...'),
+          screen.queryByTestId('prompt-structure-editor-legal-analysis'),
         ).not.toBeInTheDocument()
       })
+    })
 
-      const headerButton = screen.getByRole('button', {
-        name: /Prompt Structures/i,
+    it('keeps the fields of a template prompt and changes only its template', async () => {
+      ;(apiClient.put as jest.Mock).mockResolvedValue({})
+      render(<PromptStructuresManager projectId={mockProjectId} />)
+      await openSection()
+      const entry = await startInlineEdit('simple-qa')
+
+      const instruction = within(entry).getByLabelText('Instruction Prompt')
+      expect(instruction).toHaveValue('Answer: {{question}}')
+      await replaceText(instruction, 'Reply briefly to: {{question}}')
+      await userEvent.click(within(entry).getByRole('button', { name: 'Save' }))
+
+      await waitFor(() => expect(apiClient.put).toHaveBeenCalledTimes(1))
+      expect(apiClient.put).toHaveBeenCalledWith(
+        `/projects/${mockProjectId}/generation-config/structures/simple-qa`,
+        {
+          name: 'Simple Q&A',
+          description: 'Simple question answering',
+          system_prompt: 'You are a helpful assistant',
+          instruction_prompt: {
+            template: 'Reply briefly to: {{question}}',
+            fields: { question: '$question' },
+          },
+          evaluation_prompt: null,
+          exclude_from_generation: false,
+        },
+      )
+    })
+
+    it('shows the missing-prompts error and saves nothing when both prompts are cleared', async () => {
+      render(<PromptStructuresManager projectId={mockProjectId} />)
+      await openSection()
+      const entry = await startInlineEdit('legal-analysis')
+
+      await replaceText(within(entry).getByLabelText('System Prompt'), '')
+      await replaceText(within(entry).getByLabelText('Instruction Prompt'), '')
+      await userEvent.click(within(entry).getByRole('button', { name: 'Save' }))
+
+      expect(
+        await within(entry).findByText(
+          'Structure must have at least system_prompt or instruction_prompt',
+        ),
+      ).toBeInTheDocument()
+      expect(apiClient.put).not.toHaveBeenCalled()
+      // Still editing.
+      expect(
+        screen.getByTestId('prompt-structure-editor-legal-analysis'),
+      ).toBeInTheDocument()
+    })
+
+    it('saves a cleared prompt when the other one is only editable as JSON', async () => {
+      ;(apiClient.get as jest.Mock).mockResolvedValue({
+        mixed: {
+          key: 'mixed',
+          name: 'Mixed',
+          system_prompt: 'You are a judge',
+          instruction_prompt: { parts: ['$question'] },
+          evaluation_prompt: null,
+        },
       })
-      await userEvent.click(headerButton)
+      ;(apiClient.put as jest.Mock).mockResolvedValue({})
+      render(<PromptStructuresManager projectId={mockProjectId} />)
+      await openSection()
+      const entry = await startInlineEdit('mixed')
 
-      // Find delete button by searching for buttons with red styling
-      const allButtons = screen.getAllByRole('button')
-      const deleteButton = allButtons.find((button) => {
-        return button.className.includes('text-red-600')
+      await replaceText(within(entry).getByLabelText('System Prompt'), '')
+      await userEvent.click(within(entry).getByRole('button', { name: 'Save' }))
+
+      await waitFor(() =>
+        expect(apiClient.put).toHaveBeenCalledWith(
+          `/projects/${mockProjectId}/generation-config/structures/mixed`,
+          expect.objectContaining({
+            system_prompt: '',
+            instruction_prompt: { parts: ['$question'] },
+          }),
+        ),
+      )
+    })
+
+    it('restores the read view without saving on cancel', async () => {
+      render(<PromptStructuresManager projectId={mockProjectId} />)
+      await openSection()
+      const entry = await startInlineEdit('legal-analysis')
+
+      await replaceText(
+        within(entry).getByLabelText('System Prompt'),
+        'Something else',
+      )
+      await userEvent.click(
+        within(entry).getByRole('button', { name: 'Cancel' }),
+      )
+
+      expect(
+        screen.queryByTestId('prompt-structure-editor-legal-analysis'),
+      ).not.toBeInTheDocument()
+      const texts = screen.getByTestId('prompt-structure-texts-legal-analysis')
+      expect(
+        within(texts).getByText('You are a legal expert'),
+      ).toBeInTheDocument()
+      expect(
+        within(texts).queryByText('Something else'),
+      ).not.toBeInTheDocument()
+      expect(
+        within(entry).getByRole('button', { name: 'Edit' }),
+      ).toBeInTheDocument()
+      expect(apiClient.put).not.toHaveBeenCalled()
+
+      // Editing again starts from the stored text.
+      await userEvent.click(within(entry).getByRole('button', { name: 'Edit' }))
+      expect(within(entry).getByLabelText('System Prompt')).toHaveValue(
+        'You are a legal expert',
+      )
+    })
+
+    it('keeps the entry open while the list is refetched after a save', async () => {
+      ;(apiClient.put as jest.Mock).mockResolvedValue({})
+      let resolveRefetch: (value: unknown) => void = () => {}
+      ;(apiClient.get as jest.Mock)
+        .mockResolvedValueOnce(mockStructures)
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              resolveRefetch = resolve
+            }),
+        )
+
+      render(<PromptStructuresManager projectId={mockProjectId} />)
+      await openSection()
+      const entry = await startInlineEdit('legal-analysis')
+      await replaceText(
+        within(entry).getByLabelText('System Prompt'),
+        'You are a careful judge',
+      )
+      await userEvent.click(within(entry).getByRole('button', { name: 'Save' }))
+
+      // The refetch is in flight: no loading line, the entry stays open.
+      await waitFor(() => expect(apiClient.get).toHaveBeenCalledTimes(2))
+      expect(screen.queryByText(LOADING)).not.toBeInTheDocument()
+      expect(
+        screen.getByTestId('prompt-structure-legal-analysis'),
+      ).toHaveAttribute('data-open', 'true')
+
+      resolveRefetch({
+        ...mockStructures,
+        'legal-analysis': {
+          ...mockStructures['legal-analysis'],
+          system_prompt: 'You are a careful judge',
+        },
       })
 
-      if (deleteButton) {
-        await userEvent.click(deleteButton)
+      const texts = await screen.findByTestId(
+        'prompt-structure-texts-legal-analysis',
+      )
+      expect(
+        within(texts).getByText('You are a careful judge'),
+      ).toBeInTheDocument()
+      expect(
+        screen.getByTestId('prompt-structure-legal-analysis'),
+      ).toHaveAttribute('data-open', 'true')
+      expect(screen.queryByText(LOADING)).not.toBeInTheDocument()
+    })
+  })
 
-        await waitFor(() => {
-          expect(
-            screen.getByText('Delete Prompt Structure'),
-          ).toBeInTheDocument()
-          expect(
-            screen.getByText(/Are you sure you want to delete/i),
-          ).toBeInTheDocument()
-        })
-      }
+  describe('Delete Structure', () => {
+    const askDelete = async (key: string) => {
+      const entry = await openEntry(key)
+      await userEvent.click(
+        within(entry).getByRole('button', { name: 'Delete' }),
+      )
+      return deleteDialog()
+    }
+
+    it('should open delete confirmation modal', async () => {
+      render(<PromptStructuresManager projectId={mockProjectId} />)
+      await openSection()
+      const dialog = await askDelete('legal-analysis')
+
+      expect(
+        within(dialog).getByText(/Are you sure you want to delete/i),
+      ).toBeInTheDocument()
+      expect(within(dialog).getByText(/"Legal Analysis"/)).toBeInTheDocument()
     })
 
     it('should successfully delete a structure', async () => {
@@ -813,117 +845,52 @@ describe('PromptStructuresManager', () => {
       ;(apiClient.get as jest.Mock)
         .mockResolvedValueOnce(mockStructures)
         .mockResolvedValueOnce({ 'simple-qa': mockStructures['simple-qa'] })
-      ;(apiClient.getProject as jest.Mock).mockResolvedValue(mockProject)
 
       render(<PromptStructuresManager projectId={mockProjectId} />)
+      await openSection()
+      const dialog = await askDelete('legal-analysis')
+
+      await userEvent.click(
+        within(dialog).getByRole('button', { name: 'Delete' }),
+      )
 
       await waitFor(() => {
+        expect(apiClient.delete).toHaveBeenCalledWith(
+          `/projects/${mockProjectId}/generation-config/structures/legal-analysis`,
+        )
+      })
+      await waitFor(() => {
         expect(
-          screen.queryByText('Loading prompt structures...'),
+          screen.queryByTestId('prompt-structure-legal-analysis'),
         ).not.toBeInTheDocument()
       })
-
-      const headerButton = screen.getByRole('button', {
-        name: /Prompt Structures/i,
-      })
-      await userEvent.click(headerButton)
-
-      // Find delete button by searching for buttons with red styling
-      const allButtons = screen.getAllByRole('button')
-      const deleteButton = allButtons.find((button) => {
-        return button.className.includes('text-red-600')
-      })
-
-      if (deleteButton) {
-        await userEvent.click(deleteButton)
-
-        await waitFor(() => {
-          expect(
-            screen.getByText('Delete Prompt Structure'),
-          ).toBeInTheDocument()
-        })
-
-        // Get all delete buttons and find the one in the modal (not the icon)
-        const deleteButtons = screen.getAllByRole('button', { name: /Delete/i })
-        const confirmButton = deleteButtons.find((btn) => {
-          return btn.textContent === 'Delete' && !btn.querySelector('svg')
-        })
-
-        if (confirmButton) {
-          await userEvent.click(confirmButton)
-
-          await waitFor(() => {
-            expect(apiClient.delete).toHaveBeenCalledWith(
-              `/projects/${mockProjectId}/generation-config/structures/legal-analysis`,
-            )
-          })
-        }
-      }
+      expect(
+        screen.queryByText('Delete Prompt Structure'),
+      ).not.toBeInTheDocument()
     })
 
     it('should cancel delete on cancel button', async () => {
       render(<PromptStructuresManager projectId={mockProjectId} />)
+      await openSection()
+      const dialog = await askDelete('legal-analysis')
+
+      await userEvent.click(
+        within(dialog).getByRole('button', { name: /Cancel/i }),
+      )
 
       await waitFor(() => {
         expect(
-          screen.queryByText('Loading prompt structures...'),
+          screen.queryByText('Delete Prompt Structure'),
         ).not.toBeInTheDocument()
       })
-
-      const headerButton = screen.getByRole('button', {
-        name: /Prompt Structures/i,
-      })
-      await userEvent.click(headerButton)
-
-      // Find delete button by searching for buttons with red styling
-      const allButtons = screen.getAllByRole('button')
-      const deleteButton = allButtons.find((button) => {
-        return button.className.includes('text-red-600')
-      })
-
-      if (deleteButton) {
-        await userEvent.click(deleteButton)
-
-        await waitFor(() => {
-          expect(
-            screen.getByText('Delete Prompt Structure'),
-          ).toBeInTheDocument()
-        })
-
-        const cancelButtons = screen.getAllByRole('button', { name: /Cancel/i })
-        await userEvent.click(cancelButtons[cancelButtons.length - 1])
-
-        await waitFor(() => {
-          expect(
-            screen.queryByText('Delete Prompt Structure'),
-          ).not.toBeInTheDocument()
-        })
-
-        expect(apiClient.delete).not.toHaveBeenCalled()
-      }
+      expect(apiClient.delete).not.toHaveBeenCalled()
     })
 
     it('should close the delete confirmation on Escape, not on a backdrop click, without deleting', async () => {
       const user = userEvent.setup()
       render(<PromptStructuresManager projectId={mockProjectId} />)
-
-      await waitFor(() => {
-        expect(
-          screen.queryByText('Loading prompt structures...'),
-        ).not.toBeInTheDocument()
-      })
-      await user.click(
-        screen.getByRole('button', { name: /Prompt Structures/i }),
-      )
-
-      const deleteButton = screen
-        .getAllByRole('button')
-        .find((button) => button.className.includes('text-red-600'))
-      expect(deleteButton).toBeDefined()
-      await user.click(deleteButton!)
-      const title = await screen.findByText('Delete Prompt Structure')
-      const backdrop = title.closest('.fixed') as HTMLElement
-      expect(backdrop).not.toBeNull()
+      await openSection()
+      const backdrop = await askDelete('legal-analysis')
 
       // A click on the backdrop leaves the confirmation open.
       await user.click(backdrop)
@@ -945,49 +912,18 @@ describe('PromptStructuresManager', () => {
       )
 
       render(<PromptStructuresManager projectId={mockProjectId} />)
+      await openSection()
+      const dialog = await askDelete('legal-analysis')
+
+      await userEvent.click(
+        within(dialog).getByRole('button', { name: 'Delete' }),
+      )
 
       await waitFor(() => {
         expect(
-          screen.queryByText('Loading prompt structures...'),
-        ).not.toBeInTheDocument()
+          screen.getByText('Failed to delete structure'),
+        ).toBeInTheDocument()
       })
-
-      const headerButton = screen.getByRole('button', {
-        name: /Prompt Structures/i,
-      })
-      await userEvent.click(headerButton)
-
-      // Find delete button by searching for buttons with red styling
-      const allButtons = screen.getAllByRole('button')
-      const deleteButton = allButtons.find((button) => {
-        return button.className.includes('text-red-600')
-      })
-
-      if (deleteButton) {
-        await userEvent.click(deleteButton)
-
-        await waitFor(() => {
-          expect(
-            screen.getByText('Delete Prompt Structure'),
-          ).toBeInTheDocument()
-        })
-
-        // Get all delete buttons and find the one in the modal (not the icon)
-        const deleteButtons = screen.getAllByRole('button', { name: /Delete/i })
-        const confirmButton = deleteButtons.find((btn) => {
-          return btn.textContent === 'Delete' && !btn.querySelector('svg')
-        })
-
-        if (confirmButton) {
-          await userEvent.click(confirmButton)
-
-          await waitFor(() => {
-            expect(
-              screen.getByText('Failed to delete structure'),
-            ).toBeInTheDocument()
-          })
-        }
-      }
     })
   })
 
@@ -998,17 +934,7 @@ describe('PromptStructuresManager', () => {
       )
 
       render(<PromptStructuresManager projectId={mockProjectId} />)
-
-      await waitFor(() => {
-        expect(
-          screen.queryByText('Loading prompt structures...'),
-        ).not.toBeInTheDocument()
-      })
-
-      const headerButton = screen.getByRole('button', {
-        name: /Prompt Structures/i,
-      })
-      await userEvent.click(headerButton)
+      await openSection()
 
       await waitFor(() => {
         expect(
@@ -1024,17 +950,7 @@ describe('PromptStructuresManager', () => {
       )
 
       render(<PromptStructuresManager projectId={mockProjectId} />)
-
-      await waitFor(() => {
-        expect(
-          screen.queryByText('Loading prompt structures...'),
-        ).not.toBeInTheDocument()
-      })
-
-      const headerButton = screen.getByRole('button', {
-        name: /Prompt Structures/i,
-      })
-      await userEvent.click(headerButton)
+      await openSection()
 
       await waitFor(() => {
         expect(
@@ -1046,25 +962,32 @@ describe('PromptStructuresManager', () => {
 
   describe('Field References Extraction', () => {
     it('should extract and display field references from structures', async () => {
+      ;(apiClient.get as jest.Mock).mockResolvedValue({
+        ...mockStructures,
+        multi: {
+          key: 'multi',
+          name: 'Multi',
+          system_prompt: '$context',
+          instruction_prompt: {
+            template: '{{question}} / {{context}}',
+            fields: { question: '$question', context: '$context' },
+          },
+          evaluation_prompt: null,
+        },
+      })
       render(<PromptStructuresManager projectId={mockProjectId} />)
+      await openSection()
 
-      await waitFor(() => {
-        expect(
-          screen.queryByText('Loading prompt structures...'),
-        ).not.toBeInTheDocument()
-      })
-
-      const headerButton = screen.getByRole('button', {
-        name: /Prompt Structures/i,
-      })
-      await userEvent.click(headerButton)
-
-      // The legal-analysis structure has $question reference
-      // The simple-qa structure has nested field references
-      await waitFor(() => {
-        const referencesText = screen.queryAllByText('References fields:')
-        expect(referencesText.length).toBeGreaterThan(0)
-      })
+      // A plain $field prompt
+      const legal = await openEntry('legal-analysis')
+      expect(
+        within(legal).getByText('Fields used: question'),
+      ).toBeInTheDocument()
+      // Nested field references of a template prompt, without duplicates
+      const multi = await openEntry('multi')
+      expect(
+        within(multi).getByText('Fields used: context, question'),
+      ).toBeInTheDocument()
     })
   })
 
@@ -1072,10 +995,6 @@ describe('PromptStructuresManager', () => {
     it('should call onStructuresChange after successful create', async () => {
       const onStructuresChange = jest.fn()
       ;(apiClient.put as jest.Mock).mockResolvedValue({})
-      ;(apiClient.get as jest.Mock)
-        .mockResolvedValueOnce(mockStructures)
-        .mockResolvedValueOnce(mockStructures)
-      ;(apiClient.getProject as jest.Mock).mockResolvedValue(mockProject)
 
       render(
         <PromptStructuresManager
@@ -1083,20 +1002,9 @@ describe('PromptStructuresManager', () => {
           onStructuresChange={onStructuresChange}
         />,
       )
+      await openSection()
 
-      await waitFor(() => {
-        expect(
-          screen.queryByText('Loading prompt structures...'),
-        ).not.toBeInTheDocument()
-      })
-
-      const headerButton = screen.getByRole('button', {
-        name: /Prompt Structures/i,
-      })
-      await userEvent.click(headerButton)
-
-      const addButton = screen.getByRole('button', { name: /Add Structure/i })
-      await userEvent.click(addButton)
+      await userEvent.click(screen.getByRole('button', { name: /Add prompt/i }))
 
       const keyInput = screen.getByLabelText('Structure Key')
       const nameInput = screen.getByLabelText('Name')
@@ -1109,10 +1017,9 @@ describe('PromptStructuresManager', () => {
         '{"system_prompt": "test", "instruction_prompt": "test"}',
       )
 
-      const createButton = screen.getByRole('button', {
-        name: /Create Structure/i,
-      })
-      await userEvent.click(createButton)
+      await userEvent.click(
+        screen.getByRole('button', { name: /Create Structure/i }),
+      )
 
       await waitFor(() => {
         expect(onStructuresChange).toHaveBeenCalled()
@@ -1122,10 +1029,6 @@ describe('PromptStructuresManager', () => {
     it('should call onStructuresChange after successful delete', async () => {
       const onStructuresChange = jest.fn()
       ;(apiClient.delete as jest.Mock).mockResolvedValue({})
-      ;(apiClient.get as jest.Mock)
-        .mockResolvedValueOnce(mockStructures)
-        .mockResolvedValueOnce(mockStructures)
-      ;(apiClient.getProject as jest.Mock).mockResolvedValue(mockProject)
 
       render(
         <PromptStructuresManager
@@ -1133,95 +1036,64 @@ describe('PromptStructuresManager', () => {
           onStructuresChange={onStructuresChange}
         />,
       )
+      await openSection()
+
+      const entry = await openEntry('legal-analysis')
+      await userEvent.click(
+        within(entry).getByRole('button', { name: 'Delete' }),
+      )
+      const dialog = await deleteDialog()
+      await userEvent.click(
+        within(dialog).getByRole('button', { name: 'Delete' }),
+      )
 
       await waitFor(() => {
-        expect(
-          screen.queryByText('Loading prompt structures...'),
-        ).not.toBeInTheDocument()
+        expect(onStructuresChange).toHaveBeenCalled()
       })
-
-      const headerButton = screen.getByRole('button', {
-        name: /Prompt Structures/i,
-      })
-      await userEvent.click(headerButton)
-
-      // Find delete button by searching for buttons with red styling
-      const allButtons = screen.getAllByRole('button')
-      const deleteButton = allButtons.find((button) => {
-        return button.className.includes('text-red-600')
-      })
-
-      if (deleteButton) {
-        await userEvent.click(deleteButton)
-
-        await waitFor(() => {
-          expect(
-            screen.getByText('Delete Prompt Structure'),
-          ).toBeInTheDocument()
-        })
-
-        // Get all delete buttons and find the one in the modal (not the icon)
-        const deleteButtons = screen.getAllByRole('button', { name: /Delete/i })
-        const confirmButton = deleteButtons.find((btn) => {
-          return btn.textContent === 'Delete' && !btn.querySelector('svg')
-        })
-
-        if (confirmButton) {
-          await userEvent.click(confirmButton)
-
-          await waitFor(() => {
-            expect(onStructuresChange).toHaveBeenCalled()
-          })
-        }
-      }
     })
   })
 
   describe('Prompt texts and read-only mode', () => {
-    const openList = async () => {
-      await waitFor(() => {
-        expect(
-          screen.queryByText('Loading prompt structures...'),
-        ).not.toBeInTheDocument()
-      })
-      await userEvent.click(
-        screen.getByRole('button', { name: /Prompt Structures/i }),
-      )
-    }
-
-    it('unfolds the system and instruction prompt of a structure', async () => {
+    it('shows the system and instruction prompt when an entry is opened', async () => {
       render(<PromptStructuresManager projectId={mockProjectId} />)
-      await openList()
+      await openSection()
 
       expect(
         screen.queryByTestId('prompt-structure-texts-simple-qa'),
       ).not.toBeInTheDocument()
-      const card = screen.getByText('Simple Q&A').closest('[class*="p-4"]')!
-      await userEvent.click(
-        within(card as HTMLElement).getByRole('button', {
-          name: 'Show prompts',
-        }),
-      )
+      await openEntry('simple-qa')
 
       const texts = screen.getByTestId('prompt-structure-texts-simple-qa')
+      expect(within(texts).getByText('System Prompt')).toBeInTheDocument()
       expect(
         within(texts).getByText('You are a helpful assistant'),
       ).toBeInTheDocument()
-      // Object-shaped prompts render as pretty JSON
-      expect(
-        within(texts).getByText(/"template": "Answer: \{\{question\}\}"/),
-      ).toBeInTheDocument()
+      expect(within(texts).getByText('Instruction Prompt')).toBeInTheDocument()
       // No evaluation_prompt on this structure, so no third block
       expect(
         within(texts).queryByText('Evaluation prompt'),
       ).not.toBeInTheDocument()
 
+      // Closing the entry hides the prompts again.
       await userEvent.click(
-        screen.getByRole('button', { name: 'Hide prompts' }),
+        screen.getByTestId('prompt-structure-simple-qa-toggle'),
       )
       expect(
         screen.queryByTestId('prompt-structure-texts-simple-qa'),
       ).not.toBeInTheDocument()
+    })
+
+    it('shows a template prompt as its template text, not as JSON', async () => {
+      render(<PromptStructuresManager projectId={mockProjectId} />)
+      await openSection()
+      await openEntry('simple-qa')
+
+      const texts = screen.getByTestId('prompt-structure-texts-simple-qa')
+      expect(
+        within(texts).getByText('Answer: {{question}}'),
+      ).toBeInTheDocument()
+      expect(texts.textContent).not.toMatch(/"template"/)
+      expect(texts.textContent).not.toMatch(/"fields"/)
     })
 
     it('shows the evaluation prompt of a structure when it has one', async () => {
@@ -1232,10 +1104,8 @@ describe('PromptStructuresManager', () => {
         },
       })
       render(<PromptStructuresManager projectId={mockProjectId} />)
-      await openList()
-      await userEvent.click(
-        screen.getByRole('button', { name: 'Show prompts' }),
-      )
+      await openSection()
+      await openEntry('legal-analysis')
 
       const texts = screen.getByTestId('prompt-structure-texts-legal-analysis')
       expect(within(texts).getByText('Evaluation prompt')).toBeInTheDocument()
@@ -1246,24 +1116,29 @@ describe('PromptStructuresManager', () => {
 
     it('hides add, edit, delete and activation for read-only viewers', async () => {
       render(<PromptStructuresManager projectId={mockProjectId} readOnly />)
-      await openList()
+      await openSection()
 
       expect(screen.getByText('Legal Analysis')).toBeInTheDocument()
-      expect(screen.queryByText('Add Structure')).not.toBeInTheDocument()
-      expect(screen.queryByTitle('Edit')).not.toBeInTheDocument()
-      for (const box of screen.getAllByRole('checkbox')) {
-        expect(box).toBeDisabled()
+      expect(screen.queryByText('Add prompt')).not.toBeInTheDocument()
+
+      const entry = await openEntry('legal-analysis')
+      expect(within(entry).queryByRole('checkbox')).not.toBeInTheDocument()
+      for (const name of ['Edit', 'Edit as JSON', 'Delete']) {
+        expect(
+          within(entry).queryByRole('button', { name }),
+        ).not.toBeInTheDocument()
       }
       // Prompt texts stay readable
+      const texts = screen.getByTestId('prompt-structure-texts-legal-analysis')
       expect(
-        screen.getAllByRole('button', { name: 'Show prompts' }),
-      ).toHaveLength(2)
+        within(texts).getByText('You are a legal expert'),
+      ).toBeInTheDocument()
     })
 
     it('shows a neutral empty state without a create button when read-only', async () => {
       ;(apiClient.get as jest.Mock).mockResolvedValue({})
       render(<PromptStructuresManager projectId={mockProjectId} readOnly />)
-      await openList()
+      await openSection()
 
       expect(
         screen.getByText(
@@ -1304,14 +1179,18 @@ describe('PromptStructuresManager', () => {
       },
     }
 
-    const openList = async () => {
-      await waitFor(() => {
-        expect(
-          screen.queryByText('Loading prompt structures...'),
-        ).not.toBeInTheDocument()
-      })
+    const openJsonEditor = async (key: string) => {
+      const entry = screen.getByTestId(`prompt-structure-${key}`)
+      if (entry.getAttribute('data-open') !== 'true') await openEntry(key)
       await userEvent.click(
-        screen.getByRole('button', { name: /Prompt Structures/i }),
+        within(screen.getByTestId(`prompt-structure-${key}`)).getByRole(
+          'button',
+          { name: 'Edit as JSON' },
+        ),
+      )
+      return JSON.parse(
+        (screen.getByTestId('structure-config-textarea') as HTMLTextAreaElement)
+          .value,
       )
     }
 
@@ -1325,7 +1204,9 @@ describe('PromptStructuresManager', () => {
       setMockFeatureFlags({})
       ;(apiClient.put as jest.Mock).mockResolvedValue({})
       render(<PromptStructuresManager projectId={mockProjectId} />)
-      await openList()
+      await openSection()
+      await openEntry('appended')
+      await openEntry('fixed')
 
       expect(
         screen.queryByTestId('prompt-structure-format-appended'),
@@ -1333,13 +1214,13 @@ describe('PromptStructuresManager', () => {
       expect(
         screen.queryByTestId('prompt-structure-format-fixed'),
       ).not.toBeInTheDocument()
+      // Nor the appended text or the retry message.
+      expect(
+        screen.queryByText('Appended to the instruction prompt'),
+      ).not.toBeInTheDocument()
+      expect(screen.queryByText('Bitte nur JSON.')).not.toBeInTheDocument()
 
-      const card = screen.getByText('Fixed design').closest('[class*="p-4"]')!
-      await userEvent.click(within(card as HTMLElement).getByTitle('Edit'))
-      const config = JSON.parse(
-        (screen.getByTestId('structure-config-textarea') as HTMLTextAreaElement)
-          .value,
-      )
+      const config = await openJsonEditor('fixed')
       expect(Object.keys(config).sort()).toEqual(
         ['evaluation_prompt', 'instruction_prompt', 'system_prompt'].filter(
           (k) => k in config,
@@ -1363,7 +1244,9 @@ describe('PromptStructuresManager', () => {
 
     it('says per structure what a generation adds to the prompt', async () => {
       render(<PromptStructuresManager projectId={mockProjectId} />)
-      await openList()
+      await openSection()
+      await openEntry('appended')
+      await openEntry('fixed')
 
       const appended = screen.getByTestId('prompt-structure-format-appended')
       expect(
@@ -1389,14 +1272,9 @@ describe('PromptStructuresManager', () => {
 
     it('shows the exact appended text and the retry message', async () => {
       render(<PromptStructuresManager projectId={mockProjectId} />)
-      await openList()
+      await openSection()
 
-      const appendedCard = screen
-        .getByText('Appended')
-        .closest('[class*="p-4"]') as HTMLElement
-      await userEvent.click(
-        within(appendedCard).getByRole('button', { name: 'Show prompts' }),
-      )
+      await openEntry('appended')
       const texts = screen.getByTestId('prompt-structure-texts-appended')
       expect(
         within(texts).getByText('Appended to the instruction prompt'),
@@ -1405,12 +1283,7 @@ describe('PromptStructuresManager', () => {
         within(texts).getByText(/IMPORTANT: Respond ONLY with valid JSON/),
       ).toBeInTheDocument()
 
-      const fixedCard = screen
-        .getByText('Fixed design')
-        .closest('[class*="p-4"]') as HTMLElement
-      await userEvent.click(
-        within(fixedCard).getByRole('button', { name: 'Show prompts' }),
-      )
+      await openEntry('fixed')
       const fixedTexts = screen.getByTestId('prompt-structure-texts-fixed')
       expect(
         within(fixedTexts).queryByText('Appended to the instruction prompt'),
@@ -1423,21 +1296,10 @@ describe('PromptStructuresManager', () => {
     it('keeps the options and the exclusion flag when a prompt is edited', async () => {
       ;(apiClient.put as jest.Mock).mockResolvedValue({})
       render(<PromptStructuresManager projectId={mockProjectId} />)
-      await openList()
+      await openSection()
 
-      for (const [key, name] of [
-        ['fixed', 'Fixed design'],
-        ['appended', 'Appended'],
-      ]) {
-        const card = screen.getByText(name).closest('[class*="p-4"]')!
-        await userEvent.click(within(card as HTMLElement).getByTitle('Edit'))
-        const config = JSON.parse(
-          (
-            screen.getByTestId(
-              'structure-config-textarea',
-            ) as HTMLTextAreaElement
-          ).value,
-        )
+      for (const key of ['fixed', 'appended']) {
+        const config = await openJsonEditor(key)
         const stored = formatStructures[key as keyof typeof formatStructures]
         expect(config.append_schema_instruction).toBe(
           stored.append_schema_instruction,
@@ -1456,6 +1318,11 @@ describe('PromptStructuresManager', () => {
             }),
           )
         })
+        await waitFor(() => {
+          expect(
+            screen.queryByText('Edit Prompt Structure'),
+          ).not.toBeInTheDocument()
+        })
       }
       const fixedBody = (apiClient.put as jest.Mock).mock.calls[0][1]
       expect(fixedBody.format_retry).toEqual(
@@ -1469,6 +1336,37 @@ describe('PromptStructuresManager', () => {
       )
       const appendedBody = (apiClient.put as jest.Mock).mock.calls[1][1]
       expect(appendedBody).not.toHaveProperty('format_retry')
+    })
+
+    it('keeps the options and the exclusion flag when a prompt is edited inline', async () => {
+      ;(apiClient.put as jest.Mock).mockResolvedValue({})
+      render(<PromptStructuresManager projectId={mockProjectId} />)
+      await openSection()
+
+      const entry = await openEntry('fixed')
+      await userEvent.click(within(entry).getByRole('button', { name: 'Edit' }))
+      const system = within(entry).getByLabelText('System Prompt')
+      await userEvent.clear(system)
+      await userEvent.type(system, 'New system')
+      await userEvent.click(within(entry).getByRole('button', { name: 'Save' }))
+
+      await waitFor(() => expect(apiClient.put).toHaveBeenCalledTimes(1))
+      expect(apiClient.put).toHaveBeenCalledWith(
+        `/projects/${mockProjectId}/generation-config/structures/fixed`,
+        {
+          name: 'Fixed design',
+          description: undefined,
+          system_prompt: 'New system',
+          instruction_prompt: '$akte',
+          evaluation_prompt: null,
+          exclude_from_generation: false,
+          append_schema_instruction: false,
+          structured_output: 'off',
+          format_retry: formatStructures.fixed.format_retry,
+          answer_schema: formatStructures.fixed.answer_schema,
+          refusal_heuristic: formatStructures.fixed.refusal_heuristic,
+        },
+      )
     })
   })
 })

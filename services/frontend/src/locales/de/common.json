@@ -877,11 +877,7 @@
       "invalidJson": "Ungültiges JSON in der Strukturkonfiguration",
       "missingPrompts": "Struktur muss mindestens system_prompt oder instruction_prompt haben",
       "saveFailed": "Struktur konnte nicht gespeichert werden",
-      "deleteFailed": "Struktur konnte nicht gelöscht werden",
-      "activeTooltip": "Aktiv",
-      "inactiveTooltip": "Inaktiv",
-      "editTooltip": "Bearbeiten",
-      "deleteTooltip": "Löschen"
+      "deleteFailed": "Struktur konnte nicht gelöscht werden"
     },
     "wizard": {
       "projectCreatedWithTasks": "Projekt erfolgreich erstellt mit {count} importierten Aufgaben!",
@@ -1040,13 +1036,8 @@
     "promptStructures": {
       "title": "Prompt-Strukturen",
       "notConfigured": "Nicht konfiguriert",
-      "activeStatus": "{active} aktiv / {total} gesamt",
-      "activeStatusSingle": "{active} aktiv / {total} gesamt",
-      "addStructure": "Struktur hinzufügen",
       "createFirstStructure": "Erste Struktur erstellen",
       "noStructuresYet": "Noch keine Prompt-Strukturen konfiguriert. Erstelle deine erste Struktur, um verschiedene Prompting-Strategien für die Generierung zu definieren.",
-      "active": "Aktiv",
-      "referencesFields": "Verweist auf Felder:",
       "addPromptStructure": "Prompt-Struktur hinzufügen",
       "editPromptStructure": "Prompt-Struktur bearbeiten",
       "structureKey": "Struktur-Schlüssel",
@@ -1083,14 +1074,23 @@
     },
     "prompts": {
       "title": "Prompts",
-      "help": "Alle Prompts dieses Projekts an einem Ort: System- und Anweisungs-Prompts der Generierung, die Prompts der Bewertungsmethoden und die Standardvorlagen, auf die der LLM-Judge zurückgreift.",
-      "showPrompts": "Prompts anzeigen",
-      "hidePrompts": "Prompts ausblenden",
       "empty": "(leer)",
       "noStructures": "Für dieses Projekt sind keine Prompt-Strukturen konfiguriert.",
+      "generation": {
+        "title": "Generierung",
+        "none": "Keine Prompts",
+        "usedStatus": "{active} von {total} verwendet",
+        "used": "Verwendet",
+        "add": "Prompt hinzufügen",
+        "useForGeneration": "Bei der Generierung verwenden",
+        "edit": "Bearbeiten",
+        "editAdvanced": "Als JSON bearbeiten",
+        "save": "Speichern",
+        "editHint": "Hier änderst du die Texte der Prompts. Feldzuordnungen und das Antwortformat bearbeitest du über „Als JSON bearbeiten“.",
+        "fields": "Verwendete Felder: {fields}"
+      },
       "evaluation": {
-        "title": "Bewertungs-Prompts",
-        "help": "Für jede konfigurierte LLM-Judge-Methode der Prompt, mit dem sie bewertet. Platzhalter in geschweiften Klammern werden bei der Bewertung je Aufgabe ersetzt.",
+        "title": "Evaluierung",
         "prompt": "Bewertungs-Prompt",
         "sourceCustom": "Eigene Vorlage",
         "sourceAnswerType": "Standardvorlage für {type}",
@@ -1102,7 +1102,10 @@
         "useDefault": "Standardvorlage verwenden",
         "apply": "Übernehmen",
         "cancel": "Abbrechen",
-        "editHint": "Die Änderung wird mit der Evaluierungskonfiguration automatisch gespeichert und gilt für die nächste Bewertung."
+        "editHint": "Die Änderung wird mit der Evaluierungskonfiguration automatisch gespeichert und gilt für die nächste Bewertung.",
+        "none": "Keine Methode",
+        "countOne": "1 Methode",
+        "countMany": "{count} Methoden"
       },
       "templates": {
         "title": "Standardvorlagen",

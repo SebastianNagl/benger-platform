@@ -1309,6 +1309,7 @@ class TestRoundtripExtensions:
         project.enable_generation = False
         project.enable_evaluation = False
         project.enable_prompts = False
+        project.enable_questionnaires = True  # non-default: the switch survives
         project.allow_external_paste = False
         project.allow_solution_upload = False
         project.handwriting_ocr_enabled = False  # non-default: the off switch survives
@@ -1390,6 +1391,7 @@ class TestRoundtripExtensions:
         assert imported.enable_generation is False
         assert imported.enable_evaluation is False
         assert imported.enable_prompts is False
+        assert imported.enable_questionnaires is True
         assert imported.allow_external_paste is False
         assert imported.allow_solution_upload is False
         assert imported.handwriting_ocr_enabled is False
@@ -1444,6 +1446,22 @@ class TestRoundtripExtensions:
         proj["enable_evaluation"] = None
         proj["enable_prompts"] = None
         proj.pop("allow_external_paste")
+        proj.pop("enable_questionnaires")
+        # Older exports: the card shows when the export carries a
+        # switched-on questionnaire (as migration 195 decided).
+        proj["questionnaires"] = [
+            dict(q, enabled=True) for q in proj.get("questionnaires") or []
+        ] or [
+            {
+                "trigger": "after_submit",
+                "enabled": True,
+                "config": "<View/>",
+                "required": True,
+                "frequency": "once_per_submission",
+                "version": 0,
+                "versions": [],
+            }
+        ]
         proj["allow_solution_upload"] = None
         proj.pop("handwriting_ocr_enabled")
         proj.pop("handwriting_ocr_model")
@@ -1464,6 +1482,7 @@ class TestRoundtripExtensions:
         assert imported.checkpoint_interval_seconds == 300
         assert imported.enable_evaluation is True
         assert imported.enable_prompts is True
+        assert imported.enable_questionnaires is True
         assert imported.allow_external_paste is True
         assert imported.exam_tools is None
         assert imported.allow_solution_upload is True

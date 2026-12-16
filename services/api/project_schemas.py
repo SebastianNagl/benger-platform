@@ -409,6 +409,7 @@ class ProjectUpdate(BaseModel):
     enable_generation: Optional[bool] = None
     enable_evaluation: Optional[bool] = None
     enable_prompts: Optional[bool] = None
+    enable_questionnaires: Optional[bool] = None
     # Peer review: the project's participants may grade each other's
     # submissions (feedback only). Only an effective project role of
     # ORG_ADMIN may change it.
@@ -592,6 +593,7 @@ class ProjectResponse(ProjectBase):
     enable_generation: bool = True
     enable_evaluation: bool = True
     enable_prompts: bool = True
+    enable_questionnaires: bool = False
     peer_review_enabled: bool = False
 
     # Task assignment

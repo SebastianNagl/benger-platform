@@ -3391,3 +3391,27 @@ exams as tasks with their own windows.
   - `extension_registry.accepts_keyword(fn, name)`: whether a hook takes an
     optional keyword (`evaluation.inline_judges.accepts_keyword` is the
     same function).
+
+2.131 (2026-12-16): the project page's sections and where the grading
+sheets sit.
+  - Slot `project-evaluation-rubric-section` (frontend): a section of its
+    own inside the Evaluierungskonfiguration card, for editors only, after
+    the evaluation settings and before `project-evaluation-grading-section`.
+    Props `{ project, projectId }`; it saves itself and may render nothing
+    (the wrapper hides itself while empty). Meant for the grading sheets
+    (checking and printing them), which leave the quick actions.
+  - `projects.enable_questionnaires` (migration 195; in the project payload,
+    the project update and full export/import): the switch of the
+    Fragebögen card in "Sichtbarkeit der Bereiche". Unlike the other
+    `enable_*` switches it defaults to FALSE; existing projects with a
+    switched-on questionnaire start with TRUE, and an export without the key
+    imports TRUE only when it carries a switched-on questionnaire. A pure UI
+    gate: questionnaires that are switched on keep running.
+  - `@/components/projects/projectSections` (frontend):
+    `projectSectionVisible(project, section)` for the sections `annotation`,
+    `generation`, `evaluation`, `prompts` and `questionnaires`, with each
+    section's default. The platform hides a quick action of a hidden
+    section (Generierung, Evaluierungen, Aufgabe starten) and the prompts of
+    a hidden section in the Prompts card; overlay actions in
+    `project-editor-actions` and `project-solver-actions` use the same
+    function to follow the switches.
