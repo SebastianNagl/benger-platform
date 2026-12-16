@@ -35,7 +35,11 @@ import {
 } from '@/components/projects/ConditionalInstructionsEditor'
 import { ConfigCard } from '@/components/projects/ConfigCard'
 import { EvaluationDefaultsCard } from '@/components/projects/EvaluationDefaultsCard'
-import { EvaluationPromptsOverview } from '@/components/projects/EvaluationPromptsOverview'
+import {
+  EvaluationPromptsOverview,
+  JudgeDefaultTemplates,
+  evaluationPromptMethods,
+} from '@/components/projects/EvaluationPromptsOverview'
 import { GenerationDefaultsCard } from '@/components/projects/GenerationDefaultsCard'
 import { useHumanGradeReleaseAvailable } from '@/components/projects/GradingReleaseModeChoice'
 import {
@@ -54,6 +58,7 @@ import { ProjectBreadcrumb } from '@/components/projects/ProjectBreadcrumb'
 import { ProjectKindSection } from '@/components/projects/ProjectKindSection'
 import { ProjectMetadataCard } from '@/components/projects/ProjectMetadataCard'
 import { ProjectPermissionsPanel } from '@/components/projects/ProjectPermissionsPanel'
+import { projectSectionVisible } from '@/components/projects/projectSections'
 import { registerProjectSettingRisks } from '@/components/projects/projectSettingRisks'
 import { PromptStructuresManager } from '@/components/projects/PromptStructuresManager'
 import {
@@ -493,6 +498,13 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
   // builds register nothing → the card is unchanged.
   const ProjectEvaluationGradingSection = useSlot(
     'project-evaluation-grading-section',
+  )
+  // The grading sheets (Bewertungsbögen) inside the evaluation card, a
+  // section of its own before the grading section: checking and printing
+  // them belong to configuring the evaluation, not to the quick actions.
+  // Editors only; renders nothing for projects without sheets.
+  const ProjectEvaluationRubricSection = useSlot(
+    'project-evaluation-rubric-section',
   )
   // Student access (share links, participants, discoverability) — sub-sections
   // of the Project settings card, filled by the extended edition.
@@ -1126,8 +1138,11 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
     }
   }
 
+  // A quick action of a section the project hides (Sichtbarkeit der
+  // Bereiche) is hidden with it; extension actions follow the same rule
+  // through projectSectionVisible.
   const canStartLabeling =
-    currentProject?.enable_annotation !== false &&
+    projectSectionVisible(currentProject, 'annotation') &&
     canSeeQuickAction('startLabeling')
   // The solver extras (extended: the viewer's own result, exam print) go
   // with "Start labeling", and also to an attempted viewer: they may no
@@ -1172,6 +1187,27 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
     analysisPresence?.projectId === projectId &&
     analysisPresence.any &&
     evaluationConfigs.length === 0
+
+  // The Prompts card's groups follow the sections they belong to: no
+  // generation prompts while generation is hidden, and so on.
+  const showsGenerationPrompts = projectSectionVisible(
+    currentProject,
+    'generation',
+  )
+  const showsEvaluationPrompts = projectSectionVisible(
+    currentProject,
+    'evaluation',
+  )
+  const evaluationPromptMethodCount =
+    evaluationPromptMethods(evaluationConfigs).length
+  const evaluationPromptsBadge =
+    evaluationPromptMethodCount === 0
+      ? t('project.prompts.evaluation.none')
+      : evaluationPromptMethodCount === 1
+        ? t('project.prompts.evaluation.countOne')
+        : t('project.prompts.evaluation.countMany', {
+            count: evaluationPromptMethodCount,
+          })
 
   // Variant designs, analysis plans and starting analysis runs (the
   // Analyses part of the Evaluation card): variant_experiments, edit rights
@@ -1919,10 +1955,14 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
   const storedProjectSettings = {
     kind: (currentProject?.kind ?? null) as string | null,
     features: {
-      enable_annotation: currentProject?.enable_annotation !== false,
-      enable_generation: currentProject?.enable_generation !== false,
-      enable_evaluation: currentProject?.enable_evaluation !== false,
-      enable_prompts: currentProject?.enable_prompts !== false,
+      enable_annotation: projectSectionVisible(currentProject, 'annotation'),
+      enable_generation: projectSectionVisible(currentProject, 'generation'),
+      enable_evaluation: projectSectionVisible(currentProject, 'evaluation'),
+      enable_prompts: projectSectionVisible(currentProject, 'prompts'),
+      enable_questionnaires: projectSectionVisible(
+        currentProject,
+        'questionnaires',
+      ),
     },
   }
   type ProjectSettingsValue = typeof storedProjectSettings
@@ -1937,7 +1977,7 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
       if (!projectId) return
       try {
         // Only the switches that changed: the others keep their stored
-        // value (which may be unset, read as on).
+        // value (which may be unset, read with its section's default).
         const features = Object.fromEntries(
           Object.entries(values.features).filter(
             ([key, on]) =>
@@ -2061,15 +2101,15 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
     const taskCount = currentProject.task_count ?? 0
     const genModels = currentProject.generation_models_count ?? 0
     const parts: Array<[number, number]> = []
-    if (currentProject.enable_annotation !== false) {
+    if (projectSectionVisible(currentProject, 'annotation')) {
       parts.push([currentProject.completed_tasks_count ?? 0, taskCount])
     }
-    if (currentProject.enable_generation !== false) {
+    if (projectSectionVisible(currentProject, 'generation')) {
       // We don't have completed_generations on the client; treat the
       // generation stage as 0/0 in the fallback so it gets ignored.
       parts.push([0, taskCount * genModels])
     }
-    if (currentProject.enable_evaluation !== false) {
+    if (projectSectionVisible(currentProject, 'evaluation')) {
       const completed = currentProject.evaluations_completed_count ?? 0
       const expected = currentProject.evaluation_count ?? 0
       parts.push([Math.min(completed, expected), expected])
@@ -2350,7 +2390,7 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
               titled SettingsGroups (components/projects/SettingsGroup). */}
           {!isParticipant && (
             <>
-              {currentProject.enable_annotation && (
+              {projectSectionVisible(currentProject, 'annotation') && (
                 <ConfigCard
                   title={t('project.annotationConfiguration.title')}
                   defaultExpanded={false}
@@ -2474,7 +2514,7 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
                 </ConfigCard>
               )}
 
-              {currentProject.enable_generation && (
+              {projectSectionVisible(currentProject, 'generation') && (
                 <ConfigCard
                   title={t('project.generationConfiguration.title')}
                   defaultExpanded={false}
@@ -2542,43 +2582,59 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
                 </ConfigCard>
               )}
 
-              {/* Prompts — every prompt the project uses or falls back to in
-              one place: the generation prompt structures and the evaluation
-              prompts of the configured judge methods plus the default judge
-              templates. Read-only for viewers without edit rights; its own
-              feature-visibility switch (enable_prompts). */}
-              {currentProject.enable_prompts !== false && (
-                <ConfigCard
-                  title={t('project.prompts.title')}
-                  description={t('project.prompts.help')}
-                  defaultExpanded={false}
-                >
-                  <PromptStructuresManager
-                    projectId={projectId || ''}
-                    readOnly={!canEditProject()}
-                    onStructuresChange={() => {
-                      // Refetch project to update UI
-                      if (projectId) {
-                        fetchProject(projectId)
-                      }
-                    }}
-                  />
+              {/* Prompts, grouped by where they are used: the generation
+              prompts and the prompts of the evaluation methods, each group
+              only while its section is shown, then the default judge
+              templates for reference. Read-only for viewers without edit
+              rights; its own visibility switch (enable_prompts). */}
+              {projectSectionVisible(currentProject, 'prompts') &&
+                (showsGenerationPrompts || showsEvaluationPrompts) && (
+                  <ConfigCard
+                    title={t('project.prompts.title')}
+                    defaultExpanded={false}
+                  >
+                    {showsGenerationPrompts && (
+                      <PromptStructuresManager
+                        projectId={projectId || ''}
+                        readOnly={!canEditProject()}
+                        onStructuresChange={() => {
+                          // Refetch project to update UI
+                          if (projectId) {
+                            fetchProject(projectId)
+                          }
+                        }}
+                      />
+                    )}
 
-                  <SubSection title={t('project.prompts.evaluation.title')}>
-                    <EvaluationPromptsOverview
-                      projectId={projectId || ''}
-                      evaluationConfigs={evaluationConfigs}
-                      onConfigsChange={
-                        canEditProject()
-                          ? handleEvaluationConfigsChange
-                          : undefined
-                      }
-                    />
-                  </SubSection>
-                </ConfigCard>
-              )}
+                    {showsEvaluationPrompts && (
+                      <SubSection
+                        title={t('project.prompts.evaluation.title')}
+                        badge={evaluationPromptsBadge}
+                      >
+                        <EvaluationPromptsOverview
+                          projectId={projectId || ''}
+                          evaluationConfigs={evaluationConfigs}
+                          onConfigsChange={
+                            canEditProject()
+                              ? handleEvaluationConfigsChange
+                              : undefined
+                          }
+                        />
+                      </SubSection>
+                    )}
 
-              {currentProject.enable_evaluation && (
+                    {showsEvaluationPrompts && (
+                      <SubSection
+                        title={t('project.prompts.templates.title')}
+                        description={t('project.prompts.templates.help')}
+                      >
+                        <JudgeDefaultTemplates />
+                      </SubSection>
+                    )}
+                  </ConfigCard>
+                )}
+
+              {projectSectionVisible(currentProject, 'evaluation') && (
                 <ConfigCard
                   title={t('project.evaluation.title')}
                   defaultExpanded={false}
@@ -2663,6 +2719,23 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
                             : undefined
                         }
                       />
+
+                      {/* Grading sheets (extended slot): checking and
+                      printing the Bewertungsbögen, after the settings and
+                      before the grading section. */}
+                      {ProjectEvaluationRubricSection && currentProject && (
+                        // The slot renders nothing for projects without
+                        // sheets: no empty divided row in the card.
+                        <div
+                          data-testid="project-evaluation-rubric-section"
+                          className="empty:hidden"
+                        >
+                          <ProjectEvaluationRubricSection
+                            project={currentProject}
+                            projectId={projectId || ''}
+                          />
+                        </div>
+                      )}
 
                       {/* Grading section (extended slot, e.g. Korrektur):
                       how people grade, after the methods and their
@@ -2760,27 +2833,29 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
 
               {/* Questionnaires: before the task, after the submission and
                   at the Korrektur, one block per moment. Each block saves
-                  itself (validated XML, versioned). */}
-              {currentProject.enable_annotation && (
-                <ConfigCard
-                  title={t('questionnaires.card.title')}
-                  description={t('questionnaires.card.description')}
-                  badge={
-                    activeQuestionnaires != null && activeQuestionnaires > 0
-                      ? t('questionnaires.card.activeCount', {
-                          count: activeQuestionnaires,
-                        })
-                      : undefined
-                  }
-                  defaultExpanded={false}
-                >
-                  <QuestionnairesSettings
-                    projectId={projectId}
-                    canEdit={canEditProject()}
-                    onActiveCount={setActiveQuestionnaires}
-                  />
-                </ConfigCard>
-              )}
+                  itself (validated XML, versioned). Hidden unless switched
+                  on in the section visibility (enable_questionnaires). */}
+              {projectSectionVisible(currentProject, 'annotation') &&
+                projectSectionVisible(currentProject, 'questionnaires') && (
+                  <ConfigCard
+                    title={t('questionnaires.card.title')}
+                    description={t('questionnaires.card.description')}
+                    badge={
+                      activeQuestionnaires != null && activeQuestionnaires > 0
+                        ? t('questionnaires.card.activeCount', {
+                            count: activeQuestionnaires,
+                          })
+                        : undefined
+                    }
+                    defaultExpanded={false}
+                  >
+                    <QuestionnairesSettings
+                      projectId={projectId}
+                      canEdit={canEditProject()}
+                      onActiveCount={setActiveQuestionnaires}
+                    />
+                  </ConfigCard>
+                )}
 
               <ConfigCard
                 title={t('project.settings.title')}
@@ -2904,7 +2979,7 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
               (extended). Both save on their own. */}
                 {ProjectExamSecurity &&
                   currentProject &&
-                  currentProject.enable_annotation !== false &&
+                  projectSectionVisible(currentProject, 'annotation') &&
                   canEditProject() && (
                     <ProjectExamSecurity
                       project={currentProject}
@@ -2913,7 +2988,7 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
                   )}
                 {ProjectExamTools &&
                   currentProject &&
-                  currentProject.enable_annotation !== false &&
+                  projectSectionVisible(currentProject, 'annotation') &&
                   canEditProject() && (
                     <ProjectExamTools
                       project={currentProject}
@@ -2941,13 +3016,17 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
                           ],
                           ['enable_evaluation', t('project.evaluation.title')],
                           ['enable_prompts', t('project.prompts.title')],
+                          [
+                            'enable_questionnaires',
+                            t('questionnaires.card.title'),
+                          ],
                         ] as const
                       ).map(([key, label]) => (
                         <Checkbox
                           key={key}
                           id={`feature-${key}`}
                           label={label}
-                          checked={projectSettingsValue.features[key] !== false}
+                          checked={projectSettingsValue.features[key]}
                           onChange={(e) =>
                             handleFeatureVisibilityChange(key, e.target.checked)
                           }
@@ -3049,33 +3128,35 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
                 </div>
               )}
 
-              {canSeeQuickAction('generation') && (
-                <Button
-                  onClick={handleGenerateLLM}
-                  variant="outline"
-                  className="w-full"
-                >
-                  {t('project.quickActions.generation')}
-                </Button>
-              )}
+              {canSeeQuickAction('generation') &&
+                projectSectionVisible(currentProject, 'generation') && (
+                  <Button
+                    onClick={handleGenerateLLM}
+                    variant="outline"
+                    className="w-full"
+                  >
+                    {t('project.quickActions.generation')}
+                  </Button>
+                )}
 
-              {canSeeQuickAction('evaluations') && (
-                <Button
-                  onClick={() =>
-                    router.push(
-                      evaluationsPath({
-                        projectId,
-                        type: opensAnalyses ? 'analysis' : 'metrics',
-                      }),
-                    )
-                  }
-                  variant="outline"
-                  className="w-full"
-                  data-testid="project-evaluations"
-                >
-                  {t('project.quickActions.evaluations')}
-                </Button>
-              )}
+              {canSeeQuickAction('evaluations') &&
+                projectSectionVisible(currentProject, 'evaluation') && (
+                  <Button
+                    onClick={() =>
+                      router.push(
+                        evaluationsPath({
+                          projectId,
+                          type: opensAnalyses ? 'analysis' : 'metrics',
+                        }),
+                      )
+                    }
+                    variant="outline"
+                    className="w-full"
+                    data-testid="project-evaluations"
+                  >
+                    {t('project.quickActions.evaluations')}
+                  </Button>
+                )}
 
               {canSeeQuickAction('review') &&
                 currentProject?.review_enabled && (
@@ -3158,7 +3239,7 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
                   {currentProject.task_count}
                 </dd>
               </div>
-              {currentProject.enable_annotation !== false && (
+              {projectSectionVisible(currentProject, 'annotation') && (
                 <div className="flex justify-between">
                   <dt className="text-sm text-zinc-500 dark:text-zinc-400">
                     {t('project.statistics.annotations')}
@@ -3168,7 +3249,7 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
                   </dd>
                 </div>
               )}
-              {currentProject.enable_generation !== false && (
+              {projectSectionVisible(currentProject, 'generation') && (
                 <div className="flex justify-between">
                   <dt className="text-sm text-zinc-500 dark:text-zinc-400">
                     {t('project.statistics.generations')}
@@ -3178,7 +3259,7 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
                   </dd>
                 </div>
               )}
-              {currentProject.enable_evaluation !== false && (
+              {projectSectionVisible(currentProject, 'evaluation') && (
                 <div className="flex justify-between">
                   <dt className="text-sm text-zinc-500 dark:text-zinc-400">
                     {t('project.statistics.evaluations')}

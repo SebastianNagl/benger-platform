@@ -329,13 +329,13 @@
       "steps": [
         "**Projektdetails**: Status, Ersteller, Projekt-ID, Organisationen. Titel und Beschreibung änderst du direkt im Kopf der Seite (Stift beim Überfahren).",
         "**Annotationskonfiguration**: Anweisungen für Annotierende, Varianten für A/B-Tests, die Label-Konfiguration (XML) und *Annotationsablauf & -verhalten* (Zuweisungsmodus, Zeitlimit, Review- und Korrekturphase).",
-        "**Generierungskonfiguration** und **Evaluierungskonfiguration**: Modelle, Prompts, Bewertungsverfahren, jeweils mit einem Startknopf.",
+        "**Generierungskonfiguration** und **Evaluierungskonfiguration**: Modelle, Bewertungsverfahren, Bewertungsbögen, jeweils mit einem Startknopf. Die Karte **Prompts** zeigt alle Prompts nach ihrem Einsatz (Generierung, Evaluierung, Standardvorlagen); ein Prompt klappt auf und lässt sich dort bearbeiten.",
         "**Einstellungen**: Projekttyp, Sichtbarkeit der Bereiche (welche Karten es gibt), die Projekt-Sichtbarkeit (Privat, Organisation, Öffentlich) und das Zeitfenster für den Zugriff.",
         "**Freigabe**: Auffindbarkeit unter *Entdecken*, Freigabe-Links und Teilnehmende.",
         "**Schnellaktionen** rechts: *Aufgabe starten*, *Projektdaten* (Aufgaben, Import, Export), *Meine Aufgaben*, *Generierung*, *Evaluierungen*, *Review-Workflow*, *Menschl. Korrektur*, *Projekt löschen*."
       ],
       "tips": [
-        "Fehlt eine Karte, ist der Bereich unter **Einstellungen → Sichtbarkeit der Bereiche** ausgeschaltet. Diese Schalter steuern auch die Fortschrittsanzeige.",
+        "Fehlt eine Karte, ist der Bereich unter **Einstellungen → Sichtbarkeit der Bereiche** ausgeschaltet. Diese Schalter steuern auch die Fortschrittsanzeige und die Schnellaktionen: die Aktion eines ausgeblendeten Bereichs, etwa *Generierung*, verschwindet mit ihm. Die Karte *Fragebögen* ist standardmäßig ausgeblendet.",
         "Die Konfigurationskarten speichern automatisch, sobald du ein Feld verlässt. Ein Fehler beim Speichern lässt die Karte im Bearbeitungsmodus."
       ],
       "keywords": [
@@ -372,7 +372,7 @@
       "title": "Wie stelle ich Teilnehmenden oder Korrigierenden einen Fragebogen?",
       "summary": "Die Karte *Fragebögen* auf der Projektseite zeigt Fragebögen zu drei Zeitpunkten: *Vor der Aufgabe*, *Nach der Abgabe* und *Bei der Korrektur*. Sie verwenden dieselbe XML-Syntax wie die Annotationsoberfläche.",
       "steps": [
-        "Projektseite → Karte *Fragebögen* → Zeitpunkt wählen → *Fragebogen anzeigen* einschalten.",
+        "Projektseite → Karte *Fragebögen* → Zeitpunkt wählen → *Fragebogen anzeigen* einschalten. Fehlt die Karte, schaltest du sie unter **Einstellungen → Sichtbarkeit der Bereiche → Fragebögen** ein.",
         "Unter *Fragebogen (XML)* schreibst du die Fragen (z. B. Likert, Rating, Choices, Number, TextArea), lädst eine `.xml`-Datei hoch oder fügst eine Vorlage ein. Die *Vorschau* zeigt den Fragebogen so, wie Teilnehmende ihn sehen. Beim Speichern wird er geprüft.",
         "*Wie oft*: vor der Aufgabe einmal pro Projekt oder vor jeder Aufgabe, nach der Abgabe nach jeder Abgabe, einmal pro Aufgabe oder einmal pro Projekt, bei der Korrektur nach jeder bewerteten Abgabe oder einmal pro Projekt.",
         "Ist *Muss beantwortet werden* aus, lässt sich der ganze Fragebogen überspringen. Einzelne Pflichtfragen markierst du mit `required=\"true\"`.",

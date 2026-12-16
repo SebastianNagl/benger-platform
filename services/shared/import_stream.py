@@ -3488,6 +3488,15 @@ def _insert_post_annotation_response(ctx: _FullImportContext, par_data: dict) ->
     )
 
 
+def _exports_enabled_questionnaire(project_data: dict) -> bool:
+    """Whether an export carries a switched-on questionnaire (also the
+    single after_submit questionnaire of exports before the store)."""
+    exported = project_data.get("questionnaires")
+    if isinstance(exported, list):
+        return any(isinstance(q, dict) and q.get("enabled") for q in exported)
+    return bool(project_data.get("questionnaire_enabled"))
+
+
 def _setting(project_data: dict, key: str, default):
     """``project_data[key]`` unless absent or null, then the column default.
 
@@ -3929,6 +3938,13 @@ def _create_imported_project(
         enable_generation=_setting(project_data, "enable_generation", True),
         enable_evaluation=_setting(project_data, "enable_evaluation", True),
         enable_prompts=_setting(project_data, "enable_prompts", True),
+        # Exports older than the switch: shown when the export carries a
+        # switched-on questionnaire (as migration 195 decided), else hidden.
+        enable_questionnaires=_setting(
+            project_data,
+            "enable_questionnaires",
+            _exports_enabled_questionnaire(project_data),
+        ),
         # Deliberately NOT imported: is_private / is_public / public_role /
         # origin. Visibility is reset on import (the importer decides who sees
         # the copy: private unless an org owns it), and origin marks how the

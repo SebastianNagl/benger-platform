@@ -213,6 +213,12 @@ class Project(Base):
     enable_generation = Column(Boolean, default=True, server_default="true", nullable=False)
     enable_evaluation = Column(Boolean, default=True, server_default="true", nullable=False)
     enable_prompts = Column(Boolean, default=True, server_default="true", nullable=False)
+    # The Fragebögen card: hidden unless switched on (migration 195 switched
+    # it on for projects that already had an enabled questionnaire). Like the
+    # others a pure UI gate: switched-on questionnaires keep running.
+    enable_questionnaires = Column(
+        Boolean, default=False, server_default="false", nullable=False
+    )
 
     # Status
     is_archived = Column(Boolean, default=False, nullable=False, index=True)
