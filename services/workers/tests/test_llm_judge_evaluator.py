@@ -1253,6 +1253,55 @@ class TestEvaluateMultidimSingleCall:
         assert ev.ai_service.generate_structured.call_count == 1
         assert delays == []
 
+    @pytest.mark.parametrize("error_type", ["timeout", "rate_limit"])
+    def test_a_failure_the_provider_marks_final_is_not_called_again(self, error_type):
+        """The provider already spent the retry (a timeout retried once, an
+        exhausted quota, no time left before the job deadline) and says so
+        with retryable=False: the judge keeps that failure instead of
+        calling again and waiting for the same answer."""
+        ev = self._evaluator()
+        final = self._failure(error_type, "read timed out after the retry")
+        final["metadata"]["retryable"] = False
+        final["content"] = "partial"
+        final["reasoning"] = "thinking"
+        ev.ai_service.generate_structured.return_value = final
+        result, delays = self._call(ev)
+        assert ev.ai_service.generate_structured.call_count == 1
+        assert delays == []
+        assert result["error"] is True
+        assert result["error_message"] == "read timed out after the retry"
+        assert result["_call_metadata"]["error_type"] == error_type
+        assert result["_call_metadata"]["judge_retries"] == []
+        assert result["_raw_output"] == "partial"
+        assert result["_raw_reasoning"] == "thinking"
+        assert result["_judge_prompts_used"]["system_prompt"]
+
+    @pytest.mark.parametrize("retryable", [True, None])
+    def test_a_timeout_not_marked_final_is_still_retried(self, retryable):
+        """Only an explicit retryable=False stops the retry; True or a
+        missing flag keeps the judge's own retries."""
+        ev = self._evaluator()
+        failure = self._failure("timeout")
+        if retryable is not None:
+            failure["metadata"]["retryable"] = retryable
+        ev.ai_service.generate_structured.return_value = failure
+        result, delays = self._call(ev)
+        assert ev.ai_service.generate_structured.call_count == 3
+        assert len(delays) == 2
+        assert [r["attempt"] for r in result["_call_metadata"]["judge_retries"]] == [1, 2]
+
+    def test_a_failure_without_metadata_is_kept_without_a_retry(self):
+        """A provider failure with metadata None (no error_type) is not
+        retried, and the missing metadata does not crash the final-check."""
+        ev = self._evaluator()
+        failure = self._failure("timeout")
+        failure["metadata"] = None
+        ev.ai_service.generate_structured.return_value = failure
+        result, delays = self._call(ev)
+        assert result["error"] is True
+        assert ev.ai_service.generate_structured.call_count == 1
+        assert delays == []
+
     def test_timeout_then_success_keeps_the_scores_and_records_the_retry(self):
         ev = self._evaluator()
         ok = {

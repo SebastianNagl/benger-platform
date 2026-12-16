@@ -23,6 +23,7 @@ import { useAuth } from '@/contexts/AuthContext'
 import { useI18n } from '@/contexts/I18nContext'
 import { AuthClient } from '@/lib/api/auth'
 import { hasSlot, useSlot } from '@/lib/extensions/slots'
+import { sharedContractPath } from '@/test-utils/sharedContracts'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import fs from 'fs'
@@ -48,10 +49,7 @@ jest.mock('@headlessui/react', () => ({
   DialogPanel: ({ children }: any) => <div>{children}</div>,
 }))
 
-const CONTRACT_DIR = path.resolve(
-  __dirname,
-  '../../../../../shared/contracts/signup',
-)
+const CONTRACT_DIR = sharedContractPath(__dirname, 'signup')
 const UPDATE = process.env.UPDATE_SIGNUP_CONTRACT === '1'
 
 const ACCOUNT = {
