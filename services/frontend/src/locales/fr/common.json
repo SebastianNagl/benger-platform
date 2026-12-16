@@ -1326,7 +1326,13 @@
         "hint": "N'ouvre le projet au groupe d'accès que pendant une période définie. Avant l'ouverture, les données restent masquées et les examens et paquets de fiches n'apparaissent pas encore pour les étudiants ; après la fermeture, les données sont en lecture seule. Les personnes qui peuvent modifier le projet ne sont jamais restreintes.",
         "opens": "Ouverture",
         "closes": "Fermeture",
-        "invalid": "La date de fermeture doit être postérieure à la date d'ouverture."
+        "invalid": "La date de fermeture doit être postérieure à la date d'ouverture.",
+        "projectTitle": "Pour tout le projet",
+        "tasksTitle": "Pour chaque tâche",
+        "tasksHint": "Chaque tâche suit la fenêtre d'accès et la durée du projet tant qu'elle n'a pas de calendrier propre. Une période propre remplace celle du projet pour cette tâche.",
+        "tasksEmpty": "Le projet n'a pas encore de tâches.",
+        "tasksLoadFailed": "Les tâches n'ont pas pu être chargées.",
+        "tasksLoadMore": "Charger plus de tâches ({shown} sur {total})"
       },
       "groups": {
         "assignment": "Attribution",
@@ -1660,9 +1666,6 @@
     "showFilters": "Afficher les filtres",
     "hideFilters": "Masquer les filtres",
     "schedule": {
-      "title": "Calendrier de la tâche",
-      "action": "Calendrier",
-      "description": "Période d’accès et durée de cette tâche. Sans valeurs propres, les réglages du projet s’appliquent.",
       "windowTitle": "Période d’accès",
       "inheritWindow": "Comme le projet",
       "ownWindow": "Période propre",
@@ -1691,7 +1694,10 @@
       "stateClosed": "Terminé",
       "stateNone": "Toujours ouvert",
       "fromProject": "comme le projet",
-      "ownBadge": "Calendrier propre"
+      "ownBadge": "Calendrier propre",
+      "projectBadge": "Comme le projet",
+      "editInSettings": "Modifier dans les paramètres",
+      "discard": "Annuler les modifications"
     },
     "detail": {
       "loading": "Chargement de la tâche...",
@@ -3286,8 +3292,8 @@
     "people": {
       "title": "Équipe et réseau",
       "subtitle": "L'équipe derrière BenGER, toutes les personnes ayant contribué au jeu de données et les établissements où BenGER est utilisé.",
-      "institutionsTitle": "Utilisé dans les établissements suivants",
-      "institutionsNote": "Des chaires, des instituts et des enseignants de ces universités travaillent avec BenGER.",
+      "institutionsTitle": "Établissements et soutiens",
+      "institutionsNote": "Des chaires, des instituts et des enseignants de ces universités travaillent avec BenGER, et la Fondation Daimler et Benz soutient le projet.",
       "showAll": "Tout afficher",
       "showLess": "Afficher moins",
       "members": [
@@ -3476,6 +3482,10 @@
         {
           "name": "Université de la Sarre",
           "logo": "/institutions/saarland.svg"
+        },
+        {
+          "name": "Fondation Daimler et Benz",
+          "logo": "/institutions/daimler-benz-stiftung.svg"
         }
       ]
     },

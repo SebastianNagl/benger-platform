@@ -63,10 +63,9 @@ describe('PeopleSection', () => {
 
   const mockT = jest.fn((key: string) => {
     const translations: Record<string, any> = {
-      'landing.people.institutionsTitle':
-        'In use at the following institutions',
+      'landing.people.institutionsTitle': 'Institutions and supporters',
       'landing.people.institutionsNote':
-        'Chairs, institutes and teaching staff at these universities work with BenGER.',
+        'Chairs, institutes and teaching staff at these universities work with BenGER, and the Daimler and Benz Foundation supports the project.',
       'landing.people.institutions': mockInstitutions,
       'landing.people.title': 'Group & Network',
       'landing.people.subtitle': 'Meet the team behind BenGER.',
@@ -167,17 +166,17 @@ describe('PeopleSection', () => {
   })
 
   describe('institutions carousel', () => {
-    it('frames the list as use at institutions, not university-wide adoption', () => {
+    it('frames the list as use at institutions plus supporters, not university-wide adoption', () => {
       render(<PeopleSection />)
       expect(
         screen.getByRole('heading', {
           level: 3,
-          name: 'In use at the following institutions',
+          name: 'Institutions and supporters',
         }),
       ).toBeInTheDocument()
       expect(
         screen.getByText(
-          'Chairs, institutes and teaching staff at these universities work with BenGER.',
+          'Chairs, institutes and teaching staff at these universities work with BenGER, and the Daimler and Benz Foundation supports the project.',
         ),
       ).toBeInTheDocument()
     })
@@ -226,7 +225,7 @@ describe('PeopleSection', () => {
       render(<PeopleSection />)
       expect(
         screen.getByRole('region', {
-          name: 'In use at the following institutions',
+          name: 'Institutions and supporters',
         }),
       ).toBeInTheDocument()
     })

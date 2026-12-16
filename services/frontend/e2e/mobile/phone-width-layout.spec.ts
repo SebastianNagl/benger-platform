@@ -111,9 +111,14 @@ test.describe('Phone width (390 px)', () => {
       await expect(page.locator('html')).toHaveAttribute('lang', 'en')
       // The first imported task is numbered 1. Its readable label belongs
       // in the heading and breadcrumb; the complete UUID has its own line.
-      await expect(
-        page.getByRole('heading', { level: 2, name: 'Task 1', exact: true }),
-      ).toBeVisible({ timeout: 20000 })
+      // The heading holds the editable task title, so for an editor its
+      // accessible name also carries the pencil button's "Edit title": check
+      // the title text inside the level-2 heading, not the heading's name.
+      const title = page
+        .getByRole('heading', { level: 2 })
+        .getByTestId('task-detail-title')
+      await expect(title).toBeVisible({ timeout: 20000 })
+      await expect(title).toHaveText('Task 1')
       const breadcrumb = page
         .getByRole('navigation', { name: 'Breadcrumb', exact: true })
         .getByText('Task 1', { exact: true })

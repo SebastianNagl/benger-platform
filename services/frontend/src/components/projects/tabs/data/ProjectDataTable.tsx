@@ -72,8 +72,9 @@ interface ProjectDataTableProps {
   // Project editors set task titles in place (PATCH .../tasks/{id}).
   canEditTitles?: boolean
   onSaveTitle?: (task: LabelStudioTask, title: string | null) => Promise<void>
-  // Project editors open a task's schedule from the Zeitplan column.
-  onOpenSchedule?: (task: LabelStudioTask) => void
+  // Where project editors change a task's schedule (the project settings),
+  // linked from the read-only Zeitplan column.
+  scheduleSettingsHref?: (task: LabelStudioTask) => string
   dataColumns: DataColumnDescriptor[]
   metadataColumns: MetadataColumnDescriptor[]
   useDataColumns: boolean
@@ -109,7 +110,7 @@ export function ProjectDataTable({
   canEditTasks,
   canEditTitles = false,
   onSaveTitle,
-  onOpenSchedule,
+  scheduleSettingsHref,
   dataColumns,
   metadataColumns,
   useDataColumns,
@@ -604,23 +605,13 @@ export function ProjectDataTable({
                           return (
                             <td
                               key={column.id}
-                              className="border-r border-zinc-200 px-4 py-2 dark:border-zinc-700"
-                              // For editors the badge opens the schedule, so
-                              // a click in this cell does not open the task;
-                              // a read-only badge opens it like the row.
-                              onClick={
-                                onOpenSchedule
-                                  ? (e) => e.stopPropagation()
-                                  : undefined
-                              }
+                              // Wide enough for both badges on one line,
+                              // so the row keeps its height.
+                              className="min-w-80 border-r border-zinc-200 px-4 py-2 dark:border-zinc-700"
                             >
                               <TaskScheduleBadge
                                 task={task}
-                                onClick={
-                                  onOpenSchedule
-                                    ? () => onOpenSchedule(task)
-                                    : undefined
-                                }
+                                editHref={scheduleSettingsHref?.(task)}
                                 data-testid={`task-schedule-${task.id}`}
                               />
                             </td>

@@ -1326,7 +1326,13 @@
         "hint": "Öffnet das Projekt nur während eines festgelegten Zeitraums für die Zugriffsgruppe. Vor dem Öffnen bleiben die Daten verborgen, und Klausuren und Kartenstapel erscheinen bei den Studierenden noch nicht; nach dem Schließen sind die Daten schreibgeschützt. Wer das Projekt bearbeiten darf, ist nie eingeschränkt.",
         "opens": "Öffnet",
         "closes": "Schließt",
-        "invalid": "Das Schließdatum muss nach dem Öffnungsdatum liegen."
+        "invalid": "Das Schließdatum muss nach dem Öffnungsdatum liegen.",
+        "projectTitle": "Für das ganze Projekt",
+        "tasksTitle": "Für einzelne Aufgaben",
+        "tasksHint": "Jede Aufgabe folgt dem Zeitfenster und der Bearbeitungszeit des Projekts, bis sie einen eigenen Zeitplan bekommt. Ein eigener Zeitraum ersetzt den des Projekts für diese Aufgabe.",
+        "tasksEmpty": "Das Projekt hat noch keine Aufgaben.",
+        "tasksLoadFailed": "Die Aufgaben konnten nicht geladen werden.",
+        "tasksLoadMore": "Weitere Aufgaben laden ({shown} von {total})"
       },
       "groups": {
         "assignment": "Zuteilung",
@@ -1660,9 +1666,6 @@
     "showFilters": "Filter anzeigen",
     "hideFilters": "Filter ausblenden",
     "schedule": {
-      "title": "Zeitplan der Aufgabe",
-      "action": "Zeitplan",
-      "description": "Bearbeitungszeitraum und Bearbeitungszeit dieser Aufgabe. Ohne eigene Angaben gelten die Einstellungen des Projekts.",
       "windowTitle": "Bearbeitungszeitraum",
       "inheritWindow": "Wie im Projekt",
       "ownWindow": "Eigener Zeitraum",
@@ -1691,7 +1694,10 @@
       "stateClosed": "Beendet",
       "stateNone": "Immer offen",
       "fromProject": "wie im Projekt",
-      "ownBadge": "Eigener Zeitplan"
+      "ownBadge": "Eigener Zeitplan",
+      "projectBadge": "Wie im Projekt",
+      "editInSettings": "In den Einstellungen bearbeiten",
+      "discard": "Verwerfen"
     },
     "detail": {
       "loading": "Aufgabe wird geladen...",
@@ -3286,8 +3292,8 @@
     "people": {
       "title": "Gruppe & Netzwerk",
       "subtitle": "Das Team hinter BenGER, alle Mitwirkenden am Datensatz und die Institutionen, an denen BenGER im Einsatz ist.",
-      "institutionsTitle": "Im Einsatz an folgenden Institutionen",
-      "institutionsNote": "Lehrstühle, Institute und Lehrende dieser Hochschulen arbeiten mit BenGER.",
+      "institutionsTitle": "Institutionen und Förderer",
+      "institutionsNote": "Lehrstühle, Institute und Lehrende dieser Hochschulen arbeiten mit BenGER, und die Daimler und Benz Stiftung fördert das Projekt.",
       "showAll": "Alle anzeigen",
       "showLess": "Weniger anzeigen",
       "members": [
@@ -3476,6 +3482,10 @@
         {
           "name": "Universität des Saarlandes",
           "logo": "/institutions/saarland.svg"
+        },
+        {
+          "name": "Daimler und Benz Stiftung",
+          "logo": "/institutions/daimler-benz-stiftung.svg"
         }
       ]
     },

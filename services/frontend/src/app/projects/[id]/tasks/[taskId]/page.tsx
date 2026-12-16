@@ -9,7 +9,6 @@
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute'
 import { ExamNotReadyNotice } from '@/components/projects/ExamNotReadyNotice'
 import { TaskScheduleBadge } from '@/components/projects/TaskScheduleBadge'
-import { TaskScheduleDialog } from '@/components/projects/TaskScheduleDialog'
 import { Breadcrumb } from '@/components/shared/Breadcrumb'
 import { Button } from '@/components/shared/Button'
 import { Card } from '@/components/shared/Card'
@@ -27,6 +26,7 @@ import { TASK_SCHEDULES } from '@/lib/featureFlags/platformFlags'
 import { logger } from '@/lib/utils/logger'
 import { TASK_TITLE_MAX_LENGTH, taskDisplayLabel } from '@/lib/utils/taskLabel'
 import { Task } from '@/types/labelStudio'
+import { taskScheduleSettingsHref } from '@/utils/taskSchedule'
 import { CheckIcon, PencilIcon, XMarkIcon } from '@heroicons/react/24/outline'
 import { useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
@@ -99,10 +99,10 @@ export default function TaskDetailPage({ params }: TaskDetailPageProps) {
     !currentProject?.deleted_at &&
     (!!user?.is_superadmin || currentProject?.can_edit === true)
 
-  // The task's schedule (flag task_schedules): every reader sees its window
-  // state, project editors change it in the dialog.
+  // The task's schedule (flag task_schedules): every reader sees what
+  // governs it; project editors follow the link to the project settings,
+  // where schedules are edited.
   const taskSchedules = useFeatureFlag(TASK_SCHEDULES)
-  const [scheduleOpen, setScheduleOpen] = useState(false)
 
   const saveTitle = async (title: string | null) => {
     if (!projectId || !task) return
@@ -362,35 +362,16 @@ export default function TaskDetailPage({ params }: TaskDetailPageProps) {
                   <div className="mt-2" data-testid="task-detail-schedule">
                     <TaskScheduleBadge
                       task={task}
-                      onClick={
-                        canEditTitle ? () => setScheduleOpen(true) : undefined
+                      editHref={
+                        canEditTitle && projectId
+                          ? taskScheduleSettingsHref(projectId, task.id)
+                          : undefined
                       }
                       data-testid="task-detail-schedule-badge"
                     />
                   </div>
                 )}
               </div>
-              {taskSchedules &&
-                canEditTitle &&
-                projectId &&
-                currentProject &&
-                scheduleOpen && (
-                  <TaskScheduleDialog
-                    open
-                    onClose={() => setScheduleOpen(false)}
-                    projectId={projectId}
-                    task={task}
-                    project={currentProject}
-                    onSaved={(saved) => {
-                      setTask((prev) => (prev ? { ...prev, ...saved } : prev))
-                      addToast(t('tasks.schedule.saved'), 'success')
-                    }}
-                    onError={(error) => {
-                      logger.error('Failed to save the task schedule', error)
-                      addToast(t('tasks.schedule.saveFailed'), 'error')
-                    }}
-                  />
-                )}
 
               {/* Task Data Display */}
               <div className="mb-6">

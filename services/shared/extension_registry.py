@@ -62,6 +62,7 @@ from __future__ import annotations
 
 import contextlib
 import importlib
+import inspect
 import logging
 import os
 import threading
@@ -455,6 +456,22 @@ def worker_attrs(attr: str) -> List[Tuple[str, Any]]:
             continue
         found.append((name, value))
     return found
+
+
+def accepts_keyword(fn: Any, name: str) -> bool:
+    """Whether ``fn`` takes the keyword ``name`` (or ``**kwargs``).
+
+    A hook gains an optional keyword in a later core version; the platform
+    passes it only to hooks that take it, so hooks written for an older core
+    keep working unchanged.
+    """
+    try:
+        params = inspect.signature(fn).parameters
+    except (TypeError, ValueError):
+        return False
+    return name in params or any(
+        p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()
+    )
 
 
 def inactive_worker_attrs(attr: str) -> List[Tuple[str, Any]]:

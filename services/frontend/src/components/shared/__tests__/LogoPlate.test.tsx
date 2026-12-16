@@ -2,8 +2,8 @@ import { render, screen } from '@testing-library/react'
 import { LogoPlate } from '../LogoPlate'
 
 jest.mock('next/image', () => {
-  function MockImage({ alt, ...props }: any) {
-    return <img alt={alt} {...props} />
+  function MockImage({ alt, fill, ...props }: any) {
+    return <img alt={alt} data-fill={fill ? 'true' : undefined} {...props} />
   }
   return MockImage
 })
@@ -14,6 +14,14 @@ describe('LogoPlate', () => {
     const img = screen.getByRole('img', { name: 'TUM Logo' })
     expect(img).toHaveAttribute('src', '/tum.svg')
     expect(screen.queryByText('TUM')).not.toBeInTheDocument()
+  })
+
+  it('sizes the logo from the plate instead of fixed pixel dimensions', () => {
+    const { container } = render(<LogoPlate name="TUM" logo="/tum.svg" />)
+    const img = container.querySelector('img')
+    expect(img).toHaveAttribute('data-fill', 'true')
+    expect(img).not.toHaveAttribute('width')
+    expect(img).not.toHaveAttribute('height')
   })
 
   it('treats the logo as decorative without alt text', () => {

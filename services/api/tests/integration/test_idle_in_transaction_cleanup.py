@@ -181,12 +181,18 @@ class TestNotificationStreamSession:
         request_db.execute(text("SELECT 1"))  # what require_user leaves behind
 
         request = Mock()
-        # Three polls with the real 2 s sleep in between: well past 1 s.
-        request.is_disconnected = AsyncMock(side_effect=[False, False, True])
+        # Two reads of the table with a real 2.5 s wait in between (no Redis
+        # subscription, so the stream's shorter periodic check): well past 1 s.
+        request.is_disconnected = AsyncMock(side_effect=[False, False, False, True])
         user = Mock(id="w3-stream-user")
 
-        response = await notification_stream(request, current_user=user, db=request_db)
-        chunks = [chunk async for chunk in response.body_iterator]
+        from services.notification_hub import notification_hub
+
+        with patch.object(notification_hub, "_client_factory", lambda: None), patch(
+            "routers.notifications.DEGRADED_CHECK_SECONDS", PAST_TIMEOUT_S
+        ):
+            response = await notification_stream(request, current_user=user, db=request_db)
+            chunks = [chunk async for chunk in response.body_iterator]
 
         assert not any('"type": "error"' in c for c in chunks), chunks
         # FastAPI's teardown of the request session, unguarded: before the

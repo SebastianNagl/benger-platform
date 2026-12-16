@@ -325,6 +325,30 @@ class TestListProjectTasks:
         assert len(r.json()["items"]) == 2
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("query", ["", "?sort_by=created", "?sort_by=created&sort_order=desc"])
+    async def test_tasks_created_together_list_by_number(
+        self, async_test_client, async_test_db, query
+    ):
+        # An import creates its tasks in one transaction, so they share
+        # created_at; their number breaks the tie (not the random uuid).
+        owner = await _mk_user(async_test_db)
+        p = await _mk_project(async_test_db, owner)
+        same = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        tasks = []
+        for n in range(1, 7):
+            t = await _mk_task(async_test_db, p, inner_id=n)
+            t.created_at = same
+            tasks.append(t)
+        await async_test_db.commit()
+
+        with _as_user(owner):
+            r = await async_test_client.get(f"{PROJECTS}/{p.id}/tasks{query}")
+        assert r.status_code == 200, r.text
+        numbers = [i["inner_id"] for i in r.json()["items"]]
+        expected = [1, 2, 3, 4, 5, 6]
+        assert numbers == (expected[::-1] if "desc" in query else expected)
+
+    @pytest.mark.asyncio
     async def test_randomize_task_order_project(self, async_test_client, async_test_db):
         owner = await _mk_user(async_test_db)
         p = await _mk_project(async_test_db, owner, randomize_task_order=True)

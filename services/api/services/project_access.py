@@ -10,10 +10,10 @@ single project is ``require_project_access`` in
 """
 
 import logging
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 from fastapi import HTTPException
-from sqlalchemy import exists, func, or_, select
+from sqlalchemy import and_, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session, joinedload
 
@@ -2200,24 +2200,37 @@ def _window_403(project, state: str) -> HTTPException:
 # An overlay can keep an exam closed for its participants until it is ready to
 # be taken, e.g. until every task has a checked grading sheet: the optional
 # worker attribute ``<package>.workers.get_exam_open_block_fn`` returns
-# ``fn(db, *, project, user_id) -> None | dict | str``. A dict carries at
-# least ``reason`` (``"rubric_missing"``). Only data reads ask it (via the
-# read guards below and the ``/api/data`` scope); writes are never refused for
-# it, so an answer already being written is not lost. Editors, superadmins and
-# the attempted tier pass, like for the window; a caller that scopes to own
-# submissions may opt in to demoting any other caller with an own submission
-# to the attempted tier (``allow_attempted``). Community edition: no package
-# has the attribute, nothing is ever blocked.
+# ``fn(db, *, project, user_id[, task_id]) -> None | dict | str``. A dict
+# carries at least ``reason`` (``"rubric_missing"``). Only data reads ask it
+# (via the read guards below and the ``/api/data`` scope); writes are never
+# refused for it, so an answer already being written is not lost. Editors,
+# superadmins and the attempted tier pass, like for the window; a caller that
+# scopes to own submissions may opt in to demoting any other caller with an
+# own submission to the attempted tier (``allow_attempted``). Community
+# edition: no package has the attribute, nothing is ever blocked.
+#
+# Readiness per task (core 2.130): a project with own task windows can hold
+# several exams, one per task, and each is judged on its own. A hook that
+# takes the keyword ``task_id`` is asked for one task there; without it the
+# hook answers for the whole project, and a project-wide None means every
+# task is ready (the guards ask that first, so a ready exam costs one call).
+# A hook without the keyword is never handed it and keeps the project-wide
+# rule. Projects without own task windows always use the project-wide rule.
 
 EXAM_NOT_READY_CODE = "exam_not_ready"
 
 
-def exam_open_block(db: Session, user, project) -> Optional[dict]:
+def exam_open_block(
+    db: Session, user, project, *, task_id: Optional[str] = None
+) -> Optional[dict]:
     """Why ``project`` is not open for ``user`` yet, else None (sync).
 
     Asks every package's hook in ``BENGER_EXTENSIONS`` order, each in a
     savepoint; the first block wins. A failing hook is logged and counts as
     "not blocked": a broken readiness check must not lock a running exam.
+
+    ``task_id`` asks for that one task: it reaches the hooks that take the
+    keyword, the others answer for the whole project.
     """
     import extension_registry
 
@@ -2226,10 +2239,16 @@ def exam_open_block(db: Session, user, project) -> Optional[dict]:
             block_fn = getter()
             if block_fn is None:
                 continue
+            kwargs = {
+                "project": project,
+                "user_id": str(user.id) if user is not None else None,
+            }
+            if task_id is not None and extension_registry.accepts_keyword(
+                block_fn, "task_id"
+            ):
+                kwargs["task_id"] = str(task_id)
             with db.begin_nested():
-                block = block_fn(
-                    db, project=project, user_id=str(user.id) if user is not None else None
-                )
+                block = block_fn(db, **kwargs)
         except Exception:
             logger.exception(
                 "exam open block hook of %s failed for project %s; treating it as open",
@@ -2247,13 +2266,134 @@ def exam_open_block(db: Session, user, project) -> Optional[dict]:
     return None
 
 
-async def exam_open_block_async(db: AsyncSession, user, project) -> Optional[dict]:
-    """Async twin of :func:`exam_open_block` (the hooks are sync)."""
+def _has_exam_open_hooks() -> bool:
     import extension_registry
 
-    if not extension_registry.worker_attrs("get_exam_open_block_fn"):
+    return bool(extension_registry.worker_attrs("get_exam_open_block_fn"))
+
+
+async def exam_open_block_async(
+    db: AsyncSession, user, project, *, task_id: Optional[str] = None
+) -> Optional[dict]:
+    """Async twin of :func:`exam_open_block` (the hooks are sync)."""
+    if not _has_exam_open_hooks():
         return None
-    return await db.run_sync(lambda sync_db: exam_open_block(sync_db, user, project))
+    return await db.run_sync(
+        lambda sync_db: exam_open_block(sync_db, user, project, task_id=task_id)
+    )
+
+
+def _hooks_judge_tasks() -> bool:
+    """Whether a readiness hook takes ``task_id`` (judges one task)."""
+    import extension_registry
+
+    for package, getter in extension_registry.worker_attrs("get_exam_open_block_fn"):
+        try:
+            block_fn = getter()
+        except Exception:
+            logger.exception("exam open block hook of %s failed to load", package)
+            continue
+        if block_fn is not None and extension_registry.accepts_keyword(
+            block_fn, "task_id"
+        ):
+            return True
+    return False
+
+
+def _task_open_block(db: Session, user, project, task_id) -> Optional[dict]:
+    """:func:`exam_open_block` for one task of ``project``: the project-wide
+    answer first (None opens every task), then, in a project with own task
+    windows, the task's own answer."""
+    block = exam_open_block(db, user, project)
+    if block is None or not _hooks_judge_tasks():
+        return block
+    if not project_has_task_windows(db, project):
+        return block
+    return exam_open_block(db, user, project, task_id=task_id)
+
+
+async def _task_open_block_async(
+    db: AsyncSession, user, project, task_id
+) -> Optional[dict]:
+    if not _has_exam_open_hooks():
+        return None
+    return await db.run_sync(
+        lambda sync_db: _task_open_block(sync_db, user, project, task_id)
+    )
+
+
+def _closed_task_blocks(db: Session, user, project, task_ids) -> Dict[str, dict]:
+    """``{task id: block}`` of the ``task_ids`` a hook keeps closed, in order."""
+    closed: Dict[str, dict] = {}
+    for task_id in task_ids:
+        block = exam_open_block(db, user, project, task_id=task_id)
+        if block is not None:
+            closed[str(task_id)] = block
+    return closed
+
+
+def _build_select_readable_task_ids(project_id: str):
+    return (
+        select(Task.id)
+        .where(Task.project_id == project_id, task_readable_sql())
+        .order_by(Task.inner_id, Task.id)
+    )
+
+
+def readable_tasks_open_block(
+    db: Session, user, project
+) -> Tuple[Optional[dict], frozenset]:
+    """The readiness of the tasks of ``project`` readable now, for a project
+    with own task windows (sync): ``(block, closed_task_ids)``.
+
+    ``block`` is None while at least one readable task is ready, else the
+    block to answer with. ``closed_task_ids`` are the readable tasks a hook
+    that judges tasks keeps closed; a collection leaves them out. Without
+    such a hook the project-wide answer decides for every task and the set
+    is empty.
+    """
+    block = exam_open_block(db, user, project)
+    if block is None or not _hooks_judge_tasks():
+        return block, frozenset()
+    readable = [
+        str(tid)
+        for tid in db.execute(_build_select_readable_task_ids(project.id)).scalars()
+    ]
+    closed = _closed_task_blocks(db, user, project, readable)
+    if len(closed) < len(readable):
+        return None, frozenset(closed)
+    return next(iter(closed.values()), block), frozenset(closed)
+
+
+async def readable_tasks_open_block_async(
+    db: AsyncSession, user, project
+) -> Tuple[Optional[dict], frozenset]:
+    """Async twin of :func:`readable_tasks_open_block`."""
+    if not _has_exam_open_hooks():
+        return None, frozenset()
+    return await db.run_sync(
+        lambda sync_db: readable_tasks_open_block(sync_db, user, project)
+    )
+
+
+def _covered_tasks_open_block(db: Session, user, project, task_ids) -> Optional[dict]:
+    """The block for an export of ``task_ids`` (every task for None) of a
+    project with own task windows: the first covered task a hook keeps
+    closed, or the project-wide answer for the whole project."""
+    block = exam_open_block(db, user, project)
+    if block is None or task_ids is None or not _hooks_judge_tasks():
+        return block
+    return next(iter(_closed_task_blocks(db, user, project, task_ids).values()), None)
+
+
+async def _covered_tasks_open_block_async(
+    db: AsyncSession, user, project, task_ids
+) -> Optional[dict]:
+    if not _has_exam_open_hooks():
+        return None
+    return await db.run_sync(
+        lambda sync_db: _covered_tasks_open_block(sync_db, user, project, task_ids)
+    )
 
 
 def _exam_not_ready_403(project, block: dict) -> HTTPException:
@@ -2478,13 +2618,14 @@ def enforce_task_read_window(
     The window exemption for an own submission is per task: any non-editor
     keeps reading a task they hold an own submission on, and a user who
     handed in one exam of a project does not read another before it opens.
-    The readiness hook (``exam_open_block``) still answers for the whole
-    project, with its project-wide attempted demotion.
+    The readiness hook (``exam_open_block``) answers for this task when the
+    project has own task windows and the hook takes ``task_id``, else for
+    the whole project; the attempted demotion stays project-wide.
     """
     if tier == TIER_ATTEMPTED:
         return tier
     if task_reads_allowed(project, task):
-        block = exam_open_block(db, user, project)
+        block = _task_open_block(db, user, project, task.id)
         if block is None:
             return tier
         refusal = _exam_not_ready_403(project, block)
@@ -2517,7 +2658,7 @@ async def enforce_task_read_window_async(
     if tier == TIER_ATTEMPTED:
         return tier
     if task_reads_allowed(project, task):
-        block = await exam_open_block_async(db, user, project)
+        block = await _task_open_block_async(db, user, project, task.id)
         if block is None:
             return tier
         refusal = _exam_not_ready_403(project, block)
@@ -2591,8 +2732,10 @@ def enforce_tasks_read_window(
     """:func:`enforce_project_read_window` for an endpoint that serves several
     tasks of ``project``: it passes while at least one task is readable, so
     an upcoming project window does not lock out a task whose own window is
-    open. The caller narrows its query with :func:`task_window_filter`.
-    Without own task windows this is the project guard.
+    open, and while one readable task is ready
+    (:func:`readable_tasks_open_block`). The caller narrows its query with
+    :func:`task_window_filter`. Without own task windows this is the project
+    guard.
     """
     if tier == TIER_ATTEMPTED:
         return tier
@@ -2601,7 +2744,7 @@ def enforce_tasks_read_window(
             db, user, project, tier, allow_attempted=allow_attempted
         )
     if db.execute(_build_select_readable_task(project.id)).first() is not None:
-        block = exam_open_block(db, user, project)
+        block, _closed = readable_tasks_open_block(db, user, project)
         if block is None:
             return tier
         refusal = _exam_not_ready_403(project, block)
@@ -2637,7 +2780,7 @@ async def enforce_tasks_read_window_async(
             db, user, project, tier, allow_attempted=allow_attempted
         )
     if (await db.execute(_build_select_readable_task(project.id))).first() is not None:
-        block = await exam_open_block_async(db, user, project)
+        block, _closed = await readable_tasks_open_block_async(db, user, project)
         if block is None:
             return tier
         refusal = _exam_not_ready_403(project, block)
@@ -2657,24 +2800,31 @@ async def enforce_tasks_read_window_async(
     raise refusal
 
 
-def task_window_clause(user_id, *, write: bool = False):
+def task_window_clause(user_id, *, write: bool = False, closed_task_ids=()):
     """SQL condition over ``Task``: the tasks whose effective window serves
     a non-editor now. Reads: readable tasks plus the user's own submissions
-    (the per-task attempted exemption). Writes: writable tasks only."""
+    (the per-task attempted exemption). Writes: writable tasks only.
+    ``closed_task_ids``: tasks the readiness hook keeps closed
+    (:func:`readable_tasks_open_block`), left out unless own submissions."""
+    allowed = task_writable_sql() if write else task_readable_sql()
+    if closed_task_ids:
+        allowed = and_(allowed, Task.id.notin_(sorted(closed_task_ids)))
     if write:
-        return task_writable_sql()
-    return or_(task_readable_sql(), own_active_annotation_exists(user_id))
+        return allowed
+    return or_(allowed, own_active_annotation_exists(user_id))
 
 
 def task_window_filter(db: Session, user, project, *, write: bool = False):
     """The :func:`task_window_clause` a collection endpoint adds for ``user``,
     or None when nothing needs filtering: an editor, or a project without own
-    task windows (the project guard already decided for every task)."""
+    task windows (the project guard already decided for every task). It
+    leaves out the readable tasks the readiness hook keeps closed."""
     if not project_has_task_windows(db, project):
         return None
     if _is_window_editor(db, user, project):
         return None
-    return task_window_clause(user.id, write=write)
+    _block, closed = readable_tasks_open_block(db, user, project)
+    return task_window_clause(user.id, write=write, closed_task_ids=closed)
 
 
 async def task_window_filter_async(db: AsyncSession, user, project, *, write: bool = False):
@@ -2683,7 +2833,8 @@ async def task_window_filter_async(db: AsyncSession, user, project, *, write: bo
         return None
     if await _is_window_editor_async(db, user, project):
         return None
-    return task_window_clause(user.id, write=write)
+    _block, closed = await readable_tasks_open_block_async(db, user, project)
+    return task_window_clause(user.id, write=write, closed_task_ids=closed)
 
 
 def task_content_clause(db: Session, user, project):
@@ -2695,7 +2846,8 @@ def task_content_clause(db: Session, user, project):
     if _is_window_editor(db, user, project):
         return None
     if project_has_task_windows(db, project):
-        return task_window_clause(user.id)
+        _block, closed = readable_tasks_open_block(db, user, project)
+        return task_window_clause(user.id, closed_task_ids=closed)
     if project_reads_allowed(project):
         return None
     return own_active_annotation_exists(user.id)
@@ -2755,8 +2907,9 @@ async def enforce_tasks_write_window_async(
 def enforce_tasks_all_readable(db: Session, user, project, task_ids=None) -> None:
     """Exports of a non-editor: refused when any task they cover
     (``task_ids``, else every task of the project) is still hidden, or when
-    the readiness hook (``exam_open_block``) keeps the exam closed. Without
-    own task windows, the project read guard."""
+    the readiness hook (``exam_open_block``) keeps one of them (for a hook
+    that judges tasks) or the exam closed. Without own task windows, the
+    project read guard."""
     if not project_has_task_windows(db, project):
         enforce_project_read_window(db, user, project)
         return
@@ -2766,7 +2919,7 @@ def enforce_tasks_all_readable(db: Session, user, project, task_ids=None) -> Non
     if blocking:
         refusal = _blocking_refusal(project, blocking, write=False)
     else:
-        block = exam_open_block(db, user, project)
+        block = _covered_tasks_open_block(db, user, project, task_ids)
         refusal = _exam_not_ready_403(project, block) if block is not None else None
     if refusal is None or _is_window_editor(db, user, project):
         return
@@ -2786,7 +2939,7 @@ async def enforce_tasks_all_readable_async(
     if blocking:
         refusal = _blocking_refusal(project, blocking, write=False)
     else:
-        block = await exam_open_block_async(db, user, project)
+        block = await _covered_tasks_open_block_async(db, user, project, task_ids)
         refusal = _exam_not_ready_403(project, block) if block is not None else None
     if refusal is None or await _is_window_editor_async(db, user, project):
         return

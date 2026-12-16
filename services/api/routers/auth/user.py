@@ -895,6 +895,12 @@ async def get_mandatory_profile_status(
                 )
                 db.add(notification)
                 await db.commit()
+                from fastapi.concurrency import run_in_threadpool
+
+                from notification_events import publish_new_notifications
+
+                # Wake the user's open notification streams (sync Redis call).
+                await run_in_threadpool(publish_new_notifications, [str(current_user.id)])
         except Exception:
             await db.rollback()  # Don't break the status check if notification fails
 
