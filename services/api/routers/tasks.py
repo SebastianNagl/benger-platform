@@ -124,6 +124,9 @@ class _DataScope:
     - ``window_gated``: projects with per-task windows (migration 193) on
       which the caller is not an editor: only the tasks whose effective
       window is readable (plus own submissions) are listed.
+    - ``closed_task_ids``: readable tasks of those projects that the exam
+      readiness hook keeps closed (``readable_tasks_open_block``) while
+      another exam of the project is ready; left out unless own submissions.
     """
 
     __slots__ = (
@@ -134,6 +137,7 @@ class _DataScope:
         "assigned_only",
         "tiers",
         "window_gated",
+        "closed_task_ids",
     )
 
     def __init__(self, user_id: str):
@@ -143,6 +147,7 @@ class _DataScope:
         self.attempted_only: Set[str] = set()
         self.assigned_only: Set[str] = set()
         self.window_gated: Set[str] = set()
+        self.closed_task_ids: Set[str] = set()
         self.tiers: Dict[str, str] = {}
 
     def is_blinded(self, project_id: str) -> bool:
@@ -187,7 +192,9 @@ class _DataScope:
                 visible,
                 or_(
                     Task.project_id.notin_(sorted(self.window_gated)),
-                    task_window_clause(self.user_id),
+                    task_window_clause(
+                        self.user_id, closed_task_ids=self.closed_task_ids
+                    ),
                 ),
             )
         return visible
@@ -247,6 +254,9 @@ async def _resolve_data_scope(
       (``exam_open_block``), are hidden unless the caller can edit them or
       holds the attempted tier (``enforce_project_read_window``); a caller
       with an own submission on such a closed exam is demoted to attempted;
+      with per-task windows the hook judges the readable tasks one by one
+      where it can (``readable_tasks_open_block``), and only the closed
+      exams are left out while another is ready;
     - task scoping: attempted tier, and non-editors on a Safe Exam Browser
       exam → own submissions; org ANNOTATOR on a manual / auto assignment
       project → own open assignments;
@@ -268,6 +278,7 @@ async def _resolve_data_scope(
         get_attempted_project_ids_async,
         get_participant_project_ids_async,
         get_user_with_memberships_async,
+        readable_tasks_open_block_async,
         resolve_project_roles_batch_async,
     )
     from routers.projects.tasks.blinding import bound_fields_for_role
@@ -357,7 +368,12 @@ async def _resolve_data_scope(
             )
             if not readable:
                 continue
-            if await exam_open_block_async(db, user, project) is not None:
+            if pid in task_windowed:
+                block, closed = await readable_tasks_open_block_async(db, user, project)
+                scope.closed_task_ids.update(closed)
+            else:
+                block = await exam_open_block_async(db, user, project)
+            if block is not None:
                 if pid not in attempted_ids:
                     continue
                 tier = TIER_ATTEMPTED

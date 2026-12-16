@@ -326,7 +326,9 @@ class TestExtensionLoader:
         # 2.129 adds per-task schedules: the task window guards in
         # services.project_access and the effective-window helpers in
         # project_window.
-        assert CORE_API_VERSION == "2.129"
+        # 2.130 asks the exam readiness hook per task (keyword task_id) in
+        # projects with own task windows.
+        assert CORE_API_VERSION == "2.130"
 
     def test_tasks_with_feedback_for_user_empty_without_package(self):
         """Community edition: no human-feedback workflow -> empty set."""
