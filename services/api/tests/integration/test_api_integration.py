@@ -67,12 +67,15 @@ class TestAPIIntegration:
     async def test_health_endpoints_integration(self, async_test_client):
         """Test health endpoints work without authentication.
 
-        /health now depends on get_async_db (DB ping) + a Celery
-        inspect-ping; this integration test doesn't provide either,
-        so we override the async DB dep and patch celery_client to
-        mirror the explicit-mock pattern in test_health_router.py.
-        Without these overrides /health returns 503 because the
-        async-DB dep yields a real engine the test client never
+        /health depends on get_async_db (DB ping) and a Redis PING made
+        by its own short-lived client (routers.health._ping_redis); this
+        integration test provides neither, so we override the async DB
+        dep and fake the Redis ping, mirroring the explicit-mock pattern
+        in test_health_router.py. The API test runner configures no Redis
+        for the app (the suite fakes Redis with fakeredis), so a real ping
+        goes to the default host ``redis`` and /health reports
+        ``degraded``. Without the DB override /health returns 503 because
+        the async-DB dep yields a real engine the test client never
         rolled back, and the test DB connection trips an
         "Event loop is closed" inside asyncpg's terminate path.
         """
@@ -103,18 +106,18 @@ class TestAPIIntegration:
             assert data.get("status") == "healthy"
             assert "timestamp" in data
 
-            # /health pings Redis + DB (required, 503 on failure) + Celery
-            # workers (soft, 200 + "degraded" if missing). Mock the workers
-            # so a passing-but-no-workers config doesn't flip the status.
-            with patch("celery_client.get_celery_app") as mock_get_app:
-                mock_get_app.return_value.control.inspect.return_value.ping.return_value = {
-                    "celery@w": {"ok": "pong"}
-                }
+            # /health pings the DB (hard, 503 on failure) and Redis (soft,
+            # 200 + "degraded" on failure); workers are only in /health/deep.
+            ping_redis = AsyncMock()
+            with patch("routers.health._ping_redis", new=ping_redis):
                 response = await async_test_client.get("/health")
             assert response.status_code == status.HTTP_200_OK
             data = response.json()
             assert data.get("status") == "healthy"
+            assert data.get("database") == "connected"
+            assert data.get("redis") == "connected"
             assert "timestamp" in data
+            ping_redis.assert_awaited_once()
         finally:
             app.dependency_overrides.pop(get_async_db, None)
 
@@ -543,6 +546,7 @@ class TestAPIIntegration:
     async def test_concurrent_request_handling(self, async_test_client, auth_user):
         """Test that API handles concurrent requests properly"""
         from auth_module import require_user
+        from database import get_async_db
         from main import app
 
         # Override authentication dependencies
@@ -550,6 +554,11 @@ class TestAPIIntegration:
             return auth_user
 
         app.dependency_overrides[require_user] = mock_require_user
+        # Give every request its own session, as in production. The fixture's
+        # override hands all requests the one AsyncSession of the test
+        # transaction, which is not safe for concurrent use: overlapping
+        # commits raised IllegalStateChangeError and a random request 500ed.
+        app.dependency_overrides.pop(get_async_db, None)
 
         try:
             with patch("services.project_access.get_user_with_memberships") as mock_get_user:
