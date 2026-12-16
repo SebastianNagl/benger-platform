@@ -299,6 +299,7 @@ class TestNotificationStream:
     @pytest.mark.asyncio
     async def test_request_session_released_before_stream_and_never_reused(self):
         from routers.notifications import notification_stream
+        from services.notification_hub import notification_hub
 
         request_db = MagicMock(spec=Session)
         user = _CountingUser()
@@ -312,7 +313,7 @@ class TestNotificationStream:
 
         with patch(
             "routers.notifications.get_db", side_effect=lambda: iter([poll_db])
-        ), patch("routers.notifications.asyncio.sleep", new=AsyncMock()), patch(
+        ), patch.object(notification_hub, "_client_factory", lambda: None), patch(
             "routers.notifications.NotificationService.get_unread_count", return_value=0
         ):
             response = await notification_stream(request, current_user=user, db=request_db)

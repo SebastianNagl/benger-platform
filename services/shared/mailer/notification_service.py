@@ -53,6 +53,7 @@ from models import (
     UserNotificationPreference,
 )
 from notification_texts import localized_notification
+from notification_events import publish_new_notifications
 
 logger = logging.getLogger(__name__)
 
@@ -346,6 +347,11 @@ class NotificationService:
                     f"Please ensure the database enum includes this value by running migrations."
                 )
             return []
+
+        # Wake the recipients' open notification streams (best effort; a
+        # stream that misses this finds the rows on its periodic check).
+        # Email-only entries carry no row (id None).
+        publish_new_notifications(d["user_id"] for d in notification_data if d["id"] is not None)
 
         # Dispatch email sends to a Celery worker. The worker opens its own
         # DB session, hydrates a minimal Notification per recipient, and

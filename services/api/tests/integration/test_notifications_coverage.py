@@ -16,7 +16,9 @@ drive its async ``event_generator`` one ``__anext__`` at a time:
   * ``routers.notifications.get_db`` is patched to yield the test session (the
     handler opens its OWN session via ``next(get_db())`` rather than via DI).
   * ``request.is_disconnected`` is an AsyncMock we flip to True to end the loop.
-  * ``asyncio.sleep`` is patched to a no-op so the 2 s wait is instant.
+  * ``_no_redis_fast_checks`` turns the notification hub off and shortens the
+    stream's periodic check, so each loop iteration reads the table again
+    after a few milliseconds.
 
 We assert the exact SSE frames (connected, unread_count, new_notification) and
 the cursor-advance behaviour, plus the disconnect and per-iteration error
@@ -25,6 +27,7 @@ branches — all against real persisted ``Notification`` rows.
 
 import json
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -61,6 +64,16 @@ def _seed(
     test_db.add(n)
     test_db.commit()
     return n
+
+
+@contextmanager
+def _no_redis_fast_checks():
+    from services.notification_hub import notification_hub
+
+    with patch.object(notification_hub, "_client_factory", lambda: None), patch(
+        "routers.notifications.DEGRADED_CHECK_SECONDS", 0.01
+    ):
+        yield
 
 
 def _make_request(disconnect_after: int):
@@ -145,7 +158,7 @@ class TestNotificationStream:
         request = _make_request(disconnect_after=1)
         with patch(
             "routers.notifications.get_db", side_effect=_fresh_db_iter(test_db)
-        ), patch("routers.notifications.asyncio.sleep", new=AsyncMock()):
+        ), _no_redis_fast_checks():
             response = await notification_stream(request, current_user=admin, db=Mock())
             frames = await _drain(response.body_iterator)
 
@@ -176,7 +189,9 @@ class TestNotificationStream:
 
         from routers.notifications import notification_stream
 
-        request = _make_request(disconnect_after=2)
+        # Check 1 opens (cursor read), check 2 finds the next read not due
+        # yet and waits, check 3 runs the second read, check 4 ends it.
+        request = _make_request(disconnect_after=3)
 
         future = datetime.now(timezone.utc) + timedelta(minutes=5)
         created = {}
@@ -198,7 +213,7 @@ class TestNotificationStream:
 
         with patch(
             "routers.notifications.get_db", side_effect=_get_db
-        ), patch("routers.notifications.asyncio.sleep", new=AsyncMock()):
+        ), _no_redis_fast_checks():
             response = await notification_stream(request, current_user=admin, db=Mock())
             frames = await _drain(response.body_iterator)
 
@@ -223,7 +238,7 @@ class TestNotificationStream:
         request = _make_request(disconnect_after=0)
         with patch(
             "routers.notifications.get_db", side_effect=_fresh_db_iter(test_db)
-        ), patch("routers.notifications.asyncio.sleep", new=AsyncMock()):
+        ), _no_redis_fast_checks():
             response = await notification_stream(request, current_user=admin, db=Mock())
             frames = await _drain(response.body_iterator)
 
@@ -247,7 +262,7 @@ class TestNotificationStream:
 
         with patch(
             "routers.notifications.get_db", side_effect=_boom
-        ), patch("routers.notifications.asyncio.sleep", new=AsyncMock()):
+        ), _no_redis_fast_checks():
             response = await notification_stream(request, current_user=admin, db=Mock())
             frames = await _drain(response.body_iterator)
 
@@ -269,7 +284,7 @@ class TestNotificationStream:
         request = _make_request(disconnect_after=0)
         with patch(
             "routers.notifications.get_db", side_effect=_fresh_db_iter(test_db)
-        ), patch("routers.notifications.asyncio.sleep", new=AsyncMock()):
+        ), _no_redis_fast_checks():
             response = await notification_stream(request, current_user=admin, db=Mock())
 
         assert response.headers["Content-Type"] == "text/event-stream"
