@@ -2582,6 +2582,11 @@ class TaskEvaluationMetricKeys(Base):
     # re-grade rows, ``current_scores``).
     grading_origin = Column(String(16), nullable=True)
     gap_fill_only = Column(Boolean, nullable=False, server_default=sa.false())
+    # Migration 194: ``task_evaluation_detail_grade_points(metrics)``, the
+    # ``details.grade_points`` the lite metrics drop, as ``{metric: points}``
+    # (NULL when no metric carries any), so the hourly leaderboard recompute
+    # lifts the grade points of older rows without reading the metrics blob.
+    detail_grade_points = Column(JSONB, nullable=True)
 
 
 # The function that derives the keys and the triggers that keep
@@ -2607,7 +2612,8 @@ ALTER TABLE task_evaluation_metric_keys
     ADD COLUMN IF NOT EXISTS review_status VARCHAR,
     ADD COLUMN IF NOT EXISTS has_result BOOLEAN NOT NULL DEFAULT false,
     ADD COLUMN IF NOT EXISTS grading_origin VARCHAR(16),
-    ADD COLUMN IF NOT EXISTS gap_fill_only BOOLEAN NOT NULL DEFAULT false
+    ADD COLUMN IF NOT EXISTS gap_fill_only BOOLEAN NOT NULL DEFAULT false,
+    ADD COLUMN IF NOT EXISTS detail_grade_points JSONB
 """
 # Migration 171's column of ``task_evaluations``, for a long-lived test
 # database whose table create_all built before it.
@@ -2721,6 +2727,17 @@ CREATE OR REPLACE FUNCTION task_evaluation_metrics_lite(m jsonb) RETURNS jsonb A
     FROM jsonb_each(CASE WHEN jsonb_typeof(m) = 'object' THEN m ELSE '{}'::jsonb END) AS j(k, v)
 $fn$ LANGUAGE sql IMMUTABLE PARALLEL SAFE
 """
+# The ``details.grade_points`` of each metric that carries a number there, as
+# ``{metric: points}``; NULL when none does or metrics is not an object
+# (migration 194). The leaderboard lifts them into ``<metric>_grade_points``
+# for rows without that flat key (``aggregate_summaries._recompute_src_sql``).
+TASK_EVALUATION_DETAIL_GRADE_POINTS_FUNCTION = """
+CREATE OR REPLACE FUNCTION task_evaluation_detail_grade_points(m jsonb) RETURNS jsonb AS $fn$
+    SELECT jsonb_object_agg(k, v -> 'details' -> 'grade_points')
+    FROM jsonb_each(CASE WHEN jsonb_typeof(m) = 'object' THEN m ELSE '{}'::jsonb END) AS j(k, v)
+    WHERE jsonb_typeof(v -> 'details' -> 'grade_points') = 'number'
+$fn$ LANGUAGE sql IMMUTABLE PARALLEL SAFE
+"""
 TASK_EVALUATION_METRIC_KEYS_FUNCTION = """
 CREATE OR REPLACE FUNCTION task_evaluation_metric_keys(m jsonb) RETURNS jsonb AS $fn$
     SELECT CASE WHEN jsonb_typeof(m) = 'object'
@@ -2743,7 +2760,8 @@ BEGIN
         INSERT INTO task_evaluation_metric_keys (
             task_evaluation_id, evaluation_id, annotation_id, generation_id,
             evaluation_config_id, metric_keys, task_id, field_name, created_at,
-            metrics_lite, review_status, has_result, grading_origin, gap_fill_only
+            metrics_lite, review_status, has_result, grading_origin, gap_fill_only,
+            detail_grade_points
         ) VALUES (
             NEW.id, NEW.evaluation_id, NEW.annotation_id, NEW.generation_id,
             NEW.evaluation_config_id, task_evaluation_metric_keys(NEW.metrics),
@@ -2752,7 +2770,8 @@ BEGIN
             task_evaluation_review_status(NEW.metrics),
             task_evaluation_has_result(NEW.metrics),
             NEW.grading_origin,
-            task_evaluation_gap_fill_only(NEW.grading_origin, NEW.metrics)
+            task_evaluation_gap_fill_only(NEW.grading_origin, NEW.metrics),
+            task_evaluation_detail_grade_points(NEW.metrics)
         )
         ON CONFLICT (task_evaluation_id) DO UPDATE SET
             evaluation_id = EXCLUDED.evaluation_id,
@@ -2767,7 +2786,8 @@ BEGIN
             review_status = EXCLUDED.review_status,
             has_result = EXCLUDED.has_result,
             grading_origin = EXCLUDED.grading_origin,
-            gap_fill_only = EXCLUDED.gap_fill_only;
+            gap_fill_only = EXCLUDED.gap_fill_only,
+            detail_grade_points = EXCLUDED.detail_grade_points;
     END IF;
     RETURN NULL;
 END;
@@ -2802,6 +2822,7 @@ TASK_EVALUATION_METRIC_KEYS_DDL = (
     TASK_EVALUATION_REVIEW_STATUS_FUNCTION,
     TASK_EVALUATION_HAS_RESULT_FUNCTION,
     TASK_EVALUATION_GAP_FILL_ONLY_FUNCTION,
+    TASK_EVALUATION_DETAIL_GRADE_POINTS_FUNCTION,
     TASK_EVALUATION_METRIC_KEYS_SYNC_FUNCTION,
     TASK_EVALUATION_METRIC_KEYS_ROW_TRIGGER,
     TASK_EVALUATION_METRIC_KEYS_TRUNCATE_TRIGGER,
@@ -3089,9 +3110,9 @@ def backfill_task_evaluation_metric_keys(connection) -> None:
     """Add the mirror rows a database is missing and fill the columns of
     migration 139 where they are empty, then make those NOT NULL, e.g. for a
     long-lived test database whose task evaluations predate the triggers,
-    and bring the columns of migrations 170 and 171 up to date. Deployed
-    databases are filled by migrations 138, 139 and 170 (171 needs no fill:
-    no row has an origin before it)."""
+    and bring the columns of migrations 170, 171 and 194 up to date.
+    Deployed databases are filled by migrations 138, 139, 170 and 194 (171
+    needs no fill: no row has an origin before it)."""
     connection.execute(
         text(
             "INSERT INTO task_evaluation_metric_keys (task_evaluation_id, evaluation_id, "
@@ -3136,6 +3157,16 @@ def backfill_task_evaluation_metric_keys(connection) -> None:
             "k.grading_origin IS DISTINCT FROM te.grading_origin "
             "OR k.gap_fill_only IS DISTINCT FROM "
             "task_evaluation_gap_fill_only(te.grading_origin, te.metrics))"
+        )
+    )
+    # Migration 194's column.
+    connection.execute(
+        text(
+            "UPDATE task_evaluation_metric_keys k SET "
+            "detail_grade_points = task_evaluation_detail_grade_points(te.metrics) "
+            "FROM task_evaluations te WHERE te.id = k.task_evaluation_id AND "
+            "k.detail_grade_points IS DISTINCT FROM "
+            "task_evaluation_detail_grade_points(te.metrics)"
         )
     )
 

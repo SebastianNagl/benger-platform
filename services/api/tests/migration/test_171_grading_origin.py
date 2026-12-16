@@ -91,7 +91,15 @@ class TestMigration171:
 
         mig = _load()
         assert mig._GAP_FILL_ONLY_FUNCTION == models.TASK_EVALUATION_GAP_FILL_ONLY_FUNCTION
-        assert mig._SYNC_FUNCTION == models.TASK_EVALUATION_METRIC_KEYS_SYNC_FUNCTION
+        # Migration 194 replaced the sync function; what it restores on
+        # downgrade must be exactly this migration's.
+        mig_194_spec = importlib.util.spec_from_file_location(
+            "mig_194_detail_grade_points",
+            os.path.join(VERSIONS, "194_task_evaluation_detail_grade_points.py"),
+        )
+        mig_194 = importlib.util.module_from_spec(mig_194_spec)  # type: ignore[arg-type]
+        mig_194_spec.loader.exec_module(mig_194)  # type: ignore[union-attr]
+        assert mig._SYNC_FUNCTION == mig_194._SYNC_FUNCTION_171
         assert mig._ROW_TRIGGER == models.TASK_EVALUATION_METRIC_KEYS_ROW_TRIGGER
         assert mig.down_revision == "170_grading_release_mode"
 
