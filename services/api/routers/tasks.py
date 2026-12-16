@@ -206,7 +206,10 @@ class _DataScope:
         Unlike :meth:`task_clause` a Safe Exam Browser exam keeps all its
         tasks (they are answered inside SEB), while a manual / auto assignment
         project keeps only the caller's open assignments. Projects outside the
-        scope, and attempted-tier projects (read-only), give no task.
+        scope, and attempted-tier projects (read-only), give no task, and
+        neither do the tasks the readiness hook keeps closed
+        (``closed_task_ids``, the decision the task reads refuse with
+        ``exam_not_ready``).
         """
         from services.project_access import TIER_ATTEMPTED
 
@@ -224,7 +227,14 @@ class _DataScope:
             clauses.append(
                 and_(Task.project_id.in_(assigned), self._open_assignment_exists())
             )
-        return or_(*clauses) if clauses else false()
+        if not clauses:
+            return false()
+        answerable = or_(*clauses)
+        if self.closed_task_ids:
+            answerable = and_(
+                answerable, Task.id.notin_(sorted(self.closed_task_ids))
+            )
+        return answerable
 
     def _open_assignment_exists(self):
         return exists().where(

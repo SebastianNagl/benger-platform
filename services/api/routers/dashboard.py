@@ -125,7 +125,8 @@ async def _personal_stats_async(db: AsyncSession, user) -> dict:
 
     - ``open_exams`` / ``open_tasks``: the tasks the user is handed to answer
       (full or participant tier, the access decision of the cross-project
-      data surface: read window, exams an overlay keeps closed, own open
+      data surface: read window, exams an overlay keeps closed, per task
+      too where the project has own task windows, own open
       assignments on assignment projects) in projects whose window takes
       answers now, without a submitted answer of theirs and not already
       filled up by others (``maximum_annotations``); ``open_exams`` counts

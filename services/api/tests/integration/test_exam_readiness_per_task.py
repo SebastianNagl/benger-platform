@@ -316,3 +316,41 @@ def test_exam_open_block_hands_task_id_only_to_hooks_that_take_it(test_db):
     with _extended(legacy):
         assert exam_open_block(test_db, student, project, task_id=task.id) == NOT_READY
     assert legacy.calls == [(project.id, student.id)]
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_dashboard_counts_only_exams_the_participant_can_open(
+    async_test_db, async_test_client
+):
+    """The personal dashboard counts as open only the tasks the student can
+    open: exam A, which the hook keeps closed while exam B is ready, is not
+    an open task, as ``GET /api/projects/tasks/{id}`` refuses it."""
+    from routers.dashboard import _personal_stats_async
+
+    db = async_test_db
+    w = await _two_exams(db)
+    # Exam A, exam B and the task that inherits the (absent) project window
+    # take answers now; the others do not.
+    answerable = [w.exam_a.id, w.exam_b.id, w.tasks["inherit"].id]
+    assert (await _personal_stats_async(db, w.annotator))["open_tasks"] == 3
+
+    with _extended(_TaskHook([w.exam_a.id])), _as_user(w.annotator):
+        r = await async_test_client.get("/api/dashboard/stats")
+        assert r.status_code == 200, r.text
+        stats = r.json()
+        opens = set()
+        for task_id in answerable:
+            r = await async_test_client.get(f"/api/projects/tasks/{task_id}")
+            assert r.status_code in (200, 403), r.text
+            if r.status_code == 200:
+                opens.add(task_id)
+    assert opens == {w.exam_b.id, w.tasks["inherit"].id}
+    assert stats["scope"] == "personal", stats
+    assert stats["open_tasks"] == len(opens), stats
+    assert stats["open_exams"] == 1, stats
+
+    # Every answerable exam not ready: nothing is open.
+    with _extended(_TaskHook(answerable)):
+        stats = await _personal_stats_async(db, w.annotator)
+    assert stats["open_tasks"] == 0 and stats["open_exams"] == 0, stats
