@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 import sqlalchemy as sa
+
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from alembic.script import ScriptDirectory
@@ -78,9 +79,9 @@ def test_upgrade_shows_the_card_only_with_a_switched_on_questionnaire(connection
     with Operations.context(MigrationContext.configure(connection)):
         mig.upgrade()
     assert switches(connection) == {"none": False, "off": False, "on": True}
-    column = {
-        c["name"]: c for c in sa.inspect(connection).get_columns("projects")
-    }["enable_questionnaires"]
+    column = {c["name"]: c for c in sa.inspect(connection).get_columns("projects")}[
+        "enable_questionnaires"
+    ]
     assert column["nullable"] is False
     connection.execute(sa.text("INSERT INTO projects (id) VALUES ('new')"))
     assert switches(connection)["new"] is False

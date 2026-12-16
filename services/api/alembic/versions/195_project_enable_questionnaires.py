@@ -18,11 +18,10 @@ Revises: 194_task_evaluation_detail_grade_points
 Create Date: 2026-12-16
 """
 
+import sqlalchemy as sa
 from sqlalchemy import inspect
 
 from alembic import op
-import sqlalchemy as sa
-
 
 revision = "195_project_enable_questionnaires"
 down_revision = "194_task_evaluation_detail_grade_points"
@@ -52,15 +51,13 @@ def upgrade() -> None:
             nullable=False,
         ),
     )
-    op.execute(
-        """
+    op.execute("""
         UPDATE projects SET enable_questionnaires = TRUE
         WHERE EXISTS (
             SELECT 1 FROM project_questionnaires q
             WHERE q.project_id = projects.id AND q.enabled
         )
-        """
-    )
+        """)
 
 
 def downgrade() -> None:
