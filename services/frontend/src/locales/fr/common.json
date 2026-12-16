@@ -3286,8 +3286,8 @@
     "people": {
       "title": "Équipe et réseau",
       "subtitle": "L'équipe derrière BenGER, toutes les personnes ayant contribué au jeu de données et les établissements où BenGER est utilisé.",
-      "institutionsTitle": "Utilisé dans les établissements suivants",
-      "institutionsNote": "Des chaires, des instituts et des enseignants de ces universités travaillent avec BenGER.",
+      "institutionsTitle": "Établissements et soutiens",
+      "institutionsNote": "Des chaires, des instituts et des enseignants de ces universités travaillent avec BenGER, et la Fondation Daimler et Benz soutient le projet.",
       "showAll": "Tout afficher",
       "showLess": "Afficher moins",
       "members": [
@@ -3476,6 +3476,10 @@
         {
           "name": "Université de la Sarre",
           "logo": "/institutions/saarland.svg"
+        },
+        {
+          "name": "Fondation Daimler et Benz",
+          "logo": "/institutions/daimler-benz-stiftung.svg"
         }
       ]
     },

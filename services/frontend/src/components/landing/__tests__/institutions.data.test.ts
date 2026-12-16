@@ -1,7 +1,8 @@
 /**
  * The institutions carousel reads its list from the locale files; every
  * locale must list the same institutions, and every logo must exist in
- * public/.
+ * public/. Besides the universities it shows the Daimler und Benz Stiftung,
+ * which supports the project.
  */
 import fs from 'fs'
 import path from 'path'
@@ -28,6 +29,17 @@ describe('landing institutions data', () => {
     expect(logos('en')).toEqual(logos('de'))
     expect(logos('fr')).toEqual(logos('de'))
   })
+
+  it.each(locales)(
+    '%s shows the Daimler und Benz Stiftung with its logo',
+    (locale) => {
+      expect(
+        institutions(locale).filter(
+          (item) => item.logo === '/institutions/daimler-benz-stiftung.svg',
+        ),
+      ).toHaveLength(1)
+    },
+  )
 
   it.each(locales)('%s logo files exist in public/', (locale) => {
     institutions(locale)
