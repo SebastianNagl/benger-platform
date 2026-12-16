@@ -292,13 +292,13 @@
       "steps": [
         "**Project details**: status, creator, project ID, organizations. Change title and description right in the page header (pencil on hover).",
         "**Annotation configuration**: instructions for annotators, A/B variants, the label configuration (XML) and *Annotation workflow & behavior* (assignment mode, time limit, review and grading phase).",
-        "**Generation configuration** and **Evaluation configuration**: models, prompts, evaluation methods, each with a start button.",
+        "**Generation configuration** and **Evaluation configuration**: models, evaluation methods, grading sheets, each with a start button. The **Prompts** card shows every prompt by where it is used (generation, evaluation, default templates); a prompt opens and can be edited right there.",
         "**Settings**: project type, visibility of sections (which cards exist), project visibility (Private, Organization, Public) and the timed access window.",
         "**Sharing**: discoverability under *Entdecken*, share links and participants.",
         "**Quick actions** on the right: *Start task*, *Project data* (tasks, import, export), *My tasks*, *Generation*, *Evaluations*, *Review workflow*, *Human grading*, *Delete project*."
       ],
       "tips": [
-        "If a card is missing, that section is switched off under **Settings → Section visibility**. These switches also drive the progress display.",
+        "If a card is missing, that section is switched off under **Settings → Section visibility**. These switches also drive the progress display and the quick actions: the action of a hidden section, such as *Generation*, disappears with it. The *Questionnaires* card is hidden by default.",
         "Configuration cards save automatically when you leave a field. A failed save keeps the card in edit mode."
       ],
       "keywords": ["project page", "cards", "quick actions", "overview"]
@@ -323,7 +323,7 @@
       "title": "How do I give participants or graders a questionnaire?",
       "summary": "The *Questionnaires* card on the project page shows questionnaires at three moments: *Before the task*, *After submission* and *During grading*. They use the same XML syntax as the annotation interface.",
       "steps": [
-        "Project page → card *Questionnaires* → pick the moment → switch on *Show questionnaire*.",
+        "Project page → card *Questionnaires* → pick the moment → switch on *Show questionnaire*. If the card is missing, switch it on under **Settings → Section visibility → Questionnaires**.",
         "Under *Questionnaire (XML)* write the questions (e.g. Likert, Rating, Choices, Number, TextArea), upload an `.xml` file or insert a template. The *Preview* shows the questionnaire as participants see it. It is checked when you save.",
         "*How often*: before the task once per project or before every task, after submission after every submission, once per task or once per project, during grading after every graded submission or once per project.",
         "With *Must be answered* off, the whole questionnaire can be skipped. Mark single required questions with `required=\"true\"`.",

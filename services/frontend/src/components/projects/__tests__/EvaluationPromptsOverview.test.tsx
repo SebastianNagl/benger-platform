@@ -16,7 +16,11 @@ import { registerMetricEditor } from '@/lib/extensions/metricEditors'
 import { registerPromptPreview } from '@/lib/extensions/promptPreviews'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { EvaluationPromptsOverview } from '../EvaluationPromptsOverview'
+import {
+  evaluationPromptMethods,
+  EvaluationPromptsOverview,
+  JudgeDefaultTemplates,
+} from '../EvaluationPromptsOverview'
 
 jest.mock('@/contexts/I18nContext', () => ({
   useI18n: () => ({
@@ -239,8 +243,38 @@ describe('EvaluationPromptsOverview', () => {
     ).toBeInTheDocument()
   })
 
+  it('shows only the methods, the default templates are a group of their own', () => {
+    render(
+      <EvaluationPromptsOverview
+        projectId="p1"
+        evaluationConfigs={[config('e1', 'llm_judge_classic')]}
+      />,
+    )
+    expect(
+      screen.queryByTestId('evaluation-prompts-templates'),
+    ).not.toBeInTheDocument()
+  })
+
+  it('evaluationPromptMethods keeps the judge methods with their position', () => {
+    const configs = [
+      config('e1', 'bleu'),
+      config('e2', 'llm_judge_classic'),
+      config('e3', 'rouge'),
+      config('e4', 'llm_judge_custom'),
+    ]
+    expect(
+      evaluationPromptMethods(configs).map(({ config: c, index }) => [
+        c.id,
+        index,
+      ]),
+    ).toEqual([
+      ['e2', 1],
+      ['e4', 3],
+    ])
+  })
+
   it('lists the default judge templates as a reference', async () => {
-    render(<EvaluationPromptsOverview projectId="p1" evaluationConfigs={[]} />)
+    render(<JudgeDefaultTemplates />)
     const templates = screen.getByTestId('evaluation-prompts-templates')
     // One entry per default template plus the general fallback
     expect(within(templates).getAllByRole('button')).toHaveLength(

@@ -127,11 +127,14 @@ export interface Project {
 
   // Per-project feature visibility flags (D4 from korrektur rework). Pure UI
   // gate — when false, the corresponding ConfigCard on the project detail
-  // page is hidden; data and APIs stay untouched. Default true server-side.
+  // page is hidden; data and APIs stay untouched. Default true server-side,
+  // except enable_questionnaires (default false). Read them through
+  // projectSectionVisible (components/projects/projectSections).
   enable_annotation?: boolean
   enable_generation?: boolean
   enable_evaluation?: boolean
   enable_prompts?: boolean
+  enable_questionnaires?: boolean
 
   // Total Generation rows for this project — feeds the Statistiken tile
   // when > 0; computed by routers/projects/helpers.calculate_generation_stats.

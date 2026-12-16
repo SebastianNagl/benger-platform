@@ -877,11 +877,7 @@
       "invalidJson": "Invalid JSON in structure configuration",
       "missingPrompts": "Structure must have at least system_prompt or instruction_prompt",
       "saveFailed": "Failed to save structure",
-      "deleteFailed": "Failed to delete structure",
-      "activeTooltip": "Active",
-      "inactiveTooltip": "Inactive",
-      "editTooltip": "Edit",
-      "deleteTooltip": "Delete"
+      "deleteFailed": "Failed to delete structure"
     },
     "wizard": {
       "projectCreatedWithTasks": "Project created successfully with {count} tasks imported!",
@@ -1040,13 +1036,8 @@
     "promptStructures": {
       "title": "Prompt Structures",
       "notConfigured": "Not configured",
-      "activeStatus": "{active} active / {total} total",
-      "activeStatusSingle": "{active} active / {total} total",
-      "addStructure": "Add Structure",
       "createFirstStructure": "Create First Structure",
       "noStructuresYet": "No prompt structures configured yet. Create your first structure to define different prompting strategies for generation.",
-      "active": "Active",
-      "referencesFields": "References fields:",
       "addPromptStructure": "Add Prompt Structure",
       "editPromptStructure": "Edit Prompt Structure",
       "structureKey": "Structure Key",
@@ -1083,14 +1074,23 @@
     },
     "prompts": {
       "title": "Prompts",
-      "help": "Every prompt of this project in one place: the system and instruction prompts for generation, the prompts of the evaluation methods and the default templates the LLM judge falls back to.",
-      "showPrompts": "Show prompts",
-      "hidePrompts": "Hide prompts",
       "empty": "(empty)",
       "noStructures": "No prompt structures are configured for this project.",
+      "generation": {
+        "title": "Generation",
+        "none": "No prompts",
+        "usedStatus": "{active} of {total} used",
+        "used": "Used",
+        "add": "Add prompt",
+        "useForGeneration": "Use for generation",
+        "edit": "Edit",
+        "editAdvanced": "Edit as JSON",
+        "save": "Save",
+        "editHint": "This changes the prompt texts. Field mappings and the answer format are edited with \"Edit as JSON\".",
+        "fields": "Fields used: {fields}"
+      },
       "evaluation": {
-        "title": "Evaluation prompts",
-        "help": "For each configured LLM judge method, the prompt it grades with. Placeholders in curly braces are filled in per task at grading time.",
+        "title": "Evaluation",
         "prompt": "Evaluation prompt",
         "sourceCustom": "Custom template",
         "sourceAnswerType": "Default template for {type}",
@@ -1102,7 +1102,10 @@
         "useDefault": "Use default template",
         "apply": "Apply",
         "cancel": "Cancel",
-        "editHint": "The change is saved automatically with the evaluation configuration and applies to the next evaluation."
+        "editHint": "The change is saved automatically with the evaluation configuration and applies to the next evaluation.",
+        "none": "No method",
+        "countOne": "1 method",
+        "countMany": "{count} methods"
       },
       "templates": {
         "title": "Default templates",

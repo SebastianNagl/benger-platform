@@ -299,13 +299,13 @@
       "steps": [
         "**Détails du projet** : statut, créateur, ID du projet, organisations. Vous modifiez le titre et la description directement dans l'en-tête de la page (crayon au survol).",
         "**Configuration de l'annotation** : instructions pour les annotateurs, variantes pour les tests A/B, la configuration des étiquettes (XML) et *Déroulement et comportement de l'annotation* (mode d'attribution, limite de temps, phase de relecture et de correction).",
-        "**Configuration de la génération** et **Configuration de l'évaluation** : modèles, prompts, méthodes d'évaluation, chacune avec un bouton de lancement.",
+        "**Configuration de la génération** et **Configuration de l'évaluation** : modèles, méthodes d'évaluation, grilles d'évaluation, chacune avec un bouton de lancement. La carte **Prompts** montre tous les prompts selon leur usage (génération, évaluation, modèles par défaut) ; un prompt se déplie et se modifie sur place.",
         "**Paramètres** : type de projet, visibilité des sections (quelles cartes existent), visibilité du projet (privé, organisation, public) et fenêtre d'accès.",
         "**Partage** : visibilité sous *Découvrir*, liens de partage et participants.",
         "**Actions rapides** à droite : *Commencer la tâche*, *Données du projet* (tâches, import, export), *Mes tâches*, *Génération*, *Évaluations*, *Processus de relecture*, *Correction humaine*, *Supprimer le projet*."
       ],
       "tips": [
-        "S'il manque une carte, la section est désactivée sous **Paramètres → Visibilité des sections**. Ces interrupteurs pilotent aussi l'indicateur de progression.",
+        "S'il manque une carte, la section est désactivée sous **Paramètres → Visibilité des sections**. Ces interrupteurs pilotent aussi l'indicateur de progression et les actions rapides : l'action d'une section masquée, comme *Génération*, disparaît avec elle. La carte *Questionnaires* est masquée par défaut.",
         "Les cartes de configuration s'enregistrent automatiquement dès que vous quittez un champ. En cas d'erreur d'enregistrement, la carte reste en mode édition."
       ],
       "keywords": [
@@ -345,7 +345,7 @@
       "title": "Comment proposer un questionnaire aux participants ou aux correcteurs ?",
       "summary": "La carte *Questionnaires* de la page du projet affiche des questionnaires à trois moments : *Avant la tâche*, *Après la remise* et *Lors de la correction*. Ils utilisent la même syntaxe XML que l'interface d'annotation.",
       "steps": [
-        "Page du projet → carte *Questionnaires* → choisissez le moment → activez *Afficher le questionnaire*.",
+        "Page du projet → carte *Questionnaires* → choisissez le moment → activez *Afficher le questionnaire*. Si la carte manque, activez-la sous **Paramètres → Visibilité des sections → Questionnaires**.",
         "Sous *Questionnaire (XML)*, écrivez les questions (p. ex. Likert, Rating, Choices, Number, TextArea), téléversez un fichier `.xml` ou insérez un modèle. L'*Aperçu* montre le questionnaire tel que les participants le voient. Il est vérifié à l'enregistrement.",
         "*Fréquence* : avant la tâche une fois par projet ou avant chaque tâche, après la remise après chaque remise, une fois par tâche ou une fois par projet, lors de la correction après chaque copie corrigée ou une fois par projet.",
         "Si *Réponse obligatoire* est désactivé, le questionnaire entier peut être passé. Marquez les questions obligatoires une à une avec `required=\"true\"`.",

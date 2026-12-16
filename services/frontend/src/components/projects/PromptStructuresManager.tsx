@@ -1,7 +1,9 @@
 /**
- * Prompt Structures Manager Component
- *
- * Manages multiple prompt structures for LLM generation tasks.
+ * The generation prompts of a project (prompt structures), for the Prompts
+ * card: one collapsible entry per structure that shows its system and
+ * instruction prompt, whether the generation uses it, and edits the prompt
+ * texts in place. The JSON dialog stays for adding a structure and for
+ * what the inline editor does not cover (field mappings, answer format).
  * Issue #762: Support for multiple prompt structures per project
  */
 
@@ -11,8 +13,10 @@ import { GenerationStructureEditor } from '@/components/projects/GenerationStruc
 import { PromptText } from '@/components/projects/PromptText'
 import { SubSection } from '@/components/projects/SubSection'
 import { Alert } from '@/components/shared/Alert'
+import { Badge } from '@/components/shared/Badge'
 import { Button } from '@/components/shared/Button'
-import { Card } from '@/components/shared/Card'
+import { Checkbox } from '@/components/shared/Checkbox'
+import { Collapsible } from '@/components/shared/Collapsible'
 import { Input } from '@/components/shared/Input'
 import { Label } from '@/components/shared/Label'
 import { TaskFieldReferencePanel } from '@/components/shared/TaskFieldReferencePanel'
@@ -23,12 +27,7 @@ import { apiClient } from '@/lib/api/client'
 import { useFeatureFlag } from '@/lib/featureFlags'
 import { VARIANT_EXPERIMENTS } from '@/lib/featureFlags/platformFlags'
 import { logger } from '@/lib/utils/logger'
-import {
-  PencilIcon,
-  PlusIcon,
-  TrashIcon,
-  XMarkIcon,
-} from '@heroicons/react/24/outline'
+import { PlusIcon, XMarkIcon } from '@heroicons/react/24/outline'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 interface PromptStructure {
@@ -63,6 +62,73 @@ const ANSWER_FORMAT_KEYS = [
   'refusal_heuristic',
 ] as const
 
+/** The text of a prompt the inline editor can change: a plain string, or
+ * the `template` of a template prompt (its `fields` stay as they are).
+ * null: only the JSON dialog edits it. */
+function editableText(value: unknown): string | null {
+  if (typeof value === 'string') return value
+  if (
+    value &&
+    typeof value === 'object' &&
+    !Array.isArray(value) &&
+    typeof (value as { template?: unknown }).template === 'string'
+  ) {
+    return (value as { template: string }).template
+  }
+  return null
+}
+
+/** What the list shows of a prompt: the text of a plain or template
+ * prompt (the fields it fills in are listed under it), other shapes as
+ * JSON. */
+function promptForReading(value: unknown): unknown {
+  return editableText(value) ?? value
+}
+
+/** Whether a prompt has content: a non-blank text, or any other shape
+ * (which only the JSON dialog edits). */
+function hasPrompt(value: unknown): boolean {
+  const text = editableText(value)
+  return text === null ? value != null : text.trim() !== ''
+}
+
+/** The prompt with its text replaced (see `editableText`). */
+function withEditedText(value: unknown, text: string): string | object {
+  if (typeof value === 'string') return text
+  return { ...(value as object), template: text }
+}
+
+/** One prompt of the inline editor: a textarea when its text is editable in
+ * place, else the prompt read-only. */
+function InlinePromptField({
+  id,
+  label,
+  value,
+  draft,
+  onDraftChange,
+}: {
+  id: string
+  label: string
+  value: unknown
+  draft: string | null
+  onDraftChange: (text: string) => void
+}) {
+  if (draft === null)
+    return <PromptText label={label} value={promptForReading(value)} />
+  return (
+    <div>
+      <Label htmlFor={id}>{label}</Label>
+      <Textarea
+        id={id}
+        value={draft}
+        onChange={(e) => onDraftChange(e.target.value)}
+        rows={Math.min(14, Math.max(3, draft.split('\n').length + 1))}
+        className="mt-1 font-mono text-xs"
+      />
+    </div>
+  )
+}
+
 interface PromptStructuresManagerProps {
   projectId: string
   onStructuresChange?: () => void
@@ -89,19 +155,20 @@ export function PromptStructuresManager({
   )
   const [activeStructures, setActiveStructures] = useState<string[]>([])
   const [loading, setLoading] = useState(true)
+  // Only the first load replaces the list with the loading line; a refetch
+  // after a save keeps the open entries open.
+  const [loadedOnce, setLoadedOnce] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [expanded, setExpanded] = useState(false)
-  // Structure keys whose prompt texts are unfolded
-  const [shownPrompts, setShownPrompts] = useState<Set<string>>(new Set())
-
-  const togglePrompts = (key: string) =>
-    setShownPrompts((prev) => {
-      const next = new Set(prev)
-      if (next.has(key)) next.delete(key)
-      else next.add(key)
-      return next
-    })
+  // The structure whose prompts are edited in place (null text: that
+  // prompt is not editable in place).
+  const [inlineEdit, setInlineEdit] = useState<{
+    key: string
+    system: string | null
+    instruction: string | null
+  } | null>(null)
+  const [inlineError, setInlineError] = useState<string | null>(null)
 
   // Modal state
   const [showModal, setShowModal] = useState(false)
@@ -145,6 +212,7 @@ export function PromptStructuresManager({
       setActiveStructures([])
     } finally {
       setLoading(false)
+      setLoadedOnce(true)
     }
   }, [projectId])
 
@@ -335,6 +403,74 @@ export function PromptStructuresManager({
     }
   }
 
+  /** The PUT body of a stored structure: the PUT replaces the structure, so
+   * it keeps the flag and the answer-format options it does not change. */
+  const structurePayload = (structure: PromptStructure) => ({
+    name: structure.name,
+    description: structure.description || undefined,
+    system_prompt: structure.system_prompt,
+    instruction_prompt: structure.instruction_prompt,
+    evaluation_prompt: structure.evaluation_prompt || null,
+    exclude_from_generation: structure.exclude_from_generation ?? false,
+    ...(answerFormat
+      ? Object.fromEntries(
+          ANSWER_FORMAT_KEYS.filter((k) => structure[k] != null).map((k) => [
+            k,
+            structure[k],
+          ]),
+        )
+      : {}),
+  })
+
+  const startInlineEdit = (key: string, structure: PromptStructure) => {
+    setInlineError(null)
+    setInlineEdit({
+      key,
+      system: editableText(structure.system_prompt),
+      instruction: editableText(structure.instruction_prompt),
+    })
+  }
+
+  const handleSaveInline = async (key: string) => {
+    if (!inlineEdit || inlineEdit.key !== key) return
+    const structure = structures[key]
+    const system =
+      inlineEdit.system === null
+        ? structure.system_prompt
+        : withEditedText(structure.system_prompt, inlineEdit.system)
+    const instruction =
+      inlineEdit.instruction === null
+        ? structure.instruction_prompt
+        : withEditedText(structure.instruction_prompt, inlineEdit.instruction)
+    if (!hasPrompt(system) && !hasPrompt(instruction)) {
+      setInlineError(t('projects.promptStructures.missingPrompts'))
+      return
+    }
+    setSaving(true)
+    setInlineError(null)
+    try {
+      await apiClient.put(
+        `/projects/${projectId}/generation-config/structures/${key}`,
+        structurePayload({
+          ...structure,
+          system_prompt: system,
+          instruction_prompt: instruction,
+        }),
+      )
+      await fetchStructures()
+      setInlineEdit(null)
+      onStructuresChange?.()
+    } catch (err: any) {
+      setInlineError(
+        err?.detail ||
+          err?.message ||
+          t('projects.promptStructures.saveFailed'),
+      )
+    } finally {
+      setSaving(false)
+    }
+  }
+
   const handleDelete = async (key: string) => {
     setSaving(true)
     try {
@@ -382,7 +518,7 @@ export function PromptStructuresManager({
   const activeCount = activeStructures.length
   const totalCount = structureKeys.length
 
-  if (loading) {
+  if (loading && !loadedOnce) {
     return (
       <div className="flex items-center justify-center py-8">
         <div className="text-sm text-zinc-600 dark:text-zinc-400">
@@ -395,11 +531,11 @@ export function PromptStructuresManager({
   return (
     <>
       <SubSection
-        title={t('project.promptStructures.title')}
+        title={t('project.prompts.generation.title')}
         badge={
           totalCount === 0
-            ? t('project.promptStructures.notConfigured')
-            : t('project.promptStructures.activeStatus', {
+            ? t('project.prompts.generation.none')
+            : t('project.prompts.generation.usedStatus', {
                 active: activeCount,
                 total: totalCount,
               })
@@ -414,7 +550,7 @@ export function PromptStructuresManager({
               className="text-sm"
             >
               <PlusIcon className="mr-2 h-4 w-4" />
-              {t('project.promptStructures.addStructure')}
+              {t('project.prompts.generation.add')}
             </Button>
           )
         }
@@ -446,149 +582,101 @@ export function PromptStructuresManager({
                 const structure = structures[key]
                 const isActive = activeStructures.includes(key)
                 const fieldRefs = extractFieldReferences(structure)
-                const promptsShown = shownPrompts.has(key)
+                const editing = inlineEdit?.key === key ? inlineEdit : null
+                const editableInPlace =
+                  editableText(structure.system_prompt) !== null ||
+                  editableText(structure.instruction_prompt) !== null
 
                 return (
-                  <Card key={key} className="overflow-hidden">
-                    <div className="flex items-start justify-between p-4 hover:bg-zinc-50 dark:hover:bg-zinc-800/50">
-                      <div className="flex min-w-0 flex-1 items-start space-x-3">
-                        <input
-                          type="checkbox"
-                          checked={isActive}
-                          disabled={readOnly}
-                          onChange={() => handleToggleActive(key)}
-                          className="mt-0.5 h-4 w-4 shrink-0 rounded border-zinc-300 bg-white text-emerald-600 focus:ring-emerald-500 dark:border-zinc-600 dark:bg-zinc-700"
-                          title={
-                            isActive
-                              ? t('projects.promptStructures.activeTooltip')
-                              : t('projects.promptStructures.inactiveTooltip')
+                  <Collapsible
+                    key={key}
+                    title={structure.name}
+                    badge={
+                      isActive
+                        ? t('project.prompts.generation.used')
+                        : undefined
+                    }
+                    description={structure.description || undefined}
+                    bodyClassName="space-y-3"
+                    data-testid={`prompt-structure-${key}`}
+                  >
+                    {!readOnly && (
+                      <Checkbox
+                        id={`prompt-structure-active-${key}`}
+                        label={t('project.prompts.generation.useForGeneration')}
+                        checked={isActive}
+                        onChange={() => handleToggleActive(key)}
+                      />
+                    )}
+
+                    {editing ? (
+                      <div
+                        className="space-y-3"
+                        data-testid={`prompt-structure-editor-${key}`}
+                      >
+                        <InlinePromptField
+                          id={`prompt-structure-system-${key}`}
+                          label={t('generation.prompts.system')}
+                          value={structure.system_prompt}
+                          draft={editing.system}
+                          onDraftChange={(system) =>
+                            setInlineEdit({ ...editing, system })
                           }
                         />
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2">
-                            <h4 className="font-medium text-zinc-900 dark:text-white">
-                              {structure.name}
-                            </h4>
-                            <span className="inline-flex items-center rounded-full bg-zinc-100 px-2.5 py-0.5 text-xs font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400">
-                              {key}
-                            </span>
-                            {isActive && (
-                              <span className="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400">
-                                {t('project.promptStructures.active')}
-                              </span>
-                            )}
-                          </div>
-                          {structure.description && (
-                            <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
-                              {structure.description}
+                        <InlinePromptField
+                          id={`prompt-structure-instruction-${key}`}
+                          label={t('generation.prompts.instruction')}
+                          value={structure.instruction_prompt}
+                          draft={editing.instruction}
+                          onDraftChange={(instruction) =>
+                            setInlineEdit({ ...editing, instruction })
+                          }
+                        />
+                        <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                          {t('project.prompts.generation.editHint')}
+                        </p>
+                        {inlineError && (
+                          <Alert variant="error">
+                            <p className="text-sm text-red-800 dark:text-red-200">
+                              {inlineError}
                             </p>
-                          )}
-                          {fieldRefs.length > 0 && (
-                            <div className="mt-2">
-                              <p className="mb-1 text-xs text-zinc-500 dark:text-zinc-500">
-                                {t('project.promptStructures.referencesFields')}
-                              </p>
-                              <div className="flex flex-wrap gap-1">
-                                {fieldRefs.map((field, i) => (
-                                  <span
-                                    key={i}
-                                    className="rounded-full bg-zinc-100 px-2.5 py-0.5 text-xs font-medium text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300"
-                                  >
-                                    {field}
-                                  </span>
-                                ))}
-                              </div>
-                            </div>
-                          )}
-                          {answerFormat && (
-                            <div
-                              className="mt-2 flex flex-wrap gap-1"
-                              data-testid={`prompt-structure-format-${key}`}
-                            >
-                              <span className="rounded-full bg-zinc-100 px-2.5 py-0.5 text-xs font-medium text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
-                                {structure.schema_instruction_preview
-                                  ? t(
-                                      'project.promptStructures.format.instructionAppended',
-                                    )
-                                  : t(
-                                      'project.promptStructures.format.instructionNotAppended',
-                                    )}
-                              </span>
-                              <span className="rounded-full bg-zinc-100 px-2.5 py-0.5 text-xs font-medium text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
-                                {structure.structured_output === 'off'
-                                  ? t(
-                                      'project.promptStructures.format.structuredOff',
-                                    )
-                                  : t(
-                                      'project.promptStructures.format.structuredAuto',
-                                    )}
-                              </span>
-                              {structure.format_retry && (
-                                <span className="rounded-full bg-zinc-100 px-2.5 py-0.5 text-xs font-medium text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
-                                  {t('project.promptStructures.format.retry')}
-                                </span>
-                              )}
-                              {structure.answer_schema && (
-                                <span className="rounded-full bg-zinc-100 px-2.5 py-0.5 text-xs font-medium text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
-                                  {t(
-                                    'project.promptStructures.format.answerKeys',
-                                  )}
-                                </span>
-                              )}
-                              {structure.refusal_heuristic && (
-                                <span className="rounded-full bg-zinc-100 px-2.5 py-0.5 text-xs font-medium text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
-                                  {t(
-                                    'project.promptStructures.format.refusalHeuristic',
-                                  )}
-                                </span>
-                              )}
-                            </div>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => togglePrompts(key)}
-                            aria-expanded={promptsShown}
-                            className="mt-2 text-xs font-medium text-emerald-700 hover:underline dark:text-emerald-400"
+                          </Alert>
+                        )}
+                        <div className="flex flex-wrap gap-2">
+                          <Button
+                            className="text-xs"
+                            onClick={() => handleSaveInline(key)}
+                            disabled={saving}
                           >
-                            {promptsShown
-                              ? t('project.prompts.hidePrompts')
-                              : t('project.prompts.showPrompts')}
-                          </button>
-                        </div>
-                      </div>
-                      {!readOnly && (
-                        <div className="flex shrink-0 items-start gap-2">
+                            {saving
+                              ? t('project.promptStructures.saving')
+                              : t('project.prompts.generation.save')}
+                          </Button>
                           <Button
                             variant="outline"
-                            onClick={() => openEditModal(key, structure)}
-                            className="w-8 px-0"
-                            title={t('projects.promptStructures.editTooltip')}
+                            className="text-xs"
+                            onClick={() => {
+                              setInlineEdit(null)
+                              setInlineError(null)
+                            }}
+                            disabled={saving}
                           >
-                            <PencilIcon className="h-4 w-4" />
-                          </Button>
-                          <Button
-                            variant="danger"
-                            onClick={() => setDeletingKey(key)}
-                            className="w-8 px-0"
-                            title={t('projects.promptStructures.deleteTooltip')}
-                          >
-                            <TrashIcon className="h-4 w-4" />
+                            {t('project.promptStructures.cancel')}
                           </Button>
                         </div>
-                      )}
-                    </div>
-                    {promptsShown && (
+                      </div>
+                    ) : (
                       <div
-                        className="space-y-3 border-t border-zinc-200 p-4 dark:border-zinc-700"
+                        className="space-y-3"
                         data-testid={`prompt-structure-texts-${key}`}
                       >
                         <PromptText
                           label={t('generation.prompts.system')}
-                          value={structure.system_prompt}
+                          value={promptForReading(structure.system_prompt)}
                         />
                         <PromptText
                           label={t('generation.prompts.instruction')}
-                          value={structure.instruction_prompt}
+                          value={promptForReading(structure.instruction_prompt)}
                         />
                         {answerFormat &&
                         structure.schema_instruction_preview ? (
@@ -615,7 +703,84 @@ export function PromptStructuresManager({
                         ) : null}
                       </div>
                     )}
-                  </Card>
+
+                    {fieldRefs.length > 0 && (
+                      <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                        {t('project.prompts.generation.fields', {
+                          fields: fieldRefs.join(', '),
+                        })}
+                      </p>
+                    )}
+
+                    {answerFormat && (
+                      <div
+                        className="flex flex-wrap gap-1"
+                        data-testid={`prompt-structure-format-${key}`}
+                      >
+                        <Badge variant="secondary">
+                          {structure.schema_instruction_preview
+                            ? t(
+                                'project.promptStructures.format.instructionAppended',
+                              )
+                            : t(
+                                'project.promptStructures.format.instructionNotAppended',
+                              )}
+                        </Badge>
+                        <Badge variant="secondary">
+                          {structure.structured_output === 'off'
+                            ? t('project.promptStructures.format.structuredOff')
+                            : t(
+                                'project.promptStructures.format.structuredAuto',
+                              )}
+                        </Badge>
+                        {structure.format_retry && (
+                          <Badge variant="secondary">
+                            {t('project.promptStructures.format.retry')}
+                          </Badge>
+                        )}
+                        {structure.answer_schema && (
+                          <Badge variant="secondary">
+                            {t('project.promptStructures.format.answerKeys')}
+                          </Badge>
+                        )}
+                        {structure.refusal_heuristic && (
+                          <Badge variant="secondary">
+                            {t(
+                              'project.promptStructures.format.refusalHeuristic',
+                            )}
+                          </Badge>
+                        )}
+                      </div>
+                    )}
+
+                    {!readOnly && !editing && (
+                      <div className="flex flex-wrap gap-2">
+                        {editableInPlace && (
+                          <Button
+                            variant="outline"
+                            className="text-xs"
+                            onClick={() => startInlineEdit(key, structure)}
+                          >
+                            {t('project.prompts.generation.edit')}
+                          </Button>
+                        )}
+                        <Button
+                          variant="outline"
+                          className="text-xs"
+                          onClick={() => openEditModal(key, structure)}
+                        >
+                          {t('project.prompts.generation.editAdvanced')}
+                        </Button>
+                        <Button
+                          variant="danger"
+                          className="text-xs"
+                          onClick={() => setDeletingKey(key)}
+                        >
+                          {t('project.promptStructures.delete')}
+                        </Button>
+                      </div>
+                    )}
+                  </Collapsible>
                 )
               })}
             </div>
