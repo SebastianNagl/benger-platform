@@ -11,7 +11,6 @@ import { FilterDropdown } from '@/components/projects/FilterDropdown'
 import { ImportDataModal } from '@/components/projects/ImportDataModal'
 import { MergeResultsModal } from '@/components/projects/MergeResultsModal'
 import { TaskAssignmentModal } from '@/components/projects/TaskAssignmentModal'
-import { TaskScheduleDialog } from '@/components/projects/TaskScheduleDialog'
 import { Alert } from '@/components/shared/Alert'
 import { Button } from '@/components/shared/Button'
 import { Input } from '@/components/shared/Input'
@@ -36,6 +35,7 @@ import {
   hasConsistentMetadataStructure,
 } from '@/utils/dataColumnHelpers'
 import { extractNestedDataColumns } from '@/utils/nestedDataColumnHelpers'
+import { taskScheduleSettingsHref } from '@/utils/taskSchedule'
 import { labelStudioTaskToApi } from '@/utils/taskTypeAdapter'
 import { Menu } from '@headlessui/react'
 import {
@@ -82,15 +82,16 @@ const defaultColumns: TableColumn[] = [
     width: 'w-56',
     type: 'system',
   },
-  // The window state and schedule of each task; only with the flag
-  // task_schedules (filtered out below while it is off). Editors open the
-  // task's schedule from the cell.
+  // The window state and schedule of each task, read-only; only with the
+  // flag task_schedules (filtered out below while it is off). Editors
+  // follow the cell's link to the project settings, where schedules are
+  // edited.
   {
     id: 'schedule',
     label: 'tasks.schedule.column',
     visible: true,
     sortable: false,
-    width: 'w-48',
+    width: 'w-56',
     type: 'system',
   },
   {
@@ -704,8 +705,8 @@ export function ProjectDataTab({ projectId }: ProjectDataTabProps) {
     [tasks],
   )
 
-  // Per-task schedules (flag task_schedules): the Zeitplan column, and for
-  // editors the dialog that sets a task's own window and time limit.
+  // Per-task schedules (flag task_schedules): the read-only Zeitplan
+  // column; editors change a schedule in the project settings.
   const taskSchedules = useFeatureFlag(TASK_SCHEDULES)
   // The column settings may still hold the schedule column (a reset puts
   // every default column back); it is never shown while the flag is off.
@@ -716,7 +717,6 @@ export function ProjectDataTab({ projectId }: ProjectDataTabProps) {
         : columns.filter((c) => c.id !== SCHEDULE_COLUMN_ID),
     [columns, taskSchedules],
   )
-  const [scheduleTask, setScheduleTask] = useState<LabelStudioTask | null>(null)
 
   // Track if initial columns have been set
   const [columnsInitialized, setColumnsInitialized] = useState(false)
@@ -1271,7 +1271,11 @@ export function ProjectDataTab({ projectId }: ProjectDataTabProps) {
             canEditTasks={canEditTasks}
             canEditTitles={canManageProject}
             onSaveTitle={handleSaveTitle}
-            onOpenSchedule={canManageProject ? setScheduleTask : undefined}
+            scheduleSettingsHref={
+              canManageProject
+                ? (task) => taskScheduleSettingsHref(projectId, task.id)
+                : undefined
+            }
             dataColumns={dataColumns}
             metadataColumns={metadataColumns}
             useDataColumns={useDataColumns}
@@ -1381,25 +1385,6 @@ export function ProjectDataTab({ projectId }: ProjectDataTabProps) {
         projectId={projectId}
         onMergeComplete={reloadCurrentPage}
       />
-
-      {/* A task's schedule (flag task_schedules, editors) */}
-      {scheduleTask && currentProject && (
-        <TaskScheduleDialog
-          open
-          onClose={() => setScheduleTask(null)}
-          projectId={projectId}
-          task={scheduleTask}
-          project={currentProject}
-          onSaved={(saved) => {
-            updateTaskInPlace(scheduleTask.id, saved)
-            addToast(t('tasks.schedule.saved'), 'success')
-          }}
-          onError={(error) => {
-            logger.error('Failed to save the task schedule', error)
-            addToast(t('tasks.schedule.saveFailed'), 'error')
-          }}
-        />
-      )}
 
       {/* Task Assignment Modal */}
       {showAssignmentModal && (

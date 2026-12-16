@@ -2,28 +2,21 @@
  * ProjectDataTab — the Zeitplan column (flag task_schedules, core 2.129).
  * @jest-environment jsdom
  *
- * With the flag on, every task row shows the window state that governs it
- * (its own window or the project's). Project editors open the task's
- * schedule from the badge; the saved schedule replaces the row's in place.
- * Others see the badge read-only. With the flag off the column is absent.
- * Real table, real column settings, real dialog.
+ * With the flag on, every task row shows, read-only, the window state and
+ * the window and time limit that govern it, and whether they are the
+ * task's own or the project's. Schedules are edited in one place, the
+ * project settings: project editors get a link there to the task's
+ * schedule; others get none. With the flag off the column is absent.
+ * Real table, real column settings.
  */
 
 import '@testing-library/jest-dom'
-import {
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
+import { fireEvent, render, screen } from '@testing-library/react'
 
 import { ProjectDataTab } from '../ProjectDataTab'
 
 const mockUpdateTaskInPlace = jest.fn()
 const mockUpdateTaskTitle = jest.fn()
-const mockUpdateTaskSchedule = jest.fn()
 let mockFlagOn = true
 jest.mock('@/lib/featureFlags', () => ({
   useFeatureFlag: () => mockFlagOn,
@@ -112,7 +105,6 @@ jest.mock('@/lib/api/projects', () => ({
     ),
     getMembers: jest.fn(() => Promise.resolve([])),
     updateTaskTitle: (...args: any[]) => mockUpdateTaskTitle(...args),
-    updateTaskSchedule: (...args: any[]) => mockUpdateTaskSchedule(...args),
   },
 }))
 
@@ -162,15 +154,20 @@ jest.mock('@/components/projects/UserAvatar', () => ({
   UserAvatar: ({ name }: any) => <div>{name}</div>,
 }))
 jest.mock('@/components/shared/Button', () => ({
-  Button: ({ children, onClick, disabled, ...rest }: any) => (
-    <button
-      onClick={onClick}
-      disabled={disabled}
-      data-testid={rest['data-testid']}
-    >
-      {children}
-    </button>
-  ),
+  Button: ({ children, onClick, disabled, href, ...rest }: any) =>
+    href ? (
+      <a href={href} onClick={onClick} data-testid={rest['data-testid']}>
+        {children}
+      </a>
+    ) : (
+      <button
+        onClick={onClick}
+        disabled={disabled}
+        data-testid={rest['data-testid']}
+      >
+        {children}
+      </button>
+    ),
 }))
 jest.mock('@/components/shared/Input', () => ({
   Input: (props: any) => <input {...props} />,
@@ -236,82 +233,50 @@ describe('ProjectDataTab — Zeitplan column', () => {
     }
   })
 
-  it('shows the state that governs each task', () => {
+  it('shows the state, times and source that govern each task', () => {
     render(<ProjectDataTab projectId="project-1" />)
 
     expect(screen.getByText('tasks.schedule.column')).toBeInTheDocument()
     expect(screen.getByTestId('task-schedule-task-1')).toHaveTextContent(
       'tasks.schedule.stateUpcoming',
     )
-    expect(screen.getByTestId('task-schedule-task-1-own')).toBeInTheDocument()
+    expect(screen.getByTestId('task-schedule-task-1-source')).toHaveTextContent(
+      'tasks.schedule.ownBadge',
+    )
+    expect(screen.getByTestId('task-schedule-task-1-times')).toHaveTextContent(
+      'tasks.schedule.windowRange',
+    )
     expect(screen.getByTestId('task-schedule-task-2')).toHaveTextContent(
       'tasks.schedule.stateNone',
     )
-    expect(screen.queryByTestId('task-schedule-task-2-own')).toBeNull()
+    expect(screen.getByTestId('task-schedule-task-2-source')).toHaveTextContent(
+      'tasks.schedule.projectBadge',
+    )
+    expect(screen.getByTestId('task-schedule-task-2-times')).toHaveTextContent(
+      'tasks.schedule.noWindow',
+    )
   })
 
-  it('lets an editor give a task its own time limit', async () => {
-    const user = userEvent.setup()
-    mockUpdateTaskSchedule.mockResolvedValue({
-      id: 'task-2',
-      time_limit_mode: 'own',
-      time_limit_seconds: 5400,
-      effective_time_limit_seconds: 5400,
-    })
+  it('links editors to the task in the project settings instead of editing here', () => {
     render(<ProjectDataTab projectId="project-1" />)
 
-    await user.click(screen.getByTestId('task-schedule-task-2'))
-    const dialog = await screen.findByTestId('task-schedule-dialog')
-    fireEvent.change(within(dialog).getByTestId('task-schedule-limit-mode'), {
-      target: { value: 'own' },
-    })
-    fireEvent.change(within(dialog).getByTestId('task-schedule-minutes'), {
-      target: { value: '90' },
-    })
-    await user.click(within(dialog).getByTestId('task-schedule-save'))
-
-    await waitFor(() =>
-      expect(mockUpdateTaskSchedule).toHaveBeenCalledWith(
-        'project-1',
-        'task-2',
-        expect.objectContaining({
-          window_mode: null,
-          time_limit_mode: 'own',
-          time_limit_seconds: 5400,
-        }),
-      ),
+    const link = screen.getByTestId('task-schedule-task-2-edit')
+    expect(link).toHaveAttribute(
+      'href',
+      '/projects/project-1#task-schedule-task-2',
     )
-    expect(mockUpdateTaskInPlace).toHaveBeenCalledWith(
-      'task-2',
-      expect.objectContaining({ effective_time_limit_seconds: 5400 }),
-    )
-    expect(mockAddToast).toHaveBeenCalledWith('tasks.schedule.saved', 'success')
+    // No schedule editing on the data page.
+    fireEvent.click(screen.getByTestId('task-schedule-task-2'))
+    expect(screen.queryByTestId('task-schedule-form')).toBeNull()
+    expect(screen.queryByTestId('task-schedule-save')).toBeNull()
   })
 
-  it('reports a failed save', async () => {
-    const user = userEvent.setup()
-    mockUpdateTaskSchedule.mockRejectedValue(new Error('404'))
-    render(<ProjectDataTab projectId="project-1" />)
-
-    await user.click(screen.getByTestId('task-schedule-task-2'))
-    const dialog = await screen.findByTestId('task-schedule-dialog')
-    await user.click(within(dialog).getByTestId('task-schedule-save'))
-
-    await waitFor(() =>
-      expect(mockAddToast).toHaveBeenCalledWith(
-        'tasks.schedule.saveFailed',
-        'error',
-      ),
-    )
-    expect(mockUpdateTaskInPlace).not.toHaveBeenCalled()
-    expect(screen.getByTestId('task-schedule-dialog')).toBeInTheDocument()
-  })
-
-  it('is read-only for people who cannot edit the project', () => {
+  it('shows no settings link to people who cannot edit the project', () => {
     mockCurrentProject = { ...mockCurrentProject, can_edit: false }
     render(<ProjectDataTab projectId="project-1" />)
 
-    expect(screen.getByTestId('task-schedule-task-1').tagName).toBe('SPAN')
+    expect(screen.getByTestId('task-schedule-task-1')).toBeInTheDocument()
+    expect(screen.queryByTestId('task-schedule-task-1-edit')).toBeNull()
   })
 
   it('is absent while the flag is off', () => {

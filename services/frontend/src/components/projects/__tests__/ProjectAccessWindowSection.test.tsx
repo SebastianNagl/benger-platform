@@ -25,6 +25,18 @@ jest.mock('@/components/shared/Toast', () => ({
 jest.mock('@/contexts/I18nContext', () =>
   require('@/test-utils/i18nMock').i18nMock('de'),
 )
+// The list loads tasks itself (TaskScheduleList.test); here only what the
+// section hands it.
+jest.mock('../TaskScheduleList', () => ({
+  TaskScheduleList: ({ projectId, project, focusTaskId }: any) => (
+    <div
+      data-testid="task-schedule-list-stub"
+      data-project={projectId}
+      data-focus={focusTaskId ?? ''}
+      data-project-values={JSON.stringify(project)}
+    />
+  ),
+}))
 
 const START = '2030-03-01T08:00:00.000Z'
 const END = '2030-03-01T10:00:00.000Z'
@@ -575,5 +587,92 @@ describe('ProjectAccessWindowSection', () => {
       window_start_at: START,
       window_end_at: '2030-03-01T12:00:00.000Z',
     })
+  })
+
+  it('holds only the project window without task schedules', () => {
+    render(
+      <ProjectAccessWindowSection
+        windowStartAt={START}
+        windowEndAt={END}
+        onSave={jest.fn()}
+      />,
+    )
+    expand()
+    expect(
+      screen.queryByTestId('task-schedule-list-stub'),
+    ).not.toBeInTheDocument()
+    expect(screen.queryByText('Für das ganze Projekt')).not.toBeInTheDocument()
+  })
+
+  it('lists the task schedules under the project window, with its values', () => {
+    render(
+      <ProjectAccessWindowSection
+        windowStartAt={START}
+        windowEndAt={END}
+        onSave={jest.fn()}
+        taskSchedules={{
+          projectId: 'p1',
+          timeLimit: {
+            annotation_time_limit_enabled: true,
+            annotation_time_limit_seconds: 600,
+          },
+        }}
+      />,
+    )
+    expand()
+    // The project window is the default, named as such.
+    expect(screen.getByText('Für das ganze Projekt')).toBeInTheDocument()
+    expect(
+      screen.getByRole('checkbox', { name: 'Für das ganze Projekt' }),
+    ).toBeChecked()
+    const list = screen.getByTestId('task-schedule-list-stub')
+    expect(list).toHaveAttribute('data-project', 'p1')
+    expect(JSON.parse(list.getAttribute('data-project-values')!)).toEqual({
+      window_start_at: START,
+      window_end_at: END,
+      annotation_time_limit_enabled: true,
+      annotation_time_limit_seconds: 600,
+    })
+  })
+
+  it('opens and scrolls into view when linked, and leaves a linked task to the list', () => {
+    const scrollIntoView = jest.fn()
+    Element.prototype.scrollIntoView = scrollIntoView
+    const props = {
+      windowStartAt: START,
+      windowEndAt: END,
+      onSave: jest.fn(),
+    }
+    const { rerender, unmount } = render(
+      <ProjectAccessWindowSection {...props} />,
+    )
+    expect(screen.queryByLabelText('Öffnet')).not.toBeInTheDocument()
+    expect(scrollIntoView).not.toHaveBeenCalled()
+    rerender(<ProjectAccessWindowSection {...props} defaultExpanded />)
+    expect(screen.getByLabelText('Öffnet')).toBeInTheDocument()
+    expect(scrollIntoView).toHaveBeenCalledTimes(1)
+    expect(scrollIntoView.mock.contexts[0]).toHaveProperty(
+      'id',
+      'access-window',
+    )
+    unmount()
+
+    scrollIntoView.mockClear()
+    render(
+      <ProjectAccessWindowSection
+        {...props}
+        defaultExpanded
+        taskSchedules={{
+          projectId: 'p1',
+          timeLimit: {},
+          focusTaskId: 't1',
+        }}
+      />,
+    )
+    expect(screen.getByTestId('task-schedule-list-stub')).toHaveAttribute(
+      'data-focus',
+      't1',
+    )
+    expect(scrollIntoView).not.toHaveBeenCalled()
   })
 })

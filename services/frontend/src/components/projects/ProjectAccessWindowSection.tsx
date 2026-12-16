@@ -10,17 +10,28 @@
  * fields back to the saved window. Only a confirmed window reaches the
  * auto-save, so nothing unconfirmed is saved when the section unmounts.
  * The badge shows the saved window, the one the server enforces.
+ *
+ * With per-task schedules (flag task_schedules, `taskSchedules` passed) the
+ * project's window is the default and every task's own window and time
+ * limit is listed and edited below it (TaskScheduleList), so all access
+ * times are managed here; the data and task pages only show them and link
+ * here (#access-window, #task-schedule-<id>).
  */
 
 'use client'
 
 import { SubSection } from '@/components/projects/SubSection'
+import { TaskScheduleList } from '@/components/projects/TaskScheduleList'
 import { useAutoSave } from '@/components/shared/AutoSave'
 import { useGatedSettingChange } from '@/components/shared/settingRisk'
 import { useToast } from '@/components/shared/Toast'
 import { useI18n } from '@/contexts/I18nContext'
 import { computeWindowState, windowStateLabel } from '@/utils/projectWindow'
-import { useEffect, useState } from 'react'
+import {
+  ACCESS_WINDOW_ANCHOR,
+  type TaskScheduleProjectDefaults,
+} from '@/utils/taskSchedule'
+import { useEffect, useRef, useState } from 'react'
 import {
   AccessWindowFields,
   isAccessWindowValid,
@@ -32,6 +43,22 @@ interface ProjectAccessWindowSectionProps {
   windowEndAt: string | null | undefined
   /** Persists the window (PATCH of the project); rejects on failure. */
   onSave: (value: AccessWindowValue) => Promise<void>
+  /** Open the section (a link to it); turning true later opens it too. */
+  defaultExpanded?: boolean
+  /**
+   * The task schedules listed under the project's window (flag
+   * task_schedules); without it the section holds the project window only.
+   */
+  taskSchedules?: {
+    projectId: string
+    /** The project's time limit the tasks inherit (its window is above). */
+    timeLimit: Pick<
+      TaskScheduleProjectDefaults,
+      'annotation_time_limit_enabled' | 'annotation_time_limit_seconds'
+    >
+    /** A task to open and scroll to (#task-schedule-<id>). */
+    focusTaskId?: string | null
+  }
 }
 
 const instant = (iso: string | null) => (iso ? new Date(iso).getTime() : null)
@@ -44,6 +71,8 @@ export function ProjectAccessWindowSection({
   windowStartAt,
   windowEndAt,
   onSave,
+  defaultExpanded = false,
+  taskSchedules,
 }: ProjectAccessWindowSectionProps) {
   const { t, locale } = useI18n()
   const { addToast } = useToast()
@@ -130,19 +159,48 @@ export function ProjectAccessWindowSection({
 
   const state = computeWindowState(stored.window_start_at, stored.window_end_at)
 
+  // Opened by a link: scroll here once (a linked task scrolls itself into
+  // view when the list has loaded it).
+  const sectionRef = useRef<HTMLDivElement>(null)
+  const focusTaskId = taskSchedules?.focusTaskId
+  useEffect(() => {
+    if (defaultExpanded && !focusTaskId)
+      sectionRef.current?.scrollIntoView?.({ block: 'start' })
+  }, [defaultExpanded, focusTaskId])
+
   return (
-    <div data-testid="project-access-window">
+    <div
+      data-testid="project-access-window"
+      id={ACCESS_WINDOW_ANCHOR}
+      ref={sectionRef}
+      className="scroll-mt-24"
+    >
       <SubSection
         title={t('project.settings.accessWindow.title')}
         badge={windowStateLabel(state, stored.window_start_at, t, locale)}
+        defaultExpanded={defaultExpanded}
       >
         <AccessWindowFields
           key={fieldsKey}
           value={draft}
-          showTitle={false}
+          showTitle={!!taskSchedules}
+          title={
+            taskSchedules
+              ? t('project.settings.accessWindow.projectTitle')
+              : undefined
+          }
           onChange={setEdit}
           onCommit={commit}
         />
+        {taskSchedules && (
+          <div className="mt-6">
+            <TaskScheduleList
+              projectId={taskSchedules.projectId}
+              project={{ ...stored, ...taskSchedules.timeLimit }}
+              focusTaskId={taskSchedules.focusTaskId}
+            />
+          </div>
+        )}
       </SubSection>
     </div>
   )

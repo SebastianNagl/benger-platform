@@ -32,6 +32,27 @@ describe('ConfigCard', () => {
       expect(screen.queryByTestId('child')).not.toBeInTheDocument()
     })
 
+    it('opens when defaultExpanded turns true later (a link into the card)', () => {
+      const { rerender } = render(
+        <ConfigCard title="Annotation" defaultExpanded={false}>
+          <div data-testid="child">inner</div>
+        </ConfigCard>,
+      )
+      expect(screen.queryByTestId('child')).not.toBeInTheDocument()
+      rerender(
+        <ConfigCard title="Annotation" defaultExpanded>
+          <div data-testid="child">inner</div>
+        </ConfigCard>,
+      )
+      expect(screen.getByTestId('child')).toBeInTheDocument()
+      rerender(
+        <ConfigCard title="Annotation" defaultExpanded={false}>
+          <div data-testid="child">inner</div>
+        </ConfigCard>,
+      )
+      expect(screen.getByTestId('child')).toBeInTheDocument()
+    })
+
     it('toggles via header click', async () => {
       const user = userEvent.setup()
       render(

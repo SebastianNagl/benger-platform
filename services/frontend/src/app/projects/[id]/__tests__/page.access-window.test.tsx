@@ -1,0 +1,350 @@
+/**
+ * Project detail page: the settings' access window as the one place where
+ * access times are managed. With the flag task_schedules the section lists
+ * the task schedules under the project's window, fed with the project's
+ * time limit; without it the section holds the project's window only. A
+ * link from the data or task page (#access-window, #task-schedule-<id>)
+ * opens the settings card and the section, and names the linked task.
+ *
+ * @jest-environment jsdom
+ */
+
+import { useAuth } from '@/contexts/AuthContext'
+import { useI18n } from '@/contexts/I18nContext'
+import { useModels } from '@/hooks/useModels'
+import { apiClient } from '@/lib/api/client'
+import { useUIStore } from '@/stores'
+import { useProjectStore } from '@/stores/projectStore'
+import '@testing-library/jest-dom'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import {
+  useParams,
+  usePathname,
+  useRouter,
+  useSearchParams,
+} from 'next/navigation'
+
+jest.mock('next/navigation', () => ({
+  useRouter: jest.fn(),
+  useParams: jest.fn(() => ({ id: 'test-project-123' })),
+  useSearchParams: jest.fn(() => new URLSearchParams()),
+  usePathname: jest.fn(() => '/projects/test-project-123'),
+}))
+
+jest.mock('@/contexts/AuthContext')
+jest.mock('@/contexts/I18nContext')
+jest.mock('@/hooks/useModels')
+jest.mock('@/stores')
+jest.mock('@/stores/projectStore')
+
+jest.mock('@/lib/api/client', () => ({
+  apiClient: {
+    get: jest.fn(),
+    put: jest.fn(),
+    post: jest.fn(),
+    evaluations: {
+      getProjectEvaluationConfig: jest.fn(),
+    },
+  },
+}))
+
+jest.mock('@/components/shared/Toast', () => ({
+  useToast: () => ({ addToast: jest.fn() }),
+}))
+jest.mock('@/components/shared/Breadcrumb', () => ({
+  Breadcrumb: ({ items }: any) => (
+    <div data-testid="breadcrumb">
+      {items.map((item: any, i: number) => (
+        <span key={i}>{item.label}</span>
+      ))}
+    </div>
+  ),
+}))
+jest.mock('@/components/shared/Button', () => ({
+  Button: ({ children, onClick, disabled, ...props }: any) => (
+    <button onClick={onClick} disabled={disabled} {...props}>
+      {children}
+    </button>
+  ),
+}))
+jest.mock('@/components/shared/Card', () => ({
+  Card: ({ children, className }: any) => (
+    <div className={className}>{children}</div>
+  ),
+}))
+jest.mock('@/components/shared/Input', () => ({
+  Input: (props: any) => <input {...props} />,
+}))
+jest.mock('@/components/shared/Textarea', () => ({
+  Textarea: (props: any) => <textarea {...props} />,
+}))
+jest.mock('@/components/shared/Label', () => ({
+  Label: ({ children, ...props }: any) => <label {...props}>{children}</label>,
+}))
+jest.mock('@/components/shared/Select', () => ({
+  Select: ({ children }: any) => <div data-testid="select">{children}</div>,
+  SelectTrigger: ({ children }: any) => <div>{children}</div>,
+  SelectValue: () => <div>Select Value</div>,
+  SelectContent: ({ children }: any) => <div>{children}</div>,
+  SelectItem: ({ children }: any) => <div>{children}</div>,
+}))
+jest.mock('@/components/shared/Tooltip', () => ({
+  Tooltip: ({ children }: any) => <div>{children}</div>,
+}))
+jest.mock('@/components/projects/LabelConfigEditor', () => {
+  const React = require('react')
+  return {
+    // eslint-disable-next-line react/display-name
+    LabelConfigEditor: React.forwardRef((_props: any, ref: any) => {
+      React.useImperativeHandle(ref, () => ({
+        save: jest.fn().mockResolvedValue(undefined),
+        isDirty: () => false,
+        hasErrors: () => false,
+      }))
+      return <div data-testid="label-config-editor" />
+    }),
+  }
+})
+jest.mock('@/components/projects/PromptStructuresManager', () => ({
+  PromptStructuresManager: () => (
+    <div data-testid="prompt-structures-manager" />
+  ),
+}))
+jest.mock('@/components/projects/GenerationStructureEditor', () => ({
+  GenerationStructureEditor: () => (
+    <div data-testid="generation-structure-editor" />
+  ),
+}))
+jest.mock('@/components/evaluation/EvaluationBuilder', () => ({
+  EvaluationBuilder: () => <div data-testid="evaluation-builder" />,
+}))
+jest.mock('@/components/projects/ParticipantCard', () => ({
+  ParticipantCard: ({ projectId, via, onLeft }: any) => (
+    <div data-testid="participant-card-stub" data-via={String(via)}>
+      <button onClick={onLeft}>leave</button>
+      {projectId}
+    </div>
+  ),
+}))
+// The permissions panel loads organizations; this page test only needs
+// to know where it sits.
+jest.mock('@/components/projects/ProjectPermissionsPanel', () => ({
+  ProjectPermissionsPanel: () => <div data-testid="permissions-panel-stub" />,
+}))
+jest.mock('@/components/reports/PublicationToggle', () => ({
+  PublicationToggle: () => <div data-testid="publication-toggle" />,
+}))
+jest.mock('date-fns', () => ({
+  formatDistanceToNow: () => '2 days ago',
+}))
+
+const mockRouter = {
+  push: jest.fn(),
+  back: jest.fn(),
+  replace: jest.fn(),
+  forward: jest.fn(),
+  refresh: jest.fn(),
+  prefetch: jest.fn(),
+}
+
+const mockUser = {
+  id: 'user-123',
+  username: 'testuser',
+  email: 'test@example.com',
+  role: 'admin',
+  is_superadmin: true,
+}
+
+const mockProject = {
+  id: 'test-project-123',
+  title: 'Test Project',
+  description: 'desc',
+  created_by: 'user-123',
+  created_by_name: 'Test User',
+  created_at: '2024-01-01T00:00:00Z',
+  updated_at: '2024-01-02T00:00:00Z',
+  task_count: 10,
+  annotation_count: 5,
+  progress_percentage: 50,
+  label_config: '<View><Text name="text" value="$text"/></View>',
+  instructions: '',
+  show_instruction: true,
+  show_skip_button: true,
+  show_submit_button: true,
+  require_comment_on_skip: false,
+  require_confirm_before_submit: false,
+  maximum_annotations: 1,
+  min_annotations_per_task: 1,
+  assignment_mode: 'open',
+  organizations: [{ id: 'org-1', name: 'TUM' }],
+  generation_config: {},
+  llm_model_ids: [],
+  evaluation_config: {},
+  enable_annotation: true,
+  enable_generation: true,
+  enable_evaluation: true,
+  is_public: false,
+  is_private: false,
+  public_role: null,
+  generation_count: 0,
+}
+
+let mockTaskSchedulesOn = true
+jest.mock('@/lib/featureFlags', () => {
+  const actual = jest.requireActual('@/lib/featureFlags')
+  return {
+    ...actual,
+    useFeatureFlag: (name: string) =>
+      name === 'task_schedules'
+        ? mockTaskSchedulesOn
+        : actual.useFeatureFlag(name),
+  }
+})
+// The list loads tasks itself (TaskScheduleList.test); here only what the
+// page hands it.
+jest.mock('@/components/projects/TaskScheduleList', () => ({
+  TaskScheduleList: ({ projectId, project, focusTaskId }: any) => (
+    <div
+      data-testid="task-schedule-list-stub"
+      data-project={projectId}
+      data-focus={focusTaskId ?? ''}
+      data-limit={String(project.annotation_time_limit_seconds)}
+      data-window={String(project.window_start_at)}
+    />
+  ),
+}))
+
+let ProjectDetailPage: any
+beforeAll(async () => {
+  ProjectDetailPage = (await import('../page')).default
+})
+
+describe('ProjectDetailPage — access window and task schedules', () => {
+  const setup = (projectOverrides: any) => {
+    ;(useRouter as jest.Mock).mockReturnValue(mockRouter)
+    ;(useAuth as jest.Mock).mockReturnValue({
+      user: mockUser,
+      currentOrganization: null,
+    })
+    ;(useI18n as jest.Mock).mockReturnValue({ t: (key: string) => key })
+    ;(useUIStore as jest.Mock).mockReturnValue({
+      isSidebarHidden: false,
+      isHydrated: true,
+    })
+    ;(useModels as jest.Mock).mockReturnValue({
+      models: [],
+      loading: false,
+      error: null,
+      refetch: jest.fn(),
+      hasApiKeys: true,
+      apiKeyStatus: {},
+    })
+    ;(useProjectStore as jest.Mock).mockReturnValue({
+      currentProject: { ...mockProject, ...projectOverrides },
+      loading: false,
+      fetchProject: jest.fn(),
+      updateProject: jest.fn().mockResolvedValue({}),
+      deleteProject: jest.fn().mockResolvedValue({}),
+    })
+    // The report card shows for report authors (can_edit from the API).
+    ;(apiClient.get as jest.Mock).mockResolvedValue({
+      exists: true,
+      id: 'r1',
+      is_published: false,
+      can_publish: true,
+      can_publish_reason: '',
+      can_edit: true,
+    })
+    jest.spyOn(window, 'addEventListener').mockImplementation(jest.fn())
+    jest.spyOn(window, 'removeEventListener').mockImplementation(jest.fn())
+  }
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    mockTaskSchedulesOn = true
+    window.history.replaceState(null, '', '/projects/test-project-123')
+    Element.prototype.scrollIntoView = jest.fn()
+  })
+
+  const PROJECT = {
+    deleted_at: null,
+    effective_role: 'ORG_ADMIN',
+    window_start_at: '2030-03-01T08:00:00.000Z',
+    window_end_at: '2030-03-01T10:00:00.000Z',
+    annotation_time_limit_enabled: true,
+    annotation_time_limit_seconds: 5400,
+  }
+
+  const renderPage = async () => {
+    const params = Promise.resolve({ id: 'test-project-123' })
+    render(<ProjectDetailPage params={params} />)
+    await screen.findAllByText('Test Project')
+  }
+
+  it('lists the task schedules under the project window', async () => {
+    setup(PROJECT)
+    await renderPage()
+    // Closed until opened.
+    expect(
+      screen.queryByTestId('project-access-window'),
+    ).not.toBeInTheDocument()
+    fireEvent.click(screen.getByText('project.settings.title'))
+    fireEvent.click(screen.getByText('project.settings.accessWindow.title'))
+    const section = screen.getByTestId('project-access-window')
+    expect(section).toHaveAttribute('id', 'access-window')
+    expect(
+      screen.getByText('project.settings.accessWindow.projectTitle'),
+    ).toBeInTheDocument()
+    const list = screen.getByTestId('task-schedule-list-stub')
+    expect(section).toContainElement(list)
+    expect(list).toHaveAttribute('data-project', 'test-project-123')
+    expect(list).toHaveAttribute('data-limit', '5400')
+    expect(list).toHaveAttribute('data-window', PROJECT.window_start_at)
+    expect(list).toHaveAttribute('data-focus', '')
+  })
+
+  it('holds the project window only while the flag is off', async () => {
+    mockTaskSchedulesOn = false
+    setup(PROJECT)
+    await renderPage()
+    fireEvent.click(screen.getByText('project.settings.title'))
+    fireEvent.click(screen.getByText('project.settings.accessWindow.title'))
+    expect(screen.getByTestId('access-window-fields')).toBeInTheDocument()
+    expect(
+      screen.queryByTestId('task-schedule-list-stub'),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByText('project.settings.accessWindow.projectTitle'),
+    ).not.toBeInTheDocument()
+  })
+
+  it('opens the settings and the section from #access-window and scrolls there', async () => {
+    window.history.replaceState(
+      null,
+      '',
+      '/projects/test-project-123#access-window',
+    )
+    setup(PROJECT)
+    await renderPage()
+    const list = await screen.findByTestId('task-schedule-list-stub')
+    expect(list).toHaveAttribute('data-focus', '')
+    await waitFor(() =>
+      expect(Element.prototype.scrollIntoView).toHaveBeenCalled(),
+    )
+    expect(
+      (Element.prototype.scrollIntoView as jest.Mock).mock.contexts[0],
+    ).toHaveProperty('id', 'access-window')
+  })
+
+  it('opens the linked task from #task-schedule-<id>', async () => {
+    window.history.replaceState(
+      null,
+      '',
+      '/projects/test-project-123#task-schedule-task-7',
+    )
+    setup(PROJECT)
+    await renderPage()
+    const list = await screen.findByTestId('task-schedule-list-stub')
+    expect(list).toHaveAttribute('data-focus', 'task-7')
+  })
+})

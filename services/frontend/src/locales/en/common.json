@@ -1326,7 +1326,13 @@
         "hint": "Open the project to its access group only during a set time. Before it opens, its data stays hidden and exams and flashcard decks do not appear for students yet; after it closes, the data is read-only. Anyone who may edit the project is never restricted.",
         "opens": "Opens",
         "closes": "Closes",
-        "invalid": "The close time must be after the open time."
+        "invalid": "The close time must be after the open time.",
+        "projectTitle": "For the whole project",
+        "tasksTitle": "For single tasks",
+        "tasksHint": "Every task follows the project's window and time limit until it gets a schedule of its own. An own window replaces the project's for that task.",
+        "tasksEmpty": "The project has no tasks yet.",
+        "tasksLoadFailed": "The tasks could not be loaded.",
+        "tasksLoadMore": "Load more tasks ({shown} of {total})"
       },
       "groups": {
         "assignment": "Assignment",
@@ -1660,9 +1666,6 @@
     "showFilters": "Show Filters",
     "hideFilters": "Hide Filters",
     "schedule": {
-      "title": "Task schedule",
-      "action": "Schedule",
-      "description": "This task's access window and time limit. Without its own values the project's settings apply.",
       "windowTitle": "Access window",
       "inheritWindow": "Same as the project",
       "ownWindow": "Own window",
@@ -1691,7 +1694,10 @@
       "stateClosed": "Closed",
       "stateNone": "Always open",
       "fromProject": "as in the project",
-      "ownBadge": "Own schedule"
+      "ownBadge": "Own schedule",
+      "projectBadge": "Same as the project",
+      "editInSettings": "Edit in the settings",
+      "discard": "Discard"
     },
     "detail": {
       "loading": "Loading task...",

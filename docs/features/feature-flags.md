@@ -17,7 +17,7 @@ coupled to no overlay's master flag.
 | `report_paper` | off | the project report as the project's paper, see below |
 | `bug_reports` | off | "Report a problem": in-app problem reports delivered as issues ([bug-reports.md](bug-reports.md)) |
 | `leaderboards` | everyone | the leaderboards, see below |
-| `task_schedules` | off | setting a task's own access window and time limit, see below |
+| `task_schedules` | off | setting a task's own access window and time limit in the project settings, see below |
 
 ## The state `everyone_except`
 
@@ -73,12 +73,19 @@ data (scores, rankings, pseudonyms) is not touched.
 ## `task_schedules`
 
 Covers setting a schedule per task, for a project that holds several exams
-with their own dates: the Zeitplan column on the project data page and the
-schedule badge on the task page, from which project editors open the dialog
-that gives one task its own access window and time limit (or returns it to
-the project's values), and the schedule fields of
-`PATCH /api/projects/{project_id}/tasks/{task_id}`. Off: the column, badge
-and dialog are gone and those fields answer 404 `{"code":
+with their own dates. All access times are managed in one place, the
+section "Zeitfenster für den Zugriff" of the project page's settings card:
+the project's window stays the default for the whole project, and below it
+every task is listed by its title or "Aufgabe n", marked as following the
+project or having its own schedule, and opens to give it its own access
+window and time limit (or return it to the project's values). The Zeitplan
+column on the project data page and the schedule badge on the task page
+show, read-only, the state, window and time limit that govern a task and
+whether they are its own; project editors get a link from there to the
+task in the settings (`/projects/{id}#task-schedule-{task_id}`,
+`#access-window` for the section). The flag also gates the schedule fields
+of `PATCH /api/projects/{project_id}/tasks/{task_id}`. Off: the task list,
+column and badge are gone and those fields answer 404 `{"code":
 "feature_disabled", "flag": "task_schedules"}`; the title stays editable.
 
 The flag only gates setting a schedule. A schedule already stored is

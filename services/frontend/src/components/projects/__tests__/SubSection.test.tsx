@@ -64,4 +64,25 @@ describe('SubSection', () => {
     await user.click(screen.getByRole('button', { name: /Methods/i }))
     expect(screen.getByTestId('action-slot')).toBeInTheDocument()
   })
+
+  it('opens when defaultExpanded turns true later and stays open when it turns false', () => {
+    const { rerender } = render(
+      <SubSection title="Settings">
+        <div data-testid="inner">x</div>
+      </SubSection>,
+    )
+    expect(screen.queryByTestId('inner')).not.toBeInTheDocument()
+    rerender(
+      <SubSection title="Settings" defaultExpanded>
+        <div data-testid="inner">x</div>
+      </SubSection>,
+    )
+    expect(screen.getByTestId('inner')).toBeInTheDocument()
+    rerender(
+      <SubSection title="Settings" defaultExpanded={false}>
+        <div data-testid="inner">x</div>
+      </SubSection>,
+    )
+    expect(screen.getByTestId('inner')).toBeInTheDocument()
+  })
 })
