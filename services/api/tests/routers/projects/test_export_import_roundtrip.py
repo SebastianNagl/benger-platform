@@ -1445,6 +1445,7 @@ class TestRoundtripExtensions:
         proj["checkpoint_interval_seconds"] = None
         proj["enable_evaluation"] = None
         proj["enable_prompts"] = None
+        proj.pop("allow_external_paste")
         proj.pop("enable_questionnaires")
         # Older exports: the card shows when the export carries a
         # switched-on questionnaire (as migration 195 decided).
