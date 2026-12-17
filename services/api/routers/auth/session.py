@@ -5,6 +5,8 @@ from account_activation import mask_email
 from auth_module.auth_cookies import expire_legacy_cookies, set_session_cookies
 from auth_module.models import AccessTokenResponse, SessionResponse
 from auth_module.session_origin import SESSION_ORIGIN_COOKIE, clear_session_origin
+from auth_module.user_service import get_user_by_email, get_user_by_username
+from pydantic import BaseModel, Field
 from sqlalchemy import func
 
 from services import auth_rate_limit
@@ -424,6 +426,40 @@ async def signup(user_data: UserCreate, request: Request, db: Session = Depends(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Internal server error during signup. Please try again later.",
         )
+
+
+class SignupAvailabilityRequest(BaseModel):
+    username: Optional[str] = Field(default=None, max_length=200)
+    email: Optional[str] = Field(default=None, max_length=320)
+
+
+class SignupAvailabilityResponse(BaseModel):
+    username_taken: bool
+    email_taken: bool
+
+
+@router.post("/signup/check", response_model=SignupAvailabilityResponse)
+def check_signup_availability(
+    body: SignupAvailabilityRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    """Whether a username or an email address already has an account.
+
+    The registration form asks on its first page, so a taken address is
+    reported before the optional research pages instead of after them.
+    It tells nothing a sign-up attempt does not (``/signup`` refuses with
+    "Email already registered"); the per-IP limit bounds it like sign-up.
+    """
+    auth_rate_limit.enforce_ip_limit(request, auth_rate_limit.SIGNUP_CHECK)
+    username = (body.username or "").strip()
+    email = (body.email or "").strip()
+    return SignupAvailabilityResponse(
+        # The same comparisons as create_user: usernames exactly, email
+        # addresses ignoring case.
+        username_taken=bool(username) and get_user_by_username(db, username) is not None,
+        email_taken=bool(email) and get_user_by_email(db, email) is not None,
+    )
 
 
 @router.post("/register", response_model=User)

@@ -353,6 +353,40 @@ def complete_pending(db: Session, user: User) -> int:
         return 0
 
 
+def joined_since(db: Session, user_id: str, since: datetime) -> list[dict]:
+    """What ``user_id`` joined through invite links at or after ``since``
+    (the start of an email confirmation): one entry per link, with the
+    organization's and the group's name (None for an organization link)."""
+    rows = (
+        db.query(InviteLinkRedemption, InviteLink)
+        .join(InviteLink, InviteLink.id == InviteLinkRedemption.invite_link_id)
+        .filter(
+            InviteLinkRedemption.user_id == str(user_id),
+            InviteLinkRedemption.status == JOINED,
+            InviteLinkRedemption.joined_at >= since,
+        )
+        .order_by(InviteLinkRedemption.joined_at)
+        .all()
+    )
+    joins = []
+    for _redemption, link in rows:
+        organization = (
+            db.query(Organization).filter(Organization.id == link.organization_id).first()
+        )
+        group = (
+            db.query(OrganizationGroup).filter(OrganizationGroup.id == link.group_id).first()
+            if link.group_id
+            else None
+        )
+        joins.append(
+            {
+                "organization_name": organization.name if organization else "",
+                "group_name": group.name if group else None,
+            }
+        )
+    return joins
+
+
 def _notify_admins(db: Session, link: InviteLink, user: User) -> None:
     try:
         from notification_service import notify_organization_invitation_accepted

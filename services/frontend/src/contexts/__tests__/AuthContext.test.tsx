@@ -621,6 +621,32 @@ describe('AuthContext', () => {
       )
     })
 
+    it('passes the invite link of a link sign-up to the verification page', async () => {
+      const wrapper = ({ children }: { children: React.ReactNode }) => (
+        <AuthProvider>{children}</AuthProvider>
+      )
+
+      const { result } = renderHook(() => useAuth(), { wrapper })
+      await waitForInit()
+      await waitFor(() => {
+        expect(result.current.isLoading).toBe(false)
+      })
+
+      await act(async () => {
+        await result.current.signup(
+          'newuser',
+          'new@example.com',
+          'New User',
+          'password123',
+          { invite_link_token: 'tok-1' },
+        )
+      })
+
+      expect(mockRouter.push).toHaveBeenCalledWith(
+        '/verify-email?messageKey=registrationSuccess&email=new%40example.com&invite_link=tok-1',
+      )
+    })
+
     it('signs up with an invitation token without navigating (the register page shows the success screen)', async () => {
       window.location.href = 'http://benger.localhost/register'
 

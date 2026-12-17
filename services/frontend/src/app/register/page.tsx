@@ -29,8 +29,10 @@ import {
   type InviteLinkPublic,
   type InviteLinkUnavailableReason,
 } from '@/lib/api/inviteLinks'
+import { signupAPI } from '@/lib/api/signup'
 import { MIN_PASSWORD_LENGTH } from '@/lib/auth/passwordPolicy'
 import { useSlot } from '@/lib/extensions/slots'
+import { useFeatureFlagsReady } from '@/lib/featureFlags'
 import { getHostBrandName, isStudentLockedHost } from '@/lib/utils/subdomain'
 import { authRedirect } from '@/utils/authRedirect'
 import { CheckCircleIcon } from '@heroicons/react/24/outline'
@@ -44,6 +46,8 @@ const TOTAL_STEPS = 5
 // page then points to "Forgot password": resetting the password also
 // verifies the address, so it is the way back into that account.
 const EMAIL_TAKEN_DETAIL = 'Email already registered'
+// The same answer for a username that is taken.
+const USERNAME_TAKEN_DETAIL = 'Username already registered'
 
 // How long the "account created" screen stays up after an invitation signup
 // before we hand over to the login page.
@@ -107,6 +111,8 @@ export default function RegisterPage() {
   })
   const [error, setError] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(false)
+  // Step 1 asks the API whether the username or address is taken.
+  const [checkingAccount, setCheckingAccount] = useState(false)
   const [invitationToken, setInvitationToken] = useState<string | null>(null)
   const [isInvitedUser, setIsInvitedUser] = useState(false)
   // Sign-up through an invite link (/register?invite_link=<token>): the new
@@ -130,6 +136,11 @@ export default function RegisterPage() {
     setIsVtr(isStudentLockedHost())
   }, [])
   const ResearchConsentSlot = useSlot(RESEARCH_CONSENT_SLOT)
+  // The research-consent checkbox comes from an overlay that is switched
+  // on per viewer: the form waits for that answer, so the checkbox is
+  // there from its first frame instead of appearing later (after a "next"
+  // that already reported it missing).
+  const flagsReady = useFeatureFlagsReady()
 
   // Options
   const degreeProgramTypes = [
@@ -302,11 +313,38 @@ export default function RegisterPage() {
     }
   }
 
-  const handleNext = () => {
+  // A taken username or address is reported on the first page, not after
+  // the four optional ones. When the check itself fails the form goes on:
+  // the sign-up refuses a taken account anyway.
+  const accountTakenError = async (): Promise<string | null> => {
+    setCheckingAccount(true)
+    try {
+      const answer = await signupAPI.checkAvailability({
+        username: formData.username.trim(),
+        email: invitationToken ? undefined : formData.email.trim(),
+      })
+      if (answer?.email_taken) return EMAIL_TAKEN_DETAIL
+      if (answer?.username_taken) return t('register.usernameTaken')
+      return null
+    } catch {
+      return null
+    } finally {
+      setCheckingAccount(false)
+    }
+  }
+
+  const handleNext = async () => {
     const validationError = validateStep(currentStep)
     if (validationError) {
       setError(validationError)
       return
+    }
+    if (currentStep === 1) {
+      const taken = await accountTakenError()
+      if (taken) {
+        setError(taken)
+        return
+      }
     }
     setError(null)
     setCurrentStep((prev) => Math.min(prev + 1, TOTAL_STEPS))
@@ -383,9 +421,11 @@ export default function RegisterPage() {
       setError(
         linkReason
           ? t(`joinLink.unavailable.${linkReason}.text`)
-          : err instanceof Error
-            ? err.message
-            : t('register.registrationFailed'),
+          : err instanceof Error && err.message === USERNAME_TAKEN_DETAIL
+            ? t('register.usernameTaken')
+            : err instanceof Error
+              ? err.message
+              : t('register.registrationFailed'),
       )
     } finally {
       setIsLoading(false)
@@ -1231,15 +1271,24 @@ export default function RegisterPage() {
               </div>
             )}
 
-            {renderCurrentStep()}
+            {flagsReady ? (
+              renderCurrentStep()
+            ) : (
+              <div
+                className="flex justify-center py-12"
+                data-testid="register-form-loading"
+              >
+                <div className="h-8 w-8 animate-spin rounded-full border-2 border-zinc-300 border-t-emerald-500 dark:border-zinc-600 dark:border-t-emerald-400"></div>
+              </div>
+            )}
 
             {/* Navigation Buttons */}
             <div className="flex items-center justify-between gap-3 pt-2">
               {currentStep > 1 ? (
                 <Button
                   type="button"
+                  variant="outline"
                   onClick={handleBack}
-                  className="border border-zinc-300 bg-white px-4 text-zinc-700 shadow-sm hover:bg-zinc-50 dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700"
                   data-testid="register-back-button"
                 >
                   {t('register.stepBack')}
@@ -1256,7 +1305,8 @@ export default function RegisterPage() {
                   variant="filled"
                   key="next"
                   type="button"
-                  onClick={handleNext}
+                  onClick={() => void handleNext()}
+                  disabled={checkingAccount || !flagsReady}
 
                   data-testid="register-next-button"
                 >

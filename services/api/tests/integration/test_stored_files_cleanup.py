@@ -122,6 +122,50 @@ async def test_purge_deletes_the_stored_files_of_every_row_it_removes(async_test
     ))).scalar_one() == 0
 
 
+async def test_purge_deletes_the_import_and_export_files_of_the_project(async_test_db):
+    """The uploaded import file and the finished export go with a purge; a
+    cloud import names a file in the organization's own bucket, which stays,
+    as do the files of another project."""
+    from models import ExportJob, ImportJob
+
+    db = async_test_db
+    owner = await _user(db)
+    p = await _project(db, owner, tasks=1)
+    other = await _project(db, owner, tasks=1)
+    imported = _store("klausur.json", file_type="imports")
+    exported = _store("export.json", file_type="exports")
+    other_import = _store("andere.json", file_type="imports")
+    db.add_all([
+        ImportJob(id=str(uuid.uuid4()), project_id=p.id, requested_by=owner.id,
+                  status="completed", object_key=imported),
+        # A key outside our import prefix (as a cloud import's key into the
+        # organization's own bucket is): never collected.
+        ImportJob(id=str(uuid.uuid4()), project_id=p.id, requested_by=owner.id,
+                  status="completed", object_key="kunde/klausur.json"),
+        ExportJob(id=str(uuid.uuid4()), project_id=p.id, requested_by=owner.id,
+                  format="json", status="completed", object_key=exported),
+        ExportJob(id=str(uuid.uuid4()), project_id=p.id, requested_by=owner.id,
+                  format="json", status="pending", object_key=None),
+        ImportJob(id=str(uuid.uuid4()), project_id=other.id, requested_by=owner.id,
+                  status="completed", object_key=other_import),
+    ])
+    p.deleted_at = datetime.now(timezone.utc)
+    await db.commit()
+
+    from stored_files import project_file_keys
+
+    keys = await db.run_sync(lambda s: project_file_keys(s, p.id))
+    # Only our own prefixes: the customer's key is never collected.
+    assert keys == {imported, exported}
+
+    counts = await db.run_sync(lambda s: purge_project_data(s, p.id))
+
+    assert counts["projects"] == 1
+    assert counts["stored_files"] == 2
+    assert not _exists(imported) and not _exists(exported)
+    assert _exists(other_import)
+
+
 async def test_task_bulk_delete_deletes_only_the_files_of_its_tasks(async_test_client, async_test_db):
     db = async_test_db
     admin = await _user(db, superadmin=True)

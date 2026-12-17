@@ -2,7 +2,8 @@
  * @jest-environment jsdom
  */
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { announceNotification } from '@/hooks/useRefreshOnActivity'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { InviteLinks } from '../InviteLinks'
 
 jest.mock('@/contexts/I18nContext', () => ({
@@ -76,7 +77,7 @@ describe('InviteLinks', () => {
       'inviteLinks.usesOf {"count":3,"max":50}',
     )
     expect(screen.getByTestId('invite-link-uses-l1')).toHaveTextContent(
-      'inviteLinks.pending {"count":1}',
+      'inviteLinks.pendingOne',
     )
     expect(screen.getByTestId('invite-link-url-l1')).toHaveTextContent(
       `${window.location.origin}/join/tok-1`,
@@ -224,5 +225,107 @@ describe('InviteLinks', () => {
     )
     expect(screen.queryByTestId('invite-link-copy-l1')).toBeNull()
     expect(screen.queryByTestId('invite-link-url-l1')).toBeNull()
+  })
+
+  it('counts one join in the singular and many in the plural', async () => {
+    mockList.mockResolvedValue([
+      link({ id: 'one', max_uses: null, use_count: 1, pending_count: 0 }),
+      link({ id: 'two', max_uses: null, use_count: 2, pending_count: 2 }),
+    ])
+    render(<InviteLinks organizationId="org1" targetName="Uni" />)
+    expect(await screen.findByTestId('invite-link-uses-one')).toHaveTextContent(
+      'inviteLinks.usesOne',
+    )
+    expect(screen.getByTestId('invite-link-uses-two')).toHaveTextContent(
+      'inviteLinks.uses {"count":2} · inviteLinks.pending {"count":2}',
+    )
+  })
+
+  it('names the group and both roles of a group link in the org list', async () => {
+    mockList.mockResolvedValue([
+      link({
+        group_id: 'g1',
+        group_name: 'Lehrstuhl A',
+        group_role: 'CONTRIBUTOR',
+      }),
+    ])
+    render(<InviteLinks organizationId="org1" targetName="Uni" />)
+    const grants = await screen.findByTestId('invite-link-grants-l1')
+    expect(grants).toHaveTextContent(
+      'inviteLinks.grantsGroup {"group":"Lehrstuhl A"}',
+    )
+    expect(grants).toHaveTextContent(
+      'inviteLinks.grantsGroupRole {"role":"admin.organizations.roleContributor"}',
+    )
+    expect(grants).toHaveTextContent(
+      'inviteLinks.grantsOrgRole {"role":"admin.organizations.roleAnnotator"}',
+    )
+  })
+
+  it('leaves out the group name inside the group itself', async () => {
+    mockList.mockResolvedValue([
+      link({
+        group_id: 'g1',
+        group_name: 'Lehrstuhl A',
+        group_role: 'ANNOTATOR',
+      }),
+    ])
+    render(<InviteLinks organizationId="org1" groupId="g1" targetName="A" />)
+    const grants = await screen.findByTestId('invite-link-grants-l1')
+    expect(grants).not.toHaveTextContent('inviteLinks.grantsGroup ')
+    expect(grants).toHaveTextContent('inviteLinks.grantsOrgRole')
+  })
+
+  it('bounds the cap with a minimum below its maximum', async () => {
+    mockList.mockResolvedValue([])
+    render(<InviteLinks organizationId="org1" targetName="Uni" />)
+    await screen.findByTestId('invite-links-empty')
+    fireEvent.click(screen.getByText('inviteLinks.createTitle'))
+    const input = screen.getByTestId(
+      'invite-link-max-uses-input',
+    ) as HTMLInputElement
+    expect(Number(input.min)).toBe(1)
+    expect(Number(input.max)).toBe(100000)
+    fireEvent.change(input, { target: { value: '100001' } })
+    fireEvent.submit(input.closest('form') as HTMLFormElement)
+    expect(await screen.findByTestId('invite-links-message')).toHaveTextContent(
+      'inviteLinks.errors.maxUses',
+    )
+    expect(mockCreate).not.toHaveBeenCalled()
+  })
+
+  it('refreshes the counts after a join notification, keeping the list', async () => {
+    mockList.mockResolvedValueOnce([link({ use_count: 3 })])
+    mockList.mockResolvedValueOnce([link({ use_count: 4 })])
+    render(<InviteLinks organizationId="org1" targetName="Uni" />)
+    await screen.findByTestId('invite-link-l1')
+    act(() => {
+      announceNotification({ type: 'organization_invitation_accepted' })
+    })
+    await waitFor(() =>
+      expect(screen.getByTestId('invite-link-uses-l1')).toHaveTextContent(
+        'inviteLinks.usesOf {"count":4,"max":50}',
+      ),
+    )
+    expect(mockList).toHaveBeenCalledTimes(2)
+    expect(screen.queryByText('inviteLinks.loading')).toBeNull()
+  })
+
+  it('ignores other notifications', async () => {
+    jest.useFakeTimers()
+    try {
+      mockList.mockResolvedValue([link()])
+      render(<InviteLinks organizationId="org1" targetName="Uni" />)
+      await act(async () => {
+        await Promise.resolve()
+      })
+      act(() => {
+        announceNotification({ type: 'evaluation_completed' })
+        jest.advanceTimersByTime(2000)
+      })
+      expect(mockList).toHaveBeenCalledTimes(1)
+    } finally {
+      jest.useRealTimers()
+    }
   })
 })

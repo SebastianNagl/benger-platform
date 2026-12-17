@@ -121,6 +121,7 @@ TASK_QUEUES: dict[str, str] = {
     "tasks.reap_orphaned_evaluation_runs": MAINTENANCE,
     "tasks.cleanup_project_data": MAINTENANCE,
     "tasks.cleanup_api_key_usage_events": MAINTENANCE,
+    "tasks.cleanup_expired_refresh_tokens": MAINTENANCE,
     "tasks.purge_stale_wizard_drafts": MAINTENANCE,
     # In-app problem reports: one issue-tracker call per report, and the
     # hourly sweep of reports whose first send was lost. Nobody waits on it.

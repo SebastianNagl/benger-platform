@@ -85,6 +85,20 @@ describe('LoginPage', () => {
       expect(registerLink).toHaveAttribute('href', '/register')
     })
 
+    it('keeps the invite link on "create an account" from "sign in and join"', async () => {
+      window.history.pushState({}, '', '/login?next=%2Fjoin%2Ftok-123')
+      try {
+        render(<LoginPage />)
+        await waitFor(() =>
+          expect(
+            screen.getByTestId('auth-login-register-link'),
+          ).toHaveAttribute('href', '/register?invite_link=tok-123'),
+        )
+      } finally {
+        window.history.pushState({}, '', '/')
+      }
+    })
+
     it('should render forgot password link', () => {
       render(<LoginPage />)
 

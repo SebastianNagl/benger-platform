@@ -1,5 +1,5 @@
 import { useI18n } from '@/contexts/I18nContext'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useRouter } from 'next/navigation'
 import VerifyTokenPage from '../page'
@@ -90,6 +90,55 @@ describe('VerifyTokenPage', () => {
           },
         )
       })
+    })
+
+    it('names what the confirmation joined through invite links', async () => {
+      ;(global.fetch as jest.Mock).mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          success: true,
+          message: 'Email verified successfully',
+          user_type: 'self_registered',
+          profile_completed: true,
+          redirect_url: '/login',
+          invite_link_joins: [
+            { organization_name: 'Uni', group_name: null },
+            { organization_name: 'Uni', group_name: 'Lehrstuhl A' },
+          ],
+        }),
+      })
+
+      render(<VerifyTokenPage params={mockParams('test-token')} />)
+
+      const joins = await screen.findByTestId('verify-token-invite-link-joins')
+      expect(
+        within(joins).getAllByText('emailVerification.inviteLinkJoined'),
+      ).toHaveLength(2)
+      // The frame of the other sign-in pages: wordmark, language, theme.
+      expect(screen.getByTestId('auth-brand')).toBeInTheDocument()
+    })
+
+    it('shows no join notice for a plain sign-up', async () => {
+      ;(global.fetch as jest.Mock).mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          success: true,
+          message: 'Email verified successfully',
+          user_type: 'self_registered',
+          profile_completed: true,
+          redirect_url: '/login',
+          invite_link_joins: [],
+        }),
+      })
+
+      render(<VerifyTokenPage params={mockParams('test-token')} />)
+
+      expect(
+        await screen.findByText('emailVerification.verified'),
+      ).toBeInTheDocument()
+      expect(screen.queryByTestId('verify-token-invite-link-joins')).toBeNull()
     })
 
     it('should fallback to standard endpoint on 403', async () => {
@@ -305,9 +354,7 @@ describe('VerifyTokenPage', () => {
       jest.advanceTimersByTime(3000)
 
       await waitFor(() => {
-        expect(mockRouterPush).toHaveBeenCalledWith(
-          '/login?message=Email verified! You can now log in.',
-        )
+        expect(mockRouterPush).toHaveBeenCalledWith('/login')
       })
 
       jest.useRealTimers()
@@ -339,9 +386,7 @@ describe('VerifyTokenPage', () => {
       jest.advanceTimersByTime(3000)
 
       await waitFor(() => {
-        expect(mockRouterPush).toHaveBeenCalledWith(
-          '/login?message=Email verified! You can now log in.',
-        )
+        expect(mockRouterPush).toHaveBeenCalledWith('/login')
       })
 
       jest.useRealTimers()
@@ -458,9 +503,7 @@ describe('VerifyTokenPage', () => {
       const backButton = screen.getByText('passwordReset.backToLogin')
       await user.click(backButton)
 
-      expect(mockRouterPush).toHaveBeenCalledWith(
-        '/login?message=Email verified! You can now log in.',
-      )
+      expect(mockRouterPush).toHaveBeenCalledWith('/login')
     })
 
     it('should have resend verification button on error', async () => {

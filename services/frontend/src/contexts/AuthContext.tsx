@@ -559,8 +559,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         // Otherwise, redirect to email verification.
         if (!invitationToken) {
           // Regular signup needs email verification
+          // A sign-up through an invite link joins on the confirmation: the
+          // page names what it joins.
+          const inviteLinkQuery = profileData?.invite_link_token
+            ? `&invite_link=${encodeURIComponent(profileData.invite_link_token)}`
+            : ''
           router.push(
-            `/verify-email?messageKey=registrationSuccess&email=${encodeURIComponent(email.trim())}`,
+            `/verify-email?messageKey=registrationSuccess&email=${encodeURIComponent(email.trim())}${inviteLinkQuery}`,
           )
         }
       } catch (error) {

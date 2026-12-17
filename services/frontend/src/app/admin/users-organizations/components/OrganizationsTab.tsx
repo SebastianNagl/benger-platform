@@ -36,6 +36,7 @@ import { useI18n } from '@/contexts/I18nContext'
 import { useDebouncedValue } from '@/hooks/useDebouncedValue'
 import { useDeleteConfirm, useErrorAlert } from '@/hooks/useDialogs'
 import { usePublicApiEnabled } from '@/hooks/usePublicApiEnabled'
+import { useRefreshOnActivity } from '@/hooks/useRefreshOnActivity'
 import { Organization, OrganizationMember } from '@/lib/api'
 import { InvitationDetails } from '@/lib/api/invitations'
 import {
@@ -97,6 +98,10 @@ const INVITE_STATUS_KEYS: Record<string, string> = {
 
 // Longer display time for toasts that list individual addresses.
 const DETAILED_TOAST_DURATION_MS = 15000
+
+// Someone joined the organization (invitation or invite link): its admins
+// get this notification, and the member list refreshes on it.
+const MEMBER_JOIN_NOTIFICATION_TYPES = ['organization_invitation_accepted']
 
 export function OrganizationsTab() {
   const {
@@ -277,42 +282,60 @@ export function OrganizationsTab() {
     }
   }, [organizations, selectedOrganization, userWithOrganizations, searchParams])
 
-  const loadOrganizationData = useCallback(async () => {
-    if (!selectedOrganization) return
+  // `silent`: a background refresh (see useRefreshOnActivity below) keeps
+  // the shown list and reports no error over it.
+  const loadOrganizationData = useCallback(
+    async (silent = false) => {
+      if (!selectedOrganization) return
 
-    try {
-      setLoadingMembers(true)
-      const membersData = await apiClient.getOrganizationMembers(
-        selectedOrganization.id,
-      )
-      setMembers(membersData)
-
-      // Invitations require ORG_ADMIN or superadmin - gracefully skip for others
       try {
-        const invitationsData =
-          await organizationsAPI.getOrganizationInvitations(
-            selectedOrganization.id,
+        if (!silent) setLoadingMembers(true)
+        const membersData = await apiClient.getOrganizationMembers(
+          selectedOrganization.id,
+        )
+        setMembers(membersData)
+
+        // Invitations require ORG_ADMIN or superadmin - gracefully skip for others
+        try {
+          const invitationsData =
+            await organizationsAPI.getOrganizationInvitations(
+              selectedOrganization.id,
+            )
+          setInvitations(invitationsData)
+        } catch (invErr) {
+          console.warn('Failed to load invitations:', invErr)
+        }
+      } catch (error) {
+        console.error('Failed to load organization data:', error)
+        if (!silent) {
+          showError(
+            t('admin.organizations.errors.loadFailed'),
+            t('admin.organizations.errors.errorTitle'),
           )
-        setInvitations(invitationsData)
-      } catch (invErr) {
-        console.warn('Failed to load invitations:', invErr)
+        }
+      } finally {
+        if (!silent) setLoadingMembers(false)
       }
-    } catch (error) {
-      console.error('Failed to load organization data:', error)
-      showError(
-        t('admin.organizations.errors.loadFailed'),
-        t('admin.organizations.errors.errorTitle'),
-      )
-    } finally {
-      setLoadingMembers(false)
-    }
-  }, [selectedOrganization, apiClient, showError, t])
+    },
+    [selectedOrganization, apiClient, showError, t],
+  )
 
   useEffect(() => {
     if (selectedOrganization) {
       loadOrganizationData()
     }
   }, [selectedOrganization, loadOrganizationData])
+
+  // Members join through invite links and invitations while the page stays
+  // open: refresh on returning to the tab and after a join notification.
+  const refreshMembersSilently = useCallback(
+    () => void loadOrganizationData(true),
+    [loadOrganizationData],
+  )
+  useRefreshOnActivity(refreshMembersSilently, {
+    notificationTypes: MEMBER_JOIN_NOTIFICATION_TYPES,
+    enabled: !!selectedOrganization,
+  })
 
   const handleCreateOrganization = async (e: React.FormEvent) => {
     e.preventDefault()

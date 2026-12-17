@@ -68,6 +68,38 @@ describe('/api/auth/refresh route', () => {
       )
     })
 
+    it('forwards the browser and its address for the session record', async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve({}),
+        headers: { getSetCookie: () => [] },
+      } as unknown as Response)
+
+      const request = new NextRequest(
+        'http://localhost:3000/api/auth/refresh',
+        {
+          method: 'POST',
+          headers: {
+            host: 'localhost:3000',
+            cookie: 'refresh_token=valid-token',
+            'user-agent': 'Browser/1.0',
+            'x-forwarded-for': '203.0.113.7',
+          },
+        },
+      )
+
+      await POST(request)
+
+      const init = mockFetch.mock.calls[0][1] as RequestInit
+      expect(init.headers).toEqual({
+        'Content-Type': 'application/json',
+        Cookie: 'refresh_token=valid-token',
+        'user-agent': 'Browser/1.0',
+        'x-forwarded-for': '203.0.113.7',
+      })
+    })
+
     it('should forward cookies to backend', async () => {
       const cookies = 'refresh_token=token123; session_id=sess456'
 

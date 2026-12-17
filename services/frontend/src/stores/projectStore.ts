@@ -296,7 +296,12 @@ export const useProjectStore = create<ProjectStore>()(
                 : t('store.project.fetchOneFailed')
             if (!isLatest()) return null
             set({ error: message, loading: false })
-            toast(message, 'error')
+            // A project the viewer may not see (403) or that does not exist
+            // (404): the page says so in its own words ("project not
+            // found"), so no toast repeats the API's English reason.
+            const status = (error as { response?: { status?: number } })
+              ?.response?.status
+            if (status !== 403 && status !== 404) toast(message, 'error')
             return null
           }
         })().finally(() => {

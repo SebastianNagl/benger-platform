@@ -76,6 +76,7 @@ VERIFICATION_MAIL = "auth_verify_mail"
 PASSWORD_RESET_TOKEN = "auth_reset_token"
 ACCOUNT_ACTIVATION = "auth_activate"
 SIGNUP = "auth_signup"
+SIGNUP_CHECK = "auth_signup_check"
 EMAIL_CHANGE_MAIL = "auth_email_change_mail"
 EMAIL_CHANGE_TOKEN = "auth_email_change_token"
 INVITE_LINK_LOOKUP = "invite_link_lookup"
@@ -89,6 +90,9 @@ IP_LIMITS: Dict[str, Tuple[str, int, int]] = {
     PASSWORD_RESET_TOKEN: ("AUTH_IP_LIMIT_RESET_PASSWORD", 40, 60 * 60),
     ACCOUNT_ACTIVATION: ("AUTH_IP_LIMIT_ACTIVATE", 40, 60 * 60),
     SIGNUP: ("AUTH_IP_LIMIT_SIGNUP", 40, 60 * 60),
+    # The registration form asks once per "next" on its first page; the
+    # answer is what a sign-up attempt reveals anyway.
+    SIGNUP_CHECK: ("AUTH_IP_LIMIT_SIGNUP_CHECK", 300, 60 * 60),
     EMAIL_CHANGE_TOKEN: ("AUTH_IP_LIMIT_EMAIL_CHANGE_CONFIRM", 40, 60 * 60),
     # Invite links are opened by whole lecture halls behind one campus
     # address, so these are generous; guessing a 256-bit token is hopeless

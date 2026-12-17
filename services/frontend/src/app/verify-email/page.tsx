@@ -2,10 +2,12 @@
 
 import { VertretbarMarkIcon } from '@/components/brand/VertretbarMark'
 import { LanguageSwitcher, ThemeToggle } from '@/components/layout'
+import { Alert } from '@/components/shared/Alert'
 import { Button } from '@/components/shared/Button'
 import { Input } from '@/components/shared/Input'
 import { useI18n } from '@/contexts/I18nContext'
 import { rateLimitMessage } from '@/lib/api/errors'
+import { inviteLinksAPI, inviteLinkTargetName } from '@/lib/api/inviteLinks'
 import { getHostBrandName, isStudentLockedHost } from '@/lib/utils/subdomain'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
@@ -21,6 +23,8 @@ export default function VerifyEmailPage() {
   // The login (or signup) that sent the user here passes the address it
   // used, so the resend form below starts filled in.
   const emailParam = searchParams?.get('email') ?? ''
+  // A sign-up through an invite link: it joins on the confirmation.
+  const inviteLinkToken = searchParams?.get('invite_link') ?? null
   const { t, locale } = useI18n()
 
   // Host-aware wordmark (Vertretbar on vertretbar.net). Resolved after mount
@@ -46,6 +50,25 @@ export default function VerifyEmailPage() {
     'idle' | 'sending' | 'sent' | 'error'
   >('idle')
   const [resendMessage, setResendMessage] = useState('')
+  const [inviteTarget, setInviteTarget] = useState<{
+    organization_name: string
+    group_name: string | null
+  } | null>(null)
+
+  useEffect(() => {
+    if (!inviteLinkToken || !messageKey) return
+    let cancelled = false
+    inviteLinksAPI
+      .lookup(inviteLinkToken)
+      .then((link) => {
+        if (!cancelled) setInviteTarget(link)
+      })
+      // An ended link: the sign-up stands, the notice is left out.
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [inviteLinkToken, messageKey])
 
   const verifyEmail = useCallback(
     async (verificationToken: string) => {
@@ -304,6 +327,20 @@ export default function VerifyEmailPage() {
               <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">
                 {message}
               </p>
+              {inviteTarget && (
+                <div
+                  className="mt-4 text-left"
+                  data-testid="verify-email-invite-link-pending"
+                >
+                  <Alert variant="info">
+                    <p className="text-sm text-zinc-700 dark:text-zinc-300">
+                      {t('emailVerification.inviteLinkPending', {
+                        target: inviteLinkTargetName(inviteTarget, t),
+                      })}
+                    </p>
+                  </Alert>
+                </div>
+              )}
               {resendForm}
               <div className="mt-6">
                 <Link

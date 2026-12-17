@@ -701,3 +701,28 @@ describe('authRedirect', () => {
     })
   })
 })
+
+describe('authRedirect.registerHref', () => {
+  it('leads to the plain register page without a return path', () => {
+    expect(authRedirect.registerHref(null)).toBe('/register')
+    expect(authRedirect.registerHref(undefined)).toBe('/register')
+  })
+
+  it('keeps an invite link from "sign in and join"', () => {
+    expect(authRedirect.registerHref('/join/tok-123')).toBe(
+      '/register?invite_link=tok-123',
+    )
+    expect(authRedirect.registerHref('/join/tok-123/')).toBe(
+      '/register?invite_link=tok-123',
+    )
+  })
+
+  it('passes any other return path on', () => {
+    expect(authRedirect.registerHref('/projects/p1?tab=x')).toBe(
+      '/register?next=%2Fprojects%2Fp1%3Ftab%3Dx',
+    )
+    expect(authRedirect.registerHref('/join/a/b')).toBe(
+      '/register?next=%2Fjoin%2Fa%2Fb',
+    )
+  })
+})

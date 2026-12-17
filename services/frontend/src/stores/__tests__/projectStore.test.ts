@@ -580,6 +580,38 @@ describe('ProjectStore', () => {
   })
 
   describe('fetchProject', () => {
+    it.each([403, 404])(
+      'does not toast a %s: the page shows its own "not found"',
+      async (status) => {
+        mockProjectsAPI.get.mockRejectedValue(
+          Object.assign(new Error('Access denied'), {
+            response: { status, data: { detail: 'Access denied' } },
+          }),
+        )
+
+        await act(async () => {
+          await useProjectStore.getState().fetchProject(`denied-${status}`)
+        })
+
+        expect(useProjectStore.getState().error).toBe('Access denied')
+        expect(toast.error).not.toHaveBeenCalled()
+      },
+    )
+
+    it('still toasts other failures', async () => {
+      mockProjectsAPI.get.mockRejectedValue(
+        Object.assign(new Error('Server error'), {
+          response: { status: 500, data: {} },
+        }),
+      )
+
+      await act(async () => {
+        await useProjectStore.getState().fetchProject('broken')
+      })
+
+      expect(toast.error).toHaveBeenCalled()
+    })
+
     it('should fetch single project successfully', async () => {
       const mockProject = createMockProject({ id: '1', title: 'Test Project' })
       mockProjectsAPI.get.mockResolvedValue(mockProject)

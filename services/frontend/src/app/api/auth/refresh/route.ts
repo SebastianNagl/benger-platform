@@ -1,4 +1,8 @@
-import { getExternalHost, getInternalApiUrl } from '@/lib/utils/apiUrl'
+import {
+  forwardedForHeaders,
+  getExternalHost,
+  getInternalApiUrl,
+} from '@/lib/utils/apiUrl'
 import { logger } from '@/lib/utils/logger'
 import { withoutSessionTokens } from '@/lib/utils/sessionBody'
 import { relayedAuthCookies } from '@/lib/utils/upstreamCookies'
@@ -17,6 +21,12 @@ export async function POST(request: NextRequest) {
       headers: {
         'Content-Type': 'application/json',
         Cookie: cookies, // Forward existing cookies
+        // The rotated refresh token records the browser and its address
+        // (security tracking), like the login does.
+        ...(request.headers.get('user-agent')
+          ? { 'user-agent': request.headers.get('user-agent') as string }
+          : {}),
+        ...forwardedForHeaders(request),
       },
     })
 

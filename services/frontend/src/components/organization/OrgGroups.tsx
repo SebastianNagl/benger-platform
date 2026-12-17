@@ -24,6 +24,7 @@ import {
   SelectValue,
 } from '@/components/shared/Select'
 import { useI18n } from '@/contexts/I18nContext'
+import { useRefreshOnActivity } from '@/hooks/useRefreshOnActivity'
 import {
   organizationsAPI,
   type OrganizationGroup,
@@ -44,6 +45,9 @@ import {
   XMarkIcon,
 } from '@heroicons/react/24/outline'
 import { useCallback, useEffect, useState } from 'react'
+
+// A join (invitation or invite link) notifies the admins with this type.
+const GROUP_JOIN_NOTIFICATION_TYPES = ['organization_invitation_accepted']
 
 // Roster rows of LMS accounts carry the privacy flags and may withhold the
 // email (the viewer sees the pseudonym); the API type says so.
@@ -154,9 +158,10 @@ export function OrgGroups({
     }
   }, [open, fetchGroups])
 
+  // `silent`: a background refresh keeps the shown list and its messages.
   const fetchGroupMembers = useCallback(
-    async (groupId: string) => {
-      setMembersLoading(true)
+    async (groupId: string, silent = false) => {
+      if (!silent) setMembersLoading(true)
       try {
         const rows = await organizationsAPI.getGroupMembers(
           organizationId,
@@ -164,6 +169,7 @@ export function OrgGroups({
         )
         setMembers(Array.isArray(rows) ? rows : [])
       } catch (error: any) {
+        if (silent) return
         setMembers([])
         setMessage({
           type: 'error',
@@ -172,11 +178,22 @@ export function OrgGroups({
             t('admin.organizations.groups.loadMembersFailed'),
         })
       } finally {
-        setMembersLoading(false)
+        if (!silent) setMembersLoading(false)
       }
     },
     [organizationId, t],
   )
+
+  // Members join the group through its invite links while the dialog stays
+  // open: refresh on returning to the tab and after a join notification.
+  const selectedGroupId = selectedGroup?.id ?? null
+  const refreshGroupMembersSilently = useCallback(() => {
+    if (selectedGroupId) void fetchGroupMembers(selectedGroupId, true)
+  }, [selectedGroupId, fetchGroupMembers])
+  useRefreshOnActivity(refreshGroupMembersSilently, {
+    notificationTypes: GROUP_JOIN_NOTIFICATION_TYPES,
+    enabled: open && !!selectedGroupId,
+  })
 
   const fetchOrgMembers = useCallback(async () => {
     try {

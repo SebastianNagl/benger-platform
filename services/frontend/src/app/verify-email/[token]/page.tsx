@@ -1,5 +1,12 @@
 'use client'
 
+/**
+ * The page of the confirmation link in the verification mail. It confirms
+ * the address and says what follows: for a sign-up through an invite link,
+ * which organization or group the account has now joined.
+ */
+
+import { AuthPageFrame } from '@/components/layout/AuthPageFrame'
 import { Alert } from '@/components/shared/Alert'
 import { Button } from '@/components/shared/Button'
 import {
@@ -10,6 +17,7 @@ import {
   CardTitle,
 } from '@/components/shared/Card'
 import { useI18n } from '@/contexts/I18nContext'
+import { inviteLinkTargetName } from '@/lib/api/inviteLinks'
 import { CheckCircle, Loader2, XCircle } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
@@ -25,6 +33,10 @@ export default function VerifyTokenPage({ params }: VerifyTokenPageProps) {
   const [isSuccess, setIsSuccess] = useState(false)
   const [message, setMessage] = useState('')
   const [token, setToken] = useState<string | null>(null)
+  // What the confirmation joined through invite links (enhanced endpoint).
+  const [joins, setJoins] = useState<
+    { organization_name: string; group_name: string | null }[]
+  >([])
   const router = useRouter()
   const { t } = useI18n()
 
@@ -67,6 +79,9 @@ export default function VerifyTokenPage({ params }: VerifyTokenPageProps) {
 
         if (response.ok && data.success) {
           setIsSuccess(true)
+          if (useEnhanced && Array.isArray(data.invite_link_joins)) {
+            setJoins(data.invite_link_joins)
+          }
 
           // Handle different user types
           if (useEnhanced && data.redirect_url) {
@@ -86,7 +101,7 @@ export default function VerifyTokenPage({ params }: VerifyTokenPageProps) {
           } else {
             // Standard redirect to login
             setTimeout(() => {
-              router.push('/login?message=Email verified! You can now log in.')
+              router.push('/login')
             }, 3000)
           }
         } else {
@@ -110,114 +125,125 @@ export default function VerifyTokenPage({ params }: VerifyTokenPageProps) {
 
   if (isVerifying) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-zinc-50 px-4 py-12 sm:px-6 lg:px-8">
-        <div className="w-full max-w-md">
-          <Card>
-            <CardHeader className="text-center">
-              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-100 dark:bg-emerald-900/20">
-                <Loader2 className="h-6 w-6 animate-spin text-emerald-600 dark:text-emerald-400" />
-              </div>
-              <CardTitle className="text-2xl font-bold text-zinc-900">
-                {t('emailVerification.verifying')}
-              </CardTitle>
-              <CardDescription className="text-zinc-600">
-                {t('emailVerification.checkInboxDescription')}
-              </CardDescription>
-            </CardHeader>
-          </Card>
-        </div>
-      </div>
+      <AuthPageFrame showBackLink={false} contentTestId="verify-token-area">
+        <Card>
+          <CardHeader className="text-center">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-100 dark:bg-emerald-900/20">
+              <Loader2 className="h-6 w-6 animate-spin text-emerald-600 dark:text-emerald-400" />
+            </div>
+            <CardTitle className="text-2xl font-bold text-zinc-900 dark:text-white">
+              {t('emailVerification.verifying')}
+            </CardTitle>
+            <CardDescription className="text-zinc-600 dark:text-zinc-400">
+              {t('emailVerification.checkInboxDescription')}
+            </CardDescription>
+          </CardHeader>
+        </Card>
+      </AuthPageFrame>
     )
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-zinc-50 px-4 py-12 sm:px-6 lg:px-8">
-      <div className="w-full max-w-md">
-        <Card>
-          <CardHeader className="text-center">
-            <div
-              className={`mx-auto flex h-12 w-12 items-center justify-center rounded-full ${
-                isSuccess ? 'bg-emerald-100' : 'bg-red-100'
-              }`}
-            >
-              {isSuccess ? (
-                <CheckCircle className="h-6 w-6 text-emerald-600" />
-              ) : (
-                <XCircle className="h-6 w-6 text-red-600" />
-              )}
-            </div>
-            <CardTitle className="text-2xl font-bold text-zinc-900">
-              {isSuccess
-                ? t('emailVerification.verified')
-                : t('emailVerification.invalid')}
-            </CardTitle>
-            <CardDescription className="text-zinc-600">
-              {isSuccess
-                ? t('emailVerification.verifiedDescription')
-                : t('emailVerification.invalidDescription')}
-            </CardDescription>
-          </CardHeader>
+    <AuthPageFrame showBackLink={false} contentTestId="verify-token-area">
+      <Card>
+        <CardHeader className="text-center">
+          <div
+            className={`mx-auto flex h-12 w-12 items-center justify-center rounded-full ${
+              isSuccess
+                ? 'bg-emerald-100 dark:bg-emerald-900/20'
+                : 'bg-red-100 dark:bg-red-900/20'
+            }`}
+          >
+            {isSuccess ? (
+              <CheckCircle className="h-6 w-6 text-emerald-600 dark:text-emerald-400" />
+            ) : (
+              <XCircle className="h-6 w-6 text-red-600 dark:text-red-400" />
+            )}
+          </div>
+          <CardTitle className="text-2xl font-bold text-zinc-900 dark:text-white">
+            {isSuccess
+              ? t('emailVerification.verified')
+              : t('emailVerification.invalid')}
+          </CardTitle>
+          <CardDescription className="text-zinc-600 dark:text-zinc-400">
+            {isSuccess
+              ? t('emailVerification.verifiedDescription')
+              : t('emailVerification.invalidDescription')}
+          </CardDescription>
+        </CardHeader>
 
-          <CardContent className="space-y-4">
-            {/* Success reads from the localized title and description above;
+        <CardContent className="space-y-4">
+          {/* Success reads from the localized title and description above;
                 the API's own success text is English, so it is not shown
                 again. A failure shows the API's reason. */}
-            {!isSuccess && (
-              <Alert variant="error">
-                <p className="text-sm text-red-700 dark:text-red-400">
-                  {message}
-                </p>
+          {!isSuccess && (
+            <Alert variant="error">
+              <p className="text-sm text-red-700 dark:text-red-400">
+                {message}
+              </p>
+            </Alert>
+          )}
+
+          {isSuccess && joins.length > 0 && (
+            <div data-testid="verify-token-invite-link-joins">
+              <Alert variant="success">
+                {joins.map((join, index) => (
+                  <p
+                    key={index}
+                    className="text-sm text-emerald-800 dark:text-emerald-200"
+                  >
+                    {t('emailVerification.inviteLinkJoined', {
+                      target: inviteLinkTargetName(join, t),
+                    })}
+                  </p>
+                ))}
               </Alert>
-            )}
+            </div>
+          )}
 
-            {isSuccess ? (
-              <div className="text-center text-sm text-zinc-600">
-                <p>{t('emailVerification.redirectingToLogin')}</p>
-                <p className="mt-2">{t('emailVerification.canNowLogIn')}</p>
-              </div>
-            ) : (
-              <div className="text-center text-sm text-zinc-600">
-                <p>{t('emailVerification.expiredDescription')}</p>
-              </div>
-            )}
-          </CardContent>
+          {isSuccess ? (
+            <div className="text-center text-sm text-zinc-600 dark:text-zinc-400">
+              <p>{t('emailVerification.redirectingToLogin')}</p>
+              <p className="mt-2">{t('emailVerification.canNowLogIn')}</p>
+            </div>
+          ) : (
+            <div className="text-center text-sm text-zinc-600 dark:text-zinc-400">
+              <p>{t('emailVerification.expiredDescription')}</p>
+            </div>
+          )}
+        </CardContent>
 
-          <div className="p-6 pt-0">
-            {isSuccess ? (
+        <div className="p-6 pt-0">
+          {isSuccess ? (
+            <Button
+              variant="filled"
+              onClick={() => router.push('/login')}
+              className="w-full"
+            >
+              {t('passwordReset.backToLogin')}
+            </Button>
+          ) : (
+            <div className="space-y-3">
               <Button
                 variant="filled"
                 onClick={() =>
-                  router.push(
-                    '/login?message=Email verified! You can now log in.',
-                  )
+                  router.push('/verify-email?messageKey=requestNewLink')
                 }
+                className="w-full"
+              >
+                {t('emailVerification.resend')}
+              </Button>
+              <Button
+                onClick={() => router.push('/login')}
+                variant="outline"
                 className="w-full"
               >
                 {t('passwordReset.backToLogin')}
               </Button>
-            ) : (
-              <div className="space-y-3">
-                <Button
-                  variant="filled"
-                  onClick={() =>
-                    router.push('/verify-email?messageKey=requestNewLink')
-                  }
-                  className="w-full"
-                >
-                  {t('emailVerification.resend')}
-                </Button>
-                <Button
-                  onClick={() => router.push('/login')}
-                  variant="outline"
-                  className="w-full"
-                >
-                  {t('passwordReset.backToLogin')}
-                </Button>
-              </div>
-            )}
-          </div>
-        </Card>
-      </div>
-    </div>
+            </div>
+          )}
+        </div>
+      </Card>
+    </AuthPageFrame>
   )
 }

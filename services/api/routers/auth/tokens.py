@@ -7,6 +7,7 @@ from auth_module.auth_cookies import (
     set_session_cookies,
 )
 from auth_module.models import SessionResponse
+from services.rate_limiter import get_client_ip
 
 from ._common import *  # noqa: F401,F403  (binds _common.__all__ — the shared surface)
 
@@ -33,8 +34,11 @@ def refresh_token_endpoint(
         )
 
     # Extract request metadata for security tracking
+    # The client address as login records it (rightmost X-Forwarded-For hop,
+    # services.rate_limiter.client_ip_from_forwarded), not the socket peer,
+    # which is the frontend's proxy.
     user_agent = request.headers.get("user-agent")
-    ip_address = request.client.host if request.client else None
+    ip_address = get_client_ip(request)
 
     # New access token, refresh token rotated (refresh_token is None when a
     # concurrent refresh already rotated the presented one).

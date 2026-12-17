@@ -90,6 +90,14 @@ app.conf.beat_schedule = {
         "args": (),
         "kwargs": {},
     },
+    # Sign-in sessions a day after they expired, with the browser and client
+    # address they recorded (tasks.cleanup_expired_refresh_tokens).
+    "cleanup-expired-refresh-tokens": {
+        "task": "tasks.cleanup_expired_refresh_tokens",
+        "schedule": crontab(minute=25, hour=3),
+        "args": (),
+        "kwargs": {},
+    },
     # Creation-wizard drafts untouched for 30 days are discarded and purged.
     "purge-stale-wizard-drafts": {
         "task": "tasks.purge_stale_wizard_drafts",

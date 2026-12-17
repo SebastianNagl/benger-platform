@@ -3,6 +3,7 @@
 import { toast } from '@/components/shared/Toast'
 import { useAuth } from '@/contexts/AuthContext'
 import { useI18n } from '@/contexts/I18nContext'
+import { announceNotification } from '@/hooks/useRefreshOnActivity'
 import { getTranslatedNotification } from '@/lib/notificationTranslation'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
@@ -244,6 +245,9 @@ export function useNotifications() {
               const newNotification = data.notification
               setNotifications((prev) => [newNotification, ...prev])
               setUnreadCount((prev) => prev + 1)
+              // Lists that change with it (members, invite link counts)
+              // refresh themselves.
+              announceNotification(newNotification)
               const { title: translatedToastTitle } = getTranslatedNotification(
                 tRef.current,
                 newNotification,
