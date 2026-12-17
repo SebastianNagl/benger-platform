@@ -606,3 +606,67 @@ async def test_former_participant_keeps_seeing_the_pseudonym(async_test_client, 
     exam.is_archived = True
     await async_test_db.commit()
     assert await creator_names() == (owner.pseudonym, owner.pseudonym)
+
+
+async def _attempt(db, project, user):
+    from project_models import Annotation, Task
+
+    task = Task(id=str(uuid.uuid4()), project_id=project.id, data={"sachverhalt": "S"}, inner_id=1)
+    db.add(task)
+    await db.flush()
+    db.add(
+        Annotation(
+            id=str(uuid.uuid4()),
+            task_id=task.id,
+            project_id=project.id,
+            completed_by=user.id,
+            result=[{"from_name": "loesung", "value": {"text": ["Antwort"]}}],
+        )
+    )
+    await db.commit()
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_own_submission_does_not_make_a_full_member_a_visitor(
+    async_test_client, async_test_db
+):
+    """A submission of one's own never turns a full-tier viewer into a
+    visitor: the creator of an org project who left the organization and
+    test-ran it still sees the members by name, and an org annotator who
+    worked on two projects is a visitor on neither."""
+    from services.member_privacy import public_visitor_project_ids
+
+    org, owner, first = await _setup(async_test_db)
+    second = await _private_org_exam(async_test_db, owner, org)
+    for project in (first, second):
+        project.is_private = False
+        project.kind = "annotation"
+    colleague = await _user(async_test_db)
+    colleague.name = "Max Mustermann"
+    colleague.pseudonym = f"Flinker Fuchs {uuid.uuid4().hex[:6]}"
+    await _member(async_test_db, colleague, org, role=OrganizationRole.ANNOTATOR)
+    membership = (
+        await async_test_db.execute(
+            select(OrganizationMembership).where(
+                OrganizationMembership.user_id == owner.id,
+                OrganizationMembership.organization_id == org.id,
+            )
+        )
+    ).scalar_one()
+    membership.is_active = False
+    await async_test_db.commit()
+    for project in (first, second):
+        await _attempt(async_test_db, project, owner)
+        await _attempt(async_test_db, project, colleague)
+
+    with _as_user(owner):
+        members = await async_test_client.get(f"/api/projects/{first.id}/members")
+    assert members.status_code == 200, members.text
+    names = {m["user_id"]: m["name"] for m in members.json()}
+    assert names[colleague.id] == "Max Mustermann"
+
+    both = [first.id, second.id]
+    assert await public_visitor_project_ids(async_test_db, owner, both) == set()
+    assert await public_visitor_project_ids(async_test_db, colleague, both) == set()
+    assert await public_visitor_project_ids(async_test_db, colleague, [first.id]) == set()

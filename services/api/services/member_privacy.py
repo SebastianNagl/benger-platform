@@ -392,14 +392,19 @@ async def outside_full_tier_project_ids(db, viewer, project_ids: Iterable[Any]) 
     participant tier (joined by share link, enrolled, or an org exam's
     student) or the attempted tier (an own submission after leaving, an
     eviction or the archive; ``services.project_access``). Such a viewer
-    never edits the project. Decided for the whole batch at once: the
-    joined and attempted projects minus the viewer's full-tier set, which
-    is only loaded when some of ``project_ids`` were joined or attempted.
+    never edits the project. Only the joined and attempted projects are
+    checked against the full tier: a single one with the per-project
+    check, several at once against the viewer's full-tier set and the
+    projects they created.
     """
     ids = set(_clean(project_ids))
     if not ids or viewer is None or _is_superadmin(viewer):
         return set()
+    from sqlalchemy import select
+
+    from project_models import Project
     from services.project_access import (
+        check_project_accessible_async,
         get_accessible_project_ids_async,
         get_attempted_project_ids_async,
         get_participant_project_ids_async,
@@ -409,10 +414,19 @@ async def outside_full_tier_project_ids(db, viewer, project_ids: Iterable[Any]) 
     reached = set(await get_participant_project_ids_async(db, uid))
     reached |= await get_attempted_project_ids_async(db, uid)
     reached &= ids
-    if not reached:
-        return set()
+    if len(reached) <= 1:
+        return {
+            pid
+            for pid in reached
+            if not await check_project_accessible_async(db, viewer, pid)
+        }
+    own = (
+        await db.execute(
+            select(Project.id).where(Project.id.in_(reached), Project.created_by == uid)
+        )
+    ).scalars().all()
     full = await get_accessible_project_ids_async(db, viewer)
-    return reached - {str(pid) for pid in full or ()}
+    return reached - {str(pid) for pid in [*own, *(full or ())]}
 
 
 async def is_public_visitor(db, viewer, project_id: Any) -> bool:
