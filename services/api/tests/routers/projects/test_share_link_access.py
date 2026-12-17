@@ -341,3 +341,107 @@ async def test_joining_through_share_link_keeps_existing_memberships(
         )
     ).scalars().all()
     assert len(rows) == 1
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_password_only_update_turns_password_on(async_test_client, async_test_db):
+    _, owner, exam = await _setup(async_test_db)
+    open_link = await _mint(async_test_client, owner, exam)
+    with _as_user(owner):
+        r = await async_test_client.put(
+            f"/api/projects/{exam.id}/shares/{open_link['id']}",
+            json={"password": "neu-2026"},
+        )
+    assert r.status_code == 200 and r.json()["password_required"] is True
+    person = await _user(async_test_db)
+    assert (await _join(async_test_client, person, open_link["token"])).status_code == 403
+    assert (
+        await _join(async_test_client, person, open_link["token"], "neu-2026")
+    ).status_code == 200
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_listed_link_needs_password_on_create(async_test_client, async_test_db):
+    _, owner, exam = await _setup(async_test_db)
+    with _as_user(owner):
+        r = await async_test_client.post(
+            f"/api/projects/{exam.id}/shares", json={"is_listed": True}
+        )
+    assert r.status_code == 422
+    assert r.json()["detail"]["code"] == "listed_share_needs_password"
+    rows = (
+        await async_test_db.execute(
+            select(ProjectShareLink).where(ProjectShareLink.project_id == exam.id)
+        )
+    ).scalars().all()
+    assert rows == []
+
+    listed = await _mint(async_test_client, owner, exam, is_listed=True, password="geheim26")
+    assert listed["is_listed"] is True and listed["password_required"] is True
+    person = await _user(async_test_db)
+    assert (await _join(async_test_client, person, listed["token"])).status_code == 403
+    assert (
+        await _join(async_test_client, person, listed["token"], "geheim26")
+    ).status_code == 200
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_password_free_link_cannot_be_listed(async_test_client, async_test_db):
+    _, owner, exam = await _setup(async_test_db)
+    open_link = await _mint(async_test_client, owner, exam)
+    with _as_user(owner):
+        r = await async_test_client.put(
+            f"/api/projects/{exam.id}/shares/{open_link['id']}",
+            json={"is_listed": True},
+        )
+        assert r.status_code == 422
+        assert r.json()["detail"]["code"] == "listed_share_needs_password"
+        listing = await async_test_client.get(f"/api/projects/{exam.id}/shares")
+    stored = next(s for s in listing.json() if s["id"] == open_link["id"])
+    assert stored["is_listed"] is False
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_listed_link_keeps_its_password(async_test_client, async_test_db):
+    _, owner, exam = await _setup(async_test_db)
+    listed = await _mint(async_test_client, owner, exam, is_listed=True, password="geheim26")
+    with _as_user(owner):
+        r = await async_test_client.put(
+            f"/api/projects/{exam.id}/shares/{listed['id']}",
+            json={"password_required": False},
+        )
+    assert r.status_code == 422
+    assert r.json()["detail"]["code"] == "listed_share_needs_password"
+    person = await _user(async_test_db)
+    assert (await _join(async_test_client, person, listed["token"])).status_code == 403
+    assert (
+        await _join(async_test_client, person, listed["token"], "geheim26")
+    ).status_code == 200
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_existing_listed_link_still_needs_its_password(async_test_client, async_test_db):
+    """A listed link from before migration 197 (password_required TRUE)."""
+    from auth_module.user_service import get_password_hash
+
+    _, owner, exam = await _setup(async_test_db)
+    link = ProjectShareLink(
+        id=str(uuid.uuid4()),
+        token=uuid.uuid4().hex + uuid.uuid4().hex,
+        project_id=exam.id,
+        created_by=owner.id,
+        password_hash=get_password_hash("altes-pw"),
+        password_required=True,
+        is_listed=True,
+    )
+    async_test_db.add(link)
+    await async_test_db.commit()
+
+    person = await _user(async_test_db)
+    assert (await _join(async_test_client, person, link.token)).status_code == 403
+    assert (await _join(async_test_client, person, link.token, "altes-pw")).status_code == 200

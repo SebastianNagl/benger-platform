@@ -31,7 +31,10 @@ export interface ShareCreateRequest {
   password_required?: boolean
   expires_at?: string | null
   max_uses?: number | null
-  /** Opt in to the student discovery directory (student-created kinds only). */
+  /**
+   * Opt in to the student discovery directory (student-created kinds only).
+   * Needs `password_required` on (422 `listed_share_needs_password`).
+   */
   is_listed?: boolean
 }
 
@@ -41,6 +44,7 @@ export interface ShareUpdateRequest {
   password_required?: boolean
   expires_at?: string | null
   max_uses?: number | null
+  /** Needs `password_required` on (422 `listed_share_needs_password`). */
   is_listed?: boolean
 }
 

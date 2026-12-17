@@ -108,7 +108,8 @@ class ShareCreate(BaseModel):
     password_required: Optional[bool] = None
     expires_at: Optional[datetime] = None
     max_uses: Optional[int] = Field(None, ge=1)
-    # Opt-in: surface this share in the global discovery directory.
+    # Opt-in: surface this share in the global discovery directory. A listed
+    # link must require a password (422 ``listed_share_needs_password``).
     is_listed: bool = False
 
     @model_validator(mode="after")
@@ -126,11 +127,26 @@ class ShareUpdate(BaseModel):
     # All optional — rotate the password and/or adjust the lifecycle.
     password: Optional[str] = Field(None, min_length=4, max_length=128)
     # Switching the password back on needs a password: in this request, or
-    # one the link still has.
+    # one the link still has. Omitted while a password is given: on.
     password_required: Optional[bool] = None
     expires_at: Optional[datetime] = None
     max_uses: Optional[int] = Field(None, ge=1)
+    # A listed link must require a password (422 ``listed_share_needs_password``).
     is_listed: Optional[bool] = None
+
+
+def _refuse_listed_without_password(is_listed: bool, password_required: bool) -> None:
+    if is_listed and not password_required:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "listed_share_needs_password",
+                "message": (
+                    "Ein Link, der unter Entdecken gelistet ist, braucht ein "
+                    "Passwort. Setze ein Passwort oder nimm den Link aus der Liste."
+                ),
+            },
+        )
 
 
 class ShareJoin(BaseModel):
@@ -348,6 +364,7 @@ async def create_share(
         from wizard_drafts import wizard_draft_refusal
 
         raise HTTPException(status_code=409, detail=wizard_draft_refusal("share"))
+    _refuse_listed_without_password(body.is_listed, body.password_required)
     link = ProjectShareLink(
         id=str(uuid.uuid4()),
         token=secrets.token_urlsafe(32),
@@ -411,18 +428,24 @@ async def update_share(
     (personal: owner; org project: ORG_ADMIN)."""
     await _require_share_admin(db, current_user, access.project)
     link = await _load_owned_link(db, project_id, share_id)
+    password_required = body.password_required
+    if password_required is None:
+        password_required = True if body.password is not None else link.password_required
+    if password_required and body.password is None and not link.password_hash:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "password_needed",
+                "message": "Set a password to require one on this link",
+            },
+        )
+    _refuse_listed_without_password(
+        link.is_listed if body.is_listed is None else body.is_listed,
+        password_required,
+    )
     if body.password is not None:
         link.password_hash = get_password_hash(body.password)
-    if body.password_required is not None:
-        if body.password_required and not link.password_hash:
-            raise HTTPException(
-                status_code=422,
-                detail={
-                    "code": "password_needed",
-                    "message": "Set a password to require one on this link",
-                },
-            )
-        link.password_required = body.password_required
+    link.password_required = password_required
     if body.expires_at is not None:
         link.expires_at = body.expires_at
     if body.max_uses is not None:
