@@ -13,6 +13,7 @@
 
 import { Badge } from '@/components/shared/Badge'
 import { Button } from '@/components/shared/Button'
+import { Checkbox } from '@/components/shared/Checkbox'
 import { Collapsible } from '@/components/shared/Collapsible'
 import { Input } from '@/components/shared/Input'
 import { ItemGroup } from '@/components/shared/ItemGroup'
@@ -48,7 +49,9 @@ const ROLE_LABEL_KEYS: Record<OrganizationRole, string> = {
   ORG_ADMIN: 'admin.organizations.roleAdmin',
 }
 const DEFAULT_VALIDITY_DAYS = 14
-const MAX_VALIDITY_DAYS = 366
+// The API's shortest validity of an expiry date (services/link_expiry.py):
+// the earliest date to choose is tomorrow.
+const MIN_VALIDITY_DAYS = 1
 // The API's cap (invite_link_service.MAX_USES_LIMIT).
 const MAX_USES_LIMIT = 100_000
 // A join through a link notifies the organization's admins: the use counts
@@ -105,6 +108,8 @@ export function InviteLinks({
   const [expiresOn, setExpiresOn] = useState(
     daysFromToday(DEFAULT_VALIDITY_DAYS),
   )
+  // On: the link has no expiry date (valid until revoked or used up).
+  const [noExpiry, setNoExpiry] = useState(false)
   const [maxUses, setMaxUses] = useState('')
   const [creating, setCreating] = useState(false)
 
@@ -165,7 +170,10 @@ export function InviteLinks({
       })
       return
     }
-    if (!expiresOn || expiresOn < isoDate(new Date())) {
+    if (
+      !noExpiry &&
+      (!expiresOn || expiresOn < daysFromToday(MIN_VALIDITY_DAYS))
+    ) {
       setMessage({ type: 'error', key: 'inviteLinks.errors.expiry' })
       return
     }
@@ -176,7 +184,7 @@ export function InviteLinks({
         ...(groupId
           ? { group_id: groupId, group_role: role, role: 'ANNOTATOR' }
           : { role }),
-        expires_at: endOfDayIso(expiresOn),
+        expires_at: noExpiry ? null : endOfDayIso(expiresOn),
         max_uses: uses,
         label: label.trim() || null,
       })
@@ -188,12 +196,8 @@ export function InviteLinks({
     } catch (error: any) {
       const code = error?.response?.data?.detail?.code
       setMessage(
-        code === 'expiry_too_far'
-          ? {
-              type: 'error',
-              key: 'inviteLinks.errors.expiryTooFar',
-              vars: { days: MAX_VALIDITY_DAYS },
-            }
+        code === 'expiry_too_soon' || code === 'expiry_in_past'
+          ? { type: 'error', key: 'inviteLinks.errors.expiry' }
           : { type: 'error', key: 'inviteLinks.errors.createFailed' },
       )
     } finally {
@@ -285,7 +289,11 @@ export function InviteLinks({
           >
             {grantsText(link)}
             {' · '}
-            {t('inviteLinks.validUntil', { date: formatDate(link.expires_at) })}
+            {link.expires_at
+              ? t('inviteLinks.validUntil', {
+                  date: formatDate(link.expires_at),
+                })
+              : t('inviteLinks.noExpiry')}
           </p>
           <p
             className="text-xs text-zinc-500 dark:text-zinc-400"
@@ -458,12 +466,19 @@ export function InviteLinks({
               <Input
                 id={`${formId}-expires`}
                 type="date"
-                required
+                required={!noExpiry}
+                disabled={noExpiry}
                 value={expiresOn}
-                min={isoDate(new Date())}
-                max={daysFromToday(MAX_VALIDITY_DAYS - 1)}
+                min={daysFromToday(MIN_VALIDITY_DAYS)}
                 onChange={(e) => setExpiresOn(e.target.value)}
                 data-testid="invite-link-expires-input"
+              />
+              <Checkbox
+                id={`${formId}-no-expiry`}
+                label={t('inviteLinks.noExpiryField')}
+                checked={noExpiry}
+                onChange={(e) => setNoExpiry(e.target.checked)}
+                data-testid="invite-link-no-expiry-checkbox"
               />
             </div>
             <div className="space-y-1">

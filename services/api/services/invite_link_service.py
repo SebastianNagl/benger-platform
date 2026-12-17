@@ -47,9 +47,6 @@ logger = logging.getLogger(__name__)
 
 # 32 bytes from the CSPRNG: 256 bits, URL-safe base64 (43 characters).
 TOKEN_BYTES = 32
-# Longest validity a link may get. A course runs a semester; a link that
-# stays open for longer than a year should be a new decision.
-MAX_VALIDITY_DAYS = 366
 MAX_USES_LIMIT = 100_000
 
 # Reasons a link is not usable. The public endpoints only ever say which of
@@ -90,6 +87,11 @@ def decrypt_token(link: InviteLink) -> Optional[str]:
 
 def _aware(value: datetime) -> datetime:
     return value if value.tzinfo is not None else value.replace(tzinfo=timezone.utc)
+
+
+def is_expired(link: InviteLink, now: datetime) -> bool:
+    """Whether the link's expiry date has passed (never, without one)."""
+    return link.expires_at is not None and _aware(link.expires_at) <= now
 
 
 def find_by_token(db: Session, token: str, *, lock: bool = False) -> Optional[InviteLink]:
@@ -140,7 +142,7 @@ def unusable_reason(
     now = now or datetime.now(timezone.utc)
     if link.revoked_at is not None:
         return REVOKED
-    if _aware(link.expires_at) <= now:
+    if is_expired(link, now):
         return EXPIRED
     if link.max_uses is not None and link.use_count >= link.max_uses:
         return USED_UP
@@ -168,7 +170,7 @@ def link_status(link: InviteLink, *, now: Optional[datetime] = None) -> str:
     now = now or datetime.now(timezone.utc)
     if link.revoked_at is not None:
         return REVOKED
-    if _aware(link.expires_at) <= now:
+    if is_expired(link, now):
         return EXPIRED
     if link.max_uses is not None and link.use_count >= link.max_uses:
         return USED_UP

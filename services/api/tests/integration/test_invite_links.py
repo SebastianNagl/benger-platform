@@ -237,12 +237,55 @@ class TestCreateInviteLink:
         assert resp.status_code == 400
         assert resp.json()["detail"]["code"] == "expiry_in_past"
 
-    def test_expiry_too_far_refused(self, client, test_users, test_org):
+    def test_expiry_less_than_a_day_ahead_refused(self, client, test_users, test_org):
         resp = _create(
-            client, test_users[3], organization_id=test_org.id, expires_at=_future(days=400)
+            client,
+            test_users[3],
+            organization_id=test_org.id,
+            expires_at=(datetime.now(timezone.utc) + timedelta(hours=12)).isoformat(),
         )
         assert resp.status_code == 400
-        assert resp.json()["detail"]["code"] == "expiry_too_far"
+        assert resp.json()["detail"] == {"code": "expiry_too_soon", "min_days": 1}
+
+    def test_expiry_from_a_day_to_years_ahead_accepted(self, client, test_users, test_org):
+        for days in (1, 400, 3650):
+            resp = _create(
+                client, test_users[3], organization_id=test_org.id, expires_at=_future(days=days)
+            )
+            assert resp.status_code == 201, (days, resp.text)
+
+    def test_link_without_expiry(self, client, test_db, test_users, test_org):
+        """No expiry date: the link is listed, looked up and joined as active,
+        and says it has no expiry (null) everywhere."""
+        link = _create(client, test_users[3], organization_id=test_org.id, expires_at=None)
+        assert link.status_code == 201, link.text
+        body = link.json()
+        assert body["expires_at"] is None
+        assert body["status"] == "active"
+
+        omitted = client.post(
+            "/api/invite-links",
+            json={"organization_id": test_org.id},
+            headers=_bearer(test_users[3]),
+        )
+        assert omitted.status_code == 201, omitted.text
+        assert omitted.json()["expires_at"] is None
+
+        listed = client.get(
+            f"/api/invite-links?organization_id={test_org.id}", headers=_bearer(test_users[3])
+        ).json()
+        assert {row["id"]: row["expires_at"] for row in listed}[body["id"]] is None
+
+        public = client.get(f"/api/invite-links/public/{body['token']}")
+        assert public.status_code == 200
+        assert public.json()["expires_at"] is None
+
+        joiner = _make_user(test_db)
+        joined = client.post(
+            f"/api/invite-links/public/{body['token']}/join", headers=_bearer(joiner)
+        )
+        assert joined.status_code == 200, joined.text
+        assert joined.json()["status"] == "joined"
 
     def test_max_uses_must_be_positive(self, client, test_users, test_org):
         resp = _create(client, test_users[3], organization_id=test_org.id, max_uses=0)

@@ -461,6 +461,7 @@ project (`any`) or only for its own projects (`bound`).
 | GET | `/api/shares/{token}` | `projects:read` | any |
 | POST | `/api/shares/{token}/join` | `account:write` | any |
 | DELETE | `/api/shares/{token}/membership` | `account:write` | any |
+| GET | `/api/shares/{token}/public` | `projects:read` | any |
 | GET | `/api/student/activity` | `results:read` | bound |
 | GET | `/api/student/retention` | `results:read` | bound |
 | GET | `/api/student/score-history` | `results:read` | bound |

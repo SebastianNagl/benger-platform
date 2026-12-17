@@ -194,10 +194,13 @@ export default function JoinInviteLinkPage() {
   }
 
   const isGroupLink = !!link.group_name
-  const expires = new Date(link.expires_at).toLocaleDateString(
-    intlTag(locale),
-    { year: 'numeric', month: 'long', day: 'numeric' },
-  )
+  const expires = link.expires_at
+    ? new Date(link.expires_at).toLocaleDateString(intlTag(locale), {
+        year: 'numeric',
+        month: 'long',
+        day: 'numeric',
+      })
+    : null
 
   return frame(
     <Card className="p-6 sm:p-8" data-testid="join-link-page">
@@ -257,9 +260,14 @@ export default function JoinInviteLinkPage() {
         )}
         <div className="flex justify-between gap-4">
           <dt className="text-zinc-600 dark:text-zinc-400">
-            {t('joinLink.validUntil')}
+            {expires ? t('joinLink.validUntil') : t('joinLink.validity')}
           </dt>
-          <dd className="text-zinc-900 dark:text-white">{expires}</dd>
+          <dd
+            className="text-zinc-900 dark:text-white"
+            data-testid="join-link-validity"
+          >
+            {expires ?? t('joinLink.noExpiry')}
+          </dd>
         </div>
       </dl>
 

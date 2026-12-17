@@ -91,7 +91,21 @@ export interface DiscoverShareItem {
   is_org_project?: boolean
 }
 
+/** What a share link shows before signing in: its project's title. */
+export interface SharePublicPreview {
+  title: string
+  kind: string | null
+}
+
 export const sharesAPI = {
+  /**
+   * The project a share link leads to, without signing in (for the
+   * check-your-inbox page after a sign-up through the link). Rejects for an
+   * unknown or ended link.
+   */
+  publicPreview: async (token: string): Promise<SharePublicPreview> =>
+    apiClient.get(`/shares/${encodeURIComponent(token)}/public`),
+
   /** Every share link of the project, including revoked ones. */
   listShares: async (projectId: string): Promise<ShareLink[]> =>
     asList<ShareLink>(await apiClient.get(`/projects/${projectId}/shares`)),

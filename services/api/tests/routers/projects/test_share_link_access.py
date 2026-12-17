@@ -670,3 +670,151 @@ async def test_own_submission_does_not_make_a_full_member_a_visitor(
     assert await public_visitor_project_ids(async_test_db, owner, both) == set()
     assert await public_visitor_project_ids(async_test_db, colleague, both) == set()
     assert await public_visitor_project_ids(async_test_db, colleague, [first.id]) == set()
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_public_preview_names_the_project_without_sign_in(
+    async_test_client, async_test_db
+):
+    """The check-your-inbox page after a sign-up through a share link names
+    the project; the person has no session yet. Only title and kind."""
+    _, owner, exam = await _setup(async_test_db)
+    link = await _mint(async_test_client, owner, exam, password="geheim26")
+
+    r = await async_test_client.get(f"/api/shares/{link['token']}/public")
+    assert r.status_code == 200, r.text
+    assert r.json() == {"title": "Klausur Schuldrecht", "kind": "exam"}
+
+    # The full preview (owner, membership) still needs a session.
+    assert (await async_test_client.get(f"/api/shares/{link['token']}")).status_code == 401
+    assert (await async_test_client.get("/api/shares/no-such-token/public")).status_code == 404
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_public_preview_of_an_ended_link(async_test_client, async_test_db):
+    _, owner, exam = await _setup(async_test_db)
+
+    async def ended(token, detail):
+        preview = await async_test_client.get(f"/api/shares/{token}/public")
+        join = await _join(async_test_client, await _user(async_test_db), token)
+        for r in (preview, join):
+            assert r.status_code == 410
+            assert r.json()["detail"] == detail
+
+    revoked = await _mint(async_test_client, owner, exam)
+    with _as_user(owner):
+        await async_test_client.delete(f"/api/projects/{exam.id}/shares/{revoked['id']}")
+    await ended(revoked["token"], "This share link has been revoked.")
+
+    used_up = await _mint(async_test_client, owner, exam, max_uses=1)
+    first = await _user(async_test_db)
+    assert (await _join(async_test_client, first, used_up["token"])).status_code == 200
+    await ended(used_up["token"], "This share link has reached its usage limit.")
+    rejoin = await _join(async_test_client, first, used_up["token"])
+    assert rejoin.status_code == 200 and rejoin.json()["status"] == "already_member"
+
+    expired = await _mint(async_test_client, owner, exam)
+    row = (
+        await async_test_db.execute(
+            select(ProjectShareLink).where(ProjectShareLink.id == expired["id"])
+        )
+    ).scalar_one()
+    row.expires_at = datetime(2020, 1, 1, tzinfo=timezone.utc)
+    await async_test_db.commit()
+    await ended(expired["token"], "This share link has expired.")
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_public_preview_is_rate_limited(async_test_client, async_test_db, monkeypatch):
+    import fakeredis
+
+    from services import auth_rate_limit
+    from services import rate_limiter as rl
+
+    _, owner, exam = await _setup(async_test_db)
+    link = await _mint(async_test_client, owner, exam)
+    url = f"/api/shares/{link['token']}/public"
+
+    monkeypatch.setenv("TESTING", "false")
+    monkeypatch.delenv("TRUSTED_PROXY_HOPS", raising=False)
+    fake = fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    monkeypatch.setattr(rl.rate_limiter, "redis_client", fake)
+
+    # Per address.
+    monkeypatch.setenv("AUTH_IP_LIMIT_SHARE_LINK_LOOKUP", "2")
+    headers = {"X-Forwarded-For": "198.51.100.7"}
+    assert (await async_test_client.get(url, headers=headers)).status_code == 200
+    assert (await async_test_client.get(url, headers=headers)).status_code == 200
+    r = await async_test_client.get(url, headers=headers)
+    assert r.status_code == 429
+    assert r.json()["detail"]["code"] == "rate_limited"
+
+    # Per token, across addresses: the two counted lookups above fill it
+    # (the refused one stopped at the address bucket).
+    monkeypatch.delenv("AUTH_IP_LIMIT_SHARE_LINK_LOOKUP")
+    monkeypatch.setattr(auth_rate_limit, "SHARE_LINK_TOKEN_LOOKUP_LIMIT", (2, 3600))
+    assert (
+        await async_test_client.get(url, headers={"X-Forwarded-For": "203.0.113.1"})
+    ).status_code == 429
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_share_link_expiry_none_or_at_least_a_day_ahead(async_test_client, async_test_db):
+    """The same creation rule as invite links: no expiry date, or one at least
+    a day ahead; a past date is refused as such. A new date on an existing
+    link only has to lie in the future."""
+    from datetime import timedelta
+
+    _, owner, exam = await _setup(async_test_db)
+    now = datetime.now(timezone.utc)
+
+    async def create(expires_at):
+        with _as_user(owner):
+            return await async_test_client.post(
+                f"/api/projects/{exam.id}/shares",
+                json={"expires_at": expires_at.isoformat() if expires_at else None},
+            )
+
+    async def update(link_id, expires_at):
+        with _as_user(owner):
+            return await async_test_client.put(
+                f"/api/projects/{exam.id}/shares/{link_id}",
+                json={"expires_at": expires_at.isoformat()},
+            )
+
+    past = await create(now - timedelta(minutes=1))
+    assert past.status_code == 400
+    assert past.json()["detail"] == {"code": "expiry_in_past"}
+
+    for hours in (12, 22):
+        soon = await create(now + timedelta(hours=hours))
+        assert soon.status_code == 400
+        assert soon.json()["detail"] == {"code": "expiry_too_soon", "min_days": 1}
+
+    # The end of "tomorrow" chosen on the evening before a spring-forward
+    # switch lies only about 23 hours ahead.
+    assert (await create(now + timedelta(hours=23))).status_code == 201
+
+    for days in (1, 400, 3650):
+        assert (await create(now + timedelta(days=days))).status_code == 201
+
+    open_link = await create(None)
+    assert open_link.status_code == 201, open_link.text
+    assert open_link.json()["expires_at"] is None
+    assert (
+        await _join(async_test_client, await _user(async_test_db), open_link.json()["token"])
+    ).status_code == 200
+
+    link_id = open_link.json()["id"]
+    later_today = now + timedelta(hours=2)
+    moved = await update(link_id, later_today)
+    assert moved.status_code == 200, moved.text
+    assert datetime.fromisoformat(moved.json()["expires_at"]) == later_today
+
+    in_past = await update(link_id, now - timedelta(minutes=1))
+    assert in_past.status_code == 400
+    assert in_past.json()["detail"] == {"code": "expiry_in_past"}

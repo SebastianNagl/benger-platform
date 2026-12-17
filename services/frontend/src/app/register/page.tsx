@@ -32,6 +32,7 @@ import {
 } from '@/lib/api/inviteLinks'
 import { signupAPI } from '@/lib/api/signup'
 import { MIN_PASSWORD_LENGTH } from '@/lib/auth/passwordPolicy'
+import { useExtensionsSettled } from '@/lib/extensions'
 import { useSlot } from '@/lib/extensions/slots'
 import { useFeatureFlagsReady } from '@/lib/featureFlags'
 import { getHostBrandName, isStudentLockedHost } from '@/lib/utils/subdomain'
@@ -39,7 +40,7 @@ import { authRedirect } from '@/utils/authRedirect'
 import { CheckCircleIcon } from '@heroicons/react/24/outline'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { Suspense, useEffect, useState } from 'react'
+import { Suspense, useEffect, useLayoutEffect, useState } from 'react'
 
 const TOTAL_STEPS = 5
 
@@ -70,6 +71,17 @@ function completeScaleOrUndefined(
   return PSYCHOMETRIC_ITEM_KEYS.every((k) => scores[k] !== undefined)
     ? scores
     : undefined
+}
+
+// Rendered after the step inside its Suspense boundary: it only mounts once
+// the step itself (consent checkbox included) is on screen, and unmounts
+// whenever the boundary falls back to the spinner again.
+function StepShown({ onShown }: { onShown: (shown: boolean) => void }) {
+  useLayoutEffect(() => {
+    onShown(true)
+    return () => onShown(false)
+  }, [onShown])
+  return null
 }
 
 export default function RegisterPage() {
@@ -137,11 +149,16 @@ export default function RegisterPage() {
     setIsVtr(isStudentLockedHost())
   }, [])
   const ResearchConsentSlot = useSlot(RESEARCH_CONSENT_SLOT)
-  // The research-consent checkbox comes from an overlay that is switched
-  // on per viewer: the form waits for that answer, so the checkbox is
-  // there from its first frame instead of appearing later (after a "next"
-  // that already reported it missing).
+  // The research-consent checkbox comes from an overlay that loads after
+  // the page and is switched on per viewer: the form waits for both the
+  // overlay load and that answer (and the checkbox's own code, see the
+  // Suspense around the step), so the checkbox is there from its first
+  // frame instead of appearing later, after a "next" that already reported
+  // it missing.
+  const extensionsSettled = useExtensionsSettled()
   const flagsReady = useFeatureFlagsReady()
+  const formReady = extensionsSettled && flagsReady
+  const [stepShown, setStepShown] = useState(false)
 
   // Options
   const degreeProgramTypes = [
@@ -437,6 +454,15 @@ export default function RegisterPage() {
   const labelClassName =
     'block text-sm font-medium text-zinc-900 dark:text-white'
 
+  const formLoading = (
+    <div
+      className="flex justify-center py-12"
+      data-testid="register-form-loading"
+    >
+      <div className="h-8 w-8 animate-spin rounded-full border-2 border-zinc-300 border-t-emerald-500 dark:border-zinc-600 dark:border-t-emerald-400"></div>
+    </div>
+  )
+
   // Step rendering functions
 
   // Shown atop steps 2–5: these pages collect optional research data.
@@ -555,14 +581,12 @@ export default function RegisterPage() {
       */}
       {ResearchConsentSlot && (
         <div className="border-t border-zinc-200 pt-4 dark:border-zinc-700">
-          <Suspense fallback={null}>
-            <ResearchConsentSlot
-              value={formData.researchDataConsent}
-              onChange={(v: boolean) =>
-                setFormData((prev) => ({ ...prev, researchDataConsent: v }))
-              }
-            />
-          </Suspense>
+          <ResearchConsentSlot
+            value={formData.researchDataConsent}
+            onChange={(v: boolean) =>
+              setFormData((prev) => ({ ...prev, researchDataConsent: v }))
+            }
+          />
         </div>
       )}
     </div>
@@ -1097,10 +1121,11 @@ export default function RegisterPage() {
             <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">
               <Link
                 href={
-                  // From an invite link, signing in returns to it.
+                  // From an invite link or a project share, signing in
+                  // returns to it.
                   inviteLinkToken
                     ? `/login?next=${encodeURIComponent(`/join/${inviteLinkToken}`)}`
-                    : '/login'
+                    : authRedirect.loginHref(redirectUrl)
                 }
                 className="font-medium text-emerald-600 hover:text-emerald-500 dark:text-emerald-400 dark:hover:text-emerald-300"
                 data-testid="auth-register-login-link"
@@ -1258,8 +1283,9 @@ export default function RegisterPage() {
                       </Link>
                       {' · '}
                       <Link
-                        href="/login"
+                        href={authRedirect.loginHref(redirectUrl)}
                         className="font-medium underline hover:text-red-600 dark:hover:text-red-300"
+                        data-testid="register-email-taken-login-link"
                       >
                         {t('register.login')}
                       </Link>
@@ -1273,15 +1299,15 @@ export default function RegisterPage() {
               </div>
             )}
 
-            {flagsReady ? (
-              renderCurrentStep()
+            {formReady ? (
+              // The consent checkbox is loaded on demand: the step waits
+              // for it rather than showing it a moment after the fields.
+              <Suspense fallback={formLoading}>
+                {renderCurrentStep()}
+                <StepShown onShown={setStepShown} />
+              </Suspense>
             ) : (
-              <div
-                className="flex justify-center py-12"
-                data-testid="register-form-loading"
-              >
-                <div className="h-8 w-8 animate-spin rounded-full border-2 border-zinc-300 border-t-emerald-500 dark:border-zinc-600 dark:border-t-emerald-400"></div>
-              </div>
+              formLoading
             )}
 
             {/* Navigation Buttons */}
@@ -1308,7 +1334,7 @@ export default function RegisterPage() {
                   key="next"
                   type="button"
                   onClick={() => void handleNext()}
-                  disabled={checkingAccount || !flagsReady}
+                  disabled={checkingAccount || !stepShown}
 
                   data-testid="register-next-button"
                 >

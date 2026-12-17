@@ -80,6 +80,25 @@ describe('Join invite link page', () => {
     expect(mockPush).toHaveBeenCalledWith('/login?next=%2Fjoin%2Ftok-123')
   })
 
+  it('shows the expiry date of a link that has one', async () => {
+    mockLookup.mockResolvedValue(groupLink)
+    render(<JoinInviteLinkPage />)
+    const validity = await screen.findByTestId('join-link-validity')
+    expect(validity).toHaveTextContent('2099')
+    expect(screen.getByText('joinLink.validUntil')).toBeInTheDocument()
+  })
+
+  it('says a link without an expiry date has none', async () => {
+    mockLookup.mockResolvedValue({ ...groupLink, expires_at: null })
+    render(<JoinInviteLinkPage />)
+    expect(await screen.findByTestId('join-link-validity')).toHaveTextContent(
+      'joinLink.noExpiry',
+    )
+    expect(screen.getByText('joinLink.validity')).toBeInTheDocument()
+    expect(screen.queryByText('joinLink.validUntil')).toBeNull()
+    expect(screen.queryByText(/1970/)).toBeNull()
+  })
+
   it('joins with the signed-in account', async () => {
     mockAuthUser = { email: 'a@example.com' }
     mockLookup.mockResolvedValue({

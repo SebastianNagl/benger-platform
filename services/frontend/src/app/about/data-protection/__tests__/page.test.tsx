@@ -156,6 +156,9 @@ describe('DataProtectionPage', () => {
         '400 Tage',
         'Einladungslink',
         'einer Stunde',
+        'Freigabelink',
+        'Importdateien',
+        '24 Stunden',
       ],
     ],
     [
@@ -166,6 +169,9 @@ describe('DataProtectionPage', () => {
         '400 days',
         'invite link',
         'one hour',
+        'share link',
+        'import files',
+        '24 hours',
       ],
     ],
   ])(

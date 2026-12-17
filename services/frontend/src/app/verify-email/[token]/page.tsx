@@ -21,7 +21,7 @@ import { inviteLinkTargetName } from '@/lib/api/inviteLinks'
 import { authRedirect } from '@/utils/authRedirect'
 import { CheckCircle, Loader2, XCircle } from 'lucide-react'
 import { useRouter } from 'next/navigation'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 interface VerifyTokenPageProps {
   params: Promise<{
@@ -41,6 +41,12 @@ export default function VerifyTokenPage({ params }: VerifyTokenPageProps) {
   const [loginPath, setLoginPath] = useState('/login')
   const router = useRouter()
   const { t } = useI18n()
+  // The token this page has already sent for confirmation. The effect
+  // below re-runs whenever `t` or `router` change identity (for instance
+  // when an overlay registers its copy after the first render); a second
+  // run would confirm again and find the sign-up return path already taken,
+  // sending the person to the plain login page.
+  const verifiedToken = useRef<string | null>(null)
 
   useEffect(() => {
     const getToken = async () => {
@@ -51,7 +57,8 @@ export default function VerifyTokenPage({ params }: VerifyTokenPageProps) {
   }, [params])
 
   useEffect(() => {
-    if (!token) return
+    if (!token || verifiedToken.current === token) return
+    verifiedToken.current = token
 
     const verifyEmail = async () => {
       try {

@@ -137,6 +137,27 @@ describe('RegisterPage - account check on the first page', () => {
     ).toHaveAttribute('href', '/login?next=%2Fjoin%2Ftok-9')
   })
 
+  it('keeps a project share on both sign-in links for a taken address', async () => {
+    window.history.pushState(
+      {},
+      '',
+      'http://localhost/register?next=%2Fshares%2Fshare-7',
+    )
+    mockCheck.mockResolvedValue({ username_taken: false, email_taken: true })
+    const user = userEvent.setup()
+    render(<RegisterPage />)
+    expect(screen.getByTestId('auth-register-login-link')).toHaveAttribute(
+      'href',
+      '/login?next=%2Fshares%2Fshare-7',
+    )
+    await fillFirstPage(user)
+    await user.click(screen.getByTestId('register-next-button'))
+
+    expect(
+      await screen.findByTestId('register-email-taken-login-link'),
+    ).toHaveAttribute('href', '/login?next=%2Fshares%2Fshare-7')
+  })
+
   it('reports a taken username on the first page', async () => {
     mockCheck.mockResolvedValue({ username_taken: true, email_taken: false })
     const user = userEvent.setup()
