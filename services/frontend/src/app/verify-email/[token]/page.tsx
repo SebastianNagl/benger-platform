@@ -18,6 +18,7 @@ import {
 } from '@/components/shared/Card'
 import { useI18n } from '@/contexts/I18nContext'
 import { inviteLinkTargetName } from '@/lib/api/inviteLinks'
+import { authRedirect } from '@/utils/authRedirect'
 import { CheckCircle, Loader2, XCircle } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
@@ -37,6 +38,7 @@ export default function VerifyTokenPage({ params }: VerifyTokenPageProps) {
   const [joins, setJoins] = useState<
     { organization_name: string; group_name: string | null }[]
   >([])
+  const [loginPath, setLoginPath] = useState('/login')
   const router = useRouter()
   const { t } = useI18n()
 
@@ -78,6 +80,10 @@ export default function VerifyTokenPage({ params }: VerifyTokenPageProps) {
         }
 
         if (response.ok && data.success) {
+          const target = authRedirect.loginHref(
+            authRedirect.recalledSignupReturn(),
+          )
+          setLoginPath(target)
           setIsSuccess(true)
           if (useEnhanced && Array.isArray(data.invite_link_joins)) {
             setJoins(data.invite_link_joins)
@@ -87,7 +93,9 @@ export default function VerifyTokenPage({ params }: VerifyTokenPageProps) {
           if (useEnhanced && data.redirect_url) {
             // Enhanced response with redirect URL
             setTimeout(() => {
-              router.push(data.redirect_url)
+              router.push(
+                data.redirect_url === '/login' ? target : data.redirect_url,
+              )
             }, 3000)
           } else if (
             useEnhanced &&
@@ -101,7 +109,7 @@ export default function VerifyTokenPage({ params }: VerifyTokenPageProps) {
           } else {
             // Standard redirect to login
             setTimeout(() => {
-              router.push('/login')
+              router.push(target)
             }, 3000)
           }
         } else {
@@ -217,7 +225,7 @@ export default function VerifyTokenPage({ params }: VerifyTokenPageProps) {
           {isSuccess ? (
             <Button
               variant="filled"
-              onClick={() => router.push('/login')}
+              onClick={() => router.push(loginPath)}
               className="w-full"
             >
               {t('passwordReset.backToLogin')}

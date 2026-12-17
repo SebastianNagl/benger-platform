@@ -9,6 +9,7 @@ import { useI18n } from '@/contexts/I18nContext'
 import { rateLimitMessage } from '@/lib/api/errors'
 import { inviteLinksAPI, inviteLinkTargetName } from '@/lib/api/inviteLinks'
 import { getHostBrandName, isStudentLockedHost } from '@/lib/utils/subdomain'
+import { authRedirect } from '@/utils/authRedirect'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
@@ -25,6 +26,9 @@ export default function VerifyEmailPage() {
   const emailParam = searchParams?.get('email') ?? ''
   // A sign-up through an invite link: it joins on the confirmation.
   const inviteLinkToken = searchParams?.get('invite_link') ?? null
+  // Where the sign-up should return after confirmation (a share or invite).
+  const returnPath = authRedirect.signupReturnPath(searchParams?.get('next'))
+  const loginPath = authRedirect.loginHref(returnPath)
   const { t, locale } = useI18n()
 
   // Host-aware wordmark (Vertretbar on vertretbar.net). Resolved after mount
@@ -45,6 +49,7 @@ export default function VerifyEmailPage() {
   >('loading')
   const [message, setMessage] = useState('')
   const [email, setEmail] = useState('')
+  const [confirmedLoginPath, setConfirmedLoginPath] = useState('/login')
   const [resendEmail, setResendEmail] = useState(emailParam)
   const [resendStatus, setResendStatus] = useState<
     'idle' | 'sending' | 'sent' | 'error'
@@ -54,6 +59,12 @@ export default function VerifyEmailPage() {
     organization_name: string
     group_name: string | null
   } | null>(null)
+
+  useEffect(() => {
+    if (messageKey === 'registrationSuccess') {
+      authRedirect.rememberSignupReturn(returnPath)
+    }
+  }, [messageKey, returnPath])
 
   useEffect(() => {
     if (!inviteLinkToken || !messageKey) return
@@ -90,8 +101,12 @@ export default function VerifyEmailPage() {
           setMessage(t('emailVerification.verifiedDescription'))
           setEmail(data.email || '')
           // Redirect to login after 3 seconds
+          const target = authRedirect.loginHref(
+            authRedirect.recalledSignupReturn(),
+          )
+          setConfirmedLoginPath(target)
           setTimeout(() => {
-            router.push('/login')
+            router.push(target)
           }, 3000)
         } else {
           setStatus('error')
@@ -295,7 +310,7 @@ export default function VerifyEmailPage() {
               </p>
               <div className="mt-6">
                 <Link
-                  href="/login"
+                  href={confirmedLoginPath}
                   className="inline-flex items-center justify-center gap-2 text-sm font-medium text-emerald-600 hover:text-emerald-500 dark:text-emerald-400 dark:hover:text-emerald-300"
                 >
                   ← {t('passwordReset.backToLogin')}
@@ -344,7 +359,7 @@ export default function VerifyEmailPage() {
               {resendForm}
               <div className="mt-6">
                 <Link
-                  href="/login"
+                  href={loginPath}
                   className="inline-flex items-center justify-center gap-2 text-sm font-medium text-emerald-600 hover:text-emerald-500 dark:text-emerald-400 dark:hover:text-emerald-300"
                 >
                   ← {t('passwordReset.backToLogin')}

@@ -171,6 +171,44 @@ describe('RegisterPage - account check on the first page', () => {
     expect(await screen.findByTestId('register-step-2')).toBeInTheDocument()
   })
 
+  it('stops on the first page with the wait when sign-ups are rate limited', async () => {
+    mockCheck.mockRejectedValue({
+      response: {
+        status: 429,
+        data: { detail: { code: 'rate_limited', retry_after: 2935 } },
+      },
+    })
+    const user = userEvent.setup()
+    render(<RegisterPage />)
+    await fillFirstPage(user)
+    await user.click(screen.getByTestId('register-next-button'))
+
+    expect(
+      await screen.findByTestId('auth-register-error-message'),
+    ).toHaveTextContent('auth.rateLimited')
+    expect(screen.getByTestId('register-step-1')).toBeInTheDocument()
+    expect(screen.queryByTestId('register-step-2')).toBeNull()
+  })
+
+  it.each([
+    ['/register?next=%2Fshares%2Fshare-7', '/shares/share-7'],
+    ['/register?next=%2Fdashboard', '/dashboard'],
+  ])('hands the return path of %s to the sign-up', async (url, returnTo) => {
+    window.history.pushState({}, '', `http://localhost${url}`)
+    mockCheck.mockResolvedValue({ username_taken: false, email_taken: false })
+    mockSignup.mockResolvedValue(undefined)
+    const user = userEvent.setup()
+    render(<RegisterPage />)
+    await fillFirstPage(user)
+    await user.click(screen.getByTestId('register-next-button'))
+    await screen.findByTestId('register-step-2')
+    await user.click(screen.getByTestId('register-step-indicator-5'))
+    await user.click(screen.getByTestId('auth-register-submit-button'))
+
+    await waitFor(() => expect(mockSignup).toHaveBeenCalled())
+    expect(mockSignup.mock.calls[0][6]).toBe(returnTo)
+  })
+
   it('asks nothing while the first page is incomplete', async () => {
     const user = userEvent.setup()
     render(<RegisterPage />)

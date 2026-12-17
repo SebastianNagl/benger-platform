@@ -23,6 +23,7 @@ import {
 } from '@/components/shared/Select'
 import { useAuth } from '@/contexts/AuthContext'
 import { useI18n } from '@/contexts/I18nContext'
+import { rateLimitMessage } from '@/lib/api/errors'
 import {
   inviteLinksAPI,
   inviteLinkUnavailableReason,
@@ -326,8 +327,8 @@ export default function RegisterPage() {
       if (answer?.email_taken) return EMAIL_TAKEN_DETAIL
       if (answer?.username_taken) return t('register.usernameTaken')
       return null
-    } catch {
-      return null
+    } catch (err) {
+      return rateLimitMessage(err, t)
     } finally {
       setCheckingAccount(false)
     }
@@ -414,6 +415,7 @@ export default function RegisterPage() {
             : {}),
         },
         invitationToken || undefined,
+        redirectUrl ?? undefined,
       )
       if (invitationToken) setInvitedSignupDone(true)
     } catch (err) {

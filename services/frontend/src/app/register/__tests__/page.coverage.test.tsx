@@ -833,6 +833,7 @@ describe('RegisterPage - branch coverage', () => {
             grade_first_staatsexamen: 8.5,
           }),
           undefined,
+          undefined,
         )
       })
     })
