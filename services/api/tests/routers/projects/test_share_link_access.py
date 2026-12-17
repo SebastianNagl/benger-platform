@@ -445,3 +445,228 @@ async def test_existing_listed_link_still_needs_its_password(async_test_client, 
     person = await _user(async_test_db)
     assert (await _join(async_test_client, person, link.token)).status_code == 403
     assert (await _join(async_test_client, person, link.token, "altes-pw")).status_code == 200
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_link_label_and_use_count(async_test_client, async_test_db):
+    """A link carries an optional label (trimmed, blank is none; an update
+    that leaves it out keeps it) and how many people joined through it, in
+    the create, list and update answers."""
+    _, owner, exam = await _setup(async_test_db)
+    labelled = await _mint(async_test_client, owner, exam, label="  Kurs A  ")
+    plain = await _mint(async_test_client, owner, exam, label="   ")
+    assert labelled["label"] == "Kurs A" and labelled["use_count"] == 0
+    assert plain["label"] is None and plain["use_count"] == 0
+
+    for _ in range(2):
+        joiner = await _user(async_test_db)
+        assert (await _join(async_test_client, joiner, labelled["token"])).status_code == 200
+    # Joining the same project again through the other link adds nobody.
+    assert (await _join(async_test_client, joiner, plain["token"])).json()[
+        "status"
+    ] == "already_member"
+
+    base = f"/api/projects/{exam.id}/shares"
+    with _as_user(owner):
+        listed = await async_test_client.get(base)
+        kept = await async_test_client.put(f"{base}/{labelled['id']}", json={"max_uses": 5})
+        renamed = await async_test_client.put(
+            f"{base}/{plain['id']}", json={"label": "Aushang"}
+        )
+        cleared = await async_test_client.put(
+            f"{base}/{labelled['id']}", json={"label": None}
+        )
+        too_long = await async_test_client.put(
+            f"{base}/{plain['id']}", json={"label": "x" * 201}
+        )
+    assert listed.status_code == 200, listed.text
+    rows = {r["id"]: r for r in listed.json()}
+    assert (rows[labelled["id"]]["label"], rows[labelled["id"]]["use_count"]) == ("Kurs A", 2)
+    assert (rows[plain["id"]]["label"], rows[plain["id"]]["use_count"]) == (None, 0)
+    assert kept.status_code == 200, kept.text
+    assert (kept.json()["label"], kept.json()["use_count"]) == ("Kurs A", 2)
+    assert renamed.json()["label"] == "Aushang"
+    assert (cleared.json()["label"], cleared.json()["use_count"]) == (None, 2)
+    assert too_long.status_code == 422
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_participant_sees_the_creator_by_pseudonym(async_test_client, async_test_db):
+    """Someone who joined a private project through a link sees its creator
+    under the pseudonym in the project detail and in the project list, as
+    the join page shows them; the creator's colleagues in the organization
+    keep seeing the name."""
+    org, owner, exam = await _setup(async_test_db)
+    owner.pseudonym = f"Kluge Eule {uuid.uuid4().hex[:6]}"
+    owner.name = "Erika Mustermann"
+    colleague = await _user(async_test_db)
+    await _member(async_test_db, colleague, org, role=OrganizationRole.CONTRIBUTOR)
+    exam.is_private = False
+    await async_test_db.commit()
+    link = await _mint(async_test_client, owner, exam)
+    joiner = await _user(async_test_db)
+    assert (await _join(async_test_client, joiner, link["token"])).status_code == 200
+
+    async def creator_names(viewer):
+        with _as_user(viewer):
+            info = await async_test_client.get(f"/api/shares/{link['token']}")
+            detail = await async_test_client.get(f"/api/projects/{exam.id}")
+            listing = await async_test_client.get(
+                "/api/projects/", params={"page_size": 500}
+            )
+        assert detail.status_code == 200, detail.text
+        assert listing.status_code == 200, listing.text
+        names = {i["id"]: i["created_by_name"] for i in listing.json()["items"]}
+        return info.json()["owner_name"], detail.json()["created_by_name"], names[exam.id]
+
+    assert await creator_names(joiner) == (owner.pseudonym,) * 3
+    _, detail, listed = await creator_names(colleague)
+    assert (detail, listed) == (owner.name, owner.name)
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_participant_masking_on_a_private_project(async_test_client, async_test_db):
+    """The rule holds on a private project too, and a creator who turned the
+    pseudonym off is shown by name to everyone."""
+    _, owner, exam = await _setup(async_test_db)
+    owner.pseudonym = f"Stilles Wasser {uuid.uuid4().hex[:6]}"
+    await async_test_db.commit()
+    link = await _mint(async_test_client, owner, exam)
+    joiner = await _user(async_test_db)
+    assert (await _join(async_test_client, joiner, link["token"])).status_code == 200
+
+    with _as_user(joiner):
+        detail = await async_test_client.get(f"/api/projects/{exam.id}")
+    assert detail.json()["created_by_name"] == owner.pseudonym
+
+    owner.use_pseudonym = False
+    await async_test_db.commit()
+    with _as_user(joiner):
+        detail = await async_test_client.get(f"/api/projects/{exam.id}")
+    assert detail.json()["created_by_name"] == owner.name
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_former_participant_keeps_seeing_the_pseudonym(async_test_client, async_test_db):
+    """Someone who joined through a link, submitted, and then left keeps
+    reading their submission (attempted tier) and keeps seeing the creator
+    under the pseudonym, in the detail and the list, also once the owner
+    archives the project."""
+    from project_models import Annotation, Task
+
+    _, owner, exam = await _setup(async_test_db)
+    owner.pseudonym = f"Ruhiger Fluss {uuid.uuid4().hex[:6]}"
+    owner.name = "Erika Mustermann"
+    await async_test_db.commit()
+    link = await _mint(async_test_client, owner, exam)
+    joiner = await _user(async_test_db)
+    assert (await _join(async_test_client, joiner, link["token"])).status_code == 200
+
+    task = Task(id=str(uuid.uuid4()), project_id=exam.id, data={"sachverhalt": "S"}, inner_id=1)
+    async_test_db.add(task)
+    await async_test_db.flush()
+    async_test_db.add(
+        Annotation(
+            id=str(uuid.uuid4()),
+            task_id=task.id,
+            project_id=exam.id,
+            completed_by=joiner.id,
+            result=[{"from_name": "loesung", "value": {"text": ["Antwort"]}}],
+        )
+    )
+    membership = (
+        await async_test_db.execute(
+            select(ProjectShareMember).where(
+                ProjectShareMember.project_id == exam.id,
+                ProjectShareMember.user_id == joiner.id,
+            )
+        )
+    ).scalar_one()
+    await async_test_db.delete(membership)
+    await async_test_db.commit()
+
+    async def creator_names():
+        with _as_user(joiner):
+            detail = await async_test_client.get(f"/api/projects/{exam.id}")
+            listing = await async_test_client.get(
+                "/api/projects/", params={"page_size": 500}
+            )
+        assert detail.status_code == 200, detail.text
+        assert detail.json()["access_tier"] == "attempted"
+        rows = {i["id"]: i for i in listing.json()["items"]}
+        assert rows[exam.id]["access_tier"] == "attempted"
+        return detail.json()["created_by_name"], rows[exam.id]["created_by_name"]
+
+    assert await creator_names() == (owner.pseudonym, owner.pseudonym)
+
+    exam.is_archived = True
+    await async_test_db.commit()
+    assert await creator_names() == (owner.pseudonym, owner.pseudonym)
+
+
+async def _attempt(db, project, user):
+    from project_models import Annotation, Task
+
+    task = Task(id=str(uuid.uuid4()), project_id=project.id, data={"sachverhalt": "S"}, inner_id=1)
+    db.add(task)
+    await db.flush()
+    db.add(
+        Annotation(
+            id=str(uuid.uuid4()),
+            task_id=task.id,
+            project_id=project.id,
+            completed_by=user.id,
+            result=[{"from_name": "loesung", "value": {"text": ["Antwort"]}}],
+        )
+    )
+    await db.commit()
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_own_submission_does_not_make_a_full_member_a_visitor(
+    async_test_client, async_test_db
+):
+    """A submission of one's own never turns a full-tier viewer into a
+    visitor: the creator of an org project who left the organization and
+    test-ran it still sees the members by name, and an org annotator who
+    worked on two projects is a visitor on neither."""
+    from services.member_privacy import public_visitor_project_ids
+
+    org, owner, first = await _setup(async_test_db)
+    second = await _private_org_exam(async_test_db, owner, org)
+    for project in (first, second):
+        project.is_private = False
+        project.kind = "annotation"
+    colleague = await _user(async_test_db)
+    colleague.name = "Max Mustermann"
+    colleague.pseudonym = f"Flinker Fuchs {uuid.uuid4().hex[:6]}"
+    await _member(async_test_db, colleague, org, role=OrganizationRole.ANNOTATOR)
+    membership = (
+        await async_test_db.execute(
+            select(OrganizationMembership).where(
+                OrganizationMembership.user_id == owner.id,
+                OrganizationMembership.organization_id == org.id,
+            )
+        )
+    ).scalar_one()
+    membership.is_active = False
+    await async_test_db.commit()
+    for project in (first, second):
+        await _attempt(async_test_db, project, owner)
+        await _attempt(async_test_db, project, colleague)
+
+    with _as_user(owner):
+        members = await async_test_client.get(f"/api/projects/{first.id}/members")
+    assert members.status_code == 200, members.text
+    names = {m["user_id"]: m["name"] for m in members.json()}
+    assert names[colleague.id] == "Max Mustermann"
+
+    both = [first.id, second.id]
+    assert await public_visitor_project_ids(async_test_db, owner, both) == set()
+    assert await public_visitor_project_ids(async_test_db, colleague, both) == set()
+    assert await public_visitor_project_ids(async_test_db, colleague, [first.id]) == set()

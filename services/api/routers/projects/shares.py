@@ -97,6 +97,13 @@ CONSENT_VERSION = "1"
 # --------------------------------------------------------------------------- #
 # Request / response models
 # --------------------------------------------------------------------------- #
+def _clean_label(label: Optional[str]) -> Optional[str]:
+    """A link label without surrounding whitespace; blank is no label."""
+    if label is None:
+        return None
+    return label.strip() or None
+
+
 class ShareCreate(BaseModel):
     # Required while ``password_required`` is on; ignored and not stored
     # when it is off.
@@ -111,9 +118,12 @@ class ShareCreate(BaseModel):
     # Opt-in: surface this share in the global discovery directory. A listed
     # link must require a password (422 ``listed_share_needs_password``).
     is_listed: bool = False
+    # The owner's name for the link; blank means none.
+    label: Optional[str] = Field(None, max_length=200)
 
     @model_validator(mode="after")
     def _password_when_required(self):
+        self.label = _clean_label(self.label)
         if self.password_required is None:
             self.password_required = bool(self.password)
         if self.password_required and not self.password:
@@ -133,6 +143,8 @@ class ShareUpdate(BaseModel):
     max_uses: Optional[int] = Field(None, ge=1)
     # A listed link must require a password (422 ``listed_share_needs_password``).
     is_listed: Optional[bool] = None
+    # Sent: the new label; null or blank removes it. Omitted: unchanged.
+    label: Optional[str] = Field(None, max_length=200)
 
 
 def _refuse_listed_without_password(is_listed: bool, password_required: bool) -> None:
@@ -158,17 +170,35 @@ class ShareJoin(BaseModel):
     )
 
 
-def _share_public_dict(link: ProjectShareLink) -> dict:
-    """Owner-facing link representation (includes the token for copy-link)."""
+async def _use_counts(db: AsyncSession, link_ids: list[str]) -> dict[str, int]:
+    """How many people joined through each link: its ``ProjectShareMember``
+    rows, the same count ``max_uses`` is checked against on join."""
+    if not link_ids:
+        return {}
+    rows = await db.execute(
+        select(ProjectShareMember.share_link_id, func.count(ProjectShareMember.id))
+        .where(ProjectShareMember.share_link_id.in_(link_ids))
+        .group_by(ProjectShareMember.share_link_id)
+    )
+    return {str(link_id): count for link_id, count in rows.all()}
+
+
+def _share_public_dict(link: ProjectShareLink, use_count: int = 0) -> dict:
+    """Owner-facing link representation (includes the token for copy-link).
+
+    ``use_count``: the people who joined through this link (``_use_counts``).
+    """
     return {
         "id": link.id,
         "token": link.token,
         "project_id": link.project_id,
+        "label": link.label,
         "expires_at": link.expires_at.isoformat() if link.expires_at else None,
         "max_uses": link.max_uses,
         "revoked_at": link.revoked_at.isoformat() if link.revoked_at else None,
         "is_listed": link.is_listed,
         "password_required": link.password_required,
+        "use_count": use_count,
         "created_at": link.created_at.isoformat() if link.created_at else None,
     }
 
@@ -375,6 +405,7 @@ async def create_share(
         expires_at=body.expires_at,
         max_uses=body.max_uses,
         is_listed=body.is_listed,
+        label=body.label,
     )
     db.add(link)
     await db.commit()
@@ -396,7 +427,8 @@ async def list_shares(
             .order_by(ProjectShareLink.created_at.desc())
         )
     ).scalars().all()
-    return [_share_public_dict(link) for link in rows]
+    counts = await _use_counts(db, [link.id for link in rows])
+    return [_share_public_dict(link, counts.get(str(link.id), 0)) for link in rows]
 
 
 async def _load_owned_link(
@@ -424,8 +456,8 @@ async def update_share(
     current_user=Depends(require_user),
     db: AsyncSession = Depends(get_async_db),
 ):
-    """Rotate the password and/or adjust expiry / max_uses / listing
-    (personal: owner; org project: ORG_ADMIN)."""
+    """Rotate the password and/or adjust expiry / max_uses / listing /
+    label (personal: owner; org project: ORG_ADMIN)."""
     await _require_share_admin(db, current_user, access.project)
     link = await _load_owned_link(db, project_id, share_id)
     password_required = body.password_required
@@ -452,9 +484,12 @@ async def update_share(
         link.max_uses = body.max_uses
     if body.is_listed is not None:
         link.is_listed = body.is_listed
+    if "label" in body.model_fields_set:
+        link.label = _clean_label(body.label)
     await db.commit()
     await db.refresh(link)
-    return _share_public_dict(link)
+    counts = await _use_counts(db, [link.id])
+    return _share_public_dict(link, counts.get(str(link.id), 0))
 
 
 @router.delete("/{project_id}/shares/{share_id}", status_code=204)

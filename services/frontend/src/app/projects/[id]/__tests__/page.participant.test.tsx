@@ -146,6 +146,10 @@ jest.mock('@/components/generation/GenerationControlModal', () => ({
 jest.mock('@/components/evaluation/EvaluationControlModal', () => ({
   EvaluationControlModal: () => <div data-testid="evaluation-modal-stub" />,
 }))
+// The "Abrechnung" card: whose API key pays for AI runs (staff only).
+jest.mock('@/components/projects/ProjectBillingCard', () => ({
+  ProjectBillingCard: () => <div data-testid="billing-card-stub" />,
+}))
 jest.mock('@/components/reports/PublicationToggle', () => ({
   PublicationToggle: () => <div data-testid="publication-toggle" />,
 }))
@@ -594,8 +598,8 @@ describe('ProjectDetailPage — participant tier', () => {
   describe('staff-only requests', () => {
     // Each of these loads data the API refuses a participant or attempted
     // viewer with 403: the Korrektur stats and grading-feedback summary
-    // (statistics slot), the LMS resource links (LMS slot) and the billing
-    // options (run dialogs).
+    // (statistics slot), the LMS resource links (LMS slot), the billing
+    // options (run dialogs) and the "Abrechnung" card.
     const { registerSlot } = jest.requireActual('@/lib/extensions/slots')
     beforeEach(() => {
       registerSlot('project-statistics-extended', ({ project: p }: any) => (
@@ -628,6 +632,7 @@ describe('ProjectDetailPage — participant tier', () => {
       expect(
         screen.queryByTestId('evaluation-modal-stub'),
       ).not.toBeInTheDocument()
+      expect(screen.queryByTestId('billing-card-stub')).not.toBeInTheDocument()
     }
 
     it.each([
@@ -672,6 +677,7 @@ describe('ProjectDetailPage — participant tier', () => {
       )
       expect(screen.getByTestId('generation-modal-stub')).toBeInTheDocument()
       expect(screen.getByTestId('evaluation-modal-stub')).toBeInTheDocument()
+      expect(screen.getByTestId('billing-card-stub')).toBeInTheDocument()
     })
 
     it('an LMS landing (lti_u) keeps the LMS slot for its session guard', async () => {
