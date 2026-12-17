@@ -131,9 +131,9 @@ The invitation system provides full German localization:
 
 ### **Invite links and QR codes**
 
-An invite link lets people join an organization or one of its groups on their own, without a personal email, until a date the admin chooses. Organization admins create links for the organization (card "Einladungslinks und QR-Codes" on the organization page) and for any group; a group's admins create links for their own group (in the group's members view).
+An invite link lets people join an organization or one of its groups on their own, without a personal email, until a date the admin chooses or, without an expiry date, until it is revoked or used up. Organization admins create links for the organization (card "Einladungslinks und QR-Codes" on the organization page) and for any group; a group's admins create links for their own group (in the group's members view).
 
-**Creating a link:** choose the role it grants (default Annotator; a group link grants a group role, and newcomers join the organization as Annotator), the date until which it is valid (at most a year ahead), optionally a maximum number of joins and a name. The role is never higher than what the creator may grant, the same rule as for email invitations.
+**Creating a link:** choose the role it grants (default Annotator; a group link grants a group role, and newcomers join the organization as Annotator), the date until which it is valid (from tomorrow on, with no upper limit) or "Kein Ablaufdatum" for a link without an expiry date (the list and the link page then say "ohne Ablaufdatum"), optionally a maximum number of joins and a name. The role is never higher than what the creator may grant, the same rule as for email invitations.
 
 **Sharing:** copy the link, or show its QR code and download it as PNG (for slides and print) or SVG. The link and the code open `/join/<token>`, which shows what the link joins.
 

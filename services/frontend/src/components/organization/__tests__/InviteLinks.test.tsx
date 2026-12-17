@@ -276,6 +276,90 @@ describe('InviteLinks', () => {
     expect(grants).toHaveTextContent('inviteLinks.grantsOrgRole')
   })
 
+  it('creates a link without an expiry date', async () => {
+    mockList.mockResolvedValue([])
+    mockCreate.mockResolvedValue(
+      link({ id: 'open', token: 'tok-open', expires_at: null }),
+    )
+    render(<InviteLinks organizationId="org1" targetName="Uni" />)
+    await screen.findByTestId('invite-links-empty')
+    fireEvent.click(screen.getByText('inviteLinks.createTitle'))
+
+    const date = screen.getByTestId(
+      'invite-link-expires-input',
+    ) as HTMLInputElement
+    expect(date).not.toBeDisabled()
+    fireEvent.click(screen.getByTestId('invite-link-no-expiry-checkbox'))
+    expect(date).toBeDisabled()
+    expect(date.required).toBe(false)
+    fireEvent.click(screen.getByTestId('invite-link-create-submit'))
+
+    await waitFor(() => expect(mockCreate).toHaveBeenCalled())
+    expect(mockCreate.mock.calls[0][0].expires_at).toBeNull()
+    expect(
+      await screen.findByTestId('invite-link-grants-open'),
+    ).toHaveTextContent('inviteLinks.noExpiry')
+  })
+
+  it('offers dates from tomorrow on with no upper bound', async () => {
+    mockList.mockResolvedValue([])
+    render(<InviteLinks organizationId="org1" targetName="Uni" />)
+    await screen.findByTestId('invite-links-empty')
+    fireEvent.click(screen.getByText('inviteLinks.createTitle'))
+    const date = screen.getByTestId(
+      'invite-link-expires-input',
+    ) as HTMLInputElement
+    const tomorrow = new Date()
+    tomorrow.setDate(tomorrow.getDate() + 1)
+    const iso = (d: Date) =>
+      [
+        d.getFullYear(),
+        String(d.getMonth() + 1).padStart(2, '0'),
+        String(d.getDate()).padStart(2, '0'),
+      ].join('-')
+    expect(date.min).toBe(iso(tomorrow))
+    expect(date.max).toBe('')
+
+    // Today is refused before the API is asked.
+    fireEvent.change(date, { target: { value: iso(new Date()) } })
+    fireEvent.submit(date.closest('form') as HTMLFormElement)
+    expect(await screen.findByTestId('invite-links-message')).toHaveTextContent(
+      'inviteLinks.errors.expiry',
+    )
+    expect(mockCreate).not.toHaveBeenCalled()
+
+    // Years ahead is fine.
+    mockCreate.mockResolvedValue(link({ id: 'far' }))
+    fireEvent.change(date, { target: { value: '2036-06-30' } })
+    fireEvent.click(screen.getByTestId('invite-link-create-submit'))
+    await waitFor(() => expect(mockCreate).toHaveBeenCalled())
+    expect(new Date(mockCreate.mock.calls[0][0].expires_at).getFullYear()).toBe(
+      2036,
+    )
+  })
+
+  it('reports an expiry the API refuses as too soon', async () => {
+    mockList.mockResolvedValue([])
+    mockCreate.mockRejectedValue({
+      response: { data: { detail: { code: 'expiry_too_soon', min_days: 1 } } },
+    })
+    render(<InviteLinks organizationId="org1" targetName="Uni" />)
+    await screen.findByTestId('invite-links-empty')
+    fireEvent.click(screen.getByText('inviteLinks.createTitle'))
+    fireEvent.click(screen.getByTestId('invite-link-create-submit'))
+    expect(await screen.findByTestId('invite-links-message')).toHaveTextContent(
+      'inviteLinks.errors.expiry',
+    )
+  })
+
+  it('lists a link without an expiry date as such', async () => {
+    mockList.mockResolvedValue([link({ expires_at: null })])
+    render(<InviteLinks organizationId="org1" targetName="Uni" />)
+    const grants = await screen.findByTestId('invite-link-grants-l1')
+    expect(grants).toHaveTextContent('inviteLinks.noExpiry')
+    expect(grants).not.toHaveTextContent('inviteLinks.validUntil')
+  })
+
   it('bounds the cap with a minimum below its maximum', async () => {
     mockList.mockResolvedValue([])
     render(<InviteLinks organizationId="org1" targetName="Uni" />)

@@ -759,3 +759,48 @@ async def test_public_preview_is_rate_limited(async_test_client, async_test_db, 
     assert (
         await async_test_client.get(url, headers={"X-Forwarded-For": "203.0.113.1"})
     ).status_code == 429
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_share_link_expiry_none_or_at_least_a_day_ahead(async_test_client, async_test_db):
+    """The same rule as invite links: no expiry date, or one at least a day
+    ahead; a past date is refused as such."""
+    from datetime import timedelta
+
+    _, owner, exam = await _setup(async_test_db)
+    now = datetime.now(timezone.utc)
+
+    async def create(expires_at):
+        with _as_user(owner):
+            return await async_test_client.post(
+                f"/api/projects/{exam.id}/shares",
+                json={"expires_at": expires_at.isoformat() if expires_at else None},
+            )
+
+    past = await create(now - timedelta(minutes=1))
+    assert past.status_code == 400
+    assert past.json()["detail"] == {"code": "expiry_in_past"}
+
+    soon = await create(now + timedelta(hours=12))
+    assert soon.status_code == 400
+    assert soon.json()["detail"] == {"code": "expiry_too_soon", "min_days": 1}
+
+    for days in (1, 400, 3650):
+        assert (await create(now + timedelta(days=days))).status_code == 201
+
+    open_link = await create(None)
+    assert open_link.status_code == 201, open_link.text
+    assert open_link.json()["expires_at"] is None
+    assert (
+        await _join(async_test_client, await _user(async_test_db), open_link.json()["token"])
+    ).status_code == 200
+
+    # A new date on an existing link follows the same rule.
+    with _as_user(owner):
+        update = await async_test_client.put(
+            f"/api/projects/{exam.id}/shares/{open_link.json()['id']}",
+            json={"expires_at": (now + timedelta(hours=2)).isoformat()},
+        )
+    assert update.status_code == 400
+    assert update.json()["detail"]["code"] == "expiry_too_soon"

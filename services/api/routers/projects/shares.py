@@ -48,6 +48,7 @@ from auth_module import require_user
 from auth_module.user_service import get_password_hash, verify_password
 from database import get_async_db
 from services import auth_rate_limit
+from services.link_expiry import checked_expiry
 from feature_flags.deps import require_leaderboards
 from metric_filters import metric_awaits_release, metric_key_counts_as_evaluation
 from models import User
@@ -397,6 +398,8 @@ async def create_share(
 
         raise HTTPException(status_code=409, detail=wizard_draft_refusal("share"))
     _refuse_listed_without_password(body.is_listed, body.password_required)
+    # None: no expiry date; otherwise at least a day ahead (400 otherwise).
+    expires_at = checked_expiry(body.expires_at)
     link = ProjectShareLink(
         id=str(uuid.uuid4()),
         token=secrets.token_urlsafe(32),
@@ -404,7 +407,7 @@ async def create_share(
         created_by=str(current_user.id),
         password_hash=get_password_hash(body.password) if body.password else None,
         password_required=body.password_required,
-        expires_at=body.expires_at,
+        expires_at=expires_at,
         max_uses=body.max_uses,
         is_listed=body.is_listed,
         label=body.label,
@@ -481,7 +484,8 @@ async def update_share(
         link.password_hash = get_password_hash(body.password)
     link.password_required = password_required
     if body.expires_at is not None:
-        link.expires_at = body.expires_at
+        # A new date follows the creation rule: at least a day ahead.
+        link.expires_at = checked_expiry(body.expires_at)
     if body.max_uses is not None:
         link.max_uses = body.max_uses
     if body.is_listed is not None:

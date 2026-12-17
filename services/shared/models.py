@@ -2083,7 +2083,8 @@ class InviteLink(Base):
     token_encrypted = Column(Text, nullable=False)
     created_by = Column(String, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
-    expires_at = Column(DateTime(timezone=True), nullable=False)
+    # Null: no expiry date, the link stays valid until revoked or used up.
+    expires_at = Column(DateTime(timezone=True), nullable=True)
     max_uses = Column(Integer, nullable=True)
     # Joins plus sign-ups waiting for their email confirmation: a sign-up
     # takes its place when it is made, so max_uses can never be overshot by

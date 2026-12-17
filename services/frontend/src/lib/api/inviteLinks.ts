@@ -28,7 +28,8 @@ export interface InviteLink {
   /** Only while the link is active. */
   token: string | null
   status: InviteLinkStatus
-  expires_at: string
+  /** Null: no expiry date (valid until revoked or used up). */
+  expires_at: string | null
   max_uses: number | null
   use_count: number
   joined_count: number
@@ -43,8 +44,11 @@ export interface InviteLinkCreateRequest {
   group_id?: string | null
   role?: OrganizationRole
   group_role?: OrganizationRole | null
-  /** ISO date-time. */
-  expires_at: string
+  /**
+   * ISO date-time at least a day ahead, or null for a link without an
+   * expiry date.
+   */
+  expires_at: string | null
   max_uses?: number | null
   label?: string | null
 }
@@ -54,7 +58,8 @@ export interface InviteLinkPublic {
   group_name: string | null
   role: OrganizationRole
   group_role: OrganizationRole | null
-  expires_at: string
+  /** Null: no expiry date. */
+  expires_at: string | null
 }
 
 export interface InviteLinkJoinResult {

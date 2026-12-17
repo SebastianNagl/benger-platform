@@ -1,7 +1,8 @@
 """Invite links: join an organization or group through a link or QR code.
 
 Managers (who may send email invitations there) create links with the roles
-they grant, an expiry date and an optional cap on uses, list them with their
+they grant, an optional expiry date (none, or at least a day ahead; see
+``services/link_expiry.py``) and an optional cap on uses, list them with their
 use counts, and revoke them. Anyone holding a link can look at what it joins
 and, signed in, join; a new person signs up through it
 (``POST /api/auth/signup`` with ``invite_link_token``) and joins once their
@@ -15,7 +16,7 @@ used_up>}`` and nothing about its target.
 """
 
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import List, Optional
 from uuid import uuid4
 
@@ -38,6 +39,7 @@ from routers.invitations import _authorize_invitation
 from routers.organizations import can_manage_group, can_manage_organization
 from services import auth_rate_limit
 from services import invite_link_service as svc
+from services.link_expiry import checked_expiry
 
 logger = logging.getLogger(__name__)
 
@@ -52,7 +54,8 @@ class InviteLinkCreate(BaseModel):
     role: OrganizationRole = OrganizationRole.ANNOTATOR
     # Role in the group; required with group_id, ignored without.
     group_role: Optional[OrganizationRole] = None
-    expires_at: datetime
+    # None: the link has no expiry date (valid until revoked or used up).
+    expires_at: Optional[datetime] = None
     max_uses: Optional[int] = Field(None, ge=1, le=svc.MAX_USES_LIMIT)
     label: Optional[str] = Field(None, max_length=200)
 
@@ -81,7 +84,8 @@ class InviteLinkResponse(BaseModel):
     token: Optional[str] = None
     # active | expired | revoked | used_up | invalid
     status: str
-    expires_at: datetime
+    # None: no expiry date.
+    expires_at: Optional[datetime] = None
     max_uses: Optional[int] = None
     use_count: int
     joined_count: int = 0
@@ -96,7 +100,8 @@ class InviteLinkPublic(BaseModel):
     group_name: Optional[str] = None
     role: OrganizationRole
     group_role: Optional[OrganizationRole] = None
-    expires_at: datetime
+    # None: no expiry date.
+    expires_at: Optional[datetime] = None
 
 
 class InviteLinkJoinResponse(BaseModel):
@@ -189,19 +194,7 @@ def create_invite_link(
     _authorize_invitation(db, current_user, body.organization_id, body.role, body.group_id)
 
     now = datetime.now(timezone.utc)
-    expires_at = body.expires_at
-    if expires_at.tzinfo is None:
-        expires_at = expires_at.replace(tzinfo=timezone.utc)
-    if expires_at <= now:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail={"code": "expiry_in_past"},
-        )
-    if expires_at > now + timedelta(days=svc.MAX_VALIDITY_DAYS):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail={"code": "expiry_too_far", "max_days": svc.MAX_VALIDITY_DAYS},
-        )
+    expires_at = checked_expiry(body.expires_at, now)
 
     token = svc.generate_token()
     link = InviteLink(
@@ -230,7 +223,7 @@ def create_invite_link(
         link.group_id,
         link.role.value,
         link.group_role.value if link.group_role else None,
-        link.expires_at.isoformat(),
+        link.expires_at.isoformat() if link.expires_at else None,
         link.max_uses,
     )
     return _serialize(db, link, {}, now)
