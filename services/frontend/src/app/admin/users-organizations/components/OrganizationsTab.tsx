@@ -1,6 +1,7 @@
 'use client'
 
 import { InvitationDeliveryBadge } from '@/components/admin/InvitationDeliveryBadge'
+import { InviteLinks } from '@/components/organization/InviteLinks'
 import {
   LmsMemberBadge,
   MemberEmail,
@@ -1730,6 +1731,24 @@ export function OrganizationsTab() {
                     )}
                   </div>
                 ))}
+              </div>
+            </Card>
+          )}
+
+          {/* Invite links and QR codes into the organization */}
+          {canManageOrg && (
+            <Card data-testid="org-invite-links-card">
+              <div className="border-b border-zinc-200 p-4 dark:border-zinc-700">
+                <h3 className="font-semibold text-zinc-900 dark:text-white">
+                  {t('inviteLinks.title')}
+                </h3>
+              </div>
+              <div className="p-4">
+                <InviteLinks
+                  key={selectedOrganization.id}
+                  organizationId={selectedOrganization.id}
+                  targetName={selectedOrganization.name}
+                />
               </div>
             </Card>
           )}

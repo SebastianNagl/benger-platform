@@ -54,6 +54,8 @@ interface AuthContextType {
       ptt_a_scores?: Record<string, number>
       ki_experience_scores?: Record<string, number>
       research_data_consent_accepted?: boolean
+      // Invite link sign-up: joins on the email confirmation.
+      invite_link_token?: string
     },
     invitationToken?: string,
   ) => Promise<void>
@@ -223,6 +225,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         currentPath.startsWith('/verify-email') ||
         currentPath.startsWith('/confirm-email-change') ||
         currentPath.startsWith('/accept-invitation') ||
+        currentPath.startsWith('/join/') ||
         currentPath.startsWith('/reset-password') ||
         currentPath.startsWith('/activate')
 
@@ -535,6 +538,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         ptt_a_scores?: Record<string, number>
         ki_experience_scores?: Record<string, number>
         research_data_consent_accepted?: boolean
+        invite_link_token?: string
       },
       invitationToken?: string,
     ) => {

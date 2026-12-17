@@ -247,6 +247,18 @@ class EmailVerificationService:
 
         return messages
 
+    def _complete_invite_link_signups(self, db: Session, user_id: str) -> int:
+        """Grant the memberships of the user's invite link sign-ups.
+        Best-effort, never raises."""
+        try:
+            from services.invite_link_service import complete_pending
+
+            user = db.query(User).filter(User.id == user_id).first()
+            return complete_pending(db, user) if user is not None else 0
+        except Exception as e:  # noqa: BLE001 - best-effort, logged
+            logger.error(f"Error completing invite link sign-ups for user {user_id}: {e}")
+            return 0
+
     def accept_pending_invitations(
         self,
         db: Session,
@@ -271,6 +283,11 @@ class EmailVerificationService:
             return []
         if not admin_vouched and not email_ownership_proven(user):
             return []
+        if email_ownership_proven(user):
+            # Only a proven address completes an invite link sign-up: an
+            # admin vouches within their own organization, not for a link
+            # into another one.
+            self._complete_invite_link_signups(db, user.id)
         try:
             return self._auto_accept_invitations(db, user.id, user.email, organization_id)
         except Exception as e:  # noqa: BLE001 - best-effort, logged
@@ -815,6 +832,9 @@ class EmailVerificationService:
             except Exception as e:  # noqa: BLE001 - best-effort, logged
                 logger.error(f"Error auto-accepting invitations for user {user_id}: {e}")
                 # Don't fail verification if invitation acceptance fails
+
+            # Sign-ups through an invite link join on the confirmation.
+            self._complete_invite_link_signups(db, user_id)
 
             self._log_email_event(
                 event_type="verification_completed",

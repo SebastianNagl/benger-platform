@@ -61,6 +61,7 @@ const TOKEN_ROUTES = new Set([
   'accept-invitation',
   'activate',
   'confirm-email-change',
+  'join',
   'reset-password',
   'verify-email',
 ])

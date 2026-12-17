@@ -26,6 +26,13 @@ const mockGetOrganizationMembers = jest.fn().mockResolvedValue([
   },
 ])
 
+// The invite-link section has its own tests (InviteLinks.test.tsx).
+jest.mock('@/components/organization/InviteLinks', () => ({
+  InviteLinks: ({ organizationId }: { organizationId: string }) => (
+    <div data-testid="invite-links-stub">{organizationId}</div>
+  ),
+}))
+
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: jest.fn() }),
   useSearchParams: () => ({ get: jest.fn().mockReturnValue(null) }),

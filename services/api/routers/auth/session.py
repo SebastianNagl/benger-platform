@@ -265,6 +265,30 @@ async def signup(user_data: UserCreate, request: Request, db: Session = Depends(
 
             logger.info(f"Invitation-based signup for invitation {invitation.id}")
 
+        # Sign-up through an invite link: refuse an unusable link before the
+        # account exists. The memberships follow on the email confirmation
+        # (services/invite_link_service.complete_pending); an email
+        # invitation, when both are given, wins.
+        invite_link_token = None if invitation else getattr(user_data, 'invite_link_token', None)
+        if invite_link_token:
+            from services import invite_link_service
+
+            await asyncio.to_thread(
+                auth_rate_limit.enforce_account_limit,
+                request,
+                f"invite-link:{invite_link_token}",
+                auth_rate_limit.INVITE_LINK_JOIN,
+                auth_rate_limit.INVITE_LINK_TOKEN_JOIN_LIMIT,
+            )
+            link_reason = invite_link_service.unusable_reason(
+                db, invite_link_service.find_by_token(db, invite_link_token)
+            )
+            if link_reason is not None:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail={"code": "invite_link_unavailable", "reason": link_reason},
+                )
+
         # Extension hook: extended edition gates signup on research-data consent.
         # No-op when extended is not loaded.
         from extensions import validate_signup as _validate_signup_ext
@@ -342,6 +366,19 @@ async def signup(user_data: UserCreate, request: Request, db: Session = Depends(
             db.commit()
 
             logger.info(f"User {user.id} added to organization via invitation")
+
+        if invite_link_token:
+            # Take the place on the locked link now (checked again: another
+            # sign-up may have used the last place meanwhile). The account
+            # stays either way; without a place it simply joins nothing.
+            from services import invite_link_service
+
+            link = invite_link_service.find_by_token(db, invite_link_token, lock=True)
+            if invite_link_service.unusable_reason(db, link) is None:
+                invite_link_service.reserve_for_signup(db, link, user.id)
+            else:
+                db.rollback()
+                logger.info(f"Invite link no longer usable at sign-up of user {user.id}")
 
         # Extension hook: onboard a student who signed up via a student-locked
         # host (vertretbar.net) — sets preferred_ui_mode + Vertretbar membership.

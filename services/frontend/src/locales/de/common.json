@@ -2606,7 +2606,11 @@
       "loginNow": "Jetzt anmelden"
     },
     "emailTaken": "Zu dieser E-Mail-Adresse gibt es schon ein Konto. Wenn es deins ist, setze das Passwort zurück: Das bestätigt auch die Adresse und bringt dich wieder hinein.",
-    "emailTakenResetPassword": "Passwort zurücksetzen"
+    "emailTakenResetPassword": "Passwort zurücksetzen",
+    "inviteLinkNotice": "Du trittst {target} bei, sobald du deine E-Mail-Adresse bestätigt hast.",
+    "inviteLinkNoticeGeneric": "Du trittst über einen Einladungslink bei, sobald du deine E-Mail-Adresse bestätigt hast.",
+    "inviteLinkEmailTaken": "Zu dieser E-Mail-Adresse gibt es schon ein Konto. Melde dich damit an und tritt über den Link bei: Dein Konto wird erweitert, es entsteht kein zweites.",
+    "inviteLinkLogin": "Anmelden und beitreten"
   },
   "dataManagement": {
     "title": "Datenmanagement",
@@ -7874,6 +7878,12 @@
       "confirm": "Übernehmen",
       "cancel": "Abbrechen",
       "runningExam": "Das Zeitfenster ist gerade offen: Die Änderung gilt sofort für eine laufende Prüfung."
+    },
+    "qrCode": {
+      "alt": "QR-Code des Links",
+      "downloadPng": "PNG herunterladen",
+      "downloadSvg": "SVG herunterladen",
+      "failed": "Der QR-Code konnte nicht erzeugt werden."
     }
   },
   "layout": {
@@ -10457,9 +10467,9 @@
         "title": "Organisationen, Gruppen und Zugriff",
         "intro": "Nutzer:innen können mehreren **Organisationen** angehören, jeweils mit einer der Rollen Admin, Mitwirkender und Annotator. **Gruppen** (z.B. Lehrstühle) teilen eine Organisation weiter auf: Projektzuordnungen und API-Schlüssel können auf eine Gruppe beschränkt werden. Jede Gruppenmitgliedschaft hat eine eigene Rolle, unabhängig von der Rolle in der Organisation: Auf einem Gruppenprojekt entscheidet die Rolle in der Gruppe, auf organisationsweiten Projekten die Rolle in der Organisation. Org-Admins sind in jeder Gruppe Admin; Gruppen-Admins verwalten ihre Gruppe ohne organisationsweite Rechte.",
         "bullets": [
-          "Sichtbarkeit von Projekten: privat, Organisation (optional eine Gruppe) oder öffentlich; zusätzlich Freigabe-Links mit Passwort und ein Verzeichnis (*Entdecken*) für Studierende. Wer über Link oder Verzeichnis beitritt, bekommt die schmale Teilnehmer-Stufe ohne Referenzdaten.",
+          "Sichtbarkeit von Projekten: privat, Organisation (optional eine Gruppe) oder öffentlich; zusätzlich Freigabe-Links (Passwort je Link optional) und ein Verzeichnis (*Entdecken*) für Studierende. Wer über Link oder Verzeichnis beitritt, bekommt die schmale Teilnehmer-Stufe ohne Referenzdaten.",
           "API-Schlüssel werden verschlüsselt gespeichert. Auflösung pro Aufruf: Stellt die Organisation Schlüssel bereit, zahlt sie (Gruppenschlüssel vor Organisationsschlüssel), sonst der persönliche Schlüssel. Eigene Modelle (BYOM) nutzen immer den Schlüssel der aufrufenden Person. Bei Klausuren, die mit einer Lernplattform verknüpft sind, zahlt die Organisation der Anbindung die KI-Korrektur ihrer Studierenden aus der Lernplattform und ihres Personals. Fehlt ihr ein Schlüssel, läuft keine Korrektur.",
-          "Einladungen per E-Mail mit drei Monate gültigem Token, optional gruppenbezogen mit Rolle in der Gruppe (bestehende Mitglieder kommen direkt in die Gruppe); Benachrichtigungen in der App und per E-Mail (SendGrid) mit Ruhezeiten und Digest."
+          "Einladungen per E-Mail mit drei Monate gültigem Token, optional gruppenbezogen mit Rolle in der Gruppe (bestehende Mitglieder kommen direkt in die Gruppe), dazu Einladungslinks mit QR-Code für eine Organisation oder Gruppe mit Rolle, Ablaufdatum und optionaler Höchstzahl an Beitritten; Benachrichtigungen in der App und per E-Mail (SendGrid) mit Ruhezeiten und Digest."
         ]
       },
       "integrations": {
@@ -11170,5 +11180,100 @@
     "sourceUnknown": "Bewertungsbogen",
     "sameSheet": "Gleicher Bewertungsbogen",
     "crossSheet": "Verschiedene Bewertungsbögen"
+  },
+  "inviteLinks": {
+    "title": "Einladungslinks und QR-Codes",
+    "description": "Mit einem Einladungslink oder seinem QR-Code treten Personen der Organisation selbst bei, bis zum gewählten Datum. Wer noch kein Konto hat, legt eines an und ist nach der Bestätigung der E-Mail-Adresse Mitglied.",
+    "groupDescription": "Mit einem Einladungslink oder seinem QR-Code treten Personen dieser Gruppe selbst bei, bis zum gewählten Datum. Neue Mitglieder kommen mit der Rolle Annotator in die Organisation.",
+    "createTitle": "Neuen Einladungslink erstellen",
+    "labelField": "Bezeichnung (optional)",
+    "labelPlaceholder": "z. B. Vorlesung Wintersemester",
+    "roleField": "Rolle in der Organisation",
+    "groupRoleField": "Rolle in der Gruppe",
+    "expiresField": "Gültig bis",
+    "maxUsesField": "Höchstzahl an Beitritten (optional)",
+    "maxUsesPlaceholder": "unbegrenzt",
+    "adminRoleWarning": "Jede Person mit diesem Link wird Admin. Teile ihn nur mit Personen, denen du diese Rechte geben willst.",
+    "create": "Link erstellen",
+    "creating": "Wird erstellt...",
+    "created": "Einladungslink erstellt.",
+    "revoked": "Einladungslink widerrufen.",
+    "loading": "Einladungslinks werden geladen...",
+    "noActive": "Es gibt keinen aktiven Einladungslink.",
+    "ended": "Beendete Links",
+    "unnamed": "Einladungslink",
+    "grantsRole": "Rolle: {role}",
+    "grantsGroupRole": "Rolle in der Gruppe: {role}",
+    "validUntil": "gültig bis {date}",
+    "uses": "{count} Beitritte",
+    "usesOf": "{count} von {max} Beitritten",
+    "pending": "{count} warten auf die Bestätigung ihrer E-Mail-Adresse",
+    "createdBy": "erstellt von {name}",
+    "copy": "Link kopieren",
+    "copied": "Kopiert",
+    "showQr": "QR-Code",
+    "hideQr": "QR-Code ausblenden",
+    "revoke": "Widerrufen",
+    "revokeConfirm": "Wirklich widerrufen",
+    "status": {
+      "active": "Aktiv",
+      "expired": "Abgelaufen",
+      "revoked": "Widerrufen",
+      "used_up": "Ausgeschöpft",
+      "invalid": "Ungültig"
+    },
+    "errors": {
+      "loadFailed": "Die Einladungslinks konnten nicht geladen werden.",
+      "createFailed": "Der Einladungslink konnte nicht erstellt werden.",
+      "revokeFailed": "Der Einladungslink konnte nicht widerrufen werden.",
+      "copyFailed": "Der Link konnte nicht kopiert werden. Markiere ihn und kopiere ihn von Hand.",
+      "expiry": "Wähle ein Ablaufdatum ab heute.",
+      "expiryTooFar": "Ein Einladungslink gilt höchstens {days} Tage.",
+      "maxUses": "Die Höchstzahl muss mindestens 1 sein."
+    },
+    "invalidHint": "Über diesen Link kann niemand mehr beitreten: Die Person, die ihn erstellt hat, darf nicht mehr einladen, oder die Gruppe ist nicht mehr aktiv. Erstelle bei Bedarf einen neuen Link."
+  },
+  "joinLink": {
+    "loading": "Einladung wird geladen...",
+    "invitedTo": "Du bist eingeladen beizutreten:",
+    "targetGroup": "{group} ({organization})",
+    "role": "Rolle",
+    "groupRole": "Rolle in der Gruppe",
+    "validUntil": "Gültig bis",
+    "signedInAs": "Du bist angemeldet als {email}. Deine bisherigen Mitgliedschaften bleiben bestehen.",
+    "join": "Beitreten",
+    "joining": "Wird beigetreten...",
+    "createAccount": "Konto erstellen und beitreten",
+    "haveAccount": "Du hast schon ein Konto?",
+    "login": "Anmelden und beitreten",
+    "joinedTitle": "Willkommen bei {target}!",
+    "joinedText": "Du bist jetzt Mitglied. Deine bisherigen Mitgliedschaften bleiben bestehen.",
+    "alreadyMemberTitle": "Du bist bereits Mitglied von {target}",
+    "alreadyMemberText": "Deine Mitgliedschaft und deine Rolle bleiben, wie sie sind.",
+    "toDashboard": "Zum Dashboard",
+    "home": "Zur Startseite",
+    "membershipRemoved": "Deine Mitgliedschaft wurde von der Verwaltung beendet. Ein Einladungslink stellt sie nicht wieder her; bitte wende dich an die Verwaltung der Organisation.",
+    "rateLimited": "Zu viele Versuche. Bitte warte einen Moment und versuche es dann erneut.",
+    "joinFailed": "Der Beitritt hat nicht geklappt. Bitte versuche es erneut.",
+    "loadFailedTitle": "Einladung nicht erreichbar",
+    "loadFailedText": "Die Einladung konnte gerade nicht geladen werden. Bitte versuche es später erneut.",
+    "unavailable": {
+      "invalid": {
+        "title": "Ungültiger Einladungslink",
+        "text": "Dieser Einladungslink ist ungültig. Bitte frage die Person, die ihn geteilt hat, nach einem neuen Link."
+      },
+      "expired": {
+        "title": "Einladungslink abgelaufen",
+        "text": "Dieser Einladungslink ist abgelaufen. Bitte frage die Person, die ihn geteilt hat, nach einem neuen Link."
+      },
+      "revoked": {
+        "title": "Einladungslink widerrufen",
+        "text": "Dieser Einladungslink wurde widerrufen und kann nicht mehr verwendet werden. Bitte frage die Person, die ihn geteilt hat, nach einem neuen Link."
+      },
+      "used_up": {
+        "title": "Einladungslink ausgeschöpft",
+        "text": "Über diesen Einladungslink sind bereits so viele Personen beigetreten wie vorgesehen. Bitte frage die Person, die ihn geteilt hat, nach einem neuen Link."
+      }
+    }
   }
 }

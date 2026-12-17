@@ -67,7 +67,6 @@ export default function VerifyTokenPage({ params }: VerifyTokenPageProps) {
 
         if (response.ok && data.success) {
           setIsSuccess(true)
-          setMessage(data.message || t('emailVerification.verifiedDescription'))
 
           // Handle different user types
           if (useEnhanced && data.redirect_url) {
@@ -160,13 +159,16 @@ export default function VerifyTokenPage({ params }: VerifyTokenPageProps) {
           </CardHeader>
 
           <CardContent className="space-y-4">
-            <Alert variant={isSuccess ? 'success' : 'error'}>
-              <p
-                className={`text-sm ${isSuccess ? 'text-emerald-700' : 'text-red-700'}`}
-              >
-                {message}
-              </p>
-            </Alert>
+            {/* Success reads from the localized title and description above;
+                the API's own success text is English, so it is not shown
+                again. A failure shows the API's reason. */}
+            {!isSuccess && (
+              <Alert variant="error">
+                <p className="text-sm text-red-700 dark:text-red-400">
+                  {message}
+                </p>
+              </Alert>
+            )}
 
             {isSuccess ? (
               <div className="text-center text-sm text-zinc-600">

@@ -67,6 +67,8 @@ export class AuthClient extends BaseApiClient {
       ki_experience_scores?: Record<string, number>
       // Research data use consent (extended-edition gating)
       research_data_consent_accepted?: boolean
+      // Invite link sign-up: joins on the email confirmation.
+      invite_link_token?: string
     },
     invitationToken?: string,
   ): Promise<User> {
