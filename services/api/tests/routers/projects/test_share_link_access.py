@@ -696,14 +696,24 @@ async def test_public_preview_names_the_project_without_sign_in(
 async def test_public_preview_of_an_ended_link(async_test_client, async_test_db):
     _, owner, exam = await _setup(async_test_db)
 
+    async def ended(token, detail):
+        preview = await async_test_client.get(f"/api/shares/{token}/public")
+        join = await _join(async_test_client, await _user(async_test_db), token)
+        for r in (preview, join):
+            assert r.status_code == 410
+            assert r.json()["detail"] == detail
+
     revoked = await _mint(async_test_client, owner, exam)
     with _as_user(owner):
         await async_test_client.delete(f"/api/projects/{exam.id}/shares/{revoked['id']}")
-    assert (await async_test_client.get(f"/api/shares/{revoked['token']}/public")).status_code == 410
+    await ended(revoked["token"], "This share link has been revoked.")
 
     used_up = await _mint(async_test_client, owner, exam, max_uses=1)
-    assert (await _join(async_test_client, await _user(async_test_db), used_up["token"])).status_code == 200
-    assert (await async_test_client.get(f"/api/shares/{used_up['token']}/public")).status_code == 410
+    first = await _user(async_test_db)
+    assert (await _join(async_test_client, first, used_up["token"])).status_code == 200
+    await ended(used_up["token"], "This share link has reached its usage limit.")
+    rejoin = await _join(async_test_client, first, used_up["token"])
+    assert rejoin.status_code == 200 and rejoin.json()["status"] == "already_member"
 
     expired = await _mint(async_test_client, owner, exam)
     row = (
@@ -713,7 +723,7 @@ async def test_public_preview_of_an_ended_link(async_test_client, async_test_db)
     ).scalar_one()
     row.expires_at = datetime(2020, 1, 1, tzinfo=timezone.utc)
     await async_test_db.commit()
-    assert (await async_test_client.get(f"/api/shares/{expired['token']}/public")).status_code == 410
+    await ended(expired["token"], "This share link has expired.")
 
 
 @pytest.mark.integration

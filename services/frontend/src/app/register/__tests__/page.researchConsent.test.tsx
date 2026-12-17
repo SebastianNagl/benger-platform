@@ -116,8 +116,18 @@ describe('RegisterPage - research consent from the first frame', () => {
     overlayLoads()
     expect(screen.getByTestId('register-form-loading')).toBeInTheDocument()
     expect(screen.queryByTestId('auth-register-name-input')).toBeNull()
+    // "next" stays off while only the spinner shows: no early errors.
+    expect(screen.getByTestId('register-next-button')).toBeDisabled()
+    await user.click(screen.getByTestId('register-next-button'))
+    expect(screen.queryByTestId('auth-register-error-message')).toBeNull()
+    expect(screen.queryByText('register.researchConsent.required')).toBeNull()
+    expect(screen.getByTestId('register-form-loading')).toBeInTheDocument()
 
     await act(async () => loadCheckbox())
+    expect(
+      await screen.findByTestId('research-consent-checkbox'),
+    ).toBeInTheDocument()
+    expect(screen.getByTestId('register-next-button')).toBeEnabled()
     expect(
       await screen.findByTestId('research-consent-checkbox'),
     ).not.toBeChecked()

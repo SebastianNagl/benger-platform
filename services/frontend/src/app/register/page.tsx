@@ -40,7 +40,7 @@ import { authRedirect } from '@/utils/authRedirect'
 import { CheckCircleIcon } from '@heroicons/react/24/outline'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { Suspense, useEffect, useState } from 'react'
+import { Suspense, useEffect, useLayoutEffect, useState } from 'react'
 
 const TOTAL_STEPS = 5
 
@@ -71,6 +71,17 @@ function completeScaleOrUndefined(
   return PSYCHOMETRIC_ITEM_KEYS.every((k) => scores[k] !== undefined)
     ? scores
     : undefined
+}
+
+// Rendered after the step inside its Suspense boundary: it only mounts once
+// the step itself (consent checkbox included) is on screen, and unmounts
+// whenever the boundary falls back to the spinner again.
+function StepShown({ onShown }: { onShown: (shown: boolean) => void }) {
+  useLayoutEffect(() => {
+    onShown(true)
+    return () => onShown(false)
+  }, [onShown])
+  return null
 }
 
 export default function RegisterPage() {
@@ -147,6 +158,7 @@ export default function RegisterPage() {
   const extensionsSettled = useExtensionsSettled()
   const flagsReady = useFeatureFlagsReady()
   const formReady = extensionsSettled && flagsReady
+  const [stepShown, setStepShown] = useState(false)
 
   // Options
   const degreeProgramTypes = [
@@ -1290,7 +1302,10 @@ export default function RegisterPage() {
             {formReady ? (
               // The consent checkbox is loaded on demand: the step waits
               // for it rather than showing it a moment after the fields.
-              <Suspense fallback={formLoading}>{renderCurrentStep()}</Suspense>
+              <Suspense fallback={formLoading}>
+                {renderCurrentStep()}
+                <StepShown onShown={setStepShown} />
+              </Suspense>
             ) : (
               formLoading
             )}
@@ -1319,7 +1334,7 @@ export default function RegisterPage() {
                   key="next"
                   type="button"
                   onClick={() => void handleNext()}
-                  disabled={checkingAccount || !formReady}
+                  disabled={checkingAccount || !stepShown}
 
                   data-testid="register-next-button"
                 >
