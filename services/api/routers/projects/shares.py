@@ -33,6 +33,7 @@ caller-relative participation endpoints (``GET/DELETE
 (``_require_share_admin``).
 """
 
+import asyncio
 import secrets
 import uuid
 from datetime import datetime, timezone
@@ -46,6 +47,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from auth_module import require_user
 from auth_module.user_service import get_password_hash, verify_password
 from database import get_async_db
+from services import auth_rate_limit
 from feature_flags.deps import require_leaderboards
 from metric_filters import metric_awaits_release, metric_key_counts_as_evaluation
 from models import User
@@ -1154,6 +1156,54 @@ async def get_share_info(
         "already_member": already_member is not None,
         "consent_version": CONSENT_VERSION,
     }
+
+
+@token_router.get("/{token}/public")
+async def get_public_share_info(
+    token: str,
+    request: Request,
+    db: AsyncSession = Depends(get_async_db),
+):
+    """The title of a share link's project, without signing in.
+
+    For the check-your-inbox page after a sign-up through the link, which
+    names the project the person returns to. Only title and kind: no owner,
+    no membership. An ended link (revoked, expired, used up) answers 410 like
+    a join would, so the page leaves the notice out.
+    """
+    await asyncio.to_thread(
+        auth_rate_limit.enforce_ip_limit, request, auth_rate_limit.SHARE_LINK_LOOKUP
+    )
+    await asyncio.to_thread(
+        auth_rate_limit.enforce_account_limit,
+        request,
+        f"share-link:{token}",
+        auth_rate_limit.SHARE_LINK_LOOKUP,
+        auth_rate_limit.SHARE_LINK_TOKEN_LOOKUP_LIMIT,
+    )
+    link = await _load_link_by_token(db, token)
+    if link.revoked_at is not None:
+        raise HTTPException(status_code=410, detail="This share link has been revoked.")
+    if link.expires_at is not None and link.expires_at <= datetime.now(timezone.utc):
+        raise HTTPException(status_code=410, detail="This share link has expired.")
+    if link.max_uses is not None:
+        used = (
+            await db.execute(
+                select(func.count(ProjectShareMember.id)).where(
+                    ProjectShareMember.share_link_id == link.id
+                )
+            )
+        ).scalar_one()
+        if used >= link.max_uses:
+            raise HTTPException(
+                status_code=410, detail="This share link has reached its usage limit."
+            )
+    project = (
+        await db.execute(select(Project.title, Project.kind).where(Project.id == link.project_id))
+    ).first()
+    if project is None:
+        raise HTTPException(status_code=404, detail="Share link not found")
+    return {"title": project.title, "kind": project.kind}
 
 
 @token_router.post("/{token}/join")

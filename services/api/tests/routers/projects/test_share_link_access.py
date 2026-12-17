@@ -670,3 +670,82 @@ async def test_own_submission_does_not_make_a_full_member_a_visitor(
     assert await public_visitor_project_ids(async_test_db, owner, both) == set()
     assert await public_visitor_project_ids(async_test_db, colleague, both) == set()
     assert await public_visitor_project_ids(async_test_db, colleague, [first.id]) == set()
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_public_preview_names_the_project_without_sign_in(
+    async_test_client, async_test_db
+):
+    """The check-your-inbox page after a sign-up through a share link names
+    the project; the person has no session yet. Only title and kind."""
+    _, owner, exam = await _setup(async_test_db)
+    link = await _mint(async_test_client, owner, exam, password="geheim26")
+
+    r = await async_test_client.get(f"/api/shares/{link['token']}/public")
+    assert r.status_code == 200, r.text
+    assert r.json() == {"title": "Klausur Schuldrecht", "kind": "exam"}
+
+    # The full preview (owner, membership) still needs a session.
+    assert (await async_test_client.get(f"/api/shares/{link['token']}")).status_code == 401
+    assert (await async_test_client.get("/api/shares/no-such-token/public")).status_code == 404
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_public_preview_of_an_ended_link(async_test_client, async_test_db):
+    _, owner, exam = await _setup(async_test_db)
+
+    revoked = await _mint(async_test_client, owner, exam)
+    with _as_user(owner):
+        await async_test_client.delete(f"/api/projects/{exam.id}/shares/{revoked['id']}")
+    assert (await async_test_client.get(f"/api/shares/{revoked['token']}/public")).status_code == 410
+
+    used_up = await _mint(async_test_client, owner, exam, max_uses=1)
+    assert (await _join(async_test_client, await _user(async_test_db), used_up["token"])).status_code == 200
+    assert (await async_test_client.get(f"/api/shares/{used_up['token']}/public")).status_code == 410
+
+    expired = await _mint(async_test_client, owner, exam)
+    row = (
+        await async_test_db.execute(
+            select(ProjectShareLink).where(ProjectShareLink.id == expired["id"])
+        )
+    ).scalar_one()
+    row.expires_at = datetime(2020, 1, 1, tzinfo=timezone.utc)
+    await async_test_db.commit()
+    assert (await async_test_client.get(f"/api/shares/{expired['token']}/public")).status_code == 410
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_public_preview_is_rate_limited(async_test_client, async_test_db, monkeypatch):
+    import fakeredis
+
+    from services import auth_rate_limit
+    from services import rate_limiter as rl
+
+    _, owner, exam = await _setup(async_test_db)
+    link = await _mint(async_test_client, owner, exam)
+    url = f"/api/shares/{link['token']}/public"
+
+    monkeypatch.setenv("TESTING", "false")
+    monkeypatch.delenv("TRUSTED_PROXY_HOPS", raising=False)
+    fake = fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    monkeypatch.setattr(rl.rate_limiter, "redis_client", fake)
+
+    # Per address.
+    monkeypatch.setenv("AUTH_IP_LIMIT_SHARE_LINK_LOOKUP", "2")
+    headers = {"X-Forwarded-For": "198.51.100.7"}
+    assert (await async_test_client.get(url, headers=headers)).status_code == 200
+    assert (await async_test_client.get(url, headers=headers)).status_code == 200
+    r = await async_test_client.get(url, headers=headers)
+    assert r.status_code == 429
+    assert r.json()["detail"]["code"] == "rate_limited"
+
+    # Per token, across addresses: the two counted lookups above fill it
+    # (the refused one stopped at the address bucket).
+    monkeypatch.delenv("AUTH_IP_LIMIT_SHARE_LINK_LOOKUP")
+    monkeypatch.setattr(auth_rate_limit, "SHARE_LINK_TOKEN_LOOKUP_LIMIT", (2, 3600))
+    assert (
+        await async_test_client.get(url, headers={"X-Forwarded-For": "203.0.113.1"})
+    ).status_code == 429

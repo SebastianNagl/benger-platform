@@ -8,11 +8,12 @@ import { Input } from '@/components/shared/Input'
 import { useI18n } from '@/contexts/I18nContext'
 import { rateLimitMessage } from '@/lib/api/errors'
 import { inviteLinksAPI, inviteLinkTargetName } from '@/lib/api/inviteLinks'
+import { sharesAPI } from '@/lib/api/shares'
 import { getHostBrandName, isStudentLockedHost } from '@/lib/utils/subdomain'
 import { authRedirect } from '@/utils/authRedirect'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 
 const subscribeNoop = () => () => {}
 
@@ -59,6 +60,9 @@ export default function VerifyEmailPage() {
     organization_name: string
     group_name: string | null
   } | null>(null)
+  // A sign-up through a project share: the project it returns to.
+  const shareToken = /^\/shares\/([^/?#]+)\/?$/.exec(returnPath ?? '')?.[1]
+  const [shareTitle, setShareTitle] = useState<string | null>(null)
 
   useEffect(() => {
     if (messageKey === 'registrationSuccess') {
@@ -81,17 +85,39 @@ export default function VerifyEmailPage() {
     }
   }, [inviteLinkToken, messageKey])
 
-  const verifyEmail = useCallback(
-    async (verificationToken: string) => {
+  useEffect(() => {
+    if (!shareToken || !messageKey) return
+    let cancelled = false
+    sharesAPI
+      .publicPreview(shareToken)
+      .then((preview) => {
+        if (!cancelled) setShareTitle(preview.title)
+      })
+      // An ended or unknown link: the sign-up stands, the notice is left out.
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [shareToken, messageKey])
+
+  // The token this page has already sent for confirmation. The effect below
+  // re-runs when `t` or `router` change identity (for instance when an
+  // overlay registers its copy); a second confirmation would find the
+  // sign-up return path already taken and send the person to plain login.
+  const verifiedToken = useRef<string | null>(null)
+
+  useEffect(() => {
+    if (!token || verifiedToken.current === token) return
+    verifiedToken.current = token
+
+    const verifyEmail = async () => {
       try {
         const response = await fetch('/api/auth/verify-email', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
           },
-          body: JSON.stringify({
-            token: verificationToken,
-          }),
+          body: JSON.stringify({ token }),
         })
 
         const data = await response.json()
@@ -115,17 +141,16 @@ export default function VerifyEmailPage() {
         setStatus('error')
         setMessage(t('emailVerification.invalidDescription'))
       }
-    },
-    [t, router],
-  )
+    }
+
+    void verifyEmail()
+  }, [token, t, router])
 
   useEffect(() => {
-    if (token) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- Intentional: verifyEmail updates state as part of async flow
-      verifyEmail(token)
-    } else if (messageKey) {
+    if (token) return
+    if (messageKey) {
       // This is a redirect after registration with a message key
-
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- Intentional: the message follows the URL
       setStatus('info')
       // Translate the message key (e.g., 'registrationSuccess' -> 'emailVerification.registrationSuccess')
       setMessage(t(`emailVerification.${messageKey}`))
@@ -133,7 +158,7 @@ export default function VerifyEmailPage() {
       setStatus('error')
       setMessage(t('emailVerification.noToken'))
     }
-  }, [token, messageKey, t, verifyEmail])
+  }, [token, messageKey, t])
 
   // Always available outside the success state: after a login refused for
   // an unverified address, after signup, and for an invalid or expired link.
@@ -349,6 +374,20 @@ export default function VerifyEmailPage() {
                     <p className="text-sm text-zinc-700 dark:text-zinc-300">
                       {t('emailVerification.inviteLinkPending', {
                         target: inviteLinkTargetName(inviteTarget, t),
+                      })}
+                    </p>
+                  </Alert>
+                </div>
+              )}
+              {shareTitle && (
+                <div
+                  className="mt-4 text-left"
+                  data-testid="verify-email-share-pending"
+                >
+                  <Alert variant="info">
+                    <p className="text-sm text-zinc-700 dark:text-zinc-300">
+                      {t('emailVerification.shareLinkPending', {
+                        title: shareTitle,
                       })}
                     </p>
                   </Alert>
