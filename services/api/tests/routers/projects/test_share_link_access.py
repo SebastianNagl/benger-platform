@@ -547,3 +547,62 @@ async def test_participant_masking_on_a_private_project(async_test_client, async
     with _as_user(joiner):
         detail = await async_test_client.get(f"/api/projects/{exam.id}")
     assert detail.json()["created_by_name"] == owner.name
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_former_participant_keeps_seeing_the_pseudonym(async_test_client, async_test_db):
+    """Someone who joined through a link, submitted, and then left keeps
+    reading their submission (attempted tier) and keeps seeing the creator
+    under the pseudonym, in the detail and the list, also once the owner
+    archives the project."""
+    from project_models import Annotation, Task
+
+    _, owner, exam = await _setup(async_test_db)
+    owner.pseudonym = f"Ruhiger Fluss {uuid.uuid4().hex[:6]}"
+    owner.name = "Erika Mustermann"
+    await async_test_db.commit()
+    link = await _mint(async_test_client, owner, exam)
+    joiner = await _user(async_test_db)
+    assert (await _join(async_test_client, joiner, link["token"])).status_code == 200
+
+    task = Task(id=str(uuid.uuid4()), project_id=exam.id, data={"sachverhalt": "S"}, inner_id=1)
+    async_test_db.add(task)
+    await async_test_db.flush()
+    async_test_db.add(
+        Annotation(
+            id=str(uuid.uuid4()),
+            task_id=task.id,
+            project_id=exam.id,
+            completed_by=joiner.id,
+            result=[{"from_name": "loesung", "value": {"text": ["Antwort"]}}],
+        )
+    )
+    membership = (
+        await async_test_db.execute(
+            select(ProjectShareMember).where(
+                ProjectShareMember.project_id == exam.id,
+                ProjectShareMember.user_id == joiner.id,
+            )
+        )
+    ).scalar_one()
+    await async_test_db.delete(membership)
+    await async_test_db.commit()
+
+    async def creator_names():
+        with _as_user(joiner):
+            detail = await async_test_client.get(f"/api/projects/{exam.id}")
+            listing = await async_test_client.get(
+                "/api/projects/", params={"page_size": 500}
+            )
+        assert detail.status_code == 200, detail.text
+        assert detail.json()["access_tier"] == "attempted"
+        rows = {i["id"]: i for i in listing.json()["items"]}
+        assert rows[exam.id]["access_tier"] == "attempted"
+        return detail.json()["created_by_name"], rows[exam.id]["created_by_name"]
+
+    assert await creator_names() == (owner.pseudonym, owner.pseudonym)
+
+    exam.is_archived = True
+    await async_test_db.commit()
+    assert await creator_names() == (owner.pseudonym, owner.pseudonym)

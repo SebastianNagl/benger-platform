@@ -33,7 +33,6 @@ from services.member_privacy import (
     lms_account_ids,
     project_name_mask,
     project_name_masks,
-    public_visitor_project_ids,
 )
 from user_display import prefers_pseudonym
 from models import (
@@ -771,8 +770,9 @@ async def _creator_label(db, project, viewer, lms_creator_ids=None):
     """``created_by_name`` for ``viewer``: the creator's name, or their
     pseudonym when the creator is an LMS account whose real name the viewer
     may not see on this project (D8), or when the viewer sees the project
-    as a visitor (public without edit rights, or joined at the participant
-    tier; ``member_privacy.public_visitor_project_ids``). ``lms_creator_ids`` is the batch
+    as a visitor (public without edit rights, or reached only at the
+    participant or attempted tier;
+    ``member_privacy.public_visitor_project_ids``). ``lms_creator_ids`` is the batch
     answer of ``lms_account_ids`` when the caller already has it."""
     creator = project.creator
     if creator is None:
@@ -795,22 +795,12 @@ async def _creator_masks(db, projects, viewer, lms_creator_ids) -> dict:
     """Name masks of the creators of ``projects`` that may need one, keyed
     by project id, from a single hook call: LMS creators, and on the
     projects the viewer sees as a visitor (public without edit rights, or
-    joined at the participant tier) every creator who prefers their
-    pseudonym, as the detail's :func:`_creator_label` does."""
-    open_rows = [
-        p
-        for p in projects
-        if p.creator is not None and not _creator_shown_as_is(p.creator, viewer)
-    ]
-    visitor = await public_visitor_project_ids(
-        db,
-        viewer,
-        [p.id for p in open_rows if str(p.creator.id) not in lms_creator_ids],
-    )
+    reached only at the participant or attempted tier) every creator who
+    prefers their pseudonym, as the detail's :func:`_creator_label` does."""
     targets = {
         str(p.id): [p.creator]
-        for p in open_rows
-        if str(p.creator.id) in lms_creator_ids or str(p.id) in visitor
+        for p in projects
+        if p.creator is not None and not _creator_shown_as_is(p.creator, viewer)
     }
     if not targets:
         return {}

@@ -36,8 +36,9 @@ shown by pseudonym by default. This module applies the extension hooks
   Sharing a project publicly must not hand its annotators' real names and
   emails to everyone on the platform. The same holds on any project for a
   viewer who reaches it only at the participant tier (a share link,
-  an enrollment, an org exam): joining through a link must not hand them
-  the owner's or the other people's real names either.
+  an enrollment, an org exam) or only through an own submission after
+  leaving or the archive: joining through a link must not hand them the
+  owner's or the other people's real names either.
 
 - **Real-name switches** (``shared/real_name_access.py``, which states
   whom a switch reveals to whom): :func:`real_name_access` asks it with
@@ -76,7 +77,7 @@ __all__ = [
     "masked_org_member_ids",
     "name_admin_org_ids",
     "org_name_mask",
-    "participant_only_project_ids",
+    "outside_full_tier_project_ids",
     "project_name_mask",
     "project_name_masks",
     "public_visitor_project_ids",
@@ -352,7 +353,7 @@ def _pseudonym_candidates(users_by_id: dict, viewer) -> set:
 async def public_visitor_project_ids(db, viewer, project_ids: Iterable[Any]) -> set:
     """The projects among ``project_ids`` that ``viewer`` sees as a visitor:
     the public ones the viewer may not edit, and those the viewer reaches
-    only at the participant tier (:func:`participant_only_project_ids`).
+    only below the full tier (:func:`outside_full_tier_project_ids`).
 
     On those, every user who prefers their pseudonym is masked for the
     viewer (module docstring). Editors (creator, superadmins, editor-tier
@@ -368,7 +369,7 @@ async def public_visitor_project_ids(db, viewer, project_ids: Iterable[Any]) -> 
     from project_models import Project
     from services.project_access import resolve_project_roles_batch_async
 
-    visitor = await participant_only_project_ids(db, viewer, ids)
+    visitor = await outside_full_tier_project_ids(db, viewer, ids)
     projects = (
         (
             await db.execute(
@@ -386,34 +387,38 @@ async def public_visitor_project_ids(db, viewer, project_ids: Iterable[Any]) -> 
     return visitor
 
 
-async def participant_only_project_ids(db, viewer, project_ids: Iterable[Any]) -> set:
+async def outside_full_tier_project_ids(db, viewer, project_ids: Iterable[Any]) -> set:
     """The projects among ``project_ids`` that ``viewer`` reaches only at the
     participant tier (joined by share link, enrolled, or an org exam's
-    student; ``services.project_access.TIER_PARTICIPANT``). Such a viewer
-    never edits the project. Only the projects the viewer joined at all
-    are checked one by one, so a page of ordinary projects costs the three
-    lookups of ``get_participant_project_ids_async``.
+    student) or the attempted tier (an own submission after leaving, an
+    eviction or the archive; ``services.project_access``). Such a viewer
+    never edits the project. Decided for the whole batch at once: the
+    joined and attempted projects minus the viewer's full-tier set, which
+    is only loaded when some of ``project_ids`` were joined or attempted.
     """
     ids = set(_clean(project_ids))
     if not ids or viewer is None or _is_superadmin(viewer):
         return set()
     from services.project_access import (
-        TIER_PARTICIPANT,
+        get_accessible_project_ids_async,
+        get_attempted_project_ids_async,
         get_participant_project_ids_async,
-        get_project_access_tier_async,
     )
 
-    joined = set(await get_participant_project_ids_async(db, _viewer_id(viewer))) & ids
-    return {
-        pid
-        for pid in sorted(joined)
-        if await get_project_access_tier_async(db, viewer, pid) == TIER_PARTICIPANT
-    }
+    uid = _viewer_id(viewer)
+    reached = set(await get_participant_project_ids_async(db, uid))
+    reached |= await get_attempted_project_ids_async(db, uid)
+    reached &= ids
+    if not reached:
+        return set()
+    full = await get_accessible_project_ids_async(db, viewer)
+    return reached - {str(pid) for pid in full or ()}
 
 
 async def is_public_visitor(db, viewer, project_id: Any) -> bool:
     """Whether ``viewer`` sees ``project_id`` as a visitor: a public
-    project's or a participant (:func:`public_visitor_project_ids`)."""
+    project's, a participant or one who only keeps an own submission
+    (:func:`public_visitor_project_ids`)."""
     return bool(await public_visitor_project_ids(db, viewer, [project_id]))
 
 
