@@ -153,4 +153,82 @@ describe('Join invite link page', () => {
       'joinLink.membershipRemoved',
     )
   })
+
+  it('sits in the frame of the login and register pages', async () => {
+    mockLookup.mockResolvedValue(groupLink)
+    render(<JoinInviteLinkPage />)
+    await screen.findByTestId('join-link-page')
+    expect(screen.getByTestId('auth-brand')).toBeInTheDocument()
+    expect(screen.getByTestId('auth-ui-controls')).toBeInTheDocument()
+    expect(screen.getByTestId('join-link-area')).toContainElement(
+      screen.getByTestId('join-link-page'),
+    )
+  })
+
+  it('shows the organization role a group link also grants', async () => {
+    mockLookup.mockResolvedValue(groupLink)
+    render(<JoinInviteLinkPage />)
+    expect(await screen.findByTestId('join-link-group-role')).toHaveTextContent(
+      'admin.organizations.roleContributor',
+    )
+    expect(screen.getByTestId('join-link-org-role')).toHaveTextContent(
+      'admin.organizations.roleAnnotator',
+    )
+    expect(screen.getByText('joinLink.orgRole')).toBeInTheDocument()
+  })
+
+  it('shows only the organization role of an organization link', async () => {
+    mockLookup.mockResolvedValue({
+      ...groupLink,
+      group_name: null,
+      group_role: null,
+    })
+    render(<JoinInviteLinkPage />)
+    expect(await screen.findByTestId('join-link-org-role')).toHaveTextContent(
+      'admin.organizations.roleAnnotator',
+    )
+    expect(screen.queryByTestId('join-link-group-role')).toBeNull()
+  })
+
+  it('says how long to wait after too many attempts', async () => {
+    mockAuthUser = { email: 'a@example.com' }
+    mockLookup.mockResolvedValue(groupLink)
+    mockJoin.mockRejectedValue(
+      apiError(429, { code: 'rate_limited', retry_after: 2935 }),
+    )
+    render(<JoinInviteLinkPage />)
+    fireEvent.click(await screen.findByTestId('join-link-join'))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'auth.rateLimited {"minutes":49}',
+    )
+  })
+
+  it('says "later" when the refusal names no wait', async () => {
+    mockAuthUser = { email: 'a@example.com' }
+    mockLookup.mockResolvedValue(groupLink)
+    mockJoin.mockRejectedValue(apiError(429, { code: 'rate_limited' }))
+    render(<JoinInviteLinkPage />)
+    fireEvent.click(await screen.findByTestId('join-link-join'))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'joinLink.rateLimited',
+    )
+  })
+
+  it('says how long to wait when the lookup itself is limited', async () => {
+    mockLookup.mockRejectedValue(
+      apiError(429, { code: 'rate_limited', retry_after: 90 }),
+    )
+    render(<JoinInviteLinkPage />)
+    expect(
+      await screen.findByTestId('join-link-reason-error'),
+    ).toHaveTextContent('auth.rateLimited {"minutes":2}')
+  })
+
+  it('reports a lookup that failed for another reason', async () => {
+    mockLookup.mockRejectedValue(apiError(500, {}))
+    render(<JoinInviteLinkPage />)
+    expect(
+      await screen.findByTestId('join-link-reason-error'),
+    ).toHaveTextContent('joinLink.loadFailedText')
+  })
 })

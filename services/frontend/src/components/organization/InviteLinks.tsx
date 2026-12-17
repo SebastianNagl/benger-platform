@@ -26,6 +26,7 @@ import {
   SelectValue,
 } from '@/components/shared/Select'
 import { useI18n } from '@/contexts/I18nContext'
+import { useRefreshOnActivity } from '@/hooks/useRefreshOnActivity'
 import {
   inviteLinksAPI,
   inviteLinkUrl,
@@ -48,6 +49,11 @@ const ROLE_LABEL_KEYS: Record<OrganizationRole, string> = {
 }
 const DEFAULT_VALIDITY_DAYS = 14
 const MAX_VALIDITY_DAYS = 366
+// The API's cap (invite_link_service.MAX_USES_LIMIT).
+const MAX_USES_LIMIT = 100_000
+// A join through a link notifies the organization's admins: the use counts
+// below are refreshed when that notification arrives.
+const JOIN_NOTIFICATION_TYPES = ['organization_invitation_accepted']
 
 function isoDate(date: Date): string {
   const y = date.getFullYear()
@@ -115,28 +121,48 @@ export function InviteLinks({
       day: 'numeric',
     })
 
-  const load = useCallback(async () => {
-    setLoading(true)
-    try {
-      setLinks(await inviteLinksAPI.list(organizationId, groupId))
-    } catch {
-      setLinks([])
-      setMessage({ type: 'error', key: 'inviteLinks.errors.loadFailed' })
-    } finally {
-      setLoading(false)
-    }
-  }, [organizationId, groupId])
+  // `silent`: a background refresh keeps the shown list (no loading text,
+  // no error over a list that is still there).
+  const load = useCallback(
+    async (silent = false) => {
+      if (!silent) setLoading(true)
+      try {
+        setLinks(await inviteLinksAPI.list(organizationId, groupId))
+      } catch {
+        if (silent) return
+        setLinks([])
+        setMessage({ type: 'error', key: 'inviteLinks.errors.loadFailed' })
+      } finally {
+        if (!silent) setLoading(false)
+      }
+    },
+    [organizationId, groupId],
+  )
 
   useEffect(() => {
     void load()
   }, [load])
 
+  // Use counts change while the page stays open (people join through the
+  // link): refresh on returning to the tab and after a join notification.
+  const refreshSilently = useCallback(() => void load(true), [load])
+  useRefreshOnActivity(refreshSilently, {
+    notificationTypes: JOIN_NOTIFICATION_TYPES,
+  })
+
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault()
     setMessage(null)
     const uses = maxUses.trim() ? parseInt(maxUses, 10) : null
-    if (uses !== null && (!Number.isFinite(uses) || uses < 1)) {
-      setMessage({ type: 'error', key: 'inviteLinks.errors.maxUses' })
+    if (
+      uses !== null &&
+      (!Number.isFinite(uses) || uses < 1 || uses > MAX_USES_LIMIT)
+    ) {
+      setMessage({
+        type: 'error',
+        key: 'inviteLinks.errors.maxUses',
+        vars: { max: MAX_USES_LIMIT.toLocaleString(intlTag(locale)) },
+      })
       return
     }
     if (!expiresOn || expiresOn < isoDate(new Date())) {
@@ -217,7 +243,32 @@ export function InviteLinks({
   const usesText = (link: InviteLink) =>
     link.max_uses
       ? t('inviteLinks.usesOf', { count: link.use_count, max: link.max_uses })
-      : t('inviteLinks.uses', { count: link.use_count })
+      : link.use_count === 1
+        ? t('inviteLinks.usesOne')
+        : t('inviteLinks.uses', { count: link.use_count })
+
+  const pendingText = (count: number) =>
+    count === 1
+      ? t('inviteLinks.pendingOne')
+      : t('inviteLinks.pending', { count })
+
+  // What a link grants: a group link names its group (in the organization's
+  // list, where links into several groups stand side by side) and both
+  // roles, since a newcomer also joins the organization.
+  const grantsText = (link: InviteLink) =>
+    link.group_id && link.group_role
+      ? [
+          !groupId && link.group_name
+            ? t('inviteLinks.grantsGroup', { group: link.group_name })
+            : null,
+          t('inviteLinks.grantsGroupRole', {
+            role: roleLabel(link.group_role),
+          }),
+          t('inviteLinks.grantsOrgRole', { role: roleLabel(link.role) }),
+        ]
+          .filter(Boolean)
+          .join(' · ')
+      : t('inviteLinks.grantsRole', { role: roleLabel(link.role) })
 
   const renderLink = (link: InviteLink) => (
     <ItemGroup key={link.id} data-testid={`invite-link-${link.id}`}>
@@ -228,12 +279,11 @@ export function InviteLinks({
             {link.label || t('inviteLinks.unnamed')}
             {statusBadge(link)}
           </p>
-          <p className="text-xs text-zinc-500 dark:text-zinc-400">
-            {link.group_id && link.group_role
-              ? t('inviteLinks.grantsGroupRole', {
-                  role: roleLabel(link.group_role),
-                })
-              : t('inviteLinks.grantsRole', { role: roleLabel(link.role) })}
+          <p
+            className="text-xs text-zinc-500 dark:text-zinc-400"
+            data-testid={`invite-link-grants-${link.id}`}
+          >
+            {grantsText(link)}
             {' · '}
             {t('inviteLinks.validUntil', { date: formatDate(link.expires_at) })}
           </p>
@@ -242,8 +292,7 @@ export function InviteLinks({
             data-testid={`invite-link-uses-${link.id}`}
           >
             {usesText(link)}
-            {link.pending_count > 0 &&
-              ` · ${t('inviteLinks.pending', { count: link.pending_count })}`}
+            {link.pending_count > 0 && ` · ${pendingText(link.pending_count)}`}
             {link.created_by_name &&
               ` · ${t('inviteLinks.createdBy', { name: link.created_by_name })}`}
           </p>
@@ -425,6 +474,8 @@ export function InviteLinks({
                 id={`${formId}-max-uses`}
                 type="number"
                 min={1}
+                max={MAX_USES_LIMIT}
+                step={1}
                 inputMode="numeric"
                 value={maxUses}
                 placeholder={t('inviteLinks.maxUsesPlaceholder')}

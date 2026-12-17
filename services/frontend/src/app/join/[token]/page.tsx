@@ -9,14 +9,17 @@
  *
  * A public, standalone route (authRedirect.publicRoutes,
  * ConditionalLayout.standalonePages), so a logged-out visitor lands here
- * instead of on the login page with the link lost.
+ * instead of on the login page with the link lost. It uses the frame of the
+ * login and register pages it leads to (wordmark, language and theme).
  */
 
+import { AuthPageFrame } from '@/components/layout/AuthPageFrame'
 import { Alert } from '@/components/shared/Alert'
 import { Button } from '@/components/shared/Button'
 import { Card } from '@/components/shared/Card'
 import { useAuth } from '@/contexts/AuthContext'
 import { useI18n } from '@/contexts/I18nContext'
+import { rateLimitMessage } from '@/lib/api/errors'
 import {
   inviteLinksAPI,
   inviteLinkUnavailableReason,
@@ -32,7 +35,7 @@ import {
   UserPlusIcon,
 } from '@heroicons/react/24/outline'
 import { useParams, useRouter } from 'next/navigation'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 const ROLE_LABEL_KEYS: Record<OrganizationRole, string> = {
   ANNOTATOR: 'admin.organizations.roleAnnotator',
@@ -52,9 +55,17 @@ export default function JoinInviteLinkPage() {
   const [unavailable, setUnavailable] =
     useState<InviteLinkUnavailableReason | null>(null)
   const [loadFailed, setLoadFailed] = useState(false)
+  // The lookup was refused by the rate limit: how long to wait, as text.
+  const [loadLimited, setLoadLimited] = useState<string | null>(null)
   const [joining, setJoining] = useState(false)
   const [joinError, setJoinError] = useState<string | null>(null)
   const [result, setResult] = useState<'joined' | 'already_member' | null>(null)
+
+  // The lookup runs once per token; it reads `t` only on a refusal.
+  const tRef = useRef(t)
+  useEffect(() => {
+    tRef.current = t
+  }, [t])
 
   useEffect(() => {
     if (!token) return
@@ -68,8 +79,12 @@ export default function JoinInviteLinkPage() {
       .catch((error) => {
         if (cancelled) return
         const reason = inviteLinkUnavailableReason(error)
-        if (reason) setUnavailable(reason)
-        else setLoadFailed(true)
+        if (reason) {
+          setUnavailable(reason)
+        } else {
+          setLoadLimited(rateLimitMessage(error, tRef.current))
+          setLoadFailed(true)
+        }
       })
       .finally(() => {
         if (!cancelled) setLoading(false)
@@ -104,7 +119,9 @@ export default function JoinInviteLinkPage() {
       } else if (error?.response?.data?.detail?.code === 'membership_removed') {
         setJoinError(t('joinLink.membershipRemoved'))
       } else if (error?.response?.status === 429) {
-        setJoinError(t('joinLink.rateLimited'))
+        // How long to wait comes with the refusal (Retry-After); without it
+        // the text says "later", never "a moment".
+        setJoinError(rateLimitMessage(error, t) ?? t('joinLink.rateLimited'))
       } else {
         setJoinError(t('joinLink.joinFailed'))
       }
@@ -114,9 +131,9 @@ export default function JoinInviteLinkPage() {
   }
 
   const frame = (children: React.ReactNode) => (
-    <div className="flex min-h-screen items-center justify-center bg-zinc-50 px-4 dark:bg-zinc-900">
-      <div className="mx-auto w-full max-w-lg">{children}</div>
-    </div>
+    <AuthPageFrame width="lg" contentTestId="join-link-area">
+      {children}
+    </AuthPageFrame>
   )
 
   if (loading || authLoading) {
@@ -145,7 +162,7 @@ export default function JoinInviteLinkPage() {
           data-testid={`join-link-reason-${loadFailed ? 'error' : reason}`}
         >
           {loadFailed
-            ? t('joinLink.loadFailedText')
+            ? (loadLimited ?? t('joinLink.loadFailedText'))
             : t(`joinLink.unavailable.${reason}.text`)}
         </p>
         <Button onClick={() => router.push('/')} variant="outline">
@@ -176,6 +193,7 @@ export default function JoinInviteLinkPage() {
     )
   }
 
+  const isGroupLink = !!link.group_name
   const expires = new Date(link.expires_at).toLocaleDateString(
     intlTag(locale),
     { year: 'numeric', month: 'long', day: 'numeric' },
@@ -197,18 +215,46 @@ export default function JoinInviteLinkPage() {
       </div>
 
       <dl className="mb-6 space-y-2 text-sm">
-        <div className="flex justify-between gap-4">
-          <dt className="text-zinc-600 dark:text-zinc-400">
-            {link.group_name && link.group_role
-              ? t('joinLink.groupRole')
-              : t('joinLink.role')}
-          </dt>
-          <dd className="text-zinc-900 dark:text-white">
-            {roleLabel(
-              link.group_name && link.group_role ? link.group_role : link.role,
-            )}
-          </dd>
-        </div>
+        {isGroupLink && link.group_role ? (
+          <>
+            <div className="flex justify-between gap-4">
+              <dt className="text-zinc-600 dark:text-zinc-400">
+                {t('joinLink.groupRole')}
+              </dt>
+              <dd
+                className="text-zinc-900 dark:text-white"
+                data-testid="join-link-group-role"
+              >
+                {roleLabel(link.group_role)}
+              </dd>
+            </div>
+            {/* A group link also makes a newcomer a member of the
+                organization, with this role. */}
+            <div className="flex justify-between gap-4">
+              <dt className="text-zinc-600 dark:text-zinc-400">
+                {t('joinLink.orgRole')}
+              </dt>
+              <dd
+                className="text-zinc-900 dark:text-white"
+                data-testid="join-link-org-role"
+              >
+                {roleLabel(link.role)}
+              </dd>
+            </div>
+          </>
+        ) : (
+          <div className="flex justify-between gap-4">
+            <dt className="text-zinc-600 dark:text-zinc-400">
+              {t('joinLink.role')}
+            </dt>
+            <dd
+              className="text-zinc-900 dark:text-white"
+              data-testid="join-link-org-role"
+            >
+              {roleLabel(link.role)}
+            </dd>
+          </div>
+        )}
         <div className="flex justify-between gap-4">
           <dt className="text-zinc-600 dark:text-zinc-400">
             {t('joinLink.validUntil')}

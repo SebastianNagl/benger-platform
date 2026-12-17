@@ -441,6 +441,7 @@ describe('RegisterPage', () => {
             subjective_competence_criminal: 4,
           }),
           undefined,
+          undefined,
         )
       })
     })

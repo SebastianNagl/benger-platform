@@ -71,6 +71,22 @@ export function inviteLinkUrl(token: string, origin?: string): string {
 }
 
 /**
+ * What a link joins, as people read it: the organization, or for a group
+ * link "Group (Organization)". `t` is the page's translate function.
+ */
+export function inviteLinkTargetName(
+  link: { organization_name: string; group_name: string | null },
+  t: (key: string, vars?: Record<string, string | number>) => string,
+): string {
+  return link.group_name
+    ? t('joinLink.targetGroup', {
+        group: link.group_name,
+        organization: link.organization_name,
+      })
+    : link.organization_name
+}
+
+/**
  * The reason of an unusable link from an API error (`detail.code ===
  * 'invite_link_unavailable'`), or null for any other error.
  */

@@ -605,6 +605,40 @@ class TestSignupThroughLink:
         redemption = test_db.query(InviteLinkRedemption).filter_by(user_id=user.id).one()
         assert redemption.status == "joined" and redemption.joined_at is not None
 
+    def test_confirmation_page_learns_what_was_joined(self, client, test_db, test_users, test_org):
+        from auth_module.email_verification import email_verification_service
+
+        group = _group(test_db, test_org.id, name="Lehrstuhl Bericht")
+        link = _create(
+            client,
+            test_users[3],
+            organization_id=test_org.id,
+            group_id=group.id,
+            group_role="ANNOTATOR",
+        ).json()
+        resp, email = self._signup(client, link["token"])
+        assert resp.status_code == 200, resp.text
+
+        test_db.expire_all()
+        user = test_db.query(User).filter(User.email == email).one()
+        token = email_verification_service.generate_verification_token(user.id, user.email)
+        resp = client.post(f"/api/auth/verify-email-enhanced/{token}")
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert body["success"] is True
+        assert body["invite_link_joins"] == [
+            {"organization_name": test_org.name, "group_name": "Lehrstuhl Bericht"}
+        ]
+
+    def test_confirmation_without_a_link_reports_no_join(self, client, test_db):
+        from auth_module.email_verification import email_verification_service
+
+        user = _make_user(test_db, email_verified=False)
+        token = email_verification_service.generate_verification_token(user.id, user.email)
+        resp = client.post(f"/api/auth/verify-email-enhanced/{token}")
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["invite_link_joins"] == []
+
     def test_link_revoked_before_confirmation_joins_nothing(
         self, client, test_db, test_users, test_org
     ):
@@ -898,3 +932,108 @@ class TestRateLimits:
         )
         assert resp.status_code == 503
         assert _org_membership(test_db, joiner.id, test_org.id) is None
+
+
+@pytest.mark.integration
+class TestSignupAvailability:
+    """The registration form's first page asks whether the username or the
+    address already has an account."""
+
+    def test_reports_a_taken_address_ignoring_case(self, client, test_db):
+        user = _make_user(test_db, email=f"Taken-{uuid.uuid4().hex[:6]}@Example.com")
+        resp = client.post(
+            "/api/auth/signup/check",
+            json={"email": user.email.lower(), "username": f"free_{uuid.uuid4().hex[:6]}"},
+        )
+        assert resp.status_code == 200, resp.text
+        assert resp.json() == {"username_taken": False, "email_taken": True}
+
+    def test_reports_a_taken_username(self, client, test_db):
+        user = _make_user(test_db)
+        resp = client.post("/api/auth/signup/check", json={"username": user.username})
+        assert resp.json() == {"username_taken": True, "email_taken": False}
+
+    def test_free_and_empty_values_are_not_taken(self, client):
+        resp = client.post(
+            "/api/auth/signup/check",
+            json={"email": f"free-{uuid.uuid4().hex[:8]}@example.com", "username": ""},
+        )
+        assert resp.json() == {"username_taken": False, "email_taken": False}
+        assert client.post("/api/auth/signup/check", json={}).json() == {
+            "username_taken": False,
+            "email_taken": False,
+        }
+
+    @staticmethod
+    def _limit_signups_to(monkeypatch, limit):
+        import fakeredis
+
+        from services import rate_limiter as rl
+
+        monkeypatch.setenv("TESTING", "false")
+        monkeypatch.delenv("TRUSTED_PROXY_HOPS", raising=False)
+        monkeypatch.setattr(
+            rl.rate_limiter,
+            "redis_client",
+            fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True),
+        )
+        monkeypatch.setenv("AUTH_IP_LIMIT_SIGNUP", str(limit))
+
+    @staticmethod
+    def _signup(client, test_db, headers):
+        taken = _make_user(test_db)
+        return client.post(
+            "/api/auth/signup",
+            json={
+                "username": f"user_{uuid.uuid4().hex[:8]}",
+                "email": taken.email,
+                "name": "Neue Person",
+                "password": "secure123password",
+                "legal_expertise_level": "layperson",
+                "german_proficiency": "native",
+            },
+            headers=headers,
+        )
+
+    def test_limited_per_address(self, client, monkeypatch):
+        self._limit_signups_to(monkeypatch, 1)
+        headers = {"X-Forwarded-For": "198.51.100.21"}
+        body = {"email": "someone@example.com"}
+        assert client.post("/api/auth/signup/check", json=body, headers=headers).status_code == 200
+        resp = client.post("/api/auth/signup/check", json=body, headers=headers)
+        assert resp.status_code == 429
+        assert resp.json()["detail"]["code"] == "rate_limited"
+
+    def test_check_refused_once_signups_used_the_address_limit(
+        self, client, test_db, monkeypatch
+    ):
+        self._limit_signups_to(monkeypatch, 2)
+        headers = {"X-Forwarded-For": "198.51.100.22"}
+        assert self._signup(client, test_db, headers).status_code == 400
+        assert self._signup(client, test_db, headers).status_code == 400
+        resp = client.post(
+            "/api/auth/signup/check", json={"email": "someone@example.com"}, headers=headers
+        )
+        assert resp.status_code == 429
+        assert resp.json()["detail"]["code"] == "rate_limited"
+
+    def test_signup_refused_once_checks_used_the_address_limit(
+        self, client, test_db, monkeypatch
+    ):
+        self._limit_signups_to(monkeypatch, 2)
+        headers = {"X-Forwarded-For": "198.51.100.23"}
+        body = {"email": "someone@example.com"}
+        assert client.post("/api/auth/signup/check", json=body, headers=headers).status_code == 200
+        assert client.post("/api/auth/signup/check", json=body, headers=headers).status_code == 200
+        resp = self._signup(client, test_db, headers)
+        assert resp.status_code == 429
+        assert resp.json()["detail"]["code"] == "rate_limited"
+
+    def test_check_and_signup_draw_down_one_limit(self, client, test_db, monkeypatch):
+        self._limit_signups_to(monkeypatch, 2)
+        headers = {"X-Forwarded-For": "198.51.100.24"}
+        body = {"email": "someone@example.com"}
+        assert client.post("/api/auth/signup/check", json=body, headers=headers).status_code == 200
+        assert self._signup(client, test_db, headers).status_code == 400
+        assert client.post("/api/auth/signup/check", json=body, headers=headers).status_code == 429
+        assert self._signup(client, test_db, headers).status_code == 429

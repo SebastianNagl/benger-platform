@@ -701,3 +701,51 @@ describe('authRedirect', () => {
     })
   })
 })
+
+describe('authRedirect.registerHref', () => {
+  it('leads to the plain register page without a return path', () => {
+    expect(authRedirect.registerHref(null)).toBe('/register')
+    expect(authRedirect.registerHref(undefined)).toBe('/register')
+  })
+
+  it('keeps an invite link from "sign in and join"', () => {
+    expect(authRedirect.registerHref('/join/tok-123')).toBe(
+      '/register?invite_link=tok-123',
+    )
+    expect(authRedirect.registerHref('/join/tok-123/')).toBe(
+      '/register?invite_link=tok-123',
+    )
+  })
+
+  it('returns to a project share link after sign-up', () => {
+    expect(authRedirect.registerHref('/shares/abc123')).toBe(
+      '/register?next=%2Fshares%2Fabc123',
+    )
+  })
+
+  it('drops every other return path', () => {
+    expect(authRedirect.registerHref('/projects/p1?tab=x')).toBe('/register')
+    expect(authRedirect.registerHref('/join/a/b')).toBe('/register')
+    expect(authRedirect.registerHref('/shares/a/b')).toBe('/register')
+    expect(authRedirect.registerHref('/dashboard')).toBe('/register')
+  })
+})
+
+describe('authRedirect.signupReturnPath and loginHref', () => {
+  it('keeps invite and share links only', () => {
+    expect(authRedirect.signupReturnPath('/shares/abc')).toBe('/shares/abc')
+    expect(authRedirect.signupReturnPath('/join/tok')).toBe('/join/tok')
+    expect(authRedirect.signupReturnPath('/dashboard')).toBeNull()
+    expect(authRedirect.signupReturnPath('//evil.example/shares/x')).toBeNull()
+    expect(authRedirect.signupReturnPath('/shares/a\\b')).toBeNull()
+    expect(authRedirect.signupReturnPath(null)).toBeNull()
+  })
+
+  it('leads to the login page returning to a share', () => {
+    expect(authRedirect.loginHref('/shares/abc')).toBe(
+      '/login?next=%2Fshares%2Fabc',
+    )
+    expect(authRedirect.loginHref('/projects/p1')).toBe('/login')
+    expect(authRedirect.loginHref(undefined)).toBe('/login')
+  })
+})
