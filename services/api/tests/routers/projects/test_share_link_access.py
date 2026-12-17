@@ -1,0 +1,343 @@
+"""Project share links: optional password, and who gains access.
+
+A share link (the project invite) adds exactly the people who redeem it to
+the project's audience, also on a private project and for people outside
+its organization, and only at the participant tier: they see and take the
+project, they do not edit, export or manage it. Nobody without the link
+gains anything.
+
+New links need no password unless the owner sets one (``password_required``
+follows the password when omitted); links from before migration 197 keep
+theirs.
+"""
+
+import uuid
+from contextlib import contextmanager
+from datetime import datetime, timezone
+
+import pytest
+from sqlalchemy import select
+
+from models import Organization, OrganizationMembership, OrganizationRole, User
+from project_models import Project, ProjectOrganization, ProjectShareLink, ProjectShareMember
+
+
+@contextmanager
+def _as_user(db_user):
+    from auth_module.dependencies import require_user
+    from auth_module.models import User as AuthUser
+    from main import app
+
+    auth_user = AuthUser(
+        id=db_user.id,
+        username=db_user.username,
+        email=db_user.email,
+        name=db_user.name,
+        is_superadmin=db_user.is_superadmin,
+        is_active=True,
+        email_verified=True,
+        created_at=db_user.created_at or datetime.now(timezone.utc),
+    )
+    app.dependency_overrides[require_user] = lambda: auth_user
+    try:
+        yield auth_user
+    finally:
+        app.dependency_overrides.pop(require_user, None)
+
+
+async def _user(db) -> User:
+    u = User(
+        id=str(uuid.uuid4()),
+        username=f"share-{uuid.uuid4().hex[:8]}",
+        email=f"{uuid.uuid4().hex[:8]}@example.com",
+        name="Person",
+        is_superadmin=False,
+        is_active=True,
+        email_verified=True,
+        created_at=datetime.now(timezone.utc),
+    )
+    db.add(u)
+    await db.flush()
+    return u
+
+
+async def _org(db) -> Organization:
+    org = Organization(
+        id=str(uuid.uuid4()),
+        name=f"Uni {uuid.uuid4().hex[:6]}",
+        display_name="Uni",
+        slug=f"uni-{uuid.uuid4().hex[:8]}",
+    )
+    db.add(org)
+    await db.flush()
+    return org
+
+
+async def _member(db, user, org, role=OrganizationRole.ORG_ADMIN):
+    db.add(
+        OrganizationMembership(
+            id=str(uuid.uuid4()),
+            user_id=user.id,
+            organization_id=org.id,
+            role=role,
+            is_active=True,
+        )
+    )
+    await db.flush()
+
+
+async def _private_org_exam(db, owner, org) -> Project:
+    """A private exam of an organization, created by one of its admins."""
+    p = Project(
+        id=str(uuid.uuid4()),
+        title="Klausur Schuldrecht",
+        created_by=owner.id,
+        is_private=True,
+        kind="exam",
+    )
+    db.add(p)
+    await db.flush()
+    db.add(
+        ProjectOrganization(
+            id=str(uuid.uuid4()),
+            project_id=p.id,
+            organization_id=org.id,
+            assigned_by=owner.id,
+        )
+    )
+    await db.commit()
+    return p
+
+
+async def _setup(db):
+    org = await _org(db)
+    owner = await _user(db)
+    await _member(db, owner, org)
+    exam = await _private_org_exam(db, owner, org)
+    return org, owner, exam
+
+
+async def _mint(client, owner, exam, **body):
+    with _as_user(owner):
+        r = await client.post(f"/api/projects/{exam.id}/shares", json=body)
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+async def _join(client, user, token, password=""):
+    with _as_user(user):
+        return await client.post(
+            f"/api/shares/{token}/join",
+            json={"password": password, "gdpr_consent": True},
+        )
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_new_link_needs_no_password_by_default(async_test_client, async_test_db):
+    _, owner, exam = await _setup(async_test_db)
+    link = await _mint(async_test_client, owner, exam)
+    assert link["password_required"] is False
+
+    outsider = await _user(async_test_db)
+    with _as_user(outsider):
+        info = await async_test_client.get(f"/api/shares/{link['token']}")
+    assert info.json()["password_required"] is False
+
+    r = await _join(async_test_client, outsider, link["token"])
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "joined"
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_link_with_password_requires_it(async_test_client, async_test_db):
+    _, owner, exam = await _setup(async_test_db)
+    link = await _mint(async_test_client, owner, exam, password="geheim26")
+    assert link["password_required"] is True
+
+    person = await _user(async_test_db)
+    assert (await _join(async_test_client, person, link["token"])).status_code == 403
+    assert (await _join(async_test_client, person, link["token"], "falsch")).status_code == 403
+    assert (await _join(async_test_client, person, link["token"], "geheim26")).status_code == 200
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_password_required_without_password_refused(async_test_client, async_test_db):
+    _, owner, exam = await _setup(async_test_db)
+    with _as_user(owner):
+        r = await async_test_client.post(
+            f"/api/projects/{exam.id}/shares", json={"password_required": True}
+        )
+    assert r.status_code == 422
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_existing_link_keeps_requiring_its_password(async_test_client, async_test_db):
+    """A link stored before migration 197 (password_required TRUE, as the
+    migration sets it for every existing row) still needs its password."""
+    from auth_module.user_service import get_password_hash
+
+    _, owner, exam = await _setup(async_test_db)
+    link = ProjectShareLink(
+        id=str(uuid.uuid4()),
+        token=uuid.uuid4().hex + uuid.uuid4().hex,
+        project_id=exam.id,
+        created_by=owner.id,
+        password_hash=get_password_hash("altes-pw"),
+        password_required=True,
+    )
+    async_test_db.add(link)
+    await async_test_db.commit()
+
+    person = await _user(async_test_db)
+    assert (await _join(async_test_client, person, link.token)).status_code == 403
+    assert (await _join(async_test_client, person, link.token, "altes-pw")).status_code == 200
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_owner_switches_password_off_and_on(async_test_client, async_test_db):
+    _, owner, exam = await _setup(async_test_db)
+    protected = await _mint(async_test_client, owner, exam, password="geheim26")
+    with _as_user(owner):
+        r = await async_test_client.put(
+            f"/api/projects/{exam.id}/shares/{protected['id']}",
+            json={"password_required": False},
+        )
+    assert r.status_code == 200 and r.json()["password_required"] is False
+    assert (
+        await _join(async_test_client, await _user(async_test_db), protected["token"])
+    ).status_code == 200
+
+    open_link = await _mint(async_test_client, owner, exam)
+    with _as_user(owner):
+        r = await async_test_client.put(
+            f"/api/projects/{exam.id}/shares/{open_link['id']}",
+            json={"password_required": True},
+        )
+        assert r.status_code == 422
+        r = await async_test_client.put(
+            f"/api/projects/{exam.id}/shares/{open_link['id']}",
+            json={"password_required": True, "password": "neu-2026"},
+        )
+    assert r.status_code == 200 and r.json()["password_required"] is True
+    person = await _user(async_test_db)
+    assert (await _join(async_test_client, person, open_link["token"])).status_code == 403
+    assert (
+        await _join(async_test_client, person, open_link["token"], "neu-2026")
+    ).status_code == 200
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_password_free_link_keeps_other_gates(async_test_client, async_test_db):
+    _, owner, exam = await _setup(async_test_db)
+    link = await _mint(async_test_client, owner, exam, max_uses=1)
+    assert (await _join(async_test_client, await _user(async_test_db), link["token"])).status_code == 200
+    assert (await _join(async_test_client, await _user(async_test_db), link["token"])).status_code == 410
+
+    other = await _mint(async_test_client, owner, exam)
+    with _as_user(owner):
+        await async_test_client.delete(f"/api/projects/{exam.id}/shares/{other['id']}")
+    assert (await _join(async_test_client, await _user(async_test_db), other["token"])).status_code == 410
+
+    third = await _mint(async_test_client, owner, exam)
+    person = await _user(async_test_db)
+    with _as_user(person):
+        r = await async_test_client.post(
+            f"/api/shares/{third['token']}/join",
+            json={"gdpr_consent": False},
+        )
+    assert r.status_code == 400
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_link_opens_private_project_to_exactly_its_holders(
+    async_test_client, async_test_db
+):
+    """A person outside the organization who joins through the link sees and
+    takes the private project at the participant tier only; a second
+    outsider without the link gets nothing."""
+    _, owner, exam = await _setup(async_test_db)
+    link = await _mint(async_test_client, owner, exam)
+    joiner = await _user(async_test_db)
+    stranger = await _user(async_test_db)
+
+    assert (await _join(async_test_client, joiner, link["token"])).status_code == 200
+
+    with _as_user(joiner):
+        part = await async_test_client.get(f"/api/projects/{exam.id}/participation")
+        tasks = await async_test_client.get(f"/api/projects/{exam.id}/tasks")
+        shares = await async_test_client.get(f"/api/projects/{exam.id}/shares")
+        members = await async_test_client.get(f"/api/projects/{exam.id}/members")
+    assert part.status_code == 200
+    assert part.json()["tier"] == "participant" and part.json()["via"] == "share"
+    assert tasks.status_code == 200
+    # Participant tier only: no managing views.
+    assert shares.status_code == 403
+    assert members.status_code == 403
+
+    with _as_user(stranger):
+        part = await async_test_client.get(f"/api/projects/{exam.id}/participation")
+        tasks = await async_test_client.get(f"/api/projects/{exam.id}/tasks")
+    assert part.status_code == 403
+    assert tasks.status_code in (403, 404)
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_org_membership_alone_does_not_open_private_project(
+    async_test_client, async_test_db
+):
+    """What an organization (or group) invite grants, an active membership,
+    does not open the organization's private projects."""
+    org, owner, exam = await _setup(async_test_db)
+    member = await _user(async_test_db)
+    await _member(async_test_db, member, org, role=OrganizationRole.ANNOTATOR)
+    await async_test_db.commit()
+
+    with _as_user(member):
+        part = await async_test_client.get(f"/api/projects/{exam.id}/participation")
+        tasks = await async_test_client.get(f"/api/projects/{exam.id}/tasks")
+    assert part.status_code == 403
+    assert tasks.status_code in (403, 404)
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_joining_through_share_link_keeps_existing_memberships(
+    async_test_client, async_test_db
+):
+    """A person already on the platform extends their account: their
+    organization memberships and roles stay as they are."""
+    _, owner, exam = await _setup(async_test_db)
+    elsewhere = await _org(async_test_db)
+    person = await _user(async_test_db)
+    await _member(async_test_db, person, elsewhere, role=OrganizationRole.CONTRIBUTOR)
+    await async_test_db.commit()
+
+    link = await _mint(async_test_client, owner, exam)
+    assert (await _join(async_test_client, person, link["token"])).status_code == 200
+    # Joining again through the link adds no second participant row.
+    assert (await _join(async_test_client, person, link["token"])).json()["status"] == (
+        "already_member"
+    )
+
+    memberships = (
+        await async_test_db.execute(
+            select(OrganizationMembership).where(OrganizationMembership.user_id == person.id)
+        )
+    ).scalars().all()
+    assert [(m.organization_id, m.role) for m in memberships] == [
+        (elsewhere.id, OrganizationRole.CONTRIBUTOR)
+    ]
+    rows = (
+        await async_test_db.execute(
+            select(ProjectShareMember).where(ProjectShareMember.user_id == person.id)
+        )
+    ).scalars().all()
+    assert len(rows) == 1

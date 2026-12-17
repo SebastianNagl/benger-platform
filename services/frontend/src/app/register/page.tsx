@@ -23,6 +23,12 @@ import {
 } from '@/components/shared/Select'
 import { useAuth } from '@/contexts/AuthContext'
 import { useI18n } from '@/contexts/I18nContext'
+import {
+  inviteLinksAPI,
+  inviteLinkUnavailableReason,
+  type InviteLinkPublic,
+  type InviteLinkUnavailableReason,
+} from '@/lib/api/inviteLinks'
 import { MIN_PASSWORD_LENGTH } from '@/lib/auth/passwordPolicy'
 import { useSlot } from '@/lib/extensions/slots'
 import { getHostBrandName, isStudentLockedHost } from '@/lib/utils/subdomain'
@@ -103,6 +109,14 @@ export default function RegisterPage() {
   const [isLoading, setIsLoading] = useState(false)
   const [invitationToken, setInvitationToken] = useState<string | null>(null)
   const [isInvitedUser, setIsInvitedUser] = useState(false)
+  // Sign-up through an invite link (/register?invite_link=<token>): the new
+  // account joins the link's organization or group once its address is
+  // confirmed. ``inviteLink`` is what it joins (for the notice), and
+  // ``inviteLinkReason`` why the link cannot be used any more.
+  const [inviteLinkToken, setInviteLinkToken] = useState<string | null>(null)
+  const [inviteLink, setInviteLink] = useState<InviteLinkPublic | null>(null)
+  const [inviteLinkReason, setInviteLinkReason] =
+    useState<InviteLinkUnavailableReason | null>(null)
   // Invitation signups don't open a session (the backend sets no cookie), so
   // the new member sees a short success screen and then signs in.
   const [invitedSignupDone, setInvitedSignupDone] = useState(false)
@@ -173,6 +187,15 @@ export default function RegisterPage() {
     const redirect = authRedirect.sanitizeNext(
       params.get('redirect') || params.get('next'),
     )
+
+    const linkToken = params.get('invite_link')
+    if (linkToken && !token) {
+      setInviteLinkToken(linkToken)
+      inviteLinksAPI
+        .lookup(linkToken)
+        .then(setInviteLink)
+        .catch((err) => setInviteLinkReason(inviteLinkUnavailableReason(err)))
+    }
 
     if (token) {
       setInvitationToken(token)
@@ -348,13 +371,21 @@ export default function RegisterPage() {
             formData.kiExperienceScores,
           ),
           ...researchConsentPayload(formData.researchDataConsent),
+          ...(inviteLinkToken && !invitationToken
+            ? { invite_link_token: inviteLinkToken }
+            : {}),
         },
         invitationToken || undefined,
       )
       if (invitationToken) setInvitedSignupDone(true)
     } catch (err) {
+      const linkReason = inviteLinkUnavailableReason(err)
       setError(
-        err instanceof Error ? err.message : t('register.registrationFailed'),
+        linkReason
+          ? t(`joinLink.unavailable.${linkReason}.text`)
+          : err instanceof Error
+            ? err.message
+            : t('register.registrationFailed'),
       )
     } finally {
       setIsLoading(false)
@@ -1032,6 +1063,34 @@ export default function RegisterPage() {
             </p>
           </div>
 
+          {/* Invite link notice: what the new account joins */}
+          {inviteLinkToken && !isInvitedUser && (
+            <div data-testid="register-invite-link-notice">
+              {inviteLinkReason ? (
+                <Alert variant="warning">
+                  <p className="text-sm text-zinc-700 dark:text-zinc-300">
+                    {t(`joinLink.unavailable.${inviteLinkReason}.text`)}
+                  </p>
+                </Alert>
+              ) : (
+                <Alert variant="info">
+                  <p className="text-sm text-zinc-700 dark:text-zinc-300">
+                    {inviteLink
+                      ? t('register.inviteLinkNotice', {
+                          target: inviteLink.group_name
+                            ? t('joinLink.targetGroup', {
+                                group: inviteLink.group_name,
+                                organization: inviteLink.organization_name,
+                              })
+                            : inviteLink.organization_name,
+                        })
+                      : t('register.inviteLinkNoticeGeneric')}
+                  </p>
+                </Alert>
+              )}
+            </div>
+          )}
+
           {/* Invitation Notice */}
           {isInvitedUser && (
             <div className="rounded-md bg-emerald-50 p-4 dark:bg-emerald-900/20">
@@ -1121,7 +1180,25 @@ export default function RegisterPage() {
                 className="rounded-md bg-red-50 p-4 dark:bg-red-900/20"
                 data-testid="auth-register-error-message"
               >
-                {error === EMAIL_TAKEN_DETAIL ? (
+                {error === EMAIL_TAKEN_DETAIL && inviteLinkToken ? (
+                  // Someone with an account opened an invite link: they
+                  // sign in and join with that account, never a second one.
+                  <div
+                    className="space-y-2 text-sm text-red-700 dark:text-red-400"
+                    data-testid="register-invite-link-email-taken"
+                  >
+                    <p>{t('register.inviteLinkEmailTaken')}</p>
+                    <p>
+                      <Link
+                        href={`/login?next=${encodeURIComponent(`/join/${inviteLinkToken}`)}`}
+                        className="font-medium underline hover:text-red-600 dark:hover:text-red-300"
+                        data-testid="register-invite-link-login"
+                      >
+                        {t('register.inviteLinkLogin')}
+                      </Link>
+                    </p>
+                  </div>
+                ) : error === EMAIL_TAKEN_DETAIL ? (
                   <div className="space-y-2 text-sm text-red-700 dark:text-red-400">
                     <p>{t('register.emailTaken')}</p>
                     <p>

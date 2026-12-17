@@ -178,6 +178,11 @@ PLATFORM_RULES: List[KeyRule] = _flatten(
         never("/api/invitations/accept/*", note="accepting joins an account"),
         never("/api/invitations/token/*"),
         never("/api/invitations/validate/*"),
+        never(
+            "/api/invite-links*",
+            note="invite links let people join organizations and groups: "
+            "created, revoked and redeemed in the browser only",
+        ),
         never("/api/notifications/test*"),
         never("/api/notifications/*/test"),
         never("/api/notifications/test/*"),

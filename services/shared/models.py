@@ -2042,6 +2042,125 @@ class Invitation(Base):
         return f"<Invitation(id={self.id}, email={self.email}, org_id={self.organization_id}, role={self.role})>"
 
 
+class InviteLink(Base):
+    """A reusable invite link (and QR code) into an organization or a group.
+
+    The sibling of :class:`Invitation` for people the inviter does not know
+    by address: anyone holding the link joins until ``expires_at``, at most
+    ``max_uses`` times (NULL = unlimited), unless it was revoked. Same target
+    and role fields as ``Invitation`` (``role`` is the organization role a
+    newcomer gets, ``group_id`` + ``group_role`` the optional group), so the
+    shared membership helpers apply to both (``services/invite_links.py``).
+
+    The raw token is a CSPRNG value of 256 bits. ``token_hash`` (sha256 hex)
+    is the only lookup key; ``token_encrypted`` (Fernet, the platform
+    ``ENCRYPTION_KEY``) lets the link's managers copy the link or show its QR
+    code again later, while a database copy alone reveals no usable link.
+
+    Links are never deleted by the API: a revoked or expired row stays as the
+    record of who created and revoked it (``created_by`` / ``revoked_by``),
+    and :class:`InviteLinkRedemption` rows record who joined through it.
+    """
+
+    __tablename__ = "invite_links"
+
+    id = Column(String, primary_key=True, index=True)
+    organization_id = Column(
+        String, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    # CASCADE, unlike Invitation.group_id (SET NULL): a group link must never
+    # turn into a link into the whole organization when its group is deleted.
+    group_id = Column(
+        String,
+        ForeignKey("organization_groups.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
+    role = Column(SQLEnum(OrganizationRole), nullable=False)
+    group_role = Column(SQLEnum(OrganizationRole), nullable=True)
+    label = Column(String(200), nullable=True)
+    token_hash = Column(String(64), nullable=False, unique=True, index=True)
+    token_encrypted = Column(Text, nullable=False)
+    created_by = Column(String, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    max_uses = Column(Integer, nullable=True)
+    # Joins plus sign-ups waiting for their email confirmation: a sign-up
+    # takes its place when it is made, so max_uses can never be overshot by
+    # confirmations arriving later.
+    use_count = Column(Integer, nullable=False, default=0, server_default="0")
+    revoked_at = Column(DateTime(timezone=True), nullable=True)
+    revoked_by = Column(String, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+
+    organization = relationship("Organization")
+    group = relationship("OrganizationGroup")
+    creator = relationship("User", foreign_keys=[created_by])
+    redemptions = relationship(
+        "InviteLinkRedemption",
+        back_populates="invite_link",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "(group_id IS NULL) = (group_role IS NULL)",
+            name="ck_invite_links_group_role_with_group",
+        ),
+        CheckConstraint(
+            "max_uses IS NULL OR max_uses >= 1", name="ck_invite_links_max_uses_positive"
+        ),
+    )
+
+    def __repr__(self):
+        return (
+            f"<InviteLink(id={self.id}, org_id={self.organization_id}, "
+            f"group_id={self.group_id}, role={self.role})>"
+        )
+
+
+class InviteLinkRedemption(Base):
+    """Who joined (or signed up to join) through which invite link.
+
+    One row per (link, person). ``status`` is ``joined`` once the
+    memberships were granted, or ``pending`` for a new account that signed
+    up through the link and has not confirmed its email address yet; the
+    confirmation completes it (``joined_at``). A pending row whose link was
+    revoked, or whose creator lost the right to invite, in the meantime ends
+    as ``rejected`` instead.
+    """
+
+    __tablename__ = "invite_link_redemptions"
+
+    id = Column(String, primary_key=True, index=True)
+    invite_link_id = Column(
+        String, ForeignKey("invite_links.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    user_id = Column(
+        String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    status = Column(String(16), nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    joined_at = Column(DateTime(timezone=True), nullable=True)
+
+    invite_link = relationship("InviteLink", back_populates="redemptions")
+    user = relationship("User")
+
+    __table_args__ = (
+        sa.UniqueConstraint("invite_link_id", "user_id", name="uq_invite_link_redemption"),
+        CheckConstraint(
+            "status IN ('pending', 'joined', 'rejected')",
+            name="ck_invite_link_redemptions_status",
+        ),
+    )
+
+    def __repr__(self):
+        return (
+            f"<InviteLinkRedemption(link_id={self.invite_link_id}, "
+            f"user_id={self.user_id}, status={self.status})>"
+        )
+
+
 # ProjectType model removed - old task system cleanup
 
 

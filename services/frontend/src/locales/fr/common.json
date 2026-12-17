@@ -2606,7 +2606,11 @@
       "loginNow": "Se connecter maintenant"
     },
     "emailTaken": "Un compte existe déjà avec cette adresse e-mail. S'il s'agit du vôtre, réinitialisez son mot de passe : cela confirme aussi l'adresse et vous permet d'y accéder à nouveau.",
-    "emailTakenResetPassword": "Réinitialiser le mot de passe"
+    "emailTakenResetPassword": "Réinitialiser le mot de passe",
+    "inviteLinkNotice": "Vous rejoignez {target} dès que vous avez confirmé votre adresse e-mail.",
+    "inviteLinkNoticeGeneric": "Vous rejoignez via un lien d'invitation dès que vous avez confirmé votre adresse e-mail.",
+    "inviteLinkEmailTaken": "Un compte existe déjà avec cette adresse e-mail. Connectez-vous avec ce compte et rejoignez via le lien : votre compte est complété, aucun second compte n'est créé.",
+    "inviteLinkLogin": "Se connecter et rejoindre"
   },
   "dataManagement": {
     "title": "Gestion des données",
@@ -7857,6 +7861,12 @@
       "confirm": "Appliquer",
       "cancel": "Annuler",
       "runningExam": "La fenêtre d'accès est ouverte en ce moment : la modification s'applique immédiatement à un examen en cours."
+    },
+    "qrCode": {
+      "alt": "Code QR du lien",
+      "downloadPng": "Télécharger en PNG",
+      "downloadSvg": "Télécharger en SVG",
+      "failed": "Le code QR n'a pas pu être créé."
     }
   },
   "layout": {
@@ -11153,5 +11163,100 @@
     "sourceUnknown": "Grille d'évaluation",
     "sameSheet": "Même grille d'évaluation",
     "crossSheet": "Grilles d'évaluation différentes"
+  },
+  "inviteLinks": {
+    "title": "Liens d'invitation et codes QR",
+    "description": "Avec un lien d'invitation ou son code QR, les personnes rejoignent l'organisation elles-mêmes jusqu'à la date choisie. Les personnes sans compte en créent un et deviennent membres après avoir confirmé leur adresse e-mail.",
+    "groupDescription": "Avec un lien d'invitation ou son code QR, les personnes rejoignent ce groupe elles-mêmes jusqu'à la date choisie. Les nouveaux membres rejoignent l'organisation avec le rôle Annotateur.",
+    "createTitle": "Créer un nouveau lien d'invitation",
+    "labelField": "Nom (facultatif)",
+    "labelPlaceholder": "p. ex. cours du semestre d'hiver",
+    "roleField": "Rôle dans l'organisation",
+    "groupRoleField": "Rôle dans le groupe",
+    "expiresField": "Valable jusqu'au",
+    "maxUsesField": "Nombre maximal d'adhésions (facultatif)",
+    "maxUsesPlaceholder": "illimité",
+    "adminRoleWarning": "Toute personne disposant de ce lien devient administratrice. Ne le partagez qu’avec les personnes à qui vous voulez donner ces droits.",
+    "create": "Créer le lien",
+    "creating": "Création...",
+    "created": "Lien d'invitation créé.",
+    "revoked": "Lien d'invitation révoqué.",
+    "loading": "Chargement des liens d'invitation...",
+    "noActive": "Il n'y a aucun lien d'invitation actif.",
+    "ended": "Liens terminés",
+    "unnamed": "Lien d'invitation",
+    "grantsRole": "Rôle : {role}",
+    "grantsGroupRole": "Rôle dans le groupe : {role}",
+    "validUntil": "valable jusqu'au {date}",
+    "uses": "{count} adhésions",
+    "usesOf": "{count} sur {max} adhésions",
+    "pending": "{count} en attente de confirmation de leur adresse e-mail",
+    "createdBy": "créé par {name}",
+    "copy": "Copier le lien",
+    "copied": "Copié",
+    "showQr": "Code QR",
+    "hideQr": "Masquer le code QR",
+    "revoke": "Révoquer",
+    "revokeConfirm": "Vraiment révoquer",
+    "status": {
+      "active": "Actif",
+      "expired": "Expiré",
+      "revoked": "Révoqué",
+      "used_up": "Épuisé",
+      "invalid": "Non valide"
+    },
+    "errors": {
+      "loadFailed": "Les liens d'invitation n'ont pas pu être chargés.",
+      "createFailed": "Le lien d'invitation n'a pas pu être créé.",
+      "revokeFailed": "Le lien d'invitation n'a pas pu être révoqué.",
+      "copyFailed": "Le lien n'a pas pu être copié. Sélectionnez-le et copiez-le à la main.",
+      "expiry": "Choisissez une date d'expiration à partir d'aujourd'hui.",
+      "expiryTooFar": "Un lien d'invitation est valable {days} jours au plus.",
+      "maxUses": "Le maximum doit être au moins 1."
+    },
+    "invalidHint": "Plus personne ne peut rejoindre via ce lien : la personne qui l'a créé ne peut plus inviter, ou le groupe n'est plus actif. Créez un nouveau lien si nécessaire."
+  },
+  "joinLink": {
+    "loading": "Chargement de l'invitation...",
+    "invitedTo": "Vous êtes invité·e à rejoindre :",
+    "targetGroup": "{group} ({organization})",
+    "role": "Rôle",
+    "groupRole": "Rôle dans le groupe",
+    "validUntil": "Valable jusqu'au",
+    "signedInAs": "Vous êtes connecté·e en tant que {email}. Vos adhésions existantes restent inchangées.",
+    "join": "Rejoindre",
+    "joining": "Adhésion...",
+    "createAccount": "Créer un compte et rejoindre",
+    "haveAccount": "Vous avez déjà un compte ?",
+    "login": "Se connecter et rejoindre",
+    "joinedTitle": "Bienvenue dans {target} !",
+    "joinedText": "Vous êtes maintenant membre. Vos adhésions existantes restent inchangées.",
+    "alreadyMemberTitle": "Vous êtes déjà membre de {target}",
+    "alreadyMemberText": "Votre adhésion et votre rôle restent inchangés.",
+    "toDashboard": "Aller au tableau de bord",
+    "home": "Aller à la page d'accueil",
+    "membershipRemoved": "Votre adhésion a été terminée par l'administration. Un lien d'invitation ne la rétablit pas ; veuillez contacter l'administration de l'organisation.",
+    "rateLimited": "Trop de tentatives. Veuillez patienter un moment puis réessayer.",
+    "joinFailed": "L'adhésion n'a pas fonctionné. Veuillez réessayer.",
+    "loadFailedTitle": "Invitation inaccessible",
+    "loadFailedText": "L'invitation n'a pas pu être chargée pour le moment. Veuillez réessayer plus tard.",
+    "unavailable": {
+      "invalid": {
+        "title": "Lien d'invitation non valide",
+        "text": "Ce lien d'invitation n'est pas valide. Demandez un nouveau lien à la personne qui l'a partagé."
+      },
+      "expired": {
+        "title": "Lien d'invitation expiré",
+        "text": "Ce lien d'invitation a expiré. Demandez un nouveau lien à la personne qui l'a partagé."
+      },
+      "revoked": {
+        "title": "Lien d'invitation révoqué",
+        "text": "Ce lien d'invitation a été révoqué et ne peut plus être utilisé. Demandez un nouveau lien à la personne qui l'a partagé."
+      },
+      "used_up": {
+        "title": "Lien d'invitation épuisé",
+        "text": "Le nombre prévu de personnes a déjà rejoint via ce lien d'invitation. Demandez un nouveau lien à la personne qui l'a partagé."
+      }
+    }
   }
 }

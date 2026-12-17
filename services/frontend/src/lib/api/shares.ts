@@ -1,7 +1,7 @@
 /**
  * Project share links + participants — generic CRUD client for the platform
  * share endpoints (`routers/projects/shares.py`). A share link is a
- * password-protected invitation to a project; joiners become participants
+ * project invitation, optionally password-protected; joiners become participants
  * (consented `ProjectShareMember` rows). Used by the expert project page and
  * the extended student surface alike.
  */
@@ -16,11 +16,19 @@ export interface ShareLink {
   max_uses: number | null
   revoked_at: string | null
   is_listed: boolean
+  /** Off: anyone holding the link joins without a password. */
+  password_required: boolean
   created_at: string
 }
 
 export interface ShareCreateRequest {
-  password: string
+  /** Needed while `password_required` is on; ignored when it is off. */
+  password?: string
+  /**
+   * Omitted: on exactly when a password is given, so a new link needs no
+   * password unless one is set.
+   */
+  password_required?: boolean
   expires_at?: string | null
   max_uses?: number | null
   /** Opt in to the student discovery directory (student-created kinds only). */
@@ -29,6 +37,8 @@ export interface ShareCreateRequest {
 
 export interface ShareUpdateRequest {
   password?: string
+  /** Switching it on needs a password (in this request or already set). */
+  password_required?: boolean
   expires_at?: string | null
   max_uses?: number | null
   is_listed?: boolean

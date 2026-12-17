@@ -17,6 +17,8 @@ export const publicRoutes = [
   // session; the token in the URL is the credential.
   '/accept-invitation', // Organization invitation acceptance
   '/shares', // Exam-share join page — invitees land here before logging in (Issue #35)
+  '/join', // Invite link / QR code landing page (/join/<token>): opened before
+  // signing in or signing up; the token in the URL is the credential.
   '/lti/error', // LTI launch errors: most failures (invalid token, disabled
   // registration, unavailable state store) abort BEFORE a session is minted,
   // so the explanation page must render unauthenticated (issue #61).

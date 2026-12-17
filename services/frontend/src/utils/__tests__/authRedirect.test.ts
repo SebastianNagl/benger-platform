@@ -42,6 +42,7 @@ describe('authRedirect', () => {
         '/confirm-email-change',
         '/accept-invitation',
         '/shares',
+        '/join',
         '/lti/error',
         '/lti/consent',
         '/lti/link-account',
@@ -53,7 +54,7 @@ describe('authRedirect', () => {
       ]
 
       expect(publicRoutes).toEqual(expectedRoutes)
-      expect(publicRoutes).toHaveLength(18)
+      expect(publicRoutes).toHaveLength(19)
     })
 
     it('keeps the LMS consent and linking pages public but the teacher pages protected', () => {

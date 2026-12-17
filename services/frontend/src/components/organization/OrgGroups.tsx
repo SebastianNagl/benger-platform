@@ -1,5 +1,6 @@
 'use client'
 
+import { InviteLinks } from '@/components/organization/InviteLinks'
 import {
   LmsMemberBadge,
   MemberEmail,
@@ -12,6 +13,7 @@ import {
 import { Alert } from '@/components/shared/Alert'
 import { Button } from '@/components/shared/Button'
 import { Card } from '@/components/shared/Card'
+import { Collapsible } from '@/components/shared/Collapsible'
 import { Input } from '@/components/shared/Input'
 import { ItemGroup } from '@/components/shared/ItemGroup'
 import {
@@ -573,6 +575,20 @@ export function OrgGroups({
                         )
                       }}
                     />
+                  )}
+
+                  {canManageMembersOf(selectedGroup) && (
+                    <Collapsible
+                      title={t('inviteLinks.title')}
+                      data-testid="group-invite-links"
+                    >
+                      <InviteLinks
+                        key={selectedGroup.id}
+                        organizationId={organizationId}
+                        groupId={selectedGroup.id}
+                        targetName={selectedGroup.name}
+                      />
+                    </Collapsible>
                   )}
 
                   {canManageMembersOf(selectedGroup) && (
