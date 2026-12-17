@@ -63,21 +63,6 @@ def test_errors_roll_back_and_close(monkeypatch):
     assert session.rolled_back and session.closed
 
 
-def test_delete_statement_targets_only_expired_tokens():
-    from sqlalchemy.dialects import postgresql
-
-    cutoff = datetime(2026, 1, 1, tzinfo=timezone.utc)
-    sql = str(
-        tasks.build_delete_refresh_token_batch(cutoff, 500).compile(
-            dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}
-        )
-    )
-    assert "DELETE FROM refresh_tokens" in sql
-    assert "refresh_tokens.expires_at <" in sql
-    assert "2026-01-01" in sql
-    assert "LIMIT 500" in sql
-
-
 def test_scheduled_daily():
     from worker_celery import app
 

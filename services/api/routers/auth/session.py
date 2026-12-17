@@ -449,9 +449,10 @@ def check_signup_availability(
     The registration form asks on its first page, so a taken address is
     reported before the optional research pages instead of after them.
     It tells nothing a sign-up attempt does not (``/signup`` refuses with
-    "Email already registered"); the per-IP limit bounds it like sign-up.
+    "Email already registered"), and it draws on the same per-IP sign-up
+    limit as ``/signup``, so checking is no cheaper than trying to sign up.
     """
-    auth_rate_limit.enforce_ip_limit(request, auth_rate_limit.SIGNUP_CHECK)
+    auth_rate_limit.enforce_ip_limit(request, auth_rate_limit.SIGNUP)
     username = (body.username or "").strip()
     email = (body.email or "").strip()
     return SignupAvailabilityResponse(

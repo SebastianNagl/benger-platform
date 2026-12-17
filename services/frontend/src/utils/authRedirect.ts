@@ -73,14 +73,18 @@ export const authRedirect = {
   /**
    * Where the login page's "create an account" link leads. From an invite
    * link's "sign in and join" (`next=/join/<token>`): the register page with
-   * that link, so the new account still joins it. From any other return
-   * path: the register page with it. Otherwise the plain register page.
+   * that link, so the new account still joins it. From a project share
+   * link (`next=/shares/<token>`): the register page returning to that
+   * share. Otherwise the plain register page.
    */
   registerHref: (nextUrl: string | null | undefined): string => {
     if (!nextUrl) return '/register'
     const invite = /^\/join\/([^/?#]+)\/?$/.exec(nextUrl)
     if (invite) return `/register?invite_link=${invite[1]}`
-    return `/register?next=${encodeURIComponent(nextUrl)}`
+    if (/^\/shares\/[^/?#]+\/?$/.test(nextUrl)) {
+      return `/register?next=${encodeURIComponent(nextUrl)}`
+    }
+    return '/register'
   },
 
   /**

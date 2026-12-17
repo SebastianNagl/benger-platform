@@ -717,12 +717,16 @@ describe('authRedirect.registerHref', () => {
     )
   })
 
-  it('passes any other return path on', () => {
-    expect(authRedirect.registerHref('/projects/p1?tab=x')).toBe(
-      '/register?next=%2Fprojects%2Fp1%3Ftab%3Dx',
+  it('returns to a project share link after sign-up', () => {
+    expect(authRedirect.registerHref('/shares/abc123')).toBe(
+      '/register?next=%2Fshares%2Fabc123',
     )
-    expect(authRedirect.registerHref('/join/a/b')).toBe(
-      '/register?next=%2Fjoin%2Fa%2Fb',
-    )
+  })
+
+  it('drops every other return path', () => {
+    expect(authRedirect.registerHref('/projects/p1?tab=x')).toBe('/register')
+    expect(authRedirect.registerHref('/join/a/b')).toBe('/register')
+    expect(authRedirect.registerHref('/shares/a/b')).toBe('/register')
+    expect(authRedirect.registerHref('/dashboard')).toBe('/register')
   })
 })

@@ -85,6 +85,23 @@ describe('LoginPage', () => {
       expect(registerLink).toHaveAttribute('href', '/register')
     })
 
+    it.each([
+      ['/login?next=%2Fshares%2Fshare-9', '/register?next=%2Fshares%2Fshare-9'],
+      ['/login?next=%2Fprojects%2Fp1', '/register'],
+    ])('leads "create an account" from %s to %s', async (url, href) => {
+      window.history.pushState({}, '', url)
+      try {
+        render(<LoginPage />)
+        await waitFor(() =>
+          expect(
+            screen.getByTestId('auth-login-register-link'),
+          ).toHaveAttribute('href', href),
+        )
+      } finally {
+        window.history.pushState({}, '', '/')
+      }
+    })
+
     it('keeps the invite link on "create an account" from "sign in and join"', async () => {
       window.history.pushState({}, '', '/login?next=%2Fjoin%2Ftok-123')
       try {

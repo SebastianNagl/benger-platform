@@ -964,7 +964,8 @@ class TestSignupAvailability:
             "email_taken": False,
         }
 
-    def test_limited_per_address(self, client, monkeypatch):
+    @staticmethod
+    def _limit_signups_to(monkeypatch, limit):
         import fakeredis
 
         from services import rate_limiter as rl
@@ -976,10 +977,63 @@ class TestSignupAvailability:
             "redis_client",
             fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True),
         )
-        monkeypatch.setenv("AUTH_IP_LIMIT_SIGNUP_CHECK", "1")
+        monkeypatch.setenv("AUTH_IP_LIMIT_SIGNUP", str(limit))
+
+    @staticmethod
+    def _signup(client, test_db, headers):
+        taken = _make_user(test_db)
+        return client.post(
+            "/api/auth/signup",
+            json={
+                "username": f"user_{uuid.uuid4().hex[:8]}",
+                "email": taken.email,
+                "name": "Neue Person",
+                "password": "secure123password",
+                "legal_expertise_level": "layperson",
+                "german_proficiency": "native",
+            },
+            headers=headers,
+        )
+
+    def test_limited_per_address(self, client, monkeypatch):
+        self._limit_signups_to(monkeypatch, 1)
         headers = {"X-Forwarded-For": "198.51.100.21"}
         body = {"email": "someone@example.com"}
         assert client.post("/api/auth/signup/check", json=body, headers=headers).status_code == 200
         resp = client.post("/api/auth/signup/check", json=body, headers=headers)
         assert resp.status_code == 429
         assert resp.json()["detail"]["code"] == "rate_limited"
+
+    def test_check_refused_once_signups_used_the_address_limit(
+        self, client, test_db, monkeypatch
+    ):
+        self._limit_signups_to(monkeypatch, 2)
+        headers = {"X-Forwarded-For": "198.51.100.22"}
+        assert self._signup(client, test_db, headers).status_code == 400
+        assert self._signup(client, test_db, headers).status_code == 400
+        resp = client.post(
+            "/api/auth/signup/check", json={"email": "someone@example.com"}, headers=headers
+        )
+        assert resp.status_code == 429
+        assert resp.json()["detail"]["code"] == "rate_limited"
+
+    def test_signup_refused_once_checks_used_the_address_limit(
+        self, client, test_db, monkeypatch
+    ):
+        self._limit_signups_to(monkeypatch, 2)
+        headers = {"X-Forwarded-For": "198.51.100.23"}
+        body = {"email": "someone@example.com"}
+        assert client.post("/api/auth/signup/check", json=body, headers=headers).status_code == 200
+        assert client.post("/api/auth/signup/check", json=body, headers=headers).status_code == 200
+        resp = self._signup(client, test_db, headers)
+        assert resp.status_code == 429
+        assert resp.json()["detail"]["code"] == "rate_limited"
+
+    def test_check_and_signup_draw_down_one_limit(self, client, test_db, monkeypatch):
+        self._limit_signups_to(monkeypatch, 2)
+        headers = {"X-Forwarded-For": "198.51.100.24"}
+        body = {"email": "someone@example.com"}
+        assert client.post("/api/auth/signup/check", json=body, headers=headers).status_code == 200
+        assert self._signup(client, test_db, headers).status_code == 400
+        assert client.post("/api/auth/signup/check", json=body, headers=headers).status_code == 429
+        assert self._signup(client, test_db, headers).status_code == 429
