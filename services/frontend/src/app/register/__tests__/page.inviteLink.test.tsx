@@ -113,6 +113,10 @@ describe('RegisterPage - invite link sign-up', () => {
       ),
     ).toBeInTheDocument()
     expect(mockLookup).toHaveBeenCalledWith('tok-9')
+    expect(screen.getByTestId('auth-register-login-link')).toHaveAttribute(
+      'href',
+      '/login?next=%2Fjoin%2Ftok-9',
+    )
 
     await submit(user)
     await waitFor(() => expect(mockSignup).toHaveBeenCalled())

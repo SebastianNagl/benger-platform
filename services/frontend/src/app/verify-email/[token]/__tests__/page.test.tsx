@@ -164,10 +164,12 @@ describe('VerifyTokenPage', () => {
         expect(
           screen.getByText('emailVerification.verified'),
         ).toBeInTheDocument()
-        expect(
-          screen.getByText('Email verified successfully'),
-        ).toBeInTheDocument()
       })
+      // The API's English success text is not repeated under the
+      // localized title and description.
+      expect(
+        screen.queryByText('Email verified successfully'),
+      ).not.toBeInTheDocument()
     })
 
     it('should use fallback message when message missing', async () => {
@@ -649,7 +651,7 @@ describe('VerifyTokenPage', () => {
   })
 
   describe('Alert Styling', () => {
-    it('should have success styling for verified state', async () => {
+    it('shows no alert box for a successful verification', async () => {
       ;(global.fetch as jest.Mock).mockResolvedValueOnce({
         ok: true,
         json: async () => ({
@@ -661,11 +663,11 @@ describe('VerifyTokenPage', () => {
       render(<VerifyTokenPage params={mockParams('test-token')} />)
 
       await waitFor(() => {
-        // The shared Alert wraps its text in icon/content divs; the
-        // bordered container is the alert itself.
-        const alert = screen.getByText('Verified').closest('div.border')
-        expect(alert).toHaveClass('border-emerald-200', 'bg-emerald-50')
+        expect(
+          screen.getByText('emailVerification.verified'),
+        ).toBeInTheDocument()
       })
+      expect(screen.queryByText('Verified')).not.toBeInTheDocument()
     })
 
     it('should have error styling for failed state', async () => {

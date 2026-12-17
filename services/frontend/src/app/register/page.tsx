@@ -1054,7 +1054,12 @@ export default function RegisterPage() {
             </h1>
             <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">
               <Link
-                href="/login"
+                href={
+                  // From an invite link, signing in returns to it.
+                  inviteLinkToken
+                    ? `/login?next=${encodeURIComponent(`/join/${inviteLinkToken}`)}`
+                    : '/login'
+                }
                 className="font-medium text-emerald-600 hover:text-emerald-500 dark:text-emerald-400 dark:hover:text-emerald-300"
                 data-testid="auth-register-login-link"
               >
