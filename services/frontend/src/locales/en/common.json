@@ -10457,9 +10457,9 @@
         "title": "Organizations, groups and access",
         "intro": "Users can belong to several **organizations**, each time with one of the roles admin, contributor and annotator. **Groups** (e.g. chairs) split an organization further: project attachments and API keys can be restricted to a group. Every group membership carries its own role, independent of the organization role: on a group project the group role decides, on organization-wide projects the organization role. Org admins are admin in every group; group admins manage their group without organization-wide rights.",
         "bullets": [
-          "Project visibility: private, organization (optionally one group) or public; plus password-protected share links and a directory (*Discover*) for students. Whoever joins via link or directory gets the narrow participant tier without reference data.",
+          "Project visibility: private, organization (optionally one group) or public; plus share links (password optional per link) and a directory (*Discover*) for students. Whoever joins via link or directory gets the narrow participant tier without reference data.",
           "API keys are stored encrypted. Resolution per call: if the organization provides keys it pays (group key before organization key), otherwise the personal key. Custom models (BYOM) always use the calling user’s key. On exams linked to a learning platform, the connection’s organization pays for the AI grading of its students from the learning platform and of its staff. Without its key, no grading runs.",
-          "Invitations by email with a token valid for three months, optionally group-scoped with a group role (existing members are added to the group directly); notifications in-app and by email (SendGrid) with quiet hours and digests."
+          "Invitations by email with a token valid for three months, optionally group-scoped with a group role (existing members are added to the group directly), and invite links with QR code for an organization or group, with role, expiry date and optional join limit; notifications in-app and by email (SendGrid) with quiet hours and digests."
         ]
       },
       "integrations": {
