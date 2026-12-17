@@ -5978,6 +5978,70 @@ def cleanup_api_key_usage_events(self, retention_days: Optional[int] = None):
         db.close()
 
 
+#: Rows per DELETE statement of the session token retention task.
+REFRESH_TOKEN_CLEANUP_BATCH = 10000
+#: An expired refresh token is kept this long, then deleted with the browser
+#: and client address it recorded. A rotated token is only needed to spot its
+#: reuse while it could still be presented, i.e. until it expires.
+REFRESH_TOKEN_KEEP_AFTER_EXPIRY_DAYS = 1
+
+
+def build_delete_refresh_token_batch(cutoff, batch_size: int):
+    """One bounded DELETE of refresh tokens that expired before ``cutoff``."""
+    from sqlalchemy import delete, select
+
+    from models import RefreshToken
+
+    victims = (
+        select(RefreshToken.id)
+        .where(RefreshToken.expires_at < cutoff)
+        .order_by(RefreshToken.expires_at)
+        .limit(batch_size)
+        .scalar_subquery()
+    )
+    return delete(RefreshToken).where(RefreshToken.id.in_(victims))
+
+
+@app.task(name="tasks.cleanup_expired_refresh_tokens", bind=True)
+def cleanup_expired_refresh_tokens(self):
+    """Daily retention for ``refresh_tokens`` (sign-in sessions).
+
+    Each row records the browser and the client address of a session. An
+    expired one can no longer sign anybody in, so it is deleted a day after
+    its expiry (``REFRESH_TOKEN_KEEP_AFTER_EXPIRY_DAYS``), in batches of
+    ``REFRESH_TOKEN_CLEANUP_BATCH``, committing after each batch. Before this
+    task existed nothing deleted them.
+    """
+    from datetime import datetime as _dt
+    from datetime import timedelta, timezone
+
+    cutoff = _dt.now(timezone.utc) - timedelta(days=REFRESH_TOKEN_KEEP_AFTER_EXPIRY_DAYS)
+    db = SessionLocal()
+    deleted = 0
+    try:
+        while True:
+            result = db.execute(
+                build_delete_refresh_token_batch(cutoff, REFRESH_TOKEN_CLEANUP_BATCH)
+            )
+            db.commit()
+            count = result.rowcount or 0
+            deleted += count
+            if count < REFRESH_TOKEN_CLEANUP_BATCH:
+                break
+        logger.info(
+            "cleanup_expired_refresh_tokens: deleted %d token(s) expired before %s",
+            deleted,
+            cutoff,
+        )
+        return {"deleted": deleted, "cutoff": cutoff.isoformat()}
+    except Exception as e:
+        db.rollback()
+        logger.error(f"cleanup_expired_refresh_tokens failed: {e}")
+        raise
+    finally:
+        db.close()
+
+
 @app.task(name="tasks.reap_orphaned_evaluation_runs", bind=True)
 def reap_orphaned_evaluation_runs(self) -> Dict[str, Any]:
     """Fail batch runs whose orchestrator was killed before it dispatched.

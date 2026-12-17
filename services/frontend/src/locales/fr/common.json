@@ -2606,7 +2606,12 @@
       "loginNow": "Se connecter maintenant"
     },
     "emailTaken": "Un compte existe déjà avec cette adresse e-mail. S'il s'agit du vôtre, réinitialisez son mot de passe : cela confirme aussi l'adresse et vous permet d'y accéder à nouveau.",
-    "emailTakenResetPassword": "Réinitialiser le mot de passe"
+    "usernameTaken": "Ce nom d'utilisateur est déjà pris. Veuillez en choisir un autre.",
+    "emailTakenResetPassword": "Réinitialiser le mot de passe",
+    "inviteLinkNotice": "Vous rejoignez {target} dès que vous avez confirmé votre adresse e-mail.",
+    "inviteLinkNoticeGeneric": "Vous rejoignez via un lien d'invitation dès que vous avez confirmé votre adresse e-mail.",
+    "inviteLinkEmailTaken": "Un compte existe déjà avec cette adresse e-mail. Connectez-vous avec ce compte et rejoignez via le lien : votre compte est complété, aucun second compte n'est créé.",
+    "inviteLinkLogin": "Se connecter et rejoindre"
   },
   "dataManagement": {
     "title": "Gestion des données",
@@ -5443,6 +5448,8 @@
       "accountDataText": "Lors de la création d'un compte sur notre plateforme, nous collectons et traitons votre nom, votre adresse e-mail, votre nom d'utilisateur et votre mot de passe. Ces données sont nécessaires à la création du compte, à l'authentification et à la fourniture de nos services. La base juridique de ce traitement est l'art. 6, par. 1, point b) du RGPD (exécution du contrat).",
       "usageData": "Données d'utilisation",
       "usageDataText": "Nous collectons automatiquement certaines informations lors de l'utilisation de notre site web, notamment votre adresse IP, le type de navigateur, le système d'exploitation, les heures d'accès et les pages consultées. Ces données nous aident à maintenir et à améliorer notre service. La base juridique est l'art. 6, par. 1, point f) du RGPD (intérêts légitimes).",
+      "securityLogs": "Sécurité et protection contre les abus",
+      "securityLogsText": "Pour chaque session de connexion, nous enregistrons le navigateur utilisé et l'adresse IP depuis laquelle vous vous êtes connecté·e, afin de détecter et d'examiner les accès abusifs à votre compte. Nous supprimons ces informations un jour après l'expiration de la session, et au plus tard avec votre compte. Pour les requêtes effectuées avec une clé d'accès, nous enregistrons l'heure, la fonction appelée, l'adresse IP et l'identifiant du navigateur pendant 400 jours au maximum ; lorsque votre compte est supprimé, nous en retirons immédiatement l'adresse IP et l'identifiant du navigateur. Pour nous protéger contre des attaques telles que la devinette de mots de passe, nous comptons brièvement, par adresse IP et par compte, les connexions, les inscriptions, les envois d'e-mails, les consultations de liens d'invitation et de partage et les adhésions via des liens d'invitation. Ces compteurs contiennent l'adresse IP ou une empreinte irréversible du compte et expirent au bout d'une heure au plus. Pour qu'aucun compte ne puisse surcharger le service, nous comptons en outre certaines actions des comptes connectés, comme le téléversement de fichiers d'import, les adhésions via des liens de partage, les signalements de problèmes et les requêtes effectuées avec un jeton de session, par compte sous son identifiant interne. Ces compteurs expirent au bout de 24 heures au plus, y compris lorsque le compte est supprimé avant. Lorsque vous rejoignez une organisation via un lien d'invitation, le lien enregistre votre adhésion et sa date (sans votre adresse IP), afin que l'administration de l'organisation puisse savoir qui a rejoint via quel lien ; cette mention est supprimée avec le lien, l'organisation ou votre compte. La base juridique est l'art. 6, par. 1, point f) du RGPD (intérêt légitime à un fonctionnement sûr et exempt d'abus).",
       "apiKeys": "Clés API",
       "apiKeysText": "Si vous enregistrez des clés API de fournisseurs de LLM dans votre compte, celles-ci sont chiffrées et stockées de manière sécurisée sur nos serveurs. Nous n'avons pas accès à vos clés API en clair. Ce traitement repose sur l'art. 6, par. 1, point b) du RGPD (exécution du contrat).",
       "lmsData": "Connexion aux plateformes d'apprentissage (Moodle, ILIAS, OpenOlat)",
@@ -6356,6 +6363,8 @@
     "checkInbox": "Consultez votre boîte de réception",
     "checkInboxDescription": "Cliquez sur le lien de l'e-mail pour vérifier votre compte",
     "registrationSuccess": "Inscription réussie ! Veuillez consulter vos e-mails pour trouver le lien de vérification.",
+    "inviteLinkPending": "Dès que vous aurez confirmé votre adresse e-mail, vous rejoindrez {target}.",
+    "shareLinkPending": "Une fois votre adresse e-mail confirmée et après vous être connecté(e), vous revenez à « {title} » et pouvez le rejoindre.",
     "verifyEmailRequired": "Veuillez vérifier votre adresse e-mail pour continuer.",
     "noToken": "Aucun jeton de vérification fourni",
     "emailLabel": "E-mail :",
@@ -6367,6 +6376,7 @@
     "verifying": "Vérification de votre adresse e-mail...",
     "verified": "Adresse e-mail vérifiée !",
     "verifiedDescription": "Votre adresse e-mail a été vérifiée avec succès",
+    "inviteLinkJoined": "Vous êtes maintenant membre de {target}.",
     "continue": "Continuer vers le tableau de bord",
     "expired": "Lien de vérification expiré",
     "expiredDescription": "Ce lien de vérification a expiré. Veuillez en demander un nouveau.",
@@ -7857,6 +7867,12 @@
       "confirm": "Appliquer",
       "cancel": "Annuler",
       "runningExam": "La fenêtre d'accès est ouverte en ce moment : la modification s'applique immédiatement à un examen en cours."
+    },
+    "qrCode": {
+      "alt": "Code QR du lien",
+      "downloadPng": "Télécharger en PNG",
+      "downloadSvg": "Télécharger en SVG",
+      "failed": "Le code QR n'a pas pu être créé."
     }
   },
   "layout": {
@@ -10440,9 +10456,9 @@
         "title": "Organisations, groupes et accès",
         "intro": "Un utilisateur peut appartenir à plusieurs **organisations**, chaque fois avec l'un des rôles administrateur, contributeur et annotateur. Les **groupes** (par exemple des chaires) subdivisent une organisation : l'attribution de projets et les clés API peuvent être limitées à un groupe. Chaque appartenance à un groupe a son propre rôle, indépendant du rôle dans l'organisation : sur un projet de groupe, c'est le rôle dans le groupe qui compte, sur les projets de toute l'organisation, le rôle dans l'organisation. Les administrateurs de l'organisation sont administrateurs de chaque groupe ; les administrateurs de groupe gèrent leur groupe sans droits sur toute l'organisation.",
         "bullets": [
-          "Visibilité des projets : privée, organisation (éventuellement un seul groupe) ou publique ; en plus, des liens de partage protégés par mot de passe et un annuaire (*Découvrir*) pour les étudiants. Qui rejoint via un lien ou l'annuaire obtient le niveau restreint de participant, sans données de référence.",
+          "Visibilité des projets : privée, organisation (éventuellement un seul groupe) ou publique ; en plus, des liens de partage (mot de passe facultatif par lien) et un annuaire (*Découvrir*) pour les étudiants. Qui rejoint via un lien ou l'annuaire obtient le niveau restreint de participant, sans données de référence.",
           "Les clés API sont stockées chiffrées. Résolution à chaque appel : si l'organisation fournit des clés, elle paie (clé du groupe avant clé de l'organisation), sinon la clé personnelle s'applique. Les modèles personnalisés (BYOM) utilisent toujours la clé de l'utilisateur appelant. Pour les examens liés à une plateforme d'apprentissage, l'organisation de la connexion paie la correction par IA de ses étudiants venant de la plateforme d'apprentissage et de son personnel. Sans sa clé, aucune correction n'a lieu.",
-          "Invitations par e-mail avec un jeton valable trois mois, éventuellement limitées à un groupe avec un rôle dans le groupe (les membres existants sont ajoutés directement au groupe) ; notifications dans l'application et par e-mail (SendGrid) avec heures de silence et récapitulatifs."
+          "Invitations par e-mail avec un jeton valable trois mois, éventuellement limitées à un groupe avec un rôle dans le groupe (les membres existants sont ajoutés directement au groupe), ainsi que des liens d'invitation avec code QR pour une organisation ou un groupe, avec rôle, date d'expiration et nombre maximal d'adhésions facultatif ; notifications dans l'application et par e-mail (SendGrid) avec heures de silence et récapitulatifs."
         ]
       },
       "integrations": {
@@ -11153,5 +11169,108 @@
     "sourceUnknown": "Grille d'évaluation",
     "sameSheet": "Même grille d'évaluation",
     "crossSheet": "Grilles d'évaluation différentes"
+  },
+  "inviteLinks": {
+    "title": "Liens d'invitation et codes QR",
+    "description": "Avec un lien d'invitation ou son code QR, les personnes rejoignent l'organisation elles-mêmes jusqu'à la date choisie. Les personnes sans compte en créent un et deviennent membres après avoir confirmé leur adresse e-mail.",
+    "groupDescription": "Avec un lien d'invitation ou son code QR, les personnes rejoignent ce groupe elles-mêmes jusqu'à la date choisie. Les nouveaux membres rejoignent l'organisation avec le rôle Annotateur.",
+    "createTitle": "Créer un nouveau lien d'invitation",
+    "labelField": "Nom (facultatif)",
+    "labelPlaceholder": "p. ex. cours du semestre d'hiver",
+    "roleField": "Rôle dans l'organisation",
+    "groupRoleField": "Rôle dans le groupe",
+    "expiresField": "Valable jusqu'au",
+    "noExpiryField": "Pas de date d'expiration",
+    "maxUsesField": "Nombre maximal d'adhésions (facultatif)",
+    "maxUsesPlaceholder": "illimité",
+    "adminRoleWarning": "Toute personne disposant de ce lien devient administratrice. Ne le partagez qu’avec les personnes à qui vous voulez donner ces droits.",
+    "create": "Créer le lien",
+    "creating": "Création...",
+    "created": "Lien d'invitation créé.",
+    "revoked": "Lien d'invitation révoqué.",
+    "loading": "Chargement des liens d'invitation...",
+    "noActive": "Il n'y a aucun lien d'invitation actif.",
+    "ended": "Liens terminés",
+    "unnamed": "Lien d'invitation",
+    "grantsRole": "Rôle : {role}",
+    "grantsGroup": "Groupe : {group}",
+    "grantsGroupRole": "Rôle dans le groupe : {role}",
+    "grantsOrgRole": "Rôle dans l'organisation : {role}",
+    "validUntil": "valable jusqu'au {date}",
+    "noExpiry": "sans date d'expiration",
+    "uses": "{count} adhésions",
+    "usesOne": "1 adhésion",
+    "usesOf": "{count} sur {max} adhésions",
+    "pending": "{count} personnes en attente de confirmation de leur adresse e-mail",
+    "pendingOne": "1 personne en attente de confirmation de son adresse e-mail",
+    "createdBy": "créé par {name}",
+    "copy": "Copier le lien",
+    "copied": "Copié",
+    "showQr": "Code QR",
+    "hideQr": "Masquer le code QR",
+    "revoke": "Révoquer",
+    "revokeConfirm": "Vraiment révoquer",
+    "status": {
+      "active": "Actif",
+      "expired": "Expiré",
+      "revoked": "Révoqué",
+      "used_up": "Épuisé",
+      "invalid": "Non valide"
+    },
+    "errors": {
+      "loadFailed": "Les liens d'invitation n'ont pas pu être chargés.",
+      "createFailed": "Le lien d'invitation n'a pas pu être créé.",
+      "revokeFailed": "Le lien d'invitation n'a pas pu être révoqué.",
+      "copyFailed": "Le lien n'a pas pu être copié. Sélectionnez-le et copiez-le à la main.",
+      "expiry": "Choisissez une date d'expiration à partir de demain, ou « Pas de date d'expiration ».",
+      "maxUses": "Le maximum doit être compris entre 1 et {max}."
+    },
+    "invalidHint": "Plus personne ne peut rejoindre via ce lien : la personne qui l'a créé ne peut plus inviter, ou le groupe n'est plus actif. Créez un nouveau lien si nécessaire."
+  },
+  "joinLink": {
+    "loading": "Chargement de l'invitation...",
+    "invitedTo": "Vous êtes invité·e à rejoindre :",
+    "targetGroup": "{group} ({organization})",
+    "role": "Rôle",
+    "groupRole": "Rôle dans le groupe",
+    "orgRole": "Rôle dans l'organisation",
+    "validUntil": "Valable jusqu'au",
+    "validity": "Validité",
+    "noExpiry": "Sans date d'expiration",
+    "signedInAs": "Vous êtes connecté·e en tant que {email}. Vos adhésions existantes restent inchangées.",
+    "join": "Rejoindre",
+    "joining": "Adhésion...",
+    "createAccount": "Créer un compte et rejoindre",
+    "haveAccount": "Vous avez déjà un compte ?",
+    "login": "Se connecter et rejoindre",
+    "joinedTitle": "Bienvenue dans {target} !",
+    "joinedText": "Vous êtes maintenant membre. Vos adhésions existantes restent inchangées.",
+    "alreadyMemberTitle": "Vous êtes déjà membre de {target}",
+    "alreadyMemberText": "Votre adhésion et votre rôle restent inchangés.",
+    "toDashboard": "Aller au tableau de bord",
+    "home": "Aller à la page d'accueil",
+    "membershipRemoved": "Votre adhésion a été terminée par l'administration. Un lien d'invitation ne la rétablit pas ; veuillez contacter l'administration de l'organisation.",
+    "rateLimited": "Trop de tentatives. Veuillez réessayer plus tard.",
+    "joinFailed": "L'adhésion n'a pas fonctionné. Veuillez réessayer.",
+    "loadFailedTitle": "Invitation inaccessible",
+    "loadFailedText": "L'invitation n'a pas pu être chargée pour le moment. Veuillez réessayer plus tard.",
+    "unavailable": {
+      "invalid": {
+        "title": "Lien d'invitation non valide",
+        "text": "Ce lien d'invitation n'est pas valide. Demandez un nouveau lien à la personne qui l'a partagé."
+      },
+      "expired": {
+        "title": "Lien d'invitation expiré",
+        "text": "Ce lien d'invitation a expiré. Demandez un nouveau lien à la personne qui l'a partagé."
+      },
+      "revoked": {
+        "title": "Lien d'invitation révoqué",
+        "text": "Ce lien d'invitation a été révoqué et ne peut plus être utilisé. Demandez un nouveau lien à la personne qui l'a partagé."
+      },
+      "used_up": {
+        "title": "Lien d'invitation épuisé",
+        "text": "Le nombre prévu de personnes a déjà rejoint via ce lien d'invitation. Demandez un nouveau lien à la personne qui l'a partagé."
+      }
+    }
   }
 }

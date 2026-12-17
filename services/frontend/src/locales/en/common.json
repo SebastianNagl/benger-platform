@@ -2606,7 +2606,12 @@
       "loginNow": "Sign in now"
     },
     "emailTaken": "An account with this email address already exists. If it is yours, reset its password: that also confirms the address and gets you back in.",
-    "emailTakenResetPassword": "Reset password"
+    "usernameTaken": "This username is already taken. Please choose another one.",
+    "emailTakenResetPassword": "Reset password",
+    "inviteLinkNotice": "You join {target} once you have confirmed your email address.",
+    "inviteLinkNoticeGeneric": "You join through an invite link once you have confirmed your email address.",
+    "inviteLinkEmailTaken": "There is already an account with this email address. Sign in with it and join through the link: your account is extended, no second one is created.",
+    "inviteLinkLogin": "Sign in and join"
   },
   "dataManagement": {
     "title": "Data Management",
@@ -5443,6 +5448,8 @@
       "accountDataText": "When you create an account on our platform, we collect and process your name, email address, username, and password. This data is necessary for account creation, authentication, and providing access to our services. The legal basis for this processing is Article 6(1)(b) GDPR (performance of a contract).",
       "usageData": "Usage Data",
       "usageDataText": "We automatically collect certain information when you use our website, including your IP address, browser type, operating system, access times, and pages visited. This data helps us maintain and improve our service. The legal basis is Article 6(1)(f) GDPR (legitimate interests).",
+      "securityLogs": "Security and protection against misuse",
+      "securityLogsText": "For each sign-in session we store which browser you used and the IP address you signed in from, so that we can detect and investigate misuse of your account. We delete this information one day after the session expires, and at the latest with your account. For requests made with an access key we store the time, the function called, the IP address and the browser identifier for at most 400 days; when your account is deleted, we remove the IP address and browser identifier from them at once. To protect against attacks such as password guessing, we briefly count sign-ins, registrations, emails sent, views of invite and share links and joins through invite links per IP address and per account. These counters hold the IP address or an irreversible hash of the account and expire after one hour at most. So that no single account can overload the service, we also count some actions of signed-in accounts, such as uploading import files, joins through share links, problem reports and requests made with a session token, per account under its internal identifier. These counters expire after 24 hours at most, also when the account is deleted before then. When you join through an invite link, the link records that you joined and when (without your IP address), so that the organization's administrators can see who joined through which link; this record is deleted with the link, the organization or your account. The legal basis is Art. 6(1)(f) GDPR (legitimate interest in secure operation free of misuse).",
       "apiKeys": "API Keys",
       "apiKeysText": "If you store API keys for LLM providers in your account, these are encrypted and stored securely on our servers. We do not have access to your unencrypted API keys. This processing is based on Article 6(1)(b) GDPR (performance of a contract).",
       "lmsData": "Learning Platform Integration (Moodle, ILIAS, OpenOlat)",
@@ -6363,6 +6370,8 @@
     "checkInbox": "Check your inbox",
     "checkInboxDescription": "Click the link in the email to verify your account",
     "registrationSuccess": "Registration successful! Please check your email for a verification link.",
+    "inviteLinkPending": "Once you confirm your email address, you join {target}.",
+    "shareLinkPending": "Once you have confirmed your email address and signed in, you come back to \"{title}\" and can join it there.",
     "verifyEmailRequired": "Please verify your email address to continue.",
     "noToken": "No verification token provided",
     "emailLabel": "Email:",
@@ -6374,6 +6383,7 @@
     "verifying": "Verifying your email...",
     "verified": "Email Verified!",
     "verifiedDescription": "Your email has been successfully verified",
+    "inviteLinkJoined": "You are now a member of {target}.",
     "continue": "Continue to Dashboard",
     "expired": "Verification Link Expired",
     "expiredDescription": "This verification link has expired. Please request a new one.",
@@ -7750,6 +7760,12 @@
       "confirm": "Apply",
       "cancel": "Cancel",
       "runningExam": "The access window is open right now: the change applies to a running exam at once."
+    },
+    "qrCode": {
+      "alt": "QR code of the link",
+      "downloadPng": "Download PNG",
+      "downloadSvg": "Download SVG",
+      "failed": "The QR code could not be created."
     }
   },
   "evaluations": {
@@ -10447,9 +10463,9 @@
         "title": "Organizations, groups and access",
         "intro": "Users can belong to several **organizations**, each time with one of the roles admin, contributor and annotator. **Groups** (e.g. chairs) split an organization further: project attachments and API keys can be restricted to a group. Every group membership carries its own role, independent of the organization role: on a group project the group role decides, on organization-wide projects the organization role. Org admins are admin in every group; group admins manage their group without organization-wide rights.",
         "bullets": [
-          "Project visibility: private, organization (optionally one group) or public; plus password-protected share links and a directory (*Discover*) for students. Whoever joins via link or directory gets the narrow participant tier without reference data.",
+          "Project visibility: private, organization (optionally one group) or public; plus share links (password optional per link) and a directory (*Discover*) for students. Whoever joins via link or directory gets the narrow participant tier without reference data.",
           "API keys are stored encrypted. Resolution per call: if the organization provides keys it pays (group key before organization key), otherwise the personal key. Custom models (BYOM) always use the calling user’s key. On exams linked to a learning platform, the connection’s organization pays for the AI grading of its students from the learning platform and of its staff. Without its key, no grading runs.",
-          "Invitations by email with a token valid for three months, optionally group-scoped with a group role (existing members are added to the group directly); notifications in-app and by email (SendGrid) with quiet hours and digests."
+          "Invitations by email with a token valid for three months, optionally group-scoped with a group role (existing members are added to the group directly), and invite links with QR code for an organization or group, with role, expiry date and optional join limit; notifications in-app and by email (SendGrid) with quiet hours and digests."
         ]
       },
       "integrations": {
@@ -11160,5 +11176,108 @@
     "sourceUnknown": "Grading sheet",
     "sameSheet": "Same grading sheet",
     "crossSheet": "Different grading sheets"
+  },
+  "inviteLinks": {
+    "title": "Invite links and QR codes",
+    "description": "With an invite link or its QR code, people join the organization on their own until the chosen date. People without an account create one and become members once they confirm their email address.",
+    "groupDescription": "With an invite link or its QR code, people join this group on their own until the chosen date. New members join the organization with the role Annotator.",
+    "createTitle": "Create a new invite link",
+    "labelField": "Name (optional)",
+    "labelPlaceholder": "e.g. winter term lecture",
+    "roleField": "Role in the organization",
+    "groupRoleField": "Role in the group",
+    "expiresField": "Valid until",
+    "noExpiryField": "No expiry date",
+    "maxUsesField": "Maximum number of joins (optional)",
+    "maxUsesPlaceholder": "unlimited",
+    "adminRoleWarning": "Everyone with this link becomes an admin. Only share it with people you want to give these rights.",
+    "create": "Create link",
+    "creating": "Creating...",
+    "created": "Invite link created.",
+    "revoked": "Invite link revoked.",
+    "loading": "Loading invite links...",
+    "noActive": "There is no active invite link.",
+    "ended": "Ended links",
+    "unnamed": "Invite link",
+    "grantsRole": "Role: {role}",
+    "grantsGroup": "Group: {group}",
+    "grantsGroupRole": "Role in the group: {role}",
+    "grantsOrgRole": "Role in the organization: {role}",
+    "validUntil": "valid until {date}",
+    "noExpiry": "no expiry date",
+    "uses": "{count} joins",
+    "usesOne": "1 join",
+    "usesOf": "{count} of {max} joins",
+    "pending": "{count} people waiting to confirm their email address",
+    "pendingOne": "1 person waiting to confirm their email address",
+    "createdBy": "created by {name}",
+    "copy": "Copy link",
+    "copied": "Copied",
+    "showQr": "QR code",
+    "hideQr": "Hide QR code",
+    "revoke": "Revoke",
+    "revokeConfirm": "Really revoke",
+    "status": {
+      "active": "Active",
+      "expired": "Expired",
+      "revoked": "Revoked",
+      "used_up": "Used up",
+      "invalid": "Invalid"
+    },
+    "errors": {
+      "loadFailed": "The invite links could not be loaded.",
+      "createFailed": "The invite link could not be created.",
+      "revokeFailed": "The invite link could not be revoked.",
+      "copyFailed": "The link could not be copied. Select it and copy it by hand.",
+      "expiry": "Choose an expiry date from tomorrow on, or \"No expiry date\".",
+      "maxUses": "The maximum must be between 1 and {max}."
+    },
+    "invalidHint": "Nobody can join through this link any more: the person who created it may no longer invite, or the group is no longer active. Create a new link if needed."
+  },
+  "joinLink": {
+    "loading": "Loading invitation...",
+    "invitedTo": "You are invited to join:",
+    "targetGroup": "{group} ({organization})",
+    "role": "Role",
+    "groupRole": "Role in the group",
+    "orgRole": "Role in the organization",
+    "validUntil": "Valid until",
+    "validity": "Validity",
+    "noExpiry": "No expiry date",
+    "signedInAs": "You are signed in as {email}. Your existing memberships stay as they are.",
+    "join": "Join",
+    "joining": "Joining...",
+    "createAccount": "Create an account and join",
+    "haveAccount": "Already have an account?",
+    "login": "Sign in and join",
+    "joinedTitle": "Welcome to {target}!",
+    "joinedText": "You are now a member. Your existing memberships stay as they are.",
+    "alreadyMemberTitle": "You are already a member of {target}",
+    "alreadyMemberText": "Your membership and your role stay as they are.",
+    "toDashboard": "Go to dashboard",
+    "home": "Go to home page",
+    "membershipRemoved": "Your membership was ended by the administrators. An invite link does not restore it; please contact the organization's administrators.",
+    "rateLimited": "Too many attempts. Please try again later.",
+    "joinFailed": "Joining did not work. Please try again.",
+    "loadFailedTitle": "Invitation not reachable",
+    "loadFailedText": "The invitation could not be loaded right now. Please try again later.",
+    "unavailable": {
+      "invalid": {
+        "title": "Invalid invite link",
+        "text": "This invite link is not valid. Please ask the person who shared it for a new link."
+      },
+      "expired": {
+        "title": "Invite link expired",
+        "text": "This invite link has expired. Please ask the person who shared it for a new link."
+      },
+      "revoked": {
+        "title": "Invite link revoked",
+        "text": "This invite link was revoked and can no longer be used. Please ask the person who shared it for a new link."
+      },
+      "used_up": {
+        "title": "Invite link used up",
+        "text": "As many people as intended have already joined through this invite link. Please ask the person who shared it for a new link."
+      }
+    }
   }
 }

@@ -434,6 +434,7 @@ from routers.public_api_gate import availability_router as access_keys_availabil
 from routers.api_keys import router as api_key_router  # noqa: E402
 from routers.file_uploads import router as file_upload_router  # noqa: E402
 from routers.invitations import router as invitations_router  # noqa: E402
+from routers.invite_links import router as invite_links_router  # noqa: E402
 from routers.org_api_keys import router as org_api_key_router  # noqa: E402
 from routers.org_storage_connections import router as org_storage_connections_router  # noqa: E402
 from routers.organizations import router as organizations_router  # noqa: E402
@@ -507,6 +508,7 @@ app.include_router(grading_feedback_router)  # Solver feedback on gradings: own 
 app.include_router(storage_router)  # Storage and CDN
 app.include_router(organizations_router)  # Organizations
 app.include_router(invitations_router)  # Invitations
+app.include_router(invite_links_router)  # Invite links / QR codes
 app.include_router(notifications_router)  # Notifications
 # Legacy /api/debug router: gated so it is not exposed in production by default.
 # Mounted when ENABLE_DEBUG_ROUTES is truthy, or (unset) in any non-production

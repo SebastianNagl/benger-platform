@@ -95,6 +95,14 @@ class UserCreate(BaseModel):
     password: str = Field(..., min_length=MIN_PASSWORD_LENGTH)
     is_superadmin: bool = False
     invitation_token: Optional[str] = Field(None, description="Optional invitation token")
+    invite_link_token: Optional[str] = Field(
+        None,
+        max_length=128,
+        description=(
+            "Optional invite link token: the new account joins the link's "
+            "organization or group once its email address is confirmed"
+        ),
+    )
 
     # Legal expertise fields: optional research data. Many users (e.g.
     # students trained outside Germany) have no German legal background, so

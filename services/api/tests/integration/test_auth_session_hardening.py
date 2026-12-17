@@ -70,6 +70,25 @@ class TestRefreshRotation:
         assert new.is_active is True
         assert new.family_id == (old.family_id or old.id)
 
+    def test_refresh_records_the_client_address_like_login(
+        self, client, test_db, test_users, monkeypatch
+    ):
+        """The rotated token records the address the proxies forwarded (the
+        rightmost X-Forwarded-For hop), not the socket peer, which is the
+        frontend's own proxy."""
+        monkeypatch.delenv("TRUSTED_PROXY_HOPS", raising=False)
+        _, first = _login(client)
+        client.cookies.clear()
+        client.cookies.set("refresh_token", first)
+        resp = client.post(
+            "/api/auth/refresh",
+            headers={"X-Forwarded-For": "198.51.100.1, 203.0.113.9", "User-Agent": "Browser/2"},
+        )
+        assert resp.status_code == 200, resp.text
+        row = _row(test_db, resp.cookies.get("refresh_token"))
+        assert row.ip_address == "203.0.113.9"
+        assert row.user_agent == "Browser/2"
+
     def test_successor_keeps_rotating(self, client, test_db, test_users):
         _, first = _login(client)
         second = _refresh_with(client, first).cookies.get("refresh_token")

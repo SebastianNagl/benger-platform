@@ -51,6 +51,9 @@ class EmailVerificationEnhancedResponse(BaseModel):
     profile_completed: bool
     redirect_url: Optional[str] = None
     invitation_info: Optional[dict] = None  # Organization name, role, etc.
+    # What this confirmation joined through invite links the account signed
+    # up with: [{"organization_name": ..., "group_name": ... or None}].
+    invite_link_joins: List[dict] = []
 
 
 # === Issue #1206: Mandatory profile system models ===

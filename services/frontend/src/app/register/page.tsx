@@ -23,14 +23,24 @@ import {
 } from '@/components/shared/Select'
 import { useAuth } from '@/contexts/AuthContext'
 import { useI18n } from '@/contexts/I18nContext'
+import { rateLimitMessage } from '@/lib/api/errors'
+import {
+  inviteLinksAPI,
+  inviteLinkUnavailableReason,
+  type InviteLinkPublic,
+  type InviteLinkUnavailableReason,
+} from '@/lib/api/inviteLinks'
+import { signupAPI } from '@/lib/api/signup'
 import { MIN_PASSWORD_LENGTH } from '@/lib/auth/passwordPolicy'
+import { useExtensionsSettled } from '@/lib/extensions'
 import { useSlot } from '@/lib/extensions/slots'
+import { useFeatureFlagsReady } from '@/lib/featureFlags'
 import { getHostBrandName, isStudentLockedHost } from '@/lib/utils/subdomain'
 import { authRedirect } from '@/utils/authRedirect'
 import { CheckCircleIcon } from '@heroicons/react/24/outline'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { Suspense, useEffect, useState } from 'react'
+import { Suspense, useEffect, useLayoutEffect, useState } from 'react'
 
 const TOTAL_STEPS = 5
 
@@ -38,6 +48,8 @@ const TOTAL_STEPS = 5
 // page then points to "Forgot password": resetting the password also
 // verifies the address, so it is the way back into that account.
 const EMAIL_TAKEN_DETAIL = 'Email already registered'
+// The same answer for a username that is taken.
+const USERNAME_TAKEN_DETAIL = 'Username already registered'
 
 // How long the "account created" screen stays up after an invitation signup
 // before we hand over to the login page.
@@ -59,6 +71,17 @@ function completeScaleOrUndefined(
   return PSYCHOMETRIC_ITEM_KEYS.every((k) => scores[k] !== undefined)
     ? scores
     : undefined
+}
+
+// Rendered after the step inside its Suspense boundary: it only mounts once
+// the step itself (consent checkbox included) is on screen, and unmounts
+// whenever the boundary falls back to the spinner again.
+function StepShown({ onShown }: { onShown: (shown: boolean) => void }) {
+  useLayoutEffect(() => {
+    onShown(true)
+    return () => onShown(false)
+  }, [onShown])
+  return null
 }
 
 export default function RegisterPage() {
@@ -101,8 +124,18 @@ export default function RegisterPage() {
   })
   const [error, setError] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(false)
+  // Step 1 asks the API whether the username or address is taken.
+  const [checkingAccount, setCheckingAccount] = useState(false)
   const [invitationToken, setInvitationToken] = useState<string | null>(null)
   const [isInvitedUser, setIsInvitedUser] = useState(false)
+  // Sign-up through an invite link (/register?invite_link=<token>): the new
+  // account joins the link's organization or group once its address is
+  // confirmed. ``inviteLink`` is what it joins (for the notice), and
+  // ``inviteLinkReason`` why the link cannot be used any more.
+  const [inviteLinkToken, setInviteLinkToken] = useState<string | null>(null)
+  const [inviteLink, setInviteLink] = useState<InviteLinkPublic | null>(null)
+  const [inviteLinkReason, setInviteLinkReason] =
+    useState<InviteLinkUnavailableReason | null>(null)
   // Invitation signups don't open a session (the backend sets no cookie), so
   // the new member sees a short success screen and then signs in.
   const [invitedSignupDone, setInvitedSignupDone] = useState(false)
@@ -116,6 +149,16 @@ export default function RegisterPage() {
     setIsVtr(isStudentLockedHost())
   }, [])
   const ResearchConsentSlot = useSlot(RESEARCH_CONSENT_SLOT)
+  // The research-consent checkbox comes from an overlay that loads after
+  // the page and is switched on per viewer: the form waits for both the
+  // overlay load and that answer (and the checkbox's own code, see the
+  // Suspense around the step), so the checkbox is there from its first
+  // frame instead of appearing later, after a "next" that already reported
+  // it missing.
+  const extensionsSettled = useExtensionsSettled()
+  const flagsReady = useFeatureFlagsReady()
+  const formReady = extensionsSettled && flagsReady
+  const [stepShown, setStepShown] = useState(false)
 
   // Options
   const degreeProgramTypes = [
@@ -173,6 +216,15 @@ export default function RegisterPage() {
     const redirect = authRedirect.sanitizeNext(
       params.get('redirect') || params.get('next'),
     )
+
+    const linkToken = params.get('invite_link')
+    if (linkToken && !token) {
+      setInviteLinkToken(linkToken)
+      inviteLinksAPI
+        .lookup(linkToken)
+        .then(setInviteLink)
+        .catch((err) => setInviteLinkReason(inviteLinkUnavailableReason(err)))
+    }
 
     if (token) {
       setInvitationToken(token)
@@ -279,11 +331,38 @@ export default function RegisterPage() {
     }
   }
 
-  const handleNext = () => {
+  // A taken username or address is reported on the first page, not after
+  // the four optional ones. When the check itself fails the form goes on:
+  // the sign-up refuses a taken account anyway.
+  const accountTakenError = async (): Promise<string | null> => {
+    setCheckingAccount(true)
+    try {
+      const answer = await signupAPI.checkAvailability({
+        username: formData.username.trim(),
+        email: invitationToken ? undefined : formData.email.trim(),
+      })
+      if (answer?.email_taken) return EMAIL_TAKEN_DETAIL
+      if (answer?.username_taken) return t('register.usernameTaken')
+      return null
+    } catch (err) {
+      return rateLimitMessage(err, t)
+    } finally {
+      setCheckingAccount(false)
+    }
+  }
+
+  const handleNext = async () => {
     const validationError = validateStep(currentStep)
     if (validationError) {
       setError(validationError)
       return
+    }
+    if (currentStep === 1) {
+      const taken = await accountTakenError()
+      if (taken) {
+        setError(taken)
+        return
+      }
     }
     setError(null)
     setCurrentStep((prev) => Math.min(prev + 1, TOTAL_STEPS))
@@ -348,13 +427,24 @@ export default function RegisterPage() {
             formData.kiExperienceScores,
           ),
           ...researchConsentPayload(formData.researchDataConsent),
+          ...(inviteLinkToken && !invitationToken
+            ? { invite_link_token: inviteLinkToken }
+            : {}),
         },
         invitationToken || undefined,
+        redirectUrl ?? undefined,
       )
       if (invitationToken) setInvitedSignupDone(true)
     } catch (err) {
+      const linkReason = inviteLinkUnavailableReason(err)
       setError(
-        err instanceof Error ? err.message : t('register.registrationFailed'),
+        linkReason
+          ? t(`joinLink.unavailable.${linkReason}.text`)
+          : err instanceof Error && err.message === USERNAME_TAKEN_DETAIL
+            ? t('register.usernameTaken')
+            : err instanceof Error
+              ? err.message
+              : t('register.registrationFailed'),
       )
     } finally {
       setIsLoading(false)
@@ -363,6 +453,15 @@ export default function RegisterPage() {
 
   const labelClassName =
     'block text-sm font-medium text-zinc-900 dark:text-white'
+
+  const formLoading = (
+    <div
+      className="flex justify-center py-12"
+      data-testid="register-form-loading"
+    >
+      <div className="h-8 w-8 animate-spin rounded-full border-2 border-zinc-300 border-t-emerald-500 dark:border-zinc-600 dark:border-t-emerald-400"></div>
+    </div>
+  )
 
   // Step rendering functions
 
@@ -482,14 +581,12 @@ export default function RegisterPage() {
       */}
       {ResearchConsentSlot && (
         <div className="border-t border-zinc-200 pt-4 dark:border-zinc-700">
-          <Suspense fallback={null}>
-            <ResearchConsentSlot
-              value={formData.researchDataConsent}
-              onChange={(v: boolean) =>
-                setFormData((prev) => ({ ...prev, researchDataConsent: v }))
-              }
-            />
-          </Suspense>
+          <ResearchConsentSlot
+            value={formData.researchDataConsent}
+            onChange={(v: boolean) =>
+              setFormData((prev) => ({ ...prev, researchDataConsent: v }))
+            }
+          />
         </div>
       )}
     </div>
@@ -1023,7 +1120,13 @@ export default function RegisterPage() {
             </h1>
             <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">
               <Link
-                href="/login"
+                href={
+                  // From an invite link or a project share, signing in
+                  // returns to it.
+                  inviteLinkToken
+                    ? `/login?next=${encodeURIComponent(`/join/${inviteLinkToken}`)}`
+                    : authRedirect.loginHref(redirectUrl)
+                }
                 className="font-medium text-emerald-600 hover:text-emerald-500 dark:text-emerald-400 dark:hover:text-emerald-300"
                 data-testid="auth-register-login-link"
               >
@@ -1031,6 +1134,34 @@ export default function RegisterPage() {
               </Link>
             </p>
           </div>
+
+          {/* Invite link notice: what the new account joins */}
+          {inviteLinkToken && !isInvitedUser && (
+            <div data-testid="register-invite-link-notice">
+              {inviteLinkReason ? (
+                <Alert variant="warning">
+                  <p className="text-sm text-zinc-700 dark:text-zinc-300">
+                    {t(`joinLink.unavailable.${inviteLinkReason}.text`)}
+                  </p>
+                </Alert>
+              ) : (
+                <Alert variant="info">
+                  <p className="text-sm text-zinc-700 dark:text-zinc-300">
+                    {inviteLink
+                      ? t('register.inviteLinkNotice', {
+                          target: inviteLink.group_name
+                            ? t('joinLink.targetGroup', {
+                                group: inviteLink.group_name,
+                                organization: inviteLink.organization_name,
+                              })
+                            : inviteLink.organization_name,
+                        })
+                      : t('register.inviteLinkNoticeGeneric')}
+                  </p>
+                </Alert>
+              )}
+            </div>
+          )}
 
           {/* Invitation Notice */}
           {isInvitedUser && (
@@ -1121,7 +1252,25 @@ export default function RegisterPage() {
                 className="rounded-md bg-red-50 p-4 dark:bg-red-900/20"
                 data-testid="auth-register-error-message"
               >
-                {error === EMAIL_TAKEN_DETAIL ? (
+                {error === EMAIL_TAKEN_DETAIL && inviteLinkToken ? (
+                  // Someone with an account opened an invite link: they
+                  // sign in and join with that account, never a second one.
+                  <div
+                    className="space-y-2 text-sm text-red-700 dark:text-red-400"
+                    data-testid="register-invite-link-email-taken"
+                  >
+                    <p>{t('register.inviteLinkEmailTaken')}</p>
+                    <p>
+                      <Link
+                        href={`/login?next=${encodeURIComponent(`/join/${inviteLinkToken}`)}`}
+                        className="font-medium underline hover:text-red-600 dark:hover:text-red-300"
+                        data-testid="register-invite-link-login"
+                      >
+                        {t('register.inviteLinkLogin')}
+                      </Link>
+                    </p>
+                  </div>
+                ) : error === EMAIL_TAKEN_DETAIL ? (
                   <div className="space-y-2 text-sm text-red-700 dark:text-red-400">
                     <p>{t('register.emailTaken')}</p>
                     <p>
@@ -1134,8 +1283,9 @@ export default function RegisterPage() {
                       </Link>
                       {' · '}
                       <Link
-                        href="/login"
+                        href={authRedirect.loginHref(redirectUrl)}
                         className="font-medium underline hover:text-red-600 dark:hover:text-red-300"
+                        data-testid="register-email-taken-login-link"
                       >
                         {t('register.login')}
                       </Link>
@@ -1149,15 +1299,24 @@ export default function RegisterPage() {
               </div>
             )}
 
-            {renderCurrentStep()}
+            {formReady ? (
+              // The consent checkbox is loaded on demand: the step waits
+              // for it rather than showing it a moment after the fields.
+              <Suspense fallback={formLoading}>
+                {renderCurrentStep()}
+                <StepShown onShown={setStepShown} />
+              </Suspense>
+            ) : (
+              formLoading
+            )}
 
             {/* Navigation Buttons */}
             <div className="flex items-center justify-between gap-3 pt-2">
               {currentStep > 1 ? (
                 <Button
                   type="button"
+                  variant="outline"
                   onClick={handleBack}
-                  className="border border-zinc-300 bg-white px-4 text-zinc-700 shadow-sm hover:bg-zinc-50 dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700"
                   data-testid="register-back-button"
                 >
                   {t('register.stepBack')}
@@ -1174,7 +1333,8 @@ export default function RegisterPage() {
                   variant="filled"
                   key="next"
                   type="button"
-                  onClick={handleNext}
+                  onClick={() => void handleNext()}
+                  disabled={checkingAccount || !stepShown}
 
                   data-testid="register-next-button"
                 >

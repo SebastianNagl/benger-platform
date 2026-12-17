@@ -97,3 +97,18 @@ describe('live notification toasts', () => {
     expect(toast).toHaveBeenCalledWith(expect.any(String), 'success')
   })
 })
+
+describe('announcing live notifications', () => {
+  it('tells the lists on the page about each new notification', async () => {
+    const seen: unknown[] = []
+    const listener = (event: Event) =>
+      seen.push((event as CustomEvent).detail?.type)
+    window.addEventListener('benger:notification', listener)
+    try {
+      await push({ type: 'organization_invitation_accepted', title: 'x' })
+      expect(seen).toEqual(['organization_invitation_accepted'])
+    } finally {
+      window.removeEventListener('benger:notification', listener)
+    }
+  })
+})

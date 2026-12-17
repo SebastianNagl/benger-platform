@@ -87,7 +87,7 @@ export default function LoginPage() {
         <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">
           {t('login.subtitle').replace(/BenGER/g, brandName)}{' '}
           <Link
-            href="/register"
+            href={authRedirect.registerHref(nextUrl)}
             className="font-medium text-emerald-600 hover:text-emerald-500 dark:text-emerald-400 dark:hover:text-emerald-300"
             data-testid="auth-login-register-link"
           >

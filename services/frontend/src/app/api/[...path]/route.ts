@@ -165,6 +165,9 @@ async function proxyRequest(
       // forwarded cookie and return JSON. x-forwarded-host (set below)
       // brands the confirmation mail and its link.
       'email-change',
+      // Step 1 of the registration form asks whether a username or address
+      // already has an account; public, JSON only, sets no cookie.
+      'signup/check',
     ]
     if (
       path.startsWith('auth/') &&

@@ -129,6 +129,26 @@ The invitation system provides full German localization:
 - **Check Email Delivery**: Verify invitation emails aren't in spam
 - **Monitor Acceptance**: Track invitation success in admin interface
 
+### **Invite links and QR codes**
+
+An invite link lets people join an organization or one of its groups on their own, without a personal email, until a date the admin chooses or, without an expiry date, until it is revoked or used up. Organization admins create links for the organization (card "Einladungslinks und QR-Codes" on the organization page) and for any group; a group's admins create links for their own group (in the group's members view).
+
+**Creating a link:** choose the role it grants (default Annotator; a group link grants a group role, and newcomers join the organization as Annotator), the date until which it is valid (from tomorrow on, with no upper limit) or "Kein Ablaufdatum" for a link without an expiry date (the list and the link page then say "ohne Ablaufdatum"), optionally a maximum number of joins and a name. The role is never higher than what the creator may grant, the same rule as for email invitations.
+
+**Expiry dates in the API:** the same rule applies to invite links (`POST /api/invite-links`) and project share links (`POST /api/projects/{project_id}/shares`). On creation, `expires_at` null or omitted means no expiry date: the link stays valid until it is revoked or used up. A date that is not in the future is refused with 400 `{"code": "expiry_in_past"}`, and on creation a date less than a day ahead with 400 `{"code": "expiry_too_soon", "min_days": 1}`. Changing the date of an existing share link (`PUT /api/projects/{project_id}/shares/{share_id}`) only refuses a date in the past (`expiry_in_past`), so it may be moved to later the same day. Invite links cannot be changed after creation.
+
+**Sharing:** copy the link, or show its QR code and download it as PNG (for slides and print) or SVG. The link and the code open `/join/<token>`, which shows what the link joins.
+
+**Joining:**
+- Signed in: one click on "Beitreten". Existing memberships in other organizations and groups stay unchanged; someone who already belongs to the organization or group keeps their role (a link never lowers or raises it) and only gains what is missing.
+- No account yet: "Konto erstellen und beitreten" leads to the normal registration with the terms and email confirmation. The membership is granted when the email address is confirmed; the "check your inbox" and confirmation pages name the organization being joined.
+- An account already exists for the address: registration refuses a second account on its first page and offers "Anmelden und beitreten", which signs in and returns to the link.
+- A membership an admin ended is not restored by a link; that takes a personal invitation.
+
+**Tracking and revoking:** the list shows each link's status, its uses ("3 von 50 Beitritten") and how many sign-ups still wait for their email confirmation. Revoking stops all further joins at once, including sign-ups that have not confirmed their address yet. Expired, revoked and used-up links move to "Beendete Links". A link whose creator may no longer invite (or whose group was deactivated) shows as invalid: nobody can join through it.
+
+**Security:** links carry a random 256-bit token that is stored only as a hash (plus an encrypted copy so admins can show it again). Expiry, revocation, the join limit and the creator's rights are checked on the server at every join. Opening and redeeming links is rate limited per client address and per link, joining also per account. Every join is recorded with the person and the link. People who open an expired, revoked or used-up link see a German explanation; nothing about the organization is shown for an unusable link.
+
 ## Managing Organizations
 
 ### **For Superadmins**

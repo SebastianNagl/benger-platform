@@ -16,6 +16,13 @@ import {
 } from '@testing-library/react'
 import { OrganizationsTab } from '../OrganizationsTab'
 
+// The invite-link section has its own tests (InviteLinks.test.tsx).
+jest.mock('@/components/organization/InviteLinks', () => ({
+  InviteLinks: ({ organizationId }: { organizationId: string }) => (
+    <div data-testid="invite-links-stub">{organizationId}</div>
+  ),
+}))
+
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
   useSearchParams: () => ({ get: jest.fn(() => null), toString: () => '' }),

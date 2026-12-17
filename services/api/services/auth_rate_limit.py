@@ -78,6 +78,9 @@ ACCOUNT_ACTIVATION = "auth_activate"
 SIGNUP = "auth_signup"
 EMAIL_CHANGE_MAIL = "auth_email_change_mail"
 EMAIL_CHANGE_TOKEN = "auth_email_change_token"
+INVITE_LINK_LOOKUP = "invite_link_lookup"
+INVITE_LINK_JOIN = "invite_link_join"
+SHARE_LINK_LOOKUP = "share_link_lookup"
 
 #: Per-IP limits: bucket -> (environment variable, default max, window seconds).
 IP_LIMITS: Dict[str, Tuple[str, int, int]] = {
@@ -88,6 +91,14 @@ IP_LIMITS: Dict[str, Tuple[str, int, int]] = {
     ACCOUNT_ACTIVATION: ("AUTH_IP_LIMIT_ACTIVATE", 40, 60 * 60),
     SIGNUP: ("AUTH_IP_LIMIT_SIGNUP", 40, 60 * 60),
     EMAIL_CHANGE_TOKEN: ("AUTH_IP_LIMIT_EMAIL_CHANGE_CONFIRM", 40, 60 * 60),
+    # Invite links are opened by whole lecture halls behind one campus
+    # address, so these are generous; guessing a 256-bit token is hopeless
+    # anyway, the buckets stop floods.
+    INVITE_LINK_LOOKUP: ("AUTH_IP_LIMIT_INVITE_LINK_LOOKUP", 600, 60 * 60),
+    INVITE_LINK_JOIN: ("AUTH_IP_LIMIT_INVITE_LINK_JOIN", 300, 60 * 60),
+    # The signed-out preview of a project share link (its title), for the
+    # check-your-inbox page after a sign-up through the link.
+    SHARE_LINK_LOOKUP: ("AUTH_IP_LIMIT_SHARE_LINK_LOOKUP", 600, 60 * 60),
 }
 
 LOGIN_FREE_FAILURES = 10
@@ -98,6 +109,14 @@ MAIL_ACCOUNT_LIMIT: Limit = (3, 60 * 60)
 #: Email-change confirmation mails one account may trigger per hour, to any
 #: addresses (the per-address cap is MAIL_ACCOUNT_LIMIT).
 EMAIL_CHANGE_USER_LIMIT: Limit = (10, 60 * 60)
+
+#: Per invite link token (every request counts), across all addresses.
+INVITE_LINK_TOKEN_LOOKUP_LIMIT: Limit = (3000, 60 * 60)
+INVITE_LINK_TOKEN_JOIN_LIMIT: Limit = (1000, 60 * 60)
+#: Join attempts per signed-in account, across all links.
+INVITE_LINK_USER_JOIN_LIMIT: Limit = (30, 60 * 60)
+#: Signed-out previews per project share link token, across all addresses.
+SHARE_LINK_TOKEN_LOOKUP_LIMIT: Limit = (3000, 60 * 60)
 
 #: Retry-After sent with a fail-closed 503.
 UNAVAILABLE_RETRY_AFTER = 30

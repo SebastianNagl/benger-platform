@@ -127,6 +127,9 @@ def verify_email_enhanced(
     from models import Invitation
     from models import User as DBUser
 
+    # Invite link sign-ups complete inside the confirmation; whatever they
+    # joined from here on is reported back, so the page can say so.
+    confirmation_started = datetime.now(timezone.utc)
     success, message = email_verification_service.verify_email_with_token(db, token)
 
     if not success:
@@ -189,6 +192,14 @@ def verify_email_enhanced(
     else:
         redirect_url = "/login"
 
+    from services.invite_link_service import joined_since
+
+    try:
+        invite_link_joins = joined_since(db, db_user.id, confirmation_started)
+    except Exception as e:  # noqa: BLE001 - the confirmation itself succeeded
+        logger.error(f"Could not list invite link joins of user {db_user.id}: {e}")
+        invite_link_joins = []
+
     return EmailVerificationEnhancedResponse(
         success=True,
         message=message,
@@ -196,4 +207,5 @@ def verify_email_enhanced(
         profile_completed=db_user.profile_completed,
         redirect_url=redirect_url,
         invitation_info=invitation_info,
+        invite_link_joins=invite_link_joins,
     )

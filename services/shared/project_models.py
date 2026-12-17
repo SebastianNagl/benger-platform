@@ -1621,9 +1621,10 @@ class FlashcardSrsSettings(Base):
 
 
 class ProjectShareLink(Base):
-    """A password-protected share link for a project (student exam sharing).
+    """A share link for a project (student exam sharing).
 
-    The owner mints a link with a bcrypt-hashed password; an invitee (who must
+    The owner mints a link, optionally with a bcrypt-hashed password
+    (``password_required``); an invitee (who must
     have a BenGER account) joins by entering the password, which creates a
     ``ProjectShareMember`` row. Lifecycle: ``expires_at`` / ``max_uses`` /
     ``revoked_at`` gate JOIN only; member eviction gates ongoing access.
@@ -1640,7 +1641,19 @@ class ProjectShareLink(Base):
     created_by = Column(
         String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
-    password_hash = Column(String, nullable=False)
+    # NULL only on a link that needs no password (``password_required``
+    # off): such a link lets anyone holding it join, within the same
+    # expiry / max_uses / revocation gates. New links need no password
+    # unless the owner sets one; links made before migration 197 all keep
+    # theirs (TRUE).
+    password_hash = Column(String, nullable=True)
+    password_required = Column(
+        Boolean, default=False, server_default=sa.false(), nullable=False
+    )
+
+    # The owner's name for the link, so several links of one project can be
+    # told apart (migration 198).
+    label = Column(String(200), nullable=True)
 
     expires_at = Column(DateTime(timezone=True), nullable=True)
     max_uses = Column(Integer, nullable=True)

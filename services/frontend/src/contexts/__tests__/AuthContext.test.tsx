@@ -65,6 +65,8 @@ jest.mock('@/lib/auth/sessionManager', () => ({
 jest.mock('@/utils/authRedirect', () => ({
   authRedirect: {
     toLogin: jest.fn(),
+    signupReturnPath: jest.requireActual('@/utils/authRedirect').authRedirect
+      .signupReturnPath,
     isPublicRoute: jest.fn((path: string) => {
       const routes = [
         '/',
@@ -620,6 +622,70 @@ describe('AuthContext', () => {
         expect.stringContaining('/verify-email'),
       )
     })
+
+    it('passes the invite link of a link sign-up to the verification page', async () => {
+      const wrapper = ({ children }: { children: React.ReactNode }) => (
+        <AuthProvider>{children}</AuthProvider>
+      )
+
+      const { result } = renderHook(() => useAuth(), { wrapper })
+      await waitForInit()
+      await waitFor(() => {
+        expect(result.current.isLoading).toBe(false)
+      })
+
+      await act(async () => {
+        await result.current.signup(
+          'newuser',
+          'new@example.com',
+          'New User',
+          'password123',
+          { invite_link_token: 'tok-1' },
+        )
+      })
+
+      expect(mockRouter.push).toHaveBeenCalledWith(
+        '/verify-email?messageKey=registrationSuccess&email=new%40example.com&invite_link=tok-1',
+      )
+    })
+
+    it.each([
+      [
+        '/shares/share-7',
+        '/verify-email?messageKey=registrationSuccess&email=new%40example.com&next=%2Fshares%2Fshare-7',
+      ],
+      [
+        '/projects/p1',
+        '/verify-email?messageKey=registrationSuccess&email=new%40example.com',
+      ],
+    ])(
+      'carries the return path %s to the verification page only for a share or invite',
+      async (returnTo, expected) => {
+        const wrapper = ({ children }: { children: React.ReactNode }) => (
+          <AuthProvider>{children}</AuthProvider>
+        )
+
+        const { result } = renderHook(() => useAuth(), { wrapper })
+        await waitForInit()
+        await waitFor(() => {
+          expect(result.current.isLoading).toBe(false)
+        })
+
+        await act(async () => {
+          await result.current.signup(
+            'newuser',
+            'new@example.com',
+            'New User',
+            'password123',
+            undefined,
+            undefined,
+            returnTo,
+          )
+        })
+
+        expect(mockRouter.push).toHaveBeenCalledWith(expected)
+      },
+    )
 
     it('signs up with an invitation token without navigating (the register page shows the success screen)', async () => {
       window.location.href = 'http://benger.localhost/register'

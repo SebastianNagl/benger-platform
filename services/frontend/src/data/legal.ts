@@ -124,6 +124,11 @@ export const DATA_PROTECTION: LegalDocument = {
           textKey: privacy('usageDataText'),
         },
         {
+          id: 'security-logs',
+          titleKey: privacy('securityLogs'),
+          textKey: privacy('securityLogsText'),
+        },
+        {
           id: 'api-keys',
           titleKey: privacy('apiKeys'),
           textKey: privacy('apiKeysText'),

@@ -454,6 +454,47 @@ describe('API Proxy Route', () => {
       expect(mockFetch).toHaveBeenCalled()
       expect(response.status).toBe(200)
     })
+
+    it('passes the registration account check through to the API', async () => {
+      mockFetch.mockResolvedValueOnce({
+        status: 200,
+        statusText: 'OK',
+        headers: createMockHeaders(),
+        text: async () => '{"username_taken": false, "email_taken": true}',
+      } as any)
+
+      const request = new NextRequest(
+        'http://localhost:3000/api/auth/signup/check',
+        {
+          method: 'POST',
+          headers: { host: 'localhost:3000' },
+          body: JSON.stringify({ email: 'taken@example.org' }),
+        },
+      )
+      const response = await POST(request, {
+        params: Promise.resolve({ path: ['auth', 'signup', 'check'] }),
+      })
+
+      expect(mockFetch).toHaveBeenCalledWith(
+        expect.stringMatching(/\/api\/auth\/signup\/check$/),
+        expect.anything(),
+      )
+      expect(response.status).toBe(200)
+      expect(await response.json()).toEqual({
+        username_taken: false,
+        email_taken: true,
+      })
+    })
+
+    it('still blocks the sign-up itself, which has its own handler', async () => {
+      const request = new NextRequest('http://localhost:3000/api/auth/signup', {
+        method: 'POST',
+      })
+      const response = await POST(request, {
+        params: Promise.resolve({ path: ['auth', 'signup'] }),
+      })
+      expect(response.status).toBe(400)
+    })
   })
 
   // Note: Cookie modification tested via E2E - NextResponse APIs not fully mockable

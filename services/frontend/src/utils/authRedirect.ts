@@ -2,6 +2,8 @@ import { AppRouterInstance } from 'next/dist/shared/lib/app-router-context.share
 
 import { isStudentLockedHost } from '@/lib/utils/subdomain'
 
+const SIGNUP_RETURN_KEY = 'benger.signupReturnPath'
+
 // Public routes that don't require authentication
 export const publicRoutes = [
   '/', // Landing page
@@ -17,6 +19,8 @@ export const publicRoutes = [
   // session; the token in the URL is the credential.
   '/accept-invitation', // Organization invitation acceptance
   '/shares', // Exam-share join page — invitees land here before logging in (Issue #35)
+  '/join', // Invite link / QR code landing page (/join/<token>): opened before
+  // signing in or signing up; the token in the URL is the credential.
   '/lti/error', // LTI launch errors: most failures (invalid token, disabled
   // registration, unavailable state store) abort BEFORE a session is minted,
   // so the explanation page must render unauthenticated (issue #61).
@@ -66,6 +70,67 @@ export const authRedirect = {
     }
     if (path === '/login' || path.startsWith('/login?')) return null
     return path
+  },
+
+  /**
+   * Where the login page's "create an account" link leads. From an invite
+   * link's "sign in and join" (`next=/join/<token>`): the register page with
+   * that link, so the new account still joins it. From a project share
+   * link (`next=/shares/<token>`): the register page returning to that
+   * share. Otherwise the plain register page.
+   */
+  registerHref: (nextUrl: string | null | undefined): string => {
+    const path = authRedirect.signupReturnPath(nextUrl)
+    if (!path) return '/register'
+    const invite = /^\/join\/([^/?#]+)/.exec(path)
+    if (invite) return `/register?invite_link=${invite[1]}`
+    return `/register?next=${encodeURIComponent(path)}`
+  },
+
+  /**
+   * The return path a sign-up carries through email confirmation: an invite
+   * link (`/join/<token>`) or a project share (`/shares/<token>`). Null for
+   * anything else.
+   */
+  signupReturnPath: (nextUrl: string | null | undefined): string | null => {
+    const path = authRedirect.sanitizeNext(nextUrl)
+    return path && /^\/(?:join|shares)\/[^/?#]+\/?$/.test(path) ? path : null
+  },
+
+  /** The login page, returning to a sign-up return path when there is one. */
+  loginHref: (nextUrl: string | null | undefined): string => {
+    const path = authRedirect.signupReturnPath(nextUrl)
+    return path ? `/login?next=${encodeURIComponent(path)}` : '/login'
+  },
+
+  /**
+   * Keep the sign-up return path in this browser until the address is
+   * confirmed: the confirmation link in the email carries none. A value that
+   * is not a sign-up return path clears it, so each new sign-up starts
+   * fresh.
+   */
+  rememberSignupReturn: (nextUrl: string | null | undefined): void => {
+    const path = authRedirect.signupReturnPath(nextUrl)
+    try {
+      if (path) window.localStorage.setItem(SIGNUP_RETURN_KEY, path)
+      else window.localStorage.removeItem(SIGNUP_RETURN_KEY)
+    } catch {
+      // Storage unavailable: the person lands on the plain login page.
+    }
+  },
+
+  /**
+   * The remembered sign-up return path, if still valid. Reading it forgets
+   * it, so it serves one confirmation only.
+   */
+  takeSignupReturn: (): string | null => {
+    try {
+      const stored = window.localStorage.getItem(SIGNUP_RETURN_KEY)
+      window.localStorage.removeItem(SIGNUP_RETURN_KEY)
+      return authRedirect.signupReturnPath(stored)
+    } catch {
+      return null
+    }
   },
 
   /**

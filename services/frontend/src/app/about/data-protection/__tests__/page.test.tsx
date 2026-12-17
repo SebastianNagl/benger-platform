@@ -134,6 +134,55 @@ describe('DataProtectionPage', () => {
     expect(headings.indexOf('legal.dataProtection.cookies')).toBe(lms + 1)
   })
 
+  it('covers the stored client addresses right after the usage data', () => {
+    render(<DataProtectionPage />)
+    const headings = screen
+      .getAllByRole('heading', { level: 3 })
+      .map((h) => h.textContent)
+    expect(headings.indexOf('legal.dataProtection.securityLogs')).toBe(
+      headings.indexOf('legal.dataProtection.usageData') + 1,
+    )
+    expect(
+      screen.getByText('legal.dataProtection.securityLogsText'),
+    ).toBeInTheDocument()
+  })
+
+  it.each([
+    [
+      'de',
+      [
+        'IP-Adresse',
+        'Art. 6 Abs. 1 lit. f DSGVO',
+        '400 Tage',
+        'Einladungslink',
+        'einer Stunde',
+        'Freigabelink',
+        'Importdateien',
+        '24 Stunden',
+      ],
+    ],
+    [
+      'en',
+      [
+        'IP address',
+        'Art. 6(1)(f) GDPR',
+        '400 days',
+        'invite link',
+        'one hour',
+        'share link',
+        'import files',
+        '24 hours',
+      ],
+    ],
+  ])(
+    'the %s text names purpose, legal basis and retention of client addresses',
+    (locale, phrases) => {
+      const catalog = require(`@/locales/${locale}/common.json`)
+      const text: string = catalog.legal.dataProtection.securityLogsText
+      for (const phrase of phrases) expect(text).toContain(phrase)
+    },
+  )
+
   it('should format controller info with line breaks', () => {
     render(<DataProtectionPage />)
     // The formatText function splits on newlines - since mock returns key as-is,

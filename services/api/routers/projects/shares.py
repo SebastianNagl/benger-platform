@@ -1,7 +1,9 @@
 """Per-project password sharing for student exams (issue #35).
 
-An owner mints a password-protected share link; an invitee (who must already
-have a BenGER account) joins by entering the password, which records a
+An owner mints a share link, optionally password-protected per link
+(``password_required``: off by default, on when a password is given); an
+invitee (who must already have a BenGER account) joins (entering the
+password on a protected link), which records a
 ``ProjectShareMember`` and captures GDPR consent. The owner sees an invitee
 roster ranked by score; the cohort leaderboard ranks the same members plus
 everyone who submitted an answer, per task or across the tasks.
@@ -31,19 +33,22 @@ caller-relative participation endpoints (``GET/DELETE
 (``_require_share_admin``).
 """
 
+import asyncio
 import secrets
 import uuid
 from datetime import datetime, timezone
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from auth_module import require_user
 from auth_module.user_service import get_password_hash, verify_password
 from database import get_async_db
+from services import auth_rate_limit
+from services.link_expiry import checked_future_expiry, checked_new_link_expiry
 from feature_flags.deps import require_leaderboards
 from metric_filters import metric_awaits_release, metric_key_counts_as_evaluation
 from models import User
@@ -95,40 +100,108 @@ CONSENT_VERSION = "1"
 # --------------------------------------------------------------------------- #
 # Request / response models
 # --------------------------------------------------------------------------- #
+def _clean_label(label: Optional[str]) -> Optional[str]:
+    """A link label without surrounding whitespace; blank is no label."""
+    if label is None:
+        return None
+    return label.strip() or None
+
+
 class ShareCreate(BaseModel):
-    password: str = Field(min_length=4, max_length=128)
+    # Required while ``password_required`` is on; ignored and not stored
+    # when it is off.
+    password: Optional[str] = Field(None, min_length=4, max_length=128)
+    # Off: anyone holding the link joins without a password (still bound by
+    # expires_at / max_uses / revocation and the GDPR consent). Omitted: on
+    # exactly when a password is given, so a new link needs no password
+    # unless the owner sets one.
+    password_required: Optional[bool] = None
     expires_at: Optional[datetime] = None
     max_uses: Optional[int] = Field(None, ge=1)
-    # Opt-in: surface this share in the global discovery directory.
+    # Opt-in: surface this share in the global discovery directory. A listed
+    # link must require a password (422 ``listed_share_needs_password``).
     is_listed: bool = False
+    # The owner's name for the link; blank means none.
+    label: Optional[str] = Field(None, max_length=200)
+
+    @model_validator(mode="after")
+    def _password_when_required(self):
+        self.label = _clean_label(self.label)
+        if self.password_required is None:
+            self.password_required = bool(self.password)
+        if self.password_required and not self.password:
+            raise ValueError("password is required unless password_required is false")
+        if not self.password_required:
+            self.password = None
+        return self
 
 
 class ShareUpdate(BaseModel):
     # All optional — rotate the password and/or adjust the lifecycle.
     password: Optional[str] = Field(None, min_length=4, max_length=128)
+    # Switching the password back on needs a password: in this request, or
+    # one the link still has. Omitted while a password is given: on.
+    password_required: Optional[bool] = None
     expires_at: Optional[datetime] = None
     max_uses: Optional[int] = Field(None, ge=1)
+    # A listed link must require a password (422 ``listed_share_needs_password``).
     is_listed: Optional[bool] = None
+    # Sent: the new label; null or blank removes it. Omitted: unchanged.
+    label: Optional[str] = Field(None, max_length=200)
+
+
+def _refuse_listed_without_password(is_listed: bool, password_required: bool) -> None:
+    if is_listed and not password_required:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "listed_share_needs_password",
+                "message": (
+                    "Ein Link, der unter Entdecken gelistet ist, braucht ein "
+                    "Passwort. Setze ein Passwort oder nimm den Link aus der Liste."
+                ),
+            },
+        )
 
 
 class ShareJoin(BaseModel):
-    password: str = Field(max_length=128)
+    # Ignored on a link that needs no password.
+    password: str = Field("", max_length=128)
     gdpr_consent: bool = Field(
         description="Must be true: consent to share identifiable performance "
         "data with the exam owner and cohort."
     )
 
 
-def _share_public_dict(link: ProjectShareLink) -> dict:
-    """Owner-facing link representation (includes the token for copy-link)."""
+async def _use_counts(db: AsyncSession, link_ids: list[str]) -> dict[str, int]:
+    """How many people joined through each link: its ``ProjectShareMember``
+    rows, the same count ``max_uses`` is checked against on join."""
+    if not link_ids:
+        return {}
+    rows = await db.execute(
+        select(ProjectShareMember.share_link_id, func.count(ProjectShareMember.id))
+        .where(ProjectShareMember.share_link_id.in_(link_ids))
+        .group_by(ProjectShareMember.share_link_id)
+    )
+    return {str(link_id): count for link_id, count in rows.all()}
+
+
+def _share_public_dict(link: ProjectShareLink, use_count: int = 0) -> dict:
+    """Owner-facing link representation (includes the token for copy-link).
+
+    ``use_count``: the people who joined through this link (``_use_counts``).
+    """
     return {
         "id": link.id,
         "token": link.token,
         "project_id": link.project_id,
+        "label": link.label,
         "expires_at": link.expires_at.isoformat() if link.expires_at else None,
         "max_uses": link.max_uses,
         "revoked_at": link.revoked_at.isoformat() if link.revoked_at else None,
         "is_listed": link.is_listed,
+        "password_required": link.password_required,
+        "use_count": use_count,
         "created_at": link.created_at.isoformat() if link.created_at else None,
     }
 
@@ -316,22 +389,28 @@ async def create_share(
     current_user=Depends(require_user),
     db: AsyncSession = Depends(get_async_db),
 ):
-    """Mint a password-protected share link (personal: owner; org project: ORG_ADMIN)."""
+    """Mint a share link, password-protected when ``password_required``
+    (personal: owner; org project: ORG_ADMIN)."""
     await _require_share_admin(db, current_user, access.project)
     if access.project.is_wizard_draft:
         # Nobody joins an unfinished wizard draft (409 ``wizard_draft``).
         from wizard_drafts import wizard_draft_refusal
 
         raise HTTPException(status_code=409, detail=wizard_draft_refusal("share"))
+    _refuse_listed_without_password(body.is_listed, body.password_required)
+    # None: no expiry date; otherwise at least a day ahead (400 otherwise).
+    expires_at = checked_new_link_expiry(body.expires_at)
     link = ProjectShareLink(
         id=str(uuid.uuid4()),
         token=secrets.token_urlsafe(32),
         project_id=project_id,
         created_by=str(current_user.id),
-        password_hash=get_password_hash(body.password),
-        expires_at=body.expires_at,
+        password_hash=get_password_hash(body.password) if body.password else None,
+        password_required=body.password_required,
+        expires_at=expires_at,
         max_uses=body.max_uses,
         is_listed=body.is_listed,
+        label=body.label,
     )
     db.add(link)
     await db.commit()
@@ -353,7 +432,8 @@ async def list_shares(
             .order_by(ProjectShareLink.created_at.desc())
         )
     ).scalars().all()
-    return [_share_public_dict(link) for link in rows]
+    counts = await _use_counts(db, [link.id for link in rows])
+    return [_share_public_dict(link, counts.get(str(link.id), 0)) for link in rows]
 
 
 async def _load_owned_link(
@@ -381,21 +461,41 @@ async def update_share(
     current_user=Depends(require_user),
     db: AsyncSession = Depends(get_async_db),
 ):
-    """Rotate the password and/or adjust expiry / max_uses / listing
-    (personal: owner; org project: ORG_ADMIN)."""
+    """Rotate the password and/or adjust expiry / max_uses / listing /
+    label (personal: owner; org project: ORG_ADMIN)."""
     await _require_share_admin(db, current_user, access.project)
     link = await _load_owned_link(db, project_id, share_id)
+    password_required = body.password_required
+    if password_required is None:
+        password_required = True if body.password is not None else link.password_required
+    if password_required and body.password is None and not link.password_hash:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "password_needed",
+                "message": "Set a password to require one on this link",
+            },
+        )
+    _refuse_listed_without_password(
+        link.is_listed if body.is_listed is None else body.is_listed,
+        password_required,
+    )
     if body.password is not None:
         link.password_hash = get_password_hash(body.password)
+    link.password_required = password_required
     if body.expires_at is not None:
-        link.expires_at = body.expires_at
+        # A new date on an existing link only has to lie in the future.
+        link.expires_at = checked_future_expiry(body.expires_at)
     if body.max_uses is not None:
         link.max_uses = body.max_uses
     if body.is_listed is not None:
         link.is_listed = body.is_listed
+    if "label" in body.model_fields_set:
+        link.label = _clean_label(body.label)
     await db.commit()
     await db.refresh(link)
-    return _share_public_dict(link)
+    counts = await _use_counts(db, [link.id])
+    return _share_public_dict(link, counts.get(str(link.id), 0))
 
 
 @router.delete("/{project_id}/shares/{share_id}", status_code=204)
@@ -760,7 +860,8 @@ async def discover_shares(
 
     Global directory: any logged-in user sees every listed, still-joinable
     share except their own. Browsing reveals only title + owner name; a
-    password is still required to JOIN (via POST /shares/{token}/join).
+    password (unless the link needs none) is still required to JOIN (via
+    POST /shares/{token}/join).
     Revoked/expired links and archived projects are filtered out here; the
     rare max_uses-exhausted case is left to the join endpoint's 410.
     """
@@ -843,6 +944,7 @@ async def discover_shares(
         out.append(
             {
                 "token": link.token,
+                "password_required": link.password_required,
                 "project_id": project.id,
                 "title": project.title,
                 "kind": project.kind,
@@ -1054,9 +1156,69 @@ async def get_share_info(
         "kind": project.kind,
         "owner_name": _display_name(owner) if owner else None,
         "revoked": link.revoked_at is not None,
+        "password_required": link.password_required,
         "already_member": already_member is not None,
         "consent_version": CONSENT_VERSION,
     }
+
+
+def _ensure_link_open(link: ProjectShareLink, now: datetime) -> None:
+    """410 for a revoked or expired link."""
+    if link.revoked_at is not None:
+        raise HTTPException(status_code=410, detail="This share link has been revoked.")
+    if link.expires_at is not None and link.expires_at <= now:
+        raise HTTPException(status_code=410, detail="This share link has expired.")
+
+
+async def _ensure_link_has_uses_left(db: AsyncSession, link: ProjectShareLink) -> None:
+    """410 for a link whose ``max_uses`` memberships are all taken."""
+    if link.max_uses is None:
+        return
+    used = (
+        await db.execute(
+            select(func.count(ProjectShareMember.id)).where(
+                ProjectShareMember.share_link_id == link.id
+            )
+        )
+    ).scalar_one()
+    if used >= link.max_uses:
+        raise HTTPException(
+            status_code=410, detail="This share link has reached its usage limit."
+        )
+
+
+@token_router.get("/{token}/public")
+async def get_public_share_info(
+    token: str,
+    request: Request,
+    db: AsyncSession = Depends(get_async_db),
+):
+    """The title of a share link's project, without signing in.
+
+    For the check-your-inbox page after a sign-up through the link, which
+    names the project the person returns to. Only title and kind: no owner,
+    no membership. An ended link (revoked, expired, used up) answers 410 like
+    a join would, so the page leaves the notice out.
+    """
+    await asyncio.to_thread(
+        auth_rate_limit.enforce_ip_limit, request, auth_rate_limit.SHARE_LINK_LOOKUP
+    )
+    await asyncio.to_thread(
+        auth_rate_limit.enforce_account_limit,
+        request,
+        f"share-link:{token}",
+        auth_rate_limit.SHARE_LINK_LOOKUP,
+        auth_rate_limit.SHARE_LINK_TOKEN_LOOKUP_LIMIT,
+    )
+    link = await _load_link_by_token(db, token)
+    _ensure_link_open(link, datetime.now(timezone.utc))
+    await _ensure_link_has_uses_left(db, link)
+    project = (
+        await db.execute(select(Project.title, Project.kind).where(Project.id == link.project_id))
+    ).first()
+    if project is None:
+        raise HTTPException(status_code=404, detail="Share link not found")
+    return {"title": project.title, "kind": project.kind}
 
 
 @token_router.post("/{token}/join")
@@ -1092,12 +1254,13 @@ async def join_share(
     await _ensure_link_project_alive(db, link)
 
     now = datetime.now(timezone.utc)
-    if link.revoked_at is not None:
-        raise HTTPException(status_code=410, detail="This share link has been revoked.")
-    if link.expires_at is not None and link.expires_at <= now:
-        raise HTTPException(status_code=410, detail="This share link has expired.")
+    _ensure_link_open(link, now)
 
-    if not verify_password(body.password, link.password_hash):
+    # A link without a password lets every holder in; all other gates
+    # (revocation, expiry, max_uses, consent, rate limit) stay the same.
+    if link.password_required and not (
+        link.password_hash and verify_password(body.password, link.password_hash)
+    ):
         raise HTTPException(status_code=403, detail="Incorrect password.")
 
     # Idempotent PER PROJECT, not per link: a user who already joined this
@@ -1118,18 +1281,7 @@ async def join_share(
         await db.commit()
         return {"project_id": link.project_id, "status": "already_member"}
 
-    if link.max_uses is not None:
-        used = (
-            await db.execute(
-                select(func.count(ProjectShareMember.id)).where(
-                    ProjectShareMember.share_link_id == link.id
-                )
-            )
-        ).scalar_one()
-        if used >= link.max_uses:
-            raise HTTPException(
-                status_code=410, detail="This share link has reached its usage limit."
-            )
+    await _ensure_link_has_uses_left(db, link)
 
     member = ProjectShareMember(
         id=str(uuid.uuid4()),

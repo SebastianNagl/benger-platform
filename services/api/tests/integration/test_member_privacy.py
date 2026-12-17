@@ -1130,7 +1130,8 @@ async def test_lms_creator_name_follows_the_viewer(
 ):
     """A project an LMS teacher created shows the creator by pseudonym to
     viewers who may not see the teacher's real name (e.g. students), in the
-    detail and in the list."""
+    detail and in the list; on a public project a visitor sees any creator
+    who prefers the pseudonym under it, an editor by name."""
     db = async_test_db
     w = await _world(db)
     teacher = w["teacher"]
@@ -1140,6 +1141,8 @@ async def test_lms_creator_name_follows_the_viewer(
     ordinary = await _project(db, w["contrib"])
     ordinary.is_public = True
     ordinary.public_role = "ANNOTATOR"
+    # uni's admin edits it; uni's student only visits it.
+    await _attach(db, ordinary, w["uni"], w["contrib"])
     await db.commit()
 
     async def creator_names(viewer):
@@ -1156,6 +1159,13 @@ async def test_lms_creator_name_follows_the_viewer(
     detail, names = await creator_names(w["student"])
     assert detail == teacher.pseudonym
     assert names[project.id] == teacher.pseudonym
+    # An ordinary creator is masked for a public visitor too, in the list
+    # as in the detail.
+    assert names[ordinary.id] == w["contrib"].pseudonym
+    with _as_user(w["student"]):
+        ordinary_detail = await async_test_client.get(f"/api/projects/{ordinary.id}")
+    assert ordinary_detail.json()["created_by_name"] == w["contrib"].pseudonym
+    _, names = await creator_names(w["admin"])
     assert names[ordinary.id] == w["contrib"].name
 
     viewers.allowed.add(w["student"].id)

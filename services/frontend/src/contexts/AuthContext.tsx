@@ -54,8 +54,11 @@ interface AuthContextType {
       ptt_a_scores?: Record<string, number>
       ki_experience_scores?: Record<string, number>
       research_data_consent_accepted?: boolean
+      // Invite link sign-up: joins on the email confirmation.
+      invite_link_token?: string
     },
     invitationToken?: string,
+    returnTo?: string | null,
   ) => Promise<void>
   logout: () => Promise<void>
   updateUser: (userData: Partial<User>) => void
@@ -223,6 +226,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         currentPath.startsWith('/verify-email') ||
         currentPath.startsWith('/confirm-email-change') ||
         currentPath.startsWith('/accept-invitation') ||
+        currentPath.startsWith('/join/') ||
         currentPath.startsWith('/reset-password') ||
         currentPath.startsWith('/activate')
 
@@ -535,8 +539,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         ptt_a_scores?: Record<string, number>
         ki_experience_scores?: Record<string, number>
         research_data_consent_accepted?: boolean
+        invite_link_token?: string
       },
       invitationToken?: string,
+      returnTo?: string | null,
     ) => {
       try {
         // Use API client for signup with profile data and optional invitation token
@@ -555,8 +561,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         // Otherwise, redirect to email verification.
         if (!invitationToken) {
           // Regular signup needs email verification
+          // A sign-up through an invite link joins on the confirmation: the
+          // page names what it joins.
+          const inviteLinkQuery = profileData?.invite_link_token
+            ? `&invite_link=${encodeURIComponent(profileData.invite_link_token)}`
+            : ''
+          const returnPath = authRedirect.signupReturnPath(returnTo)
+          const nextQuery = returnPath
+            ? `&next=${encodeURIComponent(returnPath)}`
+            : ''
           router.push(
-            `/verify-email?messageKey=registrationSuccess&email=${encodeURIComponent(email.trim())}`,
+            `/verify-email?messageKey=registrationSuccess&email=${encodeURIComponent(email.trim())}${inviteLinkQuery}${nextQuery}`,
           )
         }
       } catch (error) {

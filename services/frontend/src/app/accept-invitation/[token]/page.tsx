@@ -64,7 +64,7 @@ export default function AcceptInvitationPage({
     if (token && !authLoading) {
       loadInvitation()
     }
-  }, [token, authLoading])
+  }, [token, authLoading, t])
 
   const handleAcceptInvitation = async () => {
     if (!token) return
@@ -317,7 +317,9 @@ export default function AcceptInvitationPage({
                   </div>
                   <Button
                     onClick={() =>
-                      router.push(`/login?redirect=/accept-invitation/${token}`)
+                      router.push(
+                        `/login?next=${encodeURIComponent(`/accept-invitation/${token}`)}`,
+                      )
                     }
                     variant="outline"
                     className="w-full"

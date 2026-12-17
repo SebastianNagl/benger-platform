@@ -47,6 +47,7 @@ export function ConditionalLayout({
     '/confirm-email-change', // Mailed email-change confirmation (token route)
     '/accept-invitation', // Organization invitation (includes token routes)
     '/shares', // Exam-share join page (includes token routes) — clean, chrome-less (Issue #35)
+    '/join', // Invite link / QR code landing page (token route)
     // LMS launch pages that run before (or without) a session: no sidebar,
     // no student shell, no plan modal. The teacher picker (/lti/link) and
     // the activity view (/lti/activity) keep the app layout.

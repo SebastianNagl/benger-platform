@@ -28,6 +28,13 @@ const mockSearchParams = {
   toString: jest.fn(() => ''),
 }
 
+// The invite-link section has its own tests (InviteLinks.test.tsx).
+jest.mock('@/components/organization/InviteLinks', () => ({
+  InviteLinks: ({ organizationId }: { organizationId: string }) => (
+    <div data-testid="invite-links-stub">{organizationId}</div>
+  ),
+}))
+
 jest.mock('next/navigation', () => ({
   useRouter: () => mockRouter(),
   useSearchParams: () => mockSearchParams,
@@ -399,6 +406,14 @@ describe('OrganizationsTab', () => {
       expect(
         screen.getByText(/No organizations available/i),
       ).toBeInTheDocument()
+    })
+
+    it('should show the invite links of the selected organization to its admins', async () => {
+      render(<OrganizationsTab />)
+
+      expect(await screen.findByTestId('invite-links-stub')).toHaveTextContent(
+        'org-1',
+      )
     })
 
     it('should auto-select organization from URL parameter', async () => {
@@ -1631,6 +1646,7 @@ describe('OrganizationsTab', () => {
       expect(
         screen.queryByRole('button', { name: /Add Existing User/i }),
       ).not.toBeInTheDocument()
+      expect(screen.queryByTestId('invite-links-stub')).not.toBeInTheDocument()
     })
 
     it('should prevent non-org-admin from inviting members', async () => {

@@ -9,10 +9,14 @@ Several tables point at files in object storage under durable prefixes
   handwriting transcription;
 - ``pending_submission_uploads.storage_key``: a solution parked until its
   person joins;
-- ``upload_batches.source_storage_key``: the file of a staff bulk upload.
+- ``upload_batches.source_storage_key``: the file of a staff bulk upload;
+- ``import_jobs.object_key`` and ``export_jobs.object_key``: the uploaded
+  import file and the finished export of a project. They sit under
+  ``imports/`` and ``exports/``, which expire on their own after a while,
+  but a purged project's data should not wait for that.
 
 The first three cascade with their task (the first two also with the
-person they are for), the last with its project. The database cascade
+person they are for), the others with their project. The database cascade
 removes the rows but cannot remove the objects, so the code that deletes
 tasks, purges a project or deletes an account collects the keys first with
 :func:`task_file_keys`, :func:`project_file_keys` or :func:`user_file_keys`
@@ -34,6 +38,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
+from models import ExportJob, ImportJob
 from project_models import PendingSubmissionUpload, SubmissionFile, SubmissionOcrJob, UploadBatch
 
 logger = logging.getLogger(__name__)
@@ -51,9 +56,23 @@ def _task_statements(task_ids: Sequence[str]):
     )
 
 
-def _project_statement(project_id: str):
-    return select(UploadBatch.source_storage_key).where(
-        UploadBatch.project_id == project_id, UploadBatch.source_storage_key.isnot(None)
+def _project_statements(project_id: str):
+    return (
+        select(UploadBatch.source_storage_key).where(
+            UploadBatch.project_id == project_id, UploadBatch.source_storage_key.isnot(None)
+        ),
+        # A cloud import's key names a file in the organization's own bucket
+        # (source_connection_id set): never ours to delete.
+        select(ImportJob.object_key).where(
+            ImportJob.project_id == project_id,
+            ImportJob.source_connection_id.is_(None),
+            ImportJob.object_key.like("imports/%"),
+        ),
+        select(ExportJob.object_key).where(
+            ExportJob.project_id == project_id,
+            ExportJob.object_key.isnot(None),
+            ExportJob.object_key.like("exports/%"),
+        ),
     )
 
 
@@ -93,8 +112,12 @@ async def task_file_keys_async(db: AsyncSession, task_ids: Sequence[str]) -> Set
 
 def project_file_keys(db: Session, project_id: str) -> Set[str]:
     """Keys of the stored files that hang off the project row itself (not a
-    task): the source files of its upload batches."""
-    return _keys(db.execute(_project_statement(project_id)).scalars())
+    task): the source files of its upload batches, its uploaded import files
+    and its finished exports."""
+    values: List = []
+    for stmt in _project_statements(project_id):
+        values.extend(db.execute(stmt).scalars())
+    return _keys(values)
 
 
 def user_file_keys(db: Session, user_id: str) -> Set[str]:

@@ -421,8 +421,10 @@ describe('AcceptInvitationPage', () => {
 
       fireEvent.click(screen.getByText('Log In to Accept'))
 
+      // The login page returns to ?next= (it ignores ?redirect=), so the
+      // invitation is still on screen after signing in.
       expect(mockRouter.push).toHaveBeenCalledWith(
-        '/login?redirect=/accept-invitation/test-token-123',
+        '/login?next=%2Faccept-invitation%2Ftest-token-123',
       )
     })
   })

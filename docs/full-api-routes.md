@@ -87,6 +87,7 @@ project (`any`) or only for its own projects (`bound`).
 | POST | `/api/auth/resend-verification` | never |  |
 | POST | `/api/auth/reset-password` | never |  |
 | POST | `/api/auth/signup` | never |  |
+| POST | `/api/auth/signup/check` | never |  |
 | POST | `/api/auth/token` | never |  |
 | GET | `/api/auth/verify` | never |  |
 | POST | `/api/auth/verify-email` | never |  |
@@ -216,6 +217,11 @@ project (`any`) or only for its own projects (`bound`).
 | GET | `/api/invitations/validate/{token}` | never |  |
 | DELETE | `/api/invitations/{invitation_id}` | `org:manage` | any |
 | POST | `/api/invitations/{invitation_id}/resend` | `org:manage` | any |
+| GET | `/api/invite-links` | never |  |
+| POST | `/api/invite-links` | never |  |
+| GET | `/api/invite-links/public/{token}` | never |  |
+| POST | `/api/invite-links/public/{token}/join` | never |  |
+| POST | `/api/invite-links/{link_id}/revoke` | never |  |
 | GET | `/api/leaderboards/llm-models` | `results:read` | any |
 | GET | `/api/leaderboards/llm-models/{model_id:path}` | `results:read` | bound |
 | GET | `/api/leaderboards/llm-models/{model_id:path}/projects` | `results:read` | bound |
@@ -455,6 +461,7 @@ project (`any`) or only for its own projects (`bound`).
 | GET | `/api/shares/{token}` | `projects:read` | any |
 | POST | `/api/shares/{token}/join` | `account:write` | any |
 | DELETE | `/api/shares/{token}/membership` | `account:write` | any |
+| GET | `/api/shares/{token}/public` | `projects:read` | any |
 | GET | `/api/student/activity` | `results:read` | bound |
 | GET | `/api/student/retention` | `results:read` | bound |
 | GET | `/api/student/score-history` | `results:read` | bound |
