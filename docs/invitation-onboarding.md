@@ -81,7 +81,10 @@ Enhanced email verification that returns user type and appropriate redirect info
   "invitation_info": {
     "organization_id": "string",
     "role": "string"
-  }
+  },
+  "invite_link_joins": [
+    {"organization_name": "string", "group_name": "string|null"}
+  ]
 }
 ```
 

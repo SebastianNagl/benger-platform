@@ -101,9 +101,7 @@ export default function VerifyEmailPage() {
           setMessage(t('emailVerification.verifiedDescription'))
           setEmail(data.email || '')
           // Redirect to login after 3 seconds
-          const target = authRedirect.loginHref(
-            authRedirect.takeSignupReturn(),
-          )
+          const target = authRedirect.loginHref(authRedirect.takeSignupReturn())
           setConfirmedLoginPath(target)
           setTimeout(() => {
             router.push(target)

@@ -80,9 +80,7 @@ export default function VerifyTokenPage({ params }: VerifyTokenPageProps) {
         }
 
         if (response.ok && data.success) {
-          const target = authRedirect.loginHref(
-            authRedirect.takeSignupReturn(),
-          )
+          const target = authRedirect.loginHref(authRedirect.takeSignupReturn())
           setLoginPath(target)
           setIsSuccess(true)
           if (useEnhanced && Array.isArray(data.invite_link_joins)) {
