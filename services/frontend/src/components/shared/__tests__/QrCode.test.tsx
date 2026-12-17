@@ -55,10 +55,12 @@ describe('QrCode', () => {
     render(<QrCode value={url} fileName="einladung" />)
     await screen.findByTestId('qr-code-image')
     fireEvent.click(screen.getByTestId('qr-code-download-png'))
-    await waitFor(() => expect(clicked).toHaveLength(1))
+    // Encoding the 1024 px PNG in pure JS takes a few seconds under jsdom,
+    // well past waitFor's 1 s default.
+    await waitFor(() => expect(clicked).toHaveLength(1), { timeout: 15000 })
     expect(clicked[0].download).toBe('einladung.png')
     expect(clicked[0].href.startsWith('data:image/png;base64,')).toBe(true)
-  })
+  }, 20000)
 
   it('redraws when the link changes', async () => {
     const { rerender } = render(<QrCode value={url} fileName="a" />)
