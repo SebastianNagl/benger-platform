@@ -81,7 +81,7 @@ export default function VerifyTokenPage({ params }: VerifyTokenPageProps) {
 
         if (response.ok && data.success) {
           const target = authRedirect.loginHref(
-            authRedirect.recalledSignupReturn(),
+            authRedirect.takeSignupReturn(),
           )
           setLoginPath(target)
           setIsSuccess(true)

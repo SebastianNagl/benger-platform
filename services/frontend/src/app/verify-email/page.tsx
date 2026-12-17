@@ -102,7 +102,7 @@ export default function VerifyEmailPage() {
           setEmail(data.email || '')
           // Redirect to login after 3 seconds
           const target = authRedirect.loginHref(
-            authRedirect.recalledSignupReturn(),
+            authRedirect.takeSignupReturn(),
           )
           setConfirmedLoginPath(target)
           setTimeout(() => {

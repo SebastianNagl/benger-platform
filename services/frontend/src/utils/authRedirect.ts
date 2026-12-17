@@ -119,12 +119,15 @@ export const authRedirect = {
     }
   },
 
-  /** The remembered sign-up return path, if still valid. */
-  recalledSignupReturn: (): string | null => {
+  /**
+   * The remembered sign-up return path, if still valid. Reading it forgets
+   * it, so it serves one confirmation only.
+   */
+  takeSignupReturn: (): string | null => {
     try {
-      return authRedirect.signupReturnPath(
-        window.localStorage.getItem(SIGNUP_RETURN_KEY),
-      )
+      const stored = window.localStorage.getItem(SIGNUP_RETURN_KEY)
+      window.localStorage.removeItem(SIGNUP_RETURN_KEY)
+      return authRedirect.signupReturnPath(stored)
     } catch {
       return null
     }

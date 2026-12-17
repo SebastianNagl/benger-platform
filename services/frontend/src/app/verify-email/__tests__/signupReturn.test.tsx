@@ -7,7 +7,7 @@
  * A path that is not a share or invite link is dropped.
  */
 
-import { render, screen, waitFor } from '@testing-library/react'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import VerifyTokenPage from '../[token]/page'
 import VerifyEmailPage from '../page'
@@ -109,5 +109,35 @@ describe('return path of a sign-up through email confirmation', () => {
       screen.getByRole('button', { name: 'passwordReset.backToLogin' }),
     )
     expect(mockPush).toHaveBeenCalledWith('/login')
+    await waitFor(() => expect(mockPush).toHaveBeenCalledTimes(2), {
+      timeout: 4000,
+    })
+    expect(mockPush).toHaveBeenLastCalledWith('/login')
+  })
+
+  it('uses a saved return path for one confirmation only', async () => {
+    await signUpThenConfirm(
+      'messageKey=registrationSuccess&email=n%40x.de&next=%2Fshares%2Fshare-7',
+    )
+    await waitFor(() => expect(mockPush).toHaveBeenCalledTimes(1), {
+      timeout: 4000,
+    })
+    expect(mockPush).toHaveBeenLastCalledWith('/login?next=%2Fshares%2Fshare-7')
+    cleanup()
+    mockPush.mockClear()
+
+    confirmationSucceeds()
+    render(
+      <VerifyTokenPage params={Promise.resolve({ token: 'other-token' })} />,
+    )
+    await screen.findByText('emailVerification.redirectingToLogin')
+    await userEvent.click(
+      screen.getByRole('button', { name: 'passwordReset.backToLogin' }),
+    )
+    expect(mockPush).toHaveBeenCalledWith('/login')
+    await waitFor(() => expect(mockPush).toHaveBeenCalledTimes(2), {
+      timeout: 4000,
+    })
+    expect(mockPush).toHaveBeenLastCalledWith('/login')
   })
 })
