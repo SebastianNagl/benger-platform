@@ -39,7 +39,7 @@ from routers.invitations import _authorize_invitation
 from routers.organizations import can_manage_group, can_manage_organization
 from services import auth_rate_limit
 from services import invite_link_service as svc
-from services.link_expiry import checked_expiry
+from services.link_expiry import checked_new_link_expiry
 
 logger = logging.getLogger(__name__)
 
@@ -194,7 +194,7 @@ def create_invite_link(
     _authorize_invitation(db, current_user, body.organization_id, body.role, body.group_id)
 
     now = datetime.now(timezone.utc)
-    expires_at = checked_expiry(body.expires_at, now)
+    expires_at = checked_new_link_expiry(body.expires_at, now)
 
     token = svc.generate_token()
     link = InviteLink(

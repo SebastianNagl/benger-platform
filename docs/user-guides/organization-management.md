@@ -135,6 +135,8 @@ An invite link lets people join an organization or one of its groups on their ow
 
 **Creating a link:** choose the role it grants (default Annotator; a group link grants a group role, and newcomers join the organization as Annotator), the date until which it is valid (from tomorrow on, with no upper limit) or "Kein Ablaufdatum" for a link without an expiry date (the list and the link page then say "ohne Ablaufdatum"), optionally a maximum number of joins and a name. The role is never higher than what the creator may grant, the same rule as for email invitations.
 
+**Expiry dates in the API:** the same rule applies to invite links (`POST /api/invite-links`) and project share links (`POST /api/projects/{project_id}/shares`). On creation, `expires_at` null or omitted means no expiry date: the link stays valid until it is revoked or used up. A date that is not in the future is refused with 400 `{"code": "expiry_in_past"}`, and on creation a date less than a day ahead with 400 `{"code": "expiry_too_soon", "min_days": 1}`. Changing the date of an existing share link (`PUT /api/projects/{project_id}/shares/{share_id}`) only refuses a date in the past (`expiry_in_past`), so it may be moved to later the same day. Invite links cannot be changed after creation.
+
 **Sharing:** copy the link, or show its QR code and download it as PNG (for slides and print) or SVG. The link and the code open `/join/<token>`, which shows what the link joins.
 
 **Joining:**
