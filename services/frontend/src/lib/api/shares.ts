@@ -12,12 +12,16 @@ export interface ShareLink {
   id: string
   token: string
   project_id: string
+  /** The owner's name for the link; null when none was given. */
+  label: string | null
   expires_at: string | null
   max_uses: number | null
   revoked_at: string | null
   is_listed: boolean
   /** Off: anyone holding the link joins without a password. */
   password_required: boolean
+  /** People who joined through this link (what `max_uses` counts). */
+  use_count: number
   created_at: string
 }
 
@@ -36,6 +40,8 @@ export interface ShareCreateRequest {
    * Needs `password_required` on (422 `listed_share_needs_password`).
    */
   is_listed?: boolean
+  /** Up to 200 characters; blank means no label. */
+  label?: string | null
 }
 
 export interface ShareUpdateRequest {
@@ -46,6 +52,8 @@ export interface ShareUpdateRequest {
   max_uses?: number | null
   /** Needs `password_required` on (422 `listed_share_needs_password`). */
   is_listed?: boolean
+  /** Sent: the new label, null or blank removes it. Omitted: unchanged. */
+  label?: string | null
 }
 
 export interface RosterEntry {

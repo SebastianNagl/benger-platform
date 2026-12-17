@@ -34,7 +34,10 @@ shown by pseudonym by default. This module applies the extension hooks
   participant) sees EVERY user who shows their pseudonym by default under
   that pseudonym, not only LMS users (:func:`public_visitor_project_ids`).
   Sharing a project publicly must not hand its annotators' real names and
-  emails to everyone on the platform.
+  emails to everyone on the platform. The same holds on any project for a
+  viewer who reaches it only at the participant tier (a share link,
+  an enrollment, an org exam): joining through a link must not hand them
+  the owner's or the other people's real names either.
 
 - **Real-name switches** (``shared/real_name_access.py``, which states
   whom a switch reveals to whom): :func:`real_name_access` asks it with
@@ -73,6 +76,7 @@ __all__ = [
     "masked_org_member_ids",
     "name_admin_org_ids",
     "org_name_mask",
+    "participant_only_project_ids",
     "project_name_mask",
     "project_name_masks",
     "public_visitor_project_ids",
@@ -346,11 +350,14 @@ def _pseudonym_candidates(users_by_id: dict, viewer) -> set:
 
 
 async def public_visitor_project_ids(db, viewer, project_ids: Iterable[Any]) -> set:
-    """The public projects among ``project_ids`` that ``viewer`` may not edit.
+    """The projects among ``project_ids`` that ``viewer`` sees as a visitor:
+    the public ones the viewer may not edit, and those the viewer reaches
+    only at the participant tier (:func:`participant_only_project_ids`).
 
     On those, every user who prefers their pseudonym is masked for the
     viewer (module docstring). Editors (creator, superadmins, editor-tier
-    org members, LMS staff) keep the LMS-only rule.
+    org members, LMS staff) and full-tier members of a non-public project
+    keep the LMS-only rule.
     """
     ids = _clean(project_ids)
     if not ids or viewer is None or _is_superadmin(viewer):
@@ -361,6 +368,7 @@ async def public_visitor_project_ids(db, viewer, project_ids: Iterable[Any]) -> 
     from project_models import Project
     from services.project_access import resolve_project_roles_batch_async
 
+    visitor = await participant_only_project_ids(db, viewer, ids)
     projects = (
         (
             await db.execute(
@@ -372,15 +380,40 @@ async def public_visitor_project_ids(db, viewer, project_ids: Iterable[Any]) -> 
         .scalars()
         .all()
     )
-    if not projects:
+    if projects:
+        roles = await resolve_project_roles_batch_async(db, viewer, projects)
+        visitor |= {pid for pid, (_role, can_edit) in roles.items() if not can_edit}
+    return visitor
+
+
+async def participant_only_project_ids(db, viewer, project_ids: Iterable[Any]) -> set:
+    """The projects among ``project_ids`` that ``viewer`` reaches only at the
+    participant tier (joined by share link, enrolled, or an org exam's
+    student; ``services.project_access.TIER_PARTICIPANT``). Such a viewer
+    never edits the project. Only the projects the viewer joined at all
+    are checked one by one, so a page of ordinary projects costs the three
+    lookups of ``get_participant_project_ids_async``.
+    """
+    ids = set(_clean(project_ids))
+    if not ids or viewer is None or _is_superadmin(viewer):
         return set()
-    roles = await resolve_project_roles_batch_async(db, viewer, projects)
-    return {pid for pid, (_role, can_edit) in roles.items() if not can_edit}
+    from services.project_access import (
+        TIER_PARTICIPANT,
+        get_participant_project_ids_async,
+        get_project_access_tier_async,
+    )
+
+    joined = set(await get_participant_project_ids_async(db, _viewer_id(viewer))) & ids
+    return {
+        pid
+        for pid in sorted(joined)
+        if await get_project_access_tier_async(db, viewer, pid) == TIER_PARTICIPANT
+    }
 
 
 async def is_public_visitor(db, viewer, project_id: Any) -> bool:
-    """Whether ``viewer`` sees ``project_id`` as a public visitor
-    (:func:`public_visitor_project_ids`)."""
+    """Whether ``viewer`` sees ``project_id`` as a visitor: a public
+    project's or a participant (:func:`public_visitor_project_ids`)."""
     return bool(await public_visitor_project_ids(db, viewer, [project_id]))
 
 

@@ -445,3 +445,105 @@ async def test_existing_listed_link_still_needs_its_password(async_test_client, 
     person = await _user(async_test_db)
     assert (await _join(async_test_client, person, link.token)).status_code == 403
     assert (await _join(async_test_client, person, link.token, "altes-pw")).status_code == 200
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_link_label_and_use_count(async_test_client, async_test_db):
+    """A link carries an optional label (trimmed, blank is none; an update
+    that leaves it out keeps it) and how many people joined through it, in
+    the create, list and update answers."""
+    _, owner, exam = await _setup(async_test_db)
+    labelled = await _mint(async_test_client, owner, exam, label="  Kurs A  ")
+    plain = await _mint(async_test_client, owner, exam, label="   ")
+    assert labelled["label"] == "Kurs A" and labelled["use_count"] == 0
+    assert plain["label"] is None and plain["use_count"] == 0
+
+    for _ in range(2):
+        joiner = await _user(async_test_db)
+        assert (await _join(async_test_client, joiner, labelled["token"])).status_code == 200
+    # Joining the same project again through the other link adds nobody.
+    assert (await _join(async_test_client, joiner, plain["token"])).json()[
+        "status"
+    ] == "already_member"
+
+    base = f"/api/projects/{exam.id}/shares"
+    with _as_user(owner):
+        listed = await async_test_client.get(base)
+        kept = await async_test_client.put(f"{base}/{labelled['id']}", json={"max_uses": 5})
+        renamed = await async_test_client.put(
+            f"{base}/{plain['id']}", json={"label": "Aushang"}
+        )
+        cleared = await async_test_client.put(
+            f"{base}/{labelled['id']}", json={"label": None}
+        )
+        too_long = await async_test_client.put(
+            f"{base}/{plain['id']}", json={"label": "x" * 201}
+        )
+    assert listed.status_code == 200, listed.text
+    rows = {r["id"]: r for r in listed.json()}
+    assert (rows[labelled["id"]]["label"], rows[labelled["id"]]["use_count"]) == ("Kurs A", 2)
+    assert (rows[plain["id"]]["label"], rows[plain["id"]]["use_count"]) == (None, 0)
+    assert kept.status_code == 200, kept.text
+    assert (kept.json()["label"], kept.json()["use_count"]) == ("Kurs A", 2)
+    assert renamed.json()["label"] == "Aushang"
+    assert (cleared.json()["label"], cleared.json()["use_count"]) == (None, 2)
+    assert too_long.status_code == 422
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_participant_sees_the_creator_by_pseudonym(async_test_client, async_test_db):
+    """Someone who joined a private project through a link sees its creator
+    under the pseudonym in the project detail and in the project list, as
+    the join page shows them; the creator's colleagues in the organization
+    keep seeing the name."""
+    org, owner, exam = await _setup(async_test_db)
+    owner.pseudonym = f"Kluge Eule {uuid.uuid4().hex[:6]}"
+    owner.name = "Erika Mustermann"
+    colleague = await _user(async_test_db)
+    await _member(async_test_db, colleague, org, role=OrganizationRole.CONTRIBUTOR)
+    exam.is_private = False
+    await async_test_db.commit()
+    link = await _mint(async_test_client, owner, exam)
+    joiner = await _user(async_test_db)
+    assert (await _join(async_test_client, joiner, link["token"])).status_code == 200
+
+    async def creator_names(viewer):
+        with _as_user(viewer):
+            info = await async_test_client.get(f"/api/shares/{link['token']}")
+            detail = await async_test_client.get(f"/api/projects/{exam.id}")
+            listing = await async_test_client.get(
+                "/api/projects/", params={"page_size": 500}
+            )
+        assert detail.status_code == 200, detail.text
+        assert listing.status_code == 200, listing.text
+        names = {i["id"]: i["created_by_name"] for i in listing.json()["items"]}
+        return info.json()["owner_name"], detail.json()["created_by_name"], names[exam.id]
+
+    assert await creator_names(joiner) == (owner.pseudonym,) * 3
+    _, detail, listed = await creator_names(colleague)
+    assert (detail, listed) == (owner.name, owner.name)
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_participant_masking_on_a_private_project(async_test_client, async_test_db):
+    """The rule holds on a private project too, and a creator who turned the
+    pseudonym off is shown by name to everyone."""
+    _, owner, exam = await _setup(async_test_db)
+    owner.pseudonym = f"Stilles Wasser {uuid.uuid4().hex[:6]}"
+    await async_test_db.commit()
+    link = await _mint(async_test_client, owner, exam)
+    joiner = await _user(async_test_db)
+    assert (await _join(async_test_client, joiner, link["token"])).status_code == 200
+
+    with _as_user(joiner):
+        detail = await async_test_client.get(f"/api/projects/{exam.id}")
+    assert detail.json()["created_by_name"] == owner.pseudonym
+
+    owner.use_pseudonym = False
+    await async_test_db.commit()
+    with _as_user(joiner):
+        detail = await async_test_client.get(f"/api/projects/{exam.id}")
+    assert detail.json()["created_by_name"] == owner.name

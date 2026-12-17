@@ -297,6 +297,9 @@ def _create_tables():
                 "password_required BOOLEAN NOT NULL DEFAULT FALSE",
                 "ALTER TABLE project_share_links ALTER COLUMN password_hash "
                 "DROP NOT NULL",
+                # Migration 198: an optional label on share links.
+                "ALTER TABLE project_share_links ADD COLUMN IF NOT EXISTS "
+                "label VARCHAR(200)",
                 "ALTER TABLE lti_user_links ADD COLUMN IF NOT EXISTS "
                 "link_method VARCHAR(16) CONSTRAINT ck_lti_user_links_link_method "
                 "CHECK (link_method IN "

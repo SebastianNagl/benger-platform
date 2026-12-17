@@ -258,7 +258,7 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
   // requests that would 403) and run once its id is known.
   const accessTierKnown = currentProject?.id === projectId
   // Parts that load staff-only data (statistics, grading feedback, LMS
-  // links, billing options) mount for full-tier viewers only: for a
+  // links, billing) mount for full-tier viewers only: for a
   // participant or attempted viewer every one of those requests is a 403.
   const staffView = accessTierKnown && !isParticipant
   // An LMS launch lands here with `lti_u`, the account it signed in. The
@@ -3222,8 +3222,9 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
             />
           )}
 
-          {/* Billing — whose API key pays for AI evaluations */}
-          <ProjectBillingCard project={currentProject} />
+          {/* Billing — whose API key pays for AI evaluations; staff only,
+              a participant or attempted viewer has nothing to pay for. */}
+          {staffView && <ProjectBillingCard project={currentProject} />}
 
           {/* Project Statistics */}
           <Card className="p-6">

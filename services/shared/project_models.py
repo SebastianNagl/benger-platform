@@ -1651,6 +1651,10 @@ class ProjectShareLink(Base):
         Boolean, default=False, server_default=sa.false(), nullable=False
     )
 
+    # The owner's name for the link, so several links of one project can be
+    # told apart (migration 198).
+    label = Column(String(200), nullable=True)
+
     expires_at = Column(DateTime(timezone=True), nullable=True)
     max_uses = Column(Integer, nullable=True)
     revoked_at = Column(DateTime(timezone=True), nullable=True)
