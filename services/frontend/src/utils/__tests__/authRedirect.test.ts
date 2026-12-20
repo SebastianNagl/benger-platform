@@ -749,3 +749,58 @@ describe('authRedirect.signupReturnPath and loginHref', () => {
     expect(authRedirect.loginHref(undefined)).toBe('/login')
   })
 })
+
+describe('authRedirect.rememberSignupReturn and takeSignupReturn', () => {
+  const KEY = 'benger.signupReturnPath'
+
+  beforeEach(() => {
+    window.localStorage.clear()
+  })
+
+  afterEach(() => {
+    jest.restoreAllMocks()
+  })
+
+  it('stores a share or invite path and hands it back exactly once', () => {
+    authRedirect.rememberSignupReturn('/shares/abc')
+    expect(window.localStorage.getItem(KEY)).toBe('/shares/abc')
+
+    expect(authRedirect.takeSignupReturn()).toBe('/shares/abc')
+    expect(window.localStorage.getItem(KEY)).toBeNull()
+    expect(authRedirect.takeSignupReturn()).toBeNull()
+  })
+
+  it('clears an earlier value when the new next is not a sign-up return path', () => {
+    authRedirect.rememberSignupReturn('/join/tok')
+    authRedirect.rememberSignupReturn('/dashboard')
+    expect(window.localStorage.getItem(KEY)).toBeNull()
+
+    authRedirect.rememberSignupReturn('/join/tok')
+    authRedirect.rememberSignupReturn(null)
+    expect(authRedirect.takeSignupReturn()).toBeNull()
+  })
+
+  it('ignores a stored value that is no longer a valid return path', () => {
+    window.localStorage.setItem(KEY, '//evil.example/shares/x')
+    expect(authRedirect.takeSignupReturn()).toBeNull()
+    expect(window.localStorage.getItem(KEY)).toBeNull()
+  })
+
+  it('does not throw when storage is unavailable while remembering', () => {
+    jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('denied')
+    })
+    jest.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => {
+      throw new Error('denied')
+    })
+    expect(() => authRedirect.rememberSignupReturn('/shares/abc')).not.toThrow()
+    expect(() => authRedirect.rememberSignupReturn('/dashboard')).not.toThrow()
+  })
+
+  it('returns null when storage is unavailable while taking', () => {
+    jest.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('denied')
+    })
+    expect(authRedirect.takeSignupReturn()).toBeNull()
+  })
+})
