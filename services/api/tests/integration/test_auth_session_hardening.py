@@ -110,6 +110,26 @@ class TestRefreshRotation:
         assert _row(test_db, second).is_active is False
         assert _refresh_with(client, second).status_code == 401
 
+    def test_refused_refresh_deletes_the_refresh_cookie(self, client, test_db, test_users):
+        """A refused refresh tells the browser to drop the dead cookie;
+        otherwise an open tab presents it again on every reconnect."""
+        _, first = _login(client)
+        _refresh_with(client, first)
+        _age_rotation(test_db, first, refresh_token_service.REFRESH_TOKEN_REUSE_GRACE_SECONDS + 5)
+
+        resp = _refresh_with(client, first)
+
+        assert resp.status_code == 401
+        assert resp.json() == {"detail": "Invalid refresh token"}
+        assert resp.headers.get("www-authenticate") == "Bearer"
+        deletions = [
+            c for c in resp.headers.get_list("set-cookie") if c.startswith("refresh_token=")
+        ]
+        assert len(deletions) == 1
+        assert 'refresh_token=""' in deletions[0]
+        assert "Max-Age=0" in deletions[0]
+        assert "Path=/" in deletions[0]
+
     def test_reuse_does_not_touch_other_sessions(self, client, test_db, test_users):
         _, first = _login(client)
         _, other_device = _login(client)
@@ -157,6 +177,10 @@ class TestRefreshRotation:
 
         assert resp.status_code == 401
         assert resp.cookies.get("access_token") is None
+        assert any(
+            c.startswith('refresh_token=""') and "Max-Age=0" in c
+            for c in resp.headers.get_list("set-cookie")
+        )
         # The token was not rotated for the refused call.
         assert _row(test_db, first).rotated_at is None
 
