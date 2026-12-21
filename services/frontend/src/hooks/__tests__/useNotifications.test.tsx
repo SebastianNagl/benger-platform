@@ -314,9 +314,7 @@ describe('useNotifications', () => {
         jest.advanceTimersByTime(1000)
         await Promise.resolve()
       })
-      await waitFor(() => {
-        expect(mockApiClient.createNotificationStream).toHaveBeenCalledTimes(3)
-      })
+      expect(mockApiClient.createNotificationStream).toHaveBeenCalledTimes(3)
     })
 
     it('should not reset reconnect attempts on open alone', async () => {
@@ -367,37 +365,12 @@ describe('useNotifications', () => {
       expect(mockApiClient.createNotificationStream).toHaveBeenCalledTimes(3)
     })
 
-    it('should stop reconnecting after the 5-attempt cap', async () => {
+    it('should pause reconnecting after the 5-attempt cap', async () => {
       // Regression: previously this SSE retried forever. Once the user's
       // session expired the browser hammered /api/notifications/stream
       // every ~5 s indefinitely with no auth cookie. The project WS
       // clients (EvaluationResults, GenerationTaskList) cap at 5; mirror
       // that here.
-      //
-      // Use a variant of MockEventSource that does NOT auto-fire onopen
-      // — otherwise the open handler runs on every reconnect, resets
-      // reconnectAttemptsRef to 0, and the cap never accumulates.
-      class NoOpenMockEventSource extends MockEventSource {
-        constructor(url: string, options?: { withCredentials?: boolean }) {
-          super(url, options)
-          // Block the auto-open scheduled in the parent constructor by
-          // making onopen unassignable from the hook's perspective.
-          // The microtask scheduled by super() reads `this.onopen` —
-          // we keep it as null forever so it short-circuits.
-          Object.defineProperty(this, 'onopen', {
-            get: () => null,
-            set: () => {
-              /* swallow assignment from the hook */
-            },
-            configurable: true,
-          })
-        }
-      }
-
-      mockApiClient.createNotificationStream.mockImplementation(
-        () => new NoOpenMockEventSource('/api/notifications/stream'),
-      )
-
       renderHook(() => useNotifications(), { wrapper })
 
       await waitFor(() => {

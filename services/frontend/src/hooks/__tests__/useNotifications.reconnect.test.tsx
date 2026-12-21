@@ -183,10 +183,6 @@ describe('useNotifications - SSE reconnection branches', () => {
   it('pauses after MAX_RECONNECT_ATTEMPTS (5) consecutive failures', async () => {
     const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {})
 
-    // Reconnected streams must error BEFORE their async onopen fires, otherwise
-    // onopen resets reconnectAttemptsRef to 0 (line 207) and the cap is never
-    // reached. We error each new stream synchronously inside the same tick the
-    // reconnect timer creates it, before any microtask flush runs its onopen.
     renderHook(() => useNotifications(), { wrapper })
     await waitFor(() => {
       expect(mockApiClient.createNotificationStream).toHaveBeenCalledTimes(1)
@@ -194,8 +190,7 @@ describe('useNotifications - SSE reconnection branches', () => {
     await flushMicrotasks()
 
     // Cycle: error current stream (closed) -> backoff timer fires -> new stream
-    // created -> error it synchronously (no await => its onopen never runs =>
-    // attempts keeps climbing). After 5 increments the 6th error bails.
+    // created -> error it. After 5 increments the 6th error hits the cap.
     const errorLatest = () => {
       const idx = mockApiClient.createNotificationStream.mock.results.length - 1
       const es = mockApiClient.createNotificationStream.mock.results[idx]
@@ -211,9 +206,7 @@ describe('useNotifications - SSE reconnection branches', () => {
     for (let attempt = 1; attempt <= 5; attempt++) {
       const delay = Math.min(1000 * attempt, 5000)
       act(() => {
-        // Fire the backoff timer: creates a new stream synchronously...
         jest.advanceTimersByTime(delay)
-        // ...and error it immediately, before its onopen microtask can run.
         errorLatest()
       })
     }
