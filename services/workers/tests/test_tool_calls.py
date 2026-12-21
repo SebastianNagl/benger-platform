@@ -10,8 +10,6 @@ import os
 os.environ.setdefault("ENCRYPTION_KEY", "dGVzdC1lbmNyeXB0aW9uLWtleS0zMi1ieXRlcw==")
 os.environ.setdefault("SECRET_KEY", "test-secret-key")
 
-import types  # noqa: E402
-
 import pytest  # noqa: E402
 
 from ai_services import tool_calls  # noqa: E402
