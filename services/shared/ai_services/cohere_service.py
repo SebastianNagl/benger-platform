@@ -17,6 +17,7 @@ from typing import Any, Dict, Optional
 
 from .base_service import BaseAIService, classify_retryable, continuation_turns, derive_refusal, derive_truncated
 from .request_capture import record_request
+from . import tool_calls
 from .reasoning import thinking_blocks
 from .provider_capabilities import model_supports_seed
 from .response_validator import ResponseValidator
@@ -89,6 +90,8 @@ def retry_with_exponential_backoff(
 class CohereService(BaseAIService):
     """Service for handling Cohere API interactions"""
 
+    SUPPORTS_TOOL_CALLS = True
+
     # Display names of the catalog's Cohere rows -> API ids. Any other name is
     # sent as given, so an id needs no entry. Aya Expanse is gone from
     # Cohere's model list (Aya 8B retired 2026-04-04).
@@ -160,6 +163,10 @@ class CohereService(BaseAIService):
         """
         requested_seed = kwargs.get("seed", 42)
 
+        canned = self._tool_turn_preflight(model_name, max_tokens, temperature, kwargs)
+        if canned is not None:
+            return canned
+
         # E2E Test Mode: Return mock response
         if os.getenv("E2E_TEST_MODE") == "true":
             logger.info(f"E2E Test Mode: Returning mock response for {model_name}")
@@ -198,11 +205,16 @@ class CohereService(BaseAIService):
             api_model_name = self.MODEL_MAPPING.get(model_name, model_name)
 
             # Build messages list for Cohere v2 API
+            tool_request = tool_calls.tool_request(kwargs)
             messages = []
             if system_prompt:
                 messages.append({"role": "system", "content": system_prompt})
             messages.append({"role": "user", "content": prompt})
-            messages.extend(continuation_turns(kwargs))
+            messages.extend(
+                tool_calls.cohere_turns(tool_request.turns)
+                if tool_request
+                else continuation_turns(kwargs)
+            )
 
             # Build API call parameters. Phase 6.6 (#7): only forward
             # seed when this specific model accepts it.
@@ -215,6 +227,8 @@ class CohereService(BaseAIService):
             }
             if supports_seed_here:
                 api_params["seed"] = requested_seed
+            if tool_request:
+                api_params.update(tool_calls.cohere_tool_fields(tool_request))
 
             # Add thinking configuration for Command A models
             thinking_token_budget = kwargs.get("thinking_token_budget")
@@ -242,6 +256,15 @@ class CohereService(BaseAIService):
                             content += block.text
                     reasoning = thinking_blocks(response.message.content)
                 content = content.strip()
+            tool_fields: Dict[str, Any] = {}
+            if tool_request:
+                message = getattr(response, "message", None)
+                # The text before a tool call comes as the tool plan.
+                plan = getattr(message, "tool_plan", None)
+                tool_fields = tool_calls.response_fields(
+                    content or (plan if isinstance(plan, str) else ""),
+                    tool_calls.chat_tool_calls(message),
+                )
 
             # Get usage stats
             usage = response.usage if hasattr(response, 'usage') else None
@@ -288,10 +311,12 @@ class CohereService(BaseAIService):
                     "seed": requested_seed if supports_seed_here else None,
                     "created_at": end_time.isoformat(),
                     **self.get_invocation_provenance(),
+                    **(tool_request.metadata() if tool_request else {}),
                 },
                 success=True,
                 error=None,
                 reasoning=reasoning,
+                **tool_fields,
             )
 
         except Exception as e:

@@ -9,7 +9,8 @@ of a self-hosted model) cuts such a silent request off with HTTP 504.
 
 :class:`ChatCompletionStream` takes the decoded chunks, one dict each, and
 returns ``choices[0].message`` with the joined ``content``,
-``reasoning_content`` and ``refusal``, the ``finish_reason``, the ``usage``
+``reasoning_content`` and ``refusal`` (and the ``tool_calls`` put together
+from their deltas, when the model called tools), the ``finish_reason``, the ``usage``
 of the final chunk (sent when the request asks for
 ``stream_options.include_usage``) and the ``model``.
 """
@@ -20,6 +21,7 @@ import logging
 from typing import Any, Dict, List, Optional, Tuple
 
 from .base_service import RetryableUpstreamError
+from .tool_calls import ChatToolCallDeltas
 
 logger = logging.getLogger(__name__)
 
@@ -56,8 +58,9 @@ class ChatCompletionStream:
         self.finish_reason: Optional[str] = None
         self.usage: Optional[Dict[str, Any]] = None
         self.model: Optional[str] = None
-        #: Chunks that carried answer or reasoning text.
+        #: Chunks that carried answer or reasoning text, or a tool call.
         self.text_chunks = 0
+        self._tool_calls = ChatToolCallDeltas()
 
     def add(self, event: Any) -> None:
         """Take one decoded chunk. An ``error`` event raises."""
@@ -86,7 +89,10 @@ class ChatCompletionStream:
                 self._reasoning.append(thought)
             if isinstance(refusal, str) and refusal:
                 self._refusal.append(refusal)
-            if has_text or has_thought:
+            calls = delta.get("tool_calls")
+            if calls:
+                self._tool_calls.add(calls)
+            if has_text or has_thought or calls:
                 self.text_chunks += 1
             if choice.get("finish_reason"):
                 self.finish_reason = choice["finish_reason"]
@@ -102,14 +108,18 @@ class ChatCompletionStream:
             raise RetryableUpstreamError(
                 f"{self.label} stream ended before the answer was complete"
             )
+        message: Dict[str, Any] = {
+            "content": "".join(self._content),
+            "reasoning_content": "".join(self._reasoning) or None,
+            "refusal": "".join(self._refusal) or None,
+        }
+        calls = self._tool_calls.message_calls()
+        if calls:
+            message["tool_calls"] = calls
         return {
             "choices": [
                 {
-                    "message": {
-                        "content": "".join(self._content),
-                        "reasoning_content": "".join(self._reasoning) or None,
-                        "refusal": "".join(self._refusal) or None,
-                    },
+                    "message": message,
                     "finish_reason": self.finish_reason,
                 }
             ],
