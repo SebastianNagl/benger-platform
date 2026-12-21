@@ -15,11 +15,16 @@
  * aliases and transpilePackages from the same rule (parseEnabledExtensions
  * there) and must stay in sync with this module. The env is read on every
  * call rather than cached: tests flip the variables between cases.
+ *
+ * The known names come from the overlay manifest (./overlays.js), the one
+ * list next.config.js and tailwind.config.js read too.
  */
 
-export const EXTENSION_NAMES = ['extended', 'compliance'] as const
+import { OVERLAYS } from './overlays'
 
-export type ExtensionName = (typeof EXTENSION_NAMES)[number]
+export const EXTENSION_NAMES = OVERLAYS.map((o) => o.name)
+
+export type ExtensionName = (typeof OVERLAYS)[number]['name']
 
 function isExtensionName(name: string): name is ExtensionName {
   return (EXTENSION_NAMES as readonly string[]).includes(name)

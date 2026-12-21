@@ -1,6 +1,6 @@
 /**
- * Build-time stand-in for a disabled overlay (`@benger/extended`,
- * `@benger/compliance`).
+ * Build-time stand-in for a disabled overlay (`@benger/rubric`,
+ * `@benger/extended`, `@benger/compliance`; see ./overlays.js).
  *
  * `src/lib/extensions/index.ts` dynamically imports every overlay with a
  * static specifier; the loader only calls the enabled ones, but Turbopack

@@ -1,3 +1,5 @@
+const { OVERLAYS } = require('./src/lib/extensions/overlays.js')
+
 /** @type {import('tailwindcss').Config} */
 module.exports = {
   content: [
@@ -5,11 +7,10 @@ module.exports = {
     './src/components/**/*.{js,ts,jsx,tsx,mdx}',
     './src/app/**/*.{js,ts,jsx,tsx,mdx}',
     // Optional overlay frontends mounted at /app/benger-<name>-frontend (one
-    // directory per overlay, see OVERLAY_DIRS in next.config.js). Empty in the
-    // public build; populated by mount/overlay when an extension ships UI
-    // components (so Tailwind JIT picks up classes only used there).
-    './benger-extended-frontend/**/*.{js,ts,jsx,tsx,mdx}',
-    './benger-compliance-frontend/**/*.{js,ts,jsx,tsx,mdx}',
+    // directory per overlay, see src/lib/extensions/overlays.js). Empty in
+    // the public build; populated by mount/overlay when an extension ships
+    // UI components (so Tailwind JIT picks up classes only used there).
+    ...OVERLAYS.map((o) => `./${o.dir}/**/*.{js,ts,jsx,tsx,mdx}`),
   ],
   darkMode: ['class'],
   theme: {

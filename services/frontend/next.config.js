@@ -14,16 +14,15 @@ const useNewConfig = process.env.FEATURE_FLAG_NEW_CONFIG !== 'false'
  * Follows 2025 industry standards with feature flag support
  */
 // Extension overlays. NEXT_PUBLIC_BENGER_EXTENSIONS lists the enabled overlay
-// names in load order (e.g. "extended,compliance"); when it is unset or blank
-// the legacy NEXT_PUBLIC_BENGER_EDITION=extended still enables the extended
-// overlay alone. Unknown names are ignored with a warning. This mirrors
-// src/lib/extensions/enabled.ts, which applies the same rule at runtime;
-// keep the two in sync. Each name maps to the directory CI copies (or dev
-// bind-mounts) the overlay's frontend tree into, relative to this file.
-const OVERLAY_DIRS = {
-  extended: 'benger-extended-frontend',
-  compliance: 'benger-compliance-frontend',
-}
+// names in load order (e.g. "rubric,extended,compliance"); when it is unset or
+// blank the legacy NEXT_PUBLIC_BENGER_EDITION=extended still enables the
+// extended overlay alone. Unknown names are ignored with a warning. This
+// mirrors src/lib/extensions/enabled.ts, which applies the same rule at
+// runtime; keep the two in sync. The overlays and the directory CI copies (or
+// dev bind-mounts) each one's frontend tree into, relative to this file, come
+// from the one manifest src/lib/extensions/overlays.js.
+const { OVERLAYS } = require('./src/lib/extensions/overlays.js')
+const OVERLAY_DIRS = Object.fromEntries(OVERLAYS.map((o) => [o.name, o.dir]))
 
 function parseEnabledExtensions(env) {
   const raw = env.NEXT_PUBLIC_BENGER_EXTENSIONS
@@ -170,10 +169,7 @@ const nextConfig = {
   turbopack: {
     resolveExtensions: ['.tsx', '.ts', '.jsx', '.js', '.json'],
     resolveAlias: Object.fromEntries(
-      Object.keys(OVERLAY_DIRS).map((name) => [
-        `@benger/${name}`,
-        overlayAlias(name),
-      ]),
+      OVERLAYS.map((o) => [o.pkg, overlayAlias(o.name)]),
     ),
   },
 

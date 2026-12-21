@@ -94,8 +94,13 @@ interface Overlay {
   registerAll: () => void
 }
 
-/** Static import per overlay: Turbopack resolves the specifier at build time. */
+/**
+ * Static import per overlay: Turbopack resolves the specifier at build time.
+ * One entry per name of the overlay manifest (./overlays.js); the type
+ * requires it, and __tests__/overlays.test.ts checks the specifiers.
+ */
 const OVERLAYS: Record<ExtensionName, () => Promise<Overlay>> = {
+  rubric: () => import('@benger/rubric'),
   extended: () => import('@benger/extended'),
   compliance: () => import('@benger/compliance'),
 }

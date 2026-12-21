@@ -25,6 +25,7 @@ node_modules/
 # Overlay mounts (proprietary code, formatted in their own repos)
 benger-extended-frontend/
 benger-compliance-frontend/
+benger-rubric-frontend/
 
 # Smoke run results (make test-smoke-frontend)
 .smoke-results.json
