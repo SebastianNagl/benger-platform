@@ -17,7 +17,6 @@ from .base_service import (  # noqa: F401 (MAX_TIMEOUT_RETRIES re-exported)
     BaseAIService,
     RetryableUpstreamError,
     RetryLoop,
-    continuation_turns,
     derive_refusal,
     derive_truncated,
     is_job_time_limit,
@@ -38,6 +37,7 @@ from .provider_capabilities import (
     model_supports_seed,
 )
 from .request_capture import record_request
+from . import tool_calls
 from .reasoning import chat_completion_reasoning, with_reasoning_tokens
 from .response_validator import ResponseValidator
 
@@ -189,6 +189,8 @@ def async_retry_with_exponential_backoff(
 class DeepInfraService(BaseAIService):
     """Service for handling DeepInfra API interactions"""
 
+    SUPPORTS_TOOL_CALLS = True
+
     # Short display names -> DeepInfra ids, for callers that pass a name
     # instead of an id. Any other name is sent as given, so an id needs no
     # entry. Only models DeepInfra still serves are listed.
@@ -251,6 +253,10 @@ class DeepInfraService(BaseAIService):
         Returns:
             Dict with response data including content, metadata, and usage stats
         """
+        canned = self._tool_turn_preflight(model_name, max_tokens, temperature, kwargs)
+        if canned is not None:
+            return canned
+
         # E2E Test Mode: Return mock response
         if os.getenv("E2E_TEST_MODE") == "true":
             logger.info(f"🧪 E2E Test Mode: Returning mock response for {model_name}")
@@ -340,16 +346,18 @@ class DeepInfraService(BaseAIService):
         logger.info(f"🔄 Model mapping: '{model_name}' -> '{api_model_name}'")
 
         # Prepare the request payload (OpenAI-compatible format)
+        tool_request = tool_calls.tool_request(kwargs)
         payload = {
             "model": api_model_name,
             "messages": [
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": prompt},
-                *continuation_turns(kwargs),
+                *tool_calls.chat_continuation(tool_request, kwargs),
             ],
             "max_tokens": max_tokens,
             "temperature": temperature,
             "stream": False,
+            **tool_calls.chat_tool_fields(tool_request),
         }
         if supports_seed_here:
             payload["seed"] = requested_seed
@@ -406,6 +414,15 @@ class DeepInfraService(BaseAIService):
         # Reasoning models (DeepSeek-R1, Qwen thinking, gpt-oss, GLM, Kimi)
         # return their reasoning beside the answer in reasoning_content.
         reasoning = chat_completion_reasoning(result)
+        tool_fields: Dict[str, Any] = {}
+        if tool_request:
+            # An answer that only calls tools has no content.
+            response_text = response_text or ""
+            tool_fields = tool_calls.chat_response_fields(
+                tool_request,
+                response_text,
+                result["choices"][0]["message"] if result.get("choices") else {},
+            )
 
         # Calculate token usage
         usage = result.get("usage", {})
@@ -461,10 +478,12 @@ class DeepInfraService(BaseAIService):
                 ),
                 "created_at": end_time.isoformat(),
                 **self.get_invocation_provenance(),
+                **(tool_request.metadata() if tool_request else {}),
             },
             success=True,
             error=None,
             reasoning=reasoning,
+            **tool_fields,
         )
 
 

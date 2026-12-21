@@ -273,91 +273,104 @@ describe('useNotifications', () => {
       })
     })
 
-    it('should reset reconnect attempts on successful connection', async () => {
-      const { result } = renderHook(() => useNotifications(), { wrapper })
+    it('should reset reconnect attempts once the backend has connected', async () => {
+      renderHook(() => useNotifications(), { wrapper })
 
-      // Wait for initial connection
       await waitFor(() => {
         expect(mockApiClient.createNotificationStream).toHaveBeenCalledTimes(1)
       })
-
       const mockEventSource = mockApiClient.createNotificationStream.mock
         .results[0].value as MockEventSource
-
-      // Wait for connection to be established
       await act(async () => {
         await Promise.resolve()
       })
 
-      // Simulate connection error
       act(() => {
         mockEventSource.simulateError()
       })
-
-      // Advance timer for reconnect and flush promises
       await act(async () => {
         jest.advanceTimersByTime(1000)
         await Promise.resolve()
       })
-
       await waitFor(() => {
         expect(mockApiClient.createNotificationStream).toHaveBeenCalledTimes(2)
       })
 
-      // Wait for second connection to establish (onopen fires, resetting attempts)
+      // The second stream reaches the backend, whose first event resets
+      // the attempt counter.
       const mockEventSource2 = mockApiClient.createNotificationStream.mock
         .results[1].value as MockEventSource
       await act(async () => {
-        await Promise.resolve() // This triggers onopen, which resets reconnect attempts
+        await Promise.resolve()
+        mockEventSource2.simulateMessage({ type: 'connected' })
       })
 
-      // Simulate another error after successful connection
       act(() => {
         mockEventSource2.simulateError()
       })
 
-      // Should use 1 second delay again (reset to attempt 1)
+      // 1 second delay again (attempt 1), not 2.
       await act(async () => {
         jest.advanceTimersByTime(1000)
         await Promise.resolve()
       })
-
-      await waitFor(() => {
-        expect(mockApiClient.createNotificationStream).toHaveBeenCalledTimes(3)
-      })
+      expect(mockApiClient.createNotificationStream).toHaveBeenCalledTimes(3)
     })
 
-    it('should stop reconnecting after the 5-attempt cap', async () => {
+    it('should not reset reconnect attempts on open alone', async () => {
+      // A proxy can open the stream and then fail behind it, so only a
+      // message from the backend counts as a working connection.
+      renderHook(() => useNotifications(), { wrapper })
+
+      await waitFor(() => {
+        expect(mockApiClient.createNotificationStream).toHaveBeenCalledTimes(1)
+      })
+      const mockEventSource = mockApiClient.createNotificationStream.mock
+        .results[0].value as MockEventSource
+      await act(async () => {
+        await Promise.resolve()
+      })
+
+      act(() => {
+        mockEventSource.simulateError()
+      })
+      await act(async () => {
+        jest.advanceTimersByTime(1000)
+        await Promise.resolve()
+      })
+      await waitFor(() => {
+        expect(mockApiClient.createNotificationStream).toHaveBeenCalledTimes(2)
+      })
+
+      const mockEventSource2 = mockApiClient.createNotificationStream.mock
+        .results[1].value as MockEventSource
+      await act(async () => {
+        await Promise.resolve() // onopen fires, proxy_connected arrives
+        mockEventSource2.simulateMessage({ type: 'proxy_connected' })
+      })
+      act(() => {
+        mockEventSource2.simulateError()
+      })
+
+      // Attempt 2: no reconnect after 1 s, one after 2 s.
+      await act(async () => {
+        jest.advanceTimersByTime(1000)
+        await Promise.resolve()
+      })
+      expect(mockApiClient.createNotificationStream).toHaveBeenCalledTimes(2)
+      await act(async () => {
+        jest.advanceTimersByTime(1000)
+        await Promise.resolve()
+      })
+      expect(mockApiClient.createNotificationStream).toHaveBeenCalledTimes(3)
+    })
+
+    it('should pause reconnecting after the 5-attempt cap', async () => {
       // Regression: previously this SSE retried forever. Once the user's
       // session expired the browser hammered /api/notifications/stream
       // every ~5 s indefinitely with no auth cookie. The project WS
       // clients (EvaluationResults, GenerationTaskList) cap at 5; mirror
       // that here.
-      //
-      // Use a variant of MockEventSource that does NOT auto-fire onopen
-      // — otherwise the open handler runs on every reconnect, resets
-      // reconnectAttemptsRef to 0, and the cap never accumulates.
-      class NoOpenMockEventSource extends MockEventSource {
-        constructor(url: string, options?: { withCredentials?: boolean }) {
-          super(url, options)
-          // Block the auto-open scheduled in the parent constructor by
-          // making onopen unassignable from the hook's perspective.
-          // The microtask scheduled by super() reads `this.onopen` —
-          // we keep it as null forever so it short-circuits.
-          Object.defineProperty(this, 'onopen', {
-            get: () => null,
-            set: () => {
-              /* swallow assignment from the hook */
-            },
-            configurable: true,
-          })
-        }
-      }
-
-      mockApiClient.createNotificationStream.mockImplementation(
-        () => new NoOpenMockEventSource('/api/notifications/stream'),
-      )
-
       renderHook(() => useNotifications(), { wrapper })
 
       await waitFor(() => {

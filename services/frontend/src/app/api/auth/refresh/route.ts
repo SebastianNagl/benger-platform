@@ -34,14 +34,14 @@ export async function POST(request: NextRequest) {
     const data = withoutSessionTokens(await backendResponse.json())
     const response = NextResponse.json(data, { status: backendResponse.status })
 
-    if (backendResponse.ok) {
-      // Forward the new (rotated) cookies, host-only.
-      const setCookieHeaders = backendResponse.headers.getSetCookie()
-      logger.debug('🍪 Refresh sent', setCookieHeaders.length, 'new cookies')
-      relayedAuthCookies(setCookieHeaders, getExternalHost(request)).forEach(
-        (cookie) => response.headers.append('Set-Cookie', cookie),
-      )
-    }
+    // Forward the cookies whatever the outcome, host-only: the new (rotated)
+    // ones of a successful refresh, and the deletion of a dead refresh
+    // cookie on a refused one, so the browser stops presenting it.
+    const setCookieHeaders = backendResponse.headers.getSetCookie()
+    logger.debug('🍪 Refresh sent', setCookieHeaders.length, 'cookies')
+    relayedAuthCookies(setCookieHeaders, getExternalHost(request)).forEach(
+      (cookie) => response.headers.append('Set-Cookie', cookie),
+    )
 
     return response
   } catch (error) {
