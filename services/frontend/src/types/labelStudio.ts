@@ -204,6 +204,11 @@ export interface Project {
   // A task of the project has its own access window (single-project
   // responses only): solver pages count the tasks the caller can reach.
   has_task_windows?: boolean
+  // List rows only: nothing of the project opens to the caller yet. The
+  // row carries only the id, title, type and opens_at; lists show it
+  // greyed out with its opening time and never link it.
+  locked?: boolean
+  opens_at?: string | null
   origin?: string | null
 
   // Timestamps

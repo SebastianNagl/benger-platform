@@ -3431,3 +3431,35 @@ deadline and test mode as for every other call).
     `CANNED_ANSWER` (the test mode's final answer);
     `BaseAIService.supports_tool_calls()`.
   - See `docs/development/tool-calling.md`.
+
+2.133 (2026-12-21): content that has not opened yet is listed as a locked
+entry instead of being left out.
+  - `GET /api/projects/` rows carry `locked` and `opens_at`. A row nothing
+    of which opens to the caller yet (no task readable now, the caller can
+    neither edit the project nor holds an own submission in it) carries only
+    its id, title, kind, icon, creation time and `opens_at` (the earliest
+    effective window start of its tasks). `include_locked=true` also lists
+    the org exams and decks the caller reaches once they open
+    (`services.project_access.get_upcoming_org_project_ids_async`, the org
+    exam arm of the participant grant before its window starts). The
+    search matches a locked row by its title only, never its description.
+  - `GET /api/projects/{id}` refuses such a project with the 403
+    `project_window_upcoming` (`window_start_at` is when its first task
+    opens), also for an org exam reached once it opens; editors,
+    superadmins and own submissions are exempt. Locked rows also keep
+    `is_archived`.
+  - `GET /api/projects/{id}/my-tasks` rows carry `locked` and `opens_at` for
+    a task whose effective window has not started (editors and own
+    submissions exempt).
+  - `services.project_access`: `get_upcoming_org_project_ids_async`,
+    `get_started_project_ids_async`, `get_first_openings_async`,
+    `enforce_project_opened_async`.
+  - Frontend: `@/components/shared/LockedBadge` (`LockedBadge` with
+    `opensAt`, the warning badge with a lock and the opening date and time;
+    `LOCKED_ENTRY_CLASS`, the class that greys a locked entry out),
+    `formatOpeningTime(iso, locale)` in `@/utils/projectWindow`, and the
+    catalog keys `shared.locked.*`. Overlay lists show content that opens
+    later with them. `projectNotOpenYet(error)` in `@/lib/api/errors`,
+    `locked` from `useRouteProject` and
+    `@/components/projects/ProjectLockedCard` (catalog keys
+    `project.locked.*`) show a project page that has not opened yet.

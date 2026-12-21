@@ -333,7 +333,10 @@ class TestExtensionLoader:
         # components/projects/projectSections.
         # 2.132 adds multi-turn tool calling to the model services
         # (ai_services.tool_calls, generate(tools=...)).
-        assert CORE_API_VERSION == "2.132"
+        # 2.133 lists content that has not opened yet as locked entries:
+        # the shared LockedBadge, formatOpeningTime and the locked / opens_at
+        # fields of the project list and my-tasks rows.
+        assert CORE_API_VERSION == "2.133"
 
     def test_tasks_with_feedback_for_user_empty_without_package(self):
         """Community edition: no human-feedback workflow -> empty set."""

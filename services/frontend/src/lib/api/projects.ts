@@ -291,6 +291,7 @@ export const projectsAPI = {
     isArchived?: boolean,
     includeAllPrivate?: boolean,
     onlyDeleted?: boolean,
+    includeLocked?: boolean,
   ): Promise<PaginatedResponse<Project>> => {
     const params = new URLSearchParams({
       page: page.toString(),
@@ -317,6 +318,12 @@ export const projectsAPI = {
     // Superadmin-only: the deleted-projects view (soft delete, 093).
     if (onlyDeleted === true) {
       params.append('only_deleted', 'true')
+    }
+
+    // Also the org exams and decks that open later, as locked rows (the
+    // projects list and the dashboard show them; pickers never ask).
+    if (includeLocked === true) {
+      params.append('include_locked', 'true')
     }
 
     // Add cache-busting parameter to ensure fresh data after deletions

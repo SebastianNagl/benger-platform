@@ -38,6 +38,17 @@ export function localInputToIso(local: string): string | null {
   return isNaN(d.getTime()) ? null : d.toISOString()
 }
 
+/**
+ * "22 Dec 2026, 09:00": when something opens, as date and time in the
+ * viewer's language and time zone (the browser's).
+ */
+export function formatOpeningTime(iso: string, locale: string): string {
+  return new Date(iso).toLocaleString(intlTag(locale), {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  })
+}
+
 /** The bound relevant to the current state (start when upcoming, end when closed). */
 export function windowBoundLabel(
   state: WindowState,

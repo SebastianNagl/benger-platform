@@ -2363,6 +2363,13 @@
     },
     {
       "module": "project_window",
+      "name": "project_task_started_sql",
+      "importers": [
+        "benger_extended/api/routers/student_exams.py"
+      ]
+    },
+    {
+      "module": "project_window",
       "name": "project_window_state",
       "importers": [
         "benger_extended/api/routers/student_sharing.py"

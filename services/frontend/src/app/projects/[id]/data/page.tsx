@@ -4,6 +4,7 @@
 
 'use client'
 
+import { ProjectLockedCard } from '@/components/projects/ProjectLockedCard'
 import { ProjectPageHeader } from '@/components/projects/ProjectPageHeader'
 import { ProjectDataTab } from '@/components/projects/tabs/ProjectDataTab'
 import { ResponsiveContainer } from '@/components/shared/ResponsiveContainer'
@@ -32,7 +33,11 @@ export default function ProjectDataPage({ params }: ProjectDataPageProps) {
 
   // Only this URL's project; a different one still in the store counts as
   // not loaded yet.
-  const { project: currentProject, notFound } = useRouteProject(projectId)
+  const {
+    project: currentProject,
+    notFound,
+    locked,
+  } = useRouteProject(projectId)
 
   // Check permissions - redirect if user cannot access project data. Waits
   // for THIS project to be loaded: the decision is the API's per-project
@@ -58,6 +63,10 @@ export default function ProjectDataPage({ params }: ProjectDataPageProps) {
     isPrivateMode,
     organizations,
   ])
+
+  if (locked) {
+    return <ProjectLockedCard opensAt={locked.opensAt} />
+  }
 
   // A refused read (404 for a project the caller cannot see, e.g. a deleted
   // one) shows "not found" instead of loading forever.
