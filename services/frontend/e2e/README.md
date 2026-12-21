@@ -285,6 +285,10 @@ projects: [
 - **Timeout**: 30s local, 60s CI
 - **Retries**: 0 local, 2 on CI
 
+### Overlay specs and their tags
+
+Specs that need an extension overlay live in that overlay's repository, carry its tag (`@rubric`, `@extended` or `@compliance`, one per overlay of `src/lib/extensions/overlays.js`, see `overlayTags.js`) and are copied into this directory to run against a test stack built with the overlay. `E2E_OVERLAYS` names the overlays the stack under test has (comma separated, empty for the community stack); `playwright.config.ts` then skips every spec tagged for another overlay. `make test-e2e` passes `E2E_OVERLAYS` (empty by default) unless `GREP` is set, so `make test-e2e` runs the platform's own specs, `make test-e2e E2E_OVERLAYS=rubric` adds the `@rubric` specs, and `make test-e2e GREP=@rubric` runs only those.
+
 ## Running Tests
 
 ### Isolated E2E Test Infrastructure (Recommended)
