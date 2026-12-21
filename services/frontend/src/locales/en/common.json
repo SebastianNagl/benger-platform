@@ -649,7 +649,12 @@
         "apply": "Apply",
         "autoHint": "The exam is imported as a task automatically when the project is created.",
         "missingParts": "Not yet filled in: {parts}. The exam is still imported as a task and can be completed later.",
-        "hint": "Enter facts, model solution and optional parts as one exam task — labeling template and AI grading are set automatically."
+        "hint": "Enter facts, model solution and optional parts as one exam task — labeling template and AI grading are set automatically.",
+        "taskTitle": {
+          "label": "Exam title",
+          "hint": "Optional. Tells the exams of one project apart, for example in lists, exports and the LMS.",
+          "placeholder": "e.g. Law of obligations"
+        }
       }
     },
     "data": {
@@ -9579,7 +9584,8 @@
         "genericError": "File could not be processed.",
         "pendingHint": "The field already contains text. What should happen with the extracted text?",
         "replace": "Replace",
-        "upload": "Upload"
+        "upload": "Upload",
+        "supportedFormats": "Word (.docx), text-based PDFs, text/Markdown files - no image PDFs/scans"
       },
       "joined": "Joined",
       "loadError": "Exam could not be loaded.",

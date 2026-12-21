@@ -649,7 +649,12 @@
         "apply": "Appliquer",
         "autoHint": "L'examen est importé automatiquement comme tâche lors de la création du projet.",
         "missingParts": "Pas encore renseigné : {parts}. L'examen est tout de même importé comme tâche et pourra être complété plus tard.",
-        "hint": "Créer l'énoncé des faits, le corrigé type et les parties facultatives sous forme d'une seule tâche d'examen ; le modèle d'annotation et la correction par IA sont définis automatiquement."
+        "hint": "Créer l'énoncé des faits, le corrigé type et les parties facultatives sous forme d'une seule tâche d'examen ; le modèle d'annotation et la correction par IA sont définis automatiquement.",
+        "taskTitle": {
+          "label": "Titre de l'examen",
+          "hint": "Facultatif. Distingue les examens d'un même projet, par exemple dans les listes, les exports et le LMS.",
+          "placeholder": "p. ex. droit des obligations"
+        }
       }
     },
     "data": {
@@ -9572,7 +9577,8 @@
         "genericError": "Le fichier n'a pas pu être traité.",
         "pendingHint": "Le champ contient déjà du texte. Que faire du texte extrait ?",
         "replace": "Remplacer",
-        "upload": "Téléverser"
+        "upload": "Téléverser",
+        "supportedFormats": "Word (.docx), PDF avec texte, fichiers texte/Markdown, pas de PDF image ni de scans"
       },
       "joined": "Rejoint",
       "loadError": "L'examen n'a pas pu être chargé.",
