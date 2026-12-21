@@ -575,13 +575,16 @@ def test_mistral_runs_a_tool_conversation():
 
 
 def test_mistral_parallel_calls_under_one_index_stay_apart():
-    """Mistral sends each call whole, and its SDK gives every call index 0."""
+    """Mistral sends each call whole with JSON string arguments, and its SDK
+    gives every call index 0."""
     from ai_services.mistral_service import MistralService
 
     calls = [
         types.SimpleNamespace(
             id=call_id, index=0, type="function",
-            function=types.SimpleNamespace(name="lookup_statute", arguments={"section": section}),
+            function=types.SimpleNamespace(
+                name="lookup_statute", arguments=json.dumps({"section": section})
+            ),
         )
         for call_id, section in (("Ab3dE5gH9", "1"), ("Xy7zQ2wR4", "2"))
     ]
