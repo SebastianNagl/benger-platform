@@ -12,6 +12,7 @@ the same components through `@/components/shared/...`.
 | Need | Use | Look |
 | --- | --- | --- |
 | Single-line text, number, date, search | `Input` (`SearchInput` with a search icon) | Pill: `rounded-full`, 32px high, thin zinc ring, emerald focus ring |
+| A decimal number (points, a grade) | `DecimalInput` | An `Input` that shows and accepts the page language's decimal separator ("2,5" in German and French) |
 | A short text editors change where it is shown (a task title) | `InlineTextEdit` | The text with a pencil; opens an `Input` with save and cancel icons, Enter saves, Escape cancels |
 | Multi-line text | `Textarea` | `rounded-2xl`, same ring and focus as `Input` |
 | Choice from a list | `Select`, `SelectTrigger`, `SelectContent`, `SelectItem`, `SelectValue` (`searchable` for loaded lists) | Pill trigger like `Input`, floating list |
@@ -24,6 +25,9 @@ the same components through `@/components/shared/...`.
 | Actions | `Button` (`primary`, `secondary`, `outline`, `filled`, `danger`, `dangerFilled`, `text`) | Pill, 32px high |
 | Switching views | `Tabs`, `TabsList`, `TabsTrigger`, `TabsContent` | Pill bar on zinc-100, active tab white |
 | Status or count | `Badge` | Small pill |
+| The state of a review (open, checked, done, refused) | `ReviewBadge` | A `Badge` in the state's tone: amber, sky, emerald, red |
+| The actions of a review, in view while the content scrolls | `ReviewBar` | Sticky bar on top (below the app header on a page) or at the bottom of its scroll area, opaque, neutral or tinted by the review's tone |
+| Text written in Markdown (judge feedback, a reference solution) | `MarkdownView` | `prose` text with GFM tables; inline HTML sanitized (underline and highlight marks kept) |
 | Notice or hint | `Alert` (`info`, `success`, `warning`, `error`) | Tinted box with icon |
 | On/off setting | `Checkbox`, `ToggleSwitch` | Emerald accent |
 | Modal | `Dialog`, `ConfirmationDialog`, `AlertDialog` | |

@@ -11290,5 +11290,17 @@
         "text": "Über diesen Einladungslink sind bereits so viele Personen beigetreten wie vorgesehen. Bitte frage die Person, die ihn geteilt hat, nach einem neuen Link."
       }
     }
+  },
+  "outdatedGradingsHint": {
+    "aiSingular": "1 KI-Bewertung beruht auf einer älteren Fassung des Bewertungsbogens oder Bewertungsschemas.",
+    "aiPlural": "{count} KI-Bewertungen beruhen auf einer älteren Fassung des Bewertungsbogens oder Bewertungsschemas.",
+    "toRegrade": "Neu bewerten",
+    "method": {
+      "titleSingular": "1 Bewertung beruht auf einer älteren Fassung",
+      "titlePlural": "{count} Bewertungen beruhen auf einer älteren Fassung",
+      "body": "Der Bewertungsbogen der Aufgabe oder das Bewertungsschema dieser Methode wurde geändert, nachdem diese Abgaben bewertet wurden. Die bisherige Bewertung bleibt sichtbar, bis eine neue freigegeben wird.",
+      "running": "Die Neubewertung läuft. Die neuen Bewertungen erscheinen hier nach und nach.",
+      "regrade": "Neu bewerten"
+    }
   }
 }

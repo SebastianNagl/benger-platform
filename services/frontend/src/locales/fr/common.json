@@ -11273,5 +11273,17 @@
         "text": "Le nombre prévu de personnes a déjà rejoint via ce lien d'invitation. Demandez un nouveau lien à la personne qui l'a partagé."
       }
     }
+  },
+  "outdatedGradingsHint": {
+    "aiSingular": "1 correction de l'IA repose sur une version antérieure de la grille ou du schéma de notation.",
+    "aiPlural": "{count} corrections de l'IA reposent sur une version antérieure de la grille ou du schéma de notation.",
+    "toRegrade": "Corriger à nouveau",
+    "method": {
+      "titleSingular": "1 correction repose sur une version antérieure",
+      "titlePlural": "{count} corrections reposent sur une version antérieure",
+      "body": "La grille de la tâche ou le schéma de notation de cette méthode a changé après la correction de ces copies. La correction actuelle reste visible jusqu'à ce qu'une nouvelle soit transmise.",
+      "running": "La nouvelle correction est en cours. Les nouvelles corrections apparaissent ici au fur et à mesure.",
+      "regrade": "Corriger à nouveau"
+    }
   }
 }
