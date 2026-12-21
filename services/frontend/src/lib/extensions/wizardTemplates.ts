@@ -58,6 +58,11 @@ export function getRegisteredWizardTemplates(): RegisteredWizardTemplate[] {
   return [...byId.values()]
 }
 
+/** Test helper. */
+export function _resetWizardTemplatesForTests() {
+  registry.length = 0
+}
+
 /**
  * Post-create hooks — run by the project wizard after the project exists and
  * its data import has been dispatched, right before the redirect. Extended

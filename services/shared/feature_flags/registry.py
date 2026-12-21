@@ -20,7 +20,16 @@ Master flags
     whether the package is active for a request or task
     (``extension_activation``). A flag owned by a package P that has a master
     flag evaluates as ``master(P) AND flag`` (owner coupling, see
-    ``service``); the master flag itself is not coupled to anything.
+    ``service``).
+
+Dependencies between packages (core 2.134)
+    A package that declares ``REQUIRES_EXTENSIONS`` builds on the packages it
+    names, so it is never active where one of them is switched off: its
+    master flag evaluates as ``master(P) AND master(R)`` for every package R
+    it requires (transitively, :func:`required_masters`), and its other flags
+    carry the same chain (:func:`coupled_masters`). Switching a required
+    package off for an organization therefore also switches off, for that
+    organization, every package built on it.
 
 States:
 
@@ -134,6 +143,9 @@ _masters: Dict[str, str] = {}
 _master_packages: Dict[str, str] = {}
 # master flag name -> EXTENSION_ID.
 _master_ids: Dict[str, str] = {}
+# package name -> the packages it requires (``REQUIRES_EXTENSIONS``), in
+# declaration order.
+_master_requires: Dict[str, Tuple[str, ...]] = {}
 
 
 def register_flags(owner: str, flags: Iterable[FlagDefinition]) -> None:
@@ -184,6 +196,7 @@ def unregister_flags(owner: str) -> None:
             package = _master_packages.pop(name, None)
             if package is not None:
                 _masters.pop(package, None)
+                _master_requires.pop(package, None)
 
 
 def all_flags() -> Tuple[FlagDefinition, ...]:
@@ -225,30 +238,70 @@ def master_default_state(package: str, module=None) -> str:
 
 
 def register_master_flag(
-    package: str, extension_id: str, default_state: Optional[str] = None
+    package: str,
+    extension_id: str,
+    default_state: Optional[str] = None,
+    requires: Iterable[str] = (),
 ) -> str:
     """Register ``extension.<extension_id>`` as the master flag of
-    ``package`` (owned by the package). Returns the flag name; idempotent."""
+    ``package`` (owned by the package). Returns the flag name; idempotent.
+
+    ``requires`` names the packages ``package`` builds on (its
+    ``REQUIRES_EXTENSIONS``); the master flag then only counts where theirs
+    do too (:func:`required_masters`)."""
     name = master_flag_name(extension_id)
     state = default_state or STATE_OFF
-    register_flags(
-        package,
-        [
-            FlagDefinition(
-                name,
-                f"Erweiterungspaket {package} (Kennung {extension_id}): schaltet das "
-                "ganze Paket zur Laufzeit an oder aus. Datenschutz-, Abrechnungs- "
-                "und Notenübertragungsregeln des Pakets laufen unabhängig davon "
-                "weiter.",
-                state,
-            )
-        ],
+    required = tuple(dict.fromkeys(str(r) for r in requires if r and str(r) != package))
+    description = (
+        f"Erweiterungspaket {package} (Kennung {extension_id}): schaltet das "
+        "ganze Paket zur Laufzeit an oder aus. Datenschutz-, Abrechnungs- "
+        "und Notenübertragungsregeln des Pakets laufen unabhängig davon "
+        "weiter."
     )
+    if required:
+        description += (
+            f" Es baut auf {', '.join(required)} auf und ist nur dort aktiv, "
+            "wo auch diese Pakete aktiv sind."
+        )
+    register_flags(package, [FlagDefinition(name, description, state)])
     with _lock:
         _masters[package] = name
         _master_packages[name] = package
         _master_ids[name] = str(extension_id)
+        _master_requires[package] = required
     return name
+
+
+def required_packages(package: Optional[str]) -> Tuple[str, ...]:
+    """The packages ``package`` requires (its ``REQUIRES_EXTENSIONS`` as
+    registered with its master flag), in declaration order; empty for the
+    platform and for a package without a master flag."""
+    if not package or package == PLATFORM_OWNER:
+        return ()
+    return _master_requires.get(package, ())
+
+
+def required_masters(name: str) -> Tuple[str, ...]:
+    """The master flags the master flag ``name`` depends on: those of the
+    packages its package requires, transitively, nearest first, each once.
+    Required packages without a registered master flag are skipped (there
+    is no switch for them). Empty for any other flag."""
+    package = _master_packages.get(name)
+    if package is None:
+        return ()
+    out: Dict[str, None] = {}
+    seen = {package}
+    queue = list(required_packages(package))
+    while queue:
+        dep = queue.pop(0)
+        if dep in seen:
+            continue
+        seen.add(dep)
+        master = _masters.get(dep)
+        if master is not None:
+            out[master] = None
+        queue.extend(required_packages(dep))
+    return tuple(out)
 
 
 def reset_master_flags() -> None:
@@ -262,6 +315,7 @@ def reset_master_flags() -> None:
         _masters.clear()
         _master_packages.clear()
         _master_ids.clear()
+        _master_requires.clear()
 
 
 def master_for_owner(package: Optional[str]) -> Optional[str]:
@@ -296,6 +350,19 @@ def coupled_master(name: str) -> Optional[str]:
     if is_master(name):
         return None
     return master_for_owner(flag_owner(name))
+
+
+def coupled_masters(name: str) -> Tuple[str, ...]:
+    """Every master flag that must also be on for ``name`` to count: for a
+    master flag the masters of the packages its package requires
+    (:func:`required_masters`); for any other flag its owner's master
+    (:func:`coupled_master`) and that master's own chain."""
+    if is_master(name):
+        return required_masters(name)
+    master = coupled_master(name)
+    if master is None:
+        return ()
+    return (master, *required_masters(master))
 
 
 # ---------------------------------------------------------------------------

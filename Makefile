@@ -477,7 +477,7 @@ test-all: ## Run all tests (requires test-start first)
 	cd $(CURDIR)/services/frontend && \
 	E2E_ISOLATED=true \
 	PLAYWRIGHT_BASE_URL=http://benger-test.localhost:8090 \
-	npx playwright test --grep-invert "@extended" --reporter=line && E2E_RESULT=0 || E2E_RESULT=1; \
+	E2E_OVERLAYS="$(E2E_OVERLAYS)" npx playwright test --reporter=line && E2E_RESULT=0 || E2E_RESULT=1; \
 	echo ""; \
 	echo "$(BLUE)─── TEST RESULTS ───$(NC)"; \
 	if [ $$API_RESULT -eq 0 ]; then echo "  $(GREEN)✅ API Tests:      PASSED$(NC)"; else echo "  $(RED)❌ API Tests:      FAILED$(NC)"; fi; \
@@ -516,14 +516,21 @@ test-unit: ## Run unit tests only (API + Workers + Frontend Jest)
 	if [ $$TOTAL -eq 0 ]; then echo "$(GREEN)✅ All unit tests passed$(NC)"; exit 0; \
 	else echo "$(RED)❌ $$TOTAL suite(s) failed$(NC)"; exit 1; fi
 
+# Overlays the test stack was built with, comma separated (e.g. "rubric").
+# Without GREP, specs tagged for any other overlay (@rubric, @extended,
+# @compliance; e2e/overlayTags.js) are skipped; empty means the community
+# stack. GREP="@rubric" (or "@extended") runs one overlay's specs instead.
+E2E_OVERLAYS ?=
+
 .PHONY: test-e2e
-test-e2e: ## Run E2E Playwright tests (skips tests requiring optional extensions; use GREP=/FILE= to filter)
+test-e2e: ## Run E2E Playwright tests (skips tests of overlays not in E2E_OVERLAYS; use GREP=/FILE= to filter)
 	@echo "$(BLUE)🎭 Running E2E tests...$(NC)"
 	@cd $(FRONTEND_DIR) && npx playwright install chromium --with-deps 2>/dev/null || npx playwright install chromium
 	@cd $(FRONTEND_DIR) && \
 	E2E_ISOLATED=true \
 	PLAYWRIGHT_BASE_URL=http://benger-test.localhost:8090 \
-	npx playwright test $(if $(FILE),$(FILE),) $(if $(GREP),--grep "$(GREP)",--grep-invert "@extended") --reporter=$(if $(E2E_REPORTER),$(E2E_REPORTER),line)
+	$(if $(GREP),,E2E_OVERLAYS="$(E2E_OVERLAYS)") \
+	npx playwright test $(if $(FILE),$(FILE),) $(if $(GREP),--grep "$(GREP)",) --reporter=$(if $(E2E_REPORTER),$(E2E_REPORTER),line)
 
 # COVERAGE=1 adds thread-accurate coverage flags to API test runs. Per-merge
 # CI leaves it unset (fast, no coverage); the nightly coverage workflow sets

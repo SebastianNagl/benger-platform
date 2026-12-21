@@ -560,9 +560,11 @@ describe('registry', () => {
       expect(objectTags.length).toBe(2)
     })
 
-    it('should have exactly 6 control components', () => {
+    it('should have exactly 10 control components', () => {
+      // TextArea, Choices, Labels, Rating, Likert, Number and the four
+      // exam answer inputs (core 2.134).
       const controlTags = getSupportedTags('control')
-      expect(controlTags.length).toBe(6)
+      expect(controlTags.length).toBe(10)
     })
 
     it('should have exactly 3 visual components', () => {
@@ -679,9 +681,31 @@ describe('registry', () => {
       })
     })
 
-    it('should have exactly 11 components registered', () => {
+    it('should have exactly 15 components registered', () => {
       const totalComponents = Object.keys(componentRegistry).length
-      expect(totalComponents).toBe(11)
+      expect(totalComponents).toBe(15)
+    })
+
+    it('registers the exam answer inputs as built-in controls', () => {
+      const controlTags = getSupportedTags('control')
+      for (const tag of ['Angabe', 'Notizen', 'Gliederung', 'Loesung']) {
+        expect(controlTags).toContain(tag)
+      }
+      expect(
+        componentRegistry.Loesung.extractValue?.({ markdown: 'x' }),
+      ).toEqual({ loesung: { markdown: 'x' } })
+      expect(
+        componentRegistry.Gliederung.extractValue?.({
+          markdown: 'A.',
+          headings: [],
+        }),
+      ).toEqual({ gliederung: { markdown: 'A.', headings: [] } })
+      expect(
+        componentRegistry.Notizen.extractValue?.({ markdown: 'n' }),
+      ).toEqual({ notizen: { markdown: 'n' } })
+      expect(
+        componentRegistry.Angabe.extractValue?.({ spans: [], comments: [] }),
+      ).toEqual({ angabe: { spans: [], comments: [] } })
     })
 
     it('should have lazy components that are React components', () => {

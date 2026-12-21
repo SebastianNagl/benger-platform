@@ -649,7 +649,12 @@
         "apply": "Appliquer",
         "autoHint": "L'examen est importé automatiquement comme tâche lors de la création du projet.",
         "missingParts": "Pas encore renseigné : {parts}. L'examen est tout de même importé comme tâche et pourra être complété plus tard.",
-        "hint": "Créer l'énoncé des faits, le corrigé type et les parties facultatives sous forme d'une seule tâche d'examen ; le modèle d'annotation et la correction par IA sont définis automatiquement."
+        "hint": "Créer l'énoncé des faits, le corrigé type et les parties facultatives sous forme d'une seule tâche d'examen ; le modèle d'annotation et la correction par IA sont définis automatiquement.",
+        "taskTitle": {
+          "label": "Titre de l'examen",
+          "hint": "Facultatif. Distingue les examens d'un même projet, par exemple dans les listes, les exports et le LMS.",
+          "placeholder": "p. ex. droit des obligations"
+        }
       }
     },
     "data": {
@@ -4339,6 +4344,7 @@
       "groupUnregistered": "Non enregistrés",
       "masterBadge": "Interrupteur de paquet",
       "unregistered": "Non enregistré",
+      "requiresHint": "Repose sur {flags} : le paquet n'est actif que là où ces interrupteurs sont aussi activés.",
       "unregisteredHint": "Aucun paquet chargé n'enregistre plus ce flag. Le réglage stocké n'a aucun effet ; vous pouvez le supprimer.",
       "deleteTitle": "Supprimer {flag} ?",
       "deleteMessage": "Le réglage stocké et sa liste d'autorisation sont supprimés. Si un paquet enregistre de nouveau ce flag plus tard, il repart de sa valeur par défaut.",
@@ -6046,7 +6052,8 @@
     "loesung": {
       "create": "Créer la solution",
       "view": "Voir la solution",
-      "edit": "Modifier la solution"
+      "edit": "Modifier la solution",
+      "placeholder": "Rédigez votre solution..."
     },
     "checkpoints": {
       "restoreTitle": "Restaurer une sauvegarde intermédiaire",
@@ -6277,7 +6284,16 @@
     "examNotReady": {
       "description": "Cet examen n'est pas encore disponible, car il lui manque encore une grille d'évaluation."
     },
-    "textAreaPlaceholder": "Saisissez votre réponse ..."
+    "textAreaPlaceholder": "Saisissez votre réponse ...",
+    "legalOutline": {
+      "invalidPrefix": "Préfixe « {prefix} » invalide à la ligne {line}",
+      "missingParent": "Ligne {line} : « {prefix} » nécessite un niveau supérieur ({expected})"
+    },
+    "examFields": {
+      "angabe": "Énoncé",
+      "gliederung": "Plan",
+      "loesung": "Solution"
+    }
   },
   "annotationTab": {
     "columns": {
@@ -9573,7 +9589,8 @@
         "genericError": "Le fichier n'a pas pu être traité.",
         "pendingHint": "Le champ contient déjà du texte. Que faire du texte extrait ?",
         "replace": "Remplacer",
-        "upload": "Téléverser"
+        "upload": "Téléverser",
+        "supportedFormats": "Word (.docx), PDF avec texte, fichiers texte/Markdown, pas de PDF image ni de scans"
       },
       "joined": "Rejoint",
       "loadError": "L'examen n'a pas pu être chargé.",
@@ -11283,6 +11300,18 @@
         "title": "Lien d'invitation épuisé",
         "text": "Le nombre prévu de personnes a déjà rejoint via ce lien d'invitation. Demandez un nouveau lien à la personne qui l'a partagé."
       }
+    }
+  },
+  "outdatedGradingsHint": {
+    "aiSingular": "1 correction de l'IA repose sur une version antérieure de la grille ou du schéma de notation.",
+    "aiPlural": "{count} corrections de l'IA reposent sur une version antérieure de la grille ou du schéma de notation.",
+    "toRegrade": "Corriger à nouveau",
+    "method": {
+      "titleSingular": "1 correction repose sur une version antérieure",
+      "titlePlural": "{count} corrections reposent sur une version antérieure",
+      "body": "La grille de la tâche ou le schéma de notation de cette méthode a changé après la correction de ces copies. La correction actuelle reste visible jusqu'à ce qu'une nouvelle soit transmise.",
+      "running": "La nouvelle correction est en cours. Les nouvelles corrections apparaissent ici au fur et à mesure.",
+      "regrade": "Corriger à nouveau"
     }
   }
 }

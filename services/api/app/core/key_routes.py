@@ -612,6 +612,8 @@ PLATFORM_RULES: List[KeyRule] = _flatten(
         allow("/api/data/", REF, methods="read"),
         allow("/api/data/*", "tasks:write", methods="write"),
         allow("/api/task-rubrics/parse", "tasks:write", methods="POST", neutral=True),
+        # The rubric judge's per-requirement prompts: fixed platform texts.
+        allow("/api/judge-prompts/rubric-requirements", "evaluations:read", methods="read", neutral=True),
         # -- projects: collection-level ------------------------------------- #
         allow("/api/projects/", "projects:read", methods="read"),
         allow("/api/projects/", "projects:write", methods="POST"),

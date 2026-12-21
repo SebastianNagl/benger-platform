@@ -219,6 +219,9 @@ targeted_fix.py
 # Unignore the notification texts the backend stores, the same as
 # notifications.content in the frontend locale catalogs
 !services/shared/notification_texts.json
+# Unignore the legacy route manifest the API's startup check reads in
+# production (services/shared/legacy_overlay_routes.py)
+!services/shared/legacy_overlay_routes.json
 # Unignore the frontend/API request contracts (e.g. the signup bodies the
 # signup forms send, checked by both the Jest and the API suites)
 !services/shared/contracts/*/*.json
@@ -285,10 +288,11 @@ services/frontend/e2e/**/_probe/
 # Frontend overlay trees (extended#33, one directory per overlay). Empty
 # placeholder dirs for the Tailwind content globs (tailwind.config.js) and
 # the @benger/<name> aliases (next.config.js); CI/local tooling copies the
-# proprietary benger-extended / benger-compliance files here at build time;
+# proprietary overlay files (extended, compliance, rubric) here at build time;
 # they must never be committed to this public repo.
 services/frontend/benger-extended-frontend/
 services/frontend/benger-compliance-frontend/
+services/frontend/benger-rubric-frontend/
 
 # Migration and debug scripts
 *_migrate.py

@@ -649,7 +649,12 @@
         "apply": "Übernehmen",
         "autoHint": "Die Klausur wird beim Erstellen des Projekts automatisch als Aufgabe importiert.",
         "missingParts": "Noch nicht ausgefüllt: {parts}. Die Klausur wird trotzdem als Aufgabe importiert und kann später ergänzt werden.",
-        "hint": "Sachverhalt, Musterlösung und optionale Teile als eine Klausur-Aufgabe anlegen — Labeling-Vorlage und KI-Korrektur werden automatisch gesetzt."
+        "hint": "Sachverhalt, Musterlösung und optionale Teile als eine Klausur-Aufgabe anlegen — Labeling-Vorlage und KI-Korrektur werden automatisch gesetzt.",
+        "taskTitle": {
+          "label": "Titel der Klausur",
+          "hint": "Optional. Unterscheidet die Klausuren eines Projekts, etwa in Listen, Exporten und im LMS.",
+          "placeholder": "z. B. Schuldrecht AT"
+        }
       }
     },
     "data": {
@@ -4339,6 +4344,7 @@
       "groupUnregistered": "Nicht registriert",
       "masterBadge": "Paketschalter",
       "unregistered": "Nicht registriert",
+      "requiresHint": "Baut auf {flags} auf: das Paket ist nur dort aktiv, wo auch diese Schalter an sind.",
       "unregisteredHint": "Kein geladenes Paket registriert dieses Flag mehr. Die gespeicherte Einstellung wirkt nicht; du kannst sie löschen.",
       "deleteTitle": "{flag} löschen?",
       "deleteMessage": "Die gespeicherte Einstellung und ihre Freigabeliste werden gelöscht. Registriert ein Paket das Flag später wieder, startet es mit seinem Standard.",
@@ -6063,7 +6069,8 @@
     "loesung": {
       "create": "Lösung anlegen",
       "view": "Lösung ansehen",
-      "edit": "Lösung bearbeiten"
+      "edit": "Lösung bearbeiten",
+      "placeholder": "Schreibe deine Lösung..."
     },
     "checkpoints": {
       "restoreTitle": "Zwischenstand wiederherstellen",
@@ -6294,7 +6301,16 @@
     "examNotReady": {
       "description": "Diese Klausur ist noch nicht freigegeben, weil ihr noch ein Bewertungsbogen fehlt."
     },
-    "textAreaPlaceholder": "Deine Antwort ..."
+    "textAreaPlaceholder": "Deine Antwort ...",
+    "legalOutline": {
+      "invalidPrefix": "Ungültiges Präfix „{prefix}“ in Zeile {line}",
+      "missingParent": "Zeile {line}: „{prefix}“ benötigt eine übergeordnete Ebene ({expected})"
+    },
+    "examFields": {
+      "angabe": "Angabe",
+      "gliederung": "Gliederung",
+      "loesung": "Lösung"
+    }
   },
   "annotationTab": {
     "columns": {
@@ -9590,7 +9606,8 @@
         "genericError": "Datei konnte nicht verarbeitet werden.",
         "pendingHint": "Das Feld enthält bereits Text. Was soll mit dem extrahierten Text passieren?",
         "replace": "Ersetzen",
-        "upload": "Hochladen"
+        "upload": "Hochladen",
+        "supportedFormats": "Word (.docx), text-basierte PDFs, Text-/Markdown-Dateien - keine Bild-PDFs/Scans"
       },
       "joined": "Beigetreten",
       "loadError": "Klausur konnte nicht geladen werden.",
@@ -11300,6 +11317,18 @@
         "title": "Einladungslink ausgeschöpft",
         "text": "Über diesen Einladungslink sind bereits so viele Personen beigetreten wie vorgesehen. Bitte frage die Person, die ihn geteilt hat, nach einem neuen Link."
       }
+    }
+  },
+  "outdatedGradingsHint": {
+    "aiSingular": "1 KI-Bewertung beruht auf einer älteren Fassung des Bewertungsbogens oder Bewertungsschemas.",
+    "aiPlural": "{count} KI-Bewertungen beruhen auf einer älteren Fassung des Bewertungsbogens oder Bewertungsschemas.",
+    "toRegrade": "Neu bewerten",
+    "method": {
+      "titleSingular": "1 Bewertung beruht auf einer älteren Fassung",
+      "titlePlural": "{count} Bewertungen beruhen auf einer älteren Fassung",
+      "body": "Der Bewertungsbogen der Aufgabe oder das Bewertungsschema dieser Methode wurde geändert, nachdem diese Abgaben bewertet wurden. Die bisherige Bewertung bleibt sichtbar, bis eine neue freigegeben wird.",
+      "running": "Die Neubewertung läuft. Die neuen Bewertungen erscheinen hier nach und nach.",
+      "regrade": "Neu bewerten"
     }
   }
 }

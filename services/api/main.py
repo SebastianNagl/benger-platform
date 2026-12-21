@@ -467,6 +467,7 @@ from routers.projects import router as projects_router  # noqa: E402
 from routers.projects.dashboard import router as student_dashboard_router  # noqa: E402
 from routers.projects.shares import token_router as share_token_router  # noqa: E402
 from routers.prompt_structures import router as prompt_structures_router  # noqa: E402
+from routers.judge_prompts import router as judge_prompts_router  # noqa: E402
 from routers.reports import router as reports_router  # noqa: E402
 from routers.runs import router as runs_router  # noqa: E402
 from routers.storage import router as storage_router  # noqa: E402
@@ -504,6 +505,7 @@ app.include_router(runs_router)  # Single-run inventory (multi-run feature)
 app.include_router(prompt_structures_router)  # Prompt structures (Issue #762)
 app.include_router(task_rubrics_router)  # Per-task Bewertungsbogen reads + writes
 app.include_router(task_rubrics_parse_router)  # Stateless Korrekturbogen file parse (/api/task-rubrics/parse)
+app.include_router(judge_prompts_router)  # Read-only judge prompts (/api/judge-prompts/rubric-requirements)
 app.include_router(grading_feedback_router)  # Solver feedback on gradings: own rows + editor summary
 app.include_router(storage_router)  # Storage and CDN
 app.include_router(organizations_router)  # Organizations

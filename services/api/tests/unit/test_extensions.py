@@ -336,7 +336,12 @@ class TestExtensionLoader:
         # 2.133 lists content that has not opened yet as locked entries:
         # the shared LockedBadge, formatOpeningTime and the locked / opens_at
         # fields of the project list and my-tasks rows.
-        assert CORE_API_VERSION == "2.133"
+        # 2.134 prepares a further overlay next to the existing ones:
+        # LEGACY_ROUTES with the shipped manifest, dependency-aware
+        # activation, the rubric overlay's pin pair and frontend manifest
+        # entry, the generic judge/key/label helpers and the exam answer
+        # primitives.
+        assert CORE_API_VERSION == "2.134"
 
     def test_tasks_with_feedback_for_user_empty_without_package(self):
         """Community edition: no human-feedback workflow -> empty set."""

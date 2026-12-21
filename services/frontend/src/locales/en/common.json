@@ -649,7 +649,12 @@
         "apply": "Apply",
         "autoHint": "The exam is imported as a task automatically when the project is created.",
         "missingParts": "Not yet filled in: {parts}. The exam is still imported as a task and can be completed later.",
-        "hint": "Enter facts, model solution and optional parts as one exam task — labeling template and AI grading are set automatically."
+        "hint": "Enter facts, model solution and optional parts as one exam task — labeling template and AI grading are set automatically.",
+        "taskTitle": {
+          "label": "Exam title",
+          "hint": "Optional. Tells the exams of one project apart, for example in lists, exports and the LMS.",
+          "placeholder": "e.g. Law of obligations"
+        }
       }
     },
     "data": {
@@ -4339,6 +4344,7 @@
       "groupUnregistered": "Not registered",
       "masterBadge": "Package switch",
       "unregistered": "Not registered",
+      "requiresHint": "Builds on {flags}: the package is only active where these switches are on too.",
       "unregisteredHint": "No loaded package registers this flag any more. The stored setting has no effect; you can delete it.",
       "deleteTitle": "Delete {flag}?",
       "deleteMessage": "The stored setting and its allowlist are deleted. If a package registers the flag again later, it starts from its default.",
@@ -6053,7 +6059,8 @@
     "loesung": {
       "create": "Lösung anlegen",
       "view": "View Lösung",
-      "edit": "Lösung bearbeiten"
+      "edit": "Lösung bearbeiten",
+      "placeholder": "Write your solution..."
     },
     "checkpoints": {
       "restoreTitle": "Restore checkpoint",
@@ -6284,7 +6291,16 @@
     "examNotReady": {
       "description": "This exam is not released yet because a grading sheet is still missing."
     },
-    "textAreaPlaceholder": "Enter your answer ..."
+    "textAreaPlaceholder": "Enter your answer ...",
+    "legalOutline": {
+      "invalidPrefix": "Invalid prefix \"{prefix}\" at line {line}",
+      "missingParent": "Line {line}: \"{prefix}\" requires a parent level ({expected})"
+    },
+    "examFields": {
+      "angabe": "Case",
+      "gliederung": "Outline",
+      "loesung": "Solution"
+    }
   },
   "annotationTab": {
     "columns": {
@@ -9580,7 +9596,8 @@
         "genericError": "File could not be processed.",
         "pendingHint": "The field already contains text. What should happen with the extracted text?",
         "replace": "Replace",
-        "upload": "Upload"
+        "upload": "Upload",
+        "supportedFormats": "Word (.docx), text-based PDFs, text/Markdown files - no image PDFs/scans"
       },
       "joined": "Joined",
       "loadError": "Exam could not be loaded.",
@@ -11290,6 +11307,18 @@
         "title": "Invite link used up",
         "text": "As many people as intended have already joined through this invite link. Please ask the person who shared it for a new link."
       }
+    }
+  },
+  "outdatedGradingsHint": {
+    "aiSingular": "1 AI grading rests on an older version of the grading sheet or grading scheme.",
+    "aiPlural": "{count} AI gradings rest on an older version of the grading sheet or grading scheme.",
+    "toRegrade": "Re-grade",
+    "method": {
+      "titleSingular": "1 grading rests on an older version",
+      "titlePlural": "{count} gradings rest on an older version",
+      "body": "The task's grading sheet or this method's grading scheme changed after these submissions were graded. The current grading stays visible until a new one is released.",
+      "running": "The re-grading is running. The new gradings appear here one by one.",
+      "regrade": "Re-grade"
     }
   }
 }

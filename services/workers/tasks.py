@@ -2,7 +2,6 @@ import importlib
 import json
 import logging
 import os
-import re
 import sys
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -164,33 +163,6 @@ def get_insensitive(d: dict, key: str, default=""):
 
 # Old private spelling, kept for the extended overlay (tests/contracts/overlay_imports.json).
 _get_insensitive = get_insensitive
-
-
-# Raw control characters that must never reach persisted judge text —
-# everything below 0x20 except \t \n \r, plus DEL. LLM output carries them
-# both as literal bytes in the raw completion and as \u000X escapes that
-# strict json.loads decodes into real control characters in parsed dicts;
-# either form lands in JSONB and leaks into CSV/exports and strict JSON
-# clients downstream.
-_CTRL_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
-
-
-def _strip_control_chars(text):
-    """Strip raw control characters (keeping tab/newline/CR) from judge text."""
-    if not isinstance(text, str):
-        return text
-    return _CTRL_CHARS.sub("", text)
-
-
-def _scrub_control_chars(obj):
-    """Recursively strip control characters from every string in a structure."""
-    if isinstance(obj, str):
-        return _strip_control_chars(obj)
-    if isinstance(obj, dict):
-        return {k: _scrub_control_chars(v) for k, v in obj.items()}
-    if isinstance(obj, list):
-        return [_scrub_control_chars(v) for v in obj]
-    return obj
 
 
 def _pop_judge_reasoning(result: Optional[dict]) -> Optional[str]:
@@ -364,6 +336,10 @@ from evaluation_planning import (  # noqa: E402,F401
     _row_has_score,
     _row_is_terminal_error,
 )
+
+# Control-character cleaning of judge text (shared with every judge).
+from judge_output import scrub_control_chars as _scrub_control_chars  # noqa: E402
+from judge_output import strip_control_chars as _strip_control_chars  # noqa: E402
 
 # Per-metric floors on the DEFAULT max_tokens. A Bewertungsbogen judge
 # (llm_judge_rubric) answers with one JSON object carrying a reason per step —
