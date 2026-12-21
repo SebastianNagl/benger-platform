@@ -7,11 +7,12 @@
  *
  *  - onerror with readyState===2: schedules a reconnect, the reconnect
  *    timeout firing and creating a fresh EventSource, and the
- *    give-up-after-MAX_RECONNECT_ATTEMPTS path.
+ *    pause-after-MAX_RECONNECT_ATTEMPTS path.
  *  - A browser-like EventSource (native reconnect every 3 s with readyState
  *    0, or a refused stream with readyState 2): the hook closes it, backs
- *    off, gives up after the cap and checks the session, which runs the
- *    app's auth-failure path when the session has ended.
+ *    off and after the cap checks the session: an ended session runs the
+ *    app's auth-failure path and stops the stream for good, a live one
+ *    reconnects after a pause that doubles up to five minutes.
  *  - markAsRead's map keeps non-matching notifications untouched (ternary
  *    false branch, line 94).
  *  - fetchPreferences error path returns {} (lines 146-147).
@@ -179,7 +180,7 @@ describe('useNotifications - SSE reconnection branches', () => {
     expect(mockApiClient.createNotificationStream).toHaveBeenCalledTimes(2)
   })
 
-  it('gives up after MAX_RECONNECT_ATTEMPTS (5) consecutive failures', async () => {
+  it('pauses after MAX_RECONNECT_ATTEMPTS (5) consecutive failures', async () => {
     const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {})
 
     // Reconnected streams must error BEFORE their async onopen fires, otherwise
@@ -218,9 +219,9 @@ describe('useNotifications - SSE reconnection branches', () => {
     }
 
     // 1 initial + 5 reconnect streams = 6 createNotificationStream calls.
-    // The final error saw attempts===5 (>= MAX) and bailed: no 7th stream.
+    // The final error saw attempts===5 (>= MAX) and paused: no 7th stream yet.
     expect(mockApiClient.createNotificationStream).toHaveBeenCalledTimes(6)
-    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('giving up'))
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('reconnect attempts failed'))
     warnSpy.mockRestore()
   })
 })
@@ -296,6 +297,35 @@ class RefusedEventSource {
   }
 }
 
+/** A stream the backend accepts: it opens and sends ``connected``. */
+class HealthyEventSource {
+  static connections = 0
+  readyState = 0
+  onopen: ((event: Event) => void) | null = null
+  onmessage: ((event: MessageEvent) => void) | null = null
+  onerror: ((event: Event) => void) | null = null
+  private timer: ReturnType<typeof setTimeout>
+
+  constructor() {
+    this.timer = setTimeout(() => {
+      if (this.readyState === 2) return
+      HealthyEventSource.connections++
+      this.readyState = 1
+      this.onopen?.(new Event('open'))
+      this.onmessage?.(
+        new MessageEvent('message', {
+          data: JSON.stringify({ type: 'connected' }),
+        }),
+      )
+    }, 0)
+  }
+
+  close() {
+    this.readyState = 2
+    clearTimeout(this.timer)
+  }
+}
+
 const unauthorized = () =>
   Object.assign(new Error('Unauthorized'), { response: { status: 401 } })
 
@@ -316,6 +346,7 @@ describe('useNotifications - ended session (regression: endless reconnect)', () 
   beforeEach(() => {
     BrowserEventSource.connections = 0
     RefusedEventSource.connections = 0
+    HealthyEventSource.connections = 0
     warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {})
     errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {})
   })
@@ -340,11 +371,11 @@ describe('useNotifications - ended session (regression: endless reconnect)', () 
     // Two minutes: a browser left alone would reconnect about 40 times.
     await runFor(120_000)
 
-    // 1 initial connection + 5 reconnects, then the hook gives up.
+    // 1 initial connection + 5 reconnects, then the session check stops it.
     expect(BrowserEventSource.connections).toBe(6)
     expect(mockApiClient.createNotificationStream).toHaveBeenCalledTimes(6)
-    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('giving up'))
-    // The mount's unread-count fetch, then the session check at give-up.
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('reconnect attempts failed'))
+    // The mount's unread-count fetch, then the session check at the cap.
     expect(mockApiClient.getUnreadNotificationCount).toHaveBeenCalledTimes(2)
     expect(mockApiClient.getUnreadNotificationCount).toHaveBeenLastCalledWith({
       cache: 'no-store',
@@ -369,24 +400,73 @@ describe('useNotifications - ended session (regression: endless reconnect)', () 
     expect(mockApiClient.getUnreadNotificationCount).toHaveBeenCalledTimes(2)
   })
 
-  it('keeps backing off when a refused stream has a live session, up to the cap', async () => {
-    mockApiClient.createNotificationStream.mockImplementation(
-      () => new RefusedEventSource(),
+  it('reconnects a live session after an outage longer than the cap', async () => {
+    let backendUp = false
+    mockApiClient.createNotificationStream.mockImplementation(() =>
+      backendUp ? new HealthyEventSource() : new RefusedEventSource(),
     )
     const { result } = renderHook(() => useNotifications(), { wrapper })
     await waitFor(() => {
       expect(mockApiClient.createNotificationStream).toHaveBeenCalledTimes(1)
     })
     await flushMicrotasks()
+    // The proxy answers 502 while the API restarts; the session stays live.
     mockApiClient.getUnreadNotificationCount.mockResolvedValue({ count: 3 })
 
-    await runFor(60_000)
-
+    // Connections at 0, 1, 3, 6, 10 and 15 s are refused, then the cap.
+    await runFor(40_000)
     expect(RefusedEventSource.connections).toBe(6)
-    expect(mockApiClient.createNotificationStream).toHaveBeenCalledTimes(6)
-    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('giving up'))
+    expect(warnSpy).toHaveBeenCalledWith(
+      expect.stringContaining('retrying in 30 s'),
+    )
     // The session check re-synced the badge the stream could not keep fresh.
     expect(result.current.unreadCount).toBe(3)
+
+    // The API is back; 30 s after the cap the hook connects again.
+    backendUp = true
+    await runFor(6_000)
+    expect(mockApiClient.createNotificationStream).toHaveBeenCalledTimes(7)
+    expect(HealthyEventSource.connections).toBe(1)
+
+    // The new stream stays: no further reconnects.
+    await runFor(600_000)
+    expect(mockApiClient.createNotificationStream).toHaveBeenCalledTimes(7)
+  })
+
+  it('doubles the pause between rounds while a live session outage lasts', async () => {
+    mockApiClient.createNotificationStream.mockImplementation(
+      () => new RefusedEventSource(),
+    )
+    renderHook(() => useNotifications(), { wrapper })
+    await waitFor(() => {
+      expect(mockApiClient.createNotificationStream).toHaveBeenCalledTimes(1)
+    })
+
+    // Round one: 0-15 s, pause 30 s; round two: 45-60 s, pause 60 s.
+    await runFor(119_000)
+    expect(RefusedEventSource.connections).toBe(12)
+    expect(warnSpy).toHaveBeenCalledWith(
+      expect.stringContaining('retrying in 60 s'),
+    )
+    await runFor(2_000)
+    expect(RefusedEventSource.connections).toBe(13)
+  })
+
+  it('stops for good when the session check after an outage fails with 401', async () => {
+    mockApiClient.createNotificationStream.mockImplementation(
+      () => new BrowserEventSource('/api/notifications/stream'),
+    )
+    renderHook(() => useNotifications(), { wrapper })
+    await waitFor(() => {
+      expect(mockApiClient.createNotificationStream).toHaveBeenCalledTimes(1)
+    })
+    await flushMicrotasks()
+    mockApiClient.getUnreadNotificationCount.mockRejectedValue(unauthorized())
+
+    await runFor(900_000)
+
+    expect(BrowserEventSource.connections).toBe(6)
+    expect(mockApiClient.createNotificationStream).toHaveBeenCalledTimes(6)
   })
 })
 

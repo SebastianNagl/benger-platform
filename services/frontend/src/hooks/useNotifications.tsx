@@ -24,6 +24,8 @@ export interface NotificationPreferences {
 
 // Mirrors the cap used by the three project-progress WS clients.
 const MAX_RECONNECT_ATTEMPTS = 5
+const RETRY_PAUSE_MS = 30_000
+const MAX_RETRY_PAUSE_MS = 300_000
 
 /** Notification types that report a failure and toast as an error. */
 export function isFailureNotificationType(type: string | undefined): boolean {
@@ -51,6 +53,7 @@ export function useNotifications() {
   const eventSourceRef = useRef<EventSource | null>(null)
   const isConnectedRef = useRef(false)
   const reconnectAttemptsRef = useRef(0)
+  const retryPausesRef = useRef(0)
   const reconnectTimeoutRef = useRef<NodeJS.Timeout | null>(null)
   const sessionCheckInFlightRef = useRef(false)
 
@@ -225,7 +228,6 @@ export function useNotifications() {
       clearTimeout(reconnectTimeoutRef.current)
       reconnectTimeoutRef.current = null
     }
-    reconnectAttemptsRef.current = MAX_RECONNECT_ATTEMPTS
   }, [])
 
   // Ask the API whether the session still holds, through a normal request:
@@ -278,6 +280,7 @@ export function useNotifications() {
           switch (data.type) {
             case 'connected':
               reconnectAttemptsRef.current = 0
+              retryPausesRef.current = 0
               break
 
             case 'proxy_connected':
@@ -305,6 +308,7 @@ export function useNotifications() {
 
             case 'unread_count':
               reconnectAttemptsRef.current = 0
+              retryPausesRef.current = 0
               setUnreadCount(data.count)
               break
 
@@ -343,29 +347,39 @@ export function useNotifications() {
           verifySession()
         }
 
+        if (!user || !apiClient) return
+
         // The project-progress WS clients (EvaluationResults,
         // GenerationTaskList) cap at 5 as well. Without a cap a tab whose
         // session ended kept reconnecting the stream every few seconds.
+        // After the cap the session check decides: an ended session stops
+        // the stream for good (stopSSEConnection cancels the timer below),
+        // a live one, as during an API restart, starts a new round of
+        // attempts after a pause that doubles up to five minutes.
+        let delay: number
         if (reconnectAttemptsRef.current >= MAX_RECONNECT_ATTEMPTS) {
+          delay = Math.min(
+            RETRY_PAUSE_MS * 2 ** retryPausesRef.current,
+            MAX_RETRY_PAUSE_MS,
+          )
           console.warn(
-            `Notification SSE: giving up after ${MAX_RECONNECT_ATTEMPTS} reconnect attempts`,
+            `Notification SSE: ${MAX_RECONNECT_ATTEMPTS} reconnect attempts failed, retrying in ${delay / 1000} s`,
           )
           if (!refused) verifySession()
-          return
-        }
-
-        if (user && apiClient) {
+          retryPausesRef.current++
+          reconnectAttemptsRef.current = 0
+        } else {
           reconnectAttemptsRef.current++
-          const delay = Math.min(1000 * reconnectAttemptsRef.current, 5000)
-
-          reconnectTimeoutRef.current = setTimeout(() => {
-            reconnectTimeoutRef.current = null
-            const newConnection = createSSEConnection()
-            if (newConnection) {
-              eventSourceRef.current = newConnection
-            }
-          }, delay)
+          delay = Math.min(1000 * reconnectAttemptsRef.current, 5000)
         }
+
+        reconnectTimeoutRef.current = setTimeout(() => {
+          reconnectTimeoutRef.current = null
+          const newConnection = createSSEConnection()
+          if (newConnection) {
+            eventSourceRef.current = newConnection
+          }
+        }, delay)
       }
 
       return eventSource
@@ -391,6 +405,7 @@ export function useNotifications() {
 
     // Reset reconnect attempts
     reconnectAttemptsRef.current = 0
+    retryPausesRef.current = 0
   }, [])
 
   // Initialize notifications on component mount
