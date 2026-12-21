@@ -1,4 +1,4 @@
-"""Coded API errors: the one shape of a refusal a client can act on (core 2.132).
+"""Coded API errors: the one shape of a refusal a client can act on (core 2.133).
 
 A 4xx the client can act on (a refused input, a missing sheet, a switched-off
 lane, a row that is gone) answers

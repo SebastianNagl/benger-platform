@@ -1,6 +1,6 @@
 /**
  * The structured exam form's state and how it maps onto an exam task's data
- * (core 2.132). The parts are defined in ./examParts; a host's extra parts
+ * (core 2.133). The parts are defined in ./examParts; a host's extra parts
  * take part in every function here through `extraParts`.
  */
 

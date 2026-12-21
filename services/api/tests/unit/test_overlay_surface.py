@@ -10,7 +10,7 @@ does the same for the worker image.
 
 The additional overlay for rubric functionality (``benger_rubric``) has a
 pin pair of its own, ``tests/contracts/overlay_imports_rubric.json`` here
-and in the workers tree (core 2.132), written by that overlay's copy of the
+and in the workers tree (core 2.133), written by that overlay's copy of the
 generator, so neither overlay rewrites the other's section. Both documents
 have the same shape and are resolved the same way.
 

@@ -310,7 +310,7 @@ async def test_updated_at_is_the_last_admin_change(async_test_client, async_test
 @pytest.mark.asyncio
 async def test_admin_list_names_what_a_package_switch_builds_on(async_test_client, async_test_db):
     """A master flag lists the master flags of the packages its package
-    requires (core 2.132), so the console can say the package only runs
+    requires (core 2.133), so the console can say the package only runs
     where those are on too."""
     registry.register_master_flag("benger_fake_top", "faketop", "everyone", requires=[PKG])
     try:

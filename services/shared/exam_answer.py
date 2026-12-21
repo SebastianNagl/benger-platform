@@ -1,4 +1,4 @@
-"""The exam answer primitives (core 2.132): the label-config tags of a
+"""The exam answer primitives (core 2.133): the label-config tags of a
 written exam answer and the task fields an exam is graded on.
 
 An exam project's label config shows the case text and collects the answer

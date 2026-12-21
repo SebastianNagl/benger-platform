@@ -1,5 +1,5 @@
 """The task title rules (task_labels): how a title is stored, and how
-readers show it (core 2.132)."""
+readers show it (core 2.133)."""
 
 from types import SimpleNamespace
 
@@ -58,7 +58,7 @@ class TestImportTaskTitle:
 
 
 # --------------------------------------------------------------------------- #
-# Readers (core 2.132)
+# Readers (core 2.133)
 # --------------------------------------------------------------------------- #
 class TestCleanTitle:
     def test_folds_whitespace_onto_one_line(self):

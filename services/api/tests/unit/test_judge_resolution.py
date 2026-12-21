@@ -1,4 +1,4 @@
-"""``judge_resolution.resolve_judge_ai_service`` (core 2.132): a custom model
+"""``judge_resolution.resolve_judge_ai_service`` (core 2.133): a custom model
 row resolves through its own credential, every other model through its
 provider, with the same organization scope passed on."""
 

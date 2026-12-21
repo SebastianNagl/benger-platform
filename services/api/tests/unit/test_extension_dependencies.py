@@ -1,4 +1,4 @@
-"""Dependency-aware activation (core 2.132).
+"""Dependency-aware activation (core 2.133).
 
 A package that declares ``REQUIRES_EXTENSIONS`` builds on the packages it
 names, so it is inactive wherever one of them is inactive: in the backend

@@ -42,7 +42,7 @@ export interface StructuredExamFormProps {
 }
 
 /**
- * The pill-based exam content form (core 2.132): the title, the required
+ * The pill-based exam content form (core 2.133): the title, the required
  * parts (case text and reference solution) and the optional ones the "+"
  * menu adds. Each pill opens its part's editor IN PLACE of the grid. Pure
  * over its props: the host persists the form (as task data through

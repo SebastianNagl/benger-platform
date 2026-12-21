@@ -21,7 +21,7 @@ enforces, so every surface (hook key, worker getter, router) has a class:
     Runs only when the package is active for the caller of the current
     context. Everything else.
 
-Dependencies (core 2.132)
+Dependencies (core 2.133)
 -------------------------
 A package that declares ``REQUIRES_EXTENSIONS`` builds on the packages it
 names: :func:`package_active` treats it as inactive wherever one of them is

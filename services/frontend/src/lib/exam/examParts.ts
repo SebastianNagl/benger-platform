@@ -1,5 +1,5 @@
 /**
- * The content parts of a structured exam (core 2.132): what the
+ * The content parts of a structured exam (core 2.133): what the
  * structured exam form offers as pills, how each is edited and where it
  * lives in the exam task's data.
  *

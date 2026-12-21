@@ -27,7 +27,7 @@ supported tag of the validator. Entry 250 (the questionnaire templates of
 ``validator`` output changed, from ten "Unsupported field type: 'Likert'"
 errors to valid.
 
-A third one (core 2.132): the exam answer tags ``Angabe``, ``Notizen``,
+A third one (core 2.133): the exam answer tags ``Angabe``, ``Notizen``,
 ``Gliederung`` and ``Loesung`` became platform field types (before, only an
 extension package registered them). The 24 entries that use them had only
 their ``fields``, ``fields_raw``, ``bound``, ``validate_config`` and

@@ -331,12 +331,14 @@ class TestExtensionLoader:
         # 2.131 adds the project page slot project-evaluation-rubric-section,
         # projects.enable_questionnaires and the frontend module
         # components/projects/projectSections.
-        # 2.132 prepares a further overlay next to the existing ones:
+        # 2.132 adds multi-turn tool calling to the model services
+        # (ai_services.tool_calls, generate(tools=...)).
+        # 2.133 prepares a further overlay next to the existing ones:
         # LEGACY_ROUTES with the shipped manifest, dependency-aware
         # activation, the rubric overlay's pin pair and frontend manifest
         # entry, the generic judge/key/label helpers and the exam answer
         # primitives.
-        assert CORE_API_VERSION == "2.132"
+        assert CORE_API_VERSION == "2.133"
 
     def test_tasks_with_feedback_for_user_empty_without_package(self):
         """Community edition: no human-feedback workflow -> empty set."""

@@ -1,5 +1,5 @@
 """The workers use the shared judge output helpers (``shared/judge_output.py``,
-core 2.132) rather than copies of their own: the control-character cleaning
+core 2.133) rather than copies of their own: the control-character cleaning
 of ``tasks`` is the shared one, and the call metadata the platform judge
 records lists the same fields every other judge records."""
 
