@@ -31,6 +31,7 @@ Welcome to the BenGER documentation! This guide will help you understand, use, a
 - [**API keys**](./api-keys.md) - Personal and organisation keys, service accounts, usage log
 - [**LLM model catalog**](./llm-model-catalog.md) - The model catalog: YAML entries, adding a model at runtime through the superadmin API, precedence with the YAML
 - [**ADR-007: API versioning**](./architecture/adr-007-api-versioning-adopted.md) - Why the public API is versioned and how deprecation works
+- [**Platform and extension overlays**](./architecture/extension-tiers.md) - What the platform and each overlay do, and how the boundary between them is kept
 - [**Core API changelog**](./core-api-changelog.md) - What each version of the extension contract (`CORE_API_VERSION`) added
 
 ### Setup & Configuration
