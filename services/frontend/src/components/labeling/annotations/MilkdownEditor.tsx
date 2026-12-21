@@ -35,7 +35,11 @@ import {
 import { gfm } from '@milkdown/preset-gfm'
 import { redo, undo } from '@milkdown/prose/history'
 import { liftListItem, sinkListItem } from '@milkdown/prose/schema-list'
-import type { Command, EditorState } from '@milkdown/prose/state'
+import {
+  TextSelection,
+  type Command,
+  type EditorState,
+} from '@milkdown/prose/state'
 import {
   addColumnAfter,
   addRowAfter,
@@ -51,7 +55,6 @@ import {
   useInstance,
 } from '@milkdown/react'
 import { $prose, callCommand, replaceAll } from '@milkdown/utils'
-import { TextSelection } from 'prosemirror-state'
 import {
   useCallback,
   useEffect,

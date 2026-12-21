@@ -4,7 +4,7 @@
  * in jsdom, where the editor itself is replaced by a textarea stand-in.
  */
 
-import type { EditorView } from 'prosemirror-view'
+import type { EditorView } from '@milkdown/prose/view'
 
 export type MilkdownEditorCommand =
   | 'undo'

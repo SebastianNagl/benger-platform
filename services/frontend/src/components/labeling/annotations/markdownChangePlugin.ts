@@ -1,5 +1,5 @@
-import type { Node } from 'prosemirror-model'
-import { Plugin } from 'prosemirror-state'
+import type { Node } from '@milkdown/prose/model'
+import { Plugin } from '@milkdown/prose/state'
 import { flushSync } from 'react-dom'
 
 /** Typing is published at most this often; serializing a long answer per keystroke lags. */

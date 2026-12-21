@@ -5,8 +5,12 @@
  * schema; MilkdownEditor wires them to its command API.
  */
 
-import type { MarkType, Node as ProseNode } from 'prosemirror-model'
-import { Selection, type Command, type Transaction } from 'prosemirror-state'
+import type { MarkType, Node as ProseNode } from '@milkdown/prose/model'
+import {
+  Selection,
+  type Command,
+  type Transaction,
+} from '@milkdown/prose/state'
 
 import {
   isHighlightColor,

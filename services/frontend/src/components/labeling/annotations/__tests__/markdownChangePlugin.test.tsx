@@ -6,10 +6,10 @@
  * editor or hiding the page. Each case reads the value the way a host does (React state
  * read by its own handler) and compares it with the text typed.
  */
+import { Selection } from '@milkdown/prose/state'
+import type { EditorView } from '@milkdown/prose/view'
 import { act, fireEvent, render } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { Selection } from 'prosemirror-state'
-import type { EditorView } from 'prosemirror-view'
 import { useEffect, useState } from 'react'
 
 import { MARKDOWN_PUBLISH_DELAY_MS } from '@/components/labeling/annotations/markdownChangePlugin'
@@ -98,7 +98,7 @@ afterEach(() => jest.useRealTimers())
 
 test('typing a long answer serializes once per pause, not per keystroke', () => {
   const serialize = jest.fn(
-    (doc: import('prosemirror-model').Node) => doc.textContent,
+    (doc: import('@milkdown/prose/model').Node) => doc.textContent,
   )
   const onChange = jest.fn()
   const longAnswer = 'Der Kaufvertrag ist wirksam geschlossen. '.repeat(1000)

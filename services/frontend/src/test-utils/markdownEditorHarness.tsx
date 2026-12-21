@@ -1,7 +1,7 @@
+import { Schema, type Node } from '@milkdown/prose/model'
+import { EditorState } from '@milkdown/prose/state'
+import { EditorView } from '@milkdown/prose/view'
 import { act } from '@testing-library/react'
-import { Schema, type Node } from 'prosemirror-model'
-import { EditorState } from 'prosemirror-state'
-import { EditorView } from 'prosemirror-view'
 import { useEffect, useRef } from 'react'
 
 import { markdownChangePlugin } from '@/components/labeling/annotations/markdownChangePlugin'
