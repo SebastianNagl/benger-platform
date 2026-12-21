@@ -24,6 +24,7 @@ the same components through `@/components/shared/...`.
 | Actions | `Button` (`primary`, `secondary`, `outline`, `filled`, `danger`, `dangerFilled`, `text`) | Pill, 32px high |
 | Switching views | `Tabs`, `TabsList`, `TabsTrigger`, `TabsContent` | Pill bar on zinc-100, active tab white |
 | Status or count | `Badge` | Small pill |
+| A list entry that opens later (project, exam, task) | `LockedBadge` with `opensAt`, the entry greyed out with `LOCKED_ENTRY_CLASS` and not linked | Warning `Badge` with a lock and the opening date and time |
 | Notice or hint | `Alert` (`info`, `success`, `warning`, `error`) | Tinted box with icon |
 | On/off setting | `Checkbox`, `ToggleSwitch` | Emerald accent |
 | Modal | `Dialog`, `ConfirmationDialog`, `AlertDialog` | |

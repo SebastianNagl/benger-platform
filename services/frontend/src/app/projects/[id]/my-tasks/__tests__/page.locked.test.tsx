@@ -8,9 +8,9 @@
 import { useAuth } from '@/contexts/AuthContext'
 import { registerSlot } from '@/lib/extensions/slots'
 import { useProjectStore } from '@/stores/projectStore'
+import { apiError } from '@/test-utils/examNotReady'
 import { formatOpeningTime } from '@/utils/projectWindow'
 import '@testing-library/jest-dom'
-import { apiError } from '@/test-utils/examNotReady'
 import { fireEvent, render, screen } from '@testing-library/react'
 import MyTasksPage from '../page'
 
