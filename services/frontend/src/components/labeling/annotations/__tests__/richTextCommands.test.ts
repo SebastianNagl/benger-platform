@@ -5,11 +5,7 @@
  */
 
 import { Schema, type Node as ProseNode } from '@milkdown/prose/model'
-import {
-  EditorState,
-  TextSelection,
-  type Command,
-} from '@milkdown/prose/state'
+import { EditorState, TextSelection, type Command } from '@milkdown/prose/state'
 
 import {
   applyHighlight,

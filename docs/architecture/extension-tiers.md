@@ -31,9 +31,9 @@ exam form), and the frontend's shared components and helpers.
   (`shared/extension_registry.py`) refuses a package whose
   `REQUIRES_EXTENSIONS` are not loaded before it. The frontend reads its
   overlays from one manifest, `src/lib/extensions/overlays.js`, and
-  `NEXT_PUBLIC_BENGER_EXTENSIONS` picks the ones a build includes; a parity
-  test keeps the static imports in `index.ts` and `extended.d.ts` equal to
-  it.
+  `NEXT_PUBLIC_BENGER_EXTENSIONS` picks the ones a build includes (details
+  in [the environment variables](../setup/environment-variables.md),
+  "Extension overlays").
 - **Activation.** Every package has a master flag `extension.<id>`. A
   package is inactive wherever a package it requires is inactive
   (`shared/extension_activation.py`), so switching an overlay off never
