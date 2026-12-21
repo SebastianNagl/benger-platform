@@ -2,7 +2,7 @@
  * A task page of a project that has not opened to the viewer yet (the
  * project read was refused with 403 `project_window_upcoming`, kept by the
  * store as `lockedProject`) says when the project opens instead of loading
- * forever.
+ * forever, and does not report the refused task read as a failure.
  */
 
 import { projectsAPI } from '@/lib/api/projects'
@@ -20,6 +20,10 @@ jest.mock('@/lib/api/projects', () => ({
 }))
 jest.mock('@/components/auth/ProtectedRoute', () => ({
   ProtectedRoute: ({ children }: any) => <>{children}</>,
+}))
+const mockAddToast = jest.fn()
+jest.mock('@/components/shared/Toast', () => ({
+  useToast: () => ({ addToast: mockAddToast }),
 }))
 jest.mock('@/contexts/I18nContext', () =>
   require('@/test-utils/i18nMock').i18nMock('en'),
@@ -49,4 +53,8 @@ it('shows when the project opens instead of a spinner', async () => {
   const card = await screen.findByTestId('project-locked')
   expect(card).toHaveTextContent('This project opens on 10 Jan 2027, 09:00.')
   expect(screen.queryByText('Loading task...')).toBeNull()
+  // The card is the whole answer: no "could not load the task" toast.
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  expect(mockAddToast).not.toHaveBeenCalled()
+  expect(projectsAPI.getTask).not.toHaveBeenCalled()
 })

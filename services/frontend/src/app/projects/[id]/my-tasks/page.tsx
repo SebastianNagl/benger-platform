@@ -133,10 +133,13 @@ export default function MyTasksPage() {
     }
   }, [projectId, statusFilter, page, addToast, debouncedSearch, t])
 
-  // Load assigned tasks
+  // Load assigned tasks once the project is loaded: a project that has not
+  // opened yet (or is refused) shows its card, and its refused task list
+  // must not add a "could not load" toast on top.
+  const projectLoaded = currentProject !== null
   useEffect(() => {
-    loadMyTasks()
-  }, [loadMyTasks])
+    if (projectLoaded) loadMyTasks()
+  }, [loadMyTasks, projectLoaded])
 
   const startAnnotating = (task: MyTask) => {
     // A task the user has already worked (a submission with or without a

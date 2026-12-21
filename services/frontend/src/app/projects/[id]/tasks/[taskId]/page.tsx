@@ -126,8 +126,14 @@ export default function TaskDetailPage({ params }: TaskDetailPageProps) {
   const [editedData, setEditedData] = useState('')
   const [isSaving, setIsSaving] = useState(false)
 
+  // The task loads once the project read has settled, and not at all for a
+  // project that has not opened yet: its card shows instead, without a
+  // "could not load" toast for the refused task read.
+  const projectSettled = currentProject !== null || projectNotFound
+
   // Load task details
   useEffect(() => {
+    if (!projectSettled) return
     const loadTask = async () => {
       if (!taskId) {
         console.error('taskId is required but not provided')
@@ -175,7 +181,7 @@ export default function TaskDetailPage({ params }: TaskDetailPageProps) {
       setLoading(false)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- t only words the error toast; a language switch must not reload the task
-  }, [taskId, resolvedParams, addToast])
+  }, [taskId, resolvedParams, addToast, projectSettled])
 
   // Load annotations for the task
   const loadAnnotations = async () => {

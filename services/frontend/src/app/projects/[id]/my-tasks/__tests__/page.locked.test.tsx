@@ -10,6 +10,7 @@ import { registerSlot } from '@/lib/extensions/slots'
 import { useProjectStore } from '@/stores/projectStore'
 import { formatOpeningTime } from '@/utils/projectWindow'
 import '@testing-library/jest-dom'
+import { apiError } from '@/test-utils/examNotReady'
 import { fireEvent, render, screen } from '@testing-library/react'
 import MyTasksPage from '../page'
 
@@ -97,5 +98,25 @@ describe('MyTasksPage — locked tasks', () => {
 
     fireEvent.click(open)
     expect(mockPush).toHaveBeenCalledWith('/projects/proj-1/label')
+  })
+
+  it('shows when the project opens, without a load-failure toast', async () => {
+    // The API refused the project read: it has not opened to the viewer.
+    ;(useProjectStore as jest.Mock).mockReturnValue({
+      currentProject: null,
+      fetchProject: jest.fn().mockResolvedValue(null),
+      lockedProject: { id: 'proj-1', opensAt: OPENS_AT },
+    })
+    mockGetMyTasks.mockRejectedValue(
+      apiError(403, { code: 'project_window_upcoming' }),
+    )
+    render(<MyTasksPage />)
+
+    expect(await screen.findByTestId('project-locked')).toHaveTextContent(
+      formatOpeningTime(OPENS_AT, 'en'),
+    )
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(mockToast.addToast).not.toHaveBeenCalled()
+    expect(mockGetMyTasks).not.toHaveBeenCalled()
   })
 })
