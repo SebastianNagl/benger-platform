@@ -8,6 +8,7 @@
 
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute'
 import { ExamNotReadyNotice } from '@/components/projects/ExamNotReadyNotice'
+import { ProjectLockedCard } from '@/components/projects/ProjectLockedCard'
 import { TaskScheduleBadge } from '@/components/projects/TaskScheduleBadge'
 import { Breadcrumb } from '@/components/shared/Breadcrumb'
 import { Button } from '@/components/shared/Button'
@@ -81,8 +82,11 @@ export default function TaskDetailPage({ params }: TaskDetailPageProps) {
 
   // Only this URL's project: the store may still hold another one, whose
   // title and skip setting must not show here.
-  const { project: currentProject, notFound: projectNotFound } =
-    useRouteProject(projectId)
+  const {
+    project: currentProject,
+    notFound: projectNotFound,
+    locked,
+  } = useRouteProject(projectId)
   const [task, setTask] = useState<Task | null>(null)
   const [loading, setLoading] = useState(true)
   // The read was refused with 403 exam_not_ready (a participant of an exam
@@ -252,6 +256,10 @@ export default function TaskDetailPage({ params }: TaskDetailPageProps) {
     } finally {
       setIsSaving(false)
     }
+  }
+
+  if (locked) {
+    return <ProjectLockedCard opensAt={locked.opensAt} />
   }
 
   // The header shows the project's title and the actions its settings: wait
