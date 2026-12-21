@@ -1830,6 +1830,87 @@ async def get_participant_project_ids_async(
     return result
 
 
+# ── Locked list entries (content that has not opened yet) ───────────────────
+# A project nothing of which may be read yet is listed to its access group as
+# a locked entry: title, type and opening time only, never clickable. The
+# org exam arm of the participant grant only starts once the window has
+# started (``project_task_started_sql``), so those exams need their own
+# lookup; every other locked entry is a row the caller already lists.
+
+
+async def get_upcoming_org_project_ids_async(db: AsyncSession, user_id) -> set:
+    """Org exams and decks the caller will reach once their window opens.
+
+    Every condition of the org exam arm of
+    :func:`get_participant_project_ids_async` (and so of
+    :func:`build_select_org_exam_participant`), except that the window has
+    NOT started yet: the projects that arm will list the moment one of their
+    exams opens. Nothing outside the caller's orgs and groups, no private,
+    archived, deleted or own project.
+    """
+    uid = str(user_id)
+    rows = await db.execute(
+        select(ProjectOrganization.project_id)
+        .join(
+            OrganizationMembership,
+            OrganizationMembership.organization_id == ProjectOrganization.organization_id,
+        )
+        .join(Project, Project.id == ProjectOrganization.project_id)
+        .where(
+            OrganizationMembership.user_id == uid,
+            OrganizationMembership.is_active == True,  # noqa: E712
+            Project.kind.in_(("exam", "flashcard_collection")),
+            Project.is_private == False,  # noqa: E712
+            Project.created_by != uid,
+            or_(Project.is_archived.is_(None), Project.is_archived == False),  # noqa: E712
+            listable(),
+            ~project_task_started_sql(Project),
+            attachment_group_clause(
+                ProjectOrganization,
+                uid,
+                membership=OrganizationMembership,
+                project=Project,
+            ),
+        )
+    )
+    return {str(pid) for pid in rows.scalars().all()}
+
+
+async def get_started_project_ids_async(db: AsyncSession, project_ids) -> set:
+    """The ``project_ids`` some task of which may be read now (or that have
+    no window at all): the complement of the not-yet-open ones."""
+    ids = sorted({str(pid) for pid in project_ids or ()})
+    if not ids:
+        return set()
+    rows = await db.execute(
+        select(Project.id).where(Project.id.in_(ids), project_task_started_sql(Project))
+    )
+    return {str(pid) for pid in rows.scalars().all()}
+
+
+async def get_first_openings_async(db: AsyncSession, projects) -> Dict[str, object]:
+    """``{project id: datetime}``: when the first task of each project opens.
+
+    The earliest effective window start over its tasks (a task's own window
+    or the project's); a project without tasks opens with its own window.
+    Meant for projects that have not opened yet, where every such start
+    lies ahead.
+    """
+    by_id = {str(p.id): p for p in projects or ()}
+    if not by_id:
+        return {}
+    rows = await db.execute(
+        select(Task.project_id, func.min(task_effective_start_sql()))
+        .where(Task.project_id.in_(sorted(by_id)))
+        .group_by(Task.project_id)
+    )
+    firsts = {str(pid): start for pid, start in rows.all()}
+    return {
+        pid: firsts.get(pid) or getattr(project, "window_start_at", None)
+        for pid, project in by_id.items()
+    }
+
+
 def check_project_write_access(
     db: Session,
     user,
@@ -2719,6 +2800,24 @@ def _tasks_upcoming_403(project, first_opening) -> HTTPException:
             "window_end_at": end.isoformat() if end is not None else None,
         },
     )
+
+
+async def enforce_project_opened_async(db: AsyncSession, user, project) -> None:
+    """403 ``project_window_upcoming`` for a caller to whom nothing of
+    ``project`` opens yet: the rule of a locked list row. No task is
+    readable now, the caller cannot edit the project and holds no own
+    submission on it. ``window_start_at`` is when the first task opens.
+    """
+    if getattr(user, "is_superadmin", False):
+        return
+    if await get_started_project_ids_async(db, [project.id]):
+        return
+    if await check_user_can_edit_project_async(db, user, str(project.id)):
+        return
+    if await user_attempted_project_async(db, user.id, project.id):
+        return
+    openings = await get_first_openings_async(db, [project])
+    raise _tasks_upcoming_403(project, openings.get(str(project.id)))
 
 
 def enforce_tasks_read_window(

@@ -1,4 +1,4 @@
-"""``GET /api/judge-prompts/rubric-requirements`` (core 2.133): the rubric
+"""``GET /api/judge-prompts/rubric-requirements`` (core 2.134): the rubric
 judge's per-requirement prompts, served by the platform from the same file
 the judge reads, for any signed-in user and for access keys with
 ``evaluations:read``."""

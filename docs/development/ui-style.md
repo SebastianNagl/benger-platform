@@ -25,6 +25,7 @@ the same components through `@/components/shared/...`.
 | Actions | `Button` (`primary`, `secondary`, `outline`, `filled`, `danger`, `dangerFilled`, `text`) | Pill, 32px high |
 | Switching views | `Tabs`, `TabsList`, `TabsTrigger`, `TabsContent` | Pill bar on zinc-100, active tab white |
 | Status or count | `Badge` | Small pill |
+| A list entry that opens later (project, exam, task) | `LockedBadge` with `opensAt`, the entry greyed out with `LOCKED_ENTRY_CLASS` and not linked | Warning `Badge` with a lock and the opening date and time |
 | The state of a review (open, checked, done, refused) | `ReviewBadge` | A `Badge` in the state's tone: amber, sky, emerald, red |
 | The actions of a review, in view while the content scrolls | `ReviewBar` | Sticky bar on top (below the app header on a page) or at the bottom of its scroll area, opaque, neutral or tinted by the review's tone |
 | Text written in Markdown (judge feedback, a reference solution) | `MarkdownView` | `prose` text with GFM tables; inline HTML sanitized (underline and highlight marks kept) |

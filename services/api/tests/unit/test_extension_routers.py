@@ -220,7 +220,7 @@ class TestRouteSignatures:
 
 
 class TestLegacyRoutes:
-    """``LEGACY_ROUTES`` (core 2.133): a package other than benger_extended
+    """``LEGACY_ROUTES`` (core 2.134): a package other than benger_extended
     may keep routes it took over under their original paths when it
     declares them and the platform's shipped manifest lists them for it,
     checked route by route."""

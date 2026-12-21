@@ -168,7 +168,7 @@ export const componentRegistry: Record<string, AnnotationComponent> = {
     category: 'control',
   },
 
-  // The written exam answer (core 2.133): the case text with highlights and
+  // The written exam answer (core 2.134): the case text with highlights and
   // comments, notes, outline and solution. Rendered inside the
   // LegalMarkdownProvider (heading sync between outline and solution, one
   // open editor at a time), which LabelingInterface mounts.

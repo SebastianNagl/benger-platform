@@ -952,6 +952,11 @@
     "loading": "Chargement du projet...",
     "notFound": "Projet introuvable",
     "notFoundDescription": "Le projet recherché n'existe pas ou vous n'y avez pas accès.",
+    "locked": {
+      "title": "Pas encore ouvert",
+      "opensAt": "Ce projet ouvre le {date}.",
+      "notOpenYet": "Ce projet n'est pas encore ouvert."
+    },
     "backToProjects": "Retour aux projets",
     "deleteConfirmTitle": "Supprimer le projet",
     "deleteConfirmMessage": "Voulez-vous vraiment supprimer ce projet ? Il sera masqué pour tout le monde :",
@@ -1254,7 +1259,7 @@
       "visibilityDangerZone": {
         "title": "Visibilité du projet",
         "help": "Les modifications ici s'appliquent à toute la plateforme : elles déterminent qui peut voir ce projet et y travailler. « Public » le rend visible pour tous les utilisateurs authentifiés.",
-        "prepareHint": "Pour préparer un projet sans que personne ne le voie, laissez-le en « Privé » jusqu'à ce qu'il soit prêt, puis rattachez-le seulement alors à l'organisation ou au groupe. S'il ne doit apparaître qu'à un moment précis, définissez en dessous une fenêtre d'accès : jusqu'à l'ouverture, les données restent masquées et les examens et paquets de fiches n'apparaissent pas encore pour les étudiants."
+        "prepareHint": "Pour préparer un projet sans que personne ne le voie, laissez-le en « Privé » jusqu'à ce qu'il soit prêt, puis rattachez-le seulement alors à l'organisation ou au groupe. S'il ne doit ouvrir qu'à un moment précis, définissez en dessous une fenêtre d'accès : jusqu'à l'ouverture, les données restent masquées et les étudiants ne voient les examens et paquets de fiches que grisés, avec leur heure d'ouverture."
       },
       "annotationBehavior": {
         "maxAnnotations": "Nombre maximal d'annotations par tâche",
@@ -1331,7 +1336,7 @@
       },
       "accessWindow": {
         "title": "Fenêtre d'accès",
-        "hint": "N'ouvre le projet au groupe d'accès que pendant une période définie. Avant l'ouverture, les données restent masquées et les examens et paquets de fiches n'apparaissent pas encore pour les étudiants ; après la fermeture, les données sont en lecture seule. Les personnes qui peuvent modifier le projet ne sont jamais restreintes.",
+        "hint": "N'ouvre le projet au groupe d'accès que pendant une période définie. Avant l'ouverture, les données restent masquées et les projets, examens et paquets de fiches n'apparaissent que grisés, avec leur heure d'ouverture ; après la fermeture, les données sont en lecture seule. Les personnes qui peuvent modifier le projet ne sont jamais restreintes.",
         "opens": "Ouverture",
         "closes": "Fermeture",
         "invalid": "La date de fermeture doit être postérieure à la date d'ouverture.",
@@ -1678,7 +1683,7 @@
       "inheritWindow": "Comme le projet",
       "ownWindow": "Période propre",
       "ownWindowToggle": "Définir une période",
-      "ownWindowHint": "Remplace la période du projet pour cette tâche. Elle reste masquée avant l’ouverture et en lecture seule après la fermeture. Sans période, elle est toujours ouverte.",
+      "ownWindowHint": "Remplace la période du projet pour cette tâche. Avant l’ouverture, son contenu reste masqué et elle n’apparaît qu’avec son heure d’ouverture ; après la fermeture, elle est en lecture seule. Sans période, elle est toujours ouverte.",
       "limitTitle": "Durée",
       "inheritLimit": "Comme le projet",
       "ownLimit": "Durée propre",
@@ -7889,6 +7894,13 @@
       "downloadPng": "Télécharger en PNG",
       "downloadSvg": "Télécharger en SVG",
       "failed": "Le code QR n'a pas pu être créé."
+    },
+    "locked": {
+      "opensAt": "Ouvre le {date}",
+      "opensAtSentence": "Pas encore ouvert. Ouverture le {date}.",
+      "notOpenYet": "Pas encore ouvert",
+      "notOpenYetSentence": "Pas encore ouvert.",
+      "listHint": "Les entrées grisées ne sont pas encore ouvertes. Vous pourrez les ouvrir à partir de l'heure indiquée à côté."
     }
   },
   "layout": {

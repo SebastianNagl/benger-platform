@@ -1,4 +1,4 @@
-"""Routes an extension package may keep outside its own namespace (core 2.133).
+"""Routes an extension package may keep outside its own namespace (core 2.134).
 
 Every package other than ``benger_extended`` mounts its routers under
 ``/api/ext/<EXTENSION_ID>`` (``services/api/extensions.py``). A package that

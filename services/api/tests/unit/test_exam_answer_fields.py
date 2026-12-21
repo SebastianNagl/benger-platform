@@ -1,4 +1,4 @@
-"""The exam answer tags are platform field types (core 2.133): an exam
+"""The exam answer tags are platform field types (core 2.134): an exam
 project's label config validates and lists its fields without any extension
 package registering them."""
 

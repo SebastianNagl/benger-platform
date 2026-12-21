@@ -22,7 +22,7 @@ Master flags
     flag evaluates as ``master(P) AND flag`` (owner coupling, see
     ``service``).
 
-Dependencies between packages (core 2.133)
+Dependencies between packages (core 2.134)
     A package that declares ``REQUIRES_EXTENSIONS`` builds on the packages it
     names, so it is never active where one of them is switched off: its
     master flag evaluates as ``master(P) AND master(R)`` for every package R

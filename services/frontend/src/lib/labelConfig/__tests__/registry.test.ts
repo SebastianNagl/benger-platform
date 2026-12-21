@@ -562,7 +562,7 @@ describe('registry', () => {
 
     it('should have exactly 10 control components', () => {
       // TextArea, Choices, Labels, Rating, Likert, Number and the four
-      // exam answer inputs (core 2.133).
+      // exam answer inputs (core 2.134).
       const controlTags = getSupportedTags('control')
       expect(controlTags.length).toBe(10)
     })

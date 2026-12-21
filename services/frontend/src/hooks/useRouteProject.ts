@@ -15,6 +15,11 @@ export interface RouteProject {
   project: Project | null
   /** The API refused the project (404/403): show "not found". */
   notFound: boolean
+  /**
+   * The API refused the project because it has not opened to the viewer
+   * yet: when it opens (null when unknown). Shown instead of "not found".
+   */
+  locked: { opensAt: string | null } | null
 }
 
 /**
@@ -31,7 +36,7 @@ export function useRouteProject(
   projectId: string | null | undefined,
   { refresh = false }: { refresh?: boolean } = {},
 ): RouteProject {
-  const { currentProject, fetchProject } = useProjectStore()
+  const { currentProject, fetchProject, lockedProject } = useProjectStore()
   const project =
     projectId && currentProject && String(currentProject.id) === projectId
       ? currentProject
@@ -56,8 +61,10 @@ export function useRouteProject(
     }
   }, [projectId, fetchKey, refresh, fetchProject])
 
-  return {
-    project,
-    notFound: !project && projectId != null && failedId === projectId,
-  }
+  const refused = !project && projectId != null && failedId === projectId
+  const locked =
+    refused && lockedProject?.id === projectId
+      ? { opensAt: lockedProject.opensAt }
+      : null
+  return { project, notFound: refused && !locked, locked }
 }

@@ -12,7 +12,7 @@ tests/conftest.py (workers root and services/shared first).
 
 The additional overlay for rubric functionality (``benger_rubric``) has a
 pin pair of its own, ``tests/contracts/overlay_imports_rubric.json`` (core
-2.133); its entries are resolved here the same way, with importers under
+2.134); its entries are resolved here the same way, with importers under
 ``benger_rubric/workers/`` in place of ``benger_extended/workers/``.
 
 If an entry fails, either keep the symbol (or a compatible alias) or land the

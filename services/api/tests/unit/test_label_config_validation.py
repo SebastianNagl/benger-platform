@@ -23,7 +23,7 @@ class TestExtensionFieldTypes:
     """Tags registered via register_field_types are accepted by the validator.
 
     The exam answer tags (Angabe, Notizen, Gliederung, Loesung) used to be
-    the example here; since core 2.133 they are platform field types
+    the example here; since core 2.134 they are platform field types
     (test_exam_answer_fields.py), so the example is a made-up overlay tag."""
 
     def teardown_method(self):

@@ -1,4 +1,4 @@
-"""Does the key a model run would spend actually work? One cheap check per key (core 2.133).
+"""Does the key a model run would spend actually work? One cheap check per key (core 2.134).
 
 :func:`resolve_model_keys` finds, for each model, the key a run in a given
 scope would spend: resolved exactly as the run resolves it

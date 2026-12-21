@@ -8,6 +8,7 @@
 
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute'
 import { ExamNotReadyNotice } from '@/components/projects/ExamNotReadyNotice'
+import { ProjectLockedCard } from '@/components/projects/ProjectLockedCard'
 import { TaskScheduleBadge } from '@/components/projects/TaskScheduleBadge'
 import { Breadcrumb } from '@/components/shared/Breadcrumb'
 import { Button } from '@/components/shared/Button'
@@ -81,8 +82,11 @@ export default function TaskDetailPage({ params }: TaskDetailPageProps) {
 
   // Only this URL's project: the store may still hold another one, whose
   // title and skip setting must not show here.
-  const { project: currentProject, notFound: projectNotFound } =
-    useRouteProject(projectId)
+  const {
+    project: currentProject,
+    notFound: projectNotFound,
+    locked,
+  } = useRouteProject(projectId)
   const [task, setTask] = useState<Task | null>(null)
   const [loading, setLoading] = useState(true)
   // The read was refused with 403 exam_not_ready (a participant of an exam
@@ -122,8 +126,14 @@ export default function TaskDetailPage({ params }: TaskDetailPageProps) {
   const [editedData, setEditedData] = useState('')
   const [isSaving, setIsSaving] = useState(false)
 
+  // The task loads once the project read has settled, and not at all for a
+  // project that has not opened yet: its card shows instead, without a
+  // "could not load" toast for the refused task read.
+  const projectSettled = currentProject !== null || projectNotFound
+
   // Load task details
   useEffect(() => {
+    if (!projectSettled) return
     const loadTask = async () => {
       if (!taskId) {
         console.error('taskId is required but not provided')
@@ -171,7 +181,7 @@ export default function TaskDetailPage({ params }: TaskDetailPageProps) {
       setLoading(false)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- t only words the error toast; a language switch must not reload the task
-  }, [taskId, resolvedParams, addToast])
+  }, [taskId, resolvedParams, addToast, projectSettled])
 
   // Load annotations for the task
   const loadAnnotations = async () => {
@@ -252,6 +262,10 @@ export default function TaskDetailPage({ params }: TaskDetailPageProps) {
     } finally {
       setIsSaving(false)
     }
+  }
+
+  if (locked) {
+    return <ProjectLockedCard opensAt={locked.opensAt} />
   }
 
   // The header shows the project's title and the actions its settings: wait

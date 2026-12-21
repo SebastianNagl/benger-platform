@@ -1,4 +1,4 @@
-"""``judge_output`` (core 2.133): control characters never reach persisted
+"""``judge_output`` (core 2.134): control characters never reach persisted
 judge text, and every judge records the same call metadata."""
 
 import judge_output

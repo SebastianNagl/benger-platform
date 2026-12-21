@@ -8,6 +8,7 @@
 import { ServerDraftSyncWarning } from '@/components/labeling/ServerDraftSyncWarning'
 import { LegalMarkdownProvider } from '@/components/labeling/annotations/LegalMarkdownContext'
 import { ExamNotReadyNotice } from '@/components/projects/ExamNotReadyNotice'
+import { ProjectLockedCard } from '@/components/projects/ProjectLockedCard'
 import {
   BeforeTaskQuestionnaireError,
   BeforeTaskQuestionnaireScreen,
@@ -107,6 +108,7 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
     resetAnnotationCompletion,
     examNotReadyProjectId,
     nextTaskUserCompleted,
+    lockedProject,
   } = useProjectStore()
   // Modern exam layout (extended, per-user preference): widens the content
   // column and opts the interface into the ModernExamLayout slot. Inactive
@@ -422,7 +424,13 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
         logger.debug(
           `Initializing annotation interface for project ${projectId}`,
         )
-        const loadedProject = (await fetchProject(projectId)) ?? currentProject
+        const fetched = await fetchProject(projectId)
+        if (
+          fetched === null &&
+          useProjectStore.getState().lockedProject?.id === projectId
+        )
+          return
+        const loadedProject = fetched ?? currentProject
 
         // Check for task parameter in URL (e.g., ?task=2)
         const taskParam = searchParams?.get('task')
@@ -889,6 +897,10 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
     currentProject?.immediate_evaluation_enabled,
     lastSubmittedAnnotationId,
   ])
+
+  if (lockedProject?.id === projectId) {
+    return <ProjectLockedCard opensAt={lockedProject.opensAt} />
+  }
 
   if (windowUpcoming) {
     const opensAt = _winStart

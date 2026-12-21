@@ -1,4 +1,4 @@
-"""The coded error helpers (``coded_errors``, core 2.133): one detail shape
+"""The coded error helpers (``coded_errors``, core 2.134): one detail shape
 ``{code, message, **params}`` for every refusal a client can act on."""
 
 from fastapi import HTTPException

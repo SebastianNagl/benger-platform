@@ -13,7 +13,7 @@ What an API-side package may provide (all optional):
   than ``benger_extended`` must mount under ``/api/ext/<EXTENSION_ID>``,
   except routes they took over from another package under the original
   paths: those they declare in ``LEGACY_ROUTES`` (``(METHOD, path
-  template)`` pairs, core 2.133), and the platform must list them for the
+  template)`` pairs, core 2.134), and the platform must list them for the
   package in ``shared/legacy_overlay_routes.json`` (checked per route, see
   :func:`legacy_routes`).
 - ``get_hooks()``: ``{hook key: callable}``; the keys and how several

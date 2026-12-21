@@ -8,7 +8,7 @@ title as "Aufgabe {inner_id}" (en "Task", fr "Tâche").
 
 Writing: :func:`normalize_task_title` and :func:`import_task_title`.
 
-Reading (core 2.133): lists, exports, prints and LMS columns name a task by
+Reading (core 2.134): lists, exports, prints and LMS columns name a task by
 its number followed by its title ("Aufgabe 3: BGB AT",
 :func:`numbered_task_label`); a task without a title goes by its number.
 Readers that predate the column took a title from the task data

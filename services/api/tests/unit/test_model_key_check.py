@@ -1,4 +1,4 @@
-"""``model_key_check`` (core 2.133): which key a model run would spend in a
+"""``model_key_check`` (core 2.134): which key a model run would spend in a
 scope, and whether the provider accepts it, without spending tokens."""
 
 import asyncio

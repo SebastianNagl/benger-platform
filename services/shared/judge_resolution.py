@@ -1,4 +1,4 @@
-"""Which AI service a judge (or any model run) uses for a caller (core 2.133).
+"""Which AI service a judge (or any model run) uses for a caller (core 2.134).
 
 Custom (bring-your-own-model) models carry ids like ``custom-<uuid>``; the
 provider heuristic maps those to the pseudo-provider ``"custom"``, which

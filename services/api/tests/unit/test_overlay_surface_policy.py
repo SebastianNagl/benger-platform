@@ -104,7 +104,7 @@ def test_allowlist_only_shrinks():
 
 def test_the_rubric_overlay_imports_no_private_or_router_symbol():
     """The additional overlay for rubric functionality has its own pin pair
-    (``overlay_imports_rubric.json``, core 2.133) and no allowlist: it
+    (``overlay_imports_rubric.json``, core 2.134) and no allowlist: it
     starts on the public modules, so a ``routers.*`` or private import it
     pins fails here (and its own ``--check`` fails before it is pinned)."""
     doc = json.loads((CONTRACTS / "overlay_imports_rubric.json").read_text(encoding="utf-8"))

@@ -1,4 +1,4 @@
-"""Cleaning and annotating what an AI judge returns (core 2.133).
+"""Cleaning and annotating what an AI judge returns (core 2.134).
 
 Shared by the platform's judges and every overlay judge, in the api and the
 workers alike, so this module imports nothing from the platform.

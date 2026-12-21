@@ -143,9 +143,46 @@ describe('Dashboard recent projects', () => {
     ])
     expect(screen.queryByText('Benchathon')).not.toBeInTheDocument()
 
-    // Its own request: no search, active projects, default visibility.
+    // Its own request: no search, active projects, default visibility,
+    // with what opens later as locked entries.
     expect(projectsAPI.list).toHaveBeenCalledTimes(1)
-    expect(projectsAPI.list).toHaveBeenCalledWith(1, 5, undefined, false, false)
+    expect(projectsAPI.list).toHaveBeenCalledWith(
+      1,
+      5,
+      undefined,
+      false,
+      false,
+      undefined,
+      true,
+    )
+  })
+
+  it('shows a project that opens later greyed out, not linked, with its opening time', async () => {
+    const locked = {
+      ...project('lk', 'Opens later', '2026-11-15T00:00:00Z'),
+      locked: true,
+      opens_at: '2027-01-10T09:00:00Z',
+    } as Project
+    ;(projectsAPI.list as jest.Mock).mockResolvedValue({
+      items: [locked, ...recentResponse.slice(0, 4)],
+      total: 5,
+      page: 1,
+      page_size: 5,
+      pages: 1,
+    })
+    renderDashboard()
+    await recentTitles()
+
+    const entry = screen.getByTestId('dashboard-locked-project-lk')
+    expect(entry).toHaveClass('opacity-60')
+    expect(entry).toHaveAttribute('aria-disabled', 'true')
+    expect(entry.closest('a')).toBeNull()
+    expect(within(entry).getByText('shared.locked.opensAt')).toBeInTheDocument()
+    // The open projects stay links.
+    expect(screen.getByText('Newest').closest('a')).toHaveAttribute(
+      'href',
+      '/projects/p1',
+    )
   })
 
   it('leaves the projects page list and filters in the store untouched', async () => {

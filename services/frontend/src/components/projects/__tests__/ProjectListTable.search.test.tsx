@@ -313,6 +313,7 @@ describe('ProjectListTable Search Functionality', () => {
         false,
         false,
         'Vertrag',
+        true,
       )
     })
 
@@ -349,6 +350,7 @@ describe('ProjectListTable Search Functionality', () => {
         false,
         false,
         '',
+        true,
       )
 
       jest.useRealTimers()
@@ -476,6 +478,7 @@ describe('ProjectListTable Search Functionality', () => {
         false,
         false,
         '',
+        true,
       )
     })
 
@@ -488,6 +491,7 @@ describe('ProjectListTable Search Functionality', () => {
         false,
         false,
         '',
+        true,
       )
     })
   })

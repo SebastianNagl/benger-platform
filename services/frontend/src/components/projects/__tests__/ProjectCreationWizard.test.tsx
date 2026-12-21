@@ -781,7 +781,7 @@ describe('ProjectCreationWizard', () => {
 
       expect(screen.getByText('Question Answering')).toBeInTheDocument()
       expect(screen.getByText('Multiple Choice Question')).toBeInTheDocument()
-      // The exam template is a platform template (core 2.133), offered
+      // The exam template is a platform template (core 2.134), offered
       // after the generic ones.
       expect(screen.getByText('Exam Solving')).toBeInTheDocument()
       expect(screen.getByText('Span Annotation')).toBeInTheDocument()
