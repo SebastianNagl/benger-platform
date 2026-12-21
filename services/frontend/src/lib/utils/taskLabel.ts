@@ -27,3 +27,29 @@ export function taskDisplayLabel(
   if (title) return title
   return String(t('tasks.detail.taskLabel', { id: shortTaskLabel(task) }))
 }
+
+/** The title as shown: one line, trimmed, null when blank. */
+export function cleanTaskTitle(
+  title: string | null | undefined,
+): string | null {
+  if (typeof title !== 'string') return null
+  const clean = title.split(/\s+/).filter(Boolean).join(' ')
+  return clean || null
+}
+
+/**
+ * The value of the `{n}` in "Aufgabe {n}" where a list or heading names a
+ * task by its number: the number followed by the title ("3: BGB AT"), or
+ * the number alone ("3") when it has none, so the number a grading sheet or
+ * an import matches stays in sight. The backend builds the same label for
+ * exports (`task_labels.numbered_task_label`).
+ */
+export function numberWithTitle(
+  number: number | string | null | undefined,
+  title: string | null | undefined,
+): string {
+  const n = number === null || number === undefined ? '' : String(number)
+  const own = cleanTaskTitle(title)
+  if (!own) return n
+  return n ? `${n}: ${own}` : own
+}

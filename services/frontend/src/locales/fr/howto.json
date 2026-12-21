@@ -375,7 +375,7 @@
         "Dans l'assistant sous **Paramètres**. Plus tard : la limite de temps et le minuteur strict sous *Déroulement et comportement de l'annotation*, la fenêtre d'accès dans la carte **Paramètres** du projet, juste après *Visibilité du projet*.",
         "Cochez **Limite de temps pour l'annotation** et saisissez les minutes (1 à 360, 30 par défaut).",
         "Ensuite seulement, cochez **Minuteur strict** si la soumission doit se faire automatiquement à l'expiration.",
-        "Cochez **Fenêtre d'accès** et définissez *Ouverture* et *Fermeture*. Avant l'ouverture, les données restent masquées et les examens et paquets de fiches n'apparaissent pas encore pour les étudiants. Après la fermeture, tout est en lecture seule. Les dates sont enregistrées dès que vous quittez un champ ou appuyez sur Entrée."
+        "Cochez **Fenêtre d'accès** et définissez *Ouverture* et *Fermeture*. Avant l'ouverture, les données restent masquées et les projets, examens et paquets de fiches n'apparaissent que grisés, avec leur heure d'ouverture. Après la fermeture, tout est en lecture seule. Les dates sont enregistrées dès que vous quittez un champ ou appuyez sur Entrée."
       ],
       "pitfalls": [
         "Activer ou désactiver la limite de temps réinitialise le minuteur strict. Ordre à respecter : d'abord la limite de temps, ensuite le minuteur strict.",

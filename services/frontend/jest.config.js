@@ -1,12 +1,18 @@
+// ESM-only packages that babel-jest must transpile for the CJS test runtime:
+// test data and query helpers, and the Markdown stack (react-markdown,
+// unified/remark/rehype and their micromark, mdast, hast and vfile
+// helpers, and the Milkdown editor) the Markdown renderers and editors use.
+const ESM_PACKAGES =
+  '/node_modules/(?!(@tanstack|@faker-js|@sindresorhus|@milkdown|nanoid|react-markdown|unified|remark-[^/]+|rehype-[^/]+|micromark[^/]*|mdast-[^/]+|unist-[^/]+|hast-[^/]+|hastscript|web-namespaces|html-void-elements|vfile[^/]*|bail|is-plain-obj|trough|devlop|zwitch|longest-streak|ccount|markdown-table|escape-string-regexp|decode-named-character-reference|character-entities[^/]*|character-reference-invalid|is-decimal|is-hexadecimal|is-alphanumerical|is-alphabetical|property-information|space-separated-tokens|comma-separated-tokens|trim-lines|html-url-attributes|estree-util-is-identifier-name|style-to-js|style-to-object|inline-style-parser)/)'
+
 /** @type {import('jest').Config} */
 const config = {
   // DUAL PROJECT CONFIGURATION: Separate environments for client code vs API routes
   projects: [
     {
       displayName: 'client',
-      // ESM-only packages that babel-jest must transpile for the CJS test runtime.
       transformIgnorePatterns: [
-        '/node_modules/(?!(@tanstack|@faker-js|@sindresorhus)/)',
+        ESM_PACKAGES,
         '^.+\\.module\\.(css|sass|scss)$',
       ],
       testEnvironment: 'jsdom',
@@ -32,6 +38,15 @@ const config = {
       moduleNameMapper: {
         '^@/components/shared/Select$':
           '<rootDir>/src/components/shared/__mocks__/Select.tsx',
+        // Milkdown pulls ESM ProseMirror packages that do not run in jsdom;
+        // the exam answer inputs import the editor directly, so every suite
+        // gets the textarea stand-in (the same idea as the Select mock).
+        // A suite that needs the real editor maps it back itself.
+        MilkdownEditor$: '<rootDir>/src/__mocks__/MilkdownEditor.tsx',
+        '^@milkdown/prose/(.*)$':
+          '<rootDir>/node_modules/@milkdown/prose/lib/$1.js',
+        '^@milkdown/([^/]+)$':
+          '<rootDir>/node_modules/@milkdown/$1/lib/index.js',
         '^@/(.*)$': '<rootDir>/src/$1',
         '^@/components/(.*)$': '<rootDir>/src/components/$1',
         '^@/lib/(.*)$': '<rootDir>/src/lib/$1',
@@ -56,9 +71,8 @@ const config = {
     },
     {
       displayName: 'api-routes',
-      // ESM-only packages that babel-jest must transpile for the CJS test runtime.
       transformIgnorePatterns: [
-        '/node_modules/(?!(@tanstack|@faker-js|@sindresorhus)/)',
+        ESM_PACKAGES,
         '^.+\\.module\\.(css|sass|scss)$',
       ],
       testEnvironment: 'node', // Node environment for API routes
@@ -112,6 +126,9 @@ const config = {
     '!src/**/__mocks__/**',
     '!src/test-utils/**',
     '!src/**/*.config.{ts,tsx}',
+    // The real rich-text editor runs ProseMirror, which does not run under
+    // jsdom; every suite uses its stand-in (src/__mocks__/MilkdownEditor.tsx).
+    '!src/components/labeling/annotations/MilkdownEditor.tsx',
     // Untestable shells (issue #33, "optimal solution" decision): extended-slot
     // dispatcher pages (useSlot(...) + community fallback; the real behavior is
     // tested in benger-extended) and a pure <ProtectedRoute><LabelingInterface/>
@@ -205,11 +222,7 @@ const config = {
     '<rootDir>/e2e/',
   ],
 
-  transformIgnorePatterns: [
-    // ESM-only packages that babel-jest must transpile for the CJS test runtime.
-    '/node_modules/(?!(@tanstack|@faker-js|@sindresorhus)/)',
-    '^.+\\.module\\.(css|sass|scss)$',
-  ],
+  transformIgnorePatterns: [ESM_PACKAGES, '^.+\\.module\\.(css|sass|scss)$'],
 
   globals: {
     'ts-jest': {

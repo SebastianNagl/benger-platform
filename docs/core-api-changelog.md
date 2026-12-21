@@ -3431,3 +3431,88 @@ deadline and test mode as for every other call).
     `CANNED_ANSWER` (the test mode's final answer);
     `BaseAIService.supports_tool_calls()`.
   - See `docs/development/tool-calling.md`.
+
+2.133 (2026-12-21): content that has not opened yet is listed as a locked
+entry instead of being left out.
+  - `GET /api/projects/` rows carry `locked` and `opens_at`. A row nothing
+    of which opens to the caller yet (no task readable now, the caller can
+    neither edit the project nor holds an own submission in it) carries only
+    its id, title, kind, icon, creation time and `opens_at` (the earliest
+    effective window start of its tasks). `include_locked=true` also lists
+    the org exams and decks the caller reaches once they open
+    (`services.project_access.get_upcoming_org_project_ids_async`, the org
+    exam arm of the participant grant before its window starts). The
+    search matches a locked row by its title only, never its description.
+  - `GET /api/projects/{id}` refuses such a project with the 403
+    `project_window_upcoming` (`window_start_at` is when its first task
+    opens), also for an org exam reached once it opens; editors,
+    superadmins and own submissions are exempt. Locked rows also keep
+    `is_archived`.
+  - `GET /api/projects/{id}/my-tasks` rows carry `locked` and `opens_at` for
+    a task whose effective window has not started (editors and own
+    submissions exempt).
+  - `services.project_access`: `get_upcoming_org_project_ids_async`,
+    `get_started_project_ids_async`, `get_first_openings_async`,
+    `enforce_project_opened_async`.
+  - Frontend: `@/components/shared/LockedBadge` (`LockedBadge` with
+    `opensAt`, the warning badge with a lock and the opening date and time;
+    `LOCKED_ENTRY_CLASS`, the class that greys a locked entry out),
+    `formatOpeningTime(iso, locale)` in `@/utils/projectWindow`, and the
+    catalog keys `shared.locked.*`. Overlay lists show content that opens
+    later with them. `projectNotOpenYet(error)` in `@/lib/api/errors`,
+    `locked` from `useRouteProject` and
+    `@/components/projects/ProjectLockedCard` (catalog keys
+    `project.locked.*`) show a project page that has not opened yet.
+
+2.134 (2026-12-21): a further overlay next to the existing ones, and the
+pieces every tier shares.
+  - Overlays: `src/lib/extensions/overlays.js` (frontend) is the one list of
+    overlays with their trees and packages; it gains `rubric` (package
+    `@benger/rubric`, tree `benger-rubric-frontend`), an additional private
+    overlay for rubric functionality that loads before the extended overlay,
+    which builds on it. `NEXT_PUBLIC_BENGER_EXTENSIONS=rubric,extended,compliance`.
+  - `LEGACY_ROUTES` (package attribute, `[(METHOD, path template)]`): routes a
+    package other than `benger_extended` took over from another package and
+    keeps at their original paths. The platform mounts a router outside
+    `/api/ext/<EXTENSION_ID>` only when every route of it is declared there
+    and listed for the package in `shared/legacy_overlay_routes.json`
+    (shipped with the image; checked per route; loader
+    `legacy_overlay_routes`).
+  - Dependency-aware activation: a package is inactive wherever a package in
+    its `REQUIRES_EXTENSIONS` is inactive (`extension_activation.package_active`
+    for POLICY_GLOBAL and GATED; ALWAYS surfaces unchanged). The flag
+    evaluation the frontend reads follows the same chain
+    (`feature_flags.registry.coupled_masters`, `required_masters`,
+    `required_packages`; `register_master_flag(..., requires=...)`), and the
+    admin list gives each master flag its `requires`.
+  - Import pins: `tests/contracts/overlay_imports_rubric.json` (api and
+    workers) is the rubric overlay's own pin pair, resolved like the extended
+    one; it allows no `routers.*` or private import.
+  - E2E: one Playwright tag per overlay (`@rubric`, `@extended`,
+    `@compliance`, `e2e/overlayTags.js`); `E2E_OVERLAYS` names the overlays a
+    test stack was built with, and the specs of the others are skipped.
+  - `GET /api/judge-prompts/rubric-requirements` is a platform route (access
+    keys: `evaluations:read`).
+  - Shared modules: `judge_output` (control-character cleaning, call
+    metadata), `judge_resolution.resolve_judge_ai_service`,
+    `model_key_check` (`resolve_model_keys`, `check_model_keys`,
+    `check_key`, the key states), `coded_errors` (`CodedError`,
+    `api_error`, `coded_error`, `error_detail`), the task title readers of
+    `task_labels` (`clean_title`, `task_title`, `legacy_task_title`,
+    `numbered_task_label`) and `exam_answer` (`EXAM_FIELD_TAGS`,
+    `EXAM_PREDICTION_FIELDS`, `EXAM_REFERENCE_FIELDS`).
+  - Exam answer primitives: `Angabe`, `Notizen`, `Gliederung` and `Loesung`
+    are platform field types (validator and parser) and built-in annotation
+    components; `LabelingInterface` mounts the platform's
+    `LegalMarkdownProvider` when no overlay fills the slot; `exam-solving` is
+    a built-in wizard template, and a registered template with a built-in's
+    id replaces it in place. `@/components/exam/StructuredExamForm` with
+    `@/lib/exam/examParts` and `@/lib/exam/examForm`: the text parts and
+    a host's extra parts (`ExamExtraPart`).
+  - Frontend helpers: `@/components/shared/{DecimalInput,MarkdownView,ReviewBar,ReviewBadge}`,
+    `@/components/evaluation/OutdatedGradingsHint`, `@/hooks/{useSectionAutoSave,useLeavePrompt,useMemberOrganizationsPassing}`,
+    `@/lib/api/{errorCode,freshGet}` (`registerApiErrorCodes`),
+    `@/lib/suspenseRead`, `@/lib/print/{printHtml,printExpand}`,
+    `@/lib/evaluation/ownGradingView`, `@/lib/modelPickerOptions`,
+    `@/lib/markdown/*` and `cleanTaskTitle` / `numberWithTitle` in
+    `@/lib/utils/taskLabel`.

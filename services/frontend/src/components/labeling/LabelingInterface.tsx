@@ -6,7 +6,9 @@
  */
 
 import { ServerDraftSyncWarning } from '@/components/labeling/ServerDraftSyncWarning'
+import { LegalMarkdownProvider } from '@/components/labeling/annotations/LegalMarkdownContext'
 import { ExamNotReadyNotice } from '@/components/projects/ExamNotReadyNotice'
+import { ProjectLockedCard } from '@/components/projects/ProjectLockedCard'
 import {
   BeforeTaskQuestionnaireError,
   BeforeTaskQuestionnaireScreen,
@@ -76,12 +78,14 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
   // Exam tools (calculator, calendar, law texts, ...) are an extended
   // feature; null in the community edition.
   const ExamToolDock = useSlot('ExamToolDock')
-  // Wraps the labeling interface so the Klausurlösung Angabe / Notizen /
-  // Gliederung / Loesung input components see a real LegalMarkdownContext
-  // (heading sync, modal navigation). Falls back to React.Fragment in
-  // community edition where the extended package isn't loaded.
-  const LegalMarkdownProvider = useSlot('LegalMarkdownProvider')
-  const AnnotationContextWrapper = LegalMarkdownProvider ?? React.Fragment
+  // Wraps the labeling interface so the exam answer inputs (Angabe /
+  // Notizen / Gliederung / Loesung) see a real LegalMarkdownContext (heading
+  // sync, modal navigation); without one, each input's effect would close
+  // its modal on the render that opens it. An overlay that ships its own
+  // inputs fills the slot with its provider; otherwise the platform's.
+  const OverlayLegalMarkdownProvider = useSlot('LegalMarkdownProvider')
+  const AnnotationContextWrapper =
+    OverlayLegalMarkdownProvider ?? LegalMarkdownProvider
   const {
     currentProject,
     currentTask,
@@ -104,6 +108,7 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
     resetAnnotationCompletion,
     examNotReadyProjectId,
     nextTaskUserCompleted,
+    lockedProject,
   } = useProjectStore()
   // Modern exam layout (extended, per-user preference): widens the content
   // column and opts the interface into the ModernExamLayout slot. Inactive
@@ -419,7 +424,13 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
         logger.debug(
           `Initializing annotation interface for project ${projectId}`,
         )
-        const loadedProject = (await fetchProject(projectId)) ?? currentProject
+        const fetched = await fetchProject(projectId)
+        if (
+          fetched === null &&
+          useProjectStore.getState().lockedProject?.id === projectId
+        )
+          return
+        const loadedProject = fetched ?? currentProject
 
         // Check for task parameter in URL (e.g., ?task=2)
         const taskParam = searchParams?.get('task')
@@ -886,6 +897,10 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
     currentProject?.immediate_evaluation_enabled,
     lastSubmittedAnnotationId,
   ])
+
+  if (lockedProject?.id === projectId) {
+    return <ProjectLockedCard opensAt={lockedProject.opensAt} />
+  }
 
   if (windowUpcoming) {
     const opensAt = _winStart

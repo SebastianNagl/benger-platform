@@ -12,6 +12,7 @@ XSS Prevention: All extracted field metadata is sanitized before returning
 import xml.etree.ElementTree as ET
 from typing import Dict, List, Optional
 
+from exam_answer import EXAM_FIELD_TAGS
 from label_config_repeater import (
     REPEATER_TAG,
     index_flag_of,
@@ -32,6 +33,8 @@ class LabelConfigParser:
         "Number",
         "Text",
         "DateTime",
+        # The written exam answer (services/shared/exam_answer.py).
+        *EXAM_FIELD_TAGS,
     ]
 
     # Field types contributed by extension packages at startup. Mirrors the
@@ -45,8 +48,7 @@ class LabelConfigParser:
         """Register additional field types contributed by an extension package.
 
         Idempotent. Called from services/api/extensions.py at startup so that
-        out-of-tree label-studio components (e.g. Klausurlösung's Angabe /
-        Gliederung / Loesung / Notizen) participate in field extraction.
+        out-of-tree label-studio components participate in field extraction.
         """
         cls._EXTENSION_FIELD_TYPES.update(types)
 

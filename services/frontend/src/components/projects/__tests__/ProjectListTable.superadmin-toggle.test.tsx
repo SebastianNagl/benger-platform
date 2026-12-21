@@ -198,6 +198,7 @@ describe('ProjectListTable — superadmin private-projects toggle', () => {
       true,
       false,
       '',
+      true,
     )
   })
 
@@ -218,6 +219,7 @@ describe('ProjectListTable — superadmin private-projects toggle', () => {
       false,
       false,
       '',
+      true,
     )
   })
 
@@ -233,6 +235,7 @@ describe('ProjectListTable — superadmin private-projects toggle', () => {
       true,
       false,
       '',
+      true,
     )
     unmount()
     mockFetchProjects.mockClear()
@@ -246,6 +249,7 @@ describe('ProjectListTable — superadmin private-projects toggle', () => {
       false,
       true,
       '',
+      true,
     )
   })
 
@@ -264,6 +268,7 @@ describe('ProjectListTable — superadmin private-projects toggle', () => {
       false,
       false,
       '',
+      true,
     )
   })
 
@@ -279,6 +284,7 @@ describe('ProjectListTable — superadmin private-projects toggle', () => {
       false,
       false,
       '',
+      true,
     )
     mockFetchProjects.mockClear()
 
@@ -292,6 +298,7 @@ describe('ProjectListTable — superadmin private-projects toggle', () => {
         true,
         false,
         '',
+        true,
       )
     })
     expect(screen.getByTestId('filter-indicator')).toHaveTextContent('active')
@@ -322,6 +329,7 @@ describe('ProjectListTable — superadmin private-projects toggle', () => {
       false,
       false,
       '',
+      true,
     )
   })
 

@@ -283,6 +283,38 @@ describe('Search keyboard handling', () => {
     }
   })
 
+  it('leaves a project out that has not opened yet', async () => {
+    mockProjectsList.mockResolvedValue({
+      items: [
+        { id: 'p1', title: 'Zq open project', description: '' },
+        {
+          id: 'p2',
+          title: 'Zq locked project',
+          description: null,
+          locked: true,
+          opens_at: '2027-01-10T09:00:00Z',
+        },
+      ],
+    })
+    const user = userEvent.setup()
+    renderWithOutsideButton()
+
+    const input = await openWithShortcut(user)
+    await user.type(input, 'zq')
+    // Result titles are split by the query highlight: read the options.
+    await waitFor(() =>
+      expect(
+        screen.getAllByRole('option').map((option) => option.textContent),
+      ).toEqual(
+        expect.arrayContaining([expect.stringContaining('open project')]),
+      ),
+    )
+    const texts = screen
+      .getAllByRole('option')
+      .map((option) => option.textContent ?? '')
+    expect(texts.some((text) => text.includes('locked project'))).toBe(false)
+  })
+
   it('drops a project-search response that arrives after the search closed', async () => {
     jest.useFakeTimers()
     try {

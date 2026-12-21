@@ -7,11 +7,16 @@
 
 'use client'
 
+import { ProjectLockedCard } from '@/components/projects/ProjectLockedCard'
 import { ProjectPageHeader } from '@/components/projects/ProjectPageHeader'
 import { Badge } from '@/components/shared/Badge'
 import { Button } from '@/components/shared/Button'
 import { Card } from '@/components/shared/Card'
 import { FilterToolbar } from '@/components/shared/FilterToolbar'
+import {
+  LOCKED_ENTRY_CLASS,
+  LockedBadge,
+} from '@/components/shared/LockedBadge'
 import {
   Select,
   SelectContent,
@@ -50,6 +55,10 @@ interface MyTask extends Task {
    *  filled by the extended edition, null without a submission. Opaque here;
    *  the `MyTaskRowResult` slot renders it. */
   grade_summary?: Record<string, unknown> | null
+  /** Not open to the user yet (its window has not started): the row shows
+   *  when it opens and does not lead to the task. */
+  locked?: boolean
+  opens_at?: string | null
 }
 
 interface MyTasksResponse {
@@ -69,7 +78,11 @@ export default function MyTasksPage() {
   const { t, locale } = useI18n()
   // Only this URL's project, never the one the store still holds from
   // before (its title would show until the answer replaces it).
-  const { project: currentProject, notFound } = useRouteProject(projectId)
+  const {
+    project: currentProject,
+    notFound,
+    locked,
+  } = useRouteProject(projectId)
 
   // State
   const [tasks, setTasks] = useState<MyTask[]>([])
@@ -120,10 +133,13 @@ export default function MyTasksPage() {
     }
   }, [projectId, statusFilter, page, addToast, debouncedSearch, t])
 
-  // Load assigned tasks
+  // Load assigned tasks once the project is loaded: a project that has not
+  // opened yet (or is refused) shows its card, and its refused task list
+  // must not add a "could not load" toast on top.
+  const projectLoaded = currentProject !== null
   useEffect(() => {
-    loadMyTasks()
-  }, [loadMyTasks])
+    if (projectLoaded) loadMyTasks()
+  }, [loadMyTasks, projectLoaded])
 
   const startAnnotating = (task: MyTask) => {
     // A task the user has already worked (a submission with or without a
@@ -178,6 +194,10 @@ export default function MyTasksPage() {
       return <FlagIcon className="h-4 w-4 text-amber-500" />
     }
     return null
+  }
+
+  if (locked) {
+    return <ProjectLockedCard opensAt={locked.opensAt} />
   }
 
   if (notFound) {
@@ -298,8 +318,13 @@ export default function MyTasksPage() {
             <Card
               key={task.id}
               data-testid="my-task-item"
-              className="cursor-pointer p-6 transition-shadow hover:shadow-lg"
-              onClick={() => startAnnotating(task)}
+              className={
+                task.locked
+                  ? `p-6 ${LOCKED_ENTRY_CLASS}`
+                  : 'cursor-pointer p-6 transition-shadow hover:shadow-lg'
+              }
+              onClick={task.locked ? undefined : () => startAnnotating(task)}
+              aria-disabled={task.locked || undefined}
             >
               <div className="flex items-start justify-between">
                 <div className="flex-1">
@@ -308,6 +333,12 @@ export default function MyTasksPage() {
                       {t('tasks.myTasks.taskPrefix')} #
                       {task.inner_id || task.id}
                     </span>
+                    {task.locked && (
+                      <LockedBadge
+                        opensAt={task.opens_at}
+                        data-testid={`my-task-locked-${task.id}`}
+                      />
+                    )}
                     {task.assignment &&
                       getPriorityIcon(task.assignment.priority)}
                     {task.assignment && getStatusBadge(task.assignment.status)}
@@ -363,22 +394,25 @@ export default function MyTasksPage() {
                   )}
                 </div>
 
-                <div className="ml-4 flex items-center gap-3">
-                  {MyTaskRowResult && task.grade_summary != null && (
-                    <span data-testid={`my-task-row-result-${task.id}`}>
-                      <MyTaskRowResult projectId={projectId} task={task} />
-                    </span>
-                  )}
-                  {MyTaskRowActions && (
-                    <span
-                      data-testid={`my-task-row-actions-${task.id}`}
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      <MyTaskRowActions projectId={projectId} task={task} />
-                    </span>
-                  )}
-                  <ChevronRightIcon className="h-5 w-5 text-zinc-400" />
-                </div>
+                {/* A locked row has no result, actions or way into the task. */}
+                {!task.locked && (
+                  <div className="ml-4 flex items-center gap-3">
+                    {MyTaskRowResult && task.grade_summary != null && (
+                      <span data-testid={`my-task-row-result-${task.id}`}>
+                        <MyTaskRowResult projectId={projectId} task={task} />
+                      </span>
+                    )}
+                    {MyTaskRowActions && (
+                      <span
+                        data-testid={`my-task-row-actions-${task.id}`}
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <MyTaskRowActions projectId={projectId} task={task} />
+                      </span>
+                    )}
+                    <ChevronRightIcon className="h-5 w-5 text-zinc-400" />
+                  </div>
+                )}
               </div>
             </Card>
           ))}

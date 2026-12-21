@@ -59,6 +59,7 @@ describe('next.config.js extension overlays', () => {
     const config = loadConfig({})
     expect(config.transpilePackages).toEqual([])
     expect(config.turbopack.resolveAlias).toEqual({
+      '@benger/rubric': STUB,
       '@benger/extended': STUB,
       '@benger/compliance': STUB,
     })
@@ -68,6 +69,7 @@ describe('next.config.js extension overlays', () => {
     const config = loadConfig({ NEXT_PUBLIC_BENGER_EDITION: 'extended' })
     expect(config.transpilePackages).toEqual(['@benger/extended'])
     expect(config.turbopack.resolveAlias).toEqual({
+      '@benger/rubric': STUB,
       '@benger/extended': './node_modules/@benger/extended',
       '@benger/compliance': STUB,
     })
@@ -92,6 +94,28 @@ describe('next.config.js extension overlays', () => {
       '@benger/compliance',
     ])
     expect(config.turbopack.resolveAlias).toEqual({
+      '@benger/rubric': STUB,
+      '@benger/extended': './benger-extended-frontend',
+      '@benger/compliance': './benger-compliance-frontend',
+    })
+  })
+
+  test('the rubric overlay loads first next to the other two', () => {
+    const config = loadConfig(
+      { NEXT_PUBLIC_BENGER_EXTENSIONS: 'rubric,extended,compliance' },
+      [
+        'benger-rubric-frontend',
+        'benger-extended-frontend',
+        'benger-compliance-frontend',
+      ],
+    )
+    expect(config.transpilePackages).toEqual([
+      '@benger/rubric',
+      '@benger/extended',
+      '@benger/compliance',
+    ])
+    expect(config.turbopack.resolveAlias).toEqual({
+      '@benger/rubric': './benger-rubric-frontend',
       '@benger/extended': './benger-extended-frontend',
       '@benger/compliance': './benger-compliance-frontend',
     })
@@ -104,6 +128,7 @@ describe('next.config.js extension overlays', () => {
     })
     expect(config.transpilePackages).toEqual(['@benger/compliance'])
     expect(config.turbopack.resolveAlias).toEqual({
+      '@benger/rubric': STUB,
       '@benger/extended': STUB,
       '@benger/compliance': './node_modules/@benger/compliance',
     })
@@ -127,6 +152,7 @@ describe('next.config.js extension overlays', () => {
       expect(Object.keys(config.turbopack.resolveAlias).sort()).toEqual([
         '@benger/compliance',
         '@benger/extended',
+        '@benger/rubric',
       ])
       expect(warn).toHaveBeenCalledTimes(1)
       expect(warn).toHaveBeenCalledWith(

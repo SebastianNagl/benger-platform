@@ -21,6 +21,17 @@ enforces, so every surface (hook key, worker getter, router) has a class:
     Runs only when the package is active for the caller of the current
     context. Everything else.
 
+Dependencies (core 2.134)
+-------------------------
+A package that declares ``REQUIRES_EXTENSIONS`` builds on the packages it
+names: :func:`package_active` treats it as inactive wherever one of them is
+inactive (for POLICY_GLOBAL and GATED alike; ALWAYS surfaces still run
+whenever the package is loaded). Switching a required package off for an
+organization can therefore never leave the dependent package offering
+actions whose routes answer ``feature_disabled``. The feature flag
+evaluation the frontend reads (``feature_flags.service``) applies the same
+chain to the master flags.
+
 Context
 -------
 :class:`ExtContext` (``user_id``, ``org_ids``, ``project_id``, ``kind``,
@@ -300,6 +311,8 @@ def package_active(package: Optional[str], gating: str = GATED) -> bool:
     The platform and ALWAYS surfaces are always active. A package without a
     registered master flag (a stand-in a test injects, or a process that
     never registered one) is treated as active: there is no switch for it.
+    A package is inactive wherever a package it requires is inactive (see
+    the module docstring).
     """
     if gating not in GATING_CLASSES:
         raise ValueError(f"unknown gating class {gating!r}")
@@ -321,8 +334,16 @@ def package_active(package: Optional[str], gating: str = GATED) -> bool:
         result = service.entry_on_globally(entry)
     else:
         result = _entry_allows_context(ctx, entry)
+    if result:
+        result = all(package_active(dep, gating) for dep in _required_packages(package))
     ctx.memo[key] = result
     return result
+
+
+def _required_packages(package: str):
+    from feature_flags import registry
+
+    return registry.required_packages(package)
 
 
 def _entry_allows_context(ctx: ExtContext, entry: Optional[Dict]) -> bool:
@@ -451,8 +472,19 @@ def register_master_flags(loaded=None) -> Dict[str, str]:
                 raise
             logger.exception("Extension package %s: DEFAULT_RUNTIME_STATE ignored", ext.name)
             default = None
-        names[ext.name] = registry.register_master_flag(ext.name, ext.short, default)
+        names[ext.name] = registry.register_master_flag(
+            ext.name, ext.short, default, requires=_declared_requirements(ext.module)
+        )
     return names
+
+
+def _declared_requirements(module) -> tuple:
+    """The package names of a module's ``REQUIRES_EXTENSIONS``."""
+    requires = getattr(module, "REQUIRES_EXTENSIONS", None) or {}
+    try:
+        return tuple(str(name) for name in dict(requires))
+    except (TypeError, ValueError):
+        return ()
 
 
 # --------------------------------------------------------------------------- #

@@ -1696,6 +1696,7 @@ describe('ProjectListTable', () => {
         false,
         false,
         '',
+        true,
       )
     })
 
@@ -2561,6 +2562,7 @@ describe('ProjectListTable', () => {
         false,
         false,
         '',
+        true,
       )
     })
 
@@ -2574,6 +2576,7 @@ describe('ProjectListTable', () => {
         false,
         false,
         '',
+        true,
       )
     })
 

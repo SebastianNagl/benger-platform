@@ -113,6 +113,20 @@ describe('projectsAPI', () => {
       expect(callArg).not.toMatch(/is_archived/)
     })
 
+    it('asks for the locked rows only when told to', async () => {
+      ;(apiClient.get as jest.Mock).mockResolvedValue({ items: [], total: 0 })
+
+      await projectsAPI.list(1, 100, undefined, false, false, false, true)
+      expect((apiClient.get as jest.Mock).mock.calls[0][0]).toMatch(
+        /include_locked=true/,
+      )
+
+      await projectsAPI.list(1, 100, undefined, false, false, false)
+      expect((apiClient.get as jest.Mock).mock.calls[1][0]).not.toMatch(
+        /include_locked/,
+      )
+    })
+
     it('should include cache-busting parameter', async () => {
       ;(apiClient.get as jest.Mock).mockResolvedValue({ items: [], total: 0 })
 

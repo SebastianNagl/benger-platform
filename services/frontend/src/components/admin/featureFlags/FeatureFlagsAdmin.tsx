@@ -456,6 +456,14 @@ function FlagCard({
               {t(`${K}.unregisteredHint`)}
             </p>
           )}
+          {row.is_master && (row.requires?.length ?? 0) > 0 && (
+            <p
+              className="mt-1 text-sm text-zinc-600 dark:text-zinc-400"
+              data-testid={`ff-requires-${row.name}`}
+            >
+              {t(`${K}.requiresHint`, { flags: row.requires!.join(', ') })}
+            </p>
+          )}
           <p className="mt-1 text-xs text-zinc-400 dark:text-zinc-500">
             {[
               row.default_state &&

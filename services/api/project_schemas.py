@@ -529,6 +529,13 @@ class ProjectResponse(ProjectBase):
     # 193), so a solver page counts the tasks it can reach instead of the
     # project's total. Set on single-project responses only.
     has_task_windows: bool = False
+    # List rows only: nothing of the project opens to the caller yet (its
+    # window, or every task's own window, has not started, and the caller
+    # can neither edit it nor holds an own submission). Such a row carries
+    # only the id, title, type and ``opens_at``; the UI shows it greyed out
+    # and does not link it.
+    locked: bool = False
+    opens_at: Optional[datetime] = None
 
     # Additional fields not in ProjectBase
     instructions: Optional[str] = None  # Mapped from expert_instruction

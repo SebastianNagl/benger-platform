@@ -1,10 +1,24 @@
 import { defineConfig, devices } from '@playwright/test'
 
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { overlayGrepInvert } = require('./e2e/overlayTags.js')
+
 /**
  * Isolated E2E mode detection
  * When E2E_ISOLATED=true, tests run against isolated infrastructure with higher parallelism
  */
 const isIsolatedE2E = process.env.E2E_ISOLATED === 'true'
+
+/**
+ * Specs that need an extension overlay carry its tag (`@rubric`,
+ * `@extended`, `@compliance`, see e2e/overlayTags.js). With E2E_OVERLAYS set
+ * to the overlays the stack under test was built with (empty for the
+ * community stack), every spec tagged for another overlay is skipped; unset,
+ * nothing is filtered here and `--grep` / `--grep-invert` decide.
+ */
+const overlayInvert: RegExp | undefined = overlayGrepInvert(
+  process.env.E2E_OVERLAYS,
+)
 
 /**
  * See https://playwright.dev/docs/test-configuration.
@@ -15,6 +29,8 @@ export default defineConfig({
   fullyParallel: true,
   /* Fail the build on CI if you accidentally left test.only in the source code. */
   forbidOnly: !!process.env.CI,
+  /* Skip the specs of overlays the stack under test lacks (E2E_OVERLAYS). */
+  ...(overlayInvert ? { grepInvert: overlayInvert } : {}),
   /* No retries on CI: a real flake should be visible on the first run, not
      buried behind 2 silent retries. The shard-level matrix in
      nightly-tests.yml limits the blast radius of a transient infra blip. */

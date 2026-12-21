@@ -42,5 +42,7 @@ from .registry import (  # noqa: E402,F401
     master_for_owner,
     register_flags,
     register_master_flag,
+    required_masters,
+    required_packages,
     unregister_flags,
 )

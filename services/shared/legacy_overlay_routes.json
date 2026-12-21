@@ -1,0 +1,31 @@
+{
+  "description": "Routes an extension package may mount outside its own /api/ext/<EXTENSION_ID> namespace, because it took them over from another package under their original paths (clients, API keys and scripts call them there). The package lists the same pairs in its LEGACY_ROUTES; services/api/extensions.py mounts a router outside the namespace only when every route of it is both declared there and listed here, so a route added later must live under /api/ext/<EXTENSION_ID>. This file ships with the platform image on purpose: the startup check reads it in production. Entries are [METHOD, path template], sorted by path and method.",
+  "packages": {
+    "benger_rubric": [
+      ["GET", "/api/bewertungsbogen/model-readiness"],
+      ["POST", "/api/projects/bewertungsbogen/structure-file"],
+      ["GET", "/api/projects/{project_id}/bewertungsbogen/exam-facts"],
+      ["POST", "/api/projects/{project_id}/bewertungsbogen/generate"],
+      ["GET", "/api/projects/{project_id}/bewertungsbogen/jobs"],
+      ["POST", "/api/projects/{project_id}/bewertungsbogen/jobs/retry-failed"],
+      ["POST", "/api/projects/{project_id}/bewertungsbogen/jobs/{job_id}/retry"],
+      ["POST", "/api/projects/{project_id}/bewertungsbogen/propose"],
+      ["POST", "/api/projects/{project_id}/bewertungsbogen/setup"],
+      ["GET", "/api/projects/{project_id}/bewertungsbogen/status/{celery_task_id}"],
+      ["POST", "/api/projects/{project_id}/bewertungsbogen/structure-file"],
+      ["PATCH", "/api/projects/{project_id}/bewertungsbogen/{rubric_id}"],
+      ["GET", "/api/projects/{project_id}/rubric-print"],
+      ["GET", "/api/projects/{project_id}/rubric-print/totals"],
+      ["GET", "/api/projects/{project_id}/rubric-review"],
+      ["POST", "/api/projects/{project_id}/rubric-review/enable"],
+      ["GET", "/api/projects/{project_id}/rubric-review/episodes"],
+      ["GET", "/api/projects/{project_id}/rubric-review/export"],
+      ["PUT", "/api/projects/{project_id}/rubric-review/required"],
+      ["GET", "/api/projects/{project_id}/rubric-review/rubrics/{rubric_id}"],
+      ["POST", "/api/projects/{project_id}/rubric-review/rubrics/{rubric_id}/confirm"],
+      ["POST", "/api/projects/{project_id}/rubric-review/rubrics/{rubric_id}/edit"],
+      ["GET", "/api/rubric-review/episodes"],
+      ["GET", "/api/rubric-review/export"]
+    ]
+  }
+}

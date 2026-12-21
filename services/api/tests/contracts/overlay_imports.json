@@ -2363,6 +2363,13 @@
     },
     {
       "module": "project_window",
+      "name": "project_task_started_sql",
+      "importers": [
+        "benger_extended/api/routers/student_exams.py"
+      ]
+    },
+    {
+      "module": "project_window",
       "name": "project_window_state",
       "importers": [
         "benger_extended/api/routers/student_sharing.py"
@@ -3111,6 +3118,13 @@
     },
     {
       "module": "services.project_access",
+      "name": "enforce_project_opened_async",
+      "importers": [
+        "benger_extended/api/routers/student_exams.py"
+      ]
+    },
+    {
+      "module": "services.project_access",
       "name": "enforce_project_read_window",
       "importers": [
         "benger_extended/task_schedule.py"
@@ -3201,6 +3215,14 @@
     },
     {
       "module": "services.project_access",
+      "name": "get_first_openings_async",
+      "importers": [
+        "benger_extended/api/routers/student_exams.py",
+        "benger_extended/student_discovery.py"
+      ]
+    },
+    {
+      "module": "services.project_access",
       "name": "get_lti_staff_project_ids_async",
       "importers": [
         "benger_extended/api/routers/student_exams.py"
@@ -3241,10 +3263,24 @@
     },
     {
       "module": "services.project_access",
+      "name": "get_started_project_ids_async",
+      "importers": [
+        "benger_extended/student_discovery.py"
+      ]
+    },
+    {
+      "module": "services.project_access",
       "name": "get_student_read_access",
       "importers": [
         "benger_extended/api/routers/billing.py",
         "benger_extended/api/routers/immediate_evaluation.py"
+      ]
+    },
+    {
+      "module": "services.project_access",
+      "name": "get_upcoming_org_project_ids_async",
+      "importers": [
+        "benger_extended/api/routers/student_exams.py"
       ]
     },
     {
@@ -3293,6 +3329,13 @@
         "benger_extended/api/routers/student_exams.py",
         "benger_extended/api/routers/timer.py",
         "benger_extended/uploads/scope.py"
+      ]
+    },
+    {
+      "module": "services.project_access",
+      "name": "user_attempted_project_async",
+      "importers": [
+        "benger_extended/student_discovery.py"
       ]
     },
     {

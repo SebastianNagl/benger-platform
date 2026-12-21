@@ -115,6 +115,31 @@ export function isExamNotReadyError(error: unknown): boolean {
   )
 }
 
+/**
+ * When the project of a refused project read opens, if the API refused it
+ * because nothing of it has opened to the caller yet (403
+ * `project_window_upcoming`): `{ opensAt }`, with null when the API names no
+ * time. Null for every other error.
+ */
+export function projectNotOpenYet(
+  error: unknown,
+): { opensAt: string | null } | null {
+  const response = (
+    error as { response?: { status?: unknown; data?: unknown } } | null
+  )?.response
+  if (!response || response.status !== 403) return null
+  const detail = (response.data as { detail?: unknown } | null)?.detail as
+    { code?: unknown; window_start_at?: unknown } | null | undefined
+  if (!detail || typeof detail !== 'object') return null
+  if (detail.code !== 'project_window_upcoming') return null
+  return {
+    opensAt:
+      typeof detail.window_start_at === 'string'
+        ? detail.window_start_at
+        : null,
+  }
+}
+
 /** Whether a failed submission was refused because its task already holds
  * `maximum_annotations` answers (the API's `MaximumAnnotationsReached`, a 400
  * whose message the API client surfaces as the error message). */

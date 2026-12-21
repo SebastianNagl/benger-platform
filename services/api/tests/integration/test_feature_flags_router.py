@@ -305,3 +305,22 @@ async def test_updated_at_is_the_last_admin_change(async_test_client, async_test
         assert removed.status_code == 204
         listed = await async_test_client.get("/api/feature-flags")
         assert updated_at(listed, "fake_feature") is not None
+
+
+@pytest.mark.asyncio
+async def test_admin_list_names_what_a_package_switch_builds_on(async_test_client, async_test_db):
+    """A master flag lists the master flags of the packages its package
+    requires (core 2.134), so the console can say the package only runs
+    where those are on too."""
+    registry.register_master_flag("benger_fake_top", "faketop", "everyone", requires=[PKG])
+    try:
+        admin = await _make_user(async_test_db, superadmin=True)
+        with _as_user(admin):
+            listed = await async_test_client.get("/api/feature-flags")
+        assert listed.status_code == 200
+        by_name = {f["name"]: f for f in listed.json()}
+        assert by_name["extension.faketop"]["requires"] == ["extension.fakerouter"]
+        assert by_name["extension.fakerouter"]["requires"] == []
+        assert by_name["fake_feature"]["requires"] == []
+    finally:
+        registry.unregister_flags("benger_fake_top")

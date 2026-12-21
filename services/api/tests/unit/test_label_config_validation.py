@@ -20,7 +20,11 @@ from services.label_config.validator import LabelConfigValidator
 
 
 class TestExtensionFieldTypes:
-    """Tags registered via register_field_types are accepted by the validator."""
+    """Tags registered via register_field_types are accepted by the validator.
+
+    The exam answer tags (Angabe, Notizen, Gliederung, Loesung) used to be
+    the example here; since core 2.134 they are platform field types
+    (test_exam_answer_fields.py), so the example is a made-up overlay tag."""
 
     def teardown_method(self):
         # Avoid leaking registrations across tests
@@ -28,33 +32,39 @@ class TestExtensionFieldTypes:
         LabelConfigValidator._EXTENSION_NAMED_FIELD_TYPES.clear()
 
     def test_unknown_tag_is_rejected_by_default(self):
-        xml = '<View><Angabe name="a" toName="x"/></View>'
+        xml = '<View><Sketchpad name="a" toName="x"/></View>'
         is_valid, errors = LabelConfigValidator.validate(xml)
         assert is_valid is False
-        assert any("Unsupported field type: 'Angabe'" in e for e in errors)
+        assert any("Unsupported field type: 'Sketchpad'" in e for e in errors)
 
     def test_registered_tag_is_accepted(self):
         LabelConfigValidator.register_field_types(
-            ["Angabe", "Notizen", "Gliederung", "Loesung"],
-            named_types=["Angabe", "Notizen", "Gliederung", "Loesung"],
+            ["Sketchpad", "Timeline"],
+            named_types=["Sketchpad", "Timeline"],
         )
         xml = """<View>
-  <Angabe name="angabe" toName="sachverhalt"/>
-  <Notizen name="notizen" toName="sachverhalt"/>
-  <Gliederung name="gliederung" toName="sachverhalt"/>
-  <Loesung name="loesung" toName="sachverhalt"/>
+  <Sketchpad name="sketch" toName="case"/>
+  <Timeline name="timeline" toName="case"/>
 </View>"""
         is_valid, errors = LabelConfigValidator.validate(xml)
         assert is_valid is True, errors
 
     def test_registered_named_type_still_requires_name(self):
         LabelConfigValidator.register_field_types(
-            ["Angabe"], named_types=["Angabe"]
+            ["Sketchpad"], named_types=["Sketchpad"]
         )
-        xml = '<View><Angabe toName="x"/></View>'
+        xml = '<View><Sketchpad toName="x"/></View>'
         is_valid, errors = LabelConfigValidator.validate(xml)
         assert is_valid is False
         assert any("requires a 'name' attribute" in e for e in errors)
+
+    def test_registering_a_platform_tag_again_changes_nothing(self):
+        # An overlay that still registers the exam answer tags.
+        LabelConfigValidator.register_field_types(["Angabe"], named_types=["Angabe"])
+        is_valid, errors = LabelConfigValidator.validate(
+            '<View><Angabe name="angabe" toName="x"/></View>'
+        )
+        assert is_valid is True, errors
 
 
 class TestXMLValidation:
