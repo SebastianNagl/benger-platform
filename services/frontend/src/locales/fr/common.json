@@ -4334,6 +4334,7 @@
       "groupUnregistered": "Non enregistrés",
       "masterBadge": "Interrupteur de paquet",
       "unregistered": "Non enregistré",
+      "requiresHint": "Repose sur {flags} : le paquet n'est actif que là où ces interrupteurs sont aussi activés.",
       "unregisteredHint": "Aucun paquet chargé n'enregistre plus ce flag. Le réglage stocké n'a aucun effet ; vous pouvez le supprimer.",
       "deleteTitle": "Supprimer {flag} ?",
       "deleteMessage": "Le réglage stocké et sa liste d'autorisation sont supprimés. Si un paquet enregistre de nouveau ce flag plus tard, il repart de sa valeur par défaut.",

@@ -60,6 +60,7 @@ from feature_flags.registry import (
     flag,
     flag_owner,
     is_master,
+    required_masters,
 )
 
 NO_CACHE_HEADERS = {
@@ -97,6 +98,10 @@ class FlagOut(BaseModel):
     registered: bool = True
     #: True for a package's master flag (``extension.<EXTENSION_ID>``).
     is_master: bool = False
+    #: For a master flag: the master flags of the packages its package
+    #: requires (``REQUIRES_EXTENSIONS``). The package is only active where
+    #: those are on too.
+    requires: List[str] = []
 
 
 class MyFlagsOut(BaseModel):
@@ -209,6 +214,7 @@ def _flag_out(definition: FlagDefinition, row, targets: List[FlagTargetOut]) -> 
         targets=targets if row is not None else [],
         registered=True,
         is_master=is_master(definition.name),
+        requires=list(required_masters(definition.name)),
     )
 
 

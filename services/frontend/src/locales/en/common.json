@@ -4334,6 +4334,7 @@
       "groupUnregistered": "Not registered",
       "masterBadge": "Package switch",
       "unregistered": "Not registered",
+      "requiresHint": "Builds on {flags}: the package is only active where these switches are on too.",
       "unregisteredHint": "No loaded package registers this flag any more. The stored setting has no effect; you can delete it.",
       "deleteTitle": "Delete {flag}?",
       "deleteMessage": "The stored setting and its allowlist are deleted. If a package registers the flag again later, it starts from its default.",

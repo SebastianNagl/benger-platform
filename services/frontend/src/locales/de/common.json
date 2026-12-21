@@ -4334,6 +4334,7 @@
       "groupUnregistered": "Nicht registriert",
       "masterBadge": "Paketschalter",
       "unregistered": "Nicht registriert",
+      "requiresHint": "Baut auf {flags} auf: das Paket ist nur dort aktiv, wo auch diese Schalter an sind.",
       "unregisteredHint": "Kein geladenes Paket registriert dieses Flag mehr. Die gespeicherte Einstellung wirkt nicht; du kannst sie löschen.",
       "deleteTitle": "{flag} löschen?",
       "deleteMessage": "Die gespeicherte Einstellung und ihre Freigabeliste werden gelöscht. Registriert ein Paket das Flag später wieder, startet es mit seinem Standard.",

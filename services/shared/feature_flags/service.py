@@ -27,7 +27,9 @@ Evaluation
     member of is listed (anonymous callers pass; core 2.111). An unknown
     flag name -> False. A flag owned by a package
     with a master flag also needs that master flag on for the same caller
-    (owner coupling, ``registry.coupled_master``).
+    (owner coupling, ``registry.coupled_master``), and a package's master
+    flag needs the master flags of the packages it requires
+    (``registry.coupled_masters``).
 
 Lazy registry sync (:func:`sync_registry` / :func:`sync_registry_sync`)
     Runs on the first DB snapshot load per process: inserts missing
@@ -63,7 +65,7 @@ from .registry import (
     STATE_OFF,
     TARGETED_STATES,
     all_flags,
-    coupled_master,
+    coupled_masters,
     flag,
     master_extension_ids,
 )
@@ -557,9 +559,7 @@ def _with_masters(names: Iterable[str]) -> List[str]:
     out: List[str] = []
     for name in names:
         out.append(name)
-        master = coupled_master(name)
-        if master:
-            out.append(master)
+        out.extend(coupled_masters(name))
     return out
 
 
@@ -573,10 +573,10 @@ def evaluate_names(
     result: Dict[str, bool] = {}
     for name in names:
         ok = entry_allows(entry_of(snapshot, name), user_id, org_ids)
-        if ok:
-            master = coupled_master(name)
-            if master:
-                ok = entry_allows(entry_of(snapshot, master), user_id, org_ids)
+        for master in coupled_masters(name) if ok else ():
+            if not entry_allows(entry_of(snapshot, master), user_id, org_ids):
+                ok = False
+                break
         result[name] = ok
     return result
 
@@ -672,10 +672,9 @@ def on_for_anybody(snapshot: Dict[str, Dict], name: str) -> bool:
         return False
     if entry.get("state") == STATE_ALLOWLIST and not (entry.get("users") or entry.get("orgs")):
         return False
-    master = coupled_master(name)
-    if master and not entry_on_globally(entry_of(snapshot, master)):
-        return False
-    return True
+    return all(
+        entry_on_globally(entry_of(snapshot, master)) for master in coupled_masters(name)
+    )
 
 
 def is_on_for_anybody_sync(db, name: str) -> bool:

@@ -41,6 +41,9 @@ export interface FeatureFlagAdminRow {
   registered: boolean
   /** True for a package master flag (`extension.<id>`). */
   is_master: boolean
+  /** For a master flag: the master flags of the packages it builds on; the
+   * package is only active where those are on too. */
+  requires?: string[]
 }
 
 export type FeatureFlagTargetCreate =
