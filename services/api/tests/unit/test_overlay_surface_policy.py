@@ -100,3 +100,22 @@ def test_allowlist_only_shrinks():
         "tests/contracts/overlay_import_allowlist.json (and any compatibility alias "
         "kept only for them):\n" + "\n".join(f"  {_label(k)}" for k in gone)
     )
+
+
+def test_the_rubric_overlay_imports_no_private_or_router_symbol():
+    """The additional overlay for rubric functionality has its own pin pair
+    (``overlay_imports_rubric.json``, core 2.132) and no allowlist: it
+    starts on the public modules, so a ``routers.*`` or private import it
+    pins fails here (and its own ``--check`` fails before it is pinned)."""
+    doc = json.loads((CONTRACTS / "overlay_imports_rubric.json").read_text(encoding="utf-8"))
+    reaching = sorted(
+        _label((section, e["module"], e["name"] or ""))
+        for section in SECTIONS
+        for e in doc[section]
+        if reaches_in(e["module"], e["name"])
+    )
+    assert not reaching, (
+        "benger_rubric imports private or routers.* platform symbols:\n  "
+        + "\n  ".join(reaching)
+        + "\nMake the symbol public in a non-router module and import it from there."
+    )
