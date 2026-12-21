@@ -214,7 +214,9 @@ describe('useNotifications - SSE reconnection branches', () => {
     // 1 initial + 5 reconnect streams = 6 createNotificationStream calls.
     // The final error saw attempts===5 (>= MAX) and paused: no 7th stream yet.
     expect(mockApiClient.createNotificationStream).toHaveBeenCalledTimes(6)
-    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('reconnect attempts failed'))
+    expect(warnSpy).toHaveBeenCalledWith(
+      expect.stringContaining('reconnect attempts failed'),
+    )
     warnSpy.mockRestore()
   })
 })
@@ -367,7 +369,9 @@ describe('useNotifications - ended session (regression: endless reconnect)', () 
     // 1 initial connection + 5 reconnects, then the session check stops it.
     expect(BrowserEventSource.connections).toBe(6)
     expect(mockApiClient.createNotificationStream).toHaveBeenCalledTimes(6)
-    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('reconnect attempts failed'))
+    expect(warnSpy).toHaveBeenCalledWith(
+      expect.stringContaining('reconnect attempts failed'),
+    )
     // The mount's unread-count fetch, then the session check at the cap.
     expect(mockApiClient.getUnreadNotificationCount).toHaveBeenCalledTimes(2)
     expect(mockApiClient.getUnreadNotificationCount).toHaveBeenLastCalledWith({
