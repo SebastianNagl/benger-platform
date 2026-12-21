@@ -200,6 +200,7 @@ describe('ProjectStore', () => {
         false,
         false,
         false,
+        false,
       )
       const state = useProjectStore.getState()
       expect(state.currentPage).toBe(2)
@@ -231,6 +232,7 @@ describe('ProjectStore', () => {
         false,
         false,
         false,
+        false,
       )
 
       await act(async () => {
@@ -249,6 +251,7 @@ describe('ProjectStore', () => {
         1,
         50,
         'test search',
+        false,
         false,
         false,
         false,
@@ -277,6 +280,7 @@ describe('ProjectStore', () => {
         false,
         false,
         false,
+        false,
       )
 
       await act(async () => {
@@ -286,6 +290,7 @@ describe('ProjectStore', () => {
         1,
         25,
         'test search',
+        false,
         false,
         false,
         false,
@@ -312,6 +317,7 @@ describe('ProjectStore', () => {
         true,
         false,
         false,
+        false,
       )
     })
 
@@ -336,6 +342,7 @@ describe('ProjectStore', () => {
         true,
         true,
         false,
+        false,
       )
 
       // A bare paginate call (the setCurrentPage path) must keep that scope
@@ -349,6 +356,7 @@ describe('ProjectStore', () => {
         '',
         true,
         true,
+        false,
         false,
       )
     })
@@ -375,6 +383,7 @@ describe('ProjectStore', () => {
         undefined,
         false,
         true,
+        false,
       )
 
       // Paging inside the deleted view keeps it.
@@ -388,6 +397,7 @@ describe('ProjectStore', () => {
         undefined,
         false,
         true,
+        false,
       )
       await act(async () => {
         await useProjectStore.getState().setPageSize(50)
@@ -399,6 +409,7 @@ describe('ProjectStore', () => {
         undefined,
         false,
         true,
+        false,
       )
 
       // A plain fetch elsewhere (dashboard, model pickers) must not pull
@@ -410,6 +421,61 @@ describe('ProjectStore', () => {
         1,
         100,
         '',
+        false,
+        false,
+        false,
+        false,
+      )
+    })
+
+    it('asks for the locked rows when the list does, keeps them while paging and never passes them on', async () => {
+      mockProjectsAPI.list.mockResolvedValue({
+        items: [],
+        total: 0,
+        page: 1,
+        page_size: 30,
+        pages: 0,
+      })
+
+      // The projects list asks for what opens later.
+      await act(async () => {
+        await useProjectStore
+          .getState()
+          .fetchProjects(1, 30, false, false, false, '', true)
+      })
+      expect(mockProjectsAPI.list).toHaveBeenLastCalledWith(
+        1,
+        30,
+        '',
+        false,
+        false,
+        false,
+        true,
+      )
+
+      // Its pagination keeps them.
+      await act(async () => {
+        await useProjectStore.getState().setCurrentPage(2)
+      })
+      expect(mockProjectsAPI.list).toHaveBeenLastCalledWith(
+        2,
+        30,
+        '',
+        false,
+        false,
+        false,
+        true,
+      )
+
+      // Another caller (pickers) never gets them.
+      await act(async () => {
+        await useProjectStore.getState().fetchProjects(1, 100)
+      })
+      expect(mockProjectsAPI.list).toHaveBeenLastCalledWith(
+        1,
+        100,
+        '',
+        false,
         false,
         false,
         false,
@@ -1897,6 +1963,7 @@ describe('ProjectStore', () => {
           false,
           false,
           false,
+          false,
         )
       })
     })
@@ -1926,6 +1993,7 @@ describe('ProjectStore', () => {
           1,
           50,
           '',
+          false,
           false,
           false,
           false,

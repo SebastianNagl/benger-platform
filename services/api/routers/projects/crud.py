@@ -81,8 +81,11 @@ from services.project_access import (
     get_accessible_project_ids_async,
     get_attempted_project_ids_async,
     get_effective_project_role_async,
+    get_first_openings_async,
     get_participant_project_ids_async,
     get_project_access_tier_async,
+    get_started_project_ids_async,
+    get_upcoming_org_project_ids_async,
     PARTICIPANT_EFFECTIVE_ROLE,
     TIER_ATTEMPTED,
     TIER_FULL,
@@ -305,6 +308,15 @@ async def list_projects(
             "Ignored for non-superadmins."
         ),
     ),
+    include_locked: bool = Query(
+        False,
+        description=(
+            "Also list, as locked rows, the org exams and decks the caller "
+            "will reach once their access window opens (title, type and "
+            "opening time only). Rows the caller already lists are marked "
+            "locked whatever this flag says."
+        ),
+    ),
     current_user: AuthUser = Depends(require_user),
     db: AsyncSession = Depends(get_async_db),
 ):
@@ -321,6 +333,12 @@ async def list_projects(
     Superadmins see every org's projects plus their own private ones by
     default; pass include_all_private=true to surface every project in the
     system.
+
+    A row nothing of which opens to the caller yet is ``locked``: it
+    carries only the id, title, type and ``opens_at`` (see
+    :func:`_locked_project_response`). With include_locked=true the list
+    also holds the org exams and decks that open later
+    (``get_upcoming_org_project_ids_async``), which it leaves out otherwise.
     """
 
     try:
@@ -332,9 +350,18 @@ async def list_projects(
         # submission (attempted tier): listed read-only whatever the window /
         # archive / membership state, so a student keeps finding their exam.
         attempted_ids: set = set()
+        # Org exams and decks the caller reaches only once they open, listed
+        # as locked rows on request (the projects list and the dashboard).
+        upcoming_ids: set = set()
         if not current_user.is_superadmin:
             participant_map = await get_participant_project_ids_async(db, current_user.id)
             attempted_ids = await get_attempted_project_ids_async(db, current_user.id)
+            if include_locked and not only_deleted:
+                upcoming_ids = (
+                    await get_upcoming_org_project_ids_async(db, current_user.id)
+                    - set(participant_map)
+                    - attempted_ids
+                )
 
         # Use shared helper for consistent org-context filtering
         try:
@@ -348,9 +375,11 @@ async def list_projects(
                 or (only_deleted and current_user.is_superadmin),
             )
         except HTTPException:
-            if not participant_map and not attempted_ids:
+            if not participant_map and not attempted_ids and not upcoming_ids:
                 raise
             accessible_ids = []
+        if accessible_ids is not None:
+            upcoming_ids -= set(accessible_ids)
 
         # Eager-load every relationship the response reads (creator + the two
         # organization paths) so the async engine never lazy-loads during
@@ -373,11 +402,18 @@ async def list_projects(
                 id_filter = or_(id_filter, Project.id.in_(list(participant_map.keys())))
             if attempted_ids:
                 id_filter = or_(id_filter, Project.id.in_(list(attempted_ids)))
+            if upcoming_ids:
+                id_filter = or_(id_filter, Project.id.in_(sorted(upcoming_ids)))
             base_filters.append(id_filter)
         if search:
-            base_filters.append(
-                Project.title.ilike(f"%{search}%") | Project.description.ilike(f"%{search}%")
-            )
+            description_match = Project.description.ilike(f"%{search}%")
+            if upcoming_ids:
+                # A locked row shows its title only: matching its description
+                # would tell whether a word occurs in it.
+                description_match = description_match & Project.id.notin_(
+                    sorted(upcoming_ids)
+                )
+            base_filters.append(Project.title.ilike(f"%{search}%") | description_match)
 
         # Archive filter runs in SQL (the column exists and is indexed) so it
         # is applied before LIMIT/OFFSET — pagination counts stay correct and no
@@ -456,8 +492,30 @@ async def list_projects(
         # the selected organization.
         roles = await resolve_project_roles_batch_async(db, current_user, projects)
 
+        # Locked rows: nothing of the project opens to the caller yet. Editors
+        # (superadmins included) and callers with an own submission are
+        # exempt, as the read window guards exempt them.
+        locked_ids: set = set()
+        if not current_user.is_superadmin:
+            candidates = [
+                p
+                for p in projects
+                if not roles.get(str(p.id), (None, False))[1]
+                and str(p.id) not in attempted_ids
+            ]
+            started = await get_started_project_ids_async(db, [p.id for p in candidates])
+            locked_ids = {str(p.id) for p in candidates} - started
+        openings = await get_first_openings_async(
+            db, [p for p in projects if str(p.id) in locked_ids]
+        )
+
         enriched_projects = []
         for project in projects:
+            if str(project.id) in locked_ids:
+                enriched_projects.append(
+                    _locked_project_response(project, openings.get(str(project.id)))
+                )
+                continue
             response = ProjectResponse.from_orm(project)
             response.created_by_name = _masked_creator_name(project, creator_masks)
             via = participant_map.get(str(project.id))
@@ -735,6 +793,26 @@ async def create_project(
     await _apply_caller_fields(db, current_user, db_project, response, tier)
 
     return response
+
+
+def _locked_project_response(project, opens_at) -> ProjectResponse:
+    """The list row of a project that has not opened to the caller yet.
+
+    Only what a locked entry shows: the id, title, type (kind and icon),
+    when it opens and its creation time (the list's order). No description,
+    counts, organizations, creator or settings, so the row tells nothing the
+    caller could not see once it opens beyond that it will open.
+    """
+    return ProjectResponse(
+        id=str(project.id),
+        title=project.title,
+        created_by="",
+        created_at=project.created_at,
+        kind=getattr(project, "kind", None),
+        icon=getattr(project, "icon", None),
+        locked=True,
+        opens_at=opens_at,
+    )
 
 
 def _strip_participant_fields(response: ProjectResponse) -> None:

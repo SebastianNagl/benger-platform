@@ -1249,7 +1249,7 @@
       "visibilityDangerZone": {
         "title": "Projekt-Sichtbarkeit",
         "help": "Änderungen hier wirken sich plattformweit aus — wer dieses Projekt sehen und damit arbeiten darf. „Öffentlich“ macht es für alle authentifizierten Nutzer sichtbar.",
-        "prepareHint": "So bereitest du ein Projekt vor, ohne dass es jemand sieht: Lass es auf „Privat“, bis es fertig ist, und ordne es erst dann der Organisation oder Gruppe zu. Soll es erst zu einem bestimmten Zeitpunkt erscheinen, setze darunter ein Zeitfenster für den Zugriff: Bis zum Öffnen bleiben die Daten verborgen, und Klausuren und Kartenstapel erscheinen bei den Studierenden noch nicht."
+        "prepareHint": "So bereitest du ein Projekt vor, ohne dass es jemand sieht: Lass es auf „Privat“, bis es fertig ist, und ordne es erst dann der Organisation oder Gruppe zu. Soll es erst zu einem bestimmten Zeitpunkt öffnen, setze darunter ein Zeitfenster für den Zugriff: Bis zum Öffnen bleiben die Daten verborgen, und Studierende sehen Klausuren und Kartenstapel nur ausgegraut mit ihrer Öffnungszeit."
       },
       "annotationBehavior": {
         "maxAnnotations": "Maximale Annotationen pro Aufgabe",
@@ -1326,7 +1326,7 @@
       },
       "accessWindow": {
         "title": "Zeitfenster für den Zugriff",
-        "hint": "Öffnet das Projekt nur während eines festgelegten Zeitraums für die Zugriffsgruppe. Vor dem Öffnen bleiben die Daten verborgen, und Klausuren und Kartenstapel erscheinen bei den Studierenden noch nicht; nach dem Schließen sind die Daten schreibgeschützt. Wer das Projekt bearbeiten darf, ist nie eingeschränkt.",
+        "hint": "Öffnet das Projekt nur während eines festgelegten Zeitraums für die Zugriffsgruppe. Vor dem Öffnen bleiben die Daten verborgen, und Projekte, Klausuren und Kartenstapel erscheinen nur ausgegraut mit ihrer Öffnungszeit; nach dem Schließen sind die Daten schreibgeschützt. Wer das Projekt bearbeiten darf, ist nie eingeschränkt.",
         "opens": "Öffnet",
         "closes": "Schließt",
         "invalid": "Das Schließdatum muss nach dem Öffnungsdatum liegen.",
@@ -1673,7 +1673,7 @@
       "inheritWindow": "Wie im Projekt",
       "ownWindow": "Eigener Zeitraum",
       "ownWindowToggle": "Zeitraum festlegen",
-      "ownWindowHint": "Ersetzt den Zeitraum des Projekts für diese Aufgabe. Vor dem Öffnen bleibt sie verborgen, nach dem Schließen ist sie schreibgeschützt. Ohne Zeitraum ist sie immer offen.",
+      "ownWindowHint": "Ersetzt den Zeitraum des Projekts für diese Aufgabe. Vor dem Öffnen bleibt ihr Inhalt verborgen und sie erscheint nur mit ihrer Öffnungszeit, nach dem Schließen ist sie schreibgeschützt. Ohne Zeitraum ist sie immer offen.",
       "limitTitle": "Bearbeitungszeit",
       "inheritLimit": "Wie im Projekt",
       "ownLimit": "Eigene Bearbeitungszeit",
@@ -7890,6 +7890,13 @@
       "downloadPng": "PNG herunterladen",
       "downloadSvg": "SVG herunterladen",
       "failed": "Der QR-Code konnte nicht erzeugt werden."
+    },
+    "locked": {
+      "opensAt": "Öffnet {date}",
+      "opensAtSentence": "Noch nicht geöffnet. Öffnet am {date}.",
+      "notOpenYet": "Noch nicht geöffnet",
+      "notOpenYetSentence": "Noch nicht geöffnet.",
+      "listHint": "Ausgegraute Einträge sind noch nicht geöffnet. Du kannst sie ab der Zeit öffnen, die daneben steht."
     }
   },
   "layout": {

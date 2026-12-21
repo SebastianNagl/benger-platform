@@ -9,9 +9,14 @@ import {
 } from '@/components/projects/ProjectImportTargetDialog'
 import { TableCheckbox } from '@/components/projects/TableCheckbox'
 import { WizardDraftHint } from '@/components/projects/wizard/WizardDraftHint'
+import { Alert } from '@/components/shared/Alert'
 import { Button } from '@/components/shared/Button'
 import { Card } from '@/components/shared/Card'
 import { FilterToolbar } from '@/components/shared/FilterToolbar'
+import {
+  LOCKED_ENTRY_CLASS,
+  LockedBadge,
+} from '@/components/shared/LockedBadge'
 import { Pagination } from '@/components/shared/Pagination'
 import {
   Select,
@@ -233,6 +238,8 @@ export function ProjectListTable({
       includeAllPrivate,
       showDeletedOnly,
       searchQuery,
+      // Exams and decks that open later, as locked rows.
+      true,
     )
   }, [
     fetchProjects,
@@ -252,6 +259,8 @@ export function ProjectListTable({
       includeAllPrivate,
       showDeletedOnly,
       searchQuery,
+      // Exams and decks that open later, as locked rows.
+      true,
     )
 
   const [busyId, setBusyId] = useState<string | null>(null)
@@ -332,7 +341,7 @@ export function ProjectListTable({
   }
 
   const handleSelectAll = (checked: boolean) => {
-    const currentPageProjectIds = sortedProjects.map((p) => p.id)
+    const currentPageProjectIds = selectableProjects.map((p) => p.id)
 
     if (checked) {
       // Select all projects on the current page
@@ -801,6 +810,9 @@ export function ProjectListTable({
       }
     })
 
+  // Locked rows (not open to the caller yet) are never selected.
+  const selectableProjects = sortedProjects.filter((p) => !p.locked)
+
   const SortIcon = ({ field }: { field: SortField }) => {
     if (sortField !== field) {
       return <div className="h-4 w-4" />
@@ -1073,6 +1085,14 @@ export function ProjectListTable({
       </div>
 
       {/* Table */}
+      {sortedProjects.some((project) => project.locked) && (
+        <Alert variant="info" className="mt-6">
+          <p className="text-sm" data-testid="projects-locked-hint">
+            {t('shared.locked.listHint')}
+          </p>
+        </Alert>
+      )}
+
       <Card className="mt-6 overflow-hidden p-0">
         <div className="overflow-x-auto">
           <table
@@ -1088,15 +1108,19 @@ export function ProjectListTable({
                   >
                     <TableCheckbox
                       checked={
-                        sortedProjects.length > 0 &&
-                        sortedProjects.every((p) => selectedProjects.has(p.id))
+                        selectableProjects.length > 0 &&
+                        selectableProjects.every((p) =>
+                          selectedProjects.has(p.id),
+                        )
                       }
                       indeterminate={
-                        sortedProjects.length > 0 &&
-                        sortedProjects.some((p) =>
+                        selectableProjects.length > 0 &&
+                        selectableProjects.some((p) =>
                           selectedProjects.has(p.id),
                         ) &&
-                        !sortedProjects.every((p) => selectedProjects.has(p.id))
+                        !selectableProjects.every((p) =>
+                          selectedProjects.has(p.id),
+                        )
                       }
                       onChange={(checked) => handleSelectAll(checked)}
                       aria-label={t('projects.table.selectAll')}
@@ -1233,11 +1257,23 @@ export function ProjectListTable({
               ) : (
                 sortedProjects.map((project) => {
                   const progress = getProgress(project)
+                  // A project that has not opened to the caller yet: listed
+                  // greyed out with its opening time, never opened from here.
+                  const locked = project.locked === true
+                  const openProject = locked
+                    ? undefined
+                    : () => router.push(`/projects/${project.id}`)
+                  const cellCursor = locked ? '' : 'cursor-pointer '
 
                   return (
                     <tr
                       key={project.id}
-                      className="transition-colors hover:bg-zinc-50 dark:hover:bg-zinc-800/50"
+                      className={
+                        locked
+                          ? LOCKED_ENTRY_CLASS
+                          : 'transition-colors hover:bg-zinc-50 dark:hover:bg-zinc-800/50'
+                      }
+                      aria-disabled={locked || undefined}
                       data-testid={`projects-table-row-${project.id}`}
                     >
                       {canSelect && (
@@ -1245,7 +1281,8 @@ export function ProjectListTable({
                           className="px-4 py-3"
                           onClick={(e) => e.stopPropagation()}
                         >
-                          {project.access_tier !== 'participant' &&
+                          {!locked &&
+                            project.access_tier !== 'participant' &&
                             project.access_tier !== 'attempted' &&
                             project.can_edit !== false && (
                               <TableCheckbox
@@ -1260,8 +1297,8 @@ export function ProjectListTable({
                         </td>
                       )}
                       <td
-                        className="cursor-pointer px-4 py-3"
-                        onClick={() => router.push(`/projects/${project.id}`)}
+                        className={`${cellCursor}px-4 py-3`}
+                        onClick={openProject}
                       >
                         <div>
                           {/* One line: a long title ends in "…" at the
@@ -1380,6 +1417,12 @@ export function ProjectListTable({
                                     })}
                               </span>
                             )}
+                            {locked && (
+                              <LockedBadge
+                                opensAt={project.opens_at}
+                                data-testid={`project-locked-badge-${project.id}`}
+                              />
+                            )}
                             {(() => {
                               const ws = computeWindowState(
                                 (project as any).window_start_at,
@@ -1419,8 +1462,8 @@ export function ProjectListTable({
                         </div>
                       </td>
                       <td
-                        className="cursor-pointer px-4 py-3 text-sm whitespace-nowrap text-zinc-700 dark:text-zinc-300"
-                        onClick={() => router.push(`/projects/${project.id}`)}
+                        className={`${cellCursor}px-4 py-3 text-sm whitespace-nowrap text-zinc-700 dark:text-zinc-300`}
+                        onClick={openProject}
                         data-testid={`project-organizations-${project.id}`}
                       >
                         <div className="grid grid-cols-[minmax(0,max-content)]">
@@ -1433,38 +1476,42 @@ export function ProjectListTable({
                         </div>
                       </td>
                       <td
-                        className="cursor-pointer px-4 py-3 text-sm whitespace-nowrap text-zinc-900 dark:text-zinc-100"
-                        onClick={() => router.push(`/projects/${project.id}`)}
+                        className={`${cellCursor}px-4 py-3 text-sm whitespace-nowrap text-zinc-900 dark:text-zinc-100`}
+                        onClick={openProject}
                       >
-                        {project.task_count}
+                        {!locked && project.task_count}
                       </td>
                       <td
-                        className="cursor-pointer px-4 py-3 text-sm whitespace-nowrap text-zinc-900 dark:text-zinc-100"
-                        onClick={() => router.push(`/projects/${project.id}`)}
+                        className={`${cellCursor}px-4 py-3 text-sm whitespace-nowrap text-zinc-900 dark:text-zinc-100`}
+                        onClick={openProject}
                       >
-                        {project.annotation_count}
+                        {!locked && project.annotation_count}
                       </td>
                       <td
-                        className="cursor-pointer px-4 py-3 whitespace-nowrap"
-                        onClick={() => router.push(`/projects/${project.id}`)}
+                        className={`${cellCursor}px-4 py-3 whitespace-nowrap`}
+                        onClick={openProject}
                       >
-                        <div className="flex items-center">
-                          <div className="max-w-[100px] flex-1">
-                            <div className="mb-1 text-sm text-zinc-900 dark:text-zinc-100">
-                              {progress}%
-                            </div>
-                            <div className="h-1.5 w-full rounded-full bg-zinc-200 dark:bg-zinc-700">
-                              <div
-                                className="h-1.5 rounded-full bg-emerald-600 transition-all dark:bg-emerald-500"
-                                style={{ width: `${Math.min(100, progress)}%` }}
-                              />
+                        {!locked && (
+                          <div className="flex items-center">
+                            <div className="max-w-[100px] flex-1">
+                              <div className="mb-1 text-sm text-zinc-900 dark:text-zinc-100">
+                                {progress}%
+                              </div>
+                              <div className="h-1.5 w-full rounded-full bg-zinc-200 dark:bg-zinc-700">
+                                <div
+                                  className="h-1.5 rounded-full bg-emerald-600 transition-all dark:bg-emerald-500"
+                                  style={{
+                                    width: `${Math.min(100, progress)}%`,
+                                  }}
+                                />
+                              </div>
                             </div>
                           </div>
-                        </div>
+                        )}
                       </td>
                       <td
-                        className="cursor-pointer px-4 py-3 text-sm text-zinc-500 dark:text-zinc-400"
-                        onClick={() => router.push(`/projects/${project.id}`)}
+                        className={`${cellCursor}px-4 py-3 text-sm text-zinc-500 dark:text-zinc-400`}
+                        onClick={openProject}
                       >
                         <span
                           title={new Date(listDate(project)).toLocaleString(

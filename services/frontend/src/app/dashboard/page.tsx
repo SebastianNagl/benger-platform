@@ -4,6 +4,10 @@ import { Alert } from '@/components/shared/Alert'
 import { Breadcrumb } from '@/components/shared/Breadcrumb'
 import { Button } from '@/components/shared/Button'
 import { Card } from '@/components/shared/Card'
+import {
+  LOCKED_ENTRY_CLASS,
+  LockedBadge,
+} from '@/components/shared/LockedBadge'
 import { ResponsiveContainer } from '@/components/shared/ResponsiveContainer'
 import { useAuth } from '@/contexts/AuthContext'
 import { useI18n } from '@/contexts/I18nContext'
@@ -187,7 +191,16 @@ export default function DashboardPage() {
   const projectsQuery = useQuery({
     queryKey: ['dashboard', 'recentProjects', RECENT_PROJECTS_COUNT],
     queryFn: () =>
-      projectsAPI.list(1, RECENT_PROJECTS_COUNT, undefined, false, false),
+      // With the exams and decks that open later, as locked entries.
+      projectsAPI.list(
+        1,
+        RECENT_PROJECTS_COUNT,
+        undefined,
+        false,
+        false,
+        undefined,
+        true,
+      ),
     refetchOnMount: 'always',
   })
 
@@ -409,45 +422,65 @@ export default function DashboardPage() {
                 </div>
               ) : (
                 <div className="space-y-4">
-                  {recentProjects.map((project) => (
-                    <Link
-                      key={project.id}
-                      href={`/projects/${project.id}`}
-                      className="group flex cursor-pointer items-center justify-between rounded-lg bg-zinc-50 p-4 transition-colors hover:bg-zinc-100 dark:bg-white/5 dark:hover:bg-white/10"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <h4 className="truncate text-sm font-medium text-zinc-900 dark:text-white">
-                          {project.title}
-                        </h4>
-                        <p className="truncate text-sm text-zinc-500 dark:text-zinc-400">
-                          {project.description ||
-                            t('dashboard.recentProjects.noDescription')}
-                        </p>
-                        <div className="mt-2 flex items-center gap-x-2 text-xs text-zinc-500 dark:text-zinc-400">
-                          <span className="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700 ring-1 ring-emerald-600/20 ring-inset dark:bg-emerald-400/10 dark:text-emerald-400 dark:ring-emerald-400/30">
-                            {project.task_count || 0}{' '}
-                            {t(
-                              project.task_count === 1
-                                ? 'dashboard.recentProjects.taskOne'
-                                : 'dashboard.recentProjects.tasks',
-                            )}
-                          </span>
-                          <span>
-                            {new Date(project.created_at).toLocaleDateString(
-                              intlTag(locale),
-                            )}
-                          </span>
+                  {recentProjects.map((project) =>
+                    project.locked ? (
+                      // Not open to the caller yet: shown greyed out with its
+                      // opening time, not linked.
+                      <div
+                        key={project.id}
+                        aria-disabled="true"
+                        data-testid={`dashboard-locked-project-${project.id}`}
+                        className={`flex items-center justify-between rounded-lg bg-zinc-50 p-4 dark:bg-white/5 ${LOCKED_ENTRY_CLASS}`}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <h4 className="truncate text-sm font-medium text-zinc-900 dark:text-white">
+                            {project.title}
+                          </h4>
+                          <div className="mt-2 flex items-center gap-x-2">
+                            <LockedBadge opensAt={project.opens_at} />
+                          </div>
                         </div>
                       </div>
-                      <Button
-                        as="span"
-                        variant="outline"
-                        className="ml-4 text-xs"
+                    ) : (
+                      <Link
+                        key={project.id}
+                        href={`/projects/${project.id}`}
+                        className="group flex cursor-pointer items-center justify-between rounded-lg bg-zinc-50 p-4 transition-colors hover:bg-zinc-100 dark:bg-white/5 dark:hover:bg-white/10"
                       >
-                        {t('dashboard.recentProjects.openProject')}
-                      </Button>
-                    </Link>
-                  ))}
+                        <div className="min-w-0 flex-1">
+                          <h4 className="truncate text-sm font-medium text-zinc-900 dark:text-white">
+                            {project.title}
+                          </h4>
+                          <p className="truncate text-sm text-zinc-500 dark:text-zinc-400">
+                            {project.description ||
+                              t('dashboard.recentProjects.noDescription')}
+                          </p>
+                          <div className="mt-2 flex items-center gap-x-2 text-xs text-zinc-500 dark:text-zinc-400">
+                            <span className="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700 ring-1 ring-emerald-600/20 ring-inset dark:bg-emerald-400/10 dark:text-emerald-400 dark:ring-emerald-400/30">
+                              {project.task_count || 0}{' '}
+                              {t(
+                                project.task_count === 1
+                                  ? 'dashboard.recentProjects.taskOne'
+                                  : 'dashboard.recentProjects.tasks',
+                              )}
+                            </span>
+                            <span>
+                              {new Date(project.created_at).toLocaleDateString(
+                                intlTag(locale),
+                              )}
+                            </span>
+                          </div>
+                        </div>
+                        <Button
+                          as="span"
+                          variant="outline"
+                          className="ml-4 text-xs"
+                        >
+                          {t('dashboard.recentProjects.openProject')}
+                        </Button>
+                      </Link>
+                    ),
+                  )}
                 </div>
               )}
             </div>

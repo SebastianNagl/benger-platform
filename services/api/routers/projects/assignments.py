@@ -637,10 +637,33 @@ def get_my_tasks(
         ):
             assignments_by_task[assn.task_id] = assn
 
+    # Locked rows: a task that has not opened to the caller yet (its own or
+    # the project's window), shown greyed out with its opening time. Editors
+    # and the caller's own submissions are exempt, as in the read guard
+    # (enforce_task_read_window).
+    from project_window import task_reads_allowed
+    from services.project_access import _is_window_editor
+
+    unopened = [t for t in tasks if not task_reads_allowed(project, t)]
+    locked_ids = set()
+    if unopened and not _is_window_editor(db, current_user, project):
+        own = {
+            tid
+            for (tid,) in db.query(Annotation.task_id)
+            .filter(
+                Annotation.task_id.in_([t.id for t in unopened]),
+                Annotation.completed_by == current_user.id,
+                Annotation.was_cancelled == False,  # noqa: E712
+            )
+            .distinct()
+        }
+        locked_ids = {t.id for t in unopened if t.id not in own}
+
     # Enrich with assignment info
     result = []
     for task in tasks:
         assignment = assignments_by_task.get(task.id)
+        schedule = task_schedule_payload(project, task)
 
         task_data = {
             "id": task.id,
@@ -648,11 +671,17 @@ def get_my_tasks(
             "title": task.title,
             # The task's own schedule and the effective window / time limit,
             # so the list can show when each task opens and closes.
-            **task_schedule_payload(project, task),
+            **schedule,
             "is_labeled": task.is_labeled,
             "has_feedback": task.id in feedback_task_ids,
             "has_evaluation": task.id in evaluation_task_ids,
             "grade_summary": grade_summaries.get(str(task.id)),
+            # Not open to the caller yet: the row shows when it opens and
+            # does not lead to the task.
+            "locked": task.id in locked_ids,
+            "opens_at": (
+                schedule["effective_window_start_at"] if task.id in locked_ids else None
+            ),
             "assignment": (
                 {
                     "id": assignment.id,

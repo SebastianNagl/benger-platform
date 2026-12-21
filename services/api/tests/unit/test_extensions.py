@@ -331,7 +331,10 @@ class TestExtensionLoader:
         # 2.131 adds the project page slot project-evaluation-rubric-section,
         # projects.enable_questionnaires and the frontend module
         # components/projects/projectSections.
-        assert CORE_API_VERSION == "2.131"
+        # 2.132 lists content that has not opened yet as locked entries:
+        # the shared LockedBadge, formatOpeningTime and the locked / opens_at
+        # fields of the project list and my-tasks rows.
+        assert CORE_API_VERSION == "2.132"
 
     def test_tasks_with_feedback_for_user_empty_without_package(self):
         """Community edition: no human-feedback workflow -> empty set."""

@@ -158,13 +158,17 @@ function useAutocomplete({ onNavigate }: { onNavigate: () => void }) {
         if (latestQueryRef.current !== query) {
           return
         }
-        const results: Result[] = response.items.map((project: Project) => ({
-          url: `/projects/${project.id}`,
-          title: project.title,
-          description:
-            project.description || t('search.pages.projects.noDescription'),
-          category: t('search.categories.projectsAndData'),
-        }))
+        // A result is a place to go: a project that has not opened to the
+        // user yet (locked) is not one.
+        const results: Result[] = response.items
+          .filter((project: Project) => !project.locked)
+          .map((project: Project) => ({
+            url: `/projects/${project.id}`,
+            title: project.title,
+            description:
+              project.description || t('search.pages.projects.noDescription'),
+            category: t('search.categories.projectsAndData'),
+          }))
         setProjectResults(results)
       } catch (error) {
         if (latestQueryRef.current !== query) {

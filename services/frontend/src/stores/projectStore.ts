@@ -74,6 +74,7 @@ interface ProjectStore {
   lastIsArchived: boolean
   lastIncludeAllPrivate: boolean
   lastOnlyDeleted: boolean
+  lastIncludeLocked: boolean
 
   // Project actions
   fetchProjects: (
@@ -83,6 +84,7 @@ interface ProjectStore {
     includeAllPrivate?: boolean,
     onlyDeleted?: boolean,
     search?: string,
+    includeLocked?: boolean,
   ) => Promise<void>
   fetchProject: (
     projectId: string,
@@ -175,6 +177,7 @@ export const useProjectStore = create<ProjectStore>()(
       lastIsArchived: false,
       lastIncludeAllPrivate: false,
       lastOnlyDeleted: false,
+      lastIncludeLocked: false,
 
       // Project actions
       fetchProjects: async (
@@ -184,6 +187,7 @@ export const useProjectStore = create<ProjectStore>()(
         includeAllPrivate?: boolean,
         onlyDeleted?: boolean,
         search?: string,
+        includeLocked?: boolean,
       ) => {
         const currentPageToUse = page ?? get().currentPage
         const pageSizeToUse = pageSize ?? get().pageSize
@@ -204,6 +208,9 @@ export const useProjectStore = create<ProjectStore>()(
         // list and its pagination pass it, so another caller (leaderboard,
         // project pickers) never gets a list narrowed by it.
         const searchToUse = search ?? ''
+        // The locked rows (content that opens later) are for the projects
+        // list only and never inherited either, except by its pagination.
+        const includeLockedToUse = includeLocked ?? false
         const requestId = ++latestProjectListRequest
         const isLatest = () => requestId === latestProjectListRequest
 
@@ -213,6 +220,7 @@ export const useProjectStore = create<ProjectStore>()(
           lastIsArchived: isArchivedToUse,
           lastIncludeAllPrivate: includeAllPrivateToUse,
           lastOnlyDeleted: onlyDeletedToUse,
+          lastIncludeLocked: includeLockedToUse,
         })
         try {
           const response = await projectsAPI.list(
@@ -223,6 +231,7 @@ export const useProjectStore = create<ProjectStore>()(
             onlyDeletedToUse ? undefined : isArchivedToUse,
             includeAllPrivateToUse,
             onlyDeletedToUse,
+            includeLockedToUse,
           )
 
           if (!isLatest()) return
@@ -908,6 +917,7 @@ export const useProjectStore = create<ProjectStore>()(
           undefined,
           get().lastOnlyDeleted,
           get().searchQuery,
+          get().lastIncludeLocked,
         )
       },
 
@@ -920,6 +930,7 @@ export const useProjectStore = create<ProjectStore>()(
           undefined,
           get().lastOnlyDeleted,
           get().searchQuery,
+          get().lastIncludeLocked,
         )
       },
 

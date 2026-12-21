@@ -3415,3 +3415,26 @@ sheets sit.
     a hidden section in the Prompts card; overlay actions in
     `project-editor-actions` and `project-solver-actions` use the same
     function to follow the switches.
+
+2.132 (2026-12-21): content that has not opened yet is listed as a locked
+entry instead of being left out.
+  - `GET /api/projects/` rows carry `locked` and `opens_at`. A row nothing
+    of which opens to the caller yet (no task readable now, the caller can
+    neither edit the project nor holds an own submission in it) carries only
+    its id, title, kind, icon, creation time and `opens_at` (the earliest
+    effective window start of its tasks). `include_locked=true` also lists
+    the org exams and decks the caller reaches once they open
+    (`services.project_access.get_upcoming_org_project_ids_async`, the org
+    exam arm of the participant grant before its window starts); their
+    descriptions never match the search.
+  - `GET /api/projects/{id}/my-tasks` rows carry `locked` and `opens_at` for
+    a task whose effective window has not started (editors and own
+    submissions exempt).
+  - `services.project_access`: `get_upcoming_org_project_ids_async`,
+    `get_started_project_ids_async`, `get_first_openings_async`.
+  - Frontend: `@/components/shared/LockedBadge` (`LockedBadge` with
+    `opensAt`, the warning badge with a lock and the opening date and time;
+    `LOCKED_ENTRY_CLASS`, the class that greys a locked entry out),
+    `formatOpeningTime(iso, locale)` in `@/utils/projectWindow`, and the
+    catalog keys `shared.locked.*`. Overlay lists show content that opens
+    later with them.

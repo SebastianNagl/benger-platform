@@ -1249,7 +1249,7 @@
       "visibilityDangerZone": {
         "title": "Project visibility",
         "help": "Changes here affect who across the whole platform can see and interact with this project. Public exposes it to every authenticated user.",
-        "prepareHint": "To prepare a project without anyone seeing it, keep it \"Private\" until it is ready and only then attach it to the organization or group. If it should appear only at a set time, add a timed access window below: until it opens, the data stays hidden and exams and flashcard decks do not appear for students yet."
+        "prepareHint": "To prepare a project without anyone seeing it, keep it \"Private\" until it is ready and only then attach it to the organization or group. If it should open only at a set time, add a timed access window below: until it opens, the data stays hidden and students see exams and flashcard decks only as greyed-out entries with their opening time."
       },
       "annotationBehavior": {
         "maxAnnotations": "Maximum Annotations per Task",
@@ -1326,7 +1326,7 @@
       },
       "accessWindow": {
         "title": "Timed access window",
-        "hint": "Open the project to its access group only during a set time. Before it opens, its data stays hidden and exams and flashcard decks do not appear for students yet; after it closes, the data is read-only. Anyone who may edit the project is never restricted.",
+        "hint": "Open the project to its access group only during a set time. Before it opens, its data stays hidden and projects, exams and flashcard decks appear only as greyed-out entries with their opening time; after it closes, the data is read-only. Anyone who may edit the project is never restricted.",
         "opens": "Opens",
         "closes": "Closes",
         "invalid": "The close time must be after the open time.",
@@ -1673,7 +1673,7 @@
       "inheritWindow": "Same as the project",
       "ownWindow": "Own window",
       "ownWindowToggle": "Set a window",
-      "ownWindowHint": "Replaces the project's window for this task. It stays hidden before it opens and is read-only after it closes. Without a window it is always open.",
+      "ownWindowHint": "Replaces the project's window for this task. Before it opens, its content stays hidden and it is listed only with its opening time; after it closes, it is read-only. Without a window it is always open.",
       "limitTitle": "Time limit",
       "inheritLimit": "Same as the project",
       "ownLimit": "Own time limit",
@@ -7766,6 +7766,13 @@
       "downloadPng": "Download PNG",
       "downloadSvg": "Download SVG",
       "failed": "The QR code could not be created."
+    },
+    "locked": {
+      "opensAt": "Opens {date}",
+      "opensAtSentence": "Not open yet. It opens on {date}.",
+      "notOpenYet": "Not open yet",
+      "notOpenYetSentence": "Not open yet.",
+      "listHint": "Greyed-out entries are not open yet. You can open them from the time shown next to them."
     }
   },
   "evaluations": {
