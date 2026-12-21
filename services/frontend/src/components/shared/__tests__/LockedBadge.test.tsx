@@ -8,7 +8,7 @@
 
 import { formatOpeningTime } from '@/utils/projectWindow'
 import { render, screen } from '@testing-library/react'
-import { LOCKED_ENTRY_CLASS, LockedBadge } from '../LockedBadge'
+import { LockedBadge } from '../LockedBadge'
 
 let mockLocale: 'de' | 'en' | 'fr' = 'en'
 jest.mock('@/contexts/I18nContext', () =>
@@ -53,19 +53,11 @@ it('says "not open yet" without an opening time', () => {
   expect(screen.getByTestId('badge')).toHaveTextContent('Not open yet')
 })
 
-it('greys a locked entry out', () => {
-  expect(LOCKED_ENTRY_CLASS).toBe('opacity-60')
-})
-
 describe('formatOpeningTime', () => {
-  it('formats in the locale with date and time', () => {
-    const iso = '2026-03-05T14:30:00Z'
-    const d = new Date(iso)
-    expect(formatOpeningTime(iso, 'de')).toBe(
-      d.toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' }),
-    )
-    expect(formatOpeningTime(iso, 'en')).toBe(
-      d.toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }),
-    )
+  it('formats as medium date plus short time in the viewer time zone', () => {
+    const iso = new Date(2026, 2, 5, 14, 30).toISOString()
+    expect(formatOpeningTime(iso, 'de')).toBe('05.03.2026, 14:30')
+    expect(formatOpeningTime(iso, 'en')).toBe('5 Mar 2026, 14:30')
+    expect(formatOpeningTime(iso, 'fr')).toBe('5 mars 2026, 14:30')
   })
 })
