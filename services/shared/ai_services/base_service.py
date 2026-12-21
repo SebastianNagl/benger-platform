@@ -807,8 +807,7 @@ class BaseAIService(ABC):
         """Check the tool request of a ``generate`` call before it is sent.
 
         A call without ``tools`` passes (None). A malformed tool request
-        raises ValueError, a service that cannot make tool calls
-        ``ToolCallsUnsupportedError``: both are the caller's bug. In test
+        raises ValueError (the caller's bug). In test
         mode (``E2E_TEST_MODE``) a tool-calling turn returns its canned
         reply (``tool_calls.canned_response``), so every provider's
         ``generate`` returns it before its own mock.
@@ -818,10 +817,6 @@ class BaseAIService(ABC):
         request = tool_calls.tool_request(kwargs)
         if request is None:
             return None
-        if not self.supports_tool_calls():
-            raise tool_calls.ToolCallsUnsupportedError(
-                f"{self.__class__.__name__} cannot make tool calls"
-            )
         if tool_calls.is_test_mode():
             return tool_calls.canned_response(
                 self, request, model_name, max_tokens, temperature

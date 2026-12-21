@@ -118,10 +118,10 @@ fill the required parameters; after a tool result, or with `tool_choice`
 ## Provider notes
 
 - Custom endpoints: tools go out as the OpenAI `tools` field (vLLM needs
-  `--enable-auto-tool-choice` and a tool-call parser). A row with
-  `parameter_constraints.tools.supported: false` refuses tool-calling turns
-  with `ToolCallsUnsupportedError`; `service.supports_tool_calls()` says it
-  in advance.
+  `--enable-auto-tool-choice` and a tool-call parser). An endpoint without
+  tool support answers with its own HTTP error (vLLM: 400), which comes back
+  as a failed response; `run_tool_loop` then stops with `stop_reason`
+  `"error"`.
 - Cohere has no `auto` value (none is sent) and no named choice: a named tool
   is forced by offering only that tool with `REQUIRED`.
 - Anthropic rejects a forced tool (`"required"`, `{"name": ...}`) together

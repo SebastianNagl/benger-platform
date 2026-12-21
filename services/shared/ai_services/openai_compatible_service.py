@@ -221,6 +221,10 @@ def custom_model_request_timeout(model: Any) -> int:
 class OpenAICompatibleService(BaseAIService):
     """Client for a user-registered OpenAI-compatible endpoint."""
 
+    #: Tools go out as the OpenAI ``tools`` field, which vLLM, SGLang and
+    #: llama.cpp take (vLLM with --enable-auto-tool-choice).
+    SUPPORTS_TOOL_CALLS = True
+
     def __init__(
         self,
         base_url: str,
@@ -233,14 +237,8 @@ class OpenAICompatibleService(BaseAIService):
         reasoning_param: Optional[str] = None,
         reasoning_default: Any = None,
         timeout_s: int = DEFAULT_REQUEST_TIMEOUT_SECONDS,
-        supports_tools: bool = True,
     ):
         self.base_url = (base_url or "").rstrip("/")
-        # Tools go out as the OpenAI ``tools`` field, which vLLM, SGLang and
-        # llama.cpp take (vLLM with --enable-auto-tool-choice); a row that
-        # declares ``parameter_constraints.tools.supported: false`` refuses
-        # tool-calling turns before any request.
-        self.SUPPORTS_TOOL_CALLS = supports_tools
         self.endpoint_model_name = endpoint_model_name
         self.input_cost_per_million = input_cost_per_million
         self.output_cost_per_million = output_cost_per_million

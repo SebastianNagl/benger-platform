@@ -3427,9 +3427,7 @@ deadline and test mode as for every other call).
     takes `tool` turns and assistant turns with `tool_calls`. A call without
     `tools` is unchanged.
   - `ai_services.tool_calls`: `run_tool_loop`, `Tool`, `ToolError`,
-    `ToolLoopResult`, `ToolCallsUnsupportedError`, `tool_request` and
+    `ToolLoopResult`, `tool_request` and
     `CANNED_ANSWER` (the test mode's final answer);
     `BaseAIService.supports_tool_calls()`.
-  - Custom models: `parameter_constraints.tools.supported: false` refuses
-    tool-calling turns.
   - See `docs/development/tool-calling.md`.

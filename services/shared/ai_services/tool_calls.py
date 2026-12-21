@@ -69,11 +69,6 @@ CANNED_ANSWER = "Mock tool-calling answer for E2E testing."
 _EMPTY_PARAMETERS: Dict[str, Any] = {"type": "object", "properties": {}}
 
 
-class ToolCallsUnsupportedError(ValueError):
-    """The service cannot make tool calls (a custom endpoint whose row
-    declares ``parameter_constraints.tools.supported: false``)."""
-
-
 @dataclass(frozen=True)
 class ToolRequest:
     """The tool-calling part of one ``generate`` call, validated."""
@@ -415,23 +410,35 @@ class ChatToolCallDeltas:
     """The tool calls of a streamed chat completion, put together from the
     deltas: each call arrives under its ``index``, its id and name with the
     first delta and its arguments in pieces (OpenAI, custom endpoints) or
-    whole (Mistral)."""
+    whole (Mistral). A delta with another id, or a whole call, under an index
+    that already holds a call starts a new call (Mistral sends parallel calls
+    whole, each under index 0)."""
 
     def __init__(self) -> None:
-        self._calls: Dict[int, Dict[str, Any]] = {}
+        self._calls: List[Dict[str, Any]] = []
+        self._by_index: Dict[int, Dict[str, Any]] = {}
 
     def add(self, deltas: Any) -> None:
         for position, delta in enumerate(deltas or []):
             index = _field(delta, "index")
             if not isinstance(index, int):
                 index = position
-            call = self._calls.setdefault(index, {"id": None, "name": None, "arguments": ""})
-            if _field(delta, "id"):
-                call["id"] = _field(delta, "id")
+            call_id = _field(delta, "id")
             function = _field(delta, "function")
+            arguments = _field(function, "arguments")
+            call = self._by_index.get(index)
+            if (
+                call is None
+                or (call_id and call["id"] and call_id != call["id"])
+                or (isinstance(arguments, Mapping) and call["name"])
+            ):
+                call = {"id": None, "name": None, "arguments": ""}
+                self._calls.append(call)
+                self._by_index[index] = call
+            if call_id:
+                call["id"] = call_id
             if _field(function, "name"):
                 call["name"] = _field(function, "name")
-            arguments = _field(function, "arguments")
             if isinstance(arguments, Mapping):
                 call["arguments"] = dict(arguments)
             elif isinstance(arguments, str) and isinstance(call["arguments"], str):
@@ -448,7 +455,7 @@ class ChatToolCallDeltas:
                 "type": "function",
                 "function": {"name": call["name"], "arguments": call["arguments"]},
             }
-            for _, call in sorted(self._calls.items())
+            for call in self._calls
         ]
 
 
@@ -942,6 +949,8 @@ def run_tool_loop(
     """
     if max_turns < 1:
         raise ValueError("max_turns must be at least 1")
+    if not tools:
+        raise ValueError("tools must not be empty")
     by_name = {tool.name: tool for tool in tools}
     declarations = [tool.declaration() for tool in tools]
     turns: List[Dict[str, Any]] = [dict(turn) for turn in continuation or []]

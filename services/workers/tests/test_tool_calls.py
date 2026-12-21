@@ -18,7 +18,6 @@ from ai_services import tool_calls  # noqa: E402
 from ai_services.tool_calls import (  # noqa: E402
     CANNED_ANSWER,
     Tool,
-    ToolCallsUnsupportedError,
     ToolError,
     run_tool_loop,
     tool_request,
@@ -169,49 +168,6 @@ def test_a_plain_call_keeps_its_old_mock_in_test_mode(monkeypatch):
     result = AnthropicService(api_key="k").generate(prompt="x", model_name="claude-sonnet-4-5")
     assert result["content"].startswith("Mock Claude response")
     assert "tool_calls" not in result
-
-
-# --------------------------------------------------------- unsupported
-
-
-def test_a_custom_endpoint_declared_without_tools_refuses_a_tool_turn():
-    from ai_services.openai_compatible_service import OpenAICompatibleService
-
-    service = OpenAICompatibleService(
-        base_url="https://llm.example.org/v1", endpoint_model_name="m", supports_tools=False
-    )
-    assert not service.supports_tool_calls()
-    with pytest.raises(ToolCallsUnsupportedError):
-        service.generate(prompt="x", model_name="m", tools=[TOOL])
-
-
-def test_user_aware_service_reads_the_tools_constraint_of_a_custom_row(monkeypatch):
-    import importlib
-
-    import custom_model_credential_service
-
-    # The package attribute of that name is the resolver instance.
-    module = importlib.import_module("ai_services.user_aware_ai_service")
-
-    monkeypatch.setattr(module, "_user_can_use_custom_model", lambda db, user, model: True)
-    monkeypatch.setattr(custom_model_credential_service, "get_credential", lambda db, u, m: "key")
-
-    def row(constraints):
-        return types.SimpleNamespace(
-            id="custom-1", is_official=False, is_active=True, requires_api_key=True,
-            base_url="https://llm.example.org/v1", endpoint_model_name="m",
-            input_cost_per_million=None, output_cost_per_million=None,
-            parameter_constraints=constraints, default_config={},
-            request_timeout_seconds=None, created_by="u1", is_public=False,
-        )
-
-    resolver = module.UserAwareAIService()
-    plain = resolver.get_ai_service_for_model_row(None, "u1", row({}))
-    refused = resolver.get_ai_service_for_model_row(
-        None, "u1", row({"tools": {"supported": False}})
-    )
-    assert plain.supports_tool_calls() is True
-    assert refused.supports_tool_calls() is False
 
 
 def test_every_resolved_provider_service_makes_tool_calls():
@@ -368,5 +324,15 @@ def test_the_loop_stops_on_a_failed_call_and_after_max_turns():
         model_name="m", max_turns=2,
     )
     assert capped.stop_reason == "max_turns" and len(endless.calls) == 2
-    with pytest.raises(ValueError):
-        run_tool_loop(endless, "Q", [], model_name="m", max_turns=0)
+    with pytest.raises(ValueError, match="max_turns"):
+        run_tool_loop(
+            endless, "Q", [Tool("lookup_statute", "", TOOL["parameters"], lambda a: "x")],
+            model_name="m", max_turns=0,
+        )
+
+
+def test_the_loop_refuses_an_empty_tool_list_before_any_call():
+    service = _ScriptedService([{"content": "Plain answer."}])
+    with pytest.raises(ValueError, match="tools must not be empty"):
+        run_tool_loop(service, "Q", [], model_name="m")
+    assert service.calls == []

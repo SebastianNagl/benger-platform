@@ -275,6 +275,27 @@ def test_streamed_tool_call_deltas_are_put_together():
     assert "tool_calls" not in plain.result()["choices"][0]["message"]
 
 
+def test_a_custom_endpoint_without_tool_support_ends_the_loop_with_its_error(_loopback_guard):
+    """An endpoint without a tool-call parser (vLLM without
+    --enable-auto-tool-choice) rejects the request itself."""
+    from ai_services.tool_calls import Tool, run_tool_loop
+
+    with mock_chat_server() as server:
+        server.fail(400, '"auto" tool choice requires --enable-auto-tool-choice')
+        result = run_tool_loop(
+            _custom(server.base_url), PROMPT,
+            [Tool("lookup_statute", TOOL["description"], TOOL["parameters"], lambda a: RESULT)],
+            model_name="local/model", system_prompt=SYSTEM,
+        )
+    assert result.stop_reason == "error"
+    [failed] = result.responses
+    assert failed["success"] is False
+    assert failed["metadata"]["retryable"] is False
+    assert "enable-auto-tool-choice" in failed["error"]
+    [wire] = server.json_bodies()
+    assert wire["tools"][0]["function"]["name"] == "lookup_statute"
+
+
 def test_invalid_argument_json_is_kept_for_the_model():
     reply = _tool_call_reply("call_bad")
     reply["choices"][0]["message"]["tool_calls"][0]["function"]["arguments"] = '{"section": '
@@ -551,6 +572,29 @@ def test_mistral_runs_a_tool_conversation():
     assert sent[1]["messages"][3] == {
         "role": "tool", "tool_call_id": "Ab3dE5gH9", "content": RESULT,
     }
+
+
+def test_mistral_parallel_calls_under_one_index_stay_apart():
+    """Mistral sends each call whole, and its SDK gives every call index 0."""
+    from ai_services.mistral_service import MistralService
+
+    calls = [
+        types.SimpleNamespace(
+            id=call_id, index=0, type="function",
+            function=types.SimpleNamespace(name="lookup_statute", arguments={"section": section}),
+        )
+        for call_id, section in (("Ab3dE5gH9", "1"), ("Xy7zQ2wR4", "2"))
+    ]
+    service = MistralService(api_key="test-key")
+    service.client = types.SimpleNamespace(chat=types.SimpleNamespace(
+        stream=lambda **kw: _mistral_events(tool_calls=calls, finish_reason="tool_calls")
+    ))
+    result = service.generate(prompt=PROMPT, model_name="mistral-small-latest", tools=[TOOL])
+    assert result["success"], result.get("error")
+    assert [(c["id"], c["arguments"]) for c in result["tool_calls"]] == [
+        ("Ab3dE5gH9", {"section": "1"}), ("Xy7zQ2wR4", {"section": "2"}),
+    ]
+    assert all("arguments_error" not in c for c in result["tool_calls"])
 
 
 # ------------------------------------------------------------------ Cohere

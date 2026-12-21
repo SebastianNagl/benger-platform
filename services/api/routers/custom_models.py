@@ -131,17 +131,12 @@ def _validate_parameter_constraints(value: Optional[Dict[str, Any]]) -> Optional
                     f"parameter_constraints.max_tokens.{key} must be a number"
                 )
 
-    # seed and tools: {"supported": false} declares a field the endpoint
-    # rejects (the request then leaves it out, or a tool-calling turn is
-    # refused before any request).
-    for key in ("seed", "tools"):
-        entry = value.get(key)
-        if entry is None:
-            continue
-        if not isinstance(entry, dict):
-            raise ValueError(f"parameter_constraints.{key} must be an object")
-        if "supported" in entry and not isinstance(entry["supported"], bool):
-            raise ValueError(f"parameter_constraints.{key}.supported must be a boolean")
+    seed = value.get("seed")
+    if seed is not None:
+        if not isinstance(seed, dict):
+            raise ValueError("parameter_constraints.seed must be an object")
+        if "supported" in seed and not isinstance(seed["supported"], bool):
+            raise ValueError("parameter_constraints.seed.supported must be a boolean")
 
     return value
 

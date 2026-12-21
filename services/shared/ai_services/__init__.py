@@ -26,7 +26,6 @@ _EXPORTS = {
     "Tool": "tool_calls",
     "ToolError": "tool_calls",
     "ToolLoopResult": "tool_calls",
-    "ToolCallsUnsupportedError": "tool_calls",
     "run_tool_loop": "tool_calls",
     "OpenAIService": "openai_service",
     "AnthropicService": "anthropic_service",
