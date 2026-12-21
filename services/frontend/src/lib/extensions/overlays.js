@@ -17,8 +17,16 @@
  */
 const OVERLAYS = /** @type {const} */ ([
   { name: 'rubric', dir: 'benger-rubric-frontend', pkg: '@benger/rubric' },
-  { name: 'extended', dir: 'benger-extended-frontend', pkg: '@benger/extended' },
-  { name: 'compliance', dir: 'benger-compliance-frontend', pkg: '@benger/compliance' },
+  {
+    name: 'extended',
+    dir: 'benger-extended-frontend',
+    pkg: '@benger/extended',
+  },
+  {
+    name: 'compliance',
+    dir: 'benger-compliance-frontend',
+    pkg: '@benger/compliance',
+  },
 ])
 
 module.exports = { OVERLAYS }

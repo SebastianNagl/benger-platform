@@ -56,7 +56,9 @@ describe('e2e overlay tags', () => {
   })
 
   test('an unknown overlay name is an error, not a silent skip', () => {
-    expect(() => tags.overlayGrepInvert('rubrik')).toThrow(/unknown overlays: rubrik/)
+    expect(() => tags.overlayGrepInvert('rubrik')).toThrow(
+      /unknown overlays: rubrik/,
+    )
   })
 
   test('parseOverlays trims and drops blanks', () => {
