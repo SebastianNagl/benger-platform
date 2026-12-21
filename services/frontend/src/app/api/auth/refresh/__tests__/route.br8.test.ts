@@ -134,6 +134,29 @@ describe('refresh route br8', () => {
     expect(res.status).toBe(401)
   })
 
+  it('relays the deletion of a dead refresh cookie on a refused refresh', async () => {
+    const headers = new Headers()
+    headers.append(
+      'Set-Cookie',
+      'refresh_token=""; expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; Max-Age=0; Path=/; SameSite=lax',
+    )
+    jest
+      .spyOn(global, 'fetch')
+      .mockResolvedValue(
+        new Response(
+          JSON.stringify({ detail: 'Invalid or expired refresh token' }),
+          { status: 401, headers },
+        ),
+      )
+    const { POST } = require('../route')
+    const res = await POST(makeRequest('benger.localhost'))
+    expect(res.status).toBe(401)
+    const cookies = res.headers.getSetCookie()
+    expect(cookies).toHaveLength(1)
+    expect(cookies[0]).toMatch(/^refresh_token="";/)
+    expect(cookies[0]).toContain('Max-Age=0')
+  })
+
   it('handles fetch exception (L89-94)', async () => {
     jest.spyOn(global, 'fetch').mockRejectedValue(new Error('fail'))
     jest.spyOn(console, 'error').mockImplementation()

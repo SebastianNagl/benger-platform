@@ -52,6 +52,7 @@ export function useNotifications() {
   const isConnectedRef = useRef(false)
   const reconnectAttemptsRef = useRef(0)
   const reconnectTimeoutRef = useRef<NodeJS.Timeout | null>(null)
+  const sessionCheckInFlightRef = useRef(false)
 
   // Fetch notifications from API
   const fetchNotifications = useCallback(
@@ -213,6 +214,43 @@ export function useNotifications() {
     }
   }, [user, fetchNotifications, fetchUnreadCount])
 
+  // Stop the stream for good: no reconnect until the hook mounts again.
+  const stopSSEConnection = useCallback(() => {
+    if (eventSourceRef.current) {
+      eventSourceRef.current.close()
+      eventSourceRef.current = null
+    }
+    isConnectedRef.current = false
+    if (reconnectTimeoutRef.current) {
+      clearTimeout(reconnectTimeoutRef.current)
+      reconnectTimeoutRef.current = null
+    }
+    reconnectAttemptsRef.current = MAX_RECONNECT_ATTEMPTS
+  }, [])
+
+  // Ask the API whether the session still holds, through a normal request:
+  // on a 401 the API client refreshes once and, when that fails, runs the
+  // app's auth-failure handler (redirect to /login with the session-expired
+  // notice). An EventSource error carries no status, so this is how the
+  // stream learns that its session has ended. Succeeding, it re-syncs the
+  // unread count the stream may have missed.
+  const verifySession = useCallback(async () => {
+    if (!apiClient || sessionCheckInFlightRef.current) return
+    sessionCheckInFlightRef.current = true
+    try {
+      const response = await apiClient.getUnreadNotificationCount({
+        cache: 'no-store',
+      })
+      setUnreadCount(response?.count || 0)
+    } catch (error: any) {
+      if (error?.response?.status === 401) {
+        stopSSEConnection()
+      }
+    } finally {
+      sessionCheckInFlightRef.current = false
+    }
+  }, [apiClient, stopSSEConnection])
+
   // Create SSE connection helper
   const createSSEConnection = useCallback(() => {
     if (
@@ -228,8 +266,9 @@ export function useNotifications() {
       const eventSource = apiClient.createNotificationStream()
 
       eventSource.onopen = () => {
+        // The attempt counter is reset only by a message from the backend
+        // (below): a proxy can open the stream and then fail behind it.
         isConnectedRef.current = true
-        reconnectAttemptsRef.current = 0
       }
 
       eventSource.onmessage = (event: any) => {
@@ -238,6 +277,9 @@ export function useNotifications() {
 
           switch (data.type) {
             case 'connected':
+              reconnectAttemptsRef.current = 0
+              break
+
             case 'proxy_connected':
               break
 
@@ -262,21 +304,14 @@ export function useNotifications() {
               break
 
             case 'unread_count':
+              reconnectAttemptsRef.current = 0
               setUnreadCount(data.count)
               break
 
             case 'error':
               if (data.message?.includes('Authentication required')) {
-                if (eventSourceRef.current) {
-                  eventSourceRef.current.close()
-                  eventSourceRef.current = null
-                }
-                isConnectedRef.current = false
-                reconnectAttemptsRef.current = 0
-                if (reconnectTimeoutRef.current) {
-                  clearTimeout(reconnectTimeoutRef.current)
-                  reconnectTimeoutRef.current = null
-                }
+                stopSSEConnection()
+                verifySession()
               } else {
                 console.error('Notification stream error:', data.message)
               }
@@ -288,36 +323,48 @@ export function useNotifications() {
       }
 
       eventSource.onerror = () => {
+        // A stream this hook already replaced or closed.
+        if (eventSourceRef.current !== eventSource) return
+
+        // CLOSED here means the server refused the stream (a response other
+        // than a 200 event stream, such as the proxy's 401 for an ended
+        // session); CONNECTING means the browser is about to reconnect by
+        // itself. Either way the hook takes over: it closes the stream, so
+        // the browser's own reconnect (every 3 s, forever) never runs, and
+        // reconnects with its capped backoff instead.
+        const refused = eventSource.readyState === 2
+        eventSource.close()
+        eventSourceRef.current = null
         isConnectedRef.current = false
 
-        if (eventSourceRef.current?.readyState === 2) {
-          eventSourceRef.current.close()
-          eventSourceRef.current = null
+        if (reconnectTimeoutRef.current) return
 
-          // Cap reconnect attempts. The project-progress WS clients
-          // (EvaluationResults, GenerationTaskList) cap at 5; this SSE used to retry forever — once the user's
-          // session expired the browser hammered /api/notifications/stream
-          // every ~5 s indefinitely with no auth cookie.
-          if (reconnectAttemptsRef.current >= MAX_RECONNECT_ATTEMPTS) {
-            console.warn(
-              `Notification SSE: giving up after ${MAX_RECONNECT_ATTEMPTS} reconnect attempts`,
-            )
-            return
-          }
+        if (refused) {
+          verifySession()
+        }
 
-          // Reconnect after brief delay
-          if (user && apiClient && !reconnectTimeoutRef.current) {
-            reconnectAttemptsRef.current++
-            const delay = Math.min(1000 * reconnectAttemptsRef.current, 5000)
+        // The project-progress WS clients (EvaluationResults,
+        // GenerationTaskList) cap at 5 as well. Without a cap a tab whose
+        // session ended kept reconnecting the stream every few seconds.
+        if (reconnectAttemptsRef.current >= MAX_RECONNECT_ATTEMPTS) {
+          console.warn(
+            `Notification SSE: giving up after ${MAX_RECONNECT_ATTEMPTS} reconnect attempts`,
+          )
+          if (!refused) verifySession()
+          return
+        }
 
-            reconnectTimeoutRef.current = setTimeout(() => {
-              const newConnection = createSSEConnection()
-              if (newConnection) {
-                eventSourceRef.current = newConnection
-              }
-              reconnectTimeoutRef.current = null
-            }, delay)
-          }
+        if (user && apiClient) {
+          reconnectAttemptsRef.current++
+          const delay = Math.min(1000 * reconnectAttemptsRef.current, 5000)
+
+          reconnectTimeoutRef.current = setTimeout(() => {
+            reconnectTimeoutRef.current = null
+            const newConnection = createSSEConnection()
+            if (newConnection) {
+              eventSourceRef.current = newConnection
+            }
+          }, delay)
         }
       }
 
@@ -326,7 +373,7 @@ export function useNotifications() {
       console.error('Error creating SSE connection:', error)
       return null
     }
-  }, [apiClient, user])
+  }, [apiClient, user, stopSSEConnection, verifySession])
 
   // Cleanup SSE connection
   const cleanupSSEConnection = useCallback(() => {

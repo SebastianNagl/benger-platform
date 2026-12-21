@@ -173,781 +173,398 @@ describe('SSE Notification Stream Route - Business Logic', () => {
     })
   })
 
-  describe('Cookie Forwarding', () => {
-    it('forwards access_token cookie', async () => {
-      const headers = new Headers()
-      headers.set('host', 'localhost:3000')
-      headers.set('cookie', 'access_token=test_access_token')
+  /** A backend stream response whose reader yields `chunks`, then ends. */
+  function backendStream(chunks: string[] = []) {
+    const encoder = new TextEncoder()
+    const read = jest.fn()
+    chunks.forEach((chunk) =>
+      read.mockResolvedValueOnce({ done: false, value: encoder.encode(chunk) }),
+    )
+    read.mockResolvedValue({ done: true, value: undefined })
+    return { ok: true, status: 200, body: { getReader: () => ({ read }) } }
+  }
 
-      const mockReader = {
-        read: jest.fn().mockResolvedValue({ done: true, value: undefined }),
-      }
+  /** A response of the API's refresh endpoint. */
+  function refreshAnswer(status: number, setCookies: string[] = []) {
+    return {
+      ok: status >= 200 && status < 300,
+      status,
+      headers: { getSetCookie: () => setCookies },
+    }
+  }
 
-      mockFetch.mockResolvedValue({
-        ok: true,
-        body: {
-          getReader: () => mockReader,
-        },
-      })
+  function streamRequest(cookie?: string, extra: Record<string, string> = {}) {
+    const headers = new Headers({ host: 'localhost:3000', ...extra })
+    if (cookie) headers.set('cookie', cookie)
+    return new NextRequest('http://localhost:3000/api/notifications/stream', {
+      headers,
+    })
+  }
 
-      const request = new NextRequest(
-        'http://localhost:3000/api/notifications/stream',
-        {
-          headers,
-        },
+  async function bodyText(response: Response) {
+    const reader = response.body!.getReader()
+    const decoder = new TextDecoder()
+    let text = ''
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      text += decoder.decode(value)
+    }
+    return text
+  }
+
+  const REFRESH_URL = 'http://localhost:8001/api/auth/refresh'
+  const STREAM_URL = 'http://localhost:8001/api/notifications/stream'
+  const DELETE_REFRESH_COOKIE =
+    'refresh_token=""; expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; Max-Age=0; Path=/; SameSite=lax'
+
+  const streamCalls = () =>
+    mockFetch.mock.calls.filter(([url]) => url === STREAM_URL)
+
+  describe('Session ended (regression: endless reconnect of a dead tab)', () => {
+    it('answers a refused refresh with a plain 401, relays the cookie deletion and never asks the backend stream', async () => {
+      mockFetch.mockResolvedValueOnce(
+        refreshAnswer(401, [DELETE_REFRESH_COOKIE]),
       )
 
-      await GET(request)
+      const response = await GET(streamRequest('refresh_token=dead'))
 
+      expect(response.status).toBe(401)
+      // Not an event stream: a browser EventSource closes for good instead
+      // of reconnecting by itself every 3 seconds.
+      expect(response.headers.get('content-type')).toBe('application/json')
+      expect(await response.json()).toEqual({
+        detail: 'Authentication required',
+      })
+      const cookies = response.headers.getSetCookie()
+      expect(cookies).toHaveLength(1)
+      expect(cookies[0]).toMatch(/^refresh_token="";/)
+      expect(cookies[0]).toContain('Max-Age=0')
+      expect(mockFetch).toHaveBeenCalledTimes(1)
       expect(mockFetch).toHaveBeenCalledWith(
-        expect.any(String),
-        expect.objectContaining({
-          headers: expect.any(Headers),
-        }),
+        REFRESH_URL,
+        expect.objectContaining({ method: 'POST' }),
       )
-
-      const callHeaders = mockFetch.mock.calls[0][1].headers
-      expect(callHeaders.get('cookie')).toContain(
-        'access_token=test_access_token',
-      )
+      expect(streamCalls()).toHaveLength(0)
     })
 
-    it('forwards refresh_token cookie', async () => {
-      const headers = new Headers()
-      headers.set('host', 'localhost:3000')
-      headers.set('cookie', 'refresh_token=test_refresh_token')
+    it('treats a forbidden refresh like a refused one', async () => {
+      mockFetch.mockResolvedValueOnce(refreshAnswer(403))
 
-      const mockReader = {
-        read: jest.fn().mockResolvedValue({ done: true, value: undefined }),
-      }
+      const response = await GET(streamRequest('refresh_token=dead'))
 
-      mockFetch.mockResolvedValue({
-        ok: true,
-        body: {
-          getReader: () => mockReader,
-        },
-      })
-
-      const request = new NextRequest(
-        'http://localhost:3000/api/notifications/stream',
-        {
-          headers,
-        },
-      )
-
-      await GET(request)
-
-      expect(mockFetch).toHaveBeenCalled()
-      // Just verify fetch was called with headers - detailed header inspection
-      // requires E2E tests as Headers implementation varies across environments
-      expect(mockFetch.mock.calls[0][1]).toHaveProperty('headers')
+      expect(response.status).toBe(401)
+      expect(streamCalls()).toHaveLength(0)
     })
 
-    it('forwards multiple cookies', async () => {
-      const headers = new Headers()
-      headers.set('host', 'localhost:3000')
-      headers.set(
-        'cookie',
-        'access_token=token1; refresh_token=token2; other=value',
-      )
+    it('answers 401 without any request when there are no credentials', async () => {
+      const response = await GET(streamRequest())
 
-      const mockReader = {
-        read: jest.fn().mockResolvedValue({ done: true, value: undefined }),
-      }
-
-      mockFetch.mockResolvedValue({
-        ok: true,
-        body: {
-          getReader: () => mockReader,
-        },
-      })
-
-      const request = new NextRequest(
-        'http://localhost:3000/api/notifications/stream',
-        {
-          headers,
-        },
-      )
-
-      await GET(request)
-
-      const callHeaders = mockFetch.mock.calls[0][1].headers
-      const cookie = callHeaders.get('cookie')
-      expect(cookie).toContain('access_token=token1')
-      expect(cookie).toContain('refresh_token=token2')
-      expect(cookie).toContain('other=value')
+      expect(response.status).toBe(401)
+      expect(response.headers.get('content-type')).toBe('application/json')
+      expect(mockFetch).not.toHaveBeenCalled()
     })
 
-    it('handles missing cookies gracefully', async () => {
-      const headers = new Headers()
-      headers.set('host', 'localhost:3000')
+    it('answers 401 without any request for unrelated cookies only', async () => {
+      const response = await GET(streamRequest('theme=dark; locale=de'))
 
-      const mockReader = {
-        read: jest.fn().mockResolvedValue({ done: true, value: undefined }),
-      }
+      expect(response.status).toBe(401)
+      expect(mockFetch).not.toHaveBeenCalled()
+    })
 
-      mockFetch.mockResolvedValue({
-        ok: true,
-        body: {
-          getReader: () => mockReader,
-        },
-      })
+    it('answers a backend 401 with a plain 401', async () => {
+      mockFetch.mockResolvedValueOnce({ ok: false, status: 401 })
 
-      const request = new NextRequest(
-        'http://localhost:3000/api/notifications/stream',
-        {
-          headers,
-        },
-      )
+      const response = await GET(streamRequest('access_token=expired'))
 
-      await GET(request)
+      expect(response.status).toBe(401)
+      expect(response.headers.get('content-type')).toBe('application/json')
+    })
 
-      expect(mockFetch).toHaveBeenCalled()
+    it('answers a backend 403 with a plain 401', async () => {
+      mockFetch.mockResolvedValueOnce({ ok: false, status: 403 })
+
+      const response = await GET(streamRequest('access_token=abc'))
+
+      expect(response.status).toBe(401)
+    })
+
+    it('relays the rotated cookies even when the backend then refuses the stream', async () => {
+      const rotated = [
+        'access_token=fresh; HttpOnly; Path=/; SameSite=lax',
+        'refresh_token=next; HttpOnly; Path=/; SameSite=lax',
+      ]
+      mockFetch
+        .mockResolvedValueOnce(refreshAnswer(200, rotated))
+        .mockResolvedValueOnce({ ok: false, status: 401 })
+
+      const response = await GET(streamRequest('refresh_token=old'))
+
+      expect(response.status).toBe(401)
+      const cookies = response.headers.getSetCookie()
+      expect(cookies.some((c) => c.startsWith('refresh_token=next'))).toBe(true)
     })
   })
 
-  describe('Token Refresh Logic', () => {
-    it('attempts token refresh when access_token missing but refresh_token present', async () => {
-      const headers = new Headers()
-      headers.set('host', 'localhost:3000')
-      headers.set('cookie', 'refresh_token=test_refresh_token')
+  describe('Token refresh', () => {
+    it('refreshes when only the refresh cookie is present and streams with the new access token', async () => {
+      mockFetch
+        .mockResolvedValueOnce(
+          refreshAnswer(200, [
+            'access_token=new_access; Path=/; HttpOnly',
+            'refresh_token=rotated; Path=/; HttpOnly',
+          ]),
+        )
+        .mockResolvedValueOnce(backendStream())
 
-      const refreshHeaders = new Headers()
-      refreshHeaders.append(
-        'Set-Cookie',
-        'access_token=new_access_token; Path=/; HttpOnly',
-      )
+      const response = await GET(streamRequest('refresh_token=old'))
 
-      // Mock refresh response with proper getSetCookie method
-      const refreshResponse = {
-        ok: true,
-        headers: refreshHeaders,
-      }
-      // Add getSetCookie method to the response object
-      refreshResponse.headers.getSetCookie = jest
-        .fn()
-        .mockReturnValue(['access_token=new_access_token; Path=/; HttpOnly'])
-
-      mockFetch.mockResolvedValueOnce(refreshResponse).mockResolvedValueOnce({
-        ok: true,
-        body: {
-          getReader: () => ({
-            read: jest.fn().mockResolvedValue({ done: true, value: undefined }),
-          }),
-        },
-      })
-
-      const request = new NextRequest(
-        'http://localhost:3000/api/notifications/stream',
-        {
-          headers,
-        },
-      )
-
-      await GET(request)
-
-      expect(mockFetch).toHaveBeenCalledWith(
-        'http://localhost:8001/api/auth/refresh',
+      expect(response.status).toBe(200)
+      expect(mockFetch).toHaveBeenNthCalledWith(
+        1,
+        REFRESH_URL,
         expect.objectContaining({
           method: 'POST',
+          headers: expect.objectContaining({ Cookie: 'refresh_token=old' }),
         }),
       )
-    })
-
-    it('handles refresh response without Set-Cookie headers', async () => {
-      const headers = new Headers()
-      headers.set('host', 'localhost:3000')
-      headers.set('cookie', 'refresh_token=test_refresh_token')
-
-      const refreshHeaders = new Headers()
-      refreshHeaders.getSetCookie = jest.fn().mockReturnValue([])
-
-      mockFetch
-        .mockResolvedValueOnce({
-          ok: true,
-          headers: refreshHeaders,
-        })
-        .mockResolvedValueOnce({
-          ok: true,
-          body: {
-            getReader: () => ({
-              read: jest
-                .fn()
-                .mockResolvedValue({ done: true, value: undefined }),
-            }),
-          },
-        })
-
-      const request = new NextRequest(
-        'http://localhost:3000/api/notifications/stream',
-        {
-          headers,
-        },
+      const [url, init] = mockFetch.mock.calls[1]
+      expect(url).toBe(STREAM_URL)
+      expect(init.headers.get('cookie')).toBe(
+        'refresh_token=old; access_token=new_access',
       )
-
-      await GET(request)
-
-      expect(mockFetch).toHaveBeenCalledTimes(2)
-    })
-
-    it('handles refresh response with Set-Cookie but no access_token', async () => {
-      const headers = new Headers()
-      headers.set('host', 'localhost:3000')
-      headers.set('cookie', 'refresh_token=test_refresh_token')
-
-      const refreshHeaders = new Headers()
-      refreshHeaders.getSetCookie = jest
-        .fn()
-        .mockReturnValue(['other_cookie=value; Path=/'])
-
-      mockFetch
-        .mockResolvedValueOnce({
-          ok: true,
-          headers: refreshHeaders,
-        })
-        .mockResolvedValueOnce({
-          ok: true,
-          body: {
-            getReader: () => ({
-              read: jest
-                .fn()
-                .mockResolvedValue({ done: true, value: undefined }),
-            }),
-          },
-        })
-
-      const request = new NextRequest(
-        'http://localhost:3000/api/notifications/stream',
-        {
-          headers,
-        },
+      // The rotated cookies reach the browser.
+      const cookies = response.headers.getSetCookie()
+      expect(cookies.some((c) => c.startsWith('access_token=new_access'))).toBe(
+        true,
       )
-
-      await GET(request)
-
-      expect(mockFetch).toHaveBeenCalledTimes(2)
-    })
-
-    it('skips token refresh when both tokens present', async () => {
-      const headers = new Headers()
-      headers.set('host', 'localhost:3000')
-      headers.set('cookie', 'access_token=token1; refresh_token=token2')
-
-      const mockReader = {
-        read: jest.fn().mockResolvedValue({ done: true, value: undefined }),
-      }
-
-      mockFetch.mockResolvedValue({
-        ok: true,
-        body: {
-          getReader: () => mockReader,
-        },
-      })
-
-      const request = new NextRequest(
-        'http://localhost:3000/api/notifications/stream',
-        {
-          headers,
-        },
-      )
-
-      await GET(request)
-
-      expect(mockFetch).toHaveBeenCalledTimes(1)
-      expect(mockFetch).not.toHaveBeenCalledWith(
-        expect.stringContaining('/auth/refresh'),
-        expect.any(Object),
+      expect(cookies.some((c) => c.startsWith('refresh_token=rotated'))).toBe(
+        true,
       )
     })
 
-    it('skips token refresh when no refresh_token present', async () => {
-      const headers = new Headers()
-      headers.set('host', 'localhost:3000')
+    it('does not stream when a successful refresh set no access cookie', async () => {
+      mockFetch.mockResolvedValueOnce(refreshAnswer(200, []))
 
-      const mockReader = {
-        read: jest.fn().mockResolvedValue({ done: true, value: undefined }),
-      }
+      const response = await GET(streamRequest('refresh_token=old'))
 
-      mockFetch.mockResolvedValue({
-        ok: true,
-        body: {
-          getReader: () => mockReader,
-        },
-      })
-
-      const request = new NextRequest(
-        'http://localhost:3000/api/notifications/stream',
-        {
-          headers,
-        },
-      )
-
-      await GET(request)
-
-      expect(mockFetch).toHaveBeenCalledTimes(1)
-      expect(mockFetch).not.toHaveBeenCalledWith(
-        expect.stringContaining('/auth/refresh'),
-        expect.any(Object),
-      )
+      expect(response.status).toBe(401)
+      expect(streamCalls()).toHaveLength(0)
     })
 
-    it('continues with original cookies when refresh fails', async () => {
-      const consoleErrorSpy = jest
-        .spyOn(console, 'error')
-        .mockImplementation(() => {})
-      const headers = new Headers()
-      headers.set('host', 'localhost:3000')
-      headers.set('cookie', 'refresh_token=test_refresh_token')
+    it('answers 502 without streaming when the refresh endpoint fails', async () => {
+      mockFetch.mockResolvedValueOnce(refreshAnswer(503))
 
-      mockFetch
-        .mockRejectedValueOnce(new Error('Refresh failed'))
-        .mockResolvedValueOnce({
-          ok: true,
-          body: {
-            getReader: () => ({
-              read: jest
-                .fn()
-                .mockResolvedValue({ done: true, value: undefined }),
-            }),
-          },
-        })
+      const response = await GET(streamRequest('refresh_token=old'))
 
-      const request = new NextRequest(
-        'http://localhost:3000/api/notifications/stream',
-        {
-          headers,
-        },
-      )
+      expect(response.status).toBe(502)
+      expect(streamCalls()).toHaveLength(0)
+    })
 
-      await GET(request)
+    it('answers 502 without streaming when the refresh request throws', async () => {
+      const errSpy = jest.spyOn(console, 'error').mockImplementation(() => {})
+      mockFetch.mockRejectedValueOnce(new Error('connect ECONNREFUSED'))
 
-      expect(consoleErrorSpy).toHaveBeenCalledWith(
+      const response = await GET(streamRequest('refresh_token=old'))
+
+      expect(response.status).toBe(502)
+      expect(streamCalls()).toHaveLength(0)
+      expect(errSpy).toHaveBeenCalledWith(
         'SSE Proxy - Token refresh error:',
         expect.any(Error),
       )
-      expect(mockFetch).toHaveBeenCalledTimes(2)
-
-      consoleErrorSpy.mockRestore()
     })
 
-    it('extracts new access_token from Set-Cookie header', async () => {
-      const headers = new Headers()
-      headers.set('host', 'localhost:3000')
-      headers.set('cookie', 'refresh_token=test_refresh_token')
+    it('skips the refresh when the access cookie is present', async () => {
+      mockFetch.mockResolvedValueOnce(backendStream())
 
-      const refreshHeaders = new Headers()
-      refreshHeaders.getSetCookie = jest
-        .fn()
-        .mockReturnValue([
-          'access_token=new_access_token; Path=/; HttpOnly',
-          'other_cookie=value; Path=/',
-        ])
+      await GET(streamRequest('access_token=abc; refresh_token=xyz'))
 
-      const refreshResponse = {
-        ok: true,
-        headers: refreshHeaders,
-      }
+      expect(mockFetch).toHaveBeenCalledTimes(1)
+      expect(mockFetch).toHaveBeenCalledWith(STREAM_URL, expect.any(Object))
+    })
 
-      mockFetch.mockResolvedValueOnce(refreshResponse).mockResolvedValueOnce({
-        ok: true,
-        body: {
-          getReader: () => ({
-            read: jest.fn().mockResolvedValue({ done: true, value: undefined }),
-          }),
-        },
-      })
+    it('streams with an authorization header alone, without a refresh', async () => {
+      mockFetch.mockResolvedValueOnce(backendStream())
 
-      const request = new NextRequest(
-        'http://localhost:3000/api/notifications/stream',
-        {
-          headers,
-        },
+      const response = await GET(
+        streamRequest(undefined, { authorization: 'Bearer abc' }),
       )
 
-      await GET(request)
-
-      const streamCallHeaders = mockFetch.mock.calls[1][1].headers
-      expect(streamCallHeaders.get('cookie')).toContain(
-        'access_token=new_access_token',
-      )
+      expect(response.status).toBe(200)
+      expect(mockFetch).toHaveBeenCalledTimes(1)
+      const [, init] = mockFetch.mock.calls[0]
+      expect(init.headers.get('authorization')).toBe('Bearer abc')
     })
   })
 
-  describe('Header Forwarding', () => {
-    it('forwards authorization header', async () => {
-      const headers = new Headers()
-      headers.set('host', 'localhost:3000')
-      headers.set('authorization', 'Bearer test_token')
+  describe('Request forwarding', () => {
+    it('forwards the cookies, user agent, referer and SSE headers', async () => {
+      mockFetch.mockResolvedValueOnce(backendStream())
 
-      const mockReader = {
-        read: jest.fn().mockResolvedValue({ done: true, value: undefined }),
-      }
-
-      mockFetch.mockResolvedValue({
-        ok: true,
-        body: {
-          getReader: () => mockReader,
-        },
-      })
-
-      const request = new NextRequest(
-        'http://localhost:3000/api/notifications/stream',
-        {
-          headers,
-        },
+      await GET(
+        streamRequest('access_token=abc; refresh_token=xyz; theme=dark', {
+          'user-agent': 'Mozilla/5.0 Test',
+          referer: 'http://localhost:3000/dashboard',
+        }),
       )
 
-      await GET(request)
-
-      const callHeaders = mockFetch.mock.calls[0][1].headers
-      expect(callHeaders.get('authorization')).toBe('Bearer test_token')
-    })
-
-    it('forwards user-agent header', async () => {
-      const headers = new Headers()
-      headers.set('host', 'localhost:3000')
-      headers.set('user-agent', 'Mozilla/5.0 Test Browser')
-
-      const mockReader = {
-        read: jest.fn().mockResolvedValue({ done: true, value: undefined }),
-      }
-
-      mockFetch.mockResolvedValue({
-        ok: true,
-        body: {
-          getReader: () => mockReader,
-        },
-      })
-
-      const request = new NextRequest(
-        'http://localhost:3000/api/notifications/stream',
-        {
-          headers,
-        },
+      const [, init] = mockFetch.mock.calls[0]
+      expect(init.headers.get('cookie')).toBe(
+        'access_token=abc; refresh_token=xyz; theme=dark',
       )
-
-      await GET(request)
-
-      const callHeaders = mockFetch.mock.calls[0][1].headers
-      expect(callHeaders.get('user-agent')).toBe('Mozilla/5.0 Test Browser')
-    })
-
-    it('forwards referer header', async () => {
-      const headers = new Headers()
-      headers.set('host', 'localhost:3000')
-      headers.set('referer', 'http://localhost:3000/notifications')
-
-      const mockReader = {
-        read: jest.fn().mockResolvedValue({ done: true, value: undefined }),
-      }
-
-      mockFetch.mockResolvedValue({
-        ok: true,
-        body: {
-          getReader: () => mockReader,
-        },
-      })
-
-      const request = new NextRequest(
-        'http://localhost:3000/api/notifications/stream',
-        {
-          headers,
-        },
+      expect(init.headers.get('user-agent')).toBe('Mozilla/5.0 Test')
+      expect(init.headers.get('referer')).toBe(
+        'http://localhost:3000/dashboard',
       )
-
-      await GET(request)
-
-      const callHeaders = mockFetch.mock.calls[0][1].headers
-      expect(callHeaders.get('referer')).toBe(
-        'http://localhost:3000/notifications',
-      )
-    })
-
-    it('sets SSE-specific headers', async () => {
-      const headers = new Headers()
-      headers.set('host', 'localhost:3000')
-
-      const mockReader = {
-        read: jest.fn().mockResolvedValue({ done: true, value: undefined }),
-      }
-
-      mockFetch.mockResolvedValue({
-        ok: true,
-        body: {
-          getReader: () => mockReader,
-        },
-      })
-
-      const request = new NextRequest(
-        'http://localhost:3000/api/notifications/stream',
-        {
-          headers,
-        },
-      )
-
-      await GET(request)
-
-      const callHeaders = mockFetch.mock.calls[0][1].headers
-      expect(callHeaders.get('accept')).toBe('text/event-stream')
-      expect(callHeaders.get('cache-control')).toBe('no-cache')
-      expect(callHeaders.get('connection')).toBe('keep-alive')
+      expect(init.headers.get('accept')).toBe('text/event-stream')
+      expect(init.headers.get('cache-control')).toBe('no-cache')
+      expect(init.signal).toBeInstanceOf(AbortSignal)
     })
   })
 
-  describe('Response Headers', () => {
-    it('sets correct SSE response headers', async () => {
-      const headers = new Headers()
-      headers.set('host', 'localhost:3000')
-
-      const mockReader = {
-        read: jest.fn().mockResolvedValue({ done: true, value: undefined }),
-      }
-
-      mockFetch.mockResolvedValue({
-        ok: true,
-        body: {
-          getReader: () => mockReader,
-        },
-      })
-
-      const request = new NextRequest(
-        'http://localhost:3000/api/notifications/stream',
-        {
-          headers,
-        },
+  describe('Streaming', () => {
+    it('answers an accepted stream with SSE headers, then relays the backend events', async () => {
+      mockFetch.mockResolvedValueOnce(
+        backendStream(['data: {"type": "connected"}\n\n']),
       )
 
-      const response = await GET(request)
+      const response = await GET(streamRequest('access_token=abc'))
 
+      expect(response.status).toBe(200)
       expect(response.headers.get('Content-Type')).toBe(
         'text/event-stream; charset=utf-8',
       )
-      expect(response.headers.get('Cache-Control')).toContain('no-cache')
-      expect(response.headers.get('Cache-Control')).toContain('no-store')
-      expect(response.headers.get('Connection')).toBe('keep-alive')
+      expect(response.headers.get('Cache-Control')).toBe(
+        'no-cache, no-store, must-revalidate, no-transform',
+      )
       expect(response.headers.get('X-Accel-Buffering')).toBe('no')
-      expect(response.headers.get('X-Content-Type-Options')).toBe('nosniff')
+      expect(response.headers.get('Access-Control-Allow-Origin')).toBe('*')
+      expect(await bodyText(response)).toBe(
+        'data: {"type": "proxy_connected"}\n\ndata: {"type": "connected"}\n\n',
+      )
     })
 
-    it('sets CORS headers on successful response', async () => {
-      const headers = new Headers()
-      headers.set('host', 'localhost:3000')
+    it('answers 502 when the backend stream fails', async () => {
+      mockFetch.mockResolvedValueOnce({ ok: false, status: 500 })
 
-      const mockReader = {
-        read: jest.fn().mockResolvedValue({ done: true, value: undefined }),
-      }
+      const response = await GET(streamRequest('access_token=abc'))
 
-      mockFetch.mockResolvedValue({
-        ok: true,
-        body: {
-          getReader: () => mockReader,
-        },
+      expect(response.status).toBe(502)
+      expect(response.headers.get('content-type')).toBe('application/json')
+    })
+
+    it('answers 502 when the backend is unreachable', async () => {
+      const errSpy = jest.spyOn(console, 'error').mockImplementation(() => {})
+      const boom = new Error('connect ECONNREFUSED')
+      mockFetch.mockRejectedValueOnce(boom)
+
+      const response = await GET(streamRequest('access_token=abc'))
+
+      expect(response.status).toBe(502)
+      expect(errSpy).toHaveBeenCalledWith('SSE proxy error:', boom)
+    })
+
+    it('answers 502 quietly when the request was aborted', async () => {
+      const errSpy = jest.spyOn(console, 'error').mockImplementation(() => {})
+      const abortError = Object.assign(new Error('aborted'), {
+        name: 'AbortError',
       })
+      mockFetch.mockRejectedValueOnce(abortError)
 
-      const request = new NextRequest(
-        'http://localhost:3000/api/notifications/stream',
-        {
-          headers,
-        },
-      )
+      const response = await GET(streamRequest('access_token=abc'))
 
-      const response = await GET(request)
-
-      // CORS headers are included in successful streaming responses
-      if (response.status === 200) {
-        expect(response.headers.get('Access-Control-Allow-Origin')).toBe('*')
-        expect(response.headers.get('Access-Control-Allow-Headers')).toBe(
-          'Cache-Control',
-        )
-      }
-    })
-  })
-
-  describe('Error Handling', () => {
-    it('returns error response when unexpected error occurs', async () => {
-      const headers = new Headers()
-      headers.set('host', 'localhost:3000')
-
-      mockFetch.mockRejectedValue(new Error('Unexpected error'))
-
-      const request = new NextRequest(
-        'http://localhost:3000/api/notifications/stream',
-        {
-          headers,
-        },
-      )
-
-      const response = await GET(request)
-
-      // SSE routes return streaming response even on errors
-      expect(response.headers.get('content-type')).toContain(
-        'text/event-stream',
-      )
-      // Errors are sent via the SSE stream, not thrown
-      expect(response.status).toBe(200)
+      expect(response.status).toBe(502)
+      expect(errSpy).not.toHaveBeenCalled()
     })
 
-    it('handles backend not ok response', async () => {
-      const headers = new Headers()
-      headers.set('host', 'localhost:3000')
+    it('answers 502 when the backend sends no body', async () => {
+      mockFetch.mockResolvedValueOnce({ ok: true, status: 200, body: null })
 
-      mockFetch.mockResolvedValue({
-        ok: false,
-        status: 500,
+      const response = await GET(streamRequest('access_token=abc'))
+
+      expect(response.status).toBe(502)
+    })
+
+    it('does not log an idle-body timeout: the EventSource just reconnects', async () => {
+      const errSpy = jest.spyOn(console, 'error').mockImplementation(() => {})
+      const timeout = Object.assign(new TypeError('terminated'), {
+        cause: { code: 'UND_ERR_BODY_TIMEOUT' },
       })
-
-      const request = new NextRequest(
-        'http://localhost:3000/api/notifications/stream',
-        {
-          headers,
-        },
-      )
-
-      const response = await GET(request)
-
-      // Returns SSE response (may be 200 or 500 depending on when error occurs)
-      expect(response.headers.get('content-type')).toContain(
-        'text/event-stream',
-      )
-    })
-
-    it('handles missing response body', async () => {
-      const headers = new Headers()
-      headers.set('host', 'localhost:3000')
-
-      mockFetch.mockResolvedValue({
+      mockFetch.mockResolvedValueOnce({
         ok: true,
         status: 200,
-        body: null,
+        body: { getReader: () => ({ read: () => Promise.reject(timeout) }) },
       })
 
-      const request = new NextRequest(
-        'http://localhost:3000/api/notifications/stream',
-        {
-          headers,
-        },
-      )
+      await bodyText(await GET(streamRequest('access_token=abc')))
 
-      const response = await GET(request)
-
-      // Returns SSE response
-      expect(response.headers.get('content-type')).toContain(
-        'text/event-stream',
-      )
+      expect(errSpy).not.toHaveBeenCalled()
     })
 
-    it('handles stream read errors', async () => {
-      const headers = new Headers()
-      headers.set('host', 'localhost:3000')
-
-      // Create a reader that will error during read
-      const mockReader = {
-        read: jest
-          .fn()
-          .mockResolvedValueOnce({
-            done: false,
-            value: new TextEncoder().encode('data: test\n\n'),
-          })
-          .mockRejectedValueOnce(new Error('Stream read error')),
-      }
-
-      mockFetch.mockResolvedValue({
+    it('logs a genuine stream failure', async () => {
+      const errSpy = jest.spyOn(console, 'error').mockImplementation(() => {})
+      const boom = new Error('backend exploded')
+      mockFetch.mockResolvedValueOnce({
         ok: true,
-        body: {
-          getReader: () => mockReader,
-        },
+        status: 200,
+        body: { getReader: () => ({ read: () => Promise.reject(boom) }) },
       })
 
-      const request = new NextRequest(
-        'http://localhost:3000/api/notifications/stream',
-        {
-          headers,
-        },
-      )
+      await bodyText(await GET(streamRequest('access_token=abc')))
+
+      expect(errSpy).toHaveBeenCalledWith('SSE stream error:', boom)
+    })
+  })
+
+  describe('Client disconnect', () => {
+    /** A backend stream that stays open until its request is aborted. */
+    function openBackendStream(signal: AbortSignal) {
+      const read = () =>
+        new Promise((_resolve, reject) => {
+          signal.addEventListener('abort', () =>
+            reject(Object.assign(new Error('aborted'), { name: 'AbortError' })),
+          )
+        })
+      return { ok: true, status: 200, body: { getReader: () => ({ read }) } }
+    }
+
+    it('aborts the backend request when the browser goes away', async () => {
+      const browser = new AbortController()
+      let backendSignal: AbortSignal | undefined
+      mockFetch.mockImplementationOnce((_url: string, init: RequestInit) => {
+        backendSignal = init.signal as AbortSignal
+        return Promise.resolve(openBackendStream(backendSignal))
+      })
+      const request = streamRequest('access_token=abc')
+      // The test environment's Request ignores init.signal; Next.js sets
+      // it to the browser connection.
+      Object.defineProperty(request, 'signal', { value: browser.signal })
 
       const response = await GET(request)
+      expect(response.status).toBe(200)
+      expect(backendSignal!.aborted).toBe(false)
 
-      // Returns SSE response
-      expect(response.headers.get('content-type')).toContain(
-        'text/event-stream',
-      )
+      browser.abort()
+
+      expect(backendSignal!.aborted).toBe(true)
     })
 
-    // Note: Error logging tested via E2E - stream lifecycle not mockable
+    it('aborts the backend request when the response stream is cancelled', async () => {
+      const errSpy = jest.spyOn(console, 'error').mockImplementation(() => {})
+      let backendSignal: AbortSignal | undefined
+      mockFetch.mockImplementationOnce((_url: string, init: RequestInit) => {
+        backendSignal = init.signal as AbortSignal
+        return Promise.resolve(openBackendStream(backendSignal))
+      })
 
-    it('returns error response on AbortError', async () => {
-      const consoleErrorSpy = jest
-        .spyOn(console, 'error')
-        .mockImplementation(() => {})
-      const headers = new Headers()
-      headers.set('host', 'localhost:3000')
+      const response = await GET(streamRequest('access_token=abc'))
+      await response.body!.cancel()
 
-      const abortError = new Error('Request aborted')
-      abortError.name = 'AbortError'
-      mockFetch.mockRejectedValue(abortError)
-
-      const request = new NextRequest(
-        'http://localhost:3000/api/notifications/stream',
-        {
-          headers,
-        },
-      )
-
-      const response = await GET(request)
-
-      // SSE endpoints return streaming response
-      expect(response.headers.get('content-type')).toContain(
-        'text/event-stream',
-      )
-
-      consoleErrorSpy.mockRestore()
-    })
-
-    it('returns error response on BodyTimeout error', async () => {
-      const consoleErrorSpy = jest
-        .spyOn(console, 'error')
-        .mockImplementation(() => {})
-      const headers = new Headers()
-      headers.set('host', 'localhost:3000')
-
-      mockFetch.mockRejectedValue(new Error('BodyTimeout exceeded'))
-
-      const request = new NextRequest(
-        'http://localhost:3000/api/notifications/stream',
-        {
-          headers,
-        },
-      )
-
-      const response = await GET(request)
-
-      // SSE endpoints return streaming response
-      expect(response.headers.get('content-type')).toContain(
-        'text/event-stream',
-      )
-
-      consoleErrorSpy.mockRestore()
-    })
-
-    it('returns error headers on error response', async () => {
-      const headers = new Headers()
-      headers.set('host', 'localhost:3000')
-
-      mockFetch.mockRejectedValue(new Error('Test error'))
-
-      const request = new NextRequest(
-        'http://localhost:3000/api/notifications/stream',
-        {
-          headers,
-        },
-      )
-
-      const response = await GET(request)
-
-      expect(response.headers.get('Content-Type')).toBe(
-        'text/event-stream; charset=utf-8',
-      )
-      expect(response.headers.get('X-Accel-Buffering')).toBe('no')
+      expect(backendSignal!.aborted).toBe(true)
+      // A disconnect is not an error worth logging.
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(errSpy).not.toHaveBeenCalled()
     })
   })
 
@@ -962,7 +579,6 @@ describe('SSE Notification Stream Route - Business Logic', () => {
       expect(route.dynamic).toBe('force-dynamic')
     })
   })
-
   describe('Environment Variables', () => {
     it('uses API_URL environment variable when set', async () => {
       const originalEnv = process.env.API_URL
@@ -970,6 +586,7 @@ describe('SSE Notification Stream Route - Business Logic', () => {
 
       const headers = new Headers()
       headers.set('host', 'what-a-benger.net')
+      headers.set('cookie', 'access_token=test_token')
 
       const mockReader = {
         read: jest.fn().mockResolvedValue({ done: true, value: undefined }),

@@ -1,6 +1,8 @@
 """Auth: token refresh and logout handlers."""
 from datetime import datetime, timezone
 
+from fastapi.responses import JSONResponse
+
 from auth_module.auth_cookies import (
     clear_session_cookies,
     delete_session_cookie,
@@ -10,6 +12,25 @@ from auth_module.models import SessionResponse
 from services.rate_limiter import get_client_ip
 
 from ._common import *  # noqa: F401,F403  (binds _common.__all__ — the shared surface)
+
+
+def _refused_refresh(request: Request, status_code: int, detail) -> JSONResponse:
+    """A refused refresh that also deletes the refresh cookie, so the browser
+    stops presenting a token that can never work again (an open tab would
+    otherwise retry it on every reconnect). Returned rather than raised: a
+    raised HTTPException discards cookies set on the injected response."""
+    refused = JSONResponse(
+        status_code=status_code,
+        content={"detail": detail},
+        headers=(
+            {"WWW-Authenticate": "Bearer"}
+            if status_code == status.HTTP_401_UNAUTHORIZED
+            else None
+        ),
+    )
+    delete_session_cookie(refused, "refresh_token", request)
+    return refused
+
 
 @router.post("/refresh", response_model=SessionResponse)
 def refresh_token_endpoint(
@@ -42,17 +63,21 @@ def refresh_token_endpoint(
 
     # New access token, refresh token rotated (refresh_token is None when a
     # concurrent refresh already rotated the presented one).
-    token_response = refresh_access_token(
-        refresh_token=refresh_token, db=db, user_agent=user_agent, ip_address=ip_address
-    )
+    try:
+        token_response = refresh_access_token(
+            refresh_token=refresh_token, db=db, user_agent=user_agent, ip_address=ip_address
+        )
+    except HTTPException as exc:
+        if exc.status_code not in (
+            status.HTTP_401_UNAUTHORIZED,
+            status.HTTP_403_FORBIDDEN,
+        ):
+            raise
+        return _refused_refresh(request, exc.status_code, exc.detail)
 
     if not token_response:
-        # Clear invalid refresh token cookie
-        delete_session_cookie(response, "refresh_token", request)
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or expired refresh token",
-            headers={"WWW-Authenticate": "Bearer"},
+        return _refused_refresh(
+            request, status.HTTP_401_UNAUTHORIZED, "Invalid or expired refresh token"
         )
 
     # New access token cookie and the successor refresh token cookie
