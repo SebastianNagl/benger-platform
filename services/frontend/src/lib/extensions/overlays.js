@@ -11,9 +11,10 @@
  * Node directly, and src/lib/extensions/enabled.ts reads the same list. Two
  * places still name the overlays literally because they need static
  * specifiers: the import map in ./index.ts and the module declarations in
- * ./extended.d.ts. The parity test (__tests__/overlays.test.ts) fails when
- * they differ from this list, and the type of ./index.ts's import map
- * requires one entry per name here.
+ * ./extended.d.ts. The type of the import map requires one entry per name
+ * here, the type check requires a declaration for each specifier it imports,
+ * and __tests__/overlays.test.ts runs the loader to check that each name
+ * imports its own package.
  */
 const OVERLAYS = /** @type {const} */ ([
   { name: 'rubric', dir: 'benger-rubric-frontend', pkg: '@benger/rubric' },
