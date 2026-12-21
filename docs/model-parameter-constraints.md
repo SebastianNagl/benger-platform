@@ -386,6 +386,13 @@ A seed does not make an answer reproducible under parallel load: a server
 that batches requests can return different text for identical seeded
 requests.
 
+### Tool calls
+
+Custom models receive tool calls (the OpenAI `tools` field) unless the row
+declares `parameter_constraints.tools.supported: false`; such a model refuses
+a tool-calling turn before any request. Declare it for an endpoint that has no
+tool-call parser. See [tool calling](development/tool-calling.md).
+
 ### Reasoning switches of open-weight models
 
 A catalog model declares at most one reasoning knob in

@@ -26,6 +26,7 @@ from .base_service import (
     require_model_name,
 )
 from .request_capture import record_request
+from . import tool_calls
 from .provider_capabilities import model_supports_seed
 from .reasoning import chat_completion_reasoning
 from .response_validator import ResponseValidator
@@ -73,6 +74,8 @@ def retry_with_exponential_backoff(
 
 class GrokService(BaseAIService):
     """Service for handling xAI Grok API interactions"""
+
+    SUPPORTS_TOOL_CALLS = True
 
     # Display names of the catalog's Grok rows -> API ids. Any other name is
     # sent as given (``MODEL_MAPPING.get(name, name)``), so an id needs no
@@ -161,6 +164,10 @@ class GrokService(BaseAIService):
         model_name = require_model_name(model_name, "Grok")
         requested_seed = kwargs.get("seed", 42)
 
+        canned = self._tool_turn_preflight(model_name, max_tokens, temperature, kwargs)
+        if canned is not None:
+            return canned
+
         # E2E Test Mode: Return mock response
         if os.getenv("E2E_TEST_MODE") == "true":
             logger.info(f"E2E Test Mode: Returning mock response for {model_name}")
@@ -199,11 +206,12 @@ class GrokService(BaseAIService):
             api_model_name = self.MODEL_MAPPING.get(model_name, model_name)
 
             # Build messages list
+            tool_request = tool_calls.tool_request(kwargs)
             messages = []
             if system_prompt:
                 messages.append({"role": "system", "content": system_prompt})
             messages.append({"role": "user", "content": prompt})
-            messages.extend(continuation_turns(kwargs))
+            messages.extend(tool_calls.chat_continuation(tool_request, kwargs))
 
             # Prepare payload (OpenAI-compatible format). Phase 6.6 (#7):
             # only forward seed when this model accepts it.
@@ -216,6 +224,7 @@ class GrokService(BaseAIService):
             }
             if supports_seed_here:
                 payload["seed"] = requested_seed
+            payload.update(tool_calls.chat_tool_fields(tool_request))
 
             # Add reasoning_effort for grok-3-mini models
             reasoning_effort = kwargs.get("reasoning_effort")
@@ -249,8 +258,19 @@ class GrokService(BaseAIService):
 
             # Extract response text
             content = ""
+            tool_fields: Dict[str, Any] = {}
             if result.get("choices") and len(result["choices"]) > 0:
-                content = result["choices"][0]["message"]["content"].strip()
+                message = result["choices"][0]["message"]
+                if tool_request:
+                    # An answer that only calls tools has no content.
+                    content = (message.get("content") or "").strip()
+                    tool_fields = tool_calls.chat_response_fields(
+                        tool_request, content, message
+                    )
+                else:
+                    content = message["content"].strip()
+            elif tool_request:
+                tool_fields = tool_calls.response_fields(content, [])
             # grok-3-mini returns its reasoning in message.reasoning_content.
             reasoning = chat_completion_reasoning(result)
 
@@ -293,10 +313,12 @@ class GrokService(BaseAIService):
                     "seed": requested_seed if supports_seed_here else None,
                     "created_at": end_time.isoformat(),
                     **self.get_invocation_provenance(),
+                    **(tool_request.metadata() if tool_request else {}),
                 },
                 success=True,
                 error=None,
                 reasoning=reasoning,
+                **tool_fields,
             )
 
         except Exception as e:

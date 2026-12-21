@@ -22,6 +22,12 @@ _EXPORTS = {
     "UnsupportedAttachmentError": "attachments",
     "generate_with_attachments": "attachments",
     "service_supports_attachments": "attachments",
+    # Multi-turn tool calling (see tool_calls)
+    "Tool": "tool_calls",
+    "ToolError": "tool_calls",
+    "ToolLoopResult": "tool_calls",
+    "ToolCallsUnsupportedError": "tool_calls",
+    "run_tool_loop": "tool_calls",
     "OpenAIService": "openai_service",
     "AnthropicService": "anthropic_service",
     "GoogleService": "google_service",

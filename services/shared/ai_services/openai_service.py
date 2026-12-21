@@ -26,6 +26,7 @@ from .base_service import (
 from .call_deadline import CallTimeoutError, stream_time_limits, stream_timeout_message
 from .chat_stream import ChatCompletionStream, stream_error
 from .request_capture import record_request
+from . import tool_calls
 from .reasoning import (
     chat_message_reasoning,
     responses_api_reasoning,
@@ -179,6 +180,7 @@ _get_retry_history_snapshot = get_retry_history_snapshot
 
 class OpenAIService(BaseAIService):
     SUPPORTS_ATTACHMENTS = True
+    SUPPORTS_TOOL_CALLS = True
 
     def model_supports_attachments(self, model_name: str) -> bool:
         # Attachments are wired for Chat Completions only; the
@@ -402,6 +404,10 @@ class OpenAIService(BaseAIService):
         # alongside what was actually sent.
         requested_seed = kwargs.get("seed", 42)
 
+        canned = self._tool_turn_preflight(model_name, max_tokens, temperature, kwargs)
+        if canned is not None:
+            return canned
+
         # E2E Test Mode: Return mock response
         if os.getenv("E2E_TEST_MODE") == "true":
             logger.info(f"🧪 E2E Test Mode: Returning mock response for {model_name}")
@@ -476,6 +482,7 @@ class OpenAIService(BaseAIService):
         is_o_series = any(model_lower.startswith(prefix) for prefix in ["o1", "o3", "o4"])
 
         # Build API call parameters
+        tool_request = tool_calls.tool_request(kwargs)
         api_params = {
             "model": model_name,
             "messages": [
@@ -484,11 +491,12 @@ class OpenAIService(BaseAIService):
                     openai_chat_content(prompt, kwargs["attachments"])
                     if kwargs.get("attachments") else prompt
                 )},
-                *continuation_turns(kwargs),
+                *tool_calls.chat_continuation(tool_request, kwargs),
             ],
             "top_p": 1.0,
             "frequency_penalty": 0.0,
             "presence_penalty": 0.0,
+            **tool_calls.chat_tool_fields(tool_request),
         }
         # Phase 6.6 (#7): only forward seed when this specific model
         # accepts it. Per-model overrides in llm_models.yaml
@@ -564,6 +572,7 @@ class OpenAIService(BaseAIService):
         # OpenAI-compatible endpoint behind this client may still send
         # reasoning_content, which is stored beside the answer.
         reasoning = chat_message_reasoning(message)
+        tool_fields = tool_calls.chat_response_fields(tool_request, content, message)
 
         # Log the generation
         logger.info(f"🤖 OpenAI Generation: {model_name}")
@@ -625,10 +634,12 @@ class OpenAIService(BaseAIService):
                 "billed_organization_id": getattr(
                     self, "_invocation_organization_id", None
                 ),
+                **(tool_request.metadata() if tool_request else {}),
             },
             success=True,
             reasoning=reasoning,
             error=None,
+            **tool_fields,
         )
 
     def _generate_via_responses_api(
@@ -656,13 +667,20 @@ class OpenAIService(BaseAIService):
         """
         start_time = datetime.now()
 
-        turns = continuation_turns(kwargs)
+        tool_request = tool_calls.tool_request(kwargs)
+        turns = (
+            tool_calls.responses_turns(tool_request.turns)
+            if tool_request
+            else continuation_turns(kwargs)
+        )
         api_params: Dict[str, Any] = {
             "model": model_name,
-            # A continued conversation goes as a message list; a single
-            # prompt keeps the plain-string input.
+            # A continued conversation, or one with tools, goes as a
+            # message list; a single prompt keeps the plain-string input.
             "input": (
-                [{"role": "user", "content": prompt}, *turns] if turns else prompt
+                [{"role": "user", "content": prompt}, *turns]
+                if turns or tool_request
+                else prompt
             ),
             # max_output_tokens caps reasoning and visible answer
             # together: a call that spends it all on reasoning ends
@@ -671,6 +689,8 @@ class OpenAIService(BaseAIService):
         }
         if system_prompt:
             api_params["instructions"] = system_prompt
+        if tool_request:
+            api_params.update(tool_calls.responses_tool_fields(tool_request))
 
         # `*-pro` tiers enforce temperature=1.0 like every other
         # GPT-5/o-series model. Record the coercion the same way so
@@ -707,6 +727,14 @@ class OpenAIService(BaseAIService):
         # (reasoning.summary); BenGER does not request it, so this is
         # usually None. Stored as-is when the endpoint returns one.
         reasoning = responses_api_reasoning(getattr(response, "output", None))
+        tool_fields: Dict[str, Any] = {}
+        if tool_request:
+            output = getattr(response, "output", None)
+            tool_fields = tool_calls.response_fields(
+                content,
+                tool_calls.responses_tool_calls(output),
+                tool_calls.responses_provider_state(output),
+            )
 
         # Responses-API usage uses input_tokens/output_tokens; map to
         # legacy keys so downstream cost/aggregation code keeps working.
@@ -786,10 +814,12 @@ class OpenAIService(BaseAIService):
                 "billed_organization_id": getattr(
                     self, "_invocation_organization_id", None
                 ),
+                **(tool_request.metadata() if tool_request else {}),
             },
             success=True,
             reasoning=reasoning,
             error=None,
+            **tool_fields,
         )
 
     def generate_structured(

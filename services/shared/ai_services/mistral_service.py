@@ -24,6 +24,7 @@ from .base_service import (
     retry_provider_call,
 )
 from .request_capture import record_request
+from . import tool_calls
 from .reasoning import mistral_content
 from .provider_capabilities import model_supports_seed
 from .response_validator import ResponseValidator
@@ -76,6 +77,7 @@ class _ChatStream:
         self.finish_reason: Optional[str] = None
         self.usage: Any = None
         self._has_choices = False
+        self._tool_calls = tool_calls.ChatToolCallDeltas()
 
     def _append(self, kind: str, text: Any) -> None:
         if not isinstance(text, str) or not text:
@@ -96,6 +98,7 @@ class _ChatStream:
             if (_get(choice, "index") or 0) != 0:
                 continue
             self._has_choices = True
+            self._tool_calls.add(_get(_get(choice, "delta"), "tool_calls"))
             content = _get(_get(choice, "delta"), "content")
             if isinstance(content, str):
                 self._append("text", content)
@@ -134,7 +137,9 @@ class _ChatStream:
         choices = (
             [
                 SimpleNamespace(
-                    message=SimpleNamespace(content=content),
+                    message=SimpleNamespace(
+                        content=content, tool_calls=self._tool_calls.message_calls()
+                    ),
                     finish_reason=self.finish_reason,
                 )
             ]
@@ -146,6 +151,8 @@ class _ChatStream:
 
 class MistralService(BaseAIService):
     """Service for handling Mistral AI API interactions"""
+
+    SUPPORTS_TOOL_CALLS = True
 
     # Display names of the catalog's Mistral rows -> API ids. Any other name
     # is sent as given, so an id needs no entry. Devstral and Magistral were
@@ -244,6 +251,10 @@ class MistralService(BaseAIService):
         """
         requested_seed = kwargs.get("seed", 42)
 
+        canned = self._tool_turn_preflight(model_name, max_tokens, temperature, kwargs)
+        if canned is not None:
+            return canned
+
         # E2E Test Mode: Return mock response
         if os.getenv("E2E_TEST_MODE") == "true":
             logger.info(f"E2E Test Mode: Returning mock response for {model_name}")
@@ -302,11 +313,12 @@ class MistralService(BaseAIService):
         api_model_name = self.MODEL_MAPPING.get(model_name, model_name)
 
         # Build messages list
+        tool_request = tool_calls.tool_request(kwargs)
         messages = []
         if system_prompt:
             messages.append({"role": "system", "content": system_prompt})
         messages.append({"role": "user", "content": prompt})
-        messages.extend(continuation_turns(kwargs))
+        messages.extend(tool_calls.chat_continuation(tool_request, kwargs))
 
         # Build API call parameters. Mistral names the seed param
         # `random_seed`; the caller-facing name stays `seed`.
@@ -320,6 +332,7 @@ class MistralService(BaseAIService):
         }
         if supports_seed_here:
             api_params["random_seed"] = requested_seed
+        api_params.update(tool_calls.chat_tool_fields(tool_request))
 
         # Add prompt_mode for Magistral models (reasoning models)
         prompt_mode = kwargs.get("prompt_mode")
@@ -342,6 +355,9 @@ class MistralService(BaseAIService):
             else ("", None)
         )
         content = answer.strip()
+        tool_fields = tool_calls.chat_response_fields(
+            tool_request, content, response.choices[0].message if response.choices else {}
+        )
 
         # Get usage stats
         usage = response.usage if hasattr(response, 'usage') else None
@@ -384,10 +400,12 @@ class MistralService(BaseAIService):
                 "created_at": end_time.isoformat(),
                 "streamed": True,
                 **self.get_invocation_provenance(),
+                **(tool_request.metadata() if tool_request else {}),
             },
             success=True,
             error=None,
             reasoning=reasoning,
+            **tool_fields,
         )
 
     def generate_structured(

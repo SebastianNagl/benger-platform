@@ -369,6 +369,13 @@ class UserAwareAIService:
             supports_seed = not (
                 isinstance(seed_cfg, dict) and seed_cfg.get("supported") is False
             )
+            # Tool calls likewise go out unless the row declares them
+            # unsupported (an endpoint without a tool-call parser), so a
+            # tool-calling turn fails before a request the server rejects.
+            tools_cfg = constraints.get("tools")
+            supports_tools = not (
+                isinstance(tools_cfg, dict) and tools_cfg.get("supported") is False
+            )
 
             # Reasoning knob: the row's default_config.reasoning_config is the
             # SAME declaration the frontend reads to render the effort/budget
@@ -401,6 +408,7 @@ class UserAwareAIService:
                 reasoning_param=reasoning_param,
                 reasoning_default=reasoning_default,
                 timeout_s=custom_model_request_timeout(model),
+                supports_tools=supports_tools,
             )
             service._key_resolution_route = key_route
             service._provider_name = "custom"

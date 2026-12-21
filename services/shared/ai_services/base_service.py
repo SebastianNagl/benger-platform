@@ -717,6 +717,12 @@ class BaseAIService(ABC):
     Provides common functionality and interface for all AI services.
     """
 
+    #: Whether ``generate`` takes ``tools`` for a tool-calling turn (see
+    #: ``tool_calls``). A provider service that sets it maps the tools, the
+    #: tool choice and the tool turns of ``continuation`` onto its API and
+    #: answers with ``tool_calls`` and ``assistant_turn``.
+    SUPPORTS_TOOL_CALLS = False
+
     def __init__(self, api_key: Optional[str] = None):
         """
         Initialize the AI service with an API key.
@@ -790,6 +796,37 @@ class BaseAIService(ABC):
         raise NotImplementedError(
             f"{self.__class__.__name__} does not implement generate_structured()"
         )
+
+    def supports_tool_calls(self) -> bool:
+        """Whether this service can make tool calls (see ``tool_calls``)."""
+        return bool(self.SUPPORTS_TOOL_CALLS)
+
+    def _tool_turn_preflight(
+        self, model_name: Any, max_tokens: Any, temperature: Any, kwargs: Dict[str, Any]
+    ) -> Optional[Dict[str, Any]]:
+        """Check the tool request of a ``generate`` call before it is sent.
+
+        A call without ``tools`` passes (None). A malformed tool request
+        raises ValueError, a service that cannot make tool calls
+        ``ToolCallsUnsupportedError``: both are the caller's bug. In test
+        mode (``E2E_TEST_MODE``) a tool-calling turn returns its canned
+        reply (``tool_calls.canned_response``), so every provider's
+        ``generate`` returns it before its own mock.
+        """
+        from . import tool_calls
+
+        request = tool_calls.tool_request(kwargs)
+        if request is None:
+            return None
+        if not self.supports_tool_calls():
+            raise tool_calls.ToolCallsUnsupportedError(
+                f"{self.__class__.__name__} cannot make tool calls"
+            )
+        if tool_calls.is_test_mode():
+            return tool_calls.canned_response(
+                self, request, model_name, max_tokens, temperature
+            )
+        return None
 
     def get_invocation_provenance(self) -> Dict[str, Any]:
         """Phase 6.2 + 6.5: standard audit fields every provider's

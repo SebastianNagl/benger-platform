@@ -268,12 +268,15 @@ class TestParameterConstraintsValidation:
         {"max_tokens": {"max": "big"}},       # max must be numeric
         {"max_tokens": "8000"},               # max_tokens must be an object
         {"seed": True},                       # seed must be an object
+        {"tools": False},                     # tools must be an object
+        {"tools": {"supported": "no"}},       # supported must be a bool
     ]
 
     _WELL_FORMED = {
         "temperature": {"supported": False, "required_value": 1},
         "max_tokens": {"max": 8000, "default": 2000},
         "seed": {"supported": True},
+        "tools": {"supported": False},
         # Unknown key allowed (forward-compat).
         "some_future_key": {"whatever": 1},
     }
