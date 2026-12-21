@@ -2802,6 +2802,24 @@ def _tasks_upcoming_403(project, first_opening) -> HTTPException:
     )
 
 
+async def enforce_project_opened_async(db: AsyncSession, user, project) -> None:
+    """403 ``project_window_upcoming`` for a caller to whom nothing of
+    ``project`` opens yet: the rule of a locked list row. No task is
+    readable now, the caller cannot edit the project and holds no own
+    submission on it. ``window_start_at`` is when the first task opens.
+    """
+    if getattr(user, "is_superadmin", False):
+        return
+    if await get_started_project_ids_async(db, [project.id]):
+        return
+    if await check_user_can_edit_project_async(db, user, str(project.id)):
+        return
+    if await user_attempted_project_async(db, user.id, project.id):
+        return
+    openings = await get_first_openings_async(db, [project])
+    raise _tasks_upcoming_403(project, openings.get(str(project.id)))
+
+
 def enforce_tasks_read_window(
     db: Session,
     user,

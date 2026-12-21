@@ -3443,14 +3443,23 @@ entry instead of being left out.
     (`services.project_access.get_upcoming_org_project_ids_async`, the org
     exam arm of the participant grant before its window starts); their
     descriptions never match the search.
+  - `GET /api/projects/{id}` refuses such a project with the 403
+    `project_window_upcoming` (`window_start_at` is when its first task
+    opens), also for an org exam reached once it opens; editors,
+    superadmins and own submissions are exempt. Locked rows also keep
+    `is_archived`.
   - `GET /api/projects/{id}/my-tasks` rows carry `locked` and `opens_at` for
     a task whose effective window has not started (editors and own
     submissions exempt).
   - `services.project_access`: `get_upcoming_org_project_ids_async`,
-    `get_started_project_ids_async`, `get_first_openings_async`.
+    `get_started_project_ids_async`, `get_first_openings_async`,
+    `enforce_project_opened_async`.
   - Frontend: `@/components/shared/LockedBadge` (`LockedBadge` with
     `opensAt`, the warning badge with a lock and the opening date and time;
     `LOCKED_ENTRY_CLASS`, the class that greys a locked entry out),
     `formatOpeningTime(iso, locale)` in `@/utils/projectWindow`, and the
     catalog keys `shared.locked.*`. Overlay lists show content that opens
-    later with them.
+    later with them. `projectNotOpenYet(error)` in `@/lib/api/errors`,
+    `locked` from `useRouteProject` and
+    `@/components/projects/ProjectLockedCard` (catalog keys
+    `project.locked.*`) show a project page that has not opened yet.

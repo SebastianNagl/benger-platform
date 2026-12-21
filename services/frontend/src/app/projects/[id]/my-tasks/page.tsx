@@ -7,6 +7,7 @@
 
 'use client'
 
+import { ProjectLockedCard } from '@/components/projects/ProjectLockedCard'
 import { ProjectPageHeader } from '@/components/projects/ProjectPageHeader'
 import { Badge } from '@/components/shared/Badge'
 import { Button } from '@/components/shared/Button'
@@ -77,7 +78,11 @@ export default function MyTasksPage() {
   const { t, locale } = useI18n()
   // Only this URL's project, never the one the store still holds from
   // before (its title would show until the answer replaces it).
-  const { project: currentProject, notFound } = useRouteProject(projectId)
+  const {
+    project: currentProject,
+    notFound,
+    locked,
+  } = useRouteProject(projectId)
 
   // State
   const [tasks, setTasks] = useState<MyTask[]>([])
@@ -186,6 +191,10 @@ export default function MyTasksPage() {
       return <FlagIcon className="h-4 w-4 text-amber-500" />
     }
     return null
+  }
+
+  if (locked) {
+    return <ProjectLockedCard opensAt={locked.opensAt} />
   }
 
   if (notFound) {

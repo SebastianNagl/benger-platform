@@ -3,9 +3,10 @@
 A regular member sees a project, exam or deck whose access window has not
 started in the project list (``GET /api/projects/`` with
 ``include_locked=true``) as a locked row: id, title, type and ``opens_at``
-only. The project itself stays closed (detail and task endpoints answer as
-before), editors and own submissions are exempt, and nobody sees an entry
-they would not see once it opens. The my-tasks rows mark a task that has not
+only. The project itself stays closed: its detail answers 403
+``project_window_upcoming`` with the opening time, like its task endpoints.
+Editors and own submissions are exempt, and nobody sees an entry they would
+not see once it opens. The my-tasks rows mark a task that has not
 opened yet the same way.
 
 Real PostgreSQL: the async lane for the list, the sync lane for my-tasks.
@@ -215,9 +216,10 @@ async def test_org_exam_before_window_is_a_locked_row(async_test_db, async_test_
         assert row["can_edit"] is False
         assert row["window_end_at"] is None
 
-        # The exam itself stays closed, as before.
+        # The exam itself stays closed.
         r = await async_test_client.get(f"/api/projects/{exam.id}")
         assert r.status_code == 403, r.text
+        assert r.json()["detail"]["code"] == "project_window_upcoming"
         r = await async_test_client.get(f"/api/projects/{exam.id}/tasks")
         assert r.status_code == 403, r.text
 
@@ -289,6 +291,9 @@ async def test_editors_and_superadmins_get_the_full_row(async_test_db, async_tes
             row = (await _list(async_test_client))[exam.id]
             assert row["locked"] is False
             assert row["description"] == exam.description
+            r = await async_test_client.get(f"/api/projects/{exam.id}")
+            assert r.status_code == 200, r.text
+            assert r.json()["description"] == exam.description
 
 
 @pytest.mark.asyncio
@@ -314,6 +319,8 @@ async def test_own_submission_keeps_the_row_open(async_test_db, async_test_clien
         row = (await _list(async_test_client))[exam.id]
         assert row["locked"] is False
         assert row["access_tier"] == "attempted"
+        r = await async_test_client.get(f"/api/projects/{exam.id}")
+        assert r.status_code == 200, r.text
 
 
 @pytest.mark.asyncio
@@ -347,6 +354,72 @@ async def test_a_listed_project_before_its_window_is_locked(async_test_db, async
                 assert rows[p.id]["opens_at"] is not None
 
 
+def _assert_upcoming_refusal(r, opens_at):
+    assert r.status_code == 403, r.text
+    detail = r.json()["detail"]
+    assert detail["code"] == "project_window_upcoming"
+    assert "K kauft bei V" not in r.text
+    start = datetime.fromisoformat(detail["window_start_at"])
+    assert abs((start - opens_at).total_seconds()) < 1
+
+
+@pytest.mark.asyncio
+async def test_detail_of_a_locked_project_is_refused_with_its_opening(
+    async_test_db, async_test_client
+):
+    """The project behind a locked row cannot be opened by URL either: an
+    org member and a share member get the window refusal with the opening
+    time, the project's editor the detail."""
+    db = async_test_db
+    _org, owner, student, project = await _world(db, state="upcoming", kind=None)
+    shared = _new_project(owner, state="upcoming", private=True)
+    link = ProjectShareLink(
+        id=_uid(), token=uuid.uuid4().hex, project_id=shared.id,
+        created_by=owner.id, password_hash="x", is_listed=False,
+    )
+    sharer = _new_user()
+    await _add(db, shared, link, sharer, _new_task(shared, owner))
+    await _add(
+        db,
+        ProjectShareMember(
+            id=_uid(), share_link_id=link.id, project_id=shared.id,
+            user_id=sharer.id, attempts=0, gdpr_consent_at=_now(),
+            consent_version="1",
+        ),
+    )
+
+    with _as_user(student):
+        r = await async_test_client.get(f"/api/projects/{project.id}")
+        _assert_upcoming_refusal(r, project.window_start_at)
+    with _as_user(sharer):
+        r = await async_test_client.get(f"/api/projects/{shared.id}")
+        _assert_upcoming_refusal(r, shared.window_start_at)
+    with _as_user(owner):
+        for p in (project, shared):
+            r = await async_test_client.get(f"/api/projects/{p.id}")
+            assert r.status_code == 200, r.text
+            assert r.json()["description"] == p.description
+
+
+@pytest.mark.asyncio
+async def test_archived_locked_row_keeps_its_archive_flag(async_test_db, async_test_client):
+    """A locked row of an archived public project a visitor contributes to
+    stays in the archived view (the list filters on the flag)."""
+    db = async_test_db
+    owner, visitor = _new_user(), _new_user()
+    await _add(db, owner, visitor)
+    public = _new_project(owner, state="upcoming", kind=None)
+    public.is_public = True
+    public.public_role = "CONTRIBUTOR"
+    public.is_archived = True
+    await _add(db, public, _new_task(public, owner))
+
+    with _as_user(visitor):
+        row = (await _list(async_test_client, is_archived="true"))[public.id]
+        assert row["locked"] is True
+        assert row["is_archived"] is True
+
+
 @pytest.mark.asyncio
 async def test_own_task_windows_lock_until_the_first_task_opens(async_test_db, async_test_client):
     db = async_test_db
@@ -367,6 +440,8 @@ async def test_own_task_windows_lock_until_the_first_task_opens(async_test_db, a
         assert row["locked"] is True
         opens_at = datetime.fromisoformat(row["opens_at"].replace("Z", "+00:00"))
         assert abs((opens_at - first.window_start_at).total_seconds()) < 1
+        r = await async_test_client.get(f"/api/projects/{collection.id}")
+        _assert_upcoming_refusal(r, first.window_start_at)
 
     # A second exam that is open now opens the collection.
     await _add(db, _new_task(collection, owner, 2, own_window="open"))
@@ -374,6 +449,8 @@ async def test_own_task_windows_lock_until_the_first_task_opens(async_test_db, a
         row = (await _list(async_test_client))[collection.id]
         assert row["locked"] is False
         assert row["access_tier"] == "participant"
+        r = await async_test_client.get(f"/api/projects/{collection.id}")
+        assert r.status_code == 200, r.text
 
 
 @pytest.mark.asyncio

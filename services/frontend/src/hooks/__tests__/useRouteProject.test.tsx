@@ -11,16 +11,19 @@ import { useRouteProject } from '../useRouteProject'
 
 const mockFetchProject = jest.fn()
 let mockCurrentProject: { id: string; title: string } | null = null
+let mockLockedProject: { id: string; opensAt: string | null } | null = null
 jest.mock('@/stores/projectStore', () => ({
   useProjectStore: () => ({
     currentProject: mockCurrentProject,
     fetchProject: mockFetchProject,
+    lockedProject: mockLockedProject,
   }),
 }))
 
 beforeEach(() => {
   jest.clearAllMocks()
   mockCurrentProject = null
+  mockLockedProject = null
   mockFetchProject.mockReturnValue(new Promise(() => {}))
 })
 
@@ -28,7 +31,11 @@ describe('useRouteProject', () => {
   it('hides a different project held in the store and reads this one', () => {
     mockCurrentProject = { id: 'p-old', title: 'Vorher' }
     const { result } = renderHook(() => useRouteProject('p1'))
-    expect(result.current).toEqual({ project: null, notFound: false })
+    expect(result.current).toEqual({
+      project: null,
+      notFound: false,
+      locked: null,
+    })
     expect(mockFetchProject).toHaveBeenCalledWith('p1', { shared: true })
   })
 
@@ -64,9 +71,33 @@ describe('useRouteProject', () => {
     await waitFor(() => expect(result.current.notFound).toBe(true))
   })
 
+  it('reports a project refused as not open yet as locked, not "not found"', async () => {
+    mockLockedProject = { id: 'p1', opensAt: '2027-01-10T09:00:00Z' }
+    mockFetchProject.mockResolvedValue(null)
+    const { result } = renderHook(() => useRouteProject('p1'))
+    await waitFor(() =>
+      expect(result.current.locked).toEqual({
+        opensAt: '2027-01-10T09:00:00Z',
+      }),
+    )
+    expect(result.current.notFound).toBe(false)
+  })
+
+  it('does not take the lock of another project', async () => {
+    mockLockedProject = { id: 'p-other', opensAt: '2027-01-10T09:00:00Z' }
+    mockFetchProject.mockResolvedValue(null)
+    const { result } = renderHook(() => useRouteProject('p1'))
+    await waitFor(() => expect(result.current.notFound).toBe(true))
+    expect(result.current.locked).toBeNull()
+  })
+
   it('reads nothing without an id', () => {
     const { result } = renderHook(() => useRouteProject(null))
-    expect(result.current).toEqual({ project: null, notFound: false })
+    expect(result.current).toEqual({
+      project: null,
+      notFound: false,
+      locked: null,
+    })
     expect(mockFetchProject).not.toHaveBeenCalled()
   })
 })

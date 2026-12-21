@@ -947,6 +947,11 @@
     "loading": "Projekt wird geladen...",
     "notFound": "Projekt nicht gefunden",
     "notFoundDescription": "Das gesuchte Projekt existiert nicht oder du hast keinen Zugriff darauf.",
+    "locked": {
+      "title": "Noch nicht geöffnet",
+      "opensAt": "Dieses Projekt öffnet am {date}.",
+      "notOpenYet": "Dieses Projekt ist noch nicht geöffnet."
+    },
     "backToProjects": "Zurück zu Projekten",
     "deleteConfirmTitle": "Projekt löschen",
     "deleteConfirmMessage": "Bist du sicher, dass du dieses Projekt löschen möchtest? Es wird für alle ausgeblendet:",

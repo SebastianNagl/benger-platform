@@ -947,6 +947,11 @@
     "loading": "Loading project...",
     "notFound": "Project not found",
     "notFoundDescription": "The project you're looking for doesn't exist or you don't have access to it.",
+    "locked": {
+      "title": "Not open yet",
+      "opensAt": "This project opens on {date}.",
+      "notOpenYet": "This project is not open yet."
+    },
     "backToProjects": "Back to Projects",
     "deleteConfirmTitle": "Delete Project",
     "deleteConfirmMessage": "Are you sure you want to delete this project? It will be hidden from everyone:",

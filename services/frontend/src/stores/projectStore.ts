@@ -6,7 +6,7 @@
  */
 
 import { toast } from '@/components/shared/Toast'
-import { isExamNotReadyError } from '@/lib/api/errors'
+import { isExamNotReadyError, projectNotOpenYet } from '@/lib/api/errors'
 import { projectsAPI } from '@/lib/api/projects'
 import { repeatedImport } from '@/lib/import/repeatedImport'
 import { logger } from '@/lib/utils/logger'
@@ -59,6 +59,10 @@ interface ProjectStore {
   // `exam_not_ready` (a participant of an exam not released yet), else null.
   // The labeling page shows a notice for it instead of "no tasks".
   examNotReadyProjectId: string | null
+  // The project the last project read was refused for because it has not
+  // opened to the viewer yet (403 `project_window_upcoming`), with when it
+  // opens, else null. Its pages show when it opens instead of "not found".
+  lockedProject: { id: string; opensAt: string | null } | null
   // Tasks the user annotated, from the last /next answer that had no task
   // left for them (else null): 0 means they were given no work, not done.
   nextTaskUserCompleted: number | null
@@ -168,6 +172,7 @@ export const useProjectStore = create<ProjectStore>()(
       // Annotation completion
       allTasksCompleted: false,
       examNotReadyProjectId: null,
+      lockedProject: null,
       nextTaskUserCompleted: null,
       currentPage: 1,
       pageSize: 50,
@@ -292,6 +297,7 @@ export const useProjectStore = create<ProjectStore>()(
                 projects: updatedProjects,
                 currentProject: project,
                 loading: false,
+                lockedProject: null,
                 // Clear task cycle when switching projects
                 taskCycle: [],
                 currentTaskIndex: 0,
@@ -304,7 +310,12 @@ export const useProjectStore = create<ProjectStore>()(
                 ? error.message
                 : t('store.project.fetchOneFailed')
             if (!isLatest()) return null
-            set({ error: message, loading: false })
+            const notOpen = projectNotOpenYet(error)
+            set({
+              error: message,
+              loading: false,
+              lockedProject: notOpen ? { id: projectId, ...notOpen } : null,
+            })
             // A project the viewer may not see (403) or that does not exist
             // (404): the page says so in its own words ("project not
             // found"), so no toast repeats the API's English reason.

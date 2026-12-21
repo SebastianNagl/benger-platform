@@ -78,6 +78,7 @@ from routers.projects.helpers import (
 from services.project_access import (
     check_user_can_edit_project_async,
     check_user_can_manage_shares_async,
+    enforce_project_opened_async,
     get_accessible_project_ids_async,
     get_attempted_project_ids_async,
     get_effective_project_role_async,
@@ -799,6 +800,7 @@ def _locked_project_response(project, opens_at) -> ProjectResponse:
     """The list row of a project that has not opened to the caller yet.
 
     Only what a locked entry shows: the id, title, type (kind and icon),
+    whether it is archived (the list's archive filter),
     when it opens and its creation time (the list's order). No description,
     counts, organizations, creator or settings, so the row tells nothing the
     caller could not see once it opens beyond that it will open.
@@ -810,6 +812,7 @@ def _locked_project_response(project, opens_at) -> ProjectResponse:
         created_at=project.created_at,
         kind=getattr(project, "kind", None),
         icon=getattr(project, "icon", None),
+        is_archived=bool(project.is_archived),
         locked=True,
         opens_at=opens_at,
     )
@@ -959,8 +962,12 @@ async def get_project(
     tier = await get_project_access_tier_async(
         db, current_user, project_id, project=project
     )
-    if tier is None:
+    if tier is None and str(project.id) not in await get_upcoming_org_project_ids_async(
+        db, current_user.id
+    ):
         raise HTTPException(status_code=403, detail="Access denied")
+    # A project listed as a locked row does not open by URL either.
+    await enforce_project_opened_async(db, current_user, project)
 
     # Build response with enriched fields
     response = ProjectResponse.from_orm(project)

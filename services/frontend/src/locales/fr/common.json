@@ -947,6 +947,11 @@
     "loading": "Chargement du projet...",
     "notFound": "Projet introuvable",
     "notFoundDescription": "Le projet recherché n'existe pas ou vous n'y avez pas accès.",
+    "locked": {
+      "title": "Pas encore ouvert",
+      "opensAt": "Ce projet ouvre le {date}.",
+      "notOpenYet": "Ce projet n'est pas encore ouvert."
+    },
     "backToProjects": "Retour aux projets",
     "deleteConfirmTitle": "Supprimer le projet",
     "deleteConfirmMessage": "Voulez-vous vraiment supprimer ce projet ? Il sera masqué pour tout le monde :",

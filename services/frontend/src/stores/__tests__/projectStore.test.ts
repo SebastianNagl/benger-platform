@@ -664,6 +664,45 @@ describe('ProjectStore', () => {
       },
     )
 
+    it('remembers when a project that has not opened yet opens', async () => {
+      mockProjectsAPI.get.mockRejectedValue(
+        Object.assign(new Error('This project is not open yet.'), {
+          response: {
+            status: 403,
+            data: {
+              detail: {
+                code: 'project_window_upcoming',
+                message: 'This project is not open yet.',
+                window_start_at: '2027-01-10T09:00:00+00:00',
+                window_end_at: null,
+              },
+            },
+          },
+        }),
+      )
+
+      await act(async () => {
+        await useProjectStore.getState().fetchProject('later')
+      })
+
+      expect(useProjectStore.getState().lockedProject).toEqual({
+        id: 'later',
+        opensAt: '2027-01-10T09:00:00+00:00',
+      })
+      expect(toast.error).not.toHaveBeenCalled()
+
+      // Any other refusal, or a successful read, forgets it.
+      mockProjectsAPI.get.mockRejectedValue(
+        Object.assign(new Error('Access denied'), {
+          response: { status: 403, data: { detail: 'Access denied' } },
+        }),
+      )
+      await act(async () => {
+        await useProjectStore.getState().fetchProject('denied')
+      })
+      expect(useProjectStore.getState().lockedProject).toBeNull()
+    })
+
     it('still toasts other failures', async () => {
       mockProjectsAPI.get.mockRejectedValue(
         Object.assign(new Error('Server error'), {

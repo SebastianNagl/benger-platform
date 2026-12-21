@@ -56,6 +56,7 @@ import { ProjectAccessWindowSection } from '@/components/projects/ProjectAccessW
 import { ProjectBillingCard } from '@/components/projects/ProjectBillingCard'
 import { ProjectBreadcrumb } from '@/components/projects/ProjectBreadcrumb'
 import { ProjectKindSection } from '@/components/projects/ProjectKindSection'
+import { ProjectLockedCard } from '@/components/projects/ProjectLockedCard'
 import { ProjectMetadataCard } from '@/components/projects/ProjectMetadataCard'
 import { ProjectPermissionsPanel } from '@/components/projects/ProjectPermissionsPanel'
 import { projectSectionVisible } from '@/components/projects/projectSections'
@@ -236,7 +237,11 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
   // Only the project this URL names: the store may still hold the one
   // opened before, whose title, gates and quick actions must not show here
   // until the answer swaps them. Fetched on every visit (fresh counts).
-  const { project: currentProject, notFound } = useRouteProject(projectId, {
+  const {
+    project: currentProject,
+    notFound,
+    locked,
+  } = useRouteProject(projectId, {
     refresh: true,
   })
   // The page's first frame already shows flag-gated parts (the Evaluations
@@ -2054,7 +2059,7 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
   // are all known before anything shows.
   if (
     !projectId ||
-    (!currentProject && !notFound) ||
+    (!currentProject && !notFound && !locked) ||
     (currentProject &&
       (!flagsReady ||
         nextCheckedFor !== projectId ||
@@ -2067,6 +2072,10 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
         <AppLoadingScreen label={t('project.loading')} covering={false} />
       </div>
     )
+  }
+
+  if (locked) {
+    return <ProjectLockedCard opensAt={locked.opensAt} />
   }
 
   if (!currentProject) {
