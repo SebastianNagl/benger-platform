@@ -73,7 +73,6 @@ from system_profile import thinking_flag
 from .base_service import (
     BaseAIService,
     RetryableUpstreamError,
-    continuation_turns,
     derive_refusal,
     derive_truncated,
 )
@@ -88,6 +87,7 @@ from .chat_stream import ChatCompletionStream
 from .deepinfra_service import async_retry_with_exponential_backoff
 from .reasoning import chat_completion_reasoning, with_reasoning_tokens
 from .request_capture import record_request
+from . import tool_calls
 from .response_validator import ResponseValidator
 
 logger = logging.getLogger(__name__)
@@ -221,6 +221,10 @@ def custom_model_request_timeout(model: Any) -> int:
 class OpenAICompatibleService(BaseAIService):
     """Client for a user-registered OpenAI-compatible endpoint."""
 
+    #: Tools go out as the OpenAI ``tools`` field, which vLLM, SGLang and
+    #: llama.cpp take (vLLM with --enable-auto-tool-choice).
+    SUPPORTS_TOOL_CALLS = True
+
     def __init__(
         self,
         base_url: str,
@@ -330,6 +334,10 @@ class OpenAICompatibleService(BaseAIService):
     ) -> Dict[str, Any]:
         api_model_name = self._resolve_model(model_name)
 
+        canned = self._tool_turn_preflight(api_model_name, max_tokens, temperature, kwargs)
+        if canned is not None:
+            return canned
+
         # E2E Test Mode: mock response, same shape as the real providers
         if os.getenv("E2E_TEST_MODE") == "true":
             logger.info(f"🧪 E2E Test Mode: mock custom-model response for {api_model_name}")
@@ -438,17 +446,19 @@ class OpenAICompatibleService(BaseAIService):
         silence_s, total_s = self._time_limits()
         start_time = datetime.now()
 
+        tool_request = tool_calls.tool_request(kwargs)
         payload = {
             "model": api_model_name,
             "messages": [
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": prompt},
-                *continuation_turns(kwargs),
+                *tool_calls.chat_continuation(tool_request, kwargs),
             ],
             "max_tokens": max_tokens,
             "temperature": temperature,
             "stream": True,
             "stream_options": {"include_usage": True},
+            **tool_calls.chat_tool_fields(tool_request),
         }
         if self.supports_seed:
             payload["seed"] = requested_seed
@@ -492,6 +502,11 @@ class OpenAICompatibleService(BaseAIService):
         # beside the answer in message.reasoning / reasoning_content. It is
         # stored as its own field and never replaces an empty answer.
         reasoning = chat_completion_reasoning(result)
+        tool_fields = tool_calls.chat_response_fields(
+            tool_request,
+            response_text,
+            result["choices"][0]["message"] if result.get("choices") else {},
+        )
 
         usage = result.get("usage") or {}
         usage_source = None
@@ -547,10 +562,12 @@ class OpenAICompatibleService(BaseAIService):
                 **reasoning_sent,
                 "created_at": end_time.isoformat(),
                 **self.get_invocation_provenance(),
+                **(tool_request.metadata() if tool_request else {}),
             },
             success=True,
             error=None,
             reasoning=reasoning,
+            **tool_fields,
         )
 
     async def _send(

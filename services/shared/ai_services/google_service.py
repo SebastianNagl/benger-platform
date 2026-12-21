@@ -24,6 +24,7 @@ from .base_service import (
     retry_provider_call,
 )
 from .request_capture import record_request
+from . import tool_calls
 from .reasoning import google_thoughts, with_reasoning_tokens
 from .provider_capabilities import calculate_cost
 from .response_validator import ResponseValidator
@@ -70,6 +71,34 @@ def _conversation_contents(first: Any, turns: list) -> Any:
             }
         )
     return contents
+
+
+def _tool_conversation_contents(first: Any, request: "tool_calls.ToolRequest") -> list:
+    """``contents`` of a tool-calling turn: the first prompt as a user
+    content, then the tool conversation (``tool_calls.google_turns``)."""
+    first_parts = first if isinstance(first, list) else [first]
+    return [
+        {
+            "role": "user",
+            "parts": [{"text": p} if isinstance(p, str) else p for p in first_parts],
+        },
+        *tool_calls.google_turns(request.turns),
+    ]
+
+
+def _tool_config_fields(request: Optional["tool_calls.ToolRequest"]) -> Dict[str, Any]:
+    """The ``GenerateContentConfig`` fields of a tool-calling turn: the
+    function declarations and the calling mode (none for a plain call)."""
+    if request is None:
+        return {}
+    return {
+        "tools": [
+            {"function_declarations": tool_calls.google_function_declarations(request)}
+        ],
+        "tool_config": {
+            "function_calling_config": tool_calls.google_function_calling_mode(request)
+        },
+    }
 
 
 def _is_text_part(part: Any) -> bool:
@@ -165,6 +194,7 @@ def _thinking_config(thinking_budget: int) -> "types.ThinkingConfig":
 
 class GoogleService(BaseAIService):
     SUPPORTS_ATTACHMENTS = True
+    SUPPORTS_TOOL_CALLS = True
     """Service for handling Google Gemini API interactions using the new google.genai SDK"""
 
     def __init__(self, api_key: Optional[str] = None):
@@ -265,6 +295,9 @@ class GoogleService(BaseAIService):
             Dict with response data including content, metadata, and usage stats
         """
         model_name = require_model_name(model_name, "Google")
+        canned = self._tool_turn_preflight(model_name, max_tokens, temperature, kwargs)
+        if canned is not None:
+            return canned
         # E2E Test Mode: Return mock response
         if os.getenv("E2E_TEST_MODE") == "true":
             logger.info(
@@ -365,12 +398,14 @@ class GoogleService(BaseAIService):
             logger.info(f"🧠 Configured thinking_budget={thinking_budget} for {model_name}")
 
         # Configure generation settings using new SDK types
+        tool_request = tool_calls.tool_request(kwargs)
         config = types.GenerateContentConfig(
             max_output_tokens=max_tokens,
             temperature=temperature,
             system_instruction=system_prompt if system_prompt else None,
             safety_settings=safety_settings,
             thinking_config=thinking_config,
+            **_tool_config_fields(tool_request),
         )
 
         # Log exact API request for debugging
@@ -382,10 +417,18 @@ class GoogleService(BaseAIService):
         # Make Google Gemini API call using new client-based approach
         api_params = {
             "model": model_name,
-            "contents": _conversation_contents(
-                google_contents(prompt, kwargs["attachments"])
-                if kwargs.get("attachments") else prompt,
-                continuation_turns(kwargs),
+            "contents": (
+                _tool_conversation_contents(
+                    google_contents(prompt, kwargs["attachments"])
+                    if kwargs.get("attachments") else prompt,
+                    tool_request,
+                )
+                if tool_request
+                else _conversation_contents(
+                    google_contents(prompt, kwargs["attachments"])
+                    if kwargs.get("attachments") else prompt,
+                    continuation_turns(kwargs),
+                )
             ),
             "config": config,
         }
@@ -461,8 +504,24 @@ class GoogleService(BaseAIService):
                     logger.error(f"❌ {error_msg}")
                     raise ValueError(error_msg)
 
-        # Fallback to .text property if direct extraction failed
-        if not response_text and hasattr(response, 'text') and response.text:
+        tool_fields: Dict[str, Any] = {}
+        if tool_request:
+            candidates = getattr(response, "candidates", None) or []
+            content = getattr(candidates[0], "content", None) if candidates else None
+            parts = getattr(content, "parts", None) or []
+            calls = tool_calls.google_tool_calls(parts)
+            tool_fields = tool_calls.response_fields(
+                response_text, calls, tool_calls.google_provider_state(parts, calls)
+            )
+
+        # Fallback to .text property if direct extraction failed (an answer
+        # that only calls functions has no text)
+        if (
+            not response_text
+            and not tool_fields.get("tool_calls")
+            and hasattr(response, 'text')
+            and response.text
+        ):
             response_text = response.text
             logger.info(
                 f"🔍 Used response.text fallback, length: {len(response_text)}")
@@ -496,7 +555,7 @@ class GoogleService(BaseAIService):
         logger.info(f"💰 Cost: ~${cost_usd:.4f}")
         logger.info(f"⏱️ Response time: {response_time_ms}ms")
 
-        if not response_text.strip():
+        if not response_text.strip() and not tool_fields.get("tool_calls"):
             return self._create_response_dict(
                 content="",
                 model=model_name,
@@ -558,10 +617,12 @@ class GoogleService(BaseAIService):
                 "created_at": end_time.isoformat(),
                 "streamed": True,
                 **self.get_invocation_provenance(),
+                **(tool_request.metadata() if tool_request else {}),
             },
             success=True,
             error=None,
             reasoning=reasoning,
+            **tool_fields,
         )
 
     def generate_structured(

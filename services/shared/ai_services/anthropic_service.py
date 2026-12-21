@@ -23,6 +23,7 @@ from .base_service import (
     retry_provider_call,
 )
 from .request_capture import record_request
+from . import tool_calls
 from .reasoning import thinking_blocks
 from .provider_capabilities import calculate_cost
 from .sdk_stream import CONNECT_TIMEOUT_SECONDS, read_stream
@@ -78,6 +79,7 @@ def _extract_text(content_blocks) -> str:
 
 class AnthropicService(BaseAIService):
     SUPPORTS_ATTACHMENTS = True
+    SUPPORTS_TOOL_CALLS = True
     """Service for handling Anthropic Claude API interactions"""
 
     def __init__(self, api_key: Optional[str] = None):
@@ -170,6 +172,9 @@ class AnthropicService(BaseAIService):
             Dict with response data including content, metadata, and usage stats
         """
         model_name = require_model_name(model_name, "Anthropic")
+        canned = self._tool_turn_preflight(model_name, max_tokens, temperature, kwargs)
+        if canned is not None:
+            return canned
         # E2E Test Mode: Return mock response
         if os.getenv("E2E_TEST_MODE") == "true":
             logger.info(f"🧪 E2E Test Mode: Returning mock response for {model_name}")
@@ -228,6 +233,7 @@ class AnthropicService(BaseAIService):
         start_time = datetime.now()
 
         # Build API call parameters
+        tool_request = tool_calls.tool_request(kwargs)
         api_params = {
             "model": model_name,
             "max_tokens": max_tokens,
@@ -240,8 +246,13 @@ class AnthropicService(BaseAIService):
             "messages": [{"role": "user", "content": (
                 anthropic_content(prompt, kwargs["attachments"])
                 if kwargs.get("attachments") else prompt
-            )}, *continuation_turns(kwargs)],
+            )}, *(
+                tool_calls.anthropic_turns(tool_request.turns)
+                if tool_request else continuation_turns(kwargs)
+            )],
         }
+        if tool_request:
+            api_params.update(tool_calls.anthropic_tool_fields(tool_request))
 
         # Check if model supports extended thinking (Claude 3.7+, Claude 4+)
         model_lower = model_name.lower()
@@ -268,6 +279,14 @@ class AnthropicService(BaseAIService):
         # Thinking blocks (extended / adaptive thinking) stay out of the
         # answer and are stored beside it.
         reasoning = thinking_blocks(response.content)
+        tool_fields: Dict[str, Any] = {}
+        if tool_request:
+            calls = tool_calls.anthropic_tool_calls(response.content)
+            tool_fields = tool_calls.response_fields(
+                response_text,
+                calls,
+                tool_calls.anthropic_provider_state(response.content) if calls else None,
+            )
 
         # Calculate token usage
         input_tokens = response.usage.input_tokens if hasattr(response, "usage") else 0
@@ -313,10 +332,12 @@ class AnthropicService(BaseAIService):
                 "created_at": end_time.isoformat(),
                 "streamed": True,
                 **self.get_invocation_provenance(),
+                **(tool_request.metadata() if tool_request else {}),
             },
             success=True,
             error=None,
             reasoning=reasoning,
+            **tool_fields,
         )
 
     def generate_structured(

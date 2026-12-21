@@ -3416,7 +3416,23 @@ sheets sit.
     `project-editor-actions` and `project-solver-actions` use the same
     function to follow the switches.
 
-2.132 (2026-12-21): content that has not opened yet is listed as a locked
+2.132 (2026-12-21): multi-turn tool calling in the model services, so an
+overlay can let a model call tools through the services it resolves with
+`user_aware_ai_service` (keys, billing, retries, request capture, job
+deadline and test mode as for every other call).
+  - `generate(..., tools=[...], tool_choice=..., continuation=[...])` on
+    every provider service (OpenAI incl. the Responses API, Anthropic,
+    Gemini, DeepInfra, xAI, Mistral, Cohere, custom endpoints): one turn per
+    call, answered with `tool_calls` and `assistant_turn`; `continuation`
+    takes `tool` turns and assistant turns with `tool_calls`. A call without
+    `tools` is unchanged.
+  - `ai_services.tool_calls`: `run_tool_loop`, `Tool`, `ToolError`,
+    `ToolLoopResult`, `tool_request` and
+    `CANNED_ANSWER` (the test mode's final answer);
+    `BaseAIService.supports_tool_calls()`.
+  - See `docs/development/tool-calling.md`.
+
+2.133 (2026-12-21): content that has not opened yet is listed as a locked
 entry instead of being left out.
   - `GET /api/projects/` rows carry `locked` and `opens_at`. A row nothing
     of which opens to the caller yet (no task readable now, the caller can

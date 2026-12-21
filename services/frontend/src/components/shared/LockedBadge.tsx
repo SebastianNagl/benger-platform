@@ -3,7 +3,8 @@
  * the viewer later. A warning Badge with a lock and the opening date and
  * time in the viewer's language and time zone ("Opens 22 Dec 2026, 09:00"),
  * with the full sentence as tooltip and for screen readers. Lists show the
- * entry itself greyed out and not linked (see `lockedEntryProps`).
+ * entry itself greyed out and not linked (`LOCKED_ENTRY_CLASS`, plus
+ * `aria-disabled` and no click handler or link).
  */
 
 'use client'
