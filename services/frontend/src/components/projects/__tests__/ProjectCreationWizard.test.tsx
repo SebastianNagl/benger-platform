@@ -781,9 +781,9 @@ describe('ProjectCreationWizard', () => {
 
       expect(screen.getByText('Question Answering')).toBeInTheDocument()
       expect(screen.getByText('Multiple Choice Question')).toBeInTheDocument()
-      // 'Exam Solving' (Klausurlösung) is registered by benger-extended via
-      // registerWizardTemplate at runtime; not present in the public wizard.
-      expect(screen.queryByText('Exam Solving')).not.toBeInTheDocument()
+      // The exam template is a platform template (core 2.132), offered
+      // after the generic ones.
+      expect(screen.getByText('Exam Solving')).toBeInTheDocument()
       expect(screen.getByText('Span Annotation')).toBeInTheDocument()
     })
 

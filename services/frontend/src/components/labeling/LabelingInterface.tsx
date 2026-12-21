@@ -6,6 +6,7 @@
  */
 
 import { ServerDraftSyncWarning } from '@/components/labeling/ServerDraftSyncWarning'
+import { LegalMarkdownProvider } from '@/components/labeling/annotations/LegalMarkdownContext'
 import { ExamNotReadyNotice } from '@/components/projects/ExamNotReadyNotice'
 import {
   BeforeTaskQuestionnaireError,
@@ -76,12 +77,14 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
   // Exam tools (calculator, calendar, law texts, ...) are an extended
   // feature; null in the community edition.
   const ExamToolDock = useSlot('ExamToolDock')
-  // Wraps the labeling interface so the Klausurlösung Angabe / Notizen /
-  // Gliederung / Loesung input components see a real LegalMarkdownContext
-  // (heading sync, modal navigation). Falls back to React.Fragment in
-  // community edition where the extended package isn't loaded.
-  const LegalMarkdownProvider = useSlot('LegalMarkdownProvider')
-  const AnnotationContextWrapper = LegalMarkdownProvider ?? React.Fragment
+  // Wraps the labeling interface so the exam answer inputs (Angabe /
+  // Notizen / Gliederung / Loesung) see a real LegalMarkdownContext (heading
+  // sync, modal navigation); without one, each input's effect would close
+  // its modal on the render that opens it. An overlay that ships its own
+  // inputs fills the slot with its provider; otherwise the platform's.
+  const OverlayLegalMarkdownProvider = useSlot('LegalMarkdownProvider')
+  const AnnotationContextWrapper =
+    OverlayLegalMarkdownProvider ?? LegalMarkdownProvider
   const {
     currentProject,
     currentTask,

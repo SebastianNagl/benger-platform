@@ -6059,7 +6059,8 @@
     "loesung": {
       "create": "Lösung anlegen",
       "view": "Lösung ansehen",
-      "edit": "Lösung bearbeiten"
+      "edit": "Lösung bearbeiten",
+      "placeholder": "Schreibe deine Lösung..."
     },
     "checkpoints": {
       "restoreTitle": "Zwischenstand wiederherstellen",
@@ -6290,7 +6291,16 @@
     "examNotReady": {
       "description": "Diese Klausur ist noch nicht freigegeben, weil ihr noch ein Bewertungsbogen fehlt."
     },
-    "textAreaPlaceholder": "Deine Antwort ..."
+    "textAreaPlaceholder": "Deine Antwort ...",
+    "legalOutline": {
+      "invalidPrefix": "Ungültiges Präfix „{prefix}“ in Zeile {line}",
+      "missingParent": "Zeile {line}: „{prefix}“ benötigt eine übergeordnete Ebene ({expected})"
+    },
+    "examFields": {
+      "angabe": "Angabe",
+      "gliederung": "Gliederung",
+      "loesung": "Lösung"
+    }
   },
   "annotationTab": {
     "columns": {

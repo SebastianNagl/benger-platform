@@ -6042,7 +6042,8 @@
     "loesung": {
       "create": "Créer la solution",
       "view": "Voir la solution",
-      "edit": "Modifier la solution"
+      "edit": "Modifier la solution",
+      "placeholder": "Rédigez votre solution..."
     },
     "checkpoints": {
       "restoreTitle": "Restaurer une sauvegarde intermédiaire",
@@ -6273,7 +6274,16 @@
     "examNotReady": {
       "description": "Cet examen n'est pas encore disponible, car il lui manque encore une grille d'évaluation."
     },
-    "textAreaPlaceholder": "Saisissez votre réponse ..."
+    "textAreaPlaceholder": "Saisissez votre réponse ...",
+    "legalOutline": {
+      "invalidPrefix": "Préfixe « {prefix} » invalide à la ligne {line}",
+      "missingParent": "Ligne {line} : « {prefix} » nécessite un niveau supérieur ({expected})"
+    },
+    "examFields": {
+      "angabe": "Énoncé",
+      "gliederung": "Plan",
+      "loesung": "Solution"
+    }
   },
   "annotationTab": {
     "columns": {

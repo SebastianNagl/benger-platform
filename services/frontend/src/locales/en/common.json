@@ -6049,7 +6049,8 @@
     "loesung": {
       "create": "Lösung anlegen",
       "view": "View Lösung",
-      "edit": "Lösung bearbeiten"
+      "edit": "Lösung bearbeiten",
+      "placeholder": "Write your solution..."
     },
     "checkpoints": {
       "restoreTitle": "Restore checkpoint",
@@ -6280,7 +6281,16 @@
     "examNotReady": {
       "description": "This exam is not released yet because a grading sheet is still missing."
     },
-    "textAreaPlaceholder": "Enter your answer ..."
+    "textAreaPlaceholder": "Enter your answer ...",
+    "legalOutline": {
+      "invalidPrefix": "Invalid prefix \"{prefix}\" at line {line}",
+      "missingParent": "Line {line}: \"{prefix}\" requires a parent level ({expected})"
+    },
+    "examFields": {
+      "angabe": "Case",
+      "gliederung": "Outline",
+      "loesung": "Solution"
+    }
   },
   "annotationTab": {
     "columns": {

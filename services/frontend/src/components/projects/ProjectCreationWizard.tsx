@@ -28,7 +28,6 @@ import { projectsAPI } from '@/lib/api/projects'
 import { describeEvaluationConfigWarnings } from '@/lib/evaluation/configWarnings'
 import {
   getRegisteredWizardProjectTypes,
-  getRegisteredWizardTemplates,
   getWizardKindPreset,
   getWizardPostCreateHooks,
 } from '@/lib/extensions'
@@ -63,6 +62,11 @@ import { StepModels } from './wizard/StepModels'
 import { StepProjectInfo } from './wizard/StepProjectInfo'
 import { StepPrompts } from './wizard/StepPrompts'
 import { StepSettings } from './wizard/StepSettings'
+import {
+  EXAM_SOLVING_LABEL_CONFIG,
+  EXAM_SOLVING_TEMPLATE_ID,
+  withRegisteredTemplates,
+} from './wizard/templates'
 import {
   DEFAULT_LABEL_CONFIG,
   INITIAL_WIZARD_DATA,
@@ -180,35 +184,40 @@ export function ProjectCreationWizard() {
   const [navigating, setNavigating] = useState(false)
 
   // Every template incl. the jurisdiction-restricted ones: a registered
-  // project type selects its template by id from here.
+  // project type selects its template by id from here. A registered
+  // template with the id of a built-in one replaces it in place.
   const allTemplates: (LabelingTemplate & { jurisdictions?: string[] })[] =
     useMemo(
-      () => [
-        {
-          id: 'question-answering',
-          name: t('projects.creation.wizard.templates.questionAnswering.name'),
-          description: t(
-            'projects.creation.wizard.templates.questionAnswering.description',
-          ),
-          icon: '\u2753',
-          category: 'NLP',
-          config: `<View>
+      () =>
+        withRegisteredTemplates(
+          [
+            {
+              id: 'question-answering',
+              name: t(
+                'projects.creation.wizard.templates.questionAnswering.name',
+              ),
+              description: t(
+                'projects.creation.wizard.templates.questionAnswering.description',
+              ),
+              icon: '\u2753',
+              category: 'NLP',
+              config: `<View>
   <Text name="context" value="$context"/>
   <Text name="question" value="$question"/>
   <TextArea name="answer" toName="context"
             placeholder="Enter your answer..."
             rows="3" maxSubmissions="1"/>
 </View>`,
-        },
-        {
-          id: 'multiple-choice',
-          name: t('projects.creation.wizard.templates.multipleChoice.name'),
-          description: t(
-            'projects.creation.wizard.templates.multipleChoice.description',
-          ),
-          icon: '\uD83D\uDD18',
-          category: 'NLP',
-          config: `<View>
+            },
+            {
+              id: 'multiple-choice',
+              name: t('projects.creation.wizard.templates.multipleChoice.name'),
+              description: t(
+                'projects.creation.wizard.templates.multipleChoice.description',
+              ),
+              icon: '\uD83D\uDD18',
+              category: 'NLP',
+              config: `<View>
   <Text name="question" value="$question"/>
   <Text name="context" value="$context"/>
   <Choices name="answer" toName="question" choice="single" showInline="true">
@@ -221,16 +230,16 @@ export function ProjectCreationWizard() {
             placeholder="Explain your reasoning..."
             rows="2" required="false"/>
 </View>`,
-        },
-        {
-          id: 'span-annotation',
-          name: t('projects.creation.wizard.templates.spanAnnotation.name'),
-          description: t(
-            'projects.creation.wizard.templates.spanAnnotation.description',
-          ),
-          icon: '\uD83C\uDFF7\uFE0F',
-          category: 'NLP',
-          config: `<View>
+            },
+            {
+              id: 'span-annotation',
+              name: t('projects.creation.wizard.templates.spanAnnotation.name'),
+              description: t(
+                'projects.creation.wizard.templates.spanAnnotation.description',
+              ),
+              icon: '\uD83C\uDFF7\uFE0F',
+              category: 'NLP',
+              config: `<View>
   <Text name="text" value="$text"/>
   <Labels name="label" toName="text">
     <Label value="Person" background="#FF6B6B"/>
@@ -240,27 +249,34 @@ export function ProjectCreationWizard() {
     <Label value="Law_Reference" background="#5F27CD"/>
   </Labels>
 </View>`,
-        },
-        {
-          id: 'custom',
-          name: t('projects.creation.wizard.templates.custom.name'),
-          description: t(
-            'projects.creation.wizard.templates.custom.description',
-          ),
-          icon: '\u2699\uFE0F',
-          category: 'Custom',
-          config: `<View>
+            },
+            {
+              id: 'custom',
+              name: t('projects.creation.wizard.templates.custom.name'),
+              description: t(
+                'projects.creation.wizard.templates.custom.description',
+              ),
+              icon: '\u2699\uFE0F',
+              category: 'Custom',
+              config: `<View>
   <!-- Define your custom annotation interface -->
   <Text name="text" value="$text"/>
   <!-- Add your components here -->
 </View>`,
-        },
-        ...getRegisteredWizardTemplates().map((r) => ({
-          ...r,
-          name: t(r.nameKey),
-          description: t(r.descriptionKey),
-        })),
-      ],
+            },
+            {
+              id: EXAM_SOLVING_TEMPLATE_ID,
+              name: t('projects.creation.wizard.templates.examSolving.name'),
+              description: t(
+                'projects.creation.wizard.templates.examSolving.description',
+              ),
+              icon: '\uD83D\uDCDA',
+              category: 'NLP',
+              config: EXAM_SOLVING_LABEL_CONFIG,
+            },
+          ],
+          t,
+        ),
       [t],
     )
   // The templates the labeling step offers for this project's jurisdictions,
@@ -511,7 +527,7 @@ export function ProjectCreationWizard() {
           const templateId =
             registeredType?.templateId ??
             (next.projectKind === 'exam'
-              ? 'exam-solving'
+              ? EXAM_SOLVING_TEMPLATE_ID
               : next.projectKind === 'flashcard_collection'
                 ? 'flashcard-deck'
                 : null)

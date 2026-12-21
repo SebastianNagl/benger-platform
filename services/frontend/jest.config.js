@@ -38,6 +38,15 @@ const config = {
       moduleNameMapper: {
         '^@/components/shared/Select$':
           '<rootDir>/src/components/shared/__mocks__/Select.tsx',
+        // Milkdown pulls ESM ProseMirror packages that do not run in jsdom;
+        // the exam answer inputs import the editor directly, so every suite
+        // gets the textarea stand-in (the same idea as the Select mock).
+        // A suite that needs the real editor maps it back itself.
+        MilkdownEditor$: '<rootDir>/src/__mocks__/MilkdownEditor.tsx',
+        '^@milkdown/prose/(.*)$':
+          '<rootDir>/node_modules/@milkdown/prose/lib/$1.js',
+        '^@milkdown/([^/]+)$':
+          '<rootDir>/node_modules/@milkdown/$1/lib/index.js',
         '^@/(.*)$': '<rootDir>/src/$1',
         '^@/components/(.*)$': '<rootDir>/src/components/$1',
         '^@/lib/(.*)$': '<rootDir>/src/lib/$1',
@@ -117,6 +126,9 @@ const config = {
     '!src/**/__mocks__/**',
     '!src/test-utils/**',
     '!src/**/*.config.{ts,tsx}',
+    // The real rich-text editor runs ProseMirror, which does not run under
+    // jsdom; every suite uses its stand-in (src/__mocks__/MilkdownEditor.tsx).
+    '!src/components/labeling/annotations/MilkdownEditor.tsx',
     // Untestable shells (issue #33, "optimal solution" decision): extended-slot
     // dispatcher pages (useSlot(...) + community fallback; the real behavior is
     // tested in benger-extended) and a pure <ProtectedRoute><LabelingInterface/>

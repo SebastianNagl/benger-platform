@@ -21,6 +21,7 @@ import re
 from typing import List, Optional, Tuple
 from xml.etree import ElementTree as ET
 
+from exam_answer import EXAM_FIELD_TAGS
 from label_config_repeater import (
     REPEATER_TAG,
     index_flag_of,
@@ -77,6 +78,8 @@ class LabelConfigValidator:
         # Label Studio's per-item block, expanded against each task's data
         # (see services/shared/label_config_repeater.py).
         'Repeater',
+        # The written exam answer (services/shared/exam_answer.py).
+        *EXAM_FIELD_TAGS,
     }
 
     # Field types that require a 'name' attribute
@@ -106,6 +109,7 @@ class LabelConfigValidator:
         'Ranker',
         'Pairwise',
         'List',
+        *EXAM_FIELD_TAGS,
     }
 
     # Field types contributed by extensions at startup. Mutated via register_field_types.
@@ -120,7 +124,7 @@ class LabelConfigValidator:
         """Register additional field types contributed by an extension package.
 
         Idempotent — safe to call multiple times. Used by the extension loader at
-        startup so that out-of-tree label-studio components (e.g. Klausurlösung)
+        startup so that out-of-tree label-studio components
         can be validated without the platform whitelist knowing about them.
         """
         cls._EXTENSION_FIELD_TYPES.update(types)
