@@ -1,5 +1,729 @@
 {
-  "generated_from": null,
-  "api_shared": [],
-  "workers": []
+  "generated_from": "b6dcdaf8354889d4734ec004d39629667e056005",
+  "api_shared": [
+    {
+      "module": "ai_services.provider_capabilities",
+      "name": "get_provider_from_model",
+      "importers": [
+        "benger_rubric/rubric_key_check.py"
+      ]
+    },
+    {
+      "module": "app.core.authorization",
+      "name": "Permission",
+      "importers": [
+        "benger_rubric/api/routers/bewertungsbogen.py",
+        "benger_rubric/ports.py"
+      ]
+    },
+    {
+      "module": "app.core.authorization",
+      "name": "auth_service",
+      "importers": [
+        "benger_rubric/api/routers/bewertungsbogen.py",
+        "benger_rubric/ports.py"
+      ]
+    },
+    {
+      "module": "app_version",
+      "name": "app_version",
+      "importers": [
+        "benger_rubric/rubric_jobs.py",
+        "benger_rubric/rubric_review.py"
+      ]
+    },
+    {
+      "module": "auth_module",
+      "name": "require_user",
+      "importers": [
+        "benger_rubric/api/routers/bewertungsbogen.py",
+        "benger_rubric/api/routers/rubric_delta.py",
+        "benger_rubric/api/routers/rubric_print.py",
+        "benger_rubric/api/routers/rubric_readiness.py",
+        "benger_rubric/api/routers/rubric_review.py"
+      ]
+    },
+    {
+      "module": "celery_client",
+      "name": "get_celery_app",
+      "importers": [
+        "benger_rubric/api/routers/bewertungsbogen.py",
+        "benger_rubric/rubric_jobs.py"
+      ]
+    },
+    {
+      "module": "celery_client",
+      "name": "send_task_safe",
+      "importers": [
+        "benger_rubric/api/routers/bewertungsbogen.py"
+      ]
+    },
+    {
+      "module": "celery_queues",
+      "name": "time_limits_for",
+      "importers": [
+        "benger_rubric/rubric_jobs.py"
+      ]
+    },
+    {
+      "module": "coded_errors",
+      "name": "CodedError",
+      "importers": [
+        "benger_rubric/bareme_data.py"
+      ]
+    },
+    {
+      "module": "coded_errors",
+      "name": "api_error",
+      "importers": [
+        "benger_rubric/api/routers/rubric_print.py",
+        "benger_rubric/sheet_penalties.py"
+      ]
+    },
+    {
+      "module": "custom_model_key_resolution",
+      "name": "invokable_org_custom_model_ids_async",
+      "importers": [
+        "benger_rubric/api/routers/rubric_review.py"
+      ]
+    },
+    {
+      "module": "database",
+      "name": "SessionLocal",
+      "importers": [
+        "benger_rubric/api/routers/bewertungsbogen.py",
+        "benger_rubric/rubric_jobs.py",
+        "benger_rubric/rubric_key_check.py"
+      ]
+    },
+    {
+      "module": "database",
+      "name": "engine",
+      "importers": [
+        "benger_rubric/maintenance/rubric_reconstruction_check.py"
+      ]
+    },
+    {
+      "module": "database",
+      "name": "get_async_db",
+      "importers": [
+        "benger_rubric/api/routers/bewertungsbogen.py",
+        "benger_rubric/api/routers/rubric_delta.py",
+        "benger_rubric/api/routers/rubric_readiness.py",
+        "benger_rubric/api/routers/rubric_review.py"
+      ]
+    },
+    {
+      "module": "database",
+      "name": "get_db",
+      "importers": [
+        "benger_rubric/api/routers/bewertungsbogen.py",
+        "benger_rubric/api/routers/rubric_print.py"
+      ]
+    },
+    {
+      "module": "eval_field_classification",
+      "name": "bare_field_name",
+      "importers": [
+        "benger_rubric/api/routers/bewertungsbogen.py"
+      ]
+    },
+    {
+      "module": "eval_field_classification",
+      "name": "register_classifier_rule",
+      "importers": [
+        "benger_rubric/__init__.py"
+      ]
+    },
+    {
+      "module": "eval_field_classification",
+      "name": "unprefixed_is_human",
+      "importers": [
+        "benger_rubric/__init__.py"
+      ]
+    },
+    {
+      "module": "evaluation_config",
+      "name": "register_extended_metrics",
+      "importers": [
+        "benger_rubric/__init__.py"
+      ]
+    },
+    {
+      "module": "exam_answer",
+      "name": "EXAM_PREDICTION_FIELDS",
+      "importers": [
+        "benger_rubric/api/routers/bewertungsbogen.py"
+      ]
+    },
+    {
+      "module": "exam_answer",
+      "name": "EXAM_REFERENCE_FIELDS",
+      "importers": [
+        "benger_rubric/api/routers/bewertungsbogen.py"
+      ]
+    },
+    {
+      "module": "extension_activation",
+      "name": "GATED",
+      "importers": [
+        "benger_rubric/ports.py"
+      ]
+    },
+    {
+      "module": "extension_activation",
+      "name": "package_active",
+      "importers": [
+        "benger_rubric/ports.py"
+      ]
+    },
+    {
+      "module": "feature_flags.deps",
+      "name": "require_feature_flag",
+      "importers": [
+        "benger_rubric/api/routers/bewertungsbogen.py",
+        "benger_rubric/api/routers/rubric_readiness.py"
+      ]
+    },
+    {
+      "module": "feature_flags.registry",
+      "name": "FlagDefinition",
+      "importers": [
+        "benger_rubric/flags.py"
+      ]
+    },
+    {
+      "module": "feature_flags.registry",
+      "name": "STATE_EVERYONE",
+      "importers": [
+        "benger_rubric/flags.py"
+      ]
+    },
+    {
+      "module": "feature_flags.registry",
+      "name": "STATE_OFF",
+      "importers": [
+        "benger_rubric/flags.py"
+      ]
+    },
+    {
+      "module": "feature_flags.registry",
+      "name": "register_flags",
+      "importers": [
+        "benger_rubric/flags.py"
+      ]
+    },
+    {
+      "module": "feature_flags.worker",
+      "name": "feature_disabled_result",
+      "importers": [
+        "benger_rubric/workers/bewertungsbogen_tasks.py"
+      ]
+    },
+    {
+      "module": "feature_flags.worker",
+      "name": "flag_enabled_sync",
+      "importers": [
+        "benger_rubric/rework.py",
+        "benger_rubric/workers/bewertungsbogen_tasks.py"
+      ]
+    },
+    {
+      "module": "grade_scale_history",
+      "name": "apply_grade_scale_write",
+      "importers": [
+        "benger_rubric/api/routers/bewertungsbogen.py"
+      ]
+    },
+    {
+      "module": "grade_scale_history",
+      "name": "grade_scale_changed",
+      "importers": [
+        "benger_rubric/api/routers/bewertungsbogen.py"
+      ]
+    },
+    {
+      "module": "grading_basis",
+      "name": "is_human_method",
+      "importers": [
+        "benger_rubric/sheet_penalties.py"
+      ]
+    },
+    {
+      "module": "grading_basis",
+      "name": "project_release_mode",
+      "importers": [
+        "benger_rubric/sheet_penalties.py"
+      ]
+    },
+    {
+      "module": "judge_output",
+      "name": "scrub_control_chars",
+      "importers": [
+        "benger_rubric/rubric_delta.py",
+        "benger_rubric/workers/bewertungsbogen_tasks.py"
+      ]
+    },
+    {
+      "module": "judge_resolution",
+      "name": "resolve_judge_ai_service",
+      "importers": [
+        "benger_rubric/workers/judge_resolution.py"
+      ]
+    },
+    {
+      "module": "lms_name_masking",
+      "name": "NameVisibility",
+      "importers": [
+        "benger_rubric/ports.py"
+      ]
+    },
+    {
+      "module": "model_availability",
+      "name": "inactive_models_message",
+      "importers": [
+        "benger_rubric/api/routers/bewertungsbogen.py",
+        "benger_rubric/workers/__init__.py"
+      ]
+    },
+    {
+      "module": "model_availability",
+      "name": "inactive_official_model_ids",
+      "importers": [
+        "benger_rubric/workers/__init__.py"
+      ]
+    },
+    {
+      "module": "model_availability",
+      "name": "inactive_official_model_ids_async",
+      "importers": [
+        "benger_rubric/api/routers/bewertungsbogen.py"
+      ]
+    },
+    {
+      "module": "model_defaults",
+      "name": "RUBRIC_JUDGE_MAX_TOKENS",
+      "importers": [
+        "benger_rubric/workers/bewertungsbogen_tasks.py"
+      ]
+    },
+    {
+      "module": "models",
+      "name": "LLMModel",
+      "importers": [
+        "benger_rubric/api/routers/rubric_print.py",
+        "benger_rubric/rubric_jobs.py",
+        "benger_rubric/rubric_judge_name.py",
+        "benger_rubric/rubric_key_check.py",
+        "benger_rubric/workers/bewertungsbogen_tasks.py"
+      ]
+    },
+    {
+      "module": "models",
+      "name": "User",
+      "importers": [
+        "benger_rubric/ports.py"
+      ]
+    },
+    {
+      "module": "org_resolution",
+      "name": "resolve_dispatch_org_for_project_async",
+      "importers": [
+        "benger_rubric/api/routers/bewertungsbogen.py"
+      ]
+    },
+    {
+      "module": "project_models",
+      "name": "Project",
+      "importers": [
+        "benger_rubric/api/routers/bewertungsbogen.py",
+        "benger_rubric/api/routers/rubric_delta.py",
+        "benger_rubric/api/routers/rubric_print.py",
+        "benger_rubric/api/routers/rubric_review.py",
+        "benger_rubric/workers/bewertungsbogen_tasks.py"
+      ]
+    },
+    {
+      "module": "project_models",
+      "name": "RubricGenerationJob",
+      "importers": [
+        "benger_rubric/api/routers/bewertungsbogen.py",
+        "benger_rubric/api/routers/rubric_delta.py",
+        "benger_rubric/rubric_jobs.py"
+      ]
+    },
+    {
+      "module": "project_models",
+      "name": "Task",
+      "importers": [
+        "benger_rubric/api/routers/bewertungsbogen.py",
+        "benger_rubric/api/routers/rubric_print.py",
+        "benger_rubric/api/routers/rubric_review.py",
+        "benger_rubric/rubric_jobs.py",
+        "benger_rubric/workers/bewertungsbogen_tasks.py"
+      ]
+    },
+    {
+      "module": "project_models",
+      "name": "TaskRubric",
+      "importers": [
+        "benger_rubric/api/routers/bewertungsbogen.py",
+        "benger_rubric/api/routers/rubric_delta.py",
+        "benger_rubric/api/routers/rubric_print.py",
+        "benger_rubric/api/routers/rubric_review.py",
+        "benger_rubric/rubric_jobs.py",
+        "benger_rubric/workers/__init__.py",
+        "benger_rubric/workers/bewertungsbogen_tasks.py"
+      ]
+    },
+    {
+      "module": "project_models",
+      "name": "TaskRubricReviewEvent",
+      "importers": [
+        "benger_rubric/api/routers/rubric_delta.py",
+        "benger_rubric/api/routers/rubric_review.py"
+      ]
+    },
+    {
+      "module": "project_models",
+      "name": "project_is_deleted",
+      "importers": [
+        "benger_rubric/api/routers/bewertungsbogen.py",
+        "benger_rubric/api/routers/rubric_print.py"
+      ]
+    },
+    {
+      "module": "real_name_access",
+      "name": "resolve",
+      "importers": [
+        "benger_rubric/ports.py"
+      ]
+    },
+    {
+      "module": "redis_cache",
+      "name": "get_redis_client",
+      "importers": [
+        "benger_rubric/rubric_key_check.py"
+      ]
+    },
+    {
+      "module": "rubric_generation_jobs",
+      "name": "serialize_rubric_generation_job",
+      "importers": [
+        "benger_rubric/rubric_jobs.py"
+      ]
+    },
+    {
+      "module": "rubric_penalties",
+      "name": "PenaltyApplicationError",
+      "importers": [
+        "benger_rubric/sheet_penalties.py"
+      ]
+    },
+    {
+      "module": "rubric_penalties",
+      "name": "apply_penalties",
+      "importers": [
+        "benger_rubric/sheet_penalties.py"
+      ]
+    },
+    {
+      "module": "rubric_penalties",
+      "name": "penalties_equal",
+      "importers": [
+        "benger_rubric/api/routers/rubric_review.py",
+        "benger_rubric/sheet_penalties.py"
+      ]
+    },
+    {
+      "module": "rubric_penalties",
+      "name": "validate_penalties",
+      "importers": [
+        "benger_rubric/api/routers/rubric_review.py",
+        "benger_rubric/sheet_penalties.py"
+      ]
+    },
+    {
+      "module": "rubric_structure",
+      "name": "criteria_from_structure",
+      "importers": [
+        "benger_rubric/api/routers/bewertungsbogen.py",
+        "benger_rubric/workers/bewertungsbogen_tasks.py"
+      ]
+    },
+    {
+      "module": "rubric_structure",
+      "name": "grade_scale_applies",
+      "importers": [
+        "benger_rubric/api/routers/rubric_print.py",
+        "benger_rubric/api/routers/rubric_review.py",
+        "benger_rubric/sheet_penalties.py"
+      ]
+    },
+    {
+      "module": "rubric_structure",
+      "name": "mirror_rubric_into_task_data",
+      "importers": [
+        "benger_rubric/bewertungsbogen_shared.py"
+      ]
+    },
+    {
+      "module": "rubric_structure",
+      "name": "normalize_structure",
+      "importers": [
+        "benger_rubric/api/routers/bewertungsbogen.py"
+      ]
+    },
+    {
+      "module": "rubric_structure",
+      "name": "resolve_grade_scale",
+      "importers": [
+        "benger_rubric/api/routers/rubric_print.py",
+        "benger_rubric/rubric_print.py",
+        "benger_rubric/sheet_penalties.py"
+      ]
+    },
+    {
+      "module": "rubric_structure",
+      "name": "slugify_step_key",
+      "importers": [
+        "benger_rubric/workers/bewertungsbogen_constants.py"
+      ]
+    },
+    {
+      "module": "rubric_structure",
+      "name": "structure_from_flat_criteria",
+      "importers": [
+        "benger_rubric/api/routers/bewertungsbogen.py"
+      ]
+    },
+    {
+      "module": "rubric_structure",
+      "name": "total_points_from_structure",
+      "importers": [
+        "benger_rubric/api/routers/bewertungsbogen.py"
+      ]
+    },
+    {
+      "module": "rubric_structure",
+      "name": "validate_structure",
+      "importers": [
+        "benger_rubric/api/routers/bewertungsbogen.py",
+        "benger_rubric/workers/bewertungsbogen_tasks.py"
+      ]
+    },
+    {
+      "module": "services.project_access",
+      "name": "can_read_all_task_content",
+      "importers": [
+        "benger_rubric/api/routers/rubric_print.py"
+      ]
+    },
+    {
+      "module": "services.project_access",
+      "name": "check_user_can_edit_task_data_async",
+      "importers": [
+        "benger_rubric/api/routers/bewertungsbogen.py"
+      ]
+    },
+    {
+      "module": "services.rate_limiter",
+      "name": "rate_limiter",
+      "importers": [
+        "benger_rubric/api/routers/bewertungsbogen.py"
+      ]
+    },
+    {
+      "module": "services.rubric_import",
+      "name": "MAX_RUBRIC_FILE_BYTES",
+      "importers": [
+        "benger_rubric/api/routers/bewertungsbogen.py"
+      ]
+    },
+    {
+      "module": "services.rubric_import",
+      "name": "RubricImportError",
+      "importers": [
+        "benger_rubric/api/routers/bewertungsbogen.py"
+      ]
+    },
+    {
+      "module": "services.rubric_import",
+      "name": "parse_rubric_file",
+      "importers": [
+        "benger_rubric/api/routers/bewertungsbogen.py"
+      ]
+    },
+    {
+      "module": "services.rubric_import",
+      "name": "rubric_document_text",
+      "importers": [
+        "benger_rubric/api/routers/bewertungsbogen.py"
+      ]
+    },
+    {
+      "module": "task_labels",
+      "name": "legacy_task_title",
+      "importers": [
+        "benger_rubric/api/routers/rubric_review.py",
+        "benger_rubric/rubric_print.py"
+      ]
+    },
+    {
+      "module": "task_rubric_resolution",
+      "name": "is_rubric_judge",
+      "importers": [
+        "benger_rubric/sheet_judges.py"
+      ]
+    },
+    {
+      "module": "task_rubric_resolution",
+      "name": "is_unchecked_fallback",
+      "importers": [
+        "benger_rubric/api/routers/rubric_review.py"
+      ]
+    },
+    {
+      "module": "task_rubric_resolution",
+      "name": "pick_grading_rubric",
+      "importers": [
+        "benger_rubric/api/routers/rubric_review.py",
+        "benger_rubric/rubric_print.py"
+      ]
+    },
+    {
+      "module": "task_rubric_service",
+      "name": "RubricReviewRequired",
+      "importers": [
+        "benger_rubric/api/routers/rubric_review.py"
+      ]
+    },
+    {
+      "module": "task_rubric_service",
+      "name": "RubricValidationError",
+      "importers": [
+        "benger_rubric/api/routers/_rubric_errors.py"
+      ]
+    },
+    {
+      "module": "task_rubric_service",
+      "name": "UNSET",
+      "importers": [
+        "benger_rubric/api/routers/bewertungsbogen.py",
+        "benger_rubric/api/routers/rubric_review.py"
+      ]
+    },
+    {
+      "module": "task_rubric_service",
+      "name": "activate_task_rubric",
+      "importers": [
+        "benger_rubric/api/routers/bewertungsbogen.py",
+        "benger_rubric/api/routers/rubric_review.py"
+      ]
+    },
+    {
+      "module": "task_rubric_service",
+      "name": "archive_task_rubric",
+      "importers": [
+        "benger_rubric/api/routers/bewertungsbogen.py",
+        "benger_rubric/api/routers/rubric_review.py"
+      ]
+    },
+    {
+      "module": "task_rubric_service",
+      "name": "edit_task_rubric",
+      "importers": [
+        "benger_rubric/api/routers/bewertungsbogen.py",
+        "benger_rubric/api/routers/rubric_review.py"
+      ]
+    },
+    {
+      "module": "task_rubric_service",
+      "name": "remirror_project_rubrics",
+      "importers": [
+        "benger_rubric/bewertungsbogen_shared.py"
+      ]
+    },
+    {
+      "module": "task_rubric_service",
+      "name": "rubric_referenced_by_gradings",
+      "importers": [
+        "benger_rubric/api/routers/rubric_review.py"
+      ]
+    },
+    {
+      "module": "task_rubric_service",
+      "name": "sheet_default_grade_scale",
+      "importers": [
+        "benger_rubric/api/routers/bewertungsbogen.py"
+      ]
+    },
+    {
+      "module": "task_rubric_service",
+      "name": "structure_equal",
+      "importers": [
+        "benger_rubric/api/routers/bewertungsbogen.py",
+        "benger_rubric/api/routers/rubric_review.py"
+      ]
+    },
+    {
+      "module": "user_api_key_service",
+      "name": "user_api_key_service",
+      "importers": [
+        "benger_rubric/rubric_key_check.py"
+      ]
+    },
+    {
+      "module": "user_display",
+      "name": "display_name",
+      "importers": [
+        "benger_rubric/ports.py"
+      ]
+    },
+    {
+      "module": "user_display",
+      "name": "masked_name",
+      "importers": [
+        "benger_rubric/ports.py"
+      ]
+    }
+  ],
+  "workers": [
+    {
+      "module": "database",
+      "name": "SessionLocal",
+      "importers": [
+        "benger_rubric/workers/__init__.py",
+        "benger_rubric/workers/bewertungsbogen_tasks.py"
+      ]
+    },
+    {
+      "module": "tasks",
+      "name": null,
+      "importers": [
+        "benger_rubric/workers/bewertungsbogen_tasks.py"
+      ]
+    },
+    {
+      "module": "tasks",
+      "name": "GenerationStructureParser",
+      "importers": [
+        "benger_rubric/workers/bewertungsbogen_tasks.py"
+      ]
+    },
+    {
+      "module": "tasks",
+      "name": "HAS_GENERATION_PARSER",
+      "importers": [
+        "benger_rubric/workers/bewertungsbogen_tasks.py"
+      ]
+    },
+    {
+      "module": "tasks",
+      "name": "clamp_temperature_to_constraint",
+      "importers": [
+        "benger_rubric/workers/bewertungsbogen_tasks.py"
+      ]
+    }
+  ]
 }
