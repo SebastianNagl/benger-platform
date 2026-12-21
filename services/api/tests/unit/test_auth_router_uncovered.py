@@ -11,6 +11,7 @@ Rewritten to call handler functions directly (no TestClient) so that pytest-cov
 tracks the router code.
 """
 
+import json
 import uuid
 from contextlib import contextmanager
 from datetime import datetime, timezone, timedelta
@@ -397,15 +398,19 @@ class TestRefreshToken:
     @pytest.mark.asyncio
     @patch("routers.auth.tokens.refresh_access_token", return_value=None)
     async def test_refresh_invalid_token(self, mock_refresh):
+        """A refused refresh is answered, not raised: a 401 that also deletes
+        the refresh cookie (a raised HTTPException would drop that cookie)."""
         from routers.auth import refresh_token_endpoint
 
         request = _mock_request(cookies={"refresh_token": "bad-token"})
         response = Response()
         db = _mock_db()
 
-        with pytest.raises(HTTPException) as exc_info:
-            refresh_token_endpoint(request=request, response=response, db=db)
-        assert exc_info.value.status_code == 401
+        refused = refresh_token_endpoint(request=request, response=response, db=db)
+        assert refused.status_code == 401
+        assert json.loads(refused.body) == {"detail": "Invalid or expired refresh token"}
+        assert refused.headers["WWW-Authenticate"] == "Bearer"
+        assert "refresh_token=" in refused.headers.get("set-cookie", "")
 
     @pytest.mark.asyncio
     @patch("routers.auth.tokens.refresh_access_token")
