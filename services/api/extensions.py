@@ -10,7 +10,12 @@ are no-ops and the platform runs as the community edition.
 What an API-side package may provide (all optional):
 
 - ``get_routers()``: ``[(router, include_router kwargs)]``. Packages other
-  than ``benger_extended`` must mount under ``/api/ext/<EXTENSION_ID>``.
+  than ``benger_extended`` must mount under ``/api/ext/<EXTENSION_ID>``,
+  except routes they took over from another package under the original
+  paths: those they declare in ``LEGACY_ROUTES`` (``(METHOD, path
+  template)`` pairs, core 2.132), and the platform must list them for the
+  package in ``shared/legacy_overlay_routes.json`` (checked per route, see
+  :func:`legacy_routes`).
 - ``get_hooks()``: ``{hook key: callable}``; the keys and how several
   packages' implementations are combined are published in :data:`HOOK_SPECS`.
 - ``get_field_type_registrations()``: label-studio field types.
@@ -445,8 +450,15 @@ def _routers_of(package):
     return list(getter() or [])
 
 
-def _check_route_prefix(name, short, kwargs, required):
+def _check_route_prefix(name, short, kwargs, required, signatures=frozenset(), legacy=frozenset()):
     """Packages other than benger_extended mount under ``/api/ext/<short>``.
+
+    A router outside that namespace is accepted only when it has routes and
+    every one of them is a legacy route of the package (``legacy``: the
+    pairs it declares in ``LEGACY_ROUTES`` that the shipped manifest
+    ``legacy_overlay_routes.json`` also lists for it, see
+    :func:`legacy_routes`), checked signature by signature, so a route added
+    to such a router later is refused.
 
     Returns True when the router may be mounted. A violation raises for a
     required package and is logged (router skipped) for an optional one.
@@ -457,14 +469,43 @@ def _check_route_prefix(name, short, kwargs, required):
     prefix = (kwargs or {}).get("prefix", "") or ""
     if prefix == expected or prefix.startswith(expected + "/"):
         return True
+    outside = sorted(set(signatures) - set(legacy))
+    if signatures and not outside:
+        return True
     message = (
         f"Extension package {name} mounts a router with prefix {prefix!r}; "
-        f"packages other than benger_extended must mount under {expected!r}."
+        f"packages other than benger_extended must mount under {expected!r}"
     )
+    if outside and legacy:
+        message += f", except their declared legacy routes (not legacy: {outside[:10]})"
+    message += "."
     if required:
         raise RuntimeError(f"{message} Refusing to start.")
     logger.warning("%s Router skipped.", message)
     return False
+
+
+def legacy_routes(name, package, required):
+    """The package's legacy routes: the ``LEGACY_ROUTES`` it declares that
+    the platform's shipped manifest (``legacy_overlay_routes``) also lists
+    for it. A declared route the manifest does not list fails startup for a
+    required package and is logged (and not honoured) for an optional one."""
+    import legacy_overlay_routes
+
+    declared = legacy_overlay_routes.declared_routes(package)
+    if not declared:
+        return frozenset()
+    allowed = legacy_overlay_routes.allowed_routes(name)
+    unlisted = sorted(declared - allowed)
+    if unlisted:
+        message = (
+            f"Extension package {name} declares LEGACY_ROUTES the platform does "
+            f"not list for it in legacy_overlay_routes.json: {unlisted[:10]}."
+        )
+        if required:
+            raise RuntimeError(f"{message} Refusing to start.")
+        logger.error("%s They must mount under %s/<id>.", message, EXTENSION_ROUTE_ROOT)
+    return frozenset(declared & allowed)
 
 
 def ungated_routes(package):
@@ -496,7 +537,8 @@ def include_extension_routers(app):
     """Mount every loaded package's routers on ``app``.
 
     Order: the hook order (load order, see :func:`_packages`).
-    Enforces the prefix policy (:func:`_check_route_prefix`) and detects a
+    Enforces the prefix policy (:func:`_check_route_prefix`, with the
+    declared legacy routes of :func:`legacy_routes`) and detects a
     ``(method, path)`` two packages both claim: that fails startup when the
     later package is required and ``BENGER_EXTENSION_ROUTE_POLICY`` is
     ``error`` (the default), else it is logged (FastAPI keeps the first
@@ -521,12 +563,13 @@ def include_extension_routers(app):
         short = registry.short_name(name, package)
         required = registry.is_required(name)
         ungated = ungated_routes(package)
+        legacy = legacy_routes(name, package, required)
         package_signatures = set()
         for router, kwargs in _routers_of(package):
             kwargs = dict(kwargs or {})
-            if not _check_route_prefix(name, short, kwargs, required):
-                continue
             signatures = _router_signatures(router, kwargs)
+            if not _check_route_prefix(name, short, kwargs, required, signatures, legacy):
+                continue
             platform_overlap = sorted(signatures & platform_signatures)
             if platform_overlap:
                 logger.warning(
@@ -558,6 +601,13 @@ def include_extension_routers(app):
             app.include_router(router, **kwargs)
             mounted += 1
         _check_ungated_routes(name, ungated, package_signatures, required)
+        unmounted = sorted(legacy - package_signatures)
+        if unmounted:
+            logger.warning(
+                "Extension package %s declares LEGACY_ROUTES it does not mount: %s",
+                name,
+                unmounted[:10],
+            )
     if mounted:
         logger.info("Mounted %d extension routers", mounted)
     return mounted

@@ -219,6 +219,9 @@ targeted_fix.py
 # Unignore the notification texts the backend stores, the same as
 # notifications.content in the frontend locale catalogs
 !services/shared/notification_texts.json
+# Unignore the legacy route manifest the API's startup check reads in
+# production (services/shared/legacy_overlay_routes.py)
+!services/shared/legacy_overlay_routes.json
 # Unignore the frontend/API request contracts (e.g. the signup bodies the
 # signup forms send, checked by both the Jest and the API suites)
 !services/shared/contracts/*/*.json

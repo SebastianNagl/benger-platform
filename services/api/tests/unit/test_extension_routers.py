@@ -217,3 +217,137 @@ class TestRouteSignatures:
     def test_platform_signatures_include_the_app_routes(self):
         app = _app()
         assert ("GET", "/api/projects/x") in extensions._route_signatures(app.routes)
+
+
+class TestLegacyRoutes:
+    """``LEGACY_ROUTES`` (core 2.132): a package other than benger_extended
+    may keep routes it took over under their original paths when it
+    declares them and the platform's shipped manifest lists them for it,
+    checked route by route."""
+
+    @pytest.fixture(autouse=True)
+    def _manifest(self, monkeypatch):
+        import legacy_overlay_routes
+
+        listed = {
+            "benger_rubric": frozenset(
+                {("GET", "/api/projects/{project_id}/sheet"), ("POST", "/api/projects/{project_id}/sheet")}
+            )
+        }
+        monkeypatch.setattr(
+            legacy_overlay_routes, "allowed_routes", lambda name: listed.get(name, frozenset())
+        )
+
+    @staticmethod
+    def _sheet_router(*extra):
+        router = APIRouter()
+
+        async def handler():
+            return {"ok": True}
+
+        router.add_api_route("/{project_id}/sheet", handler, methods=["GET", "POST"])
+        for path in extra:
+            router.add_api_route(path, handler, methods=["GET"])
+        return router
+
+    @staticmethod
+    def _rubric(routers, legacy):
+        mod = _package("benger_rubric", routers, ext_id="rubric")
+        mod.LEGACY_ROUTES = legacy
+        return mod
+
+    LEGACY = [("GET", "/api/projects/{project_id}/sheet"), ("post", "/api/projects/{project_id}/sheet")]
+
+    def test_declared_and_listed_routes_mount_at_their_paths(self, monkeypatch):
+        rubric = self._rubric(
+            [
+                (self._sheet_router(), {"prefix": "/api/projects"}),
+                (_router("/status"), {"prefix": "/api/ext/rubric"}),
+            ],
+            self.LEGACY,
+        )
+        monkeypatch.setenv("BENGER_REQUIRE_EXTENSIONS", "benger_rubric")
+        _load(monkeypatch, rubric)
+        app = _app()
+        assert extensions.include_extension_routers(app) == 2
+        assert {"/api/projects/{project_id}/sheet", "/api/ext/rubric/status"} <= _paths(app)
+        assert TestClient(app).post("/api/projects/p1/sheet").json() == {"ok": True}
+
+    def test_a_route_added_to_a_legacy_router_fails_a_required_package(self, monkeypatch):
+        rubric = self._rubric(
+            [(self._sheet_router("/{project_id}/new"), {"prefix": "/api/projects"})], self.LEGACY
+        )
+        monkeypatch.setenv("BENGER_REQUIRE_EXTENSIONS", "benger_rubric")
+        _load(monkeypatch, rubric)
+        with pytest.raises(RuntimeError, match=r"not legacy: \[\('GET', '/api/projects/\{project_id\}/new'\)\]"):
+            extensions.include_extension_routers(_app())
+
+    def test_a_route_added_to_a_legacy_router_skips_it_for_an_optional_package(
+        self, monkeypatch, caplog
+    ):
+        rubric = self._rubric(
+            [(self._sheet_router("/{project_id}/new"), {"prefix": "/api/projects"})], self.LEGACY
+        )
+        _load(monkeypatch, rubric)
+        app = _app()
+        with caplog.at_level(logging.WARNING, logger="extensions"):
+            assert extensions.include_extension_routers(app) == 0
+        assert "/api/projects/{project_id}/sheet" not in _paths(app)
+        assert "not legacy" in caplog.text
+
+    def test_a_route_the_package_does_not_declare_is_refused(self, monkeypatch):
+        rubric = self._rubric(
+            [(self._sheet_router(), {"prefix": "/api/projects"})], self.LEGACY[:1]
+        )
+        monkeypatch.setenv("BENGER_REQUIRE_EXTENSIONS", "benger_rubric")
+        _load(monkeypatch, rubric)
+        with pytest.raises(RuntimeError, match="must mount under '/api/ext/rubric'"):
+            extensions.include_extension_routers(_app())
+
+    def test_a_declared_route_the_manifest_does_not_list_fails_a_required_package(
+        self, monkeypatch
+    ):
+        rubric = self._rubric(
+            [(self._sheet_router(), {"prefix": "/api/projects"})],
+            [*self.LEGACY, ("GET", "/api/projects/{project_id}/other")],
+        )
+        monkeypatch.setenv("BENGER_REQUIRE_EXTENSIONS", "benger_rubric")
+        _load(monkeypatch, rubric)
+        with pytest.raises(RuntimeError, match="does not list for it"):
+            extensions.include_extension_routers(_app())
+
+    def test_an_unlisted_declaration_is_not_honoured_for_an_optional_package(
+        self, monkeypatch, caplog
+    ):
+        rubric = self._rubric(
+            [(_router("/{project_id}/other"), {"prefix": "/api/projects"})],
+            [("GET", "/api/projects/{project_id}/other")],
+        )
+        _load(monkeypatch, rubric)
+        app = _app()
+        with caplog.at_level(logging.WARNING, logger="extensions"):
+            assert extensions.include_extension_routers(app) == 0
+        assert "/api/projects/{project_id}/other" not in _paths(app)
+        assert "does not list for it" in caplog.text
+
+    def test_the_manifest_does_not_cover_another_package(self, monkeypatch):
+        other = _package("benger_other", [(self._sheet_router(), {"prefix": "/api/projects"})])
+        other.LEGACY_ROUTES = self.LEGACY
+        monkeypatch.setenv("BENGER_REQUIRE_EXTENSIONS", "benger_other")
+        _load(monkeypatch, other)
+        with pytest.raises(RuntimeError, match="does not list for it"):
+            extensions.include_extension_routers(_app())
+
+    def test_declared_routes_it_does_not_mount_are_logged(self, monkeypatch, caplog):
+        rubric = self._rubric([(_router("/status"), {"prefix": "/api/ext/rubric"})], self.LEGACY)
+        _load(monkeypatch, rubric)
+        with caplog.at_level(logging.WARNING, logger="extensions"):
+            assert extensions.include_extension_routers(_app()) == 1
+        assert "declares LEGACY_ROUTES it does not mount" in caplog.text
+
+    def test_an_empty_router_outside_the_namespace_is_still_refused(self, monkeypatch):
+        rubric = self._rubric([(APIRouter(), {"prefix": "/api/projects"})], self.LEGACY)
+        monkeypatch.setenv("BENGER_REQUIRE_EXTENSIONS", "benger_rubric")
+        _load(monkeypatch, rubric)
+        with pytest.raises(RuntimeError, match="must mount under"):
+            extensions.include_extension_routers(_app())
