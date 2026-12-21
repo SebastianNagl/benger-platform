@@ -54,6 +54,7 @@ from org_groups import (
     role_at_least,
 )
 from project_models import Project, ProjectOrganization, Task, project_listable
+from project_window import project_task_started_sql
 from wizard_drafts import wizard_draft_refusal
 from project_purge import (
     PURGE_QUEUE_UNAVAILABLE,
@@ -408,12 +409,16 @@ async def list_projects(
             base_filters.append(id_filter)
         if search:
             description_match = Project.description.ilike(f"%{search}%")
-            if upcoming_ids:
+            if not current_user.is_superadmin:
                 # A locked row shows its title only: matching its description
                 # would tell whether a word occurs in it.
-                description_match = description_match & Project.id.notin_(
-                    sorted(upcoming_ids)
+                hidden = await _locked_description_matches(
+                    db, current_user, base_filters, description_match, attempted_ids
                 )
+                if hidden:
+                    description_match = description_match & Project.id.notin_(
+                        sorted(hidden)
+                    )
             base_filters.append(Project.title.ilike(f"%{search}%") | description_match)
 
         # Archive filter runs in SQL (the column exists and is indexed) so it
@@ -794,6 +799,30 @@ async def create_project(
     await _apply_caller_fields(db, current_user, db_project, response, tier)
 
     return response
+
+
+async def _locked_description_matches(
+    db, user, filters, description_match, attempted_ids
+) -> set:
+    """Ids of the listed projects whose description matches the search but
+    whose row is locked for ``user`` (no task readable now, no own
+    submission, no edit right: the list's locked rule)."""
+    stmt = (
+        select(Project)
+        .options(
+            selectinload(Project.project_organizations).joinedload(
+                ProjectOrganization.organization
+            )
+        )
+        .where(description_match, ~project_task_started_sql(Project), *filters)
+    )
+    if attempted_ids:
+        stmt = stmt.where(Project.id.notin_(sorted(attempted_ids)))
+    candidates = (await db.execute(stmt)).scalars().unique().all()
+    roles = await resolve_project_roles_batch_async(db, user, candidates)
+    return {
+        str(p.id) for p in candidates if not roles.get(str(p.id), (None, False))[1]
+    }
 
 
 def _locked_project_response(project, opens_at) -> ProjectResponse:

@@ -3441,8 +3441,8 @@ entry instead of being left out.
     effective window start of its tasks). `include_locked=true` also lists
     the org exams and decks the caller reaches once they open
     (`services.project_access.get_upcoming_org_project_ids_async`, the org
-    exam arm of the participant grant before its window starts); their
-    descriptions never match the search.
+    exam arm of the participant grant before its window starts). The
+    search matches a locked row by its title only, never its description.
   - `GET /api/projects/{id}` refuses such a project with the 403
     `project_window_upcoming` (`window_start_at` is when its first task
     opens), also for an org exam reached once it opens; editors,

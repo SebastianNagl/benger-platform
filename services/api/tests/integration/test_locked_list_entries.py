@@ -465,6 +465,63 @@ async def test_search_matches_a_locked_row_by_title_only(async_test_db, async_te
         assert exam.id not in await _list(async_test_client, search="Vindikation")
 
 
+@pytest.mark.asyncio
+async def test_search_matches_listed_locked_rows_by_title_only(
+    async_test_db, async_test_client
+):
+    """A generic org project and a shared exam the caller lists anyway are
+    found by title but not by description before they open; their editors
+    and, once open, the members find them by description too."""
+    db = async_test_db
+    org, owner, student, project = await _world(
+        db, state="upcoming", kind=None,
+        title="Projekt Sachenrecht", description="Geheimwort Vindikation",
+    )
+    shared = _new_project(
+        owner, state="upcoming", private=True,
+        title="Klausur Sachenrecht", description="Geheimwort Vindikation",
+    )
+    link = ProjectShareLink(
+        id=_uid(), token=uuid.uuid4().hex, project_id=shared.id,
+        created_by=owner.id, password_hash="x", is_listed=False,
+    )
+    await _add(db, shared, link, _new_task(shared, owner))
+    await _add(
+        db,
+        ProjectShareMember(
+            id=_uid(), share_link_id=link.id, project_id=shared.id,
+            user_id=student.id, attempts=0, gdpr_consent_at=_now(),
+            consent_version="1",
+        ),
+    )
+    contributor = _new_user()
+    await _add(db, contributor)
+    await _add(db, _new_membership(contributor, org, "CONTRIBUTOR"))
+
+    with _as_user(student):
+        by_title = await _list(async_test_client, search="Sachenrecht")
+        by_description = await _list(async_test_client, search="Vindikation")
+        for p in (project, shared):
+            assert by_title[p.id]["locked"] is True
+            assert p.id not in by_description
+
+    with _as_user(owner):
+        rows = await _list(async_test_client, search="Vindikation")
+        assert project.id in rows
+        assert shared.id in rows
+    with _as_user(contributor):
+        assert project.id in await _list(async_test_client, search="Vindikation")
+
+    start, end = _window("open")
+    for p in (project, shared):
+        p.window_start_at, p.window_end_at = start, end
+    await db.flush()
+    with _as_user(student):
+        rows = await _list(async_test_client, search="Vindikation")
+        for p in (project, shared):
+            assert rows[p.id]["locked"] is False
+
+
 # ── my-tasks (sync lane) ────────────────────────────────────────────────────
 
 
