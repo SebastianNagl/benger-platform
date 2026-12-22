@@ -8,6 +8,7 @@
  */
 
 import {
+  authProxyFailureResponse,
   isRetryableUpstreamError,
   isUpstreamNetworkError,
   proxyErrorResponse,
@@ -129,5 +130,36 @@ describe('proxyErrorResponse', () => {
     const response = proxyErrorResponse(new SyntaxError('Unexpected token'))
     expect(response.status).toBe(500)
     expect(await response.json()).toEqual({ error: 'Internal server error' })
+  })
+})
+
+describe('authProxyFailureResponse', () => {
+  it.each([502, 503, 504])(
+    'answers %i as briefly unavailable, keeping the status',
+    async (status) => {
+      const response = authProxyFailureResponse({
+        status,
+        headers: new Headers(),
+      })
+      expect(response.status).toBe(status)
+      expect(response.headers.get('Retry-After')).toBeNull()
+      expect(await response.json()).toEqual({
+        error: 'Service briefly unavailable, please retry',
+      })
+    },
+  )
+
+  it('passes the API Retry-After on', () => {
+    const response = authProxyFailureResponse({
+      status: 503,
+      headers: new Headers({ 'Retry-After': '2' }),
+    })
+    expect(response.headers.get('Retry-After')).toBe('2')
+  })
+
+  it.each([401, 403, 500])('keeps Unauthorized for %i', async (status) => {
+    const response = authProxyFailureResponse({ status })
+    expect(response.status).toBe(status)
+    expect(await response.json()).toEqual({ error: 'Unauthorized' })
   })
 })

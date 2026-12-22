@@ -389,6 +389,12 @@ from routers.v1._middleware import V1HeadersMiddleware  # noqa: E402
 
 app.add_middleware(V1HeadersMiddleware)
 
+# Writes of the request's database sessions, so a connect failure after a
+# write stays a final 500 (global_exception_handler).
+from middleware.database_writes import DatabaseWritesMiddleware  # noqa: E402
+
+app.add_middleware(DatabaseWritesMiddleware)
+
 # Extension activation context (core 2.42): the caller's user id from the
 # session JWT, no DB access. Added last so it is the outermost middleware and
 # every other layer and handler runs inside the context.
@@ -695,9 +701,33 @@ async def task_queue_unavailable_handler(request, exc: BrokerOperationalError):
     )
 
 
+DATABASE_UNAVAILABLE_DETAIL = "Database briefly unavailable, please retry"
+
+
 @app.exception_handler(Exception)
 async def global_exception_handler(request, exc):
-    """Global exception handler for unhandled errors"""
+    """Global exception handler for unhandled errors.
+
+    A database connection that could not be opened (a connect timeout or
+    refusal while PostgreSQL restarts, an exhausted pool) is a 503 the browser
+    client repeats, like the authentication check's, instead of a final 500.
+    Once the request has sent a write it stays a 500, committed or not, so no
+    write is repeated.
+    """
+    from database import is_database_connect_failure, request_has_written
+
+    if is_database_connect_failure(exc) and not request_has_written(request.scope):
+        logger.error(f"Database unavailable: {type(exc).__name__}: {exc}")
+        from routers.v1._errors import v1_http_exception_handler
+
+        return await v1_http_exception_handler(
+            request,
+            HTTPException(
+                status_code=503,
+                detail=DATABASE_UNAVAILABLE_DETAIL,
+                headers={"Retry-After": "2"},
+            ),
+        )
     logger.error(f"Unhandled exception: {exc}", exc_info=True)
     return JSONResponse(
         status_code=500,
