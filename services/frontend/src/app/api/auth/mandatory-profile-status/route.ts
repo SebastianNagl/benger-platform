@@ -1,5 +1,6 @@
 import { getInternalApiUrl } from '@/lib/utils/apiUrl'
 import { proxyAuthHeaders } from '@/lib/utils/proxyAuthHeaders'
+import { proxyErrorResponse } from '@/lib/utils/upstreamError'
 import { NextRequest, NextResponse } from 'next/server'
 
 export async function GET(request: NextRequest) {
@@ -28,9 +29,6 @@ export async function GET(request: NextRequest) {
     return NextResponse.json(data)
   } catch (error) {
     console.error('Mandatory profile status proxy error:', error)
-    return NextResponse.json(
-      { error: 'Internal server error' },
-      { status: 500 },
-    )
+    return proxyErrorResponse(error)
   }
 }

@@ -20,3 +20,4 @@ tests/test_extension_activation_workers.py::test_master_flags_register_in_the_wo
 tests/test_import_task.py::test_import_nested_runs_nested_driver
 tests/test_overlay_surface.py
 tests/test_tasks_import_lightness.py
+tests/test_worker_engine_settings.py

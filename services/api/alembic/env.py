@@ -126,12 +126,27 @@ def run_migrations_online() -> None:
                 render_as_batch=True if "sqlite" in url else False,
             )
 
+            if connection.dialect.name == "postgresql":
+                # Every step starts with SET LOCAL lock_timeout = '5s' and
+                # statement_timeout = '60s' (no statement timeout for a
+                # revision flagged `concurrently = True`), so no migration can
+                # queue live traffic behind a lock it waits for; see
+                # utils/migration_timeouts.py. A lock timeout is retried below.
+                from utils.migration_timeouts import install as install_timeouts
+
+                install_timeouts(
+                    connection,
+                    (script.module for script in context.script.walk_revisions()),
+                    execute=lambda statement: context.execute(statement),
+                )
+
             with context.begin_transaction():
                 context.run_migrations()
 
-    # Migrations on hot tables set a 5 s lock_timeout. A transaction that
-    # holds the table for a little longer (an idle worker session) must not
-    # fail the deploy, so a lock timeout or deadlock is retried a few times
+    # Every migration step runs with a 5 s lock_timeout (see above). A
+    # transaction that holds the table for a little longer (an idle worker
+    # session) must not fail the deploy, so a lock timeout or deadlock is
+    # retried a few times
     # (6 attempts, 20 s apart by default; see utils/migration_lock_retry.py).
     # Each attempt is its own transaction, so a failed one leaves the schema
     # at the last committed revision. The API lifespan's advisory lock is

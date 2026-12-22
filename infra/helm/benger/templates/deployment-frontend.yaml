@@ -33,6 +33,15 @@ spec:
           image: {{ include "benger.image" (dict "image" .Values.frontend.image "root" $) | quote }}
           imagePullPolicy: {{ .Values.frontend.image.pullPolicy }}
           {{- include "benger.containerSecurityContext" (dict "root" $ "component" .Values.frontend.securityContext) | nindent 10 }}
+          # Same as the api: the pod leaves the Service endpoints when it
+          # starts terminating, but Traefik learns that asynchronously. The
+          # sleep keeps node serving the requests Traefik still sends it
+          # until the endpoint update has landed; only then does SIGTERM stop
+          # the server (docker-entrypoint.sh forwards it to node).
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sleep", "5"]
           ports:
             - name: http
               containerPort: 3000
@@ -68,11 +77,14 @@ spec:
             periodSeconds: 15
             timeoutSeconds: 10
             failureThreshold: 3
+          # node server.js answers within a few seconds of start: the startup
+          # probe begins at 5 s and checks every 5 s, and 60 failures keep the
+          # startup budget at 5 + 60 x 5 = 305 s.
           readinessProbe:
             httpGet:
               path: /api/health
               port: http
-            initialDelaySeconds: 60
+            initialDelaySeconds: 5
             periodSeconds: 10
             timeoutSeconds: 8
             failureThreshold: 3
@@ -81,10 +93,10 @@ spec:
             httpGet:
               path: /api/health
               port: http
-            initialDelaySeconds: 30
-            periodSeconds: 10
-            timeoutSeconds: 10
-            failureThreshold: 30
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 60
           resources:
             {{- toYaml .Values.frontend.resources | nindent 12 }}
 ---

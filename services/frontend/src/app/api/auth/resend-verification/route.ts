@@ -6,6 +6,7 @@ import {
 } from '@/lib/utils/apiUrl'
 import { readJsonBody } from '@/lib/utils/jsonBody'
 import { logger } from '@/lib/utils/logger'
+import { proxyErrorResponse } from '@/lib/utils/upstreamError'
 import { NextRequest, NextResponse } from 'next/server'
 
 // Dedicated handler: the generic /api/[...path] proxy blocks /api/auth/* and
@@ -43,9 +44,6 @@ export async function POST(request: NextRequest) {
     return response
   } catch (error) {
     console.error('❌ Resend-verification proxy error:', error)
-    return NextResponse.json(
-      { error: 'Internal server error' },
-      { status: 500 },
-    )
+    return proxyErrorResponse(error)
   }
 }

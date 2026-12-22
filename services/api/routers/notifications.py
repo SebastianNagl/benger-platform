@@ -37,6 +37,7 @@ from sqlalchemy.orm import Session
 from auth_module import User, require_user
 from database import get_db, release_db_sessions
 from notification_service import NotificationService
+from services import server_shutdown
 from services.notification_hub import notification_hub
 
 # Import email service for testing
@@ -437,6 +438,13 @@ async def notification_stream(
             read_now = True
 
             while loop.time() - started < STREAM_MAX_SECONDS:
+                # The pod is being replaced: end the stream with a retry hint
+                # so the browser reconnects to a live pod, instead of holding
+                # this one open until it is killed.
+                if server_shutdown.is_shutting_down():
+                    yield server_shutdown.retry_frame()
+                    break
+
                 # Check if client disconnected
                 if await request.is_disconnected():
                     logger.info(f"Client disconnected from notification stream: {user_id}")
@@ -514,10 +522,7 @@ async def notification_stream(
                 # backstop read, the next keepalive or the end of the stream.
                 timeout = min(next_read, last_emit + HEARTBEAT_SECONDS, started + STREAM_MAX_SECONDS) - now
                 if timeout > 0:
-                    try:
-                        await asyncio.wait_for(wake.wait(), timeout)
-                    except asyncio.TimeoutError:
-                        pass
+                    await server_shutdown.wait_unless_shutdown(wake, timeout)
 
         except Exception as e:
             logger.error(f"Fatal error in notification stream for user {user_id}: {e}")

@@ -1,0 +1,43 @@
+{{- /*
+PodDisruptionBudgets for the Deployments that run two or more pods (see the
+podDisruptionBudget note in values.yaml). The selector is the Deployment's
+own `app` label. A Deployment with an HPA counts its minReplicas.
+*/ -}}
+{{- $pdb := .Values.podDisruptionBudget | default dict }}
+{{- if $pdb.enabled }}
+{{- $targets := list }}
+{{- range $component := list "api" "frontend" "workers" }}
+{{- $v := index $.Values $component }}
+{{- $replicas := $v.replicaCount | default 1 | int }}
+{{- if and $v.autoscaling $v.autoscaling.enabled }}
+{{- $replicas = $v.autoscaling.minReplicas | default 1 | int }}
+{{- end }}
+{{- $targets = append $targets (dict "name" (printf "%s-%s" $.Release.Name $v.name) "component" $component "replicas" $replicas) }}
+{{- end }}
+{{- range $poolName, $pool := .Values.workerPools }}
+{{- if $pool.enabled }}
+{{- $targets = append $targets (dict "name" (printf "%s-workers-%s" $.Release.Name $poolName) "component" "workers" "replicas" ($pool.replicaCount | default 1 | int)) }}
+{{- end }}
+{{- end }}
+{{- range $t := $targets }}
+{{- if ge $t.replicas 2 }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $t.name }}
+  labels:
+    app: {{ $t.name }}
+    app.kubernetes.io/name: {{ $t.name }}
+    app.kubernetes.io/instance: {{ $.Release.Name }}
+    app.kubernetes.io/component: {{ $t.component }}
+    app.kubernetes.io/part-of: benger
+    app.kubernetes.io/managed-by: helm
+spec:
+  maxUnavailable: {{ $pdb.maxUnavailable | default 1 }}
+  selector:
+    matchLabels:
+      app: {{ $t.name }}
+{{- end }}
+{{- end }}
+{{- end }}
