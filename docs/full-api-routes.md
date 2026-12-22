@@ -221,6 +221,7 @@ project (`any`) or only for its own projects (`bound`).
 | POST | `/api/invite-links` | never |  |
 | GET | `/api/invite-links/public/{token}` | never |  |
 | POST | `/api/invite-links/public/{token}/join` | never |  |
+| PATCH | `/api/invite-links/{link_id}` | never |  |
 | POST | `/api/invite-links/{link_id}/revoke` | never |  |
 | GET | `/api/judge-prompts/rubric-requirements` | `evaluations:read` | any |
 | GET | `/api/leaderboards/llm-models` | `results:read` | any |

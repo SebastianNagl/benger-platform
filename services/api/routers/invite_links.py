@@ -3,11 +3,13 @@
 Managers (who may send email invitations there) create links with the roles
 they grant, an optional expiry date (none, or at least a day ahead; see
 ``services/link_expiry.py``) and an optional cap on uses, list them with their
-use counts, and revoke them. Anyone holding a link can look at what it joins
-and, signed in, join; a new person signs up through it
-(``POST /api/auth/signup`` with ``invite_link_token``) and joins once their
-email address is confirmed. The rules live in
-``services/invite_link_service.py``.
+use counts, and revoke them. They may give a link an alias, a short name
+people type instead of the token (``/join/<alias>``); every public endpoint
+takes the alias wherever it takes the token and answers the same. Anyone
+holding a link can look at what it joins and, signed in, join; a new person
+signs up through it (``POST /api/auth/signup`` with ``invite_link_token``,
+a token or an alias) and joins once their email address is confirmed. The
+rules live in ``services/invite_link_service.py``.
 
 The public endpoints are rate limited per client address and per token, the
 join endpoint also per account. An unusable link answers 404 with
@@ -23,6 +25,7 @@ from uuid import uuid4
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from auth_module import require_user
@@ -58,6 +61,8 @@ class InviteLinkCreate(BaseModel):
     expires_at: Optional[datetime] = None
     max_uses: Optional[int] = Field(None, ge=1, le=svc.MAX_USES_LIMIT)
     label: Optional[str] = Field(None, max_length=200)
+    # Optional short name for /join/<alias> (svc.normalize_alias).
+    alias: Optional[str] = Field(None, max_length=200)
 
     @model_validator(mode="after")
     def _check(self):
@@ -71,6 +76,11 @@ class InviteLinkCreate(BaseModel):
         return self
 
 
+class InviteLinkUpdate(BaseModel):
+    # The new alias, or null (or empty) to remove it.
+    alias: Optional[str] = Field(None, max_length=200)
+
+
 class InviteLinkResponse(BaseModel):
     id: str
     organization_id: str
@@ -82,6 +92,8 @@ class InviteLinkResponse(BaseModel):
     # Only while the link is usable: a managing caller copies it or shows
     # its QR code. Ended links carry no token.
     token: Optional[str] = None
+    # The link's alias (/join/<alias>), if it has one.
+    alias: Optional[str] = None
     # active | expired | revoked | used_up | invalid
     status: str
     # None: no expiry date.
@@ -109,6 +121,36 @@ class InviteLinkJoinResponse(BaseModel):
     status: str
     organization_id: str
     group_id: Optional[str] = None
+
+
+def _alias_refused(code: str) -> HTTPException:
+    return HTTPException(
+        status_code=(
+            status.HTTP_409_CONFLICT if code == svc.ALIAS_TAKEN else status.HTTP_400_BAD_REQUEST
+        ),
+        detail={"code": code},
+    )
+
+
+def _checked_alias(value: Optional[str]) -> Optional[str]:
+    try:
+        return svc.normalize_alias(value)
+    except svc.AliasRefused as refused:
+        raise _alias_refused(refused.code)
+
+
+def _save_alias(db: Session, link: InviteLink, alias: Optional[str], now: datetime) -> None:
+    """Give the link its alias and commit; refusals roll back."""
+    try:
+        svc.assign_alias(db, link, alias, now)
+        db.commit()
+    except svc.AliasRefused as refused:
+        db.rollback()
+        raise _alias_refused(refused.code)
+    except IntegrityError:
+        # Another manager took the alias at the same moment.
+        db.rollback()
+        raise _alias_refused(svc.ALIAS_TAKEN)
 
 
 def _unavailable(reason: str) -> HTTPException:
@@ -140,6 +182,7 @@ def _serialize(db: Session, link: InviteLink, counts: dict, now: datetime) -> In
         group_role=link.group_role,
         label=link.label,
         token=svc.decrypt_token(link) if link_state == "active" else None,
+        alias=link.alias,
         status=link_state,
         expires_at=link.expires_at,
         max_uses=link.max_uses,
@@ -195,6 +238,7 @@ def create_invite_link(
 
     now = datetime.now(timezone.utc)
     expires_at = checked_new_link_expiry(body.expires_at, now)
+    alias = _checked_alias(body.alias)
 
     token = svc.generate_token()
     link = InviteLink(
@@ -212,11 +256,12 @@ def create_invite_link(
         use_count=0,
     )
     db.add(link)
-    db.commit()
+    db.flush()
+    _save_alias(db, link, alias, now)
     db.refresh(link)
     logger.info(
         "invite_link_created link=%s by=%s org=%s group=%s role=%s group_role=%s "
-        "expires_at=%s max_uses=%s",
+        "expires_at=%s max_uses=%s alias=%s",
         link.id,
         current_user.id,
         link.organization_id,
@@ -225,8 +270,46 @@ def create_invite_link(
         link.group_role.value if link.group_role else None,
         link.expires_at.isoformat() if link.expires_at else None,
         link.max_uses,
+        link.alias,
     )
     return _serialize(db, link, {}, now)
+
+
+@router.patch("/{link_id}", response_model=InviteLinkResponse)
+def update_invite_link(
+    link_id: str,
+    body: InviteLinkUpdate,
+    current_user: User = Depends(require_user),
+    db: Session = Depends(get_db),
+):
+    """Set or remove a link's alias (whoever may revoke the link). Only a
+    link that has not ended takes a new alias; its token, roles, expiry and
+    cap stay as they are."""
+    link = db.query(InviteLink).filter(InviteLink.id == link_id).with_for_update().first()
+    if link is None or not _can_manage_link(db, current_user, link):
+        # 404 for both, as for revoking.
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invite link not found")
+    alias = _checked_alias(body.alias)
+    now = datetime.now(timezone.utc)
+    if alias != link.alias:
+        if svc.link_status(link, now=now) != "active":
+            db.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={"code": "invite_link_ended"},
+            )
+        previous = link.alias
+        _save_alias(db, link, alias, now)
+        db.refresh(link)
+        logger.info(
+            "invite_link_alias_set link=%s by=%s alias=%s previous=%s",
+            link.id,
+            current_user.id,
+            link.alias,
+            previous,
+        )
+    counts = _redemption_counts(db, [link.id])
+    return _serialize(db, link, counts, now)
 
 
 @router.get("", response_model=List[InviteLinkResponse])
@@ -277,19 +360,20 @@ def revoke_invite_link(
 
 def _limit_public(request: Request, token: str, bucket: str, token_limit) -> None:
     auth_rate_limit.enforce_ip_limit(request, bucket)
-    auth_rate_limit.enforce_account_limit(request, f"invite-link:{token}", bucket, token_limit)
+    auth_rate_limit.enforce_account_limit(request, svc.rate_limit_key(token), bucket, token_limit)
 
 
 @router.get("/public/{token}", response_model=InviteLinkPublic)
 def get_public_invite_link(token: str, request: Request, db: Session = Depends(get_db)):
-    """What a link joins, for its landing page (no sign-in needed)."""
+    """What a link joins, for its landing page (no sign-in needed). ``token``
+    is the link's token or its alias; both answer the same."""
     _limit_public(
         request,
         token,
         auth_rate_limit.INVITE_LINK_LOOKUP,
         auth_rate_limit.INVITE_LINK_TOKEN_LOOKUP_LIMIT,
     )
-    link = svc.find_by_token(db, token)
+    link = svc.find_link(db, token)
     reason = svc.unusable_reason(db, link)
     if reason is not None:
         raise _unavailable(reason)
@@ -315,7 +399,7 @@ def join_invite_link(
     current_user: User = Depends(require_user),
     db: Session = Depends(get_db),
 ):
-    """Join through a link as the signed-in user."""
+    """Join through a link (its token or its alias) as the signed-in user."""
     _limit_public(
         request,
         token,
@@ -330,7 +414,7 @@ def join_invite_link(
     )
     # Locked: the cap, revocation and expiry are decided on the row the
     # use is counted on, so concurrent joins cannot overshoot max_uses.
-    link = svc.find_by_token(db, token, lock=True)
+    link = svc.find_link(db, token, lock=True)
     reason = svc.unusable_reason(db, link)
     if reason is not None:
         db.rollback()

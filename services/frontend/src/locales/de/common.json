@@ -11229,6 +11229,10 @@
     "noExpiryField": "Kein Ablaufdatum",
     "maxUsesField": "Höchstzahl an Beitritten (optional)",
     "maxUsesPlaceholder": "unbegrenzt",
+    "aliasField": "Kurzname (optional)",
+    "aliasPlaceholder": "z. B. probeklausur",
+    "aliasHint": "Kleinbuchstaben, Ziffern und Bindestriche, damit man den Link abtippen kann, etwa von einem Flyer.",
+    "aliasPreview": "Der Link öffnet sich dann auch unter {url}",
     "adminRoleWarning": "Jede Person mit diesem Link wird Admin. Teile ihn nur mit Personen, denen du diese Rechte geben willst.",
     "create": "Link erstellen",
     "creating": "Wird erstellt...",
@@ -11256,6 +11260,11 @@
     "hideQr": "QR-Code ausblenden",
     "revoke": "Widerrufen",
     "revokeConfirm": "Wirklich widerrufen",
+    "aliasSet": "Kurzname festlegen",
+    "aliasChange": "Kurzname ändern",
+    "aliasRemove": "Kurzname entfernen",
+    "aliasSaved": "Kurzname gespeichert.",
+    "aliasRemoved": "Kurzname entfernt.",
     "status": {
       "active": "Aktiv",
       "expired": "Abgelaufen",
@@ -11269,7 +11278,12 @@
       "revokeFailed": "Der Einladungslink konnte nicht widerrufen werden.",
       "copyFailed": "Der Link konnte nicht kopiert werden. Markiere ihn und kopiere ihn von Hand.",
       "expiry": "Wähle ein Ablaufdatum ab morgen oder „Kein Ablaufdatum“.",
-      "maxUses": "Die Höchstzahl muss zwischen 1 und {max} liegen."
+      "maxUses": "Die Höchstzahl muss zwischen 1 und {max} liegen.",
+      "aliasInvalid": "Ein Kurzname hat 3 bis 40 Zeichen: Kleinbuchstaben, Ziffern und einzelne Bindestriche dazwischen.",
+      "aliasReserved": "Dieser Kurzname ist reserviert. Wähle einen anderen.",
+      "aliasTaken": "Ein anderer aktiver Einladungslink nutzt diesen Kurznamen bereits.",
+      "aliasEnded": "Dieser Link ist beendet und erhält keinen neuen Kurznamen.",
+      "aliasFailed": "Der Kurzname konnte nicht gespeichert werden."
     },
     "invalidHint": "Über diesen Link kann niemand mehr beitreten: Die Person, die ihn erstellt hat, darf nicht mehr einladen, oder die Gruppe ist nicht mehr aktiv. Erstelle bei Bedarf einen neuen Link."
   },

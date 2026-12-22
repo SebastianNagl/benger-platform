@@ -11219,6 +11219,10 @@
     "noExpiryField": "No expiry date",
     "maxUsesField": "Maximum number of joins (optional)",
     "maxUsesPlaceholder": "unlimited",
+    "aliasField": "Short name (optional)",
+    "aliasPlaceholder": "e.g. mock-exam",
+    "aliasHint": "Lowercase letters, digits and hyphens, so people can type the link, for example from a flyer.",
+    "aliasPreview": "The link then also opens at {url}",
     "adminRoleWarning": "Everyone with this link becomes an admin. Only share it with people you want to give these rights.",
     "create": "Create link",
     "creating": "Creating...",
@@ -11246,6 +11250,11 @@
     "hideQr": "Hide QR code",
     "revoke": "Revoke",
     "revokeConfirm": "Really revoke",
+    "aliasSet": "Set short name",
+    "aliasChange": "Change short name",
+    "aliasRemove": "Remove short name",
+    "aliasSaved": "Short name saved.",
+    "aliasRemoved": "Short name removed.",
     "status": {
       "active": "Active",
       "expired": "Expired",
@@ -11259,7 +11268,12 @@
       "revokeFailed": "The invite link could not be revoked.",
       "copyFailed": "The link could not be copied. Select it and copy it by hand.",
       "expiry": "Choose an expiry date from tomorrow on, or \"No expiry date\".",
-      "maxUses": "The maximum must be between 1 and {max}."
+      "maxUses": "The maximum must be between 1 and {max}.",
+      "aliasInvalid": "A short name has 3 to 40 characters: lowercase letters, digits and single hyphens between them.",
+      "aliasReserved": "This short name is reserved. Choose another one.",
+      "aliasTaken": "Another active invite link already uses this short name.",
+      "aliasEnded": "This link has ended and takes no new short name.",
+      "aliasFailed": "The short name could not be saved."
     },
     "invalidHint": "Nobody can join through this link any more: the person who created it may no longer invite, or the group is no longer active. Create a new link if needed."
   },

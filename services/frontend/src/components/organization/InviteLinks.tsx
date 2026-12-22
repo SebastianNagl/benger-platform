@@ -3,8 +3,9 @@
 /**
  * Invite links (and their QR codes) into an organization or one of its
  * groups: create one with the role it grants, an expiry date and an
- * optional cap on uses, then copy it, show or download its QR code, see how
- * often it was used, and revoke it.
+ * optional cap on uses and an optional short name (`/join/<alias>`, easy to
+ * type from a flyer), then copy it, show or download its QR code, see how
+ * often it was used, change its short name, and revoke it.
  *
  * The API decides who may do what (org admins for the organization, a
  * group's admins for their group, never a role above the creator's); this
@@ -29,8 +30,11 @@ import {
 import { useI18n } from '@/contexts/I18nContext'
 import { useRefreshOnActivity } from '@/hooks/useRefreshOnActivity'
 import {
+  INVITE_LINK_ALIAS_MAX_LENGTH,
+  inviteLinkAliasRefusal,
   inviteLinksAPI,
   inviteLinkUrl,
+  isWellFormedInviteLinkAlias,
   type InviteLink,
 } from '@/lib/api/inviteLinks'
 import type { OrganizationRole } from '@/lib/api/types'
@@ -57,6 +61,19 @@ const MAX_USES_LIMIT = 100_000
 // A join through a link notifies the organization's admins: the use counts
 // below are refreshed when that notification arrives.
 const JOIN_NOTIFICATION_TYPES = ['organization_invitation_accepted']
+
+const ALIAS_ERROR_KEYS = {
+  invalid: 'inviteLinks.errors.aliasInvalid',
+  reserved: 'inviteLinks.errors.aliasReserved',
+  taken: 'inviteLinks.errors.aliasTaken',
+  ended: 'inviteLinks.errors.aliasEnded',
+} as const
+
+/** The address to hand out: the short name's when the link has one. */
+function shareUrl(link: InviteLink): string | null {
+  if (link.alias) return inviteLinkUrl(link.alias)
+  return link.token ? inviteLinkUrl(link.token) : null
+}
 
 function isoDate(date: Date): string {
   const y = date.getFullYear()
@@ -111,7 +128,13 @@ export function InviteLinks({
   // On: the link has no expiry date (valid until revoked or used up).
   const [noExpiry, setNoExpiry] = useState(false)
   const [maxUses, setMaxUses] = useState('')
+  const [alias, setAlias] = useState('')
   const [creating, setCreating] = useState(false)
+
+  // The link whose short name is being edited, and the draft.
+  const [aliasEditing, setAliasEditing] = useState<string | null>(null)
+  const [aliasDraft, setAliasDraft] = useState('')
+  const [aliasSaving, setAliasSaving] = useState(false)
 
   const [qrOpen, setQrOpen] = useState<string | null>(null)
   const [copied, setCopied] = useState<string | null>(null)
@@ -177,6 +200,11 @@ export function InviteLinks({
       setMessage({ type: 'error', key: 'inviteLinks.errors.expiry' })
       return
     }
+    const newAlias = alias.trim()
+    if (newAlias && !isWellFormedInviteLinkAlias(newAlias)) {
+      setMessage({ type: 'error', key: ALIAS_ERROR_KEYS.invalid })
+      return
+    }
     setCreating(true)
     try {
       const created = await inviteLinksAPI.create({
@@ -187,18 +215,23 @@ export function InviteLinks({
         expires_at: noExpiry ? null : endOfDayIso(expiresOn),
         max_uses: uses,
         label: label.trim() || null,
+        alias: newAlias || null,
       })
       setLinks((prev) => [created, ...prev])
       setQrOpen(created.id)
       setLabel('')
       setMaxUses('')
+      setAlias('')
       setMessage({ type: 'success', key: 'inviteLinks.created' })
     } catch (error: any) {
       const code = error?.response?.data?.detail?.code
+      const refusal = inviteLinkAliasRefusal(error)
       setMessage(
         code === 'expiry_too_soon' || code === 'expiry_in_past'
           ? { type: 'error', key: 'inviteLinks.errors.expiry' }
-          : { type: 'error', key: 'inviteLinks.errors.createFailed' },
+          : refusal
+            ? { type: 'error', key: ALIAS_ERROR_KEYS[refusal] }
+            : { type: 'error', key: 'inviteLinks.errors.createFailed' },
       )
     } finally {
       setCreating(false)
@@ -206,9 +239,10 @@ export function InviteLinks({
   }
 
   const handleCopy = async (link: InviteLink) => {
-    if (!link.token) return
+    const url = shareUrl(link)
+    if (!url) return
     try {
-      await navigator.clipboard.writeText(inviteLinkUrl(link.token))
+      await navigator.clipboard.writeText(url)
       setCopied(link.id)
       setTimeout(() => setCopied((id) => (id === link.id ? null : id)), 2000)
     } catch {
@@ -224,11 +258,49 @@ export function InviteLinks({
       setLinks((prev) => prev.map((l) => (l.id === link.id ? updated : l)))
       setConfirmRevoke(null)
       if (qrOpen === link.id) setQrOpen(null)
+      if (aliasEditing === link.id) setAliasEditing(null)
       setMessage({ type: 'success', key: 'inviteLinks.revoked' })
     } catch {
       setMessage({ type: 'error', key: 'inviteLinks.errors.revokeFailed' })
     } finally {
       setRevoking(null)
+    }
+  }
+
+  const startAliasEdit = (link: InviteLink) => {
+    setMessage(null)
+    setAliasEditing(link.id)
+    setAliasDraft(link.alias ?? '')
+  }
+
+  // `next`: the new short name, or null to remove it.
+  const handleSaveAlias = async (link: InviteLink, next: string | null) => {
+    setMessage(null)
+    if (next !== null && !isWellFormedInviteLinkAlias(next)) {
+      setMessage({ type: 'error', key: ALIAS_ERROR_KEYS.invalid })
+      return
+    }
+    setAliasSaving(true)
+    try {
+      const updated = await inviteLinksAPI.setAlias(link.id, next)
+      setLinks((prev) => prev.map((l) => (l.id === link.id ? updated : l)))
+      setAliasEditing(null)
+      setMessage({
+        type: 'success',
+        key: updated.alias
+          ? 'inviteLinks.aliasSaved'
+          : 'inviteLinks.aliasRemoved',
+      })
+    } catch (error) {
+      const refusal = inviteLinkAliasRefusal(error)
+      setMessage({
+        type: 'error',
+        key: refusal
+          ? ALIAS_ERROR_KEYS[refusal]
+          : 'inviteLinks.errors.aliasFailed',
+      })
+    } finally {
+      setAliasSaving(false)
     }
   }
 
@@ -332,6 +404,21 @@ export function InviteLinks({
                 ? t('inviteLinks.hideQr')
                 : t('inviteLinks.showQr')}
             </Button>
+            <Button
+              type="button"
+              variant="outline"
+              aria-expanded={aliasEditing === link.id}
+              onClick={() =>
+                aliasEditing === link.id
+                  ? setAliasEditing(null)
+                  : startAliasEdit(link)
+              }
+              data-testid={`invite-link-alias-edit-${link.id}`}
+            >
+              {link.alias
+                ? t('inviteLinks.aliasChange')
+                : t('inviteLinks.aliasSet')}
+            </Button>
             {confirmRevoke === link.id ? (
               <>
                 <Button
@@ -372,18 +459,88 @@ export function InviteLinks({
           {t('inviteLinks.invalidHint')}
         </p>
       )}
-      {link.status === 'active' && link.token && (
+      {link.status === 'active' && link.alias && (
         <p
           className="mt-2 text-xs break-all text-zinc-600 dark:text-zinc-300"
+          data-testid={`invite-link-alias-url-${link.id}`}
+        >
+          {inviteLinkUrl(link.alias)}
+        </p>
+      )}
+      {link.status === 'active' && link.token && (
+        <p
+          className={`text-xs break-all text-zinc-600 dark:text-zinc-300 ${
+            link.alias ? 'mt-1' : 'mt-2'
+          }`}
           data-testid={`invite-link-url-${link.id}`}
         >
           {inviteLinkUrl(link.token)}
         </p>
       )}
-      {qrOpen === link.id && link.token && (
+      {aliasEditing === link.id && (
+        <form
+          className="mt-3 space-y-2"
+          onSubmit={(e) => {
+            e.preventDefault()
+            const next = aliasDraft.trim()
+            void handleSaveAlias(link, next || null)
+          }}
+          data-testid={`invite-link-alias-form-${link.id}`}
+        >
+          <Label htmlFor={`${formId}-alias-${link.id}`}>
+            {t('inviteLinks.aliasField')}
+          </Label>
+          <Input
+            id={`${formId}-alias-${link.id}`}
+            value={aliasDraft}
+            maxLength={INVITE_LINK_ALIAS_MAX_LENGTH}
+            placeholder={t('inviteLinks.aliasPlaceholder')}
+            autoComplete="off"
+            spellCheck={false}
+            onChange={(e) => setAliasDraft(e.target.value.toLowerCase())}
+            data-testid={`invite-link-alias-input-${link.id}`}
+          />
+          <p className="text-xs text-zinc-500 dark:text-zinc-400">
+            {aliasDraft.trim()
+              ? t('inviteLinks.aliasPreview', {
+                  url: inviteLinkUrl(aliasDraft.trim()),
+                })
+              : t('inviteLinks.aliasHint')}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="submit"
+              variant="filled"
+              disabled={aliasSaving || aliasDraft.trim() === (link.alias ?? '')}
+              data-testid={`invite-link-alias-save-${link.id}`}
+            >
+              {aliasSaving ? t('common.saving') : t('common.save')}
+            </Button>
+            {link.alias && (
+              <Button
+                type="button"
+                variant="danger"
+                disabled={aliasSaving}
+                onClick={() => void handleSaveAlias(link, null)}
+                data-testid={`invite-link-alias-remove-${link.id}`}
+              >
+                {t('inviteLinks.aliasRemove')}
+              </Button>
+            )}
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setAliasEditing(null)}
+            >
+              {t('common.cancel')}
+            </Button>
+          </div>
+        </form>
+      )}
+      {qrOpen === link.id && shareUrl(link) && (
         <div className="mt-3">
           <QrCode
-            value={inviteLinkUrl(link.token)}
+            value={shareUrl(link) as string}
             fileName={`einladung-${targetName}${link.label ? `-${link.label}` : ''}`}
             data-testid={`invite-link-qr-${link.id}`}
           />
@@ -497,6 +654,28 @@ export function InviteLinks({
                 onChange={(e) => setMaxUses(e.target.value)}
                 data-testid="invite-link-max-uses-input"
               />
+            </div>
+            <div className="space-y-1 sm:col-span-2">
+              <Label htmlFor={`${formId}-alias`}>
+                {t('inviteLinks.aliasField')}
+              </Label>
+              <Input
+                id={`${formId}-alias`}
+                value={alias}
+                maxLength={INVITE_LINK_ALIAS_MAX_LENGTH}
+                placeholder={t('inviteLinks.aliasPlaceholder')}
+                autoComplete="off"
+                spellCheck={false}
+                onChange={(e) => setAlias(e.target.value.toLowerCase())}
+                data-testid="invite-link-alias-input"
+              />
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                {alias.trim()
+                  ? t('inviteLinks.aliasPreview', {
+                      url: inviteLinkUrl(alias.trim()),
+                    })
+                  : t('inviteLinks.aliasHint')}
+              </p>
             </div>
           </div>
           {role === 'ORG_ADMIN' && (

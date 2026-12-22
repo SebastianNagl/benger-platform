@@ -99,8 +99,9 @@ class UserCreate(BaseModel):
         None,
         max_length=128,
         description=(
-            "Optional invite link token: the new account joins the link's "
-            "organization or group once its email address is confirmed"
+            "Optional invite link token (or the link's alias): the new account "
+            "joins the link's organization or group once its email address is "
+            "confirmed"
         ),
     )
 
