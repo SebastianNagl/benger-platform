@@ -3257,6 +3257,13 @@
       "showLess": "Show less",
       "items": [
         {
+          "title": "First Legal State Exam Mock Exam 2027",
+          "description": "From 15 February 2027, you can sit an online mock exam at the level of the First State Examination and receive free AI grading right after you submit. Register at what-a-benger.net/join/probeexamen.",
+          "date": "2026-12-22",
+          "type": "news",
+          "url": "https://legalplusplus.net/articles/probeexamen-2027"
+        },
+        {
           "title": "SoK: How Should Open-Text Legal Answers Be Graded?",
           "description": "Our systematization-of-knowledge paper compares eight evaluation paradigms, from law school exam grading to LLM judges, against eight desiderata from educational measurement and examination law, and derives the trustworthy rubric judge. Submitted to ACM CSLAW '27.",
           "date": "2026-10-26",
