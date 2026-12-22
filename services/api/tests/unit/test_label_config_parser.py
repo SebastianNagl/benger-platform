@@ -436,11 +436,22 @@ class TestExtensionFieldTypes:
 
     def test_unregistered_tag_is_ignored(self):
         xml = """<View>
-  <Angabe name="angabe" toName="sachverhalt"/>
+  <Skizze name="skizze" toName="sachverhalt"/>
   <TextArea name="summary" toName="sachverhalt"/>
 </View>"""
         names = LabelConfigParser.extract_field_names(xml)
         assert names == ["summary"]
+
+    def test_exam_answer_tags_are_platform_field_types(self):
+        # The exam answer tags are extracted without any registration.
+        xml = """<View>
+  <Angabe name="angabe" toName="sachverhalt"/>
+  <Notizen name="notizen" toName="sachverhalt"/>
+  <Gliederung name="gliederung" toName="sachverhalt"/>
+  <Loesung name="loesung" toName="sachverhalt"/>
+</View>"""
+        names = LabelConfigParser.extract_field_names(xml)
+        assert sorted(names) == ["angabe", "gliederung", "loesung", "notizen"]
 
     def test_registered_tag_is_extracted(self):
         LabelConfigParser.register_field_types(
