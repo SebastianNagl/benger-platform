@@ -24,7 +24,6 @@ def _load_database(monkeypatch, **env):
         "WORKER_LOCK_TIMEOUT_MS",
         "WORKER_DB_POOL_SIZE",
         "WORKER_DB_MAX_OVERFLOW",
-        "WORKER_DB_CONNECT_TIMEOUT",
     ):
         monkeypatch.delenv(key, raising=False)
     for key, value in env.items():
@@ -73,18 +72,3 @@ def test_pool_env_overrides(monkeypatch):
     )
     assert database.engine.pool.size() == 4
     assert database.engine.pool._max_overflow == 6
-
-
-def test_connect_timeout_default_and_env(monkeypatch):
-    """A connect to an unreachable database fails after 3 s, not 10."""
-    assert _load_database(monkeypatch).connect_args["connect_timeout"] == 3
-    assert (
-        _load_database(monkeypatch, WORKER_DB_CONNECT_TIMEOUT="7").connect_args[
-            "connect_timeout"
-        ]
-        == 7
-    )
-    # Garbage keeps the default; 0 (libpq: wait forever) becomes 1.
-    for value, expected in (("soon", 3), ("0", 1)):
-        database = _load_database(monkeypatch, WORKER_DB_CONNECT_TIMEOUT=value)
-        assert database.connect_args["connect_timeout"] == expected

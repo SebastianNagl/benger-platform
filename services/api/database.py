@@ -5,6 +5,7 @@ Database configuration and session management
 import asyncio
 import logging
 import os
+from contextvars import ContextVar, Token
 from typing import AsyncGenerator, Dict, Generator
 
 
@@ -251,15 +252,46 @@ def is_database_connect_failure(exc: BaseException) -> bool:
 
     Narrower than :func:`is_database_unavailable`, which also covers a
     connection that broke off during a statement and a statement cancelled by
-    a timeout. The API answers such a failure with a retryable 503 wherever
-    it happens (``main.py``): no statement ran on the connection that could
-    not be opened, while a statement that broke off may have taken effect.
+    a timeout. The API answers such a failure with a retryable 503 as long as
+    the request has not committed (``main.py``): no statement ran on the
+    connection that could not be opened, while a statement that broke off may
+    have taken effect.
     """
     if not is_database_unavailable(exc):
         return False
     # SQLAlchemy records the statement on errors raised while executing one;
     # errors raised while connecting carry none.
     return getattr(exc, "statement", None) is None
+
+
+# The state dict of the HTTP request being handled (``scope["state"]``, set by
+# ``middleware.database_commits``), so a commit in any session that request
+# runs is recorded on it.
+_request_state: ContextVar[dict | None] = ContextVar(
+    "database_request_state", default=None
+)
+_COMMITTED_KEY = "database_committed"
+
+
+def track_request_commits(state: dict) -> Token:
+    """Record every commit made in the current context on ``state``."""
+    return _request_state.set(state)
+
+
+def untrack_request_commits(token: Token) -> None:
+    _request_state.reset(token)
+
+
+@event.listens_for(Session, "after_commit")
+def _record_request_commit(session: Session) -> None:
+    state = _request_state.get()
+    if state is not None:
+        state[_COMMITTED_KEY] = True
+
+
+def request_has_committed(scope) -> bool:
+    """Whether the request of ``scope`` committed a database transaction."""
+    return bool((scope.get("state") or {}).get(_COMMITTED_KEY))
 
 
 def _short_error(exc: BaseException) -> str:
