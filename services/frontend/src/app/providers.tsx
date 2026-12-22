@@ -9,6 +9,7 @@ import { HydrationProvider } from '@/contexts/HydrationContext'
 import { I18nProvider } from '@/contexts/I18nContext'
 import { ProgressProvider } from '@/contexts/ProgressContext'
 import { DialogProvider } from '@/hooks/useDialogs'
+import { installChunkLoadRecovery } from '@/lib/deploy/chunkLoadRecovery'
 import { loadExtensions } from '@/lib/extensions'
 import { FeatureFlagsSync } from '@/lib/featureFlags'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -38,6 +39,9 @@ export function Providers({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     loadExtensions()
   }, [])
+  // A dynamic import of an older build's chunk that fails outside any error
+  // boundary (after a deploy) saves pending drafts and reloads once.
+  useEffect(() => installChunkLoadRecovery(), [])
   return (
     <GlobalErrorBoundary>
       <HydrationProvider>

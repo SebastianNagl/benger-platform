@@ -6996,7 +6996,8 @@
       "technicalDetails": "Détails techniques",
       "applicationError": "Erreur de l'application",
       "errorDetails": "Détails de l'erreur",
-      "unexpectedError": "Une erreur inattendue s'est produite"
+      "unexpectedError": "Une erreur inattendue s'est produite",
+      "updating": "Chargement de la nouvelle version de l'application…"
     },
     "noOrganization": "Vous devez être rattaché à une organisation pour accéder aux projets.",
     "network": {
@@ -7096,6 +7097,7 @@
     "api": {
       "invalidJson": "Réponse JSON non valide : {error}",
       "networkUnreachable": "Erreur réseau : impossible de joindre l'API à l'adresse {url}",
+      "sessionUnavailable": "Le serveur est brièvement indisponible. Votre session est conservée ; veuillez réessayer dans un instant.",
       "requestQueueTimeout": "L'application attend trop de requêtes à la fois. Veuillez réessayer dans un instant."
     }
   },

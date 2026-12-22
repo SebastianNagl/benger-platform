@@ -6889,7 +6889,8 @@
       "technicalDetails": "Technical Details",
       "applicationError": "Application Error",
       "errorDetails": "Error Details",
-      "unexpectedError": "An unexpected error occurred"
+      "unexpectedError": "An unexpected error occurred",
+      "updating": "Loading the new version of the app…"
     },
     "noOrganization": "You must be assigned to an organization to access projects.",
     "network": {
@@ -6989,6 +6990,7 @@
     "api": {
       "invalidJson": "Invalid JSON response: {error}",
       "networkUnreachable": "Network error: Unable to connect to API at {url}",
+      "sessionUnavailable": "The server is briefly unavailable. Your session is kept; please try again in a moment.",
       "requestQueueTimeout": "The app is waiting on too many requests at once. Please try again in a moment."
     }
   },

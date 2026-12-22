@@ -1,4 +1,8 @@
 import { getExternalHost, getInternalApiUrl } from '@/lib/utils/apiUrl'
+import {
+  shutdownAwareStream,
+  STREAM_CONNECTION_HEADER,
+} from '@/lib/utils/streamShutdown'
 import { relayedAuthCookies } from '@/lib/utils/upstreamCookies'
 import { NextRequest } from 'next/server'
 
@@ -158,52 +162,28 @@ export async function GET(request: NextRequest) {
       : refusal(502, 'Notification stream unavailable', refreshedCookies)
   }
 
-  const reader = backendResponse.body?.getReader()
-  if (!reader) {
+  if (!backendResponse.body) {
     return refusal(502, 'Notification stream unavailable', refreshedCookies)
   }
 
-  const encoder = new TextEncoder()
-  const stream = new ReadableStream({
-    async start(controller) {
-      // Immediate first bytes, so buffering proxies on the way open the
-      // stream at once.
-      controller.enqueue(
-        encoder.encode(`data: {"type": "proxy_connected"}\n\n`),
-      )
-
-      // Forward backend stream
-      try {
-        while (true) {
-          const { done, value } = await reader.read()
-          if (done) break
-          controller.enqueue(value)
-        }
-      } catch (error: any) {
-        // An idle-body timeout is a normal lifecycle event, not a fault:
-        // the client's EventSource reconnects. Logging it as an error
-        // filled the prod logs with one entry per connected client every
-        // few minutes. The backend now sends a keepalive comment, so a
-        // genuine timeout here is worth a quiet note only.
-        const expected =
-          abortController.signal.aborted ||
-          error?.name === 'AbortError' ||
-          error?.cause?.code === 'UND_ERR_BODY_TIMEOUT' ||
-          String(error?.message ?? '').includes('BodyTimeout')
-        if (!expected) {
-          console.error('SSE stream error:', error)
-        }
-      } finally {
-        try {
-          controller.close()
-        } catch {
-          // Already closed by a client disconnect.
-        }
-      }
-    },
-    cancel() {
-      abortController.abort()
-    },
+  // Forward the backend stream after immediate first bytes, so buffering
+  // proxies on the way open the stream at once. On shutdown (a deploy) the
+  // stream ends with a retry hint instead of holding the pod up until it is
+  // killed (lib/utils/streamShutdown.ts).
+  const stream = shutdownAwareStream(backendResponse.body as ReadableStream, {
+    prefix: new TextEncoder().encode(`data: {"type": "proxy_connected"}\n\n`),
+    abort: () => abortController.abort(),
+    label: 'SSE',
+    // An idle-body timeout is a normal lifecycle event, not a fault: the
+    // client's EventSource reconnects. Logging it as an error filled the
+    // prod logs with one entry per connected client every few minutes. The
+    // backend now sends a keepalive comment, so a genuine timeout here is
+    // worth a quiet note only.
+    isExpectedError: (error: any) =>
+      abortController.signal.aborted ||
+      error?.name === 'AbortError' ||
+      error?.cause?.code === 'UND_ERR_BODY_TIMEOUT' ||
+      String(error?.message ?? '').includes('BodyTimeout'),
   })
 
   // Return the streaming response with comprehensive anti-buffering headers
@@ -212,7 +192,9 @@ export async function GET(request: NextRequest) {
     'Cache-Control': 'no-cache, no-store, must-revalidate, no-transform',
     Pragma: 'no-cache',
     Expires: '0',
-    Connection: 'keep-alive',
+    // The socket closes with the stream, so a shutting-down server is not
+    // kept waiting for it to idle out.
+    ...STREAM_CONNECTION_HEADER,
     'X-Accel-Buffering': 'no', // nginx
     'X-Content-Type-Options': 'nosniff',
     'Access-Control-Allow-Origin': '*',

@@ -110,6 +110,86 @@ class TestRequireUserBranches:
         assert "Could not validate credentials" in exc_info.value.detail
 
 
+def _database_down() -> Exception:
+    """The error SQLAlchemy raises while PostgreSQL restarts."""
+    from sqlalchemy.exc import OperationalError
+
+    return OperationalError(
+        "SELECT users.id FROM users", {}, Exception("connection refused")
+    )
+
+
+class TestAuthLookupWithoutDatabase:
+    """A database that cannot be reached is a retryable 503, never a 401:
+    the browser answers a 401 with a refresh and then the login page, which
+    signed students out mid-exam during a PostgreSQL restart."""
+
+    @patch("auth_module.dependencies.verify_token_cookie_or_header")
+    @patch("auth_module.dependencies.get_user_by_id")
+    def test_require_user_answers_503(self, mock_get_user, mock_verify):
+        from auth_module.dependencies import AUTH_UNAVAILABLE_DETAIL, require_user
+
+        mock_verify.return_value = {"user_id": "user-1"}
+        mock_get_user.side_effect = _database_down()
+
+        with pytest.raises(HTTPException) as exc_info:
+            require_user(Mock(), Mock())
+        assert exc_info.value.status_code == 503
+        assert exc_info.value.detail == AUTH_UNAVAILABLE_DETAIL
+        assert exc_info.value.headers == {"Retry-After": "2"}
+
+    @patch("auth_module.dependencies.verify_token_cookie_or_header")
+    @patch("auth_module.dependencies.get_user_by_id")
+    def test_require_user_keeps_401_for_a_bad_token(self, mock_get_user, mock_verify):
+        from auth_module.dependencies import require_user
+
+        mock_verify.side_effect = HTTPException(
+            status_code=401, detail="Could not validate credentials"
+        )
+
+        with pytest.raises(HTTPException) as exc_info:
+            require_user(Mock(), Mock())
+        assert exc_info.value.status_code == 401
+        mock_get_user.assert_not_called()
+
+    @patch("auth_module.dependencies.verify_token_cookie_or_header")
+    @patch("auth_module.dependencies.get_user_by_id")
+    def test_pool_timeout_answers_503(self, mock_get_user, mock_verify):
+        from sqlalchemy.exc import TimeoutError as PoolTimeoutError
+
+        from auth_module.dependencies import require_user
+
+        mock_verify.return_value = {"user_id": "user-1"}
+        mock_get_user.side_effect = PoolTimeoutError("QueuePool limit reached")
+
+        with pytest.raises(HTTPException) as exc_info:
+            require_user(Mock(), Mock())
+        assert exc_info.value.status_code == 503
+
+    @patch("auth_module.dependencies.verify_token_cookie_or_header")
+    @patch("auth_module.dependencies.get_user_by_id")
+    def test_optional_user_answers_503_not_anonymous(self, mock_get_user, mock_verify):
+        from auth_module.dependencies import get_current_user
+
+        mock_verify.return_value = {"user_id": "user-1"}
+        mock_get_user.side_effect = _database_down()
+
+        with pytest.raises(HTTPException) as exc_info:
+            get_current_user(Mock(), Mock())
+        assert exc_info.value.status_code == 503
+
+    @patch("auth_module.dependencies.extract_api_key", return_value="bgr_key")
+    @patch("auth_module.dependencies._authenticate_api_key")
+    def test_access_key_lookup_answers_503(self, mock_key_auth, _mock_extract):
+        from auth_module.dependencies import require_user
+
+        mock_key_auth.side_effect = _database_down()
+
+        with pytest.raises(HTTPException) as exc_info:
+            require_user(Mock(), Mock())
+        assert exc_info.value.status_code == 503
+
+
 # ---------------------------------------------------------------------------
 # service.py - db_user_to_user with organizations (lines 26-36)
 # ---------------------------------------------------------------------------
@@ -349,6 +429,69 @@ class TestRefreshAccessToken:
             db, "valid-token", user_agent="agent", ip_address="1.2.3.4"
         )
         mock_create_tokens.assert_called_once()
+
+
+    @patch("auth_module.service.refresh_token_service")
+    @patch("auth_module.user_service.get_user_by_id")
+    @patch("auth_module.service.create_tokens_with_refresh")
+    def test_grace_presentation_gets_a_replacement_refresh_token(
+        self, mock_create_tokens, mock_get_user, mock_rts
+    ):
+        """A token rotated moments ago (the browser missed the answer that
+        carried the successor) gets a replacement refresh token, not a bare
+        access token."""
+        from auth_module.service import refresh_access_token
+
+        rotated_row = Mock(user_id="user-1")
+        mock_rts.validate_refresh_token.return_value = None
+        mock_rts.resolve_rotated_refresh_token.return_value = rotated_row
+        mock_get_user.return_value = Mock(is_active=True)
+        replacement_row = Mock(expires_at=_NOW)
+        mock_rts.issue_grace_replacement.return_value = ("replacement", replacement_row)
+        access_only = Mock()
+        mock_create_tokens.return_value = access_only
+
+        db = Mock()
+        with patch("auth_module.service.forbid_service_account"), patch(
+            "auth_module.service.db_user_to_user"
+        ):
+            refresh_access_token("rotated-token", db, user_agent="agent", ip_address="1.2.3.4")
+
+        mock_rts.rotate_refresh_token.assert_not_called()
+        mock_rts.issue_grace_replacement.assert_called_once_with(
+            db, rotated_row, user_agent="agent", ip_address="1.2.3.4"
+        )
+        access_only.model_copy.assert_called_once_with(
+            update={"refresh_token": "replacement", "refresh_token_expires_at": _NOW}
+        )
+
+    @patch("auth_module.service.refresh_token_service")
+    @patch("auth_module.user_service.get_user_by_id")
+    @patch("auth_module.service.create_tokens_with_refresh")
+    def test_lost_rotation_race_gets_a_replacement(
+        self, mock_create_tokens, mock_get_user, mock_rts
+    ):
+        from auth_module.service import refresh_access_token
+
+        row = Mock(user_id="user-1")
+        mock_rts.validate_refresh_token.return_value = row
+        mock_rts.rotate_refresh_token.return_value = None
+        mock_rts.resolve_rotated_refresh_token.return_value = row
+        mock_get_user.return_value = Mock(is_active=True)
+        mock_rts.issue_grace_replacement.return_value = ("replacement", Mock(expires_at=_NOW))
+        access_only = Mock()
+        mock_create_tokens.return_value = access_only
+
+        db = Mock()
+        with patch("auth_module.service.forbid_service_account"), patch(
+            "auth_module.service.db_user_to_user"
+        ):
+            refresh_access_token("valid-token", db)
+
+        mock_rts.issue_grace_replacement.assert_called_once_with(
+            db, row, user_agent=None, ip_address=None
+        )
+        assert access_only.model_copy.call_args.kwargs["update"]["refresh_token"] == "replacement"
 
 
 # ---------------------------------------------------------------------------

@@ -8,7 +8,9 @@ from auth_module.auth_cookies import (
     delete_session_cookie,
     set_session_cookies,
 )
+from auth_module.dependencies import auth_unavailable_error
 from auth_module.models import SessionResponse
+from database import is_database_unavailable
 from services.rate_limiter import get_client_ip
 
 from ._common import *  # noqa: F401,F403  (binds _common.__all__ — the shared surface)
@@ -38,12 +40,14 @@ def refresh_token_endpoint(
 ):
     """Mint a new access token from the refresh cookie and rotate the latter.
 
-    Every successful call replaces the refresh token (new ``refresh_token``
-    cookie). A token replaced moments ago by a concurrent refresh still
-    yields an access token, without a new refresh cookie; presented later it
-    ends the whole session family (reuse detection, see
-    ``services.refresh_token_service``). Like login, the body carries no
-    token.
+    Every successful call sets a new ``refresh_token`` cookie. A token
+    replaced moments ago (a concurrent refresh, or a refresh whose answer the
+    browser never got because a pod went away) is still honoured within the
+    grace period and gets a replacement of its own, so the browser always
+    ends up holding a live token; presented later it ends the whole session
+    family (reuse detection, see ``services.refresh_token_service``). Like
+    login, the body carries no token. While the database is unreachable the
+    answer is 503 and the cookie stays.
     """
     # Get refresh token from cookie
     refresh_token = request.cookies.get("refresh_token")
@@ -61,8 +65,8 @@ def refresh_token_endpoint(
     user_agent = request.headers.get("user-agent")
     ip_address = get_client_ip(request)
 
-    # New access token, refresh token rotated (refresh_token is None when a
-    # concurrent refresh already rotated the presented one).
+    # New access token and a new refresh token (a rotation, or the grace
+    # replacement for a token rotated moments ago).
     try:
         token_response = refresh_access_token(
             refresh_token=refresh_token, db=db, user_agent=user_agent, ip_address=ip_address
@@ -74,6 +78,22 @@ def refresh_token_endpoint(
         ):
             raise
         return _refused_refresh(request, exc.status_code, exc.detail)
+    except Exception as exc:
+        # The database could not be reached (a PostgreSQL restart): nothing
+        # was decided about the token, so the cookie stays and the browser
+        # repeats the refresh (503) instead of signing the user out (it did
+        # on the former 500).
+        if not is_database_unavailable(exc):
+            raise
+        logger.warning(
+            "Token refresh could not reach the database (%s)", type(exc).__name__
+        )
+        unavailable = auth_unavailable_error()
+        return JSONResponse(
+            status_code=unavailable.status_code,
+            content={"detail": unavailable.detail},
+            headers=unavailable.headers,
+        )
 
     if not token_response:
         return _refused_refresh(

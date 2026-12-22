@@ -172,6 +172,22 @@ def test_helm_contract_flags_drift_missing_probes_and_banned_commands():
     assert "StatefulSet other" in errors
 
 
+def test_helm_contract_needs_no_probes_on_init_containers():
+    docs = _good_helm()
+    frontend = docs[1]["spec"]["template"]["spec"]
+    frontend["initContainers"] = [{"name": "retain-static"}]
+    assert hc.check_helm_docs(docs) == []
+
+
+def test_helm_contract_still_bans_expensive_commands_in_init_containers():
+    docs = _good_helm()
+    docs[1]["spec"]["template"]["spec"]["initContainers"] = [
+        {"name": "warmup", "livenessProbe": _exec("python", "-c", "1")}
+    ]
+    errors = "\n".join(hc.check_helm_docs(docs))
+    assert "container warmup: livenessProbe" in errors
+
+
 def test_helm_contract_requires_every_component():
     errors = hc.check_helm_docs(_good_helm()[:3])
     assert errors == ["helm: no Deployment with app.kubernetes.io/component=beat"]
