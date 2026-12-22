@@ -2092,6 +2092,13 @@ class InviteLink(Base):
     use_count = Column(Integer, nullable=False, default=0, server_default="0")
     revoked_at = Column(DateTime(timezone=True), nullable=True)
     revoked_by = Column(String, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    # Optional short name people can type instead of the token
+    # (``/join/<alias>``): opt-in, set by the link's managers, unique among
+    # links that are not revoked (the partial index below). An expired or
+    # used-up link keeps its alias until another link takes it over
+    # (``invite_link_service.assign_alias``); a revoked one keeps it as a
+    # record only.
+    alias = Column(String(40), nullable=True)
 
     organization = relationship("Organization")
     group = relationship("OrganizationGroup")
@@ -2110,6 +2117,12 @@ class InviteLink(Base):
         ),
         CheckConstraint(
             "max_uses IS NULL OR max_uses >= 1", name="ck_invite_links_max_uses_positive"
+        ),
+        sa.Index(
+            "uq_invite_links_alias_not_revoked",
+            "alias",
+            unique=True,
+            postgresql_where=text("alias IS NOT NULL AND revoked_at IS NULL"),
         ),
     )
 

@@ -278,12 +278,12 @@ async def signup(user_data: UserCreate, request: Request, db: Session = Depends(
             await asyncio.to_thread(
                 auth_rate_limit.enforce_account_limit,
                 request,
-                f"invite-link:{invite_link_token}",
+                invite_link_service.rate_limit_key(invite_link_token),
                 auth_rate_limit.INVITE_LINK_JOIN,
                 auth_rate_limit.INVITE_LINK_TOKEN_JOIN_LIMIT,
             )
             link_reason = invite_link_service.unusable_reason(
-                db, invite_link_service.find_by_token(db, invite_link_token)
+                db, invite_link_service.find_link(db, invite_link_token)
             )
             if link_reason is not None:
                 raise HTTPException(
@@ -375,7 +375,7 @@ async def signup(user_data: UserCreate, request: Request, db: Session = Depends(
             # stays either way; without a place it simply joins nothing.
             from services import invite_link_service
 
-            link = invite_link_service.find_by_token(db, invite_link_token, lock=True)
+            link = invite_link_service.find_link(db, invite_link_token, lock=True)
             if invite_link_service.unusable_reason(db, link) is None:
                 invite_link_service.reserve_for_signup(db, link, user.id)
             else:

@@ -3,6 +3,8 @@
  * (`routers/invite_links.py`): managers create, list and revoke them; anyone
  * holding a link sees what it joins and, signed in, joins. A new person signs
  * up with `invite_link_token` and joins once their address is confirmed.
+ * Managers may give a link an alias, a short name people type instead of
+ * the token (`/join/<alias>`); every public call takes either.
  */
 
 import apiClient from '@/lib/api'
@@ -27,6 +29,8 @@ export interface InviteLink {
   label: string | null
   /** Only while the link is active. */
   token: string | null
+  /** Short name for `/join/<alias>`, if the link has one. */
+  alias: string | null
   status: InviteLinkStatus
   /** Null: no expiry date (valid until revoked or used up). */
   expires_at: string | null
@@ -51,6 +55,7 @@ export interface InviteLinkCreateRequest {
   expires_at: string | null
   max_uses?: number | null
   label?: string | null
+  alias?: string | null
 }
 
 export interface InviteLinkPublic {
@@ -68,11 +73,52 @@ export interface InviteLinkJoinResult {
   group_id: string | null
 }
 
-/** The address people open: `/join/<token>` on the current host. */
+/**
+ * The address people open: `/join/<token>` (or `/join/<alias>`) on the
+ * current host.
+ */
 export function inviteLinkUrl(token: string, origin?: string): string {
   const base =
     origin ?? (typeof window !== 'undefined' ? window.location.origin : '')
   return `${base}/join/${encodeURIComponent(token)}`
+}
+
+/** The API's alias rules (`invite_link_service.normalize_alias`). */
+export const INVITE_LINK_ALIAS_MIN_LENGTH = 3
+export const INVITE_LINK_ALIAS_MAX_LENGTH = 40
+const ALIAS_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
+
+/** Whether `alias` (trimmed, non-empty) has the shape the API accepts. */
+export function isWellFormedInviteLinkAlias(alias: string): boolean {
+  return (
+    alias.length >= INVITE_LINK_ALIAS_MIN_LENGTH &&
+    alias.length <= INVITE_LINK_ALIAS_MAX_LENGTH &&
+    ALIAS_PATTERN.test(alias)
+  )
+}
+
+/** Why the API refused an alias. */
+export type InviteLinkAliasRefusal = 'invalid' | 'reserved' | 'taken' | 'ended'
+
+/** The refusal of an alias from an API error, or null for any other error. */
+export function inviteLinkAliasRefusal(
+  error: unknown,
+): InviteLinkAliasRefusal | null {
+  const code = (
+    error as { response?: { data?: { detail?: { code?: string } } } }
+  )?.response?.data?.detail?.code
+  switch (code) {
+    case 'invite_link_alias_invalid':
+      return 'invalid'
+    case 'invite_link_alias_reserved':
+      return 'reserved'
+    case 'invite_link_alias_taken':
+      return 'taken'
+    case 'invite_link_ended':
+      return 'ended'
+    default:
+      return null
+  }
 }
 
 /**
@@ -126,6 +172,11 @@ export const inviteLinksAPI = {
   revoke: async (linkId: string): Promise<InviteLink> =>
     apiClient.post(`/invite-links/${linkId}/revoke`, {}),
 
+  /** Set the link's alias, or remove it with null. */
+  setAlias: async (linkId: string, alias: string | null): Promise<InviteLink> =>
+    apiClient.patch(`/invite-links/${linkId}`, { alias }),
+
+  /** `token`: the link's token or its alias. */
   lookup: async (token: string): Promise<InviteLinkPublic> =>
     apiClient.get(`/invite-links/public/${encodeURIComponent(token)}`),
 
