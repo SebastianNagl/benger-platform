@@ -10,8 +10,12 @@ import '@/test-utils/locationMock'
 
 import { GlobalErrorBoundary } from '@/components/shared/GlobalErrorBoundary'
 import { RELOAD_MARK_KEY } from '@/lib/deploy/chunkLoadRecovery'
-import { registerPendingDraftFlush } from '@/lib/labeling/pendingDraftFlush'
-import { render, screen, waitFor } from '@testing-library/react'
+import { useServerDraftSync } from '@/hooks/useServerDraftSync'
+import {
+  flushPendingDrafts,
+  registerPendingDraftFlush,
+} from '@/lib/labeling/pendingDraftFlush'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import React from 'react'
 import GlobalError from '../error'
 
@@ -37,6 +41,12 @@ jest.mock('@/lib/utils/subdomain', () => ({
   isStudentLockedHost: () => false,
 }))
 const { recordError } = jest.requireMock('@/lib/bugReport/recorder')
+const mockSaveDraft = jest.fn()
+jest.mock('@/lib/api/projects', () => ({
+  projectsAPI: {
+    saveDraft: (...args: any[]) => mockSaveDraft(...args),
+  },
+}))
 
 const chunkError = () =>
   Object.assign(
@@ -51,6 +61,8 @@ describe('error boundaries and a chunk that no longer loads', () => {
     jest.spyOn(console, 'error').mockImplementation(() => {})
     jest.spyOn(window.location, 'reload').mockImplementation(() => {})
     recordError.mockClear()
+    mockSaveDraft.mockReset().mockResolvedValue(undefined)
+    jest.spyOn(Math, 'random').mockReturnValue(0.99)
   })
 
   afterEach(() => {
@@ -92,6 +104,46 @@ describe('error boundaries and a chunk that no longer loads', () => {
 
     expect(screen.getByText('Something went wrong')).toBeInTheDocument()
     expect(global.fetch).not.toHaveBeenCalled()
+  })
+
+  describe('root boundary and the server draft of the page it replaces', () => {
+    const ANSWER = [{ from_name: 'loesung', value: { markdown: 'typed' } }]
+
+    function WritingPage({ broken }: { broken: boolean }) {
+      useServerDraftSync('p1', 't1', ANSWER)
+      if (broken) throw chunkError()
+      return <p>writing</p>
+    }
+
+    const page = (broken: boolean) => (
+      <GlobalErrorBoundary>
+        <WritingPage broken={broken} />
+      </GlobalErrorBoundary>
+    )
+
+    it('saves a dirty draft once and reloads once', async () => {
+      const { rerender } = render(page(false))
+      rerender(page(true))
+
+      await waitFor(() =>
+        expect(window.location.reload).toHaveBeenCalledTimes(1),
+      )
+      expect(mockSaveDraft).toHaveBeenCalledTimes(1)
+      expect(mockSaveDraft).toHaveBeenCalledWith('p1', 't1', ANSWER)
+    })
+
+    it('saves an unchanged draft no second time and still reloads', async () => {
+      const { rerender } = render(page(false))
+      await act(() => flushPendingDrafts())
+      expect(mockSaveDraft).toHaveBeenCalledTimes(1)
+
+      rerender(page(true))
+
+      await waitFor(() =>
+        expect(window.location.reload).toHaveBeenCalledTimes(1),
+      )
+      expect(mockSaveDraft).toHaveBeenCalledTimes(1)
+    })
   })
 
   it('root boundary: reloads instead of the crash card', async () => {

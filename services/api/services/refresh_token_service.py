@@ -306,7 +306,8 @@ def resolve_rotated_refresh_token(db: Session, token: str) -> Optional[RefreshTo
 
 def revoke_refresh_token(db: Session, token: str) -> bool:
     """
-    Revoke a specific refresh token
+    Revoke a refresh token and every other live token of its family (a
+    logout ends the session, including a grace replacement's sibling).
     """
     token_hash = hash_token(token)
 
@@ -318,6 +319,10 @@ def revoke_refresh_token(db: Session, token: str) -> bool:
 
     if db_token:
         db_token.is_active = False
+        db.query(RefreshToken).filter(
+            _family_filter(family_of(db_token)),
+            RefreshToken.is_active == True,  # noqa: E712
+        ).update({"is_active": False}, synchronize_session=False)
         db.commit()
         return True
 
@@ -520,6 +525,15 @@ async def revoke_refresh_token_async(db: AsyncSession, token: str) -> bool:
 
     if db_token:
         db_token.is_active = False
+        await db.execute(
+            update(RefreshToken)
+            .where(
+                _family_filter(family_of(db_token)),
+                RefreshToken.is_active == True,  # noqa: E712
+            )
+            .values(is_active=False)
+            .execution_options(synchronize_session=False)
+        )
         await db.commit()
         return True
 

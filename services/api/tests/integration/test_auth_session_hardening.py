@@ -231,6 +231,34 @@ class TestRefreshRotation:
         assert _row(test_db, replacement).is_active is True
         assert _refresh_with(client, replacement).status_code == 200
 
+    def test_logout_after_a_grace_replacement_ends_the_family(
+        self, client, test_db, test_users
+    ):
+        """A grace replacement leaves the family with two live tokens. Logging
+        out with the one the browser holds must end both, and the replaced
+        token re-presented within the grace period must not revive it."""
+        _, first = _login(client)
+        second = _refresh_with(client, first).cookies.get("refresh_token")
+        late = _refresh_with(client, first)
+        replacement = late.cookies.get("refresh_token")
+        assert _row(test_db, second).is_active is True
+
+        client.cookies.clear()
+        client.cookies.set("refresh_token", replacement)
+        client.cookies.set("access_token", late.cookies.get("access_token"))
+        assert client.post("/api/auth/logout").status_code == 200
+
+        family = _row(test_db, replacement).family_id
+        test_db.expire_all()
+        live = (
+            test_db.query(RefreshToken)
+            .filter(RefreshToken.family_id == family, RefreshToken.is_active.is_(True))
+            .count()
+        )
+        assert live == 0
+        assert _refresh_with(client, first).status_code == 401
+        assert _refresh_with(client, second).status_code == 401
+
     def test_grace_ends_with_the_family(self, client, test_db, test_users):
         _, first = _login(client)
         second = _refresh_with(client, first).cookies.get("refresh_token")

@@ -98,6 +98,23 @@ export function useServerDraftSync(
     }
   }, [isEmpty])
 
+  // On unmount (an error boundary replacing the page, leaving it) the last
+  // unsaved changes are saved once, and a reload the app starts itself
+  // waits for that save. Only unmount: a task switch or a disabled view
+  // (just submitted) must not write the old draft again.
+  const saveOnUnmountRef = useRef<(() => Promise<boolean>) | null>(null)
+  useEffect(() => {
+    const saveOnUnmount = saveOnUnmountRef
+    return () => {
+      const save = saveOnUnmount.current
+      saveOnUnmount.current = null
+      if (!save) return
+      const pending = save()
+      const unregister = registerPendingDraftFlush(() => pending)
+      pending.finally(unregister)
+    }
+  }, [])
+
   // ── 30s live draft (task_drafts), + flush on tab-hide, + retry ───────────
   useEffect(() => {
     if (!enabled || !projectId || !taskId) return
@@ -188,8 +205,13 @@ export function useServerDraftSync(
     window.addEventListener('online', syncDraft)
     // A reload the app starts itself (after a deploy) saves the draft first.
     const unregisterFlush = registerPendingDraftFlush(syncDraft)
+    saveOnUnmountRef.current = () => {
+      cancelled = true
+      return syncDraft()
+    }
 
     return () => {
+      saveOnUnmountRef.current = null
       unregisterFlush()
       cancelled = true
       clearTimeout(firstTick)

@@ -82,6 +82,35 @@ describe('useServerDraftSync', () => {
     expect(mockSaveDraft).not.toHaveBeenCalled()
   })
 
+  it('saves unsaved changes once on unmount', async () => {
+    const { unmount } = renderHook(() => useServerDraftSync('p1', 't1', A))
+    unmount()
+    await act(async () => {})
+    expect(mockSaveDraft).toHaveBeenCalledTimes(1)
+    expect(mockSaveDraft).toHaveBeenCalledWith('p1', 't1', A)
+  })
+
+  it('saves nothing on unmount when the draft is unchanged', async () => {
+    const { unmount } = renderHook(() => useServerDraftSync('p1', 't1', A))
+    await act(async () => {
+      jest.advanceTimersByTime(30_000)
+    })
+    expect(mockSaveDraft).toHaveBeenCalledTimes(1)
+    unmount()
+    await act(async () => {})
+    expect(mockSaveDraft).toHaveBeenCalledTimes(1)
+  })
+
+  it('saves nothing when a disabled view (just submitted) leaves sync', async () => {
+    const { rerender } = renderHook(
+      ({ enabled }) => useServerDraftSync('p1', 't1', A, { enabled }),
+      { initialProps: { enabled: true } },
+    )
+    rerender({ enabled: false })
+    await act(async () => {})
+    expect(mockSaveDraft).not.toHaveBeenCalled()
+  })
+
   it('saves immediately when the tab becomes hidden', () => {
     renderHook(() => useServerDraftSync('p1', 't1', A))
     Object.defineProperty(document, 'visibilityState', {
