@@ -947,6 +947,28 @@ class TestRateLimits:
         resp = client.get(url, headers={"X-Forwarded-For": "203.0.113.9"})
         assert resp.status_code == 429
 
+    def test_alias_spellings_share_one_bucket(
+        self, client, test_users, test_org, monkeypatch, request
+    ):
+        from services import auth_rate_limit
+
+        alias = f"probe-{uuid.uuid4().hex[:8]}"
+        _create(client, test_users[3], organization_id=test_org.id, alias=alias)
+        request.getfixturevalue("limiter")
+        monkeypatch.setattr(auth_rate_limit, "INVITE_LINK_TOKEN_LOOKUP_LIMIT", (2, 3600))
+        spellings = [alias, alias.upper(), alias.capitalize()]
+        for i, spelling in enumerate(spellings[:2]):
+            resp = client.get(
+                f"/api/invite-links/public/{spelling}",
+                headers={"X-Forwarded-For": f"203.0.113.{20 + i}"},
+            )
+            assert resp.status_code == 200
+        resp = client.get(
+            f"/api/invite-links/public/{spellings[2]}",
+            headers={"X-Forwarded-For": "203.0.113.29"},
+        )
+        assert resp.status_code == 429
+
     def test_join_limited_per_account(self, client, test_db, test_users, test_org, monkeypatch, request):
         from services import auth_rate_limit
 

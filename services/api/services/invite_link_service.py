@@ -184,14 +184,29 @@ def find_by_token(db: Session, token: str, *, lock: bool = False) -> Optional[In
     return query.first()
 
 
+def _alias_key(key: Optional[str]) -> Optional[str]:
+    """``key`` as the alias it would name (lower case), or None when it
+    cannot be one."""
+    alias = (key or "").lower()
+    if not ALIAS_MIN_LENGTH <= len(alias) <= ALIAS_MAX_LENGTH or not ALIAS_PATTERN.fullmatch(
+        alias
+    ):
+        return None
+    return alias
+
+
+def rate_limit_key(key: str) -> str:
+    """The per-link rate-limit bucket for a token or alias: every spelling
+    of an alias that resolves to the same link shares one bucket."""
+    return f"invite-link:{_alias_key(key) or key}"
+
+
 def find_by_alias(db: Session, alias: str, *, lock: bool = False) -> Optional[InviteLink]:
     """The link an alias names: the one link that is not revoked and carries
     it, else the latest revoked one (so the landing page can say the link
     was revoked). Case is ignored, since people type it from a flyer."""
-    alias = (alias or "").lower()
-    if not ALIAS_MIN_LENGTH <= len(alias) <= ALIAS_MAX_LENGTH or not ALIAS_PATTERN.fullmatch(
-        alias
-    ):
+    alias = _alias_key(alias)
+    if alias is None:
         return None
     query = db.query(InviteLink).filter(InviteLink.alias == alias)
     query = query.order_by(

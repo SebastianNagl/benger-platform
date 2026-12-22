@@ -360,7 +360,7 @@ def revoke_invite_link(
 
 def _limit_public(request: Request, token: str, bucket: str, token_limit) -> None:
     auth_rate_limit.enforce_ip_limit(request, bucket)
-    auth_rate_limit.enforce_account_limit(request, f"invite-link:{token}", bucket, token_limit)
+    auth_rate_limit.enforce_account_limit(request, svc.rate_limit_key(token), bucket, token_limit)
 
 
 @router.get("/public/{token}", response_model=InviteLinkPublic)

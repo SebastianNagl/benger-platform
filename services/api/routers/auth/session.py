@@ -278,7 +278,7 @@ async def signup(user_data: UserCreate, request: Request, db: Session = Depends(
             await asyncio.to_thread(
                 auth_rate_limit.enforce_account_limit,
                 request,
-                f"invite-link:{invite_link_token}",
+                invite_link_service.rate_limit_key(invite_link_token),
                 auth_rate_limit.INVITE_LINK_JOIN,
                 auth_rate_limit.INVITE_LINK_TOKEN_JOIN_LIMIT,
             )
