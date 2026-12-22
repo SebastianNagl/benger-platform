@@ -80,6 +80,19 @@ describe('isRetryableUpstreamError', () => {
     )
   })
 
+  it.each([
+    ['a socket close', socketError('UND_ERR_SOCKET', 'other side closed')],
+    ['a reset', socketError('ECONNRESET')],
+    ['no coded cause', new Error('aborted')],
+  ])(
+    'does not retry a body that broke off after the API answered (%s)',
+    (_label, cause) => {
+      expect(
+        isRetryableUpstreamError(new TypeError('terminated', { cause })),
+      ).toBe(false)
+    },
+  )
+
   it('does not retry an application error', () => {
     expect(isRetryableUpstreamError(new Error('boom'))).toBe(false)
   })
@@ -97,6 +110,16 @@ describe('proxyErrorResponse', () => {
     expect(proxyErrorStatus(fetchFailed('UND_ERR_HEADERS_TIMEOUT'))).toBe(504)
     expect(proxyErrorStatus(fetchFailed('UND_ERR_BODY_TIMEOUT'))).toBe(504)
     const response = proxyErrorResponse(fetchFailed('UND_ERR_HEADERS_TIMEOUT'))
+    expect(response.status).toBe(504)
+    expect(await response.json()).toEqual({ error: 'API timed out' })
+  })
+
+  it('answers 504 for a body that broke off: the API already ran the request', async () => {
+    const error = new TypeError('terminated', {
+      cause: socketError('UND_ERR_SOCKET', 'other side closed'),
+    })
+    expect(proxyErrorStatus(error)).toBe(504)
+    const response = proxyErrorResponse(error)
     expect(response.status).toBe(504)
     expect(await response.json()).toEqual({ error: 'API timed out' })
   })

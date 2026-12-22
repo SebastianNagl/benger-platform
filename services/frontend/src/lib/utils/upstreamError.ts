@@ -9,7 +9,8 @@ import { NextResponse } from 'next/server'
  *
  * The handlers answer these with 502, never 500: the browser client
  * (lib/api/base.ts) repeats a 502/503 after 1 s and 2 s, while a 500 is final.
- * A response timeout is a 504, which the browser client does not repeat.
+ * A response timeout or a body that broke off after the API answered is a
+ * 504, which the browser client does not repeat: the request has run.
  */
 
 // Connection-level failures: nothing (or not all of it) reached the API, so
@@ -65,17 +66,19 @@ export function isUpstreamNetworkError(error: unknown): boolean {
 
 /**
  * Whether an idempotent request that failed with `error` may be sent again:
- * a connection-level failure, not a response timeout.
+ * a connection-level failure, not a response timeout and not a body that
+ * broke off after the API answered.
  */
 export function isRetryableUpstreamError(error: unknown): boolean {
   if (!isUpstreamNetworkError(error)) return false
+  if (error instanceof TypeError && error.message === 'terminated') return false
   const code = errorCode(error)
   return !code || !RESPONSE_TIMEOUT_CODES.has(code)
 }
 
 /**
- * HTTP status for an error thrown while proxying: 504 for a response timeout,
- * 502 for another upstream failure, else 500.
+ * HTTP status for an error thrown while proxying: 504 for a response timeout
+ * or a body that broke off, 502 for another upstream failure, else 500.
  */
 export function proxyErrorStatus(error: unknown): 504 | 502 | 500 {
   if (!isUpstreamNetworkError(error)) return 500
