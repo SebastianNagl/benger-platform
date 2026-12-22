@@ -14,7 +14,6 @@ from unittest.mock import Mock, patch
 import fakeredis
 import pytest
 
-import notification_events
 import redis_client
 from notification_events import (
     CHANNEL_PATTERN,

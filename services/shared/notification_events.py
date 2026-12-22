@@ -30,6 +30,7 @@ CHANNEL_PREFIX = "notifications:user:"
 CHANNEL_PATTERN = CHANNEL_PREFIX + "*"
 MESSAGE = "new"
 
+
 def channel_for(user_id) -> str:
     return f"{CHANNEL_PREFIX}{user_id}"
 
