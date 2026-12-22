@@ -180,10 +180,12 @@ def test_env_sets_the_connect_timeout():
     }
 
 
-@pytest.mark.parametrize(("value", "expected"), [("soon", 3), ("0", 1), ("-4", 1)])
+@pytest.mark.parametrize(
+    ("value", "expected"), [("soon", 3), ("0", 2), ("-4", 2), ("1", 2)]
+)
 def test_invalid_connect_timeout_falls_back(value, expected):
-    """Garbage keeps the default. 0 would mean no limit for libpq, so the
-    timeout never drops below 1 s."""
+    """Garbage keeps the default. 0 would mean no limit for libpq, and libpq
+    turns 1 into 2 s, so both engines get at least 2 s."""
     settings = _run(SETTINGS_PROBE, UNREACHABLE, DB_CONNECT_TIMEOUT=value)
     assert settings == {"sync": expected, "async": expected}
 
@@ -207,7 +209,7 @@ def _commit_first(mode: str, silent_database: str) -> dict:
         REQUEST_PROBE,
         silent_database,
         mode,
-        DB_CONNECT_TIMEOUT="1",
+        DB_CONNECT_TIMEOUT="2",
         PROBE_WRITE_DATABASE_URL=os.environ["DATABASE_URL"],
     )
 

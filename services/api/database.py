@@ -81,9 +81,9 @@ pool_config = {
 
 
 def connect_timeout_env(name: str, default: int) -> int:
-    """A connect timeout in whole seconds (at least 1) from the environment,
-    else ``default``."""
-    return max(pool_env(name, default), 1)
+    """A connect timeout in whole seconds (at least 2, libpq's minimum) from
+    the environment, else ``default``."""
+    return max(pool_env(name, default), 2)
 
 
 # How long opening a new connection may take before it fails (libpq
