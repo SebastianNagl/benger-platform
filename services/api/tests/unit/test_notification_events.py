@@ -15,6 +15,7 @@ import fakeredis
 import pytest
 
 import notification_events
+import redis_client
 from notification_events import (
     CHANNEL_PATTERN,
     channel_for,
@@ -100,7 +101,7 @@ class TestPublish:
         REDIS_URI, the variable their deployment already sets."""
         client = Mock()
         monkeypatch.setitem(__import__("sys").modules, "redis_cache", None)  # ImportError
-        monkeypatch.setattr(notification_events, "_url_client", None)
+        monkeypatch.setattr(redis_client, "_url_client", None)
         monkeypatch.setenv("REDIS_URI", "redis://:pw@redis:6379/0")
         with patch("redis.from_url", return_value=client) as from_url:
             publish_new_notifications(["u-1"])
@@ -112,9 +113,9 @@ class TestPublish:
     def test_the_celery_broker_is_the_second_choice(self, monkeypatch):
         monkeypatch.delenv("REDIS_URI", raising=False)
         monkeypatch.setenv("CELERY_BROKER_URL", "redis://broker:6379/0")
-        assert notification_events._redis_url() == "redis://broker:6379/0"
+        assert redis_client.redis_url() == "redis://broker:6379/0"
         monkeypatch.setenv("CELERY_BROKER_URL", "memory://")
-        assert notification_events._redis_url() is None
+        assert redis_client.redis_url() is None
 
     def test_create_notification_announces_only_rows_it_committed(self):
         """In-app rows are announced after the commit; an email-only recipient

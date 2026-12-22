@@ -13,13 +13,14 @@ delays a notification until the stream's next periodic check; it never loses
 one, and it never fails the commit that created the rows.
 
 Used by both the api and the workers (``/shared`` is on both paths), which is
-why the client comes from the api's ``redis_cache`` when that module exists and
-from ``REDIS_URI`` otherwise, the same split the feature-flag cache uses.
+why the client comes from ``redis_client``: the api's ``redis_cache`` when that
+module exists and ``REDIS_URI`` otherwise.
 """
 
 import logging
-import os
 from typing import Iterable, Optional
+
+from redis_client import get_redis_client
 
 logger = logging.getLogger(__name__)
 
@@ -28,9 +29,6 @@ CHANNEL_PREFIX = "notifications:user:"
 # to the streams of the user named in the channel.
 CHANNEL_PATTERN = CHANNEL_PREFIX + "*"
 MESSAGE = "new"
-
-_url_client = None
-
 
 def channel_for(user_id) -> str:
     return f"{CHANNEL_PREFIX}{user_id}"
@@ -44,40 +42,8 @@ def user_id_from_channel(channel) -> Optional[str]:
     return channel[len(CHANNEL_PREFIX):] or None
 
 
-def _redis_url() -> Optional[str]:
-    url = os.environ.get("REDIS_URI")
-    if url:
-        return url
-    broker = os.environ.get("CELERY_BROKER_URL", "")
-    if broker.startswith(("redis://", "rediss://")):
-        return broker
-    return None
-
-
 def _client():
-    try:
-        from redis_cache import cache
-    except ImportError:
-        cache = None
-    except Exception:  # pragma: no cover - redis_cache failed to initialize
-        logger.warning("notification events: redis_cache import failed", exc_info=True)
-        return None
-    if cache is not None:
-        return cache.redis_client if getattr(cache, "is_available", False) else None
-
-    global _url_client
-    if _url_client is None:
-        url = _redis_url()
-        if not url:
-            return None
-        try:
-            import redis
-
-            _url_client = redis.from_url(url, socket_connect_timeout=2, socket_timeout=2)
-        except Exception:
-            logger.warning("notification events: no Redis client", exc_info=True)
-            return None
-    return _url_client
+    return get_redis_client()
 
 
 def publish_new_notifications(user_ids: Iterable) -> None:
