@@ -7114,7 +7114,7 @@
     "api": {
       "invalidJson": "Ungültige JSON-Antwort: {error}",
       "networkUnreachable": "Netzwerkfehler: Die API unter {url} ist nicht erreichbar",
-      "sessionUnavailable": "Der Server ist kurz nicht erreichbar. Ihre Sitzung bleibt bestehen; bitte versuchen Sie es gleich noch einmal.",
+      "sessionUnavailable": "Der Server ist kurz nicht erreichbar. Deine Sitzung bleibt bestehen; bitte versuche es gleich noch einmal.",
       "requestQueueTimeout": "Die App wartet gerade auf zu viele Anfragen gleichzeitig. Bitte versuche es gleich noch einmal."
     }
   },

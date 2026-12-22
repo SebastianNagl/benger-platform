@@ -24,11 +24,12 @@ function networkError(url: string): Error {
 }
 
 /**
- * What a token refresh came to. Only a 401 or 403 from the refresh ends the
- * session ('refused'). Anything else, a 502/503 while the API or its
- * database restarts or a network error, decided nothing about the session
- * ('unavailable'): the cookie still holds, and signing the user out for it
- * sent students to /login in the middle of an exam.
+ * What a token refresh came to. Only a 502, 503 or 504 (the API or its
+ * database restarting) or a network error without any answer decided
+ * nothing about the session ('unavailable'): the cookie still holds, and
+ * signing the user out for it sent students to /login in the middle of an
+ * exam. Every other failed answer (401, 403, but also 400, 429, 500 and
+ * any other status) ends the session ('refused'), as before.
  */
 export type RefreshOutcome = 'refreshed' | 'refused' | 'unavailable'
 
@@ -481,9 +482,7 @@ export class BaseApiClient {
       }
       return 'refreshed'
     }
-    return response.status === 401 || response.status === 403
-      ? 'refused'
-      : 'unavailable'
+    return [502, 503, 504].includes(response.status) ? 'unavailable' : 'refused'
   }
 
   /**

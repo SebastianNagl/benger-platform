@@ -6,7 +6,9 @@
  * students on an exam page to /login. The API now answers 503 there, and the
  * client asks the refresh again (after 1, 2, 4 and 8 s) and, if the server is
  * still unavailable, fails the request with a retryable 503 and keeps the
- * user signed in. Only a 401 or 403 from the refresh ends the session.
+ * user signed in. Only a 502, 503 or 504 or a network error counts as
+ * unavailable; any other failed refresh (401, 403, 400, 429, 500, ...) ends
+ * the session as before.
  */
 
 jest.unmock('@/lib/api/base')
@@ -138,6 +140,59 @@ describe('BaseApiClient: refresh while the server is unavailable', () => {
 
     expect(error.response.status).toBe(401)
     expect(onAuthFailure).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([502, 504])(
+    'asks a refresh answering %i again, like a 503',
+    async (status) => {
+      routeFetch({
+        '/drafts/1': [unauthorized, () => json(200, { saved: true })],
+        '/auth/refresh': [
+          () => json(status, { detail: 'Bad gateway' }),
+          () => json(200, { expires_in: 900 }),
+        ],
+      })
+
+      const result = client.get('/drafts/1')
+      await jest.advanceTimersByTimeAsync(TOTAL_RETRY_MS)
+
+      await expect(result).resolves.toEqual({ saved: true })
+      expect(onAuthFailure).not.toHaveBeenCalled()
+      expect(calls('/auth/refresh')).toBe(2)
+    },
+  )
+
+  it.each([500, 429, 400])(
+    'signs the user out at once when the refresh answers %i',
+    async (status) => {
+      routeFetch({
+        '/drafts/1': [unauthorized],
+        '/auth/refresh': [() => json(status, { detail: 'failed' })],
+      })
+
+      const result = client.get('/drafts/1').catch((error) => error)
+      await jest.advanceTimersByTimeAsync(TOTAL_RETRY_MS)
+      const error = await result
+
+      expect(error.response.status).toBe(401)
+      expect(error.name).not.toBe('SessionUnavailableError')
+      expect(onAuthFailure).toHaveBeenCalledTimes(1)
+      expect(calls('/auth/refresh')).toBe(1)
+    },
+  )
+
+  it('session check: a refresh answering 500 is "Unauthenticated"', async () => {
+    routeFetch({
+      '/auth/me': [unauthorized],
+      '/auth/refresh': [() => json(500, { detail: 'Internal error' })],
+    })
+
+    const result = client.authCheck('/auth/me').catch((error) => error)
+    await jest.advanceTimersByTimeAsync(TOTAL_RETRY_MS)
+    const error = await result
+
+    expect(error.message).toBe('Unauthenticated')
+    expect(calls('/auth/refresh')).toBe(1)
   })
 
   it('session check: an unavailable refresh is not "Unauthenticated"', async () => {
