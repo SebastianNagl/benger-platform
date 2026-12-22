@@ -97,11 +97,11 @@ def test_flags_steps_the_running_release_cannot_survive(tmp_path, body, rule):
         'def upgrade():\n    op.alter_column("tasks", "title", nullable=True)\n',
         # Concurrent index builds.
         (
-            "def upgrade():\n    with op.get_context().autocommit_block():\n"
+            "concurrently = True\n\ndef upgrade():\n    with op.get_context().autocommit_block():\n"
             '        op.create_index("ix", "tasks", ["title"], postgresql_concurrently=True)\n'
         ),
         (
-            "def upgrade():\n    with op.get_context().autocommit_block():\n"
+            "concurrently = True\n\ndef upgrade():\n    with op.get_context().autocommit_block():\n"
             '        op.execute("CREATE INDEX CONCURRENTLY IF NOT EXISTS ix ON tasks (title)")\n'
         ),
         # A table this revision creates: its indexes and a drop of it are fine.
@@ -169,6 +169,63 @@ def test_main_exits_1_and_names_file_line_and_rule(tmp_path, capsys):
     out = capsys.readouterr().out
     assert f"{FIRST}_change.py:7: drop_table" in out
     assert "contract_phase" in out
+
+
+_AUTOCOMMIT = 'def upgrade():\n    with op.get_context().autocommit_block():\n        op.execute("UPDATE tasks SET n = 0")\n'
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        _AUTOCOMMIT,
+        (
+            'def upgrade():\n    op.create_index("ix", "tasks", ["title"], postgresql_concurrently=True)\n'
+        ),
+        'def upgrade():\n    op.execute("CREATE INDEX CONCURRENTLY ix ON tasks (title)")\n',
+        # SQL behind a module constant and a helper function.
+        (
+            '_SQL = "DROP INDEX CONCURRENTLY IF EXISTS ix"\n\n'
+            "def _drop(bind):\n    bind.execute(_SQL)\n\n"
+            "def upgrade():\n    _drop(op.get_bind())\n"
+        ),
+        # A false or truthy non-True flag is no flag (utils/migration_timeouts.py).
+        "concurrently = False\n\n" + _AUTOCOMMIT,
+        'concurrently = "yes"\n\n' + _AUTOCOMMIT,
+    ],
+)
+def test_autocommit_work_needs_the_concurrently_flag(tmp_path, body):
+    _revision(tmp_path, body)
+    assert "concurrently_flag" in _rules(tmp_path)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "concurrently = True\n\n" + _AUTOCOMMIT,
+        'concurrently = True\n\ndef upgrade():\n    op.execute("CREATE INDEX CONCURRENTLY ix ON tasks (title)")\n',
+        # Prose and comments are not autocommit work.
+        'def upgrade():\n    """Later: CREATE INDEX CONCURRENTLY in an autocommit_block."""\n',
+        "# autocommit_block() and CONCURRENTLY come later.\ndef upgrade():\n    pass\n",
+        # downgrade() is not run by a deploy.
+        (
+            "def upgrade():\n    pass\n\n"
+            'def downgrade():\n    op.execute("DROP INDEX CONCURRENTLY ix")\n'
+        ),
+    ],
+)
+def test_flagged_or_transactional_revisions_pass_the_flag_rule(tmp_path, body):
+    _revision(tmp_path, body)
+    assert "concurrently_flag" not in _rules(tmp_path)
+
+
+def test_the_flag_rule_covers_history_and_ignores_the_contract_marker(tmp_path):
+    _revision(tmp_path, _AUTOCOMMIT, number=FIRST - 100, name="old")
+    _revision(tmp_path, 'contract_phase = "release 2026-12-20 is done"\n\n' + _AUTOCOMMIT)
+    findings, _accepted = safety.check(tmp_path)
+    assert sorted((f.path.name, f.rule, f.line) for f in findings) == [
+        (f"{FIRST - 100}_old.py", "concurrently_flag", 7),
+        (f"{FIRST}_change.py", "concurrently_flag", 9),
+    ]
 
 
 def test_the_repository_revisions_pass(capsys):

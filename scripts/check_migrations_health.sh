@@ -85,7 +85,8 @@ python scripts/fix_migration_chain.py 2>/dev/null | grep -E "❌|⚠️|✅" || 
 
 # Expand/contract: no revision may break the release that keeps running
 # while it is applied (drops, renames, NOT NULL, blocking index builds)
-# unless it is marked as the contract phase (scripts/check_migration_safety.py).
+# unless it is marked as the contract phase, and every revision with
+# autocommit work flagged `concurrently = True` (scripts/check_migration_safety.py).
 echo ""
 echo "Checking migrations against the running release..."
 SAFETY_FAILED=0

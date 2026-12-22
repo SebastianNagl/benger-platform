@@ -545,6 +545,9 @@ services:
       # (tests/unit/test_v1_openapi_snapshot.py) compares against the
       # committed docs/api-docs/openapi-v1.json instead of skipping.
       - ../docs:/docs:ro
+      # Read-only chart values for the connection budget test
+      # (tests/unit/test_database_pool_budget.py).
+      - ./helm/benger/values.yaml:/infra/helm/benger/values.yaml:ro
       - ../services/shared:/shared
     environment:
       DATABASE_URL: postgresql://postgres:postgres_test@test-db:5432/test_benger

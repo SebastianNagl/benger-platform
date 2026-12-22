@@ -18,19 +18,22 @@ global:
 api:
   name: api
   # 2 replicas removes the SPOF — rolling restarts no longer cause downtime.
-  # 4 uvicorn workers per replica matches the Dockerfile CMD. Both bumps are
-  # safe now that main.py wraps `alembic upgrade` in a Postgres advisory lock
-  # (the prior `workers: 1` comment was hiding that startup race).
+  # 2 uvicorn workers per replica, as production runs it (the Dockerfile CMD
+  # starts 4 for a plain `docker run`; the chart passes its own --workers).
+  # Several processes are safe because main.py wraps `alembic upgrade` in a
+  # Postgres advisory lock.
   # DB connections: every uvicorn process holds a sync pool (DB_POOL_SIZE 5
   # + DB_MAX_OVERFLOW 5) and an async pool (DB_ASYNC_POOL_SIZE 3 +
   # DB_ASYNC_MAX_OVERFLOW 3), at most 16 (services/api/database.py, set
-  # through api.extraEnv). Budget with 2 processes per pod: three pods during
-  # a rollout (2 + maxSurge) hold at most 3 x 2 x 16 = 96, which leaves room
-  # under postgresql max_connections (200) for the workers (see
-  # WORKER_DB_POOL_SIZE in services/workers/database.py). At 4 processes per
-  # pod, as here, raise max_connections or lower the pools to match.
+  # through api.extraEnv). Three pods during a rollout (2 + maxSurge) hold at
+  # most 3 x 2 x 16 = 96; the worker forks of a rollout add about 24 x 2 idle
+  # plus the fast pool's grading bursts (WORKER_DB_POOL_SIZE and
+  # WORKER_DB_MAX_OVERFLOW in services/workers/database.py), which stays under
+  # postgresql max_connections (200, 3 reserved). Raising workers or
+  # replicaCount means lowering the pools or raising max_connections;
+  # services/api/tests/unit/test_database_pool_budget.py checks the sum.
   replicaCount: 2
-  workers: 4
+  workers: 2
   # uvicorn --timeout-graceful-shutdown: seconds a terminating pod waits for
   # running requests before it cancels them and runs the lifespan shutdown.
   # Server-sent-event streams end on their own at shutdown, so a pod usually

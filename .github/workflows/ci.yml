@@ -207,10 +207,13 @@ jobs:
           pip install httpx pytest
           python -m pytest -q clients/python/tests scripts/tests
 
-      # Migration health: one head-free chain of committed revision files,
-      # and no revision that breaks the release still serving while it runs
-      # (drop/rename/NOT NULL/blocking index without a contract_phase marker,
-      # scripts/check_migration_safety.py). File-based: no database here.
+      # Migration health: every revision file is committed, and no revision
+      # breaks the release still serving while it runs (drop/rename/NOT
+      # NULL/blocking index without a contract_phase marker) or does
+      # autocommit work without `concurrently = True`
+      # (scripts/check_migration_safety.py). File-based: no database and no
+      # alembic here, so a single head is checked by
+      # services/api/tests/migration/test_single_alembic_head.py.
       - name: Check migration health
         run: scripts/check_migrations_health.sh
 

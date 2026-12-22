@@ -12,7 +12,6 @@ settings back with ``SHOW`` inside each step.
 """
 
 import types
-from pathlib import Path
 
 import pytest
 import sqlalchemy as sa
@@ -21,10 +20,7 @@ from sqlalchemy.pool import NullPool
 from alembic import op
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
-from alembic.script import ScriptDirectory
 from utils import migration_timeouts
-
-API = Path(__file__).resolve().parents[2]
 
 
 def _module(concurrently=None, upgrade=None, downgrade=None):
@@ -199,17 +195,3 @@ def test_a_blocked_step_fails_with_a_lock_timeout(migration_connection):
         holder.close()
         with database.engine.begin() as cleanup:
             cleanup.execute(sa.text(f"DROP TABLE IF EXISTS {table}"))
-
-
-def test_every_revision_with_autocommit_work_is_flagged():
-    """Revisions that build indexes CONCURRENTLY or fill in batches outside
-    the transaction carry the flag, so their transactional parts (a SET NOT
-    NULL after a fill) are not cut off at 60 s on a large database."""
-    scripts = ScriptDirectory(str(API / "alembic"))
-    unflagged = []
-    for script in scripts.walk_revisions():
-        source = Path(script.path).read_text()
-        long_running = "autocommit_block" in source or "CONCURRENTLY" in source
-        if long_running and not migration_timeouts.is_concurrently(script.module):
-            unflagged.append(script.revision)
-    assert unflagged == []

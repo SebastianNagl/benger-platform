@@ -93,6 +93,14 @@ describe('proxyErrorResponse', () => {
     expect(await response.json()).toEqual({ error: 'API unavailable' })
   })
 
+  it('answers 504, which the browser does not repeat, for a response timeout', async () => {
+    expect(proxyErrorStatus(fetchFailed('UND_ERR_HEADERS_TIMEOUT'))).toBe(504)
+    expect(proxyErrorStatus(fetchFailed('UND_ERR_BODY_TIMEOUT'))).toBe(504)
+    const response = proxyErrorResponse(fetchFailed('UND_ERR_HEADERS_TIMEOUT'))
+    expect(response.status).toBe(504)
+    expect(await response.json()).toEqual({ error: 'API timed out' })
+  })
+
   it('keeps 500 for a bug in the handler', async () => {
     expect(proxyErrorStatus(new SyntaxError('Unexpected token'))).toBe(500)
     const response = proxyErrorResponse(new SyntaxError('Unexpected token'))

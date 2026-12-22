@@ -10,8 +10,8 @@
  *   reached the page as an unretried "Internal server error".
  * - Idempotent requests whose body the proxy still holds are repeated here
  *   first, like an upstream 502/503; a POST or a streamed body is not.
- * - A response timeout is a 502 too, but not repeated: the request may have
- *   run.
+ * - A response timeout is a 504, repeated neither here nor by the browser
+ *   client: the request may have run.
  */
 
 jest.mock('@/lib/utils/logger', () => ({
@@ -172,7 +172,7 @@ describe('catch-all proxy: API unreachable', () => {
       ctx('projects'),
     )
 
-    expect(response.status).toBe(502)
+    expect(response.status).toBe(504)
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 

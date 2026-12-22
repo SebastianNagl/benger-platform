@@ -9,6 +9,7 @@ import { NextResponse } from 'next/server'
  *
  * The handlers answer these with 502, never 500: the browser client
  * (lib/api/base.ts) repeats a 502/503 after 1 s and 2 s, while a 500 is final.
+ * A response timeout is a 504, which the browser client does not repeat.
  */
 
 // Connection-level failures: nothing (or not all of it) reached the API, so
@@ -28,8 +29,9 @@ const CONNECTION_ERROR_CODES = new Set([
   'UND_ERR_CONNECT_TIMEOUT',
 ])
 
-// The API accepted the request but sent no (complete) answer in time. Still
-// the gateway's failure (502), but not repeated: the request may have run.
+// The API accepted the request but sent no (complete) answer in time: a 504,
+// not repeated by the proxy or the browser client, as the request may have
+// run.
 const RESPONSE_TIMEOUT_CODES = new Set([
   'UND_ERR_HEADERS_TIMEOUT',
   'UND_ERR_BODY_TIMEOUT',
@@ -71,20 +73,32 @@ export function isRetryableUpstreamError(error: unknown): boolean {
   return !code || !RESPONSE_TIMEOUT_CODES.has(code)
 }
 
-/** HTTP status for an error thrown while proxying: 502 upstream, else 500. */
-export function proxyErrorStatus(error: unknown): 502 | 500 {
-  return isUpstreamNetworkError(error) ? 502 : 500
+/**
+ * HTTP status for an error thrown while proxying: 504 for a response timeout,
+ * 502 for another upstream failure, else 500.
+ */
+export function proxyErrorStatus(error: unknown): 504 | 502 | 500 {
+  if (!isUpstreamNetworkError(error)) return 500
+  return isRetryableUpstreamError(error) ? 502 : 504
 }
 
 /**
  * The JSON answer of a route handler whose proxying threw: 502 with
- * `{ error: 'API unavailable' }` when the API was unreachable, else the
+ * `{ error: 'API unavailable' }` when the API was unreachable, 504 with
+ * `{ error: 'API timed out' }` when it did not answer in time, else the
  * former 500 `{ error: 'Internal server error' }`.
  */
 export function proxyErrorResponse(error: unknown): NextResponse {
   const status = proxyErrorStatus(error)
   return NextResponse.json(
-    { error: status === 502 ? 'API unavailable' : 'Internal server error' },
+    {
+      error:
+        status === 502
+          ? 'API unavailable'
+          : status === 504
+            ? 'API timed out'
+            : 'Internal server error',
+    },
     { status },
   )
 }

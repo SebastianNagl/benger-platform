@@ -30,6 +30,13 @@ with a module-level ``contract_phase`` string naming why it is safe, e.g.::
 Revisions numbered below ``FIRST_CHECKED_REVISION`` shipped before this check
 and are not re-examined.
 
+Every revision, old ones included, whose ``upgrade()`` does autocommit work
+(``autocommit_block()``, ``postgresql_concurrently=True`` or ``CONCURRENTLY``
+in its SQL) must be flagged ``concurrently = True``: alembic/env.py then runs
+it without the 60 s statement_timeout, which would otherwise cut off its
+transactional steps (a ``SET NOT NULL`` after a batched fill) on a large
+database. A ``contract_phase`` marker does not accept a missing flag.
+
 Usage: check_migration_safety.py [VERSIONS_DIR]   (exit 1 on a finding)
 Stdlib only; run by scripts/check_migrations_health.sh in CI.
 """
@@ -52,6 +59,9 @@ FIRST_CHECKED_REVISION = 201
 
 MARKER = "contract_phase"
 
+# utils/migration_timeouts.py CONCURRENTLY_FLAG.
+CONCURRENTLY_FLAG = "concurrently"
+
 _REVISION_FILE = re.compile(r"^(\d+)_\w+\.py$")
 
 _SQL_RULES = [
@@ -60,6 +70,7 @@ _SQL_RULES = [
     ("not_null", re.compile(r"\bSET\s+NOT\s+NULL\b", re.IGNORECASE)),
     ("rename", re.compile(r"\bALTER\s+TABLE\b[^;]*?\bRENAME\b", re.IGNORECASE | re.DOTALL)),
 ]
+_CONCURRENTLY = re.compile(r"\bCONCURRENTLY\b", re.IGNORECASE)
 _CREATE_TABLE = re.compile(
     r"\bCREATE\s+(?:UNLOGGED\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?P<table>[\w.\"]+)", re.IGNORECASE
 )
@@ -75,6 +86,10 @@ _REASONS = {
     "not_null": "makes a column NOT NULL; the running release may still insert rows without it",
     "rename": "renames a table or column the running release still uses by its old name",
     "index": "builds an index on an existing table without CONCURRENTLY, blocking its writes",
+    "concurrently_flag": (
+        f"does autocommit work without `{CONCURRENTLY_FLAG} = True`, so statement_timeout"
+        " cuts off its transactional steps"
+    ),
 }
 
 
@@ -272,6 +287,35 @@ def _sql_findings(path: Path, line: int, text: str, created: set[str]) -> Iterat
         yield Finding(path, line, "index", " ".join(match.group(0).split())[:60])
 
 
+def _autocommit_findings(path: Path, tree: ast.Module) -> Iterator[Finding]:
+    """The first autocommit step of an ``upgrade`` whose revision is not
+    flagged ``concurrently = True``."""
+    for stmt in tree.body:
+        if (
+            isinstance(stmt, ast.Assign)
+            and _is_true(stmt.value)
+            and any(isinstance(t, ast.Name) and t.id == CONCURRENTLY_FLAG for t in stmt.targets)
+        ):
+            return
+    docstrings = _skipped_strings(tree)
+    steps = []
+    for root in _reachable_from_upgrade(tree):
+        for node in ast.walk(root):
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+                if node.func.attr == "autocommit_block":
+                    steps.append((node.lineno, "autocommit_block()"))
+                elif _is_true(_keyword(node, "postgresql_concurrently")):
+                    steps.append((node.lineno, f"{node.func.attr}(postgresql_concurrently=True)"))
+            if id(node) in docstrings:
+                continue
+            text = _string_value(node)
+            if text and _CONCURRENTLY.search(text):
+                steps.append((node.lineno, "CONCURRENTLY in SQL"))
+    if steps:
+        line, detail = min(steps)
+        yield Finding(path, line, "concurrently_flag", detail)
+
+
 def _marker(tree: ast.Module) -> str | None:
     for stmt in tree.body:
         if isinstance(stmt, ast.Assign) and any(
@@ -289,9 +333,12 @@ def check(versions: Path, first: int = FIRST_CHECKED_REVISION):
     accepted: list[tuple] = []
     for path in sorted(versions.glob("*.py")):
         match = _REVISION_FILE.match(path.name)
-        if not match or int(match.group(1)) < first:
+        if not match:
             continue
         tree = ast.parse(path.read_text(), filename=str(path))
+        findings.extend(_autocommit_findings(path, tree))
+        if int(match.group(1)) < first:
+            continue
         _constants.clear()
         _constants.update(_module_constants(tree))
         found = sorted(set(_findings_in(path, tree)), key=lambda f: (f.line, f.rule))
@@ -323,7 +370,8 @@ def main(argv: list[str]) -> int:
         "then remove it in a later revision that sets\n"
         f'  {MARKER} = "<which release stopped using it>"\n'
         "Build indexes on existing tables with CONCURRENTLY in an\n"
-        "autocommit_block() and flag the revision `concurrently = True`."
+        "autocommit_block() and flag every revision with autocommit work\n"
+        f"`{CONCURRENTLY_FLAG} = True`."
     )
     return 1
 

@@ -8,7 +8,9 @@ are now set by DB_POOL_SIZE, DB_MAX_OVERFLOW, DB_ASYNC_POOL_SIZE and
 DB_ASYNC_MAX_OVERFLOW, with defaults that fit the budget.
 
 ``database`` creates its engines at import (no connection is opened), so each
-case imports it in a fresh interpreter with a controlled environment.
+case imports it in a fresh interpreter with a controlled environment. The
+budget is checked against the Helm chart's values (infra/helm/benger/
+values.yaml): the Docker test runner mounts them at /infra/helm/benger.
 """
 
 import json
@@ -17,7 +19,27 @@ import subprocess
 import sys
 from pathlib import Path
 
+import yaml
+
 API = Path(__file__).resolve().parents[2]
+CHART_VALUES = Path("infra") / "helm" / "benger" / "values.yaml"
+
+# Postgres keeps superuser_reserved_connections (default 3) out of reach of
+# the application roles.
+SUPERUSER_RESERVED = 3
+# Pool of every Celery fork (WORKER_DB_POOL_SIZE and WORKER_DB_MAX_OVERFLOW
+# in services/workers/database.py, asserted by
+# services/workers/tests/test_worker_engine_settings.py): 2 kept open, up to
+# 6 more while the fast pool runs the immediate grading.
+WORKER_IDLE = 2
+WORKER_GRADING_OVERFLOW = 6
+# deployment-worker-pools.yaml: a pool runs 1 replica with --concurrency 2
+# and surges by one pod unless its values say otherwise;
+# deployment-workers.yaml: the bulk pool's --concurrency defaults to 4.
+POOL_DEFAULT_REPLICAS = 1
+POOL_DEFAULT_CONCURRENCY = 2
+POOL_DEFAULT_SURGE = 1
+BULK_DEFAULT_CONCURRENCY = 4
 
 PROBE = """
 import json, database
@@ -49,15 +71,72 @@ def _pools(**env):
     return json.loads(out.stdout.strip().splitlines()[-1])
 
 
-def test_defaults_fit_three_api_pods_in_the_connection_budget():
+def _chart_values() -> dict:
+    """The chart values, from the repository (or the runner's mount at /)."""
+    for root in API.parents:
+        candidate = root / CHART_VALUES
+        if candidate.is_file():
+            return yaml.safe_load(candidate.read_text())
+    raise AssertionError(
+        f"{CHART_VALUES} not found above {API}: mount it into the test runner "
+        "(infra/docker-compose.test.yml, test-api-runner volumes)"
+    )
+
+
+def _surge(deployment: dict, default: int) -> int:
+    strategy = deployment.get("deploymentStrategy") or {}
+    surge = (strategy.get("rollingUpdate") or {}).get("maxSurge", default)
+    assert isinstance(surge, int), f"maxSurge {surge!r}: budget it as a pod count"
+    return surge
+
+
+def _max_connections(values: dict) -> int:
+    config = values["postgresql"]["primary"]["extendedConfiguration"]
+    for line in config.splitlines():
+        key, _, value = line.partition("=")
+        if key.strip() == "max_connections":
+            return int(value.strip())
+    raise AssertionError("postgresql.primary.extendedConfiguration sets no max_connections")
+
+
+def _rollout_forks(values: dict) -> tuple[int, int]:
+    """(every Celery fork, the fast pool's forks) while all pods surge."""
+    bulk = values["workers"]
+    forks = (bulk["replicaCount"] + _surge(bulk, 0)) * bulk.get(
+        "concurrency", BULK_DEFAULT_CONCURRENCY
+    )
+    fast = 0
+    for name, pool in (values.get("workerPools") or {}).items():
+        if not pool.get("enabled", True):
+            continue
+        replicas = pool.get("replicaCount", POOL_DEFAULT_REPLICAS)
+        concurrency = pool.get("concurrency", POOL_DEFAULT_CONCURRENCY)
+        pool_forks = (replicas + _surge(pool, POOL_DEFAULT_SURGE)) * concurrency
+        forks += pool_forks
+        if name == "fast":
+            fast = pool_forks
+    return forks, fast
+
+
+def test_defaults_fit_a_rollout_of_the_chart_under_max_connections():
     pools = _pools()
     assert pools == {"sync": [5, 5], "async": [3, 3]}
     per_process = sum(pools["sync"]) + sum(pools["async"])
-    # 3 pods during a rollout x 2 uvicorn processes per pod (production).
-    api_peak = 3 * 2 * per_process
-    # Leaves at least half of max_connections (200, 3 reserved) for the
-    # worker forks, the migrations job, beat and the exporter.
-    assert api_peak <= 100
+
+    values = _chart_values()
+    api = values["api"]
+    api_pods = api["replicaCount"] + _surge(api, 0)
+    api_peak = api_pods * api["workers"] * per_process
+
+    forks, fast_forks = _rollout_forks(values)
+    workers_peak = forks * WORKER_IDLE + fast_forks * WORKER_GRADING_OVERFLOW
+
+    usable = _max_connections(values) - SUPERUSER_RESERVED
+    assert api_peak + workers_peak < usable, (
+        f"{api_pods} api pods x {api['workers']} processes x {per_process} = {api_peak}, "
+        f"plus {forks} worker forks ({fast_forks} fast) = {workers_peak}, "
+        f"exceed the {usable} usable Postgres connections"
+    )
 
 
 def test_env_sets_each_pool():
