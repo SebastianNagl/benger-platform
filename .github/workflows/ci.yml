@@ -203,9 +203,16 @@ jobs:
       # (check_smoke.py); stdlib only, so it runs here.
       - name: Lint + test Python client and repo scripts
         run: |
-          pipx run ruff==0.16.9 check clients/python/ scripts/check_smoke.py scripts/ci_reuse.py scripts/check_healthchecks.py scripts/tests/
+          pipx run ruff==0.16.9 check clients/python/ scripts/check_smoke.py scripts/ci_reuse.py scripts/check_healthchecks.py scripts/check_migration_safety.py scripts/tests/
           pip install httpx pytest
           python -m pytest -q clients/python/tests scripts/tests
+
+      # Migration health: one head-free chain of committed revision files,
+      # and no revision that breaks the release still serving while it runs
+      # (drop/rename/NOT NULL/blocking index without a contract_phase marker,
+      # scripts/check_migration_safety.py). File-based: no database here.
+      - name: Check migration health
+        run: scripts/check_migrations_health.sh
 
       # Every Celery queue must be consumed by exactly one worker pool. A
       # stranded queue fails silently in production -- tasks just never run --
@@ -229,6 +236,7 @@ jobs:
           infra/helm/benger/test_helm_url_rendering.sh
           infra/helm/benger/test_helm_priority_class.sh
           infra/helm/benger/test_helm_worker_probes.sh
+          infra/helm/benger/test_helm_rollout_safety.sh
 
       # The workers app image builds FROM a CONTENT tag of workers-base, and
       # build-workers-base.yml publishes that tag. Bumping only the workflow

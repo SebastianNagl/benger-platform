@@ -5,16 +5,23 @@ import {
 } from '@/lib/utils/apiUrl'
 import { logger } from '@/lib/utils/logger'
 import { scopeUpstreamSetCookies } from '@/lib/utils/upstreamCookies'
+import {
+  isRetryableUpstreamError,
+  isUpstreamNetworkError,
+  proxyErrorResponse,
+} from '@/lib/utils/upstreamError'
 import { NextRequest, NextResponse } from 'next/server'
 
 // Development debugging
 const isDevelopment = process.env.NODE_ENV === 'development'
 
-// 502/503 are repeated (up to three times, with backoff) only for idempotent
-// methods. The API answers 503 when work could not be started (a job stored
-// but not dispatched, an unavailable aggregate); repeating a POST then turns
-// that clean error into a misleading conflict. The browser client keeps its
-// own, per-request opt-out retry for POSTs.
+// 502/503 answers and refused or reset connections (an api pod starting or
+// stopping during a deploy) are repeated (up to three times, with backoff)
+// only for idempotent methods. The API answers 503 when work could not be
+// started (a job stored but not dispatched, an unavailable aggregate);
+// repeating a POST then turns that clean error into a misleading conflict.
+// The browser client keeps its own, per-request opt-out retry for POSTs,
+// which a connection failure reaches as 502 (see lib/utils/upstreamError.ts).
 const RETRYABLE_METHODS = ['GET', 'HEAD', 'PUT', 'DELETE']
 const MAX_UNAVAILABLE_RETRIES = 3
 
@@ -288,34 +295,43 @@ async function proxyRequest(
       return fetch(url, fetchInit)
     }
 
-    let response = await send()
-
-    logger.debug(`✅ API response received:`, {
-      status: response.status,
-      statusText: response.statusText,
-      url,
-    })
-
-    // Service restarts: repeat a 502/503, but only for idempotent methods
-    // whose body is still at hand. A streamed body is gone after the first
-    // attempt, so its 502/503 goes back to the caller as it came.
+    // Service restarts: repeat a 502/503 or a refused/reset connection, but
+    // only for idempotent methods whose body is still at hand. A streamed
+    // body is gone after the first attempt, so its failure goes back to the
+    // caller as it came.
     const canRetry =
       RETRYABLE_METHODS.includes(method) && !(shouldStream && body)
-    for (
-      let retry = 1;
-      canRetry &&
-      [502, 503].includes(response.status) &&
-      retry <= MAX_UNAVAILABLE_RETRIES;
-      retry++
-    ) {
+    let response: Response
+    for (let retry = 0; ; retry++) {
+      let attempt: Response | undefined
+      let failure: unknown
+      try {
+        attempt = await send()
+        logger.debug(`✅ API response received:`, {
+          status: attempt.status,
+          statusText: attempt.statusText,
+          url,
+        })
+      } catch (error) {
+        // Anything but an unreachable API is a bug here: no retry.
+        if (!isUpstreamNetworkError(error)) throw error
+        failure = error
+      }
+      const unavailable = attempt
+        ? [502, 503].includes(attempt.status)
+        : isRetryableUpstreamError(failure)
+      if (!canRetry || !unavailable || retry >= MAX_UNAVAILABLE_RETRIES) {
+        if (!attempt) throw failure
+        response = attempt
+        break
+      }
       // Annotation endpoints get a longer delay.
-      const delay = retry * (path.includes('annotations') ? 2000 : 1000)
+      const delay = (retry + 1) * (path.includes('annotations') ? 2000 : 1000)
       logger.debug(
-        `⚠️ Service temporarily unavailable (${response.status}), retrying in ${delay}ms... (attempt ${retry}/${MAX_UNAVAILABLE_RETRIES})`,
+        `⚠️ Service temporarily unavailable (${attempt ? attempt.status : String(failure)}), retrying in ${delay}ms... (attempt ${retry + 1}/${MAX_UNAVAILABLE_RETRIES})`,
       )
-      discardBody(response)
+      if (attempt) discardBody(attempt)
       await new Promise((resolve) => setTimeout(resolve, delay))
-      response = await send()
     }
 
     if (isRead && isBrowserRedirect(response, url)) {
@@ -395,11 +411,9 @@ async function proxyRequest(
     console.error('❌ Proxy error:', {
       error: error instanceof Error ? error.message : String(error),
       stack: error instanceof Error ? error.stack : undefined,
-      url: `${getInternalApiUrl(request)}/${pathSegments.join('/')}`,
+      url: `${getInternalApiUrl(request)}/api/${pathSegments.join('/')}`,
     })
-    return NextResponse.json(
-      { error: 'Internal server error' },
-      { status: 500 },
-    )
+    // 502 when the API was unreachable, so the browser client retries it.
+    return proxyErrorResponse(error)
   }
 }

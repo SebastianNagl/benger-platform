@@ -19,8 +19,11 @@ tests/integration/test_remaining_router_endpoints.py::TestHealthEndpoints::test_
 tests/integration/test_remaining_router_endpoints.py::TestHealthEndpoints::test_healthz
 tests/integration/test_remaining_router_endpoints.py::TestHealthEndpoints::test_root_endpoint
 tests/integration/test_signup_payload_contract.py
+tests/migration/test_migration_timeouts.py
 tests/migration/test_single_alembic_head.py::test_alembic_has_exactly_one_head
 tests/migration/test_upgrade_from_empty.py::test_upgrade_head_on_an_empty_database
 tests/test_extensions_loading.py
+tests/unit/test_database_pool_budget.py
 tests/unit/test_extension_loader_handshake.py::TestVersionHandshake
 tests/unit/test_overlay_surface.py
+tests/unit/test_server_shutdown.py

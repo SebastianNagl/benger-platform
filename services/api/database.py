@@ -45,9 +45,33 @@ is_e2e_test = os.getenv("ENVIRONMENT") == "test"
 # client. NullPool opens a fresh connection per checkout (on the current loop),
 # eliminating that whole flake class. Test-only — production keeps its pool.
 is_testing = os.getenv("TESTING", "").lower() in ("1", "true", "yes")
+
+
+def pool_env(name: str, default: int) -> int:
+    """A non-negative pool size from the environment, else ``default``."""
+    try:
+        return max(int(os.getenv(name, default)), 0)
+    except (TypeError, ValueError):
+        logger.warning("Ignoring %s=%r: not an integer", name, os.getenv(name))
+        return default
+
+
+# Connection budget per uvicorn PROCESS (every --workers process has its own
+# two pools). Postgres refuses connections past max_connections (200 in the
+# chart, 3 of them reserved for superusers), and during a rollout three api
+# pods (2 + maxSurge 1) run next to the surging worker pods. With 2 processes
+# per pod and these defaults the api holds at most 3 x 2 x (10 + 6) = 96;
+# the workers keep 2 idle connections per fork (about 24 forks during a
+# rollout, 48) plus the fast pool's grading bursts (WORKER_DB_POOL_SIZE in
+# services/workers/database.py), which leaves room for the migrations job,
+# beat and the exporter. The former 30 + 15 per process (270 for three pods)
+# could exhaust Postgres during a deploy under exam load. A deployment with
+# more processes per pod or more replicas sets DB_POOL_SIZE,
+# DB_MAX_OVERFLOW, DB_ASYNC_POOL_SIZE and DB_ASYNC_MAX_OVERFLOW to match its
+# max_connections.
 pool_config = {
-    "pool_size": 20 if is_e2e_test else 10,
-    "max_overflow": 30 if is_e2e_test else 20,
+    "pool_size": pool_env("DB_POOL_SIZE", 20 if is_e2e_test else 5),
+    "max_overflow": pool_env("DB_MAX_OVERFLOW", 30 if is_e2e_test else 5),
     "pool_pre_ping": True,
     "pool_recycle": 3600,
     "pool_timeout": 5,
@@ -89,10 +113,9 @@ Base: DeclarativeMeta = declarative_base()
 #   * `application_name` is "benger-api-async" so pg_stat_activity can
 #     distinguish sync vs async traffic at a glance — essential for the
 #     migration's canary gating.
-#   * Pool is intentionally smaller during migration (5/10 per process)
-#     because Postgres `max_connections=200` in prod and the sync engine
-#     already consumes most of that budget at peak. Once Phase 4 shifts
-#     traffic to async, rebalance.
+#   * Pool size: DB_ASYNC_POOL_SIZE / DB_ASYNC_MAX_OVERFLOW (default 3 + 3
+#     per process), part of the connection budget next to pool_config above.
+#     Once more traffic moves to async, shift connections from the sync pool.
 ASYNC_DATABASE_URL: str | None = None
 async_engine = None
 AsyncSessionLocal = None
@@ -119,8 +142,8 @@ if DATABASE_URL and DATABASE_URL.startswith("postgresql"):
         async_pool_config = {"poolclass": NullPool}
     else:
         async_pool_config = {
-            "pool_size": 10 if is_e2e_test else 5,
-            "max_overflow": 20 if is_e2e_test else 10,
+            "pool_size": pool_env("DB_ASYNC_POOL_SIZE", 10 if is_e2e_test else 3),
+            "max_overflow": pool_env("DB_ASYNC_MAX_OVERFLOW", 20 if is_e2e_test else 3),
             "pool_pre_ping": True,
             "pool_recycle": 3600,
             "pool_timeout": 5,

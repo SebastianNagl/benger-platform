@@ -48,6 +48,11 @@ down_revision = "193_task_schedule"
 branch_labels = None
 depends_on = None
 
+# Batched fills and CONCURRENTLY index builds in autocommit blocks: every step
+# keeps the 5 s lock_timeout but gets no 60 s statement_timeout
+# (utils/migration_timeouts.py).
+concurrently = True
+
 logger = logging.getLogger("alembic.runtime.migration")
 
 FILL_BLOCKS = 2000

@@ -1,5 +1,6 @@
 import { getInternalApiUrl } from '@/lib/utils/apiUrl'
 import { readJsonBody } from '@/lib/utils/jsonBody'
+import { proxyErrorResponse } from '@/lib/utils/upstreamError'
 import { NextRequest, NextResponse } from 'next/server'
 
 // Dedicated auth-write proxy for the first-visit onboarding progress
@@ -43,9 +44,6 @@ export async function PUT(request: NextRequest) {
     return NextResponse.json(data)
   } catch (error) {
     console.error('Onboarding proxy error:', error)
-    return NextResponse.json(
-      { error: 'Internal server error' },
-      { status: 500 },
-    )
+    return proxyErrorResponse(error)
   }
 }

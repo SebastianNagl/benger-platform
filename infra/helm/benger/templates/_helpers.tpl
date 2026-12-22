@@ -132,6 +132,17 @@ wildcard, so the value cannot capture another namespace's host.
 {{- end -}}
 
 {{/*
+Router priority of the /api/ws Ingresses, which send WebSocket upgrades on the
+frontend hosts straight to the api (Next.js cannot proxy an upgrade). It must
+beat the frontend catch-all on the same host (100 prod, 150 staging and demo)
+and the vertretbar Ingresses (100, 110). Exact hosts only, like the LTI
+Ingresses, so the value cannot capture another namespace's host.
+*/}}
+{{- define "benger.wsPriority" -}}
+170
+{{- end -}}
+
+{{/*
 The LTI pages an LMS may frame, as a JSON array (fromJsonArray). Must match
 FRAMEABLE_PATHS in services/frontend/next.config.js; the API answers each with
 a CSP frame-ancestors limited to the LMS origin.

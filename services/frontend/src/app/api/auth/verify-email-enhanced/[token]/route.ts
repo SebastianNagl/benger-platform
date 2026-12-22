@@ -1,6 +1,7 @@
 import { getExternalHost, getInternalApiUrl } from '@/lib/utils/apiUrl'
 import { logger } from '@/lib/utils/logger'
 import { scopeUpstreamSetCookies } from '@/lib/utils/upstreamCookies'
+import { proxyErrorResponse } from '@/lib/utils/upstreamError'
 import { NextRequest, NextResponse } from 'next/server'
 
 export async function POST(
@@ -60,9 +61,6 @@ export async function POST(
     return nextResponse
   } catch (error) {
     console.error('❌ Verify email enhanced error:', error)
-    return NextResponse.json(
-      { error: 'Internal server error' },
-      { status: 500 },
-    )
+    return proxyErrorResponse(error)
   }
 }

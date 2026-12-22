@@ -190,6 +190,17 @@ Each migration should be:
 - **Reversible**: Include proper downgrade()
 - **Tested**: Both upgrade and downgrade paths
 
+### Migrations run while the previous release serves
+
+The Helm pre-upgrade job applies migrations before the new pods start, and the previous release keeps serving until the rollout ends (and again after a `helm rollback`). Two guards keep a migration from hurting it:
+
+- Timeouts on every step: `alembic/env.py` starts each revision's upgrade and downgrade with `SET LOCAL lock_timeout = '5s'` and `SET LOCAL statement_timeout = '60s'` (`services/api/utils/migration_timeouts.py`). A blocked `ALTER TABLE` then fails after 5 s instead of queueing every query on the table behind it, and `utils/migration_lock_retry.py` runs the upgrade again 20 s later. A revision that builds indexes `CONCURRENTLY` or fills a table in batches inside `autocommit_block()` sets `concurrently = True` at module level: it keeps the lock timeout but has no statement timeout. A revision that needs other values sets them itself with its own `SET LOCAL`.
+- Expand/contract check: `scripts/check_migrations_health.sh` (run in CI) calls `scripts/check_migration_safety.py`, which fails on `drop_column`, `drop_table`, `alter_column(..., nullable=False)` or `SET NOT NULL`, renames, and `create_index` without `CONCURRENTLY` on a table the revision did not create. Split such a change: first release code that no longer needs the old column, table or name (and give a new NOT NULL column a server default), then remove it in a later revision that names why it is safe:
+
+  ```python
+  contract_phase = "release 2026-12-20 stopped reading projects.legacy_flag"
+  ```
+
 ### 5. Before Deploying
 
 ```bash

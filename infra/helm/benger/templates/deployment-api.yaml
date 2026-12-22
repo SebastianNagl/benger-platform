@@ -28,13 +28,20 @@ spec:
       priorityClassName: {{ . | quote }}
       {{- end }}
       {{- include "benger.podSecurityContext" (dict "root" $ "component" .Values.api.securityContext) | nindent 6 }}
+      # SIGTERM arrives after the 5 s preStop sleep. uvicorn then stops
+      # accepting connections, ends the server-sent-event streams (they send a
+      # retry hint and close, services/server_shutdown.py) and cancels any
+      # request still running after --timeout-graceful-shutdown seconds, so
+      # the lifespan shutdown (the API usage writer's flush) always runs well
+      # inside this grace period. Without the timeout, uvicorn waited for
+      # every open stream and the kubelet SIGKILLed the pod at 120 s.
       terminationGracePeriodSeconds: 120
       containers:
         - name: {{ .Values.api.name }}
           image: {{ include "benger.image" (dict "image" .Values.api.image "root" $) | quote }}
           imagePullPolicy: {{ .Values.api.image.pullPolicy }}
           {{- include "benger.containerSecurityContext" (dict "root" $ "component" .Values.api.securityContext) | nindent 10 }}
-          command: ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", {{ .Values.api.workers | default 1 | quote }}, "--access-log"]
+          command: ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", {{ .Values.api.workers | default 1 | quote }}, "--timeout-graceful-shutdown", {{ .Values.api.gracefulShutdownSeconds | default 15 | quote }}, "--access-log"]
           lifecycle:
             preStop:
               exec:
@@ -55,11 +62,16 @@ spec:
             periodSeconds: 15
             timeoutSeconds: 10
             failureThreshold: 3
+          # The process answers /healthz a few seconds after start, so the
+          # startup probe begins at 5 s and checks every 5 s; 60 failures keep
+          # the startup budget at 5 + 60 x 5 = 305 s (startup migrations under
+          # the advisory lock included). The old 60 s delays made every
+          # rollout wait about a minute per api pod for nothing.
           readinessProbe:
             httpGet:
               path: /health
               port: http
-            initialDelaySeconds: 60
+            initialDelaySeconds: 5
             periodSeconds: 10
             timeoutSeconds: 8
             failureThreshold: 3
@@ -68,9 +80,9 @@ spec:
             httpGet:
               path: /healthz
               port: http
-            initialDelaySeconds: 60
-            periodSeconds: 10
-            timeoutSeconds: 10
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            timeoutSeconds: 5
             failureThreshold: 60
           env:
             # Image tag of this deployment, stored as provenance by the rows

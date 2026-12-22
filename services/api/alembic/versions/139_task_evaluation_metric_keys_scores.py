@@ -63,6 +63,11 @@ down_revision = "138_task_evaluation_metric_keys"
 branch_labels = None
 depends_on = None
 
+# Batched fills and CONCURRENTLY index builds in autocommit blocks: every step
+# keeps the 5 s lock_timeout but gets no 60 s statement_timeout
+# (utils/migration_timeouts.py).
+concurrently = True
+
 _TABLE = "task_evaluation_metric_keys"
 _NEW_COLUMNS = ("task_id", "field_name", "created_at", "metrics_lite")
 # For the grid's joins to the latest generation / annotation of each cell.

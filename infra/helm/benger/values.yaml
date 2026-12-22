@@ -21,9 +21,21 @@ api:
   # 4 uvicorn workers per replica matches the Dockerfile CMD. Both bumps are
   # safe now that main.py wraps `alembic upgrade` in a Postgres advisory lock
   # (the prior `workers: 1` comment was hiding that startup race).
-  # Effective DB pool budget: 2 × 4 × (10 + 20) = 240 slots.
+  # DB connections: every uvicorn process holds a sync pool (DB_POOL_SIZE 5
+  # + DB_MAX_OVERFLOW 5) and an async pool (DB_ASYNC_POOL_SIZE 3 +
+  # DB_ASYNC_MAX_OVERFLOW 3), at most 16 (services/api/database.py, set
+  # through api.extraEnv). Budget with 2 processes per pod: three pods during
+  # a rollout (2 + maxSurge) hold at most 3 x 2 x 16 = 96, which leaves room
+  # under postgresql max_connections (200) for the workers (see
+  # WORKER_DB_POOL_SIZE in services/workers/database.py). At 4 processes per
+  # pod, as here, raise max_connections or lower the pools to match.
   replicaCount: 2
   workers: 4
+  # uvicorn --timeout-graceful-shutdown: seconds a terminating pod waits for
+  # running requests before it cancels them and runs the lifespan shutdown.
+  # Server-sent-event streams end on their own at shutdown, so a pod usually
+  # exits in a second or two; this only bounds a slow request.
+  gracefulShutdownSeconds: 15
   deploymentStrategy:
     type: RollingUpdate
     rollingUpdate:
@@ -301,10 +313,13 @@ workers:
   # a pool sets its own) the workerPools; same shape as the top-level
   # `securityContext` block. Empty = inherit the baseline.
   securityContext: {}
+  # maxUnavailable 0: the new pod starts before an old one is told to stop,
+  # so bulk capacity never drops by half at the start of every rollout (the
+  # old pod then finishes its running tasks within the grace period).
   deploymentStrategy:
     type: RollingUpdate
     rollingUpdate:
-      maxUnavailable: 1
+      maxUnavailable: 0
       maxSurge: 1
   image:
     repository: ghcr.io/sebastiannagl/benger/workers
@@ -1031,6 +1046,17 @@ securityContext:
 # The bitnami subcharts take their own keys, set them to the same name:
 # postgresql.primary.priorityClassName, redis.master.priorityClassName and
 # redis.replica.priorityClassName.
+# PodDisruptionBudgets (templates/poddisruptionbudget.yaml) for every
+# Deployment that runs two or more pods: api, frontend, the bulk workers and
+# each worker pool with replicaCount >= 2 (fast in production). A voluntary
+# eviction (node drain, cluster upgrade) then takes at most maxUnavailable pods
+# of one Deployment at a time. Rolling updates follow the Deployments' own
+# maxUnavailable/maxSurge, not these budgets. A single-pod Deployment gets no
+# budget: maxUnavailable 1 would not protect it, and 0 would block every drain.
+podDisruptionBudget:
+  enabled: true
+  maxUnavailable: 1
+
 priorityClass:
   name: ""
   create: false
