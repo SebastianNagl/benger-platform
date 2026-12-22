@@ -24,8 +24,9 @@ if not DATABASE_URL:
     pg_db = os.getenv("POSTGRES_DB", "postgres")
     DATABASE_URL = f"postgresql://{pg_user}:{pg_password}@{pg_host}:{pg_port}/{pg_db}"
 
-def _env_ms(name: str, default: int) -> int:
-    """Millisecond setting from the environment; ``0`` disables it."""
+def _env_int(name: str, default: int) -> int:
+    """Non-negative integer setting from the environment (for the timeouts
+    below, milliseconds, ``0`` disables them)."""
     try:
         return max(int(os.getenv(name, default)), 0)
     except (TypeError, ValueError):
@@ -55,8 +56,8 @@ def _env_ms(name: str, default: int) -> int:
 #   the summary aggregation run single statements whose duration grows with
 #   project size, and no bound has been measured that is safe for all of them.
 WORKER_APPLICATION_NAME = "benger-workers"
-IDLE_IN_TX_TIMEOUT_MS = _env_ms("WORKER_IDLE_IN_TX_TIMEOUT_MS", 30 * 60 * 1000)
-LOCK_TIMEOUT_MS = _env_ms("WORKER_LOCK_TIMEOUT_MS", 30 * 1000)
+IDLE_IN_TX_TIMEOUT_MS = _env_int("WORKER_IDLE_IN_TX_TIMEOUT_MS", 30 * 60 * 1000)
+LOCK_TIMEOUT_MS = _env_int("WORKER_LOCK_TIMEOUT_MS", 30 * 1000)
 
 # TCP keepalives prevent K8s/NAT from dropping idle connections during
 # long-running LLM generation (thinking models can take 2-4+ minutes).
@@ -73,12 +74,22 @@ connect_args = {
     ),
 }
 
+# Pool per worker PROCESS (every Celery fork has its own). A fork runs one
+# task at a time, so it keeps WORKER_DB_POOL_SIZE (2) connections open between
+# tasks; WORKER_DB_MAX_OVERFLOW (6) lets the immediate grading reach 8 at
+# once, one per config-job thread (_run_immediate_jobs_in_threads runs up to
+# 8), and closes them again afterwards. Keeping 5 open per fork made the ~24
+# forks of a rollout hold 120 idle connections; see the connection budget in
+# services/api/database.py.
+POOL_SIZE = _env_int("WORKER_DB_POOL_SIZE", 2)
+MAX_OVERFLOW = _env_int("WORKER_DB_MAX_OVERFLOW", 6)
+
 engine = create_engine(
     DATABASE_URL,
     pool_pre_ping=True,       # Verify connection is alive before using it
     pool_recycle=1800,         # Recycle connections older than 30 min
-    pool_size=5,               # Workers need few connections
-    max_overflow=3,            # Allow burst to 8 total
+    pool_size=POOL_SIZE,
+    max_overflow=MAX_OVERFLOW,
     connect_args=connect_args,
 )
 

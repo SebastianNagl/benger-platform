@@ -103,6 +103,9 @@ spec:
 {{- if ge $frontendPriority (include "benger.ltiRegisterPriority" . | int) }}
 {{- fail "frontend.ingress router.priority must stay below the LTI registration priority (benger.ltiRegisterPriority)" }}
 {{- end }}
+{{- if ge $frontendPriority (include "benger.wsPriority" . | int) }}
+{{- fail "frontend.ingress router.priority must stay below the /api/ws priority (benger.wsPriority)" }}
+{{- end }}
 ---
 # The LTI pages an LMS frames, on the main host(s) (benger.ltiFrameablePaths):
 # IMS Dynamic Registration (Moodle's "Add LTI Advantage" shows
@@ -155,6 +158,56 @@ spec:
                 port:
                   number: {{ $.Values.frontend.service.port }}
           {{- end }}
+    {{- end }}
+---
+# WebSockets on the frontend host(s): the browser opens
+# wss://<frontend host>/api/ws/... (results and generation progress), and
+# Next.js has no WebSocket upgrade proxy, so through the catch-all every
+# handshake failed and the page fell back to polling after five attempts. This
+# Ingress sends the prefix straight to the api, which authenticates the
+# handshake with the session cookie (verify_token_for_websocket), the same
+# route api.<domain> already serves. Security headers only: no compression on
+# an upgraded connection.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ .Release.Name }}-ws
+  labels:
+    app: {{ .Release.Name }}-{{ .Values.api.name }}
+    app.kubernetes.io/name: {{ .Release.Name }}-{{ .Values.api.name }}
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/component: api
+    app.kubernetes.io/part-of: benger
+    app.kubernetes.io/managed-by: helm
+  annotations:
+    traefik.ingress.kubernetes.io/router.priority: {{ include "benger.wsPriority" . | quote }}
+    {{- if .Values.middleware.enabled }}
+    traefik.ingress.kubernetes.io/router.middlewares: {{ .Release.Namespace }}-{{ .Release.Name }}-frontend-chain@kubernetescrd
+    {{- end }}
+spec:
+  ingressClassName: traefik
+  {{- if .Values.frontend.ingress.tls }}
+  tls:
+    {{- range .Values.frontend.ingress.tls }}
+    - hosts:
+        {{- range .hosts }}
+        - {{ . | quote }}
+        {{- end }}
+      secretName: {{ .secretName }}
+    {{- end }}
+  {{- end }}
+  rules:
+    {{- range $registerHosts }}
+    - host: {{ . | quote }}
+      http:
+        paths:
+          - path: /api/ws
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ $.Release.Name }}-{{ $.Values.api.name }}
+                port:
+                  number: {{ $.Values.api.service.port }}
     {{- end }}
 {{- end }}
 {{- end }}
@@ -330,6 +383,41 @@ spec:
                 port:
                   number: {{ $.Values.frontend.service.port }}
           {{- end }}
+---
+# /api/ws on the vertretbar host goes straight to the api, as on the main
+# host (see the ws Ingress above). The beta lock stays on: a browser that
+# passed the BasicAuth sends it on the handshake too.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ .Release.Name }}-vertretbar-ws
+  labels:
+    app: {{ .Release.Name }}-{{ .Values.api.name }}
+    app.kubernetes.io/name: {{ .Release.Name }}-{{ .Values.api.name }}
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/component: api
+    app.kubernetes.io/part-of: benger
+    app.kubernetes.io/managed-by: helm
+  annotations:
+    traefik.ingress.kubernetes.io/router.priority: {{ include "benger.wsPriority" . | quote }}
+    traefik.ingress.kubernetes.io/router.middlewares: {{ .Release.Namespace }}-{{ .Release.Name }}-vertretbar-chain@kubernetescrd
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts:
+        - {{ .Values.vertretbar.host | quote }}
+      secretName: {{ .Values.vertretbar.tlsSecretName }}
+  rules:
+    - host: {{ .Values.vertretbar.host | quote }}
+      http:
+        paths:
+          - path: /api/ws
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ .Release.Name }}-{{ .Values.api.name }}
+                port:
+                  number: {{ .Values.api.service.port }}
 {{- end }}
 ---
 {{- if and .Values.minio.enabled .Values.minio.ingress.enabled }}

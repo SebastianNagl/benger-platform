@@ -2,16 +2,16 @@
 Evaluation status and SSE streaming endpoints.
 """
 
-import asyncio
 import json
 import logging
 from typing import List, Optional
 
+import anyio
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
-from sse_starlette.sse import EventSourceResponse
+from sse_starlette.sse import EventSourceResponse, ServerSentEvent
 
 from auth_module import User, require_user
 from database import get_async_db, get_db
@@ -26,6 +26,7 @@ from routers.evaluations.helpers import (
     run_cells_completed,
     run_progress,
 )
+from services import server_shutdown
 from services.project_access import (
     check_project_accessible,
     check_project_accessible_async,
@@ -130,6 +131,11 @@ async def stream_evaluation_status(
         finally:
             s.close()
 
+    # Set by sse-starlette when the server shuts down; the generator then has
+    # shutdown_grace_period seconds to send its retry hint and return before
+    # it is cancelled.
+    shutdown = anyio.Event()
+
     async def event_generator():
         last_status = None
         last_samples = None
@@ -138,6 +144,14 @@ async def stream_evaluation_status(
 
         while iteration < max_iterations:
             iteration += 1
+
+            # The pod is being replaced: tell the browser to reconnect (to a
+            # live pod) and end the stream instead of holding the pod open.
+            if shutdown.is_set() or server_shutdown.is_shutting_down():
+                yield ServerSentEvent(
+                    retry=server_shutdown.RETRY_MS, comment="server restarting, reconnect"
+                )
+                break
 
             try:
                 snapshot = _snapshot()
@@ -162,14 +176,17 @@ async def stream_evaluation_status(
                     yield {"event": "done", "data": json.dumps(snapshot)}
                     break
 
-                await asyncio.sleep(1)
+                with anyio.move_on_after(1):
+                    await shutdown.wait()
 
             except Exception as e:
                 logger.error(f"Error streaming evaluation status: {str(e)}")
                 yield {"event": "error", "data": json.dumps({"error": str(e)})}
                 break
 
-    return EventSourceResponse(event_generator())
+    return EventSourceResponse(
+        event_generator(), shutdown_event=shutdown, shutdown_grace_period=2
+    )
 
 
 def _metrics_as_dict(metrics) -> dict:

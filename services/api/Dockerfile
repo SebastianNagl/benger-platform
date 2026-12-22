@@ -71,7 +71,7 @@ EXPOSE 8000
 
 # Starte Anwendung
 # Production setup: No reload for stability, development uses override
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "4", "--access-log"]
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "4", "--timeout-graceful-shutdown", "15", "--access-log"]
 
 # Default healthcheck for a container started from this image without one of
 # its own: /health, the readiness route the compose healthchecks and the

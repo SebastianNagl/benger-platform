@@ -65,6 +65,11 @@ down_revision = "137_task_rubric_review"
 branch_labels = None
 depends_on = None
 
+# Batched fills and CONCURRENTLY index builds in autocommit blocks: every step
+# keeps the 5 s lock_timeout but gets no 60 s statement_timeout
+# (utils/migration_timeouts.py).
+concurrently = True
+
 _TABLE = "task_evaluation_metric_keys"
 _INDEX = "ix_task_evaluation_metric_keys_evaluation_id"
 # ~16 MB of task_evaluations heap per batch: about 13000 rows on dev.

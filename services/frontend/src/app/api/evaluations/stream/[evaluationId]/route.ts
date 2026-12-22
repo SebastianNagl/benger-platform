@@ -1,5 +1,6 @@
 import { getInternalApiUrl } from '@/lib/utils/apiUrl'
 import { proxyAuthHeaders } from '@/lib/utils/proxyAuthHeaders'
+import { proxyErrorStatus } from '@/lib/utils/upstreamError'
 import { NextRequest } from 'next/server'
 
 // Configure Next.js route segment config for SSE
@@ -45,9 +46,11 @@ export async function GET(
     })
   } catch (error) {
     console.error('Evaluation stream proxy error:', error)
+    // 502 when the API was unreachable (a deploy): the page falls back to
+    // polling and reconnects, rather than reporting a server error.
     return new Response(
       JSON.stringify({ error: 'Failed to connect to evaluation stream' }),
-      { status: 500 },
+      { status: proxyErrorStatus(error) },
     )
   }
 }
