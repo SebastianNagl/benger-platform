@@ -3257,6 +3257,13 @@
       "showLess": "Afficher moins",
       "items": [
         {
+          "title": "Examen blanc du premier examen d'État en droit 2027",
+          "description": "À partir du 15 février 2027, passez en ligne un examen blanc au niveau du premier examen d'État et recevez une correction gratuite par IA dès la remise de votre copie. Inscription sur what-a-benger.net/join/probeexamen.",
+          "date": "2026-12-22",
+          "type": "news",
+          "url": "https://legalplusplus.net/articles/probeexamen-2027"
+        },
+        {
           "title": "SoK : comment évaluer les réponses juridiques rédigées ?",
           "description": "Notre article de systématisation des connaissances compare huit paradigmes d'évaluation, de la correction des examens de droit aux juges LLM, à huit exigences issues de la mesure en éducation et du droit des examens, et en déduit le juge à grille digne de confiance. Soumis à ACM CSLAW '27.",
           "date": "2026-10-26",

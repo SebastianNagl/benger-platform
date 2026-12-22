@@ -3257,6 +3257,13 @@
       "showLess": "Weniger anzeigen",
       "items": [
         {
+          "title": "Erstes Juristisches Probeexamen 2027",
+          "description": "Ab dem 15. Februar 2027 kannst du online ein Probeexamen auf dem Niveau der Ersten Juristischen Staatsprüfung schreiben und erhältst direkt nach der Abgabe eine kostenlose KI-Korrektur. Anmeldung unter what-a-benger.net/join/probeexamen.",
+          "date": "2026-12-22",
+          "type": "news",
+          "url": "https://legalplusplus.net/articles/probeexamen-2027"
+        },
+        {
           "title": "SoK: Wie bewertet man juristische Freitextantworten?",
           "description": "Unser Systematization-of-Knowledge-Paper vergleicht acht Bewertungsparadigmen von der Klausurkorrektur bis zum LLM-Judge mit acht Anforderungen aus Messtheorie und Prüfungsrecht und leitet daraus den vertrauenswürdigen Rubrik-Judge ab. Eingereicht bei ACM CSLAW '27.",
           "date": "2026-10-26",
