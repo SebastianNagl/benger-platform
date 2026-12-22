@@ -61,8 +61,8 @@ BillingPolicy = Callable[[Any, str, Optional[str], Optional[str], str], bool]
 
 
 def _client():
-    """The platform Redis client, or None. A seam for tests."""
-    from redis_cache import get_redis_client
+    """The Redis client (api or worker), or None. A seam for tests."""
+    from redis_client import get_redis_client
 
     return get_redis_client()
 

@@ -195,3 +195,21 @@ class TestResolveModelKeys:
         assert mkc.service_api_key(SimpleNamespace(api_key="k")) == "k"
         assert mkc.service_api_key(SimpleNamespace(api_key=3)) is None
         assert mkc.service_api_key(None) is None
+
+
+def test_the_cache_works_without_redis_cache(monkeypatch):
+    """The workers have no ``redis_cache``; the key-check cache then uses
+    the REDIS_URI client instead of silently doing nothing."""
+    from unittest.mock import patch
+
+    import redis_client
+
+    client = _Redis()
+    monkeypatch.setitem(__import__("sys").modules, "redis_cache", None)  # ImportError
+    monkeypatch.setattr(redis_client, "_url_client", None)
+    monkeypatch.setenv("REDIS_URI", "redis://redis:6379/0")
+    with patch("redis.from_url", return_value=client) as from_url:
+        assert mkc._client() is client
+        mkc._cache_set("k", {"ok": True})
+        assert mkc._cache_get("k") == {"ok": True}
+    assert from_url.call_args.args == ("redis://redis:6379/0",)
