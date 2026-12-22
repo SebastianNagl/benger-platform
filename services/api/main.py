@@ -711,7 +711,8 @@ async def global_exception_handler(request, exc):
     A database connection that could not be opened (a connect timeout or
     refusal while PostgreSQL restarts, an exhausted pool) is a 503 the browser
     client repeats, like the authentication check's, instead of a final 500.
-    Once the request has committed it stays a 500, so no write is repeated.
+    Once the request has committed a write it stays a 500, so no write is
+    repeated.
     """
     from database import is_database_connect_failure, request_has_committed
 

@@ -37,34 +37,66 @@ print(json.dumps({
 """
 
 REQUEST_PROBE = """
-import json, sys, time
+import json, os, sys, time
 from fastapi import Depends
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, text
-from sqlalchemy.orm import Session
+from sqlalchemy import Column, Integer, MetaData, Table, create_engine, select, text
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+from sqlalchemy.orm import Session, registry
+from sqlalchemy.pool import NullPool
 import database, main
 
-COMMIT_FIRST = sys.argv[1] == "commit-first"
+MODE = sys.argv[1]
+WRITE_URL = os.environ.get("PROBE_WRITE_DATABASE_URL", "")
+
+rows = Table("connect_probe_rows", MetaData(), Column("id", Integer, primary_key=True))
 
 
-def commit_elsewhere():
-    # A write the request committed before it needed a new connection.
-    with Session(create_engine("sqlite://")) as session:
-        session.execute(text("SELECT 1"))
+class Row:
+    pass
+
+
+registry().map_imperatively(Row, rows)
+
+if MODE != "none":
+    write_engine = create_engine(WRITE_URL, poolclass=NullPool)
+    rows.drop(write_engine, checkfirst=True)
+    rows.create(write_engine)
+    async_write_engine = create_async_engine(
+        WRITE_URL.replace("postgresql://", "postgresql+asyncpg://", 1),
+        poolclass=NullPool,
+    )
+
+
+def sync_commit_first():
+    with Session(write_engine) as session:
+        if MODE == "write":
+            session.add(Row())
+        else:
+            session.execute(select(rows.c.id))
         session.commit()
+
+
+async def async_commit_first():
+    async with AsyncSession(async_write_engine) as session:
+        if MODE == "write":
+            session.add(Row())
+        else:
+            await session.execute(select(rows.c.id))
+        await session.commit()
 
 
 @main.app.get("/connect-timeout-probe/sync")
 def sync_probe(db=Depends(database.get_db)):
-    if COMMIT_FIRST:
-        commit_elsewhere()
+    if MODE != "none":
+        sync_commit_first()
     db.execute(text("SELECT 1"))
     return {}
 
 @main.app.get("/connect-timeout-probe/async")
 async def async_probe(db=Depends(database.get_async_db)):
-    if COMMIT_FIRST:
-        commit_elsewhere()
+    if MODE != "none":
+        await async_commit_first()
     await db.execute(text("SELECT 1"))
     return {}
 
@@ -79,6 +111,10 @@ for lane in ("sync", "async"):
         "body": response.json(),
         "retry_after": response.headers.get("retry-after"),
     }
+if MODE != "none":
+    with write_engine.connect() as connection:
+        out["rows_written"] = len(connection.execute(select(rows.c.id)).all())
+    rows.drop(write_engine)
 print(json.dumps(out))
 """
 
@@ -140,7 +176,7 @@ def test_invalid_connect_timeout_falls_back(value, expected):
 def test_connect_that_times_out_answers_503_within_the_timeout(silent_database):
     timeout = 2
     lanes = _run(
-        REQUEST_PROBE, silent_database, "no-commit", DB_CONNECT_TIMEOUT=str(timeout)
+        REQUEST_PROBE, silent_database, "none", DB_CONNECT_TIMEOUT=str(timeout)
     )
     for lane, result in lanes.items():
         assert result["status"] == 503, (lane, result)
@@ -151,16 +187,37 @@ def test_connect_that_times_out_answers_503_within_the_timeout(silent_database):
         assert timeout - 0.5 <= result["seconds"] < timeout + 3, (lane, result)
 
 
-def test_connect_failure_after_a_commit_stays_a_final_500(silent_database):
-    """The browser repeats a 503, POSTs included. A request that already
-    committed a write must not be repeated, so a connection it cannot open
-    afterwards is the 500 nobody repeats."""
-    lanes = _run(
-        REQUEST_PROBE, silent_database, "commit-first", DB_CONNECT_TIMEOUT="1"
+def _commit_first(mode: str, silent_database: str) -> dict:
+    return _run(
+        REQUEST_PROBE,
+        silent_database,
+        mode,
+        DB_CONNECT_TIMEOUT="1",
+        PROBE_WRITE_DATABASE_URL=os.environ["DATABASE_URL"],
     )
-    for lane, result in lanes.items():
+
+
+def test_connect_failure_after_a_committed_write_stays_a_final_500(silent_database):
+    """The browser repeats a 503, POSTs included. A request that already
+    committed a write (sync Session and AsyncSession alike) must not be
+    repeated, so a connection it cannot open afterwards is the 500 nobody
+    repeats."""
+    out = _commit_first("write", silent_database)
+    assert out.pop("rows_written") == 2
+    for lane, result in out.items():
         assert result["status"] == 500, (lane, result)
         assert result["retry_after"] is None, (lane, result)
+
+
+def test_connect_failure_after_a_read_only_commit_stays_a_503(silent_database):
+    """Authentication ends its user lookup with a commit that writes nothing
+    on nearly every request; a connect failure after it is still safe to
+    repeat."""
+    out = _commit_first("read", silent_database)
+    assert out.pop("rows_written") == 0
+    for lane, result in out.items():
+        assert result["status"] == 503, (lane, result)
+        assert result["retry_after"] == "2", (lane, result)
 
 
 class TestIsDatabaseConnectFailure:

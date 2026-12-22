@@ -1,5 +1,5 @@
 """Records on ``scope["state"]`` whether an HTTP request committed a database
-transaction (pure ASGI), see ``database.track_request_commits``."""
+write (pure ASGI), see ``database.track_request_commits``."""
 
 import database
 

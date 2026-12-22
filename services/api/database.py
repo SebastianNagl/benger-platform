@@ -265,16 +265,18 @@ def is_database_connect_failure(exc: BaseException) -> bool:
 
 
 # The state dict of the HTTP request being handled (``scope["state"]``, set by
-# ``middleware.database_commits``), so a commit in any session that request
-# runs is recorded on it.
+# ``middleware.database_commits``), so a commit that wrote in any session that
+# request runs is recorded on it. Read-only commits, such as the one ending the
+# authentication lookup, are not recorded.
 _request_state: ContextVar[dict | None] = ContextVar(
     "database_request_state", default=None
 )
-_COMMITTED_KEY = "database_committed"
+_COMMITTED_KEY = "database_committed_write"
+_WROTE_KEY = "benger_wrote"
 
 
 def track_request_commits(state: dict) -> Token:
-    """Record every commit made in the current context on ``state``."""
+    """Record every commit that wrote in the current context on ``state``."""
     return _request_state.set(state)
 
 
@@ -282,15 +284,27 @@ def untrack_request_commits(token: Token) -> None:
     _request_state.reset(token)
 
 
+@event.listens_for(Session, "after_flush")
+def _note_flush(session: Session, flush_context) -> None:
+    session.info[_WROTE_KEY] = True
+
+
+@event.listens_for(Session, "do_orm_execute")
+def _note_write_statement(orm_execute_state) -> None:
+    if not orm_execute_state.is_select:
+        orm_execute_state.session.info[_WROTE_KEY] = True
+
+
 @event.listens_for(Session, "after_commit")
 def _record_request_commit(session: Session) -> None:
+    wrote = session.info.pop(_WROTE_KEY, False)
     state = _request_state.get()
-    if state is not None:
+    if wrote and state is not None:
         state[_COMMITTED_KEY] = True
 
 
 def request_has_committed(scope) -> bool:
-    """Whether the request of ``scope`` committed a database transaction."""
+    """Whether the request of ``scope`` committed a database write."""
     return bool((scope.get("state") or {}).get(_COMMITTED_KEY))
 
 
