@@ -80,6 +80,12 @@ def sync_commit_first():
     with Session(write_engine) as session:
         if MODE == "read":
             session.execute(select(rows.c.id))
+        elif MODE == "savepoint":
+            with session.begin_nested():
+                session.execute(select(rows.c.id))
+            nested = session.begin_nested()
+            session.execute(select(rows.c.id))
+            nested.rollback()
         else:
             session.add(Row())
         if MODE == "lost":
@@ -92,6 +98,12 @@ async def async_commit_first():
     async with AsyncSession(async_write_engine) as session:
         if MODE == "read":
             await session.execute(select(rows.c.id))
+        elif MODE == "savepoint":
+            async with session.begin_nested():
+                await session.execute(select(rows.c.id))
+            nested = await session.begin_nested()
+            await session.execute(select(rows.c.id))
+            await nested.rollback()
         else:
             session.add(Row())
         if MODE == "lost":
@@ -241,6 +253,16 @@ def test_connect_failure_after_a_read_only_commit_stays_a_503(silent_database):
     on nearly every request; a connect failure after it is still safe to
     repeat."""
     out = _commit_first("read", silent_database)
+    assert out.pop("rows_written") == 0
+    for lane, result in out.items():
+        assert result["status"] == 503, (lane, result)
+        assert result["retry_after"] == "2", (lane, result)
+
+
+def test_connect_failure_after_read_only_savepoints_stays_a_503(silent_database):
+    """Extension hooks such as the exam open block run their reads inside a
+    savepoint, released or rolled back; that writes nothing either."""
+    out = _commit_first("savepoint", silent_database)
     assert out.pop("rows_written") == 0
     for lane, result in out.items():
         assert result["status"] == 503, (lane, result)

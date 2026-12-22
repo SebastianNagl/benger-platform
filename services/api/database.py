@@ -268,8 +268,8 @@ def is_database_connect_failure(exc: BaseException) -> bool:
 # The state dict of the HTTP request being handled (``scope["state"]``, set by
 # ``middleware.database_writes``), so a write sent in any session that request
 # runs is recorded on it before it is sent, whether or not its commit is then
-# acknowledged. Reads (SELECT, SHOW), such as the authentication lookup, and
-# the commit that ends them are not recorded.
+# acknowledged. Reads (SELECT, SHOW), such as the authentication lookup, the
+# savepoints around them and the commit that ends them are not recorded.
 _request_state: ContextVar[dict | None] = ContextVar(
     "database_request_state", default=None
 )
@@ -285,7 +285,7 @@ def untrack_request_writes(token: Token) -> None:
     _request_state.reset(token)
 
 
-_READ_STATEMENTS = frozenset({"SELECT", "SHOW"})
+_READ_STATEMENTS = frozenset({"SELECT", "SHOW", "SAVEPOINT", "RELEASE", "ROLLBACK"})
 
 
 @event.listens_for(Engine, "before_cursor_execute")
