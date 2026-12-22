@@ -9,8 +9,8 @@
 import '@/test-utils/locationMock'
 
 import { GlobalErrorBoundary } from '@/components/shared/GlobalErrorBoundary'
-import { RELOAD_MARK_KEY } from '@/lib/deploy/chunkLoadRecovery'
 import { useServerDraftSync } from '@/hooks/useServerDraftSync'
+import { RELOAD_MARK_KEY } from '@/lib/deploy/chunkLoadRecovery'
 import {
   flushPendingDrafts,
   registerPendingDraftFlush,
