@@ -2,6 +2,10 @@
  * @jest-environment node
  */
 
+import {
+  endStreamsForShutdown,
+  resetStreamShutdownForTests,
+} from '@/lib/utils/streamShutdown'
 import { NextRequest } from 'next/server'
 import { GET } from '../route'
 
@@ -175,5 +179,46 @@ describe('GET /api/evaluations/stream/[evaluationId]', () => {
         }),
       }),
     )
+  })
+
+  it('ends the stream with a retry hint on server shutdown', async () => {
+    let backendSignal: AbortSignal | undefined
+    const encoder = new TextEncoder()
+    mockFetch.mockImplementation((_url: string, init: RequestInit) => {
+      backendSignal = init.signal as AbortSignal
+      // An evaluation stream that sends one event and then stays open.
+      const body = new ReadableStream({
+        start(controller) {
+          controller.enqueue(encoder.encode('data: {"status": "running"}\n\n'))
+        },
+      })
+      return Promise.resolve({ ok: true, body })
+    })
+    const request = new NextRequest(
+      'http://localhost:3000/api/evaluations/stream/eval-123',
+      { headers: { host: 'localhost:3000' } },
+    )
+
+    try {
+      const response = await GET(request, {
+        params: Promise.resolve({ evaluationId: 'eval-123' }),
+      })
+      expect(response.headers.get('Connection')).toBe('close')
+      const reader = response.body!.getReader()
+      const decoder = new TextDecoder()
+      let text = decoder.decode((await reader.read()).value)
+
+      endStreamsForShutdown()
+
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+        text += decoder.decode(value)
+      }
+      expect(text).toBe('data: {"status": "running"}\n\nretry: 1000\n\n')
+      expect(backendSignal!.aborted).toBe(true)
+    } finally {
+      resetStreamShutdownForTests()
+    }
   })
 })

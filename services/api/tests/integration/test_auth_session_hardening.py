@@ -49,6 +49,39 @@ def _row(test_db, plain):
     )
 
 
+class _AsyncOverSyncSession:
+    """Runs the async handlers' ``execute``/``commit`` on the sync test
+    session, so an endpoint on ``get_async_db`` (logout) works inside the
+    test transaction. The ``client`` fixture overrides only ``get_db``;
+    without this the handler opens its own connection and cannot see rows
+    the test has not committed for real."""
+
+    def __init__(self, session):
+        self._session = session
+
+    async def execute(self, statement, *args, **kwargs):
+        return self._session.execute(statement, *args, **kwargs)
+
+    async def commit(self):
+        self._session.commit()
+
+    async def rollback(self):
+        self._session.rollback()
+
+
+@pytest.fixture
+def async_db_on_test_db(test_db):
+    from database import get_async_db
+    from main import app
+
+    async def override():
+        yield _AsyncOverSyncSession(test_db)
+
+    app.dependency_overrides[get_async_db] = override
+    yield
+    app.dependency_overrides.pop(get_async_db, None)
+
+
 def _age_rotation(test_db, plain, seconds):
     row = _row(test_db, plain)
     row.rotated_at = datetime.now(timezone.utc) - timedelta(seconds=seconds)
@@ -152,10 +185,112 @@ class TestRefreshRotation:
 
         assert late.status_code == 200
         assert late.cookies.get("access_token")
-        # No new refresh token: the browser keeps the one the first call set.
-        assert late.cookies.get("refresh_token") is None
+        # Its own replacement in the same family; the first call's successor
+        # stays live too, since either answer may be the last to arrive.
+        replacement = late.cookies.get("refresh_token")
+        assert replacement and replacement not in (first, second)
+        assert _row(test_db, replacement).family_id == _row(test_db, second).family_id
         assert _row(test_db, second).is_active is True
         assert _refresh_with(client, second).status_code == 200
+
+    def test_lost_refresh_answer_converges_on_a_live_token(
+        self, client, test_db, test_users
+    ):
+        """A refresh whose answer the browser never got (the pod went away
+        mid-response) leaves it holding the replaced token. Re-presented in
+        the grace period, that token gets a new refresh cookie, and the
+        session survives the next refresh well after the grace period.
+        Before, the grace answer set no cookie, so the browser kept the
+        replaced token and lost the session to reuse detection then."""
+        _, first = _login(client)
+        # The successor cookie of this rotation never reaches the browser.
+        assert _refresh_with(client, first).status_code == 200
+
+        grace = _refresh_with(client, first)
+
+        assert grace.status_code == 200
+        held = grace.cookies.get("refresh_token")
+        assert held and held != first
+        header = next(
+            h for h in grace.headers.get_list("set-cookie") if h.startswith("refresh_token=")
+        )
+        assert "HttpOnly" in header and "Max-Age=0" not in header
+        # Minutes later, long past the grace period of the first rotation.
+        _age_rotation(test_db, first, refresh_token_service.REFRESH_TOKEN_REUSE_GRACE_SECONDS + 600)
+
+        later = _refresh_with(client, held)
+
+        assert later.status_code == 200, later.text
+        assert later.cookies.get("refresh_token")
+
+    def test_next_rotation_retires_the_unused_live_tokens(
+        self, client, test_db, test_users
+    ):
+        """After a grace replacement the family has two live tokens; the
+        browser holds one. Once the grace period is over, rotating the one it
+        holds retires the other, so the family settles on a single live token
+        and the unused one counts as reused when presented later."""
+        _, first = _login(client)
+        second = _refresh_with(client, first).cookies.get("refresh_token")
+        replacement = _refresh_with(client, first).cookies.get("refresh_token")
+        row = _row(test_db, second)
+        row.created_at = datetime.now(timezone.utc) - timedelta(minutes=10)
+        test_db.commit()
+
+        third = _refresh_with(client, replacement).cookies.get("refresh_token")
+
+        retired = _row(test_db, second)
+        assert retired.is_active is False and retired.rotated_at is not None
+        family = _row(test_db, third).family_id
+        live = (
+            test_db.query(RefreshToken)
+            .filter(RefreshToken.family_id == family, RefreshToken.is_active.is_(True))
+            .all()
+        )
+        assert [r.token_hash for r in live] == [hash_token(third)]
+        _age_rotation(test_db, second, refresh_token_service.REFRESH_TOKEN_REUSE_GRACE_SECONDS + 5)
+        assert _refresh_with(client, second).status_code == 401
+        assert _row(test_db, third).is_active is False
+
+    def test_young_live_tokens_survive_a_rotation(self, client, test_db, test_users):
+        """A replacement issued moments ago may still be on its way to the
+        browser in a concurrent answer, so a rotation leaves it live."""
+        _, first = _login(client)
+        second = _refresh_with(client, first).cookies.get("refresh_token")
+        replacement = _refresh_with(client, first).cookies.get("refresh_token")
+
+        assert _refresh_with(client, second).status_code == 200
+
+        assert _row(test_db, replacement).is_active is True
+        assert _refresh_with(client, replacement).status_code == 200
+
+    def test_logout_after_a_grace_replacement_ends_the_family(
+        self, client, test_db, test_users, async_db_on_test_db
+    ):
+        """A grace replacement leaves the family with two live tokens. Logging
+        out with the one the browser holds must end both, and the replaced
+        token re-presented within the grace period must not revive it."""
+        _, first = _login(client)
+        second = _refresh_with(client, first).cookies.get("refresh_token")
+        late = _refresh_with(client, first)
+        replacement = late.cookies.get("refresh_token")
+        assert _row(test_db, second).is_active is True
+
+        client.cookies.clear()
+        client.cookies.set("refresh_token", replacement)
+        client.cookies.set("access_token", late.cookies.get("access_token"))
+        assert client.post("/api/auth/logout").status_code == 200
+
+        family = _row(test_db, replacement).family_id
+        test_db.expire_all()
+        live = (
+            test_db.query(RefreshToken)
+            .filter(RefreshToken.family_id == family, RefreshToken.is_active.is_(True))
+            .count()
+        )
+        assert live == 0
+        assert _refresh_with(client, first).status_code == 401
+        assert _refresh_with(client, second).status_code == 401
 
     def test_grace_ends_with_the_family(self, client, test_db, test_users):
         _, first = _login(client)
@@ -185,6 +320,38 @@ class TestRefreshRotation:
         assert _row(test_db, first).rotated_at is None
 
     def test_unknown_token_401(self, client, test_db, test_users):
+        assert _refresh_with(client, "not-a-real-token").status_code == 401
+
+
+@pytest.mark.integration
+class TestRefreshWithoutDatabase:
+    """While PostgreSQL restarts the refresh answers 503 and keeps the
+    cookie; it answered 500, and the browser then sent the user to /login."""
+
+    def test_database_error_is_503_and_keeps_the_cookie(
+        self, client, test_db, test_users, monkeypatch
+    ):
+        from sqlalchemy.exc import OperationalError
+
+        _, first = _login(client)
+
+        def database_down(*args, **kwargs):
+            raise OperationalError("SELECT 1", {}, Exception("connection refused"))
+
+        monkeypatch.setattr(refresh_token_service, "validate_refresh_token", database_down)
+
+        resp = _refresh_with(client, first)
+
+        assert resp.status_code == 503, resp.text
+        assert resp.headers.get("retry-after") == "2"
+        assert not any(
+            c.startswith("refresh_token=") for c in resp.headers.get_list("set-cookie")
+        )
+        assert _row(test_db, first).is_active is True
+        monkeypatch.undo()
+        assert _refresh_with(client, first).status_code == 200
+
+    def test_bad_token_stays_401(self, client, test_db, test_users):
         assert _refresh_with(client, "not-a-real-token").status_code == 401
 
 

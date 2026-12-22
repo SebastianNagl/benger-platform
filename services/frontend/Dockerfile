@@ -71,6 +71,9 @@ RUN apk add --no-cache curl
 COPY --from=builder --chown=1000:1000 /app/.next/standalone ./
 COPY --from=builder --chown=1000:1000 /app/.next/static ./.next/static
 COPY --from=builder --chown=1000:1000 /app/public ./public
+# Copies this build's static files into the frontend pods' shared volume
+# (the Helm chart's frontend.staticRetention init container).
+COPY --from=builder --chown=1000:1000 /app/scripts/retain-static.js ./scripts/retain-static.js
 
 # Next.js writes its image-optimizer and fetch caches to .next/cache at
 # runtime. WORKDIR created /app as root, so hand it to uid 1000 too.

@@ -359,13 +359,14 @@ def refresh_access_token(
 ) -> Token:
     """Create a new access token from a refresh token and rotate the latter.
 
-    The returned ``Token`` carries the successor refresh token in
-    ``refresh_token``; it is None when the presented token had just been
-    rotated by a concurrent refresh (the browser already holds the
-    successor). A replaced token presented after the grace period revokes
-    its whole family (see ``services.refresh_token_service``). Deactivated
-    users and service accounts are refused, and the token is not rotated
-    for them.
+    The returned ``Token`` carries the browser's next refresh token in
+    ``refresh_token``: the successor of a rotation or, when the presented
+    token was rotated moments ago (a concurrent refresh, or one whose answer
+    the browser never got), a grace replacement in the same family, so the
+    browser always ends up with a live token. A replaced token presented
+    after the grace period revokes its whole family (see
+    ``services.refresh_token_service``). Deactivated users and service
+    accounts are refused, and the token is not rotated for them.
     """
     from .user_service import get_user_by_id
 
@@ -383,19 +384,27 @@ def refresh_access_token(
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
     forbid_service_account(db_user)
 
-    new_refresh_token = None
-    new_refresh_expires_at = None
+    replaced_in_grace = None if rotate else db_refresh_token
+    new_db_token = None
     if rotate:
         rotated = refresh_token_service.rotate_refresh_token(
             db, refresh_token, user_agent=user_agent, ip_address=ip_address
         )
         if rotated is not None:
             new_refresh_token, new_db_token = rotated
-            new_refresh_expires_at = new_db_token.expires_at
-        elif refresh_token_service.resolve_rotated_refresh_token(db, refresh_token) is None:
-            # Lost the race against a concurrent rotation AND the grace check
-            # failed (e.g. a logout in between).
-            raise _refresh_denied()
+        else:
+            # Lost the race against a concurrent rotation of the same token.
+            replaced_in_grace = refresh_token_service.resolve_rotated_refresh_token(
+                db, refresh_token
+            )
+            if replaced_in_grace is None:
+                # ... and the grace check failed (e.g. a logout in between).
+                raise _refresh_denied()
+    if new_db_token is None:
+        new_refresh_token, new_db_token = refresh_token_service.issue_grace_replacement(
+            db, replaced_in_grace, user_agent=user_agent, ip_address=ip_address
+        )
+    new_refresh_expires_at = new_db_token.expires_at
 
     token = create_tokens_with_refresh(
         user=db_user_to_user(db_user),

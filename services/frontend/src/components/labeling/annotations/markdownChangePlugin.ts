@@ -1,3 +1,4 @@
+import { registerPendingDraftFlush } from '@/lib/labeling/pendingDraftFlush'
 import type { Node } from '@milkdown/prose/model'
 import { Plugin } from '@milkdown/prose/state'
 import { flushSync } from 'react-dom'
@@ -14,6 +15,10 @@ function flushMarkdownChanges(): void {
     for (const publish of [...unpublished]) publish()
   })
 }
+
+// A reload the app starts itself (after a deploy) publishes the debounced
+// typing first, into the editors' localStorage drafts.
+registerPendingDraftFlush(flushMarkdownChanges)
 
 /** Keys that can trigger a save, submit, close or navigation from inside the editor. */
 function isCommandKey(event: KeyboardEvent): boolean {

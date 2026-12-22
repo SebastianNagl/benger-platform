@@ -686,6 +686,27 @@ frontend:
     minReplicas: 1
     maxReplicas: 2
     targetCPUUtilizationPercentage: 80
+  # /_next/static served from a volume the frontend pods share, holding the
+  # files of the newest keepBuilds builds (templates/deployment-frontend.yaml,
+  # services/frontend/scripts/retain-static.js). A tab still on the previous
+  # build then loads its chunks after a deploy; without it they are gone
+  # with the old pods and the tab fails with a ChunkLoadError (the app then
+  # saves drafts and reloads once, lib/deploy/chunkLoadRecovery.ts). One
+  # build's static files take some 10-30 MB.
+  staticRetention:
+    enabled: true
+    keepBuilds: 3
+    size: 1Gi
+    # "" = cluster default StorageClass (local-path on K3s).
+    storageClass: ""
+    accessMode: ReadWriteOnce
+    initResources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        cpu: 500m
+        memory: 256Mi
   env:
     - name: NEXT_PUBLIC_API_URL
       value: "https://api.{{ .Values.global.domain }}"

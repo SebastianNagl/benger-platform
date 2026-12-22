@@ -333,11 +333,19 @@ def check_script_exists(target, where: str) -> list[str]:
     return []
 
 
-def _containers(doc: dict) -> list[dict]:
-    spec = (doc.get("spec") or {}).get("template", {}).get("spec") or {}
+def _pod_spec(doc: dict) -> dict:
     if doc.get("kind") == "CronJob":
-        spec = doc["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+        return doc["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+    return (doc.get("spec") or {}).get("template", {}).get("spec") or {}
+
+
+def _containers(doc: dict) -> list[dict]:
+    spec = _pod_spec(doc)
     return list(spec.get("containers") or []) + list(spec.get("initContainers") or [])
+
+
+def _init_container_names(doc: dict) -> set[str]:
+    return {c["name"] for c in _pod_spec(doc).get("initContainers") or []}
 
 
 def check_helm_docs(docs: list[dict]) -> list[str]:
@@ -356,6 +364,7 @@ def check_helm_docs(docs: list[dict]) -> list[str]:
         component = (doc["metadata"].get("labels") or {}).get(
             "app.kubernetes.io/component"
         )
+        init_names = _init_container_names(doc)
         for container in _containers(doc):
             where = f"helm {doc['kind']} {name}, container {container['name']}"
             for probe_name in PROBE_ROLE:
@@ -377,7 +386,13 @@ def check_helm_docs(docs: list[dict]) -> list[str]:
                         f"{where}: {probe_name} targets {target}, contract says {want}"
                     )
                 errors.extend(check_script_exists(target, where))
-            if component in CONTRACT and doc["kind"] == "Deployment":
+            # An init container runs to completion before the pod starts; it
+            # takes no probes, so only the serving containers need them.
+            if (
+                component in CONTRACT
+                and doc["kind"] == "Deployment"
+                and container["name"] not in init_names
+            ):
                 seen.add(component)
                 for probe_name in REQUIRED_PROBES[component]:
                     if not container.get(probe_name):

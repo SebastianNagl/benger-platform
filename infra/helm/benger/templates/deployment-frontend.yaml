@@ -28,6 +28,32 @@ spec:
       priorityClassName: {{ . | quote }}
       {{- end }}
       {{- include "benger.podSecurityContext" (dict "root" $ "component" .Values.frontend.securityContext) | nindent 6 }}
+      {{- if .Values.frontend.staticRetention.enabled }}
+      # Before the server starts, copy this build's /_next/static files into
+      # the volume all frontend pods share and drop builds older than the
+      # newest keepBuilds (services/frontend/scripts/retain-static.js). The
+      # server then serves the shared volume, so a tab still running the
+      # previous build finds its chunks after a deploy instead of a 404
+      # (a ChunkLoadError). A failing copy keeps the pod from starting, and
+      # the rollout waits with the old pods still serving.
+      initContainers:
+        - name: retain-static
+          image: {{ include "benger.image" (dict "image" .Values.frontend.image "root" $) | quote }}
+          imagePullPolicy: {{ .Values.frontend.image.pullPolicy }}
+          {{- include "benger.containerSecurityContext" (dict "root" $ "component" .Values.frontend.securityContext) | nindent 10 }}
+          command:
+            - node
+            - /app/scripts/retain-static.js
+            - /app/.next/static
+            - /shared-static
+            - /app/.next/BUILD_ID
+            - {{ .Values.frontend.staticRetention.keepBuilds | quote }}
+          volumeMounts:
+            - name: static-assets
+              mountPath: /shared-static
+          resources:
+            {{- toYaml .Values.frontend.staticRetention.initResources | nindent 12 }}
+      {{- end }}
       containers:
         - name: {{ .Values.frontend.name }}
           image: {{ include "benger.image" (dict "image" .Values.frontend.image "root" $) | quote }}
@@ -99,6 +125,46 @@ spec:
             failureThreshold: 60
           resources:
             {{- toYaml .Values.frontend.resources | nindent 12 }}
+          {{- if .Values.frontend.staticRetention.enabled }}
+          volumeMounts:
+            - name: static-assets
+              mountPath: /app/.next/static
+              readOnly: true
+          {{- end }}
+      {{- if .Values.frontend.staticRetention.enabled }}
+      volumes:
+        - name: static-assets
+          persistentVolumeClaim:
+            claimName: {{ .Release.Name }}-{{ .Values.frontend.name }}-static
+      {{- end }}
+{{- if .Values.frontend.staticRetention.enabled }}
+---
+# The frontend's shared /_next/static (see the retain-static init container
+# above). A cache: losing it costs only the older builds' files, so it goes
+# with the release. ReadWriteOnce suffices on a single node (every pod on the
+# node mounts it); on several nodes the pods follow the volume to its node
+# unless accessMode is ReadWriteMany on a storage class that offers it.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ .Release.Name }}-{{ .Values.frontend.name }}-static
+  labels:
+    app: {{ .Release.Name }}-{{ .Values.frontend.name }}
+    app.kubernetes.io/name: {{ .Release.Name }}-{{ .Values.frontend.name }}
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/component: frontend
+    app.kubernetes.io/part-of: benger
+    app.kubernetes.io/managed-by: helm
+spec:
+  accessModes:
+    - {{ .Values.frontend.staticRetention.accessMode }}
+  {{- with .Values.frontend.staticRetention.storageClass }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.frontend.staticRetention.size }}
+{{- end }}
 ---
 apiVersion: v1
 kind: Service

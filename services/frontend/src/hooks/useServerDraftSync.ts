@@ -33,6 +33,7 @@
 
 import { projectsAPI } from '@/lib/api/projects'
 import { getWritingPresenceReporter } from '@/lib/extensions/writingPresence'
+import { registerPendingDraftFlush } from '@/lib/labeling/pendingDraftFlush'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 const SERVER_DRAFT_SYNC_MS = 30_000
@@ -96,6 +97,23 @@ export function useServerDraftSync(
       setState(INITIAL_STATE)
     }
   }, [isEmpty])
+
+  // On unmount (an error boundary replacing the page, leaving it) the last
+  // unsaved changes are saved once, and a reload the app starts itself
+  // waits for that save. Only unmount: a task switch or a disabled view
+  // (just submitted) must not write the old draft again.
+  const saveOnUnmountRef = useRef<(() => Promise<boolean>) | null>(null)
+  useEffect(() => {
+    const saveOnUnmount = saveOnUnmountRef
+    return () => {
+      const save = saveOnUnmount.current
+      saveOnUnmount.current = null
+      if (!save) return
+      const pending = save()
+      const unregister = registerPendingDraftFlush(() => pending)
+      pending.finally(unregister)
+    }
+  }, [])
 
   // ── 30s live draft (task_drafts), + flush on tab-hide, + retry ───────────
   useEffect(() => {
@@ -185,8 +203,16 @@ export function useServerDraftSync(
     }
     document.addEventListener('visibilitychange', handleVisibilityChange)
     window.addEventListener('online', syncDraft)
+    // A reload the app starts itself (after a deploy) saves the draft first.
+    const unregisterFlush = registerPendingDraftFlush(syncDraft)
+    saveOnUnmountRef.current = () => {
+      cancelled = true
+      return syncDraft()
+    }
 
     return () => {
+      saveOnUnmountRef.current = null
+      unregisterFlush()
       cancelled = true
       clearTimeout(firstTick)
       if (interval) clearInterval(interval)
