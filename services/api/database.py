@@ -11,6 +11,7 @@ from typing import AsyncGenerator, Dict, Generator
 
 from dotenv import load_dotenv  # noqa: E402
 from sqlalchemy import create_engine, event  # noqa: E402
+from sqlalchemy.engine import Engine
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import (  # noqa: E402
     AsyncSession,
@@ -253,7 +254,7 @@ def is_database_connect_failure(exc: BaseException) -> bool:
     Narrower than :func:`is_database_unavailable`, which also covers a
     connection that broke off during a statement and a statement cancelled by
     a timeout. The API answers such a failure with a retryable 503 as long as
-    the request has not committed (``main.py``): no statement ran on the
+    the request has not sent a write (``main.py``): no statement ran on the
     connection that could not be opened, while a statement that broke off may
     have taken effect.
     """
@@ -265,47 +266,41 @@ def is_database_connect_failure(exc: BaseException) -> bool:
 
 
 # The state dict of the HTTP request being handled (``scope["state"]``, set by
-# ``middleware.database_commits``), so a commit that wrote in any session that
-# request runs is recorded on it. Read-only commits, such as the one ending the
-# authentication lookup, are not recorded.
+# ``middleware.database_writes``), so a write sent in any session that request
+# runs is recorded on it before it is sent, whether or not its commit is then
+# acknowledged. Reads (SELECT, SHOW), such as the authentication lookup, and
+# the commit that ends them are not recorded.
 _request_state: ContextVar[dict | None] = ContextVar(
     "database_request_state", default=None
 )
-_COMMITTED_KEY = "database_committed_write"
-_WROTE_KEY = "benger_wrote"
+_WROTE_KEY = "database_wrote"
 
 
-def track_request_commits(state: dict) -> Token:
-    """Record every commit that wrote in the current context on ``state``."""
+def track_request_writes(state: dict) -> Token:
+    """Record every write sent in the current context on ``state``."""
     return _request_state.set(state)
 
 
-def untrack_request_commits(token: Token) -> None:
+def untrack_request_writes(token: Token) -> None:
     _request_state.reset(token)
 
 
-@event.listens_for(Session, "after_flush")
-def _note_flush(session: Session, flush_context) -> None:
-    session.info[_WROTE_KEY] = True
+_READ_STATEMENTS = frozenset({"SELECT", "SHOW"})
 
 
-@event.listens_for(Session, "do_orm_execute")
-def _note_write_statement(orm_execute_state) -> None:
-    if not orm_execute_state.is_select:
-        orm_execute_state.session.info[_WROTE_KEY] = True
-
-
-@event.listens_for(Session, "after_commit")
-def _record_request_commit(session: Session) -> None:
-    wrote = session.info.pop(_WROTE_KEY, False)
+@event.listens_for(Engine, "before_cursor_execute")
+def _note_write_statement(conn, cursor, statement, parameters, context, executemany):
     state = _request_state.get()
-    if wrote and state is not None:
-        state[_COMMITTED_KEY] = True
+    if state is None:
+        return
+    words = statement.split(None, 1)
+    if not words or words[0].upper() not in _READ_STATEMENTS:
+        state[_WROTE_KEY] = True
 
 
-def request_has_committed(scope) -> bool:
-    """Whether the request of ``scope`` committed a database write."""
-    return bool((scope.get("state") or {}).get(_COMMITTED_KEY))
+def request_has_written(scope) -> bool:
+    """Whether the request of ``scope`` sent a database write."""
+    return bool((scope.get("state") or {}).get(_WROTE_KEY))
 
 
 def _short_error(exc: BaseException) -> str:

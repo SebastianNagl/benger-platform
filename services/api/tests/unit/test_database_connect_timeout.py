@@ -40,7 +40,9 @@ REQUEST_PROBE = """
 import json, os, sys, time
 from fastapi import Depends
 from fastapi.testclient import TestClient
-from sqlalchemy import Column, Integer, MetaData, Table, create_engine, select, text
+from sqlalchemy import (
+    Column, Integer, MetaData, Table, create_engine, func, select, text,
+)
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.orm import Session, registry
 from sqlalchemy.pool import NullPool
@@ -68,21 +70,34 @@ if MODE != "none":
     )
 
 
+def terminate_backend(pid):
+    # PostgreSQL going away between the flushed write and the COMMIT.
+    with write_engine.connect() as connection:
+        connection.execute(select(func.pg_terminate_backend(pid)))
+
+
 def sync_commit_first():
     with Session(write_engine) as session:
-        if MODE == "write":
-            session.add(Row())
-        else:
+        if MODE == "read":
             session.execute(select(rows.c.id))
+        else:
+            session.add(Row())
+        if MODE == "lost":
+            session.flush()
+            terminate_backend(session.execute(select(func.pg_backend_pid())).scalar())
         session.commit()
 
 
 async def async_commit_first():
     async with AsyncSession(async_write_engine) as session:
-        if MODE == "write":
-            session.add(Row())
-        else:
+        if MODE == "read":
             await session.execute(select(rows.c.id))
+        else:
+            session.add(Row())
+        if MODE == "lost":
+            await session.flush()
+            pid = (await session.execute(select(func.pg_backend_pid()))).scalar()
+            terminate_backend(pid)
         await session.commit()
 
 
@@ -204,6 +219,16 @@ def test_connect_failure_after_a_committed_write_stays_a_final_500(silent_databa
     repeats."""
     out = _commit_first("write", silent_database)
     assert out.pop("rows_written") == 2
+    for lane, result in out.items():
+        assert result["status"] == 500, (lane, result)
+        assert result["retry_after"] is None, (lane, result)
+
+
+def test_commit_whose_connection_is_lost_stays_a_final_500(silent_database):
+    """A COMMIT whose connection drops leaves the client unsure whether the
+    write took effect, so repeating the request could write twice."""
+    out = _commit_first("lost", silent_database)
+    out.pop("rows_written")
     for lane, result in out.items():
         assert result["status"] == 500, (lane, result)
         assert result["retry_after"] is None, (lane, result)

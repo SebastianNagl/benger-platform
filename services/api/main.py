@@ -389,11 +389,11 @@ from routers.v1._middleware import V1HeadersMiddleware  # noqa: E402
 
 app.add_middleware(V1HeadersMiddleware)
 
-# Commits of the request's database sessions, so a connect failure after a
-# commit stays a final 500 (global_exception_handler).
-from middleware.database_commits import DatabaseCommitsMiddleware  # noqa: E402
+# Writes of the request's database sessions, so a connect failure after a
+# write stays a final 500 (global_exception_handler).
+from middleware.database_writes import DatabaseWritesMiddleware  # noqa: E402
 
-app.add_middleware(DatabaseCommitsMiddleware)
+app.add_middleware(DatabaseWritesMiddleware)
 
 # Extension activation context (core 2.42): the caller's user id from the
 # session JWT, no DB access. Added last so it is the outermost middleware and
@@ -711,12 +711,12 @@ async def global_exception_handler(request, exc):
     A database connection that could not be opened (a connect timeout or
     refusal while PostgreSQL restarts, an exhausted pool) is a 503 the browser
     client repeats, like the authentication check's, instead of a final 500.
-    Once the request has committed a write it stays a 500, so no write is
-    repeated.
+    Once the request has sent a write it stays a 500, committed or not, so no
+    write is repeated.
     """
-    from database import is_database_connect_failure, request_has_committed
+    from database import is_database_connect_failure, request_has_written
 
-    if is_database_connect_failure(exc) and not request_has_committed(request.scope):
+    if is_database_connect_failure(exc) and not request_has_written(request.scope):
         logger.error(f"Database unavailable: {type(exc).__name__}: {exc}")
         from routers.v1._errors import v1_http_exception_handler
 
