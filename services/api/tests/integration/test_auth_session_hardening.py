@@ -49,6 +49,39 @@ def _row(test_db, plain):
     )
 
 
+class _AsyncOverSyncSession:
+    """Runs the async handlers' ``execute``/``commit`` on the sync test
+    session, so an endpoint on ``get_async_db`` (logout) works inside the
+    test transaction. The ``client`` fixture overrides only ``get_db``;
+    without this the handler opens its own connection and cannot see rows
+    the test has not committed for real."""
+
+    def __init__(self, session):
+        self._session = session
+
+    async def execute(self, statement, *args, **kwargs):
+        return self._session.execute(statement, *args, **kwargs)
+
+    async def commit(self):
+        self._session.commit()
+
+    async def rollback(self):
+        self._session.rollback()
+
+
+@pytest.fixture
+def async_db_on_test_db(test_db):
+    from database import get_async_db
+    from main import app
+
+    async def override():
+        yield _AsyncOverSyncSession(test_db)
+
+    app.dependency_overrides[get_async_db] = override
+    yield
+    app.dependency_overrides.pop(get_async_db, None)
+
+
 def _age_rotation(test_db, plain, seconds):
     row = _row(test_db, plain)
     row.rotated_at = datetime.now(timezone.utc) - timedelta(seconds=seconds)
@@ -232,7 +265,7 @@ class TestRefreshRotation:
         assert _refresh_with(client, replacement).status_code == 200
 
     def test_logout_after_a_grace_replacement_ends_the_family(
-        self, client, test_db, test_users
+        self, client, test_db, test_users, async_db_on_test_db
     ):
         """A grace replacement leaves the family with two live tokens. Logging
         out with the one the browser holds must end both, and the replaced
