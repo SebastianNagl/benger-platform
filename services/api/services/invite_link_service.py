@@ -17,6 +17,13 @@ such a sign-up cannot drift apart:
   removed is not brought back by a link: that needs a personal invitation.
 - Each person is recorded once per link (``InviteLinkRedemption``), the
   record of who joined through which link.
+- A link may carry an alias (:func:`normalize_alias`), a short name people
+  type instead of the token (``/join/<alias>``). Every path that takes a
+  token takes an alias too (:func:`find_link`) and applies the same rules to
+  the same row, so an alias grants exactly what its link's token grants and
+  ends with it. Aliases are unique among links that are not revoked; an
+  expired or used-up link gives its alias up when another link takes it
+  (:func:`assign_alias`).
 
 All functions are synchronous (``Session``) and do not commit unless they
 say so; callers commit.
@@ -26,6 +33,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import re
 import secrets
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -60,6 +68,78 @@ USED_UP = "used_up"
 PENDING = "pending"
 JOINED = "joined"
 REJECTED = "rejected"
+
+# Aliases: lowercase letters, digits and single hyphens between them. At
+# most 40 characters, so an alias can never have the shape of a token (43).
+ALIAS_MIN_LENGTH = 3
+ALIAS_MAX_LENGTH = 40
+ALIAS_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+# Words that read as part of the platform rather than as a link's name.
+RESERVED_ALIASES = frozenset(
+    {
+        "admin",
+        "api",
+        "app",
+        "auth",
+        "create",
+        "dashboard",
+        "delete",
+        "edit",
+        "help",
+        "invite",
+        "invite-link",
+        "invite-links",
+        "invites",
+        "join",
+        "login",
+        "logout",
+        "new",
+        "null",
+        "public",
+        "register",
+        "settings",
+        "signup",
+        "sign-up",
+        "static",
+        "support",
+        "token",
+        "undefined",
+        "www",
+    }
+)
+
+# Why an alias is refused (the API's error codes).
+ALIAS_INVALID = "invite_link_alias_invalid"
+ALIAS_RESERVED = "invite_link_alias_reserved"
+ALIAS_TAKEN = "invite_link_alias_taken"
+
+
+class AliasRefused(Exception):
+    """An alias that cannot be given to a link; ``code`` says why."""
+
+    def __init__(self, code: str):
+        super().__init__(code)
+        self.code = code
+
+
+def normalize_alias(value: Optional[str]) -> Optional[str]:
+    """The alias to store for ``value`` (trimmed; empty means none), or
+    :class:`AliasRefused` with :data:`ALIAS_INVALID` or
+    :data:`ALIAS_RESERVED`. Upper case is refused rather than folded, so
+    what a manager types is what people see printed."""
+    if value is None:
+        return None
+    alias = value.strip()
+    if not alias:
+        return None
+    if (
+        not ALIAS_MIN_LENGTH <= len(alias) <= ALIAS_MAX_LENGTH
+        or not ALIAS_PATTERN.fullmatch(alias)
+    ):
+        raise AliasRefused(ALIAS_INVALID)
+    if alias in RESERVED_ALIASES:
+        raise AliasRefused(ALIAS_RESERVED)
+    return alias
 
 
 def generate_token() -> str:
@@ -102,6 +182,63 @@ def find_by_token(db: Session, token: str, *, lock: bool = False) -> Optional[In
     if lock:
         query = query.with_for_update()
     return query.first()
+
+
+def find_by_alias(db: Session, alias: str, *, lock: bool = False) -> Optional[InviteLink]:
+    """The link an alias names: the one link that is not revoked and carries
+    it, else the latest revoked one (so the landing page can say the link
+    was revoked). Case is ignored, since people type it from a flyer."""
+    alias = (alias or "").lower()
+    if not ALIAS_MIN_LENGTH <= len(alias) <= ALIAS_MAX_LENGTH or not ALIAS_PATTERN.fullmatch(
+        alias
+    ):
+        return None
+    query = db.query(InviteLink).filter(InviteLink.alias == alias)
+    query = query.order_by(
+        InviteLink.revoked_at.is_(None).desc(), InviteLink.revoked_at.desc()
+    )
+    if lock:
+        query = query.with_for_update()
+    return query.first()
+
+
+def find_link(db: Session, key: str, *, lock: bool = False) -> Optional[InviteLink]:
+    """The link a token or an alias belongs to. Tokens come first, so an
+    alias can never shadow one."""
+    return find_by_token(db, key, lock=lock) or find_by_alias(db, key, lock=lock)
+
+
+def assign_alias(db: Session, link: InviteLink, alias: Optional[str], now: datetime) -> None:
+    """Give ``link`` the (normalized) alias, or none (flushes, no commit).
+
+    Another link that is not revoked and holds the alias keeps it while it
+    has not ended (:class:`AliasRefused` with :data:`ALIAS_TAKEN`); an
+    expired or used-up one gives it up. The unique index decides between
+    two managers taking the same alias at once.
+    """
+    if alias == link.alias:
+        return
+    if alias is not None:
+        holder = (
+            db.query(InviteLink)
+            .filter(
+                InviteLink.alias == alias,
+                InviteLink.revoked_at.is_(None),
+                InviteLink.id != link.id,
+            )
+            .with_for_update()
+            .first()
+        )
+        if holder is not None:
+            if link_status(holder, now=now) == "active":
+                raise AliasRefused(ALIAS_TAKEN)
+            logger.info(
+                "invite_link_alias_released link=%s alias=%s to=%s", holder.id, alias, link.id
+            )
+            holder.alias = None
+            db.flush()
+    link.alias = alias
+    db.flush()
 
 
 def creator_still_authorized(db: Session, link: InviteLink) -> bool:

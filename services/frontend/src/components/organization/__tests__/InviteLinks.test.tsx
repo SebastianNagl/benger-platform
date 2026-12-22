@@ -23,6 +23,7 @@ jest.mock('@/components/shared/QrCode', () => ({
 const mockList = jest.fn()
 const mockCreate = jest.fn()
 const mockRevoke = jest.fn()
+const mockSetAlias = jest.fn()
 jest.mock('@/lib/api/inviteLinks', () => {
   const actual = jest.requireActual('@/lib/api/inviteLinks')
   return {
@@ -31,6 +32,7 @@ jest.mock('@/lib/api/inviteLinks', () => {
       list: (...args: unknown[]) => mockList(...args),
       create: (...args: unknown[]) => mockCreate(...args),
       revoke: (...args: unknown[]) => mockRevoke(...args),
+      setAlias: (...args: unknown[]) => mockSetAlias(...args),
     },
   }
 })
@@ -47,6 +49,7 @@ function link(overrides: Record<string, unknown> = {}) {
     group_role: null,
     label: 'Vorlesung',
     token: 'tok-1',
+    alias: null,
     status: 'active',
     expires_at: future,
     max_uses: 50,
@@ -411,5 +414,186 @@ describe('InviteLinks', () => {
     } finally {
       jest.useRealTimers()
     }
+  })
+
+  describe('short name', () => {
+    const origin = window.location.origin
+
+    it('creates a link with a short name, typed in any case', async () => {
+      mockList.mockResolvedValue([])
+      mockCreate.mockResolvedValue(
+        link({ id: 'new', token: 'tok-new', alias: 'probeklausur' }),
+      )
+      render(<InviteLinks organizationId="org1" targetName="Uni" />)
+      await screen.findByTestId('invite-links-empty')
+      fireEvent.click(screen.getByText('inviteLinks.createTitle'))
+      const input = screen.getByTestId(
+        'invite-link-alias-input',
+      ) as HTMLInputElement
+      expect(screen.getByText('inviteLinks.aliasHint')).toBeInTheDocument()
+      fireEvent.change(input, { target: { value: 'Probeklausur' } })
+      expect(input.value).toBe('probeklausur')
+      expect(
+        screen.getByText(
+          `inviteLinks.aliasPreview {"url":"${origin}/join/probeklausur"}`,
+        ),
+      ).toBeInTheDocument()
+      fireEvent.click(screen.getByTestId('invite-link-create-submit'))
+
+      await waitFor(() => expect(mockCreate).toHaveBeenCalled())
+      expect(mockCreate.mock.calls[0][0].alias).toBe('probeklausur')
+      // The new link opens with the QR code of its short address.
+      expect(await screen.findByTestId('invite-link-qr-new')).toHaveTextContent(
+        `${origin}/join/probeklausur`,
+      )
+    })
+
+    it('creates a link without a short name by default', async () => {
+      mockList.mockResolvedValue([])
+      mockCreate.mockResolvedValue(link({ id: 'new' }))
+      render(<InviteLinks organizationId="org1" targetName="Uni" />)
+      await screen.findByTestId('invite-links-empty')
+      fireEvent.click(screen.getByText('inviteLinks.createTitle'))
+      fireEvent.click(screen.getByTestId('invite-link-create-submit'))
+      await waitFor(() => expect(mockCreate).toHaveBeenCalled())
+      expect(mockCreate.mock.calls[0][0].alias).toBeNull()
+    })
+
+    it.each(['ab', 'kurs_a', '-kurs', 'kurs--a'])(
+      'refuses the malformed short name %s before asking the API',
+      async (value) => {
+        mockList.mockResolvedValue([])
+        render(<InviteLinks organizationId="org1" targetName="Uni" />)
+        await screen.findByTestId('invite-links-empty')
+        fireEvent.click(screen.getByText('inviteLinks.createTitle'))
+        fireEvent.change(screen.getByTestId('invite-link-alias-input'), {
+          target: { value },
+        })
+        fireEvent.click(screen.getByTestId('invite-link-create-submit'))
+        expect(
+          await screen.findByTestId('invite-links-message'),
+        ).toHaveTextContent('inviteLinks.errors.aliasInvalid')
+        expect(mockCreate).not.toHaveBeenCalled()
+      },
+    )
+
+    it.each([
+      ['invite_link_alias_taken', 'inviteLinks.errors.aliasTaken'],
+      ['invite_link_alias_reserved', 'inviteLinks.errors.aliasReserved'],
+    ])('explains the refusal %s', async (code, key) => {
+      mockList.mockResolvedValue([])
+      mockCreate.mockRejectedValue({ response: { data: { detail: { code } } } })
+      render(<InviteLinks organizationId="org1" targetName="Uni" />)
+      await screen.findByTestId('invite-links-empty')
+      fireEvent.click(screen.getByText('inviteLinks.createTitle'))
+      fireEvent.change(screen.getByTestId('invite-link-alias-input'), {
+        target: { value: 'probeklausur' },
+      })
+      fireEvent.click(screen.getByTestId('invite-link-create-submit'))
+      expect(
+        await screen.findByTestId('invite-links-message'),
+      ).toHaveTextContent(key)
+    })
+
+    it('hands out the short address of a link that has one', async () => {
+      mockList.mockResolvedValue([link({ alias: 'probeklausur' })])
+      render(<InviteLinks organizationId="org1" targetName="Uni" />)
+      expect(
+        await screen.findByTestId('invite-link-alias-url-l1'),
+      ).toHaveTextContent(`${origin}/join/probeklausur`)
+      // The token address keeps working and stays visible.
+      expect(screen.getByTestId('invite-link-url-l1')).toHaveTextContent(
+        `${origin}/join/tok-1`,
+      )
+      fireEvent.click(screen.getByTestId('invite-link-copy-l1'))
+      await waitFor(() =>
+        expect(navigator.clipboard.writeText).toHaveBeenCalledWith(
+          `${origin}/join/probeklausur`,
+        ),
+      )
+      fireEvent.click(screen.getByTestId('invite-link-qr-toggle-l1'))
+      expect(screen.getByTestId('invite-link-qr-l1')).toHaveTextContent(
+        `${origin}/join/probeklausur`,
+      )
+    })
+
+    it('gives an existing link a short name', async () => {
+      mockList.mockResolvedValue([link()])
+      mockSetAlias.mockResolvedValue(link({ alias: 'probeklausur' }))
+      render(<InviteLinks organizationId="org1" targetName="Uni" />)
+      const edit = await screen.findByTestId('invite-link-alias-edit-l1')
+      expect(edit).toHaveTextContent('inviteLinks.aliasSet')
+      expect(screen.queryByTestId('invite-link-alias-url-l1')).toBeNull()
+      fireEvent.click(edit)
+      const save = screen.getByTestId('invite-link-alias-save-l1')
+      // Nothing to save yet.
+      expect(save).toBeDisabled()
+      expect(screen.queryByTestId('invite-link-alias-remove-l1')).toBeNull()
+      fireEvent.change(screen.getByTestId('invite-link-alias-input-l1'), {
+        target: { value: 'ProbeKlausur' },
+      })
+      fireEvent.click(save)
+
+      await waitFor(() =>
+        expect(mockSetAlias).toHaveBeenCalledWith('l1', 'probeklausur'),
+      )
+      expect(
+        await screen.findByTestId('invite-link-alias-url-l1'),
+      ).toHaveTextContent(`${origin}/join/probeklausur`)
+      expect(screen.getByTestId('invite-links-message')).toHaveTextContent(
+        'inviteLinks.aliasSaved',
+      )
+      expect(screen.queryByTestId('invite-link-alias-form-l1')).toBeNull()
+      expect(screen.getByTestId('invite-link-alias-edit-l1')).toHaveTextContent(
+        'inviteLinks.aliasChange',
+      )
+    })
+
+    it('removes the short name of a link', async () => {
+      mockList.mockResolvedValue([link({ alias: 'probeklausur' })])
+      mockSetAlias.mockResolvedValue(link({ alias: null }))
+      render(<InviteLinks organizationId="org1" targetName="Uni" />)
+      fireEvent.click(await screen.findByTestId('invite-link-alias-edit-l1'))
+      expect(
+        (screen.getByTestId('invite-link-alias-input-l1') as HTMLInputElement)
+          .value,
+      ).toBe('probeklausur')
+      fireEvent.click(screen.getByTestId('invite-link-alias-remove-l1'))
+      await waitFor(() => expect(mockSetAlias).toHaveBeenCalledWith('l1', null))
+      expect(
+        await screen.findByTestId('invite-links-message'),
+      ).toHaveTextContent('inviteLinks.aliasRemoved')
+      expect(screen.queryByTestId('invite-link-alias-url-l1')).toBeNull()
+    })
+
+    it('keeps the editor open when the API refuses the short name', async () => {
+      mockList.mockResolvedValue([link()])
+      mockSetAlias.mockRejectedValue({
+        response: { data: { detail: { code: 'invite_link_alias_taken' } } },
+      })
+      render(<InviteLinks organizationId="org1" targetName="Uni" />)
+      fireEvent.click(await screen.findByTestId('invite-link-alias-edit-l1'))
+      fireEvent.change(screen.getByTestId('invite-link-alias-input-l1'), {
+        target: { value: 'probeklausur' },
+      })
+      fireEvent.click(screen.getByTestId('invite-link-alias-save-l1'))
+      expect(
+        await screen.findByTestId('invite-links-message'),
+      ).toHaveTextContent('inviteLinks.errors.aliasTaken')
+      expect(
+        screen.getByTestId('invite-link-alias-form-l1'),
+      ).toBeInTheDocument()
+    })
+
+    it('offers no short name on an ended link', async () => {
+      mockList.mockResolvedValue([
+        link({ status: 'revoked', token: null, alias: 'probeklausur' }),
+      ])
+      render(<InviteLinks organizationId="org1" targetName="Uni" />)
+      await screen.findByTestId('invite-links-empty')
+      fireEvent.click(screen.getByText('inviteLinks.ended'))
+      expect(screen.queryByTestId('invite-link-alias-edit-l1')).toBeNull()
+      expect(screen.queryByTestId('invite-link-alias-url-l1')).toBeNull()
+    })
   })
 })

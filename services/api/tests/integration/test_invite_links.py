@@ -1080,3 +1080,308 @@ class TestSignupAvailability:
         assert self._signup(client, test_db, headers).status_code == 400
         assert client.post("/api/auth/signup/check", json=body, headers=headers).status_code == 429
         assert self._signup(client, test_db, headers).status_code == 429
+
+
+def _alias(prefix="kurs") -> str:
+    return f"{prefix}-{uuid.uuid4().hex[:8]}"
+
+
+def _set_alias(client, user, link_id, alias):
+    return client.patch(
+        f"/api/invite-links/{link_id}", json={"alias": alias}, headers=_bearer(user)
+    )
+
+
+def _lookup(client, key):
+    return client.get(f"/api/invite-links/public/{key}")
+
+
+@pytest.mark.integration
+class TestAlias:
+    """An alias is a second, human-readable key for the same link: the same
+    row, the same rules, the same answers, and it ends with the link."""
+
+    def test_create_with_alias_resolves_like_the_token(self, client, test_db, test_users, test_org):
+        group = _group(test_db, test_org.id, name="Probeklausur")
+        alias = _alias("probe")
+        resp = _create(
+            client,
+            test_users[3],
+            organization_id=test_org.id,
+            group_id=group.id,
+            group_role="ANNOTATOR",
+            alias=f" {alias} ",
+        )
+        assert resp.status_code == 201, resp.text
+        link = resp.json()
+        assert link["alias"] == alias
+        assert _link_row(test_db, link["id"]).alias == alias
+
+        by_token = _lookup(client, link["token"])
+        by_alias = _lookup(client, alias)
+        assert by_alias.status_code == by_token.status_code == 200
+        # Nothing beyond what the token lookup returns: no token, no alias,
+        # no id, the very same fields and values.
+        assert by_alias.json() == by_token.json()
+        assert set(by_alias.json()) == {
+            "organization_name",
+            "group_name",
+            "role",
+            "group_role",
+            "expires_at",
+        }
+        # Typed from a flyer in capitals, it still opens the link.
+        assert _lookup(client, alias.upper()).json() == by_token.json()
+
+    def test_unknown_alias_reads_as_an_unknown_token(self, client):
+        resp = _lookup(client, _alias("nirgends"))
+        assert resp.status_code == 404
+        assert resp.json()["detail"] == {"code": "invite_link_unavailable", "reason": "invalid"}
+
+    def test_link_without_alias_is_only_reachable_by_token(self, client, test_users, test_org):
+        link = _create(client, test_users[3], organization_id=test_org.id).json()
+        assert link["alias"] is None
+        assert _lookup(client, link["token"]).status_code == 200
+
+    def test_join_by_alias_counts_on_the_same_link(self, client, test_db, test_users, test_org):
+        alias = _alias()
+        link = _create(
+            client, test_users[3], organization_id=test_org.id, role="CONTRIBUTOR", alias=alias
+        ).json()
+        joiner = _make_user(test_db)
+        resp = client.post(f"/api/invite-links/public/{alias}/join", headers=_bearer(joiner))
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["status"] == "joined"
+        assert _org_membership(test_db, joiner.id, test_org.id).role == OrganizationRole.CONTRIBUTOR
+        assert _link_row(test_db, link["id"]).use_count == 1
+        # One person, one use, whichever key they come back with.
+        again = client.post(
+            f"/api/invite-links/public/{link['token']}/join", headers=_bearer(joiner)
+        )
+        assert again.json()["status"] == "already_member"
+        assert _link_row(test_db, link["id"]).use_count == 1
+
+    def test_use_cap_applies_to_alias_and_token_together(
+        self, client, test_db, test_users, test_org
+    ):
+        alias = _alias()
+        link = _create(
+            client, test_users[3], organization_id=test_org.id, max_uses=1, alias=alias
+        ).json()
+        first = client.post(
+            f"/api/invite-links/public/{link['token']}/join", headers=_bearer(_make_user(test_db))
+        )
+        assert first.status_code == 200
+        second = client.post(
+            f"/api/invite-links/public/{alias}/join", headers=_bearer(_make_user(test_db))
+        )
+        assert second.status_code == 404
+        assert second.json()["detail"]["reason"] == "used_up"
+
+    def test_signup_by_alias_joins_after_confirmation(self, client, test_db, test_users, test_org):
+        alias = _alias()
+        link = _create(client, test_users[3], organization_id=test_org.id, alias=alias).json()
+        signup = TestSignupThroughLink()
+        resp, email = signup._signup(client, alias)
+        assert resp.status_code == 200, resp.text
+        assert _link_row(test_db, link["id"]).use_count == 1
+        user = signup._verify(client, test_db, email)
+        assert _org_membership(test_db, user.id, test_org.id).role == OrganizationRole.ANNOTATOR
+
+    @pytest.mark.parametrize(
+        "alias",
+        ["ab", "Kurs-A", "kurs_a", "kurs a", "-kurs", "kurs-", "kurs--a", "kürs", "k" * 41, "a/b"],
+    )
+    def test_malformed_alias_refused(self, client, test_db, test_users, test_org, alias):
+        before = test_db.query(InviteLink).count()
+        resp = _create(client, test_users[3], organization_id=test_org.id, alias=alias)
+        assert resp.status_code == 400, resp.text
+        assert resp.json()["detail"] == {"code": "invite_link_alias_invalid"}
+        test_db.expire_all()
+        assert test_db.query(InviteLink).count() == before
+
+    @pytest.mark.parametrize("alias", ["join", "admin", "api", "new"])
+    def test_reserved_alias_refused(self, client, test_users, test_org, alias):
+        resp = _create(client, test_users[3], organization_id=test_org.id, alias=alias)
+        assert resp.status_code == 400
+        assert resp.json()["detail"] == {"code": "invite_link_alias_reserved"}
+
+    def test_empty_alias_means_none(self, client, test_users, test_org):
+        resp = _create(client, test_users[3], organization_id=test_org.id, alias="  ")
+        assert resp.status_code == 201
+        assert resp.json()["alias"] is None
+
+    def test_alias_unique_among_active_links(self, client, test_db, test_org, test_users):
+        alias = _alias()
+        first = _create(client, test_users[3], organization_id=test_org.id, alias=alias)
+        assert first.status_code == 201
+        before = test_db.query(InviteLink).count()
+        second = _create(client, test_users[3], organization_id=test_org.id, alias=alias)
+        assert second.status_code == 409
+        assert second.json()["detail"] == {"code": "invite_link_alias_taken"}
+        test_db.expire_all()
+        assert test_db.query(InviteLink).count() == before
+        # Also when set on an existing link.
+        other = _create(client, test_users[3], organization_id=test_org.id).json()
+        resp = _set_alias(client, test_users[3], other["id"], alias)
+        assert resp.status_code == 409
+        assert _link_row(test_db, other["id"]).alias is None
+
+    def test_alias_of_a_link_that_lost_its_creators_rights_stays_taken(
+        self, client, test_db, test_users, test_org
+    ):
+        # Not ended (it works again once the rights come back), so it keeps
+        # its alias; its managers revoke it to free the alias.
+        alias = _alias()
+        _create(client, test_users[3], organization_id=test_org.id, alias=alias)
+        membership = _org_membership(test_db, test_users[3].id, test_org.id)
+        membership.role = OrganizationRole.ANNOTATOR
+        test_db.commit()
+        assert _lookup(client, alias).json()["detail"]["reason"] == "invalid"
+        resp = _create(client, test_users[0], organization_id=test_org.id, alias=alias)
+        assert resp.status_code == 409
+
+    def test_revoked_link_alias_stops_working_and_can_be_reused(
+        self, client, test_db, test_users, test_org
+    ):
+        alias = _alias()
+        old = _create(client, test_users[3], organization_id=test_org.id, alias=alias).json()
+        client.post(f"/api/invite-links/{old['id']}/revoke", headers=_bearer(test_users[3]))
+
+        resp = _lookup(client, alias)
+        assert resp.status_code == 404
+        assert resp.json()["detail"] == {"code": "invite_link_unavailable", "reason": "revoked"}
+        joiner = _make_user(test_db)
+        join = client.post(f"/api/invite-links/public/{alias}/join", headers=_bearer(joiner))
+        assert join.status_code == 404
+        assert _org_membership(test_db, joiner.id, test_org.id) is None
+
+        new = _create(
+            client, test_users[3], organization_id=test_org.id, role="CONTRIBUTOR", alias=alias
+        )
+        assert new.status_code == 201, new.text
+        resp = _lookup(client, alias)
+        assert resp.status_code == 200
+        assert resp.json() == _lookup(client, new.json()["token"]).json()
+        assert resp.json()["role"] == "CONTRIBUTOR"
+        # The revoked link keeps its alias as a record; its token stays dead.
+        assert _link_row(test_db, old["id"]).alias == alias
+        assert _lookup(client, old["token"]).json()["detail"]["reason"] == "revoked"
+
+    def test_expired_link_alias_stops_working_and_can_be_reused(
+        self, client, test_db, test_users, test_org
+    ):
+        alias = _alias()
+        old = _create(client, test_users[3], organization_id=test_org.id, alias=alias).json()
+        row = _link_row(test_db, old["id"])
+        row.expires_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+        test_db.commit()
+
+        resp = _lookup(client, alias)
+        assert resp.status_code == 404
+        assert resp.json()["detail"] == {"code": "invite_link_unavailable", "reason": "expired"}
+        joiner = _make_user(test_db)
+        join = client.post(f"/api/invite-links/public/{alias}/join", headers=_bearer(joiner))
+        assert join.status_code == 404
+        assert join.json()["detail"]["reason"] == "expired"
+
+        new = _create(client, test_users[3], organization_id=test_org.id, alias=alias)
+        assert new.status_code == 201, new.text
+        assert _lookup(client, alias).json() == _lookup(client, new.json()["token"]).json()
+        # The ended link gave the alias up.
+        assert _link_row(test_db, old["id"]).alias is None
+
+    def test_used_up_link_alias_can_be_reused(self, client, test_db, test_users, test_org):
+        alias = _alias()
+        old = _create(
+            client, test_users[3], organization_id=test_org.id, max_uses=1, alias=alias
+        ).json()
+        client.post(
+            f"/api/invite-links/public/{alias}/join", headers=_bearer(_make_user(test_db))
+        )
+        new = _create(client, test_users[3], organization_id=test_org.id)
+        resp = _set_alias(client, test_users[3], new.json()["id"], alias)
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["alias"] == alias
+        assert _link_row(test_db, old["id"]).alias is None
+
+    def test_manager_sets_alias_on_an_existing_link(self, client, test_db, test_users, test_org):
+        link = _create(client, test_users[3], organization_id=test_org.id).json()
+        alias = _alias("probeklausur")
+        resp = _set_alias(client, test_users[3], link["id"], alias)
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert body["alias"] == alias
+        # The link itself is unchanged: same token, roles, expiry and cap.
+        for field in ("token", "role", "group_id", "group_role", "expires_at", "max_uses"):
+            assert body[field] == link[field]
+        assert _lookup(client, alias).json() == _lookup(client, link["token"]).json()
+        listed = client.get(
+            f"/api/invite-links?organization_id={test_org.id}", headers=_bearer(test_users[3])
+        ).json()
+        assert next(row for row in listed if row["id"] == link["id"])["alias"] == alias
+
+        # Renamed: the old alias stops working at once.
+        renamed = _alias("probeklausur")
+        assert _set_alias(client, test_users[3], link["id"], renamed).status_code == 200
+        assert _lookup(client, alias).json()["detail"]["reason"] == "invalid"
+        assert _lookup(client, renamed).status_code == 200
+
+        # Removed: only the token opens the link again.
+        resp = _set_alias(client, test_users[3], link["id"], None)
+        assert resp.status_code == 200
+        assert resp.json()["alias"] is None
+        assert _lookup(client, renamed).json()["detail"]["reason"] == "invalid"
+        assert _lookup(client, link["token"]).status_code == 200
+
+    @pytest.mark.parametrize("index", [1, 2])
+    def test_non_managers_cannot_set_alias(self, client, test_db, test_users, test_org, index):
+        link = _create(client, test_users[3], organization_id=test_org.id).json()
+        resp = _set_alias(client, test_users[index], link["id"], _alias())
+        assert resp.status_code == 404
+        assert _link_row(test_db, link["id"]).alias is None
+
+    def test_outsider_cannot_set_alias(self, client, test_db, test_users, test_org):
+        link = _create(client, test_users[3], organization_id=test_org.id).json()
+        resp = _set_alias(client, _make_user(test_db), link["id"], _alias())
+        assert resp.status_code == 404
+
+    def test_group_admin_sets_alias_on_own_group_link(self, client, test_db, test_users, test_org):
+        group = _group(test_db, test_org.id)
+        admin = test_users[2]
+        _group_member(test_db, admin.id, group.id, OrganizationRole.ORG_ADMIN)
+        link = _create(client, test_users[3], organization_id=test_org.id, group_id=group.id).json()
+        alias = _alias()
+        resp = _set_alias(client, admin, link["id"], alias)
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["alias"] == alias
+
+    def test_ended_link_takes_no_new_alias(self, client, test_db, test_users, test_org):
+        link = _create(client, test_users[3], organization_id=test_org.id).json()
+        client.post(f"/api/invite-links/{link['id']}/revoke", headers=_bearer(test_users[3]))
+        resp = _set_alias(client, test_users[3], link["id"], _alias())
+        assert resp.status_code == 409
+        assert resp.json()["detail"] == {"code": "invite_link_ended"}
+
+    def test_update_refuses_malformed_and_reserved_alias(self, client, test_db, test_users, test_org):
+        link = _create(client, test_users[3], organization_id=test_org.id).json()
+        bad = _set_alias(client, test_users[3], link["id"], "Kurs A")
+        assert bad.status_code == 400
+        assert bad.json()["detail"] == {"code": "invite_link_alias_invalid"}
+        reserved = _set_alias(client, test_users[3], link["id"], "login")
+        assert reserved.status_code == 400
+        assert reserved.json()["detail"] == {"code": "invite_link_alias_reserved"}
+        assert _link_row(test_db, link["id"]).alias is None
+
+    def test_unusable_alias_answers_exactly_like_its_token(
+        self, client, test_db, test_users, test_org
+    ):
+        alias = _alias()
+        link = _create(client, test_users[3], organization_id=test_org.id, alias=alias).json()
+        membership = _org_membership(test_db, test_users[3].id, test_org.id)
+        membership.role = OrganizationRole.ANNOTATOR
+        test_db.commit()
+        by_alias = _lookup(client, alias)
+        by_token = _lookup(client, link["token"])
+        assert by_alias.status_code == by_token.status_code == 404
+        assert by_alias.json() == by_token.json()

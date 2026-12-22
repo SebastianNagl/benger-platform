@@ -11212,6 +11212,10 @@
     "noExpiryField": "Pas de date d'expiration",
     "maxUsesField": "Nombre maximal d'adhésions (facultatif)",
     "maxUsesPlaceholder": "illimité",
+    "aliasField": "Nom court (facultatif)",
+    "aliasPlaceholder": "p. ex. examen-blanc",
+    "aliasHint": "Lettres minuscules, chiffres et traits d'union, pour que l'on puisse saisir le lien, par exemple depuis un flyer.",
+    "aliasPreview": "Le lien s'ouvre alors aussi à l'adresse {url}",
     "adminRoleWarning": "Toute personne disposant de ce lien devient administratrice. Ne le partagez qu’avec les personnes à qui vous voulez donner ces droits.",
     "create": "Créer le lien",
     "creating": "Création...",
@@ -11239,6 +11243,11 @@
     "hideQr": "Masquer le code QR",
     "revoke": "Révoquer",
     "revokeConfirm": "Vraiment révoquer",
+    "aliasSet": "Définir un nom court",
+    "aliasChange": "Modifier le nom court",
+    "aliasRemove": "Supprimer le nom court",
+    "aliasSaved": "Nom court enregistré.",
+    "aliasRemoved": "Nom court supprimé.",
     "status": {
       "active": "Actif",
       "expired": "Expiré",
@@ -11252,7 +11261,12 @@
       "revokeFailed": "Le lien d'invitation n'a pas pu être révoqué.",
       "copyFailed": "Le lien n'a pas pu être copié. Sélectionnez-le et copiez-le à la main.",
       "expiry": "Choisissez une date d'expiration à partir de demain, ou « Pas de date d'expiration ».",
-      "maxUses": "Le maximum doit être compris entre 1 et {max}."
+      "maxUses": "Le maximum doit être compris entre 1 et {max}.",
+      "aliasInvalid": "Un nom court compte de 3 à 40 caractères : lettres minuscules, chiffres et traits d'union simples entre eux.",
+      "aliasReserved": "Ce nom court est réservé. Choisissez-en un autre.",
+      "aliasTaken": "Un autre lien d'invitation actif utilise déjà ce nom court.",
+      "aliasEnded": "Ce lien est terminé et ne reçoit plus de nouveau nom court.",
+      "aliasFailed": "Le nom court n'a pas pu être enregistré."
     },
     "invalidHint": "Plus personne ne peut rejoindre via ce lien : la personne qui l'a créé ne peut plus inviter, ou le groupe n'est plus actif. Créez un nouveau lien si nécessaire."
   },
