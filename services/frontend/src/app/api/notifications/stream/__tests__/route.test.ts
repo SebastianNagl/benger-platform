@@ -2,6 +2,11 @@
  * @jest-environment node
  */
 
+import {
+  endStreamsForShutdown,
+  resetStreamShutdownForTests,
+  SHUTDOWN_RETRY_FRAME,
+} from '@/lib/utils/streamShutdown'
 import { NextRequest } from 'next/server'
 import { GET } from '../route'
 
@@ -565,6 +570,57 @@ describe('SSE Notification Stream Route - Business Logic', () => {
       // A disconnect is not an error worth logging.
       await new Promise((resolve) => setTimeout(resolve, 0))
       expect(errSpy).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('Server shutdown (a deploy replaces this pod)', () => {
+    afterEach(() => {
+      resetStreamShutdownForTests()
+    })
+
+    /** A backend stream that stays open until its request is aborted. */
+    function openBackendStream(signal: AbortSignal) {
+      const read = () =>
+        new Promise((_resolve, reject) => {
+          signal.addEventListener('abort', () =>
+            reject(Object.assign(new Error('aborted'), { name: 'AbortError' })),
+          )
+        })
+      return { ok: true, status: 200, body: { getReader: () => ({ read }) } }
+    }
+
+    it('ends an open stream with a retry hint and aborts the backend request', async () => {
+      const errSpy = jest.spyOn(console, 'error').mockImplementation(() => {})
+      let backendSignal: AbortSignal | undefined
+      mockFetch.mockImplementationOnce((_url: string, init: RequestInit) => {
+        backendSignal = init.signal as AbortSignal
+        return Promise.resolve(openBackendStream(backendSignal))
+      })
+      const response = await GET(streamRequest('access_token=abc'))
+      const text = bodyText(response)
+      await new Promise((resolve) => setTimeout(resolve, 0))
+
+      endStreamsForShutdown()
+
+      // The stream ends (bodyText resolves) instead of holding the server.
+      expect(await text).toBe(
+        `data: {"type": "proxy_connected"}\n\n${SHUTDOWN_RETRY_FRAME}`,
+      )
+      expect(SHUTDOWN_RETRY_FRAME).toBe('retry: 1000\n\n')
+      expect(backendSignal!.aborted).toBe(true)
+      expect(errSpy).not.toHaveBeenCalled()
+    })
+
+    it('closes the connection with the stream, so shutdown does not wait for keep-alive', async () => {
+      mockFetch.mockResolvedValueOnce(backendStream())
+
+      const response = await GET(streamRequest('access_token=abc'))
+
+      expect(response.headers.get('Connection')).toBe('close')
+    })
+
+    it('runs on SIGTERM', () => {
+      expect(process.listeners('SIGTERM')).toContain(endStreamsForShutdown)
     })
   })
 

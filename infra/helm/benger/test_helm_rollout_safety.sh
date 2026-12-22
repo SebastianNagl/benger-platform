@@ -12,7 +12,11 @@
 #   once it runs two replicas;
 # - /api/ws on the frontend host(s) and the vertretbar host goes to the api at
 #   a router priority above the frontend catch-all, and a frontend priority
-#   at or above it fails the render.
+#   at or above it fails the render;
+# - the frontend serves /_next/static from a shared volume that an init
+#   container of the same image seeds with its build (previous builds' chunks
+#   survive a deploy), and frontend.staticRetention.enabled=false renders the
+#   image's own files with no volume.
 # Needs helm and python3 with PyYAML.
 
 set -euo pipefail
@@ -155,6 +159,49 @@ ws = find("Ingress", "benger-vertretbar-ws")
 if ws is None or "vertretbar-chain" not in ws["metadata"]["annotations"].get("traefik.ingress.kubernetes.io/router.middlewares", ""):
     print("vertretbar /api/ws does not keep the beta lock (vertretbar-chain)")
 ' <<<"$(helm template benger . --set vertretbar.enabled=true --set vertretbar.host=vertretbar.example.org)"
+
+check "frontend: /_next/static from the shared volume, seeded by retain-static" '
+dep = find("Deployment", "benger-frontend")
+spec = dep["spec"]["template"]["spec"]
+main = spec["containers"][0]
+inits = spec.get("initContainers") or []
+init = next((c for c in inits if c["name"] == "retain-static"), None)
+if init is None:
+    print("no retain-static init container")
+else:
+    if init["image"] != main["image"]:
+        print(f"init image {init["image"]} differs from the server image {main["image"]}")
+    cmd = init.get("command") or []
+    if cmd[:2] != ["node", "/app/scripts/retain-static.js"] or "/shared-static" not in cmd:
+        print(f"unexpected init command {cmd!r}")
+    if {"name": "static-assets", "mountPath": "/shared-static"} not in init.get("volumeMounts", []):
+        print("init does not mount the shared volume at /shared-static")
+    if cmd[-1] != "3":
+        print(f"keepBuilds default is not 3: {cmd[-1]!r}")
+mounts = main.get("volumeMounts") or []
+if {"name": "static-assets", "mountPath": "/app/.next/static", "readOnly": True} not in mounts:
+    print(f"server does not serve the shared volume read-only: {mounts!r}")
+vols = {v["name"]: v for v in spec.get("volumes") or []}
+claim = (vols.get("static-assets") or {}).get("persistentVolumeClaim", {}).get("claimName")
+if claim != "benger-frontend-static":
+    print(f"static-assets volume claim is {claim!r}")
+pvc = find("PersistentVolumeClaim", "benger-frontend-static")
+if pvc is None:
+    print("PVC benger-frontend-static not rendered")
+elif pvc["spec"]["accessModes"] != ["ReadWriteOnce"] or "storageClassName" in pvc["spec"]:
+    print(f"unexpected PVC spec {pvc["spec"]!r}")
+' <<<"$render"
+
+check "frontend: staticRetention.enabled=false serves the image's own files" '
+dep = find("Deployment", "benger-frontend")
+spec = dep["spec"]["template"]["spec"]
+if spec.get("initContainers"):
+    print("init containers rendered without staticRetention")
+if spec.get("volumes") or spec["containers"][0].get("volumeMounts"):
+    print("volumes rendered without staticRetention")
+if find("PersistentVolumeClaim", "benger-frontend-static") is not None:
+    print("PVC rendered without staticRetention")
+' <<<"$(helm template benger . --set frontend.staticRetention.enabled=false)"
 
 if helm template benger . \
     --set-string 'frontend.ingress.annotations.traefik\.ingress\.kubernetes\.io/router\.priority=170' \

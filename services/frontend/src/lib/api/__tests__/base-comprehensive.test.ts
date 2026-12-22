@@ -230,18 +230,29 @@ describe('BaseApiClient - Comprehensive Coverage', () => {
       const refreshPromise = (client as any).refreshAccessToken()
       const result = await refreshPromise
 
-      expect(result).toBe(false)
+      // Only a 401/403 ends the session, and it is not asked again.
+      expect(result).toBe('refused')
+      expect(global.fetch).toHaveBeenCalledTimes(1)
     })
 
     it('should handle refresh access token network error', async () => {
-      ;(global.fetch as jest.Mock).mockRejectedValueOnce(
-        new Error('Network error'),
-      )
+      jest.useFakeTimers()
+      try {
+        ;(global.fetch as jest.Mock).mockRejectedValue(
+          new Error('Network error'),
+        )
 
-      const refreshPromise = (client as any).refreshAccessToken()
-      const result = await refreshPromise
+        const refreshPromise = (client as any).refreshAccessToken()
+        await jest.advanceTimersByTimeAsync(15_000)
+        const result = await refreshPromise
 
-      expect(result).toBe(false)
+        // No answer is not a refusal: asked again after 1, 2, 4 and 8 s.
+        expect(result).toBe('unavailable')
+        expect(global.fetch).toHaveBeenCalledTimes(5)
+      } finally {
+        ;(global.fetch as jest.Mock).mockReset()
+        jest.useRealTimers()
+      }
     })
 
     it('shares one refresh across clients and records the token lifetime', async () => {
@@ -482,13 +493,15 @@ describe('BaseApiClient - Comprehensive Coverage', () => {
 
   describe('authCheckRequest method', () => {
     it('should handle 401 as expected for auth checks', async () => {
-      ;(global.fetch as jest.Mock).mockResolvedValueOnce({
-        ok: false,
-        status: 401,
-        statusText: 'Unauthorized',
-        headers: new Headers(),
-        text: async () => '',
-      })
+      ;(global.fetch as jest.Mock)
+        .mockResolvedValueOnce({
+          ok: false,
+          status: 401,
+          statusText: 'Unauthorized',
+          headers: new Headers(),
+          text: async () => '',
+        })
+        .mockResolvedValueOnce({ ok: false, status: 401 }) // /auth/refresh
 
       await expect(client.testAuthCheck('/auth/check')).rejects.toThrow(
         'Unauthenticated',

@@ -10,6 +10,7 @@ import { Button } from '@/components/shared/Button'
 import { Card } from '@/components/shared/Card'
 import { useI18n } from '@/contexts/I18nContext'
 import { recordError } from '@/lib/bugReport/recorder'
+import { useChunkLoadRecovery } from '@/lib/deploy/chunkLoadRecovery'
 import { logger } from '@/lib/utils/logger'
 import { isStudentLockedHost } from '@/lib/utils/subdomain'
 
@@ -31,10 +32,13 @@ export default function GlobalError({
     isStudentLockedHost,
     () => false,
   )
+  // A chunk of an older build that no longer loads (after a deploy): the
+  // page saves pending drafts and reloads once instead of showing the card.
+  const reloading = useChunkLoadRecovery(error)
   // A problem report sent from this page carries the crash.
   useEffect(() => {
-    if (error) recordError(error, 'error-boundary')
-  }, [error])
+    if (error && !reloading) recordError(error, 'error-boundary')
+  }, [error, reloading])
   // Safely log error to prevent any undefined access
   if (error) {
     try {
@@ -43,6 +47,19 @@ export default function GlobalError({
       // Fallback if console.error fails
       logger.debug('Error occurred but could not be logged properly')
     }
+  }
+
+  if (reloading) {
+    return (
+      <div
+        className="flex min-h-screen items-center justify-center bg-zinc-50 p-4 dark:bg-zinc-900"
+        data-testid="chunk-reload-notice"
+      >
+        <p className="text-zinc-600 dark:text-zinc-300" role="status">
+          {t('errors.global.updating')}
+        </p>
+      </div>
+    )
   }
 
   return (

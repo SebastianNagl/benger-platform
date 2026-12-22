@@ -9,7 +9,7 @@ from typing import Optional
 from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
-from database import get_db
+from database import get_db, is_database_unavailable
 from .user_service import get_user_by_id
 
 from .models import User
@@ -167,6 +167,51 @@ def _limit_bearer_request(request, header_first: bool, user: User) -> None:
     enforce_bearer_rate_limit(request, user)
 
 
+#: Detail of the 503 an authentication check answers while the database is
+#: unreachable.
+AUTH_UNAVAILABLE_DETAIL = "Authentication temporarily unavailable, please retry"
+
+
+def auth_unavailable_error() -> HTTPException:
+    """The 503 for an authentication check that could not reach the database.
+
+    Not a 401: the credentials may be fine, and a 401 makes the browser try a
+    refresh and then send the user to the login page, which signed students
+    out mid-exam during a PostgreSQL restart. The browser client repeats a 503
+    instead (``lib/api/base.ts``).
+    """
+    return HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail=AUTH_UNAVAILABLE_DETAIL,
+        headers={"Retry-After": "2"},
+    )
+
+
+def _log_auth_database_error(exc: BaseException) -> None:
+    import logging
+
+    first = str(exc).strip().splitlines()
+    logging.getLogger(__name__).warning(
+        "Authentication check could not reach the database (%s: %s)",
+        type(exc).__name__,
+        first[0] if first else "",
+    )
+
+
+def _authenticate_api_key_or_503(request, db: Session, plain: str) -> User:
+    """``_authenticate_api_key``, with an unreachable database as the 503 of
+    ``auth_unavailable_error`` instead of an unhandled 500."""
+    try:
+        return _authenticate_api_key(request, db, plain)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        if is_database_unavailable(exc):
+            _log_auth_database_error(exc)
+            raise auth_unavailable_error() from exc
+        raise
+
+
 def get_current_user(request: Request, db: Session = Depends(get_db)) -> Optional[User]:
     """
     Get current user from token (either cookie or header)
@@ -182,7 +227,7 @@ def get_current_user(request: Request, db: Session = Depends(get_db)) -> Optiona
     """
     api_key = extract_api_key(request)
     if api_key is not None:
-        return _authenticate_api_key(request, db, api_key)
+        return _authenticate_api_key_or_503(request, db, api_key)
     header_first = _is_v1_path(_request_path(request))
     try:
         payload = verify_token_cookie_or_header(request, header_first=header_first)
@@ -202,6 +247,13 @@ def get_current_user(request: Request, db: Session = Depends(get_db)) -> Optiona
     except HTTPException:
         # Return None for optional auth instead of raising exception
         return None
+    except Exception as exc:
+        # An unreachable database is not an anonymous caller: answering as
+        # one would show a signed-in user the logged-out view.
+        if is_database_unavailable(exc):
+            _log_auth_database_error(exc)
+            raise auth_unavailable_error() from exc
+        raise
     # Outside the try: a 429 must reach the client, not degrade to anonymous.
     _limit_bearer_request(request, header_first, user)
     return user
@@ -216,6 +268,8 @@ def require_user(request: Request, db: Session = Depends(get_db)) -> User:
     ``/api/v1``). Stores the caller's ``Principal`` on
     ``request.state.principal``. A session token read from the Authorization
     header counts against ``BEARER_TOKEN_RPM`` (429 ``rate_limited``).
+    Answers 503 (``auth_unavailable_error``), not 401, when the user lookup
+    fails because the database is unreachable.
     """
     import logging
 
@@ -223,7 +277,7 @@ def require_user(request: Request, db: Session = Depends(get_db)) -> User:
 
     api_key = extract_api_key(request)
     if api_key is not None:
-        return _authenticate_api_key(request, db, api_key)
+        return _authenticate_api_key_or_503(request, db, api_key)
 
     header_first = _is_v1_path(_request_path(request))
     try:
@@ -263,6 +317,12 @@ def require_user(request: Request, db: Session = Depends(get_db)) -> User:
     except HTTPException:
         raise
     except Exception as e:
+        # The database could not be reached (a PostgreSQL restart): the
+        # credentials were never checked, so this is a retryable 503, not a
+        # 401 that ends the session in the browser.
+        if is_database_unavailable(e):
+            _log_auth_database_error(e)
+            raise auth_unavailable_error() from e
         logger.error(f"Authentication error - Exception type: {type(e)}, Message: {str(e)}")
         import traceback
 

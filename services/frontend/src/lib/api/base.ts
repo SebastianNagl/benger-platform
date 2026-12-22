@@ -23,6 +23,39 @@ function networkError(url: string): Error {
   return error
 }
 
+/**
+ * What a token refresh came to. Only a 401 or 403 from the refresh ends the
+ * session ('refused'). Anything else, a 502/503 while the API or its
+ * database restarts or a network error, decided nothing about the session
+ * ('unavailable'): the cookie still holds, and signing the user out for it
+ * sent students to /login in the middle of an exam.
+ */
+export type RefreshOutcome = 'refreshed' | 'refused' | 'unavailable'
+
+/**
+ * Waits between the attempts of an unavailable refresh: 15 s in all, longer
+ * than a PostgreSQL restart (about 12 s).
+ */
+export const REFRESH_RETRY_DELAYS_MS = [1000, 2000, 4000, 8000]
+
+/**
+ * The error a request ends with when its session could not be refreshed
+ * because the server was unavailable: shaped like a 503, which callers
+ * treat as "try again later", never as signed out.
+ */
+function sessionUnavailableError(): Error {
+  const error = new Error(translate('errors.api.sessionUnavailable')) as any
+  error.name = 'SessionUnavailableError'
+  error.response = {
+    status: 503,
+    statusText: 'Service Unavailable',
+    data: null,
+  }
+  return error
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
 // Server-side vs client-side API URL handling
 function getApiBaseUrl(): string {
   // Server-side (SSR) - use direct API container URL
@@ -115,7 +148,7 @@ const sharedCache = {
 // the session timer in AuthContext, wait for the same request. ``expiresIn``
 // is the access-token lifetime (seconds) the last refresh reported.
 const sharedSession = {
-  refresh: null as Promise<boolean> | null,
+  refresh: null as Promise<RefreshOutcome> | null,
   expiresIn: null as number | null,
 }
 
@@ -376,6 +409,16 @@ export class BaseApiClient {
    * any client). Resolves true when the server issued new tokens.
    */
   refreshSession(): Promise<boolean> {
+    return this.refreshSessionOutcome().then(
+      (outcome) => outcome === 'refreshed',
+    )
+  }
+
+  /**
+   * Like `refreshSession`, but tells a refused session (sign the user out)
+   * from a server that could not be reached (keep the session, try later).
+   */
+  refreshSessionOutcome(): Promise<RefreshOutcome> {
     if (!sharedSession.refresh) {
       sharedSession.refresh = this.refreshAccessToken().finally(() => {
         sharedSession.refresh = null
@@ -393,37 +436,54 @@ export class BaseApiClient {
   }
 
   /**
-   * Attempt to refresh the access token using the refresh token
+   * Refresh the access token with the refresh cookie. An unavailable server
+   * is asked again after each of REFRESH_RETRY_DELAYS_MS.
    */
-  private async refreshAccessToken(): Promise<boolean> {
+  private async refreshAccessToken(): Promise<RefreshOutcome> {
+    for (let attempt = 0; ; attempt++) {
+      const outcome = await this.refreshOnce()
+      if (
+        outcome !== 'unavailable' ||
+        attempt >= REFRESH_RETRY_DELAYS_MS.length
+      ) {
+        return outcome
+      }
+      await sleep(REFRESH_RETRY_DELAYS_MS[attempt])
+    }
+  }
+
+  private async refreshOnce(): Promise<RefreshOutcome> {
+    let response: Response | undefined
     try {
-      const response = await fetch(`${getApiBaseUrl()}/auth/refresh`, {
+      response = await fetch(`${getApiBaseUrl()}/auth/refresh`, {
         method: 'POST',
         credentials: 'include', // Include refresh token cookie
         headers: {
           'Content-Type': 'application/json',
         },
       })
-
-      if (response.ok) {
-        // New tokens are set as cookies by the server; the body names
-        // their lifetime.
-        try {
-          const body = await response.json()
-          if (typeof body?.expires_in === 'number' && body.expires_in > 0) {
-            sharedSession.expiresIn = body.expires_in
-          }
-        } catch {
-          // A body that is not JSON still means a successful refresh.
-        }
-        return true
-      } else {
-        return false
-      }
-    } catch (error) {
-      // Token refresh failed
-      return false
+    } catch {
+      // No answer at all (network, a frontend pod going away).
+      return 'unavailable'
     }
+    if (!response) return 'unavailable'
+
+    if (response.ok) {
+      // New tokens are set as cookies by the server; the body names
+      // their lifetime.
+      try {
+        const body = await response.json()
+        if (typeof body?.expires_in === 'number' && body.expires_in > 0) {
+          sharedSession.expiresIn = body.expires_in
+        }
+      } catch {
+        // A body that is not JSON still means a successful refresh.
+      }
+      return 'refreshed'
+    }
+    return response.status === 401 || response.status === 403
+      ? 'refused'
+      : 'unavailable'
   }
 
   /**
@@ -434,6 +494,7 @@ export class BaseApiClient {
     endpoint: string,
     options: RequestInit = {},
     retriedAfterRefresh = false,
+    unavailableAttempt = 0,
   ): Promise<any> {
     const url = `${getApiBaseUrl()}${endpoint}`
     const isFormData = options.body instanceof FormData
@@ -470,12 +531,30 @@ export class BaseApiClient {
           // users to /login while the refresh (fired by a parallel
           // request) was still on its way.
           if (!retriedAfterRefresh) {
-            const refreshed = await this.refreshSession()
-            if (refreshed) {
+            const outcome = await this.refreshSessionOutcome()
+            if (outcome === 'refreshed') {
               return this.authCheckRequest(endpoint, options, true)
             }
+            // The server could not be reached: not proof of a dead session.
+            if (outcome === 'unavailable') throw sessionUnavailableError()
           }
           throw new Error('Unauthenticated')
+        }
+
+        // 502/503: the API or its database is restarting (a deploy). The
+        // session check is asked again, so a page loaded in that moment
+        // does not take a signed-in user for a signed-out one.
+        if (
+          [502, 503].includes(response.status) &&
+          unavailableAttempt < REFRESH_RETRY_DELAYS_MS.length
+        ) {
+          await sleep(REFRESH_RETRY_DELAYS_MS[unavailableAttempt])
+          return this.authCheckRequest(
+            endpoint,
+            options,
+            retriedAfterRefresh,
+            unavailableAttempt + 1,
+          )
         }
 
         let errorMessage = `HTTP error! status: ${response.status}`
@@ -676,10 +755,15 @@ export class BaseApiClient {
 
       // outcome.kind === 'refresh': one token refresh, then retry once.
       // Ensure only one refresh happens at a time
-      const refreshSuccess = await this.refreshSession()
-      if (refreshSuccess) {
+      const refreshOutcome = await this.refreshSessionOutcome()
+      if (refreshOutcome === 'refreshed') {
         refreshed = true
         continue
+      }
+      // A refresh the server could not answer (database restart) keeps the
+      // session: the caller sees a retryable 503, the user stays signed in.
+      if (refreshOutcome === 'unavailable') {
+        throw sessionUnavailableError()
       }
       if (this.onAuthFailure) {
         this.onAuthFailure()

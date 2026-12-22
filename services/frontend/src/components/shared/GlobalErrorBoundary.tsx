@@ -4,6 +4,10 @@ import { VertretbarMarkIcon } from '@/components/brand/VertretbarMark'
 import { BugReportDialog } from '@/components/bugReport/BugReportDialog'
 import { useI18n } from '@/contexts/I18nContext'
 import { recordError } from '@/lib/bugReport/recorder'
+import {
+  isChunkLoadError,
+  useChunkLoadRecovery,
+} from '@/lib/deploy/chunkLoadRecovery'
 import { getFeatureFlag } from '@/lib/featureFlags'
 import { BUG_REPORTS } from '@/lib/featureFlags/platformFlags'
 import { isStudentLockedHost } from '@/lib/utils/subdomain'
@@ -42,6 +46,22 @@ function GlobalErrorContent({ error }: { error?: Error }) {
     isStudentLockedHost,
     () => false,
   )
+  // A chunk of an older build that no longer loads (after a deploy): save
+  // pending drafts and reload once instead of showing the card.
+  const reloading = useChunkLoadRecovery(error)
+
+  if (reloading) {
+    return (
+      <div
+        className="flex min-h-screen items-center justify-center bg-zinc-50 dark:bg-zinc-900"
+        data-testid="chunk-reload-notice"
+      >
+        <p className="text-zinc-600 dark:text-zinc-300" role="status">
+          {t('errors.global.updating')}
+        </p>
+      </div>
+    )
+  }
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-zinc-50 dark:bg-zinc-900">
@@ -113,7 +133,9 @@ export class GlobalErrorBoundary extends Component<Props, State> {
 
   componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
     console.error('Module initialization error:', error, errorInfo)
-    recordError(error, 'crash')
+    // A chunk that no longer loads after a deploy is recovered by a reload
+    // (GlobalErrorContent), not a crash worth a problem report.
+    if (!isChunkLoadError(error)) recordError(error, 'crash')
 
     // Log webpack-specific errors with more detail
     if (error.message?.includes('Cannot read properties of undefined')) {

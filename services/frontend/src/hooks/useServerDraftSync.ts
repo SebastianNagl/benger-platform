@@ -33,6 +33,7 @@
 
 import { projectsAPI } from '@/lib/api/projects'
 import { getWritingPresenceReporter } from '@/lib/extensions/writingPresence'
+import { registerPendingDraftFlush } from '@/lib/labeling/pendingDraftFlush'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 const SERVER_DRAFT_SYNC_MS = 30_000
@@ -185,8 +186,11 @@ export function useServerDraftSync(
     }
     document.addEventListener('visibilitychange', handleVisibilityChange)
     window.addEventListener('online', syncDraft)
+    // A reload the app starts itself (after a deploy) saves the draft first.
+    const unregisterFlush = registerPendingDraftFlush(syncDraft)
 
     return () => {
+      unregisterFlush()
       cancelled = true
       clearTimeout(firstTick)
       if (interval) clearInterval(interval)

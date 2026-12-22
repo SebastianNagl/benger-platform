@@ -8,10 +8,22 @@ the family's expiry, so rotation never extends a session past
 ``REFRESH_TOKEN_EXPIRE_DAYS`` after its login. The replaced
 token keeps ``rotated_at``. If it is presented again within
 ``REFRESH_TOKEN_REUSE_GRACE_SECONDS`` (two tabs or the SSE proxy refreshing
-at the same moment), the caller gets a new access token but no new refresh
-token, since the first call already set the successor cookie. After the
-grace period such a presentation means the token was copied, so the whole
-family is revoked (``resolve_rotated_refresh_token``).
+at the same moment, or a browser that never got the answer to its refresh
+because a pod went away mid-response), the caller gets a new access token
+and a replacement refresh token in the same family
+(``issue_grace_replacement``). The browser holds one refresh cookie, so it
+must leave every such answer with a live token, whichever arrived last.
+Without the replacement, a browser that had missed the successor cookie
+kept presenting the replaced token and lost the session to reuse detection
+at its next refresh, minutes later. After the grace period such a
+presentation means the token was copied, so the whole family is revoked
+(``resolve_rotated_refresh_token``).
+
+A grace replacement leaves the family with two live tokens for a moment.
+The next rotation in the family retires the other live tokens older than
+the grace period (they are the cookies the browser no longer holds), so a
+family settles back to one live token and a stolen replacement still trips
+reuse detection.
 """
 
 import hashlib
@@ -160,6 +172,7 @@ def rotate_refresh_token(
     old_db_token.is_active = False
     old_db_token.rotated_at = now
     old_db_token.last_used_at = now
+    _retire_stale_family_tokens(db, family_of(old_db_token), old_db_token.id, now)
 
     new_token, new_db_token = _new_token_row(
         old_db_token.user_id,
@@ -175,12 +188,67 @@ def rotate_refresh_token(
     return new_token, new_db_token
 
 
+def _family_filter(family_id: str):
+    return or_(RefreshToken.family_id == family_id, RefreshToken.id == family_id)
+
+
+def _retire_stale_family_tokens(
+    db: Session, family_id: str, keep_id: str, now: datetime
+) -> int:
+    """Mark the family's other live tokens older than the grace period as
+    replaced (left over from a grace replacement; the browser presenting
+    ``keep_id`` no longer holds them). Younger ones may still be on their
+    way to the browser in a concurrent answer, so they stay live until a
+    later rotation. A retired token presented later gets the grace period
+    and then reuse detection, like any replaced token."""
+    cutoff = now - timedelta(seconds=REFRESH_TOKEN_REUSE_GRACE_SECONDS)
+    return (
+        db.query(RefreshToken)
+        .filter(
+            _family_filter(family_id),
+            RefreshToken.id != keep_id,
+            RefreshToken.is_active == True,  # noqa: E712
+            RefreshToken.created_at < cutoff,
+        )
+        .update({"is_active": False, "rotated_at": now}, synchronize_session=False)
+    )
+
+
+def issue_grace_replacement(
+    db: Session,
+    rotated_token: RefreshToken,
+    user_agent: Optional[str] = None,
+    ip_address: Optional[str] = None,
+) -> tuple[str, RefreshToken]:
+    """A new live token in the family of ``rotated_token``, a token
+    ``resolve_rotated_refresh_token`` accepted within the grace period.
+
+    The browser that presented it may never have received the successor
+    (the answer was lost while a pod went away), so it gets a refresh token
+    of its own instead of a bare access token. The successor stays live as
+    well, in case its answer did arrive and lands after this one. Like a
+    rotation, the replacement keeps the family's expiry.
+    """
+    new_token, new_db_token = _new_token_row(
+        rotated_token.user_id,
+        user_agent,
+        ip_address,
+        family_id=family_of(rotated_token),
+        expires_at=rotated_token.expires_at,
+    )
+    rotated_token.last_used_at = datetime.now(timezone.utc)
+    db.add(new_db_token)
+    db.commit()
+    db.refresh(new_db_token)
+    return new_token, new_db_token
+
+
 def revoke_token_family(db: Session, family_id: str) -> int:
     """Revoke every active token of a family. Returns the number revoked."""
     count = (
         db.query(RefreshToken)
         .filter(
-            or_(RefreshToken.family_id == family_id, RefreshToken.id == family_id),
+            _family_filter(family_id),
             RefreshToken.is_active == True,  # noqa: E712
         )
         .update({"is_active": False}, synchronize_session=False)
@@ -194,8 +262,9 @@ def resolve_rotated_refresh_token(db: Session, token: str) -> Optional[RefreshTo
 
     Returns the token's row when it was replaced by rotation less than
     ``REFRESH_TOKEN_REUSE_GRACE_SECONDS`` ago and its family still has a live
-    token: a concurrent refresh, which may mint an access token but no new
-    refresh token. Returns None in every other case. A replaced token
+    token: a concurrent refresh or one whose answer was lost, which gets an
+    access token and a grace replacement (``issue_grace_replacement``).
+    Returns None in every other case. A replaced token
     presented after the grace period is treated as stolen: its whole family
     is revoked, so the legitimate holder of the successor has to log in
     again too.
@@ -226,7 +295,7 @@ def resolve_rotated_refresh_token(db: Session, token: str) -> Optional[RefreshTo
     live_successor = (
         db.query(RefreshToken.id)
         .filter(
-            or_(RefreshToken.family_id == family, RefreshToken.id == family),
+            _family_filter(family),
             RefreshToken.is_active == True,  # noqa: E712
             RefreshToken.expires_at > now,
         )

@@ -20,6 +20,7 @@ from services.refresh_token_service import (
     hash_token,
     revoke_refresh_token,
     revoke_token_by_id,
+    issue_grace_replacement,
     revoke_user_tokens,
     rotate_refresh_token,
     validate_refresh_token,
@@ -224,6 +225,26 @@ class TestRefreshTokenService:
 
         assert new_row.user_agent == "Chrome/90.0"
         assert new_row.ip_address == "192.168.1.1"
+
+    def test_grace_replacement_joins_the_family_with_its_expiry(
+        self, test_db, mock_refresh_token
+    ):
+        """A token re-presented in the grace period gets a live token of its
+        own in the same family, ending when the family ends."""
+        mock_refresh_token.is_active = False
+        mock_refresh_token.family_id = "family-1"
+
+        plain, row = issue_grace_replacement(
+            test_db, mock_refresh_token, user_agent="Chrome/90.0", ip_address="10.0.0.1"
+        )
+
+        assert isinstance(plain, str) and len(plain) > 40
+        assert row.family_id == "family-1"
+        assert row.expires_at == mock_refresh_token.expires_at
+        assert row.is_active is True
+        assert row.user_agent == "Chrome/90.0"
+        test_db.add.assert_called_once_with(row)
+        test_db.commit.assert_called_once()
 
     def test_revoke_refresh_token_success(self, test_db, mock_refresh_token):
         """Test successful token revocation"""

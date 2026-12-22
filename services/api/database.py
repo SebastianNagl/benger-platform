@@ -188,6 +188,29 @@ except ImportError:  # pragma: no cover - asyncpg is a hard dependency
     pass
 
 
+def is_database_unavailable(exc: BaseException) -> bool:
+    """Whether ``exc`` means the database could not be reached or dropped the
+    connection (a PostgreSQL restart, an exhausted pool), rather than a fault
+    of the request. Such a failure is worth a retryable 503, never a 401 or
+    500: the same request succeeds once the database is back.
+    """
+    from sqlalchemy.exc import InterfaceError, OperationalError
+    from sqlalchemy.exc import TimeoutError as PoolTimeoutError
+
+    for candidate in (exc, getattr(exc, "orig", None)):
+        if candidate is None:
+            continue
+        if isinstance(candidate, (OperationalError, InterfaceError, PoolTimeoutError)):
+            return True
+        if isinstance(candidate, DBAPIError) and candidate.connection_invalidated:
+            return True
+        if isinstance(candidate, _DEAD_CONNECTION_ERRORS) and not isinstance(
+            candidate, DBAPIError
+        ):
+            return True
+    return False
+
+
 def _short_error(exc: BaseException) -> str:
     lines = str(exc).strip().splitlines()
     return f"{type(exc).__name__}: {lines[0] if lines else ''}"
