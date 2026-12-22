@@ -41,6 +41,7 @@ For each enabled overlay `<name>` the build resolves `@benger/<name>` to `servic
 | `POSTGRES_DB` | `benger` | `benger` | Database name |
 | `DB_POOL_SIZE` / `DB_MAX_OVERFLOW` | `5` / `5` | `5` / `5` | Sync connection pool of each uvicorn process. Part of the connection budget against Postgres `max_connections` explained in `services/api/database.py`; set through `api.extraEnv` when a deployment runs more processes or replicas. |
 | `DB_ASYNC_POOL_SIZE` / `DB_ASYNC_MAX_OVERFLOW` | `3` / `3` | `3` / `3` | Async connection pool of each uvicorn process, same budget. |
+| `DB_CONNECT_TIMEOUT` | `3` | `3` | Seconds a new database connection of the API (sync and async engine) may take before the request fails with a retryable 503. Whole seconds, at least 1. |
 
 ### External Services
 | Variable | Development Value | Production Value | Description |
@@ -99,6 +100,7 @@ Set these on the api and the workers alike (the Helm chart sets `IMPORT_UPLOAD_M
 | `CELERY_RESULT_BACKEND` | `redis://redis:6379/0` | From env | Redis results backend |
 | `API_USAGE_RETENTION_DAYS` | `400` | `400` | Retention of the access-key usage log (see above) |
 | `WORKER_DB_POOL_SIZE` / `WORKER_DB_MAX_OVERFLOW` | `2` / `6` | `2` / `6` | Connection pool of each Celery fork (`services/workers/database.py`), part of the budget in `services/api/database.py`. |
+| `WORKER_DB_CONNECT_TIMEOUT` | `3` | `3` | Seconds a new database connection of a Celery fork may take before it fails. Whole seconds, at least 1. |
 
 ### LLM API Keys
 | Variable | Description |

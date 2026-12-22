@@ -33,6 +33,13 @@ def _env_int(name: str, default: int) -> int:
         return default
 
 
+# How long opening a connection may take before it fails (libpq
+# connect_timeout, whole seconds, at least 1). The former 10 s kept a task
+# waiting on an unreachable database; 3 s matches the API's
+# DB_CONNECT_TIMEOUT (services/api/database.py).
+CONNECT_TIMEOUT_SECONDS = max(_env_int("WORKER_DB_CONNECT_TIMEOUT", 3), 1)
+
+
 # Postgres-side session settings for every worker connection.
 #
 # application_name: tells the worker lane apart in pg_stat_activity, next to
@@ -66,7 +73,7 @@ connect_args = {
     "keepalives_idle": 30,        # Send keepalive after 30s idle
     "keepalives_interval": 10,    # Retry every 10s
     "keepalives_count": 3,        # Give up after 3 missed
-    "connect_timeout": 10,        # 10s connection timeout
+    "connect_timeout": CONNECT_TIMEOUT_SECONDS,
     "application_name": WORKER_APPLICATION_NAME,
     "options": (
         f"-c idle_in_transaction_session_timeout={IDLE_IN_TX_TIMEOUT_MS} "

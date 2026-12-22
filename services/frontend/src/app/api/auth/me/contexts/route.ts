@@ -1,6 +1,9 @@
 import { getInternalApiUrl } from '@/lib/utils/apiUrl'
 import { proxyAuthHeaders } from '@/lib/utils/proxyAuthHeaders'
-import { proxyErrorResponse } from '@/lib/utils/upstreamError'
+import {
+  authProxyFailureResponse,
+  proxyErrorResponse,
+} from '@/lib/utils/upstreamError'
 import { NextRequest, NextResponse } from 'next/server'
 
 export async function GET(request: NextRequest) {
@@ -13,10 +16,7 @@ export async function GET(request: NextRequest) {
     })
 
     if (!backendResponse.ok) {
-      return NextResponse.json(
-        { error: 'Unauthorized' },
-        { status: backendResponse.status },
-      )
+      return authProxyFailureResponse(backendResponse)
     }
 
     const data = await backendResponse.json()

@@ -9,7 +9,7 @@ from typing import AsyncGenerator, Dict, Generator
 
 
 from dotenv import load_dotenv  # noqa: E402
-from sqlalchemy import create_engine  # noqa: E402
+from sqlalchemy import create_engine, event  # noqa: E402
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import (  # noqa: E402
     AsyncSession,
@@ -77,6 +77,22 @@ pool_config = {
     "pool_timeout": 5,
 }
 
+
+def connect_timeout_env(name: str, default: int) -> int:
+    """A connect timeout in whole seconds (at least 1) from the environment,
+    else ``default``."""
+    return max(pool_env(name, default), 1)
+
+
+# How long opening a new connection may take before it fails (libpq
+# connect_timeout for the sync engine, asyncpg's timeout for the async one).
+# Without it a connect after a PostgreSQL restart hung for 39 s in a staging
+# load test (libpq has no limit, asyncpg waits 60 s), longer than the
+# browser's 30 s request timeout, so the request was aborted and not
+# repeated. After DB_CONNECT_TIMEOUT seconds the request fails as a 503
+# (``is_database_connect_failure``), which the browser repeats.
+CONNECT_TIMEOUT_SECONDS = connect_timeout_env("DB_CONNECT_TIMEOUT", 3)
+
 # Postgres-side timeouts so a single hot path can't pin a backend forever.
 # statement_timeout: kill any query that runs longer than 15s.
 # idle_in_transaction_session_timeout: Postgres force-closes a backend that
@@ -88,6 +104,7 @@ pool_config = {
 connect_args = {
     "options": "-c statement_timeout=15000 -c idle_in_transaction_session_timeout=30000",
     "application_name": "benger-api",
+    "connect_timeout": CONNECT_TIMEOUT_SECONDS,
 }
 
 engine = create_engine(DATABASE_URL, connect_args=connect_args, **pool_config)
@@ -133,6 +150,7 @@ if DATABASE_URL and DATABASE_URL.startswith("postgresql"):
             "idle_in_transaction_session_timeout": "30000",
             "application_name": "benger-api-async",
         },
+        "timeout": CONNECT_TIMEOUT_SECONDS,
     }
 
     if is_testing:
@@ -154,6 +172,21 @@ if DATABASE_URL and DATABASE_URL.startswith("postgresql"):
         connect_args=async_connect_args,
         **async_pool_config,
     )
+
+    @event.listens_for(async_engine.sync_engine, "do_connect")
+    def _connect_timeout_as_operational_error(dialect, conn_rec, cargs, cparams):
+        """asyncpg reports a connect timeout as a bare ``TimeoutError``, which
+        SQLAlchemy passes through unwrapped. Raise it as the driver's
+        OperationalError instead, so it arrives as the same
+        ``sqlalchemy.exc.OperationalError`` the sync engine raises for its
+        connect timeout."""
+        try:
+            return dialect.connect(*cargs, **cparams)
+        except TimeoutError as exc:
+            raise dialect.loaded_dbapi.OperationalError(
+                f"connection to the database timed out after "
+                f"{CONNECT_TIMEOUT_SECONDS}s"
+            ) from exc
 
     AsyncSessionLocal = async_sessionmaker(
         bind=async_engine,
@@ -209,6 +242,24 @@ def is_database_unavailable(exc: BaseException) -> bool:
         ):
             return True
     return False
+
+
+def is_database_connect_failure(exc: BaseException) -> bool:
+    """Whether ``exc`` means a new database connection could not be opened or
+    taken from the pool (a connect timeout or refusal during a PostgreSQL
+    restart, an exhausted pool), before any statement of it ran.
+
+    Narrower than :func:`is_database_unavailable`, which also covers a
+    connection that broke off during a statement and a statement cancelled by
+    a timeout. The API answers such a failure with a retryable 503 wherever
+    it happens (``main.py``): no statement ran on the connection that could
+    not be opened, while a statement that broke off may have taken effect.
+    """
+    if not is_database_unavailable(exc):
+        return False
+    # SQLAlchemy records the statement on errors raised while executing one;
+    # errors raised while connecting carry none.
+    return getattr(exc, "statement", None) is None
 
 
 def _short_error(exc: BaseException) -> str:
