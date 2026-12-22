@@ -204,4 +204,28 @@ describe('/api/auth/me route', () => {
       )
     })
   })
+
+  it('says the service is briefly unavailable when the API answers 503', async () => {
+    // A PostgreSQL restart: the API answers its auth check with a 503 the
+    // browser repeats; the body must not claim the caller is signed out.
+    mockFetch.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          detail: 'Authentication temporarily unavailable, please retry',
+        }),
+        { status: 503, headers: { 'Retry-After': '2' } },
+      ),
+    )
+
+    const request = new NextRequest('http://benger.localhost/api/auth/me', {
+      headers: { host: 'benger.localhost' },
+    })
+
+    const response = await GET(request)
+    const data = await response.json()
+
+    expect(response.status).toBe(503)
+    expect(response.headers.get('Retry-After')).toBe('2')
+    expect(data).toEqual({ error: 'Service briefly unavailable, please retry' })
+  })
 })

@@ -41,6 +41,7 @@ For each enabled overlay `<name>` the build resolves `@benger/<name>` to `servic
 | `POSTGRES_DB` | `benger` | `benger` | Database name |
 | `DB_POOL_SIZE` / `DB_MAX_OVERFLOW` | `5` / `5` | `5` / `5` | Sync connection pool of each uvicorn process. Part of the connection budget against Postgres `max_connections` explained in `services/api/database.py`; set through `api.extraEnv` when a deployment runs more processes or replicas. |
 | `DB_ASYNC_POOL_SIZE` / `DB_ASYNC_MAX_OVERFLOW` | `3` / `3` | `3` / `3` | Async connection pool of each uvicorn process, same budget. |
+| `DB_CONNECT_TIMEOUT` | `3` | `3` | Seconds a new database connection of the API (sync and async engine) may take before the request fails with a retryable 503. Whole seconds, at least 2 (libpq's minimum). |
 
 ### External Services
 | Variable | Development Value | Production Value | Description |

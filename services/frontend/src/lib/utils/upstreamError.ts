@@ -105,3 +105,31 @@ export function proxyErrorResponse(error: unknown): NextResponse {
     { status },
   )
 }
+
+/**
+ * The JSON answer of an auth check proxy (`/api/auth/me`,
+ * `/api/auth/me/contexts`) whose API call did not succeed. A 502, 503 or 504
+ * means the API or its database is briefly unavailable (a deploy, a
+ * PostgreSQL restart), not that the caller is signed out, so the body says
+ * so and keeps the status and `Retry-After` the browser client repeats on;
+ * any other status stays `{ error: 'Unauthorized' }`.
+ */
+export function authProxyFailureResponse(upstream: {
+  status: number
+  headers?: Headers
+}): NextResponse {
+  if (![502, 503, 504].includes(upstream.status)) {
+    return NextResponse.json(
+      { error: 'Unauthorized' },
+      { status: upstream.status },
+    )
+  }
+  const retryAfter = upstream.headers?.get('retry-after')
+  return NextResponse.json(
+    { error: 'Service briefly unavailable, please retry' },
+    {
+      status: upstream.status,
+      headers: retryAfter ? { 'Retry-After': retryAfter } : undefined,
+    },
+  )
+}
