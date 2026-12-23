@@ -80,9 +80,12 @@ jest.mock('@/lib/api/organizations', () => ({
     getAllUsers: jest.fn(),
     addUserToOrganization: jest.fn(),
     getOrganizationInvitations: jest.fn(),
+    getOrganization: jest.fn(),
+    getOrganizationSettingEvents: jest.fn(),
   },
 }))
 
+import { organizationsAPI } from '@/lib/api/organizations'
 import { OrganizationsTab } from '../OrganizationsTab'
 
 const mockApiClient = {
@@ -286,6 +289,32 @@ describe('OrganizationsTab OrgLtiPanel slot host', () => {
     ).toBeInTheDocument()
   })
 
+  it('moves the real-name switch off the page into a "Mehr" dialog', async () => {
+    ;(organizationsAPI.getOrganization as jest.Mock).mockResolvedValue({
+      id: 'org-1',
+      admins_see_real_names: false,
+    })
+    ;(
+      organizationsAPI.getOrganizationSettingEvents as jest.Mock
+    ).mockResolvedValue([])
+    setupMocks({ user: regularUser })
+    render(<OrganizationsTab />)
+
+    await screen.findByTestId('org-lti-panel')
+    expect(screen.queryByTestId('org-real-names')).not.toBeInTheDocument()
+    expect(organizationsAPI.getOrganization).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByTestId('org-more-button'))
+    fireEvent.click(await screen.findByTestId('org-real-names-button'))
+    expect(
+      await screen.findByTestId('org-real-names-switch'),
+    ).toBeInTheDocument()
+    expect(organizationsAPI.getOrganization).toHaveBeenCalledWith('org-1')
+    expect(
+      screen.getByTestId('org-real-names-history-toggle'),
+    ).toBeInTheDocument()
+  })
+
   it('renders the slot for group admins with their active admin groups', async () => {
     setupMocks({
       user: regularUser,
@@ -304,12 +333,15 @@ describe('OrganizationsTab OrgLtiPanel slot host', () => {
     })
 
     // The "Mehr" menu offers the LMS item, but not the org-admin-only
-    // storage connections and Rechtsordnung.
+    // storage connections, Rechtsordnung and real names.
     fireEvent.click(screen.getByTestId('org-more-button'))
     await screen.findByTestId('org-lti-button')
     expect(screen.queryByTestId('org-storage-button')).not.toBeInTheDocument()
     expect(
       screen.queryByTestId('org-jurisdiction-button'),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByTestId('org-real-names-button'),
     ).not.toBeInTheDocument()
   })
 

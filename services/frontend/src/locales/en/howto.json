@@ -212,7 +212,7 @@
       "title": "How do admins see real names instead of pseudonyms?",
       "summary": "With the switch *Real names for admins* of the organization or of a group. While it is on, its admins see their members' real names and e-mail addresses wherever a pseudonym would appear. Everyone else keeps seeing pseudonyms.",
       "steps": [
-        "Organization: [Users & organizations](/users-organizations) → pick the organization → switch on *Real names for admins*.",
+        "Organization: [Users & organizations](/users-organizations) → pick the organization → **More** → **Real names** → switch on *Real names for admins*.",
         "Group: open the group in the group management of the same page → *Real names for admins*. The admins of that group then see the real names of its members.",
         "Where a real name shows only because of this switch, a note next to it says so."
       ],

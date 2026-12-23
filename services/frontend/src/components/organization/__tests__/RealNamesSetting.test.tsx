@@ -64,7 +64,9 @@ describe('OrgRealNamesSetting', () => {
       organization_id: 'o1',
       admins_see_real_names: true,
     })
-    render(<OrgRealNamesSetting organizationId="o1" />)
+    render(
+      <OrgRealNamesSetting organizationId="o1" open onOpenChange={jest.fn()} />,
+    )
 
     const toggle = await screen.findByRole('switch')
     expect(toggle).toHaveAttribute('aria-checked', 'false')
@@ -99,7 +101,9 @@ describe('OrgRealNamesSetting', () => {
     })
     mockGetEvents.mockResolvedValue([])
     mockUpdateOrg.mockRejectedValue(new Error('403'))
-    render(<OrgRealNamesSetting organizationId="o1" />)
+    render(
+      <OrgRealNamesSetting organizationId="o1" open onOpenChange={jest.fn()} />,
+    )
 
     fireEvent.click(await screen.findByRole('switch'))
     await waitFor(() =>
@@ -108,13 +112,53 @@ describe('OrgRealNamesSetting', () => {
     expect(screen.getByRole('switch')).toHaveAttribute('aria-checked', 'false')
   })
 
-  it('renders nothing when the viewer may not read the setting', async () => {
+  it('says so when the setting cannot be read', async () => {
     jest.spyOn(console, 'error').mockImplementation(() => {})
     mockGetOrganization.mockRejectedValue(new Error('403'))
     mockGetEvents.mockRejectedValue(new Error('403'))
-    const { container } = render(<OrgRealNamesSetting organizationId="o1" />)
-    await waitFor(() => expect(mockGetOrganization).toHaveBeenCalled())
-    expect(container).toBeEmptyDOMElement()
+    render(
+      <OrgRealNamesSetting organizationId="o1" open onOpenChange={jest.fn()} />,
+    )
+    expect(
+      await screen.findByTestId('org-real-names-load-failed'),
+    ).toHaveTextContent('Die Einstellung konnte nicht geladen werden.')
+    expect(screen.queryByRole('switch')).not.toBeInTheDocument()
+  })
+
+  it('loads nothing while closed and closes from its close button', async () => {
+    mockGetOrganization.mockResolvedValue({
+      id: 'o1',
+      admins_see_real_names: true,
+    })
+    mockGetEvents.mockResolvedValue([])
+    const onOpenChange = jest.fn()
+    const { rerender } = render(
+      <OrgRealNamesSetting
+        organizationId="o1"
+        open={false}
+        onOpenChange={onOpenChange}
+      />,
+    )
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(mockGetOrganization).not.toHaveBeenCalled()
+
+    rerender(
+      <OrgRealNamesSetting
+        organizationId="o1"
+        open
+        onOpenChange={onOpenChange}
+      />,
+    )
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog).toHaveTextContent('Klarnamen')
+    expect(await screen.findByRole('switch')).toHaveAttribute(
+      'aria-checked',
+      'true',
+    )
+    expect(mockGetOrganization).toHaveBeenCalledWith('o1')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Schließen' }))
+    expect(onOpenChange).toHaveBeenCalledWith(false)
   })
 })
 

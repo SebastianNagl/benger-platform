@@ -228,7 +228,7 @@
       "title": "Wie sehen Admins die Klarnamen statt der Pseudonyme?",
       "summary": "Mit dem Schalter *Klarnamen für Admins* der Organisation oder einer Gruppe. Ist er an, sehen deren Admins überall, wo sonst ein Pseudonym steht, Klarnamen und E-Mail-Adressen ihrer Mitglieder. Alle anderen sehen weiter Pseudonyme.",
       "steps": [
-        "Organisation: [Benutzer & Organisationen](/users-organizations) → Organisation wählen → *Klarnamen für Admins* einschalten.",
+        "Organisation: [Benutzer & Organisationen](/users-organizations) → Organisation wählen → **Mehr** → **Klarnamen** → *Klarnamen für Admins* einschalten.",
         "Gruppe: in der Gruppenverwaltung derselben Seite die Gruppe öffnen → *Klarnamen für Admins*. Dann sehen die Admins dieser Gruppe die Klarnamen der Gruppenmitglieder.",
         "Wo ein Klarname nur wegen dieses Schalters zu sehen ist, steht ein Hinweis daneben."
       ],
