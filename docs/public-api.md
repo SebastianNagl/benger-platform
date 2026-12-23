@@ -222,7 +222,7 @@ to the project and to every further project the run reads (see
 [several projects in one frame](features/analysis-engine.md#several-projects-in-one-frame));
 a key gets `404 analysis_run_not_found` for runs of projects it may not see.
 The frame snapshot a run read is not served on `/api/v1` (it carries task
-data); the full API serves it to the ORG_ADMIN and CONTRIBUTOR roles.
+data); the full API serves it to the project's admins.
 
 ## Pagination
 

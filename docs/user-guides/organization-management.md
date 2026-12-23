@@ -261,7 +261,7 @@ Users can see tasks based on the following rules:
 
 **Private Tasks:**
 - Only visible to users who belong to at least one organization assigned to the task
-- Require appropriate role permissions (contributor+ for task management)
+- Require appropriate role permissions (org admin for task management)
 - Hidden from users not in assigned organizations
 
 **Superadmin Access:**

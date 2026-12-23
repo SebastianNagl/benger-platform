@@ -87,8 +87,9 @@ index.
 column `project_id` keeps the rows apart; combine it with `unit` in fixed
 effects and clusters when two projects can use the same unit ids, and scope
 by `project_id` to report each project separately. Starting such a run and
-downloading its frame need the ORG_ADMIN or CONTRIBUTOR role on every input
-project (a project-restricted access key must also include each of them),
+downloading its frame need admin rights on the run's own project and full
+read access to the task content (ORG_ADMIN or CONTRIBUTOR) of every other
+input project (a project-restricted access key must also include each of them),
 because their answers enter the frame. Reading such a run (its detail, fits
 and estimates, also through `/api/v1`) needs read access to every input
 project as well, as for the run's own project; a viewer without it gets 404
@@ -515,7 +516,7 @@ evaluation configs, so runs stay reachable after their designs are deleted.
   values and flags and opens the request it sent, with the hash check. The
   units need full read access to the task content (ORG_ADMIN, CONTRIBUTOR).
 
-Superadmins and members whose project grants edit rights (`can_edit`) get
+Superadmins and the project's admins (`can_administer`) get
 **Start analysis**: a dialog that takes a spec as JSON, a saved plan or an
 earlier run's spec (see above), validates it against the engine (every
 problem it names is listed) and starts the run, which the view then selects
@@ -532,8 +533,8 @@ request), the spec (normalized, or as submitted), the per-fit summaries and
 the Agreement and validity block of a run with codes. It also shows the
 profile of a contrast that varies over an ordered scope and the examples.
 "New run from this spec" opens the start dialog prefilled with that run's
-spec (`&newRunFrom={analysis_run_id}`). The frame download button (ORG_ADMIN
-and CONTRIBUTOR) fetches the short-lived URL of the Parquet snapshot.
+spec (`&newRunFrom={analysis_run_id}`). The frame download button (the
+project's admins) fetches the short-lived URL of the Parquet snapshot.
 
 The old paths redirect permanently: `/projects/{project_id}/analysis` to
 `/evaluations?projectId={project_id}&type=analysis`, its `?from={run}` to

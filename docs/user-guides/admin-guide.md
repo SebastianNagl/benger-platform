@@ -357,17 +357,17 @@ Um Ihre Annotationsarbeit zu beschleunigen, können Sie folgende Tastaturkürzel
 
 Bei technischen Schwierigkeiten oder Fragen zum Annotationsprozess wenden Sie sich an den Task-Ersteller oder die Plattformadministratoren über die Kontaktfunktion. # Contributor Handbook
 
-This handbook provides comprehensive guidance for contributor users of the BenGER platform. As a contributor, you have the ability to create benchmark tasks, manage data, and evaluate LLMs.
+This handbook provides comprehensive guidance for contributor users of the BenGER platform. As a contributor, you contribute to projects your organization's admins create and set up.
 
 ## Your Role as Contributor
 
 As a contributor, you have the following permissions and responsibilities:
 
-- Create and manage benchmark tasks
-- Upload and categorize legal documents
-- Define annotation guidelines
-- Evaluate models and analyze results
-- Participate in annotation processes
+- Read your organization's projects in full, reference solutions included
+- Annotate and grade
+- Create private projects of your own
+
+Creating organization projects, changing their settings, importing and exporting data, and starting generation, evaluation and analysis runs are for the project's admins. The task management steps below need those admin rights.
 
 ## Task Management
 
