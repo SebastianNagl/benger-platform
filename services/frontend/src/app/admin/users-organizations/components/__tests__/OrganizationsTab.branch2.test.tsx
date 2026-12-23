@@ -135,6 +135,7 @@ jest.mock('@heroicons/react/24/outline', () => ({
   ChevronDownIcon: () => <span />,
   CloudIcon: () => <span data-testid="cloud-icon" />,
   ScaleIcon: () => <span data-testid="scale-icon" />,
+  IdentificationIcon: () => <span data-testid="identification-icon" />,
   AcademicCapIcon: () => <span data-testid="academic-cap-icon" />,
   CommandLineIcon: () => <span />,
   MagnifyingGlassIcon: () => <span />,

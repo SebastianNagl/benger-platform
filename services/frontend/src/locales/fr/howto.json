@@ -195,7 +195,7 @@
       "title": "Comment les administrateurs voient-ils les noms réels au lieu des pseudonymes ?",
       "summary": "Avec l'interrupteur *Noms réels pour les administrateurs* de l'organisation ou d'un groupe. S'il est activé, ses administrateurs voient les noms réels et les adresses e-mail de leurs membres partout où figurerait un pseudonyme. Tous les autres continuent de voir des pseudonymes.",
       "steps": [
-        "Organisation : [Utilisateurs et organisations](/users-organizations) → choisissez l'organisation → activez *Noms réels pour les administrateurs*.",
+        "Organisation : [Utilisateurs et organisations](/users-organizations) → choisissez l'organisation → **Plus** → **Noms réels** → activez *Noms réels pour les administrateurs*.",
         "Groupe : ouvrez le groupe dans la gestion des groupes de la même page → *Noms réels pour les administrateurs*. Les administrateurs de ce groupe voient alors les noms réels de ses membres.",
         "Là où un nom réel n'apparaît qu'en raison de cet interrupteur, une mention l'indique à côté."
       ],
