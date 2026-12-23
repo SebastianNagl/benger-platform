@@ -1192,17 +1192,18 @@ async def test_edit_and_visibility_responses_mask_the_creator(
     await _attach(db, project, w["uni"], teacher)
     await db.commit()
 
-    with _as_user(w["contrib"]):
+    # Editing administers the project: the org admin edits.
+    with _as_user(w["admin"]):
         edited = await async_test_client.patch(f"/api/projects/{project.id}", json={})
     assert edited.status_code == 200, edited.text
     assert edited.json()["created_by_name"] == teacher.pseudonym
 
-    viewers.allowed.add(w["contrib"].id)
-    with _as_user(w["contrib"]):
+    viewers.allowed.add(w["admin"].id)
+    with _as_user(w["admin"]):
         edited = await async_test_client.patch(f"/api/projects/{project.id}", json={})
     assert edited.status_code == 200, edited.text
     assert edited.json()["created_by_name"] == teacher.name
-    viewers.allowed.discard(w["contrib"].id)
+    viewers.allowed.discard(w["admin"].id)
 
     # Handing an own project to the LMS teacher: the response shows the new
     # owner as the caller may see them.

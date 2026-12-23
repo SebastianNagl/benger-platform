@@ -4,8 +4,8 @@
  *
  * Every org member has one org role, which covers org-wide projects, and
  * every group membership has its own group role, which covers the group's
- * projects. Creating or attaching a project needs CONTRIBUTOR or ORG_ADMIN
- * in the scope it lands in:
+ * projects. Creating or attaching a project needs ORG_ADMIN in the scope it
+ * lands in (contributors contribute to projects their admins create):
  * - org-wide: the org role,
  * - one group: the group role (org admins count as admin of every group).
  * The API enforces the same rule; this mirror only decides what is offered.
@@ -15,7 +15,6 @@ import type { OrganizationRole } from '@/lib/api/types'
 
 /** Roles allowed to create projects in a scope. */
 export const PROJECT_CREATOR_ROLES: ReadonlySet<OrganizationRole> = new Set([
-  'CONTRIBUTOR',
   'ORG_ADMIN',
 ])
 
@@ -45,8 +44,8 @@ interface ScopeableGroup {
 /**
  * The active groups of one org the user may scope a project to: every
  * active group for org admins and superadmins, otherwise the groups where
- * their group role is CONTRIBUTOR or ORG_ADMIN (independent of the org
- * role, so an org Annotator who is group admin still gets their group).
+ * their group role is ORG_ADMIN (independent of the org role, so an org
+ * Annotator or Contributor who is group admin still gets their group).
  */
 export function scopeableGroups<G extends ScopeableGroup>(
   groups: G[],

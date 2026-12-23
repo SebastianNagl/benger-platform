@@ -813,10 +813,11 @@ def _public_contributor_project(w):
     return visitor
 
 
-@pytest.mark.parametrize("seb_required, allowed", [(False, True), (True, False)])
+@pytest.mark.parametrize("seb_required, allowed", [(False, False), (True, False)])
 def test_task_export_is_for_editors_on_seb_exams(test_db, client, seb_required, allowed):
-    """The per-project task export dumps unblinded task data. A public
-    project's CONTRIBUTOR visitors get it, except on a Safe Exam Browser exam."""
+    """The per-project task export dumps unblinded task data: for the
+    project's admins only, so a public project's CONTRIBUTOR visitors get it
+    on no project, Safe Exam Browser exam or not."""
     w = _sync_world(test_db, seb_required=seb_required)
     visitor = _public_contributor_project(w)
     test_db.add(visitor)
@@ -836,7 +837,7 @@ def test_task_export_is_for_editors_on_seb_exams(test_db, client, seb_required, 
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("seb_required, allowed", [(False, True), (True, False)])
+@pytest.mark.parametrize("seb_required, allowed", [(False, False), (True, False)])
 async def test_export_job_is_for_editors_on_seb_exams(
     async_test_db, async_test_client, seb_required, allowed
 ):
@@ -855,13 +856,13 @@ async def test_export_job_is_for_editors_on_seb_exams(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("seb_required, allowed", [(False, True), (True, False)])
+@pytest.mark.parametrize("seb_required, allowed", [(False, False), (True, False)])
 async def test_someone_elses_export_job_is_for_editors_on_seb_exams(
     async_test_db, async_test_client, seb_required, allowed
 ):
     """Polling or downloading a colleague's export follows the same rule as
-    creating one: a public CONTRIBUTOR visitor may on a normal project, not
-    on a Safe Exam Browser exam."""
+    creating one: for the project's admins, so a public CONTRIBUTOR visitor
+    may on no project."""
     from models import ExportJob
 
     db = async_test_db

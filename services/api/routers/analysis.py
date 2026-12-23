@@ -63,6 +63,7 @@ from models import AnalysisEstimate, AnalysisFrameHash, AnalysisLookupTable, Ana
 from project_models import Project
 from routers.projects.deps import ProjectAccess, require_project_access
 from services.project_access import (
+    can_export_project_data_async,
     can_read_all_task_content_async,
     check_project_accessible_async,
 )
@@ -356,7 +357,7 @@ async def start_analysis_run(
     project_id: str,
     request: Request,
     body: Dict[str, Any] = Body(...),
-    access: ProjectAccess = Depends(require_project_access(min_role="edit")),
+    access: ProjectAccess = Depends(require_project_access(min_role="admin")),
     db: AsyncSession = Depends(get_async_db),
 ):
     """Start an analysis run: ``{"spec": {...}, "name": "optional"}``."""
@@ -543,10 +544,12 @@ async def download_analysis_frame(
     principal = getattr(request.state, "principal", None)
     run = await load_run_for_read(db, current_user, analysis_run_id, principal)
     project = (await db.execute(select(Project).where(Project.id == run.project_id))).scalar_one()
-    if not await can_read_all_task_content_async(db, current_user, project):
+    # The frame is an export of the project's data: project admins only
+    # (can_export_project_data).
+    if not await can_export_project_data_async(db, current_user, project):
         raise HTTPException(
             status_code=403,
-            detail="The frame needs the ORG_ADMIN or CONTRIBUTOR role on the project",
+            detail="The frame needs admin rights on the project",
         )
     for other in AnalysisRun.input_projects(run.normalized_spec, project.id):
         await _content_project_or_403(db, current_user, other, "The frame reads project", principal)
@@ -597,7 +600,7 @@ async def start_frame_hash(
     project_id: str,
     request: Request,
     body: Dict[str, Any] = Body(...),
-    access: ProjectAccess = Depends(require_project_access(min_role="edit")),
+    access: ProjectAccess = Depends(require_project_access(min_role="admin")),
     db: AsyncSession = Depends(get_async_db),
 ):
     """Hash the frame a spec would analyse, without running the analysis:
@@ -694,7 +697,7 @@ def serialize_lookup(row: AnalysisLookupTable, *, rows: bool = False) -> Dict[st
 async def create_lookup_table(
     project_id: str,
     body: Dict[str, Any] = Body(...),
-    access: ProjectAccess = Depends(require_project_access(min_role="edit")),
+    access: ProjectAccess = Depends(require_project_access(min_role="admin")),
     db: AsyncSession = Depends(get_async_db),
 ):
     """Store ``{"name", "columns", "rows", "description"?}`` as the next

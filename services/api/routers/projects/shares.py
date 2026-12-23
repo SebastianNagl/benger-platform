@@ -370,7 +370,7 @@ def _display_name(user: User) -> str:
 async def _require_share_admin(db: AsyncSession, current_user, project: Project) -> None:
     """Org projects: only ORG_ADMINs may let outside people in (create /
     update / list / revoke links). Personal projects: the owner. Viewing links,
-    the roster and evicting stay on the edit tier."""
+    the roster and evicting need project admin rights (``min_role="admin"``)."""
     if not await check_user_can_manage_shares_async(db, current_user, project):
         raise HTTPException(
             status_code=403,
@@ -385,7 +385,7 @@ async def _require_share_admin(db: AsyncSession, current_user, project: Project)
 async def create_share(
     project_id: str,
     body: ShareCreate,
-    access: ProjectAccess = Depends(require_project_access(min_role="edit")),
+    access: ProjectAccess = Depends(require_project_access(min_role="admin")),
     current_user=Depends(require_user),
     db: AsyncSession = Depends(get_async_db),
 ):
@@ -421,7 +421,7 @@ async def create_share(
 @router.get("/{project_id}/shares")
 async def list_shares(
     project_id: str,
-    access: ProjectAccess = Depends(require_project_access(min_role="edit")),
+    access: ProjectAccess = Depends(require_project_access(min_role="admin")),
     db: AsyncSession = Depends(get_async_db),
 ):
     """List the project's share links (owner/editor)."""
@@ -457,7 +457,7 @@ async def update_share(
     project_id: str,
     share_id: str,
     body: ShareUpdate,
-    access: ProjectAccess = Depends(require_project_access(min_role="edit")),
+    access: ProjectAccess = Depends(require_project_access(min_role="admin")),
     current_user=Depends(require_user),
     db: AsyncSession = Depends(get_async_db),
 ):
@@ -502,7 +502,7 @@ async def update_share(
 async def revoke_share(
     project_id: str,
     share_id: str,
-    access: ProjectAccess = Depends(require_project_access(min_role="edit")),
+    access: ProjectAccess = Depends(require_project_access(min_role="admin")),
     current_user=Depends(require_user),
     db: AsyncSession = Depends(get_async_db),
 ):
@@ -518,7 +518,7 @@ async def revoke_share(
 @router.get("/{project_id}/shares/roster")
 async def get_roster(
     project_id: str,
-    access: ProjectAccess = Depends(require_project_access(min_role="edit")),
+    access: ProjectAccess = Depends(require_project_access(min_role="admin")),
     db: AsyncSession = Depends(get_async_db),
 ):
     """Invitee roster with attempts + best/last score (owner/editor).
@@ -570,7 +570,7 @@ async def get_roster(
 async def evict_member(
     project_id: str,
     user_id: str,
-    access: ProjectAccess = Depends(require_project_access(min_role="edit")),
+    access: ProjectAccess = Depends(require_project_access(min_role="admin")),
     db: AsyncSession = Depends(get_async_db),
 ):
     """Evict a member — removes ongoing participant access (owner/editor)."""

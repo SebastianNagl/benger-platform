@@ -139,16 +139,25 @@ async def test_async_private_non_owner_denied(async_test_db):
 
 
 @pytest.mark.asyncio
-async def test_async_org_contributor_can_edit(async_test_db):
+async def test_async_org_contributor_views_but_cannot_edit(async_test_db):
+    # Contributors contribute: they view the project, its admins edit it.
     owner = await _make_db_user(async_test_db)
     member = await _make_db_user(async_test_db)
+    admin = await _make_db_user(async_test_db)
     org = await _make_org(async_test_db)
     project = await _make_project(async_test_db, owner.id, org=org)
     await _add_membership(async_test_db, member.id, org.id, role="CONTRIBUTOR")
+    await _add_membership(async_test_db, admin.id, org.id, role="ORG_ADMIN")
     await async_test_db.commit()
 
     assert await auth_service.check_project_access_async(
+        _auth(member), project, Permission.PROJECT_VIEW, async_test_db,
+    ) is True
+    assert await auth_service.check_project_access_async(
         _auth(member), project, Permission.PROJECT_EDIT, async_test_db,
+    ) is False
+    assert await auth_service.check_project_access_async(
+        _auth(admin), project, Permission.PROJECT_EDIT, async_test_db,
     ) is True
 
 
@@ -194,12 +203,18 @@ async def test_async_legacy_member_matches_sync(async_test_db):
     member = await _make_db_user(async_test_db)
     org = await _make_org(async_test_db)
     project = await _make_project(async_test_db, owner.id, org=org)
-    await _add_membership(async_test_db, member.id, org.id, role="CONTRIBUTOR")
+    await _add_membership(async_test_db, member.id, org.id, role="ORG_ADMIN")
     await async_test_db.commit()
 
-    # Any active membership in a project org grants the role.
+    # Any active membership in a project org grants the role (ORG_ADMIN
+    # here, since editing administers the project).
     assert await auth_service.check_project_access_async(
         _auth(member), project, Permission.PROJECT_EDIT, async_test_db,
+    ) is True
+    assert await async_test_db.run_sync(
+        lambda s: auth_service.check_project_access(
+            _auth(member), project, Permission.PROJECT_EDIT, s
+        )
     ) is True
 
 

@@ -374,6 +374,7 @@ class TestAuthorizationLegacyOrgMembership:
 
         # Project not in any org
         db.query.return_value.filter.return_value.all.return_value = []
+        db.query.return_value.filter.return_value.first.return_value = None
 
         # Creator can view/edit/delete
         assert svc.check_project_access(user, project, Permission.PROJECT_VIEW, db) == True  # noqa: E712

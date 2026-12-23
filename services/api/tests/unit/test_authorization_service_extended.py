@@ -65,11 +65,12 @@ class TestCheckOrgRolePermission:
     def test_contributor_project_view(self):
         assert self.service._check_org_role_permission("contributor", Permission.PROJECT_VIEW)
 
-    def test_contributor_project_edit(self):
-        assert self.service._check_org_role_permission("contributor", Permission.PROJECT_EDIT)
+    # Contributors contribute: editing and creating projects administers.
+    def test_contributor_no_project_edit(self):
+        assert not self.service._check_org_role_permission("contributor", Permission.PROJECT_EDIT)
 
-    def test_contributor_project_create(self):
-        assert self.service._check_org_role_permission("contributor", Permission.PROJECT_CREATE)
+    def test_contributor_no_project_create(self):
+        assert not self.service._check_org_role_permission("contributor", Permission.PROJECT_CREATE)
 
     def test_contributor_no_project_delete(self):
         assert not self.service._check_org_role_permission("contributor", Permission.PROJECT_DELETE)
@@ -233,9 +234,11 @@ class TestCheckProjectAccessSimple:
         )
 
     def test_legacy_mode_creator_edit(self):
+        # A project no organization shares by hand: its creator administers.
         user = Mock(is_superadmin=False, id="user-1")
         project = Mock(deleted_at=None, is_private=False, id="proj-1", created_by="user-1")
         db = Mock()
+        db.query.return_value.filter.return_value.first.return_value = None
         assert self.service.check_project_access(
             user, project, Permission.PROJECT_EDIT, db
         )
@@ -244,6 +247,7 @@ class TestCheckProjectAccessSimple:
         user = Mock(is_superadmin=False, id="user-1")
         project = Mock(deleted_at=None, is_private=False, id="proj-1", created_by="user-1")
         db = Mock()
+        db.query.return_value.filter.return_value.first.return_value = None
         assert self.service.check_project_access(
             user, project, Permission.PROJECT_DELETE, db
         )

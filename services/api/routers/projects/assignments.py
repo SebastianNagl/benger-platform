@@ -29,7 +29,7 @@ from services.member_privacy import project_name_mask
 from services.project_access import (
     check_project_accessible_async,
     seb_request_allowed,
-    check_user_can_edit_project,
+    check_user_can_administer_project,
     get_project_access_tier,
 )
 
@@ -65,13 +65,13 @@ def assign_tasks(
         # on a hidden project.
         raise HTTPException(status_code=404, detail="Project not found")
 
-    # Assigning work to people manages the project: superadmin, creator, or
-    # a CONTRIBUTOR or higher of an attached org (best role over every
-    # eligible attachment; the group role decides on a grouped attachment).
-    # A public project's public_role=CONTRIBUTOR visitors are not members and
-    # may not assign.
-    if not check_user_can_edit_project(db, current_user, project_id):
-        raise HTTPException(status_code=403, detail="Only admins and contributors can assign tasks")
+    # Assigning work to people administers the project
+    # (check_user_can_administer_project: superadmin, an effective ORG_ADMIN
+    # - org admin or the Admin of an attachment's group - or the creator of
+    # a project no organization shares by hand). Contributors and a public
+    # project's public_role=CONTRIBUTOR visitors may not assign.
+    if not check_user_can_administer_project(db, current_user, project_id):
+        raise HTTPException(status_code=403, detail="Only project admins can assign tasks")
 
     task_ids = data.get("task_ids", [])
     user_ids = data.get("user_ids", [])
@@ -443,11 +443,11 @@ def remove_task_assignment(
     if task_in_project is None:
         raise HTTPException(status_code=404, detail="Assignment not found")
 
-    # Same gate as assigning: real project members (see assign_tasks).
-    if not check_user_can_edit_project(db, current_user, project_id):
+    # Same gate as assigning: project admins (see assign_tasks).
+    if not check_user_can_administer_project(db, current_user, project_id):
         raise HTTPException(
             status_code=403,
-            detail="Only admins and contributors can remove assignments",
+            detail="Only project admins can remove assignments",
         )
 
     # Store info for notification before deletion

@@ -3617,3 +3617,42 @@ and timed-out gradings and batch cells are retried.
     `pollImmediateEvaluation` stops polling a `slow` grading after the first
     poll and returns it still pending with the message
     `evaluation.api.slowLane` (the "grade received" notification follows).
+
+2.137 (2026-12-23): contributors contribute, admins administer. A CONTRIBUTOR
+reads an organization project in full (reference solutions included),
+annotates and grades it; everything else about the project is for its
+admins: superadmins, its effective ORG_ADMINs (org admins, the Admin of an
+attachment's group, ORG_ADMIN-level staff of an LMS-linked private exam) and
+its creator only where no organization shares it by hand (a private project,
+or one with only LMS-linking attachments).
+  - `services.project_access`: `check_user_can_administer_project` /
+    `check_user_can_administer_project_async` (by project id),
+    `user_administers_project` / `user_administers_project_async` (for a
+    loaded row), `creator_administers`, `creator_role_on_project`,
+    `project_has_manual_attachment(_async)`, `ADMIN_ROLES`,
+    `can_export_project_data(_async)` (data exports: the admin rule) and the
+    `ProjectRoles(role, can_edit, can_administer)` rows of
+    `resolve_project_roles_batch_async` (formerly 2-tuples).
+  - Unchanged in meaning: `check_user_can_edit_project(_async)` is the
+    contribute check (grading, full-content reads, the editor exemptions of
+    the windows and the SEB gate). Overlays switch their settings and setup
+    endpoints to the admin check themselves.
+  - `get_effective_project_role(_async)`: the creator is ORG_ADMIN only where
+    `creator_administers` holds; on an organization project they get their
+    attachment role, at least CONTRIBUTOR. `check_user_can_edit_task_data`
+    is the admin check.
+  - `require_project_access(min_role="admin")` in
+    `routers/projects/deps.py`; `auth_service` decides `PROJECT_EDIT`,
+    `PROJECT_DELETE` and `PROJECT_CREATE` with the admin check.
+  - `ProjectResponse.can_administer` next to `can_edit`; frontend
+    `Project.can_administer` and `canAdministerProject(user, project)` in
+    `@/utils/permissions`; `groupScope.PROJECT_CREATOR_ROLES` is ORG_ADMIN
+    only.
+  - Admin-only from now on: organization project creation (org-wide: org
+    ORG_ADMIN; in a group: its Admin), the project PATCH and visibility,
+    evaluation config, grading sheets, questionnaires, variant designs,
+    analysis runs, lookups and frame hashes, starting (and resuming or
+    retrying) generation and evaluation runs, imports, data exports and the
+    analysis frame download, task edits, metadata, bulk task writes and
+    archiving, assignments, share links and their roster, reports, and
+    withdrawing someone else's submission.

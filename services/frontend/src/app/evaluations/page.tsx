@@ -246,10 +246,10 @@ export default function EvaluationDashboard() {
     </>
   )
 
-  // Starting a run follows the backend's edit decision (the API's rule):
-  // viewers without edit rights see the results but no run controls.
+  // Starting a run follows the backend's admin decision (the API's rule):
+  // contributors and other viewers see the results but no run controls.
   const canRun =
-    Boolean(user?.is_superadmin) || selectedProject?.can_edit === true
+    Boolean(user?.is_superadmin) || selectedProject?.can_administer === true
 
   return (
     <ResponsiveContainer size="full" className="pt-8 pb-10">

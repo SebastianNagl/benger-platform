@@ -3,22 +3,22 @@
 A project with ``is_public=True`` is READABLE by every signed-in user
 (``check_project_accessible``), and ``public_role`` says what a non-member
 visitor may do on top of reading: ``ANNOTATOR`` = annotate only,
-``CONTRIBUTOR`` = the documented contribute tier (generate / evaluate / import
-/ export). Several WRITE and unblinded bulk-READ paths used to gate on the read
+``CONTRIBUTOR`` = the contribute tier (read the full data, annotate). Starting
+runs, importing, exporting and every setting administer the project and are
+for its admins only (``check_user_can_administer_project``). Several WRITE and unblinded bulk-READ paths used to gate on the read
 check alone, so any signed-in stranger could mutate a public project or dump
 its reference solutions. These tests pin the tightened gates:
 
 * ``PUT /api/evaluations/projects/{id}/evaluation-config`` — edit rights
   (``Permission.PROJECT_EDIT``, identical to ``PUT .../generation-config``):
   public visitors of either role 403, creator / org editors keep it.
-* ``POST /api/evaluations/run`` — an effective role of CONTRIBUTOR or higher
-  (creator, superadmin, org admins and contributors, public CONTRIBUTOR
-  visitors). ANNOTATORs 403, org members and public visitors alike.
-* ``PATCH /api/projects/tasks/{id}/metadata`` + ``bulk-metadata`` — real
-  project members only (``check_user_can_edit_project``): public visitors of
-  either role 403.
-* ``POST /api/projects/{id}/exports`` + ``POST .../tasks/bulk-export`` — write
-  tier, i.e. exactly the roles that already see unblinded ``task.data``.
+* ``POST /api/evaluations/run`` — admin rights (creator of a project no org
+  shares, superadmin, org admins). Contributors, annotators and public
+  visitors 403.
+* ``PATCH /api/projects/tasks/{id}/metadata`` + ``bulk-metadata`` — admin
+  rights: org contributors and public visitors of either role 403.
+* ``POST /api/projects/{id}/exports`` + ``POST .../tasks/bulk-export`` — admin
+  rights (``can_export_project_data``).
 
 Two lanes: the evaluation-config PUT, ``/run`` and ``bulk-export`` handlers are
 sync (``Depends(get_db)``) and use ``client``/``test_db``; the metadata and
@@ -195,12 +195,12 @@ class TestEvaluationConfigPut:
         # deep-merge contract untouched: sibling key survives
         assert stored["selected_methods"] == {"answer": {"automated": ["bleu"]}}
 
-    @pytest.mark.parametrize("role", ["ORG_ADMIN", "CONTRIBUTOR"])
-    def test_org_editor_keeps_editing(self, client, test_db, role):
+    @pytest.mark.parametrize("role, status", [("ORG_ADMIN", 200), ("CONTRIBUTOR", 403)])
+    def test_org_admin_keeps_editing_contributor_403(self, client, test_db, role, status):
         _owner, member, p = _seed_org_member_sync(test_db, role)
         with _as_user(member):
             r = client.put(self.URL.format(p.id), json=EVAL_CONFIG_BODY)
-        assert r.status_code == 200, r.text
+        assert r.status_code == status, r.text
 
     def test_org_annotator_403(self, client, test_db):
         _owner, member, p = _seed_org_member_sync(test_db, "ANNOTATOR")
@@ -227,13 +227,13 @@ class TestEvaluationRun:
         with _as_user(stranger):
             r = self._post(client, p)
         assert r.status_code == 403, r.text
-        assert "contributors or admins" in r.json()["detail"]
+        assert "project admins" in r.json()["detail"]
 
-    def test_public_contributor_visitor_keeps_documented_right(self, client, test_db):
+    def test_public_contributor_visitor_403(self, client, test_db):
         _owner, stranger, p, _t = _seed_sync(test_db, public_role="CONTRIBUTOR")
         with _as_user(stranger):
             r = self._post(client, p)
-        assert r.status_code == 400, r.text
+        assert r.status_code == 403, r.text
 
     def test_creator_and_superadmin_pass_gate(self, client, test_db):
         owner, _stranger, p, _t = _seed_sync(test_db, public_role="ANNOTATOR")
@@ -245,12 +245,12 @@ class TestEvaluationRun:
                 r = self._post(client, p)
             assert r.status_code == 400, (u.id, r.text)
 
-    @pytest.mark.parametrize("role", ["ORG_ADMIN", "CONTRIBUTOR"])
-    def test_org_contributors_and_admins_pass_gate(self, client, test_db, role):
+    @pytest.mark.parametrize("role, status", [("ORG_ADMIN", 400), ("CONTRIBUTOR", 403)])
+    def test_org_admins_pass_gate_contributors_403(self, client, test_db, role, status):
         _owner, member, p = _seed_org_member_sync(test_db, role)
         with _as_user(member):
             r = self._post(client, p)
-        assert r.status_code == 400, r.text
+        assert r.status_code == status, r.text
 
     def test_org_annotator_403(self, client, test_db):
         # Same rule as the app: annotators see results but start no runs (a
@@ -278,12 +278,12 @@ class TestBulkExport:
         assert r.status_code == 403, r.text
         assert SECRET not in r.text
 
-    def test_public_contributor_visitor_exports_full_data(self, client, test_db):
+    def test_public_contributor_visitor_403_no_reference_leak(self, client, test_db):
         _owner, stranger, p, t = _seed_sync(test_db, public_role="CONTRIBUTOR")
         with _as_user(stranger):
             r = client.post(self.URL.format(p.id), json={"format": "json", "task_ids": [t.id]})
-        assert r.status_code == 200, r.text
-        assert SECRET in r.text
+        assert r.status_code == 403, r.text
+        assert SECRET not in r.text
 
     def test_creator_exports(self, client, test_db):
         owner, _stranger, p, t = _seed_sync(test_db, public_role="ANNOTATOR")
@@ -292,11 +292,16 @@ class TestBulkExport:
         assert r.status_code == 200, r.text
         assert SECRET in r.text
 
-    def test_org_contributor_exports_org_annotator_blocked(self, client, test_db):
-        _owner, contrib, p = _seed_org_member_sync(test_db, "CONTRIBUTOR")
-        with _as_user(contrib):
+    def test_org_admin_exports_contributor_and_annotator_blocked(self, client, test_db):
+        _owner, admin, p = _seed_org_member_sync(test_db, "ORG_ADMIN")
+        with _as_user(admin):
             r = client.post(self.URL.format(p.id), json={"format": "json"})
         assert r.status_code == 200, r.text
+        _owner3, contrib, p3 = _seed_org_member_sync(test_db, "CONTRIBUTOR")
+        with _as_user(contrib):
+            r = client.post(self.URL.format(p3.id), json={"format": "json"})
+        assert r.status_code == 403, r.text
+        assert SECRET not in r.text
         _owner2, annot, p2 = _seed_org_member_sync(test_db, "ANNOTATOR")
         with _as_user(annot):
             r = client.post(self.URL.format(p2.id), json={"format": "json"})
@@ -368,7 +373,7 @@ class TestTaskMetadataPatch:
         for tid in task_ids:
             assert await _meta(db, tid) == {"tag": "orig"}
 
-    async def test_org_contributor_keeps_editing(self, async_test_client, async_test_db):
+    async def test_org_contributor_403(self, async_test_client, async_test_db):
         db = async_test_db
         owner, member = _new_user(), _new_user()
         org = _new_org()
@@ -389,8 +394,8 @@ class TestTaskMetadataPatch:
         await db.commit()
         with _as_user(member):
             r = await async_test_client.patch(self.SINGLE.format(task_id), json={"extra": 1})
-        assert r.status_code == 200, r.text
-        assert await _meta(db, task_id) == {"tag": "orig", "extra": 1}
+        assert r.status_code == 403, r.text
+        assert await _meta(db, task_id) == {"tag": "orig"}
 
     async def test_creator_keeps_working(self, async_test_client, async_test_db):
         db = async_test_db
@@ -428,12 +433,12 @@ class TestExportJobCreate:
         assert r.status_code == 403, r.text
         mock_send.assert_not_called()
 
-    async def test_public_contributor_visitor_202(self, async_test_client, async_test_db):
+    async def test_public_contributor_visitor_403(self, async_test_client, async_test_db):
         _owner, stranger, p, _task_ids = await _seed_async(async_test_db, public_role="CONTRIBUTOR")
         with _as_user(stranger), self._worker_stubbed() as mock_send:
             r = await async_test_client.post(self.URL.format(p.id))
-        assert r.status_code == 202, r.text
-        mock_send.assert_called_once()
+        assert r.status_code == 403, r.text
+        mock_send.assert_not_called()
 
     async def test_creator_202(self, async_test_client, async_test_db):
         owner, _stranger, p, _task_ids = await _seed_async(async_test_db, public_role="ANNOTATOR")

@@ -332,14 +332,14 @@ p-value; `family` and `p_adjusted` are its first family.
 
 | Route | Who | What |
 |---|---|---|
-| `POST /api/projects/{project_id}/analysis-runs` | edit rights | start a run: `{"spec": {...}, "name": "optional"}` (202) |
+| `POST /api/projects/{project_id}/analysis-runs` | admin rights | start a run: `{"spec": {...}, "name": "optional"}` (202) |
 | `GET /api/projects/{project_id}/analysis-runs` | project members | the runs, newest first (without those reading an input project the viewer may not read) |
 | `GET /api/analysis-runs/{analysis_run_id}` | project members (and of every input project) | the run: normalized spec and hash, frame hash and counts, engine and library versions, lockfile hash, the identity and validation of every code measure (`codes`), per-fit summaries, warnings, timings |
 | `GET /api/analysis-runs/{analysis_run_id}/estimates` | project members (and of every input project) | the estimates in engine order, each with its row `id` (what a compliance finding's `analysis_estimate_id` cites; the v1 route leaves it out) |
-| `GET /api/analysis-runs/{analysis_run_id}/frame` | ORG_ADMIN, CONTRIBUTOR (on every input project) | the Parquet snapshot (short-lived URL) |
-| `POST /api/projects/{project_id}/analysis-frame-hashes` | edit rights | hash the frame of a spec without running it: `{"spec": {...}}` (202) |
+| `GET /api/analysis-runs/{analysis_run_id}/frame` | admin rights on the run's project, full content access on every other input project | the Parquet snapshot (short-lived URL) |
+| `POST /api/projects/{project_id}/analysis-frame-hashes` | admin rights | hash the frame of a spec without running it: `{"spec": {...}}` (202) |
 | `GET /api/projects/{project_id}/analysis-frame-hashes/{id}` | project members (and of every input project) | the request: `status`, and once `completed` the `frame_hash`, row count, frame counts, resolved inputs and code identities |
-| `POST /api/projects/{project_id}/analysis-lookups` | edit rights | store the next version of a lookup table (201) |
+| `POST /api/projects/{project_id}/analysis-lookups` | admin rights | store the next version of a lookup table (201) |
 | `GET /api/projects/{project_id}/analysis-lookups` | project members | the tables without rows, by name and newest version first (`?name=`) |
 | `GET /api/projects/{project_id}/analysis-lookups/{name}/versions/{version}` | project members | one version with its rows |
 
@@ -393,8 +393,8 @@ The dashboard's older keys `projects_with_generations` and
 
 Analyses are configured and started where evaluations are: the project
 page's **Evaluation Configuration** card has an **Analyses** part for the
-CONTRIBUTOR and ORG_ADMIN roles (the roles that may start runs, save plans
-and freeze designs). It holds:
+project's admins (the people who may start runs, save plans and freeze
+designs). It holds:
 
 - **Variant designs**: every design of the project with its status (draft or
   frozen), version, units, cells and tasks (the distinct units, distinct

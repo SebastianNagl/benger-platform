@@ -142,7 +142,7 @@
     },
     "org-roles": {
       "title": "Which roles exist in an organization and what can they do?",
-      "summary": "Three roles: **Admin** manages the organization, invites and sees everything. **Contributor** creates projects, imports data, starts generation and evaluation. **Annotator** annotates assigned or open tasks and solves exams. Every member has one role in the organization and, in each of their groups, a separate role in the group.",
+      "summary": "Three roles: **Admin** manages the organization, invites and sees everything. **Contributor** reads the projects in full (reference solutions included), annotates and grades; creating projects, settings, imports, exports and starting generation and evaluation stay with admins. **Annotator** annotates assigned or open tasks and solves exams. Every member has one role in the organization and, in each of their groups, a separate role in the group.",
       "steps": [
         "**Admin**: members and roles, groups, the organization’s API keys, invitations, project visibility and [learning platform connections](/how-to#lti-manage) (Moodle, ILIAS). Sees the real names of the people on the organization’s own connections. Bypasses assignments and access windows. Group admins manage their group’s connections.",
         "**Contributor**: everything around projects and data (import, export, generation, evaluation, reports), but no member management. Also sees and grades other people’s private exams that are linked to a learning platform of the organization. People from a learning platform appear in lists under their pseudonym, except on exams the contributor may grade.",
@@ -427,7 +427,7 @@
       ],
       "pitfalls": [
         "CSV is split on the comma, plainly. **Commas or line breaks inside cells tear the row apart.** Use JSON for running text.",
-        "Only contributors and admins may import. Annotators do not see the data page.",
+        "Only admins may import. Contributors see the data page but do not import, export or change tasks; annotators do not see it.",
         "The import creates new tasks, it does not update existing ones. Importing the same file twice doubles the tasks."
       ],
       "keywords": [
@@ -473,7 +473,7 @@
       ],
       "pitfalls": [
         "An imported project is a copy with new IDs. Users and organizations are not copied, you set the visibility anew.",
-        "In the organization you import into you need the **Contributor** or **Admin** role. **Private** makes the copy visible only to you.",
+        "In the organization you import into you need the **Admin** role. **Private** makes the copy visible only to you.",
         "**Merge results** only adds generations and evaluations to tasks the project already has. If the file's tasks are not this project's, nothing is imported; import such a file as a new project instead.",
         "**Import project** only accepts project exports. Import a task export from *Project data* on the *Project data* page of an existing project.",
         "*Unsupported file format version* means the file comes from an older or foreign version. Export it again from the current platform.",
@@ -1457,7 +1457,7 @@
         "You may request at most 200 import upload links in 24 hours, for both upload routes together. Another request answers `429 upload_url_limit_exceeded`; `Retry-After` says when the next one is free.",
         "A merge only adds results. It creates no tasks: if the file's tasks are not those of the project, the job fails with `merge_task_mismatch` and imports nothing.",
         "A model id of the file that exists neither here nor in `model_id_map` stops the merge with `merge_unknown_models`. A target in `model_id_map` that does not exist is refused at once with `unknown_model_id_map_target`.",
-        "The export contains reference solutions, so it needs the **Contributor** or **Admin** role and a key with `exports:read` and `tasks:read_reference`. Importing and merging need edit rights on the target project and a key with `projects:write` and `tasks:write`. The preset **Full API for research pipelines** has all four.",
+        "The export contains reference solutions, so it needs the **Admin** role and a key with `exports:read` and `tasks:read_reference`. Importing and merging need edit rights on the target project and a key with `projects:write` and `tasks:write`. The preset **Full API for research pipelines** has all four.",
         "A finished export can be downloaded for seven days, until the `expires_at` of its job. After that the download answers 410 and you export again."
       ],
       "keywords": [

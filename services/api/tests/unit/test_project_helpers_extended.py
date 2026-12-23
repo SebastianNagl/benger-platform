@@ -356,6 +356,8 @@ class TestPublicProjectHelpers:
         from services.project_access import get_effective_project_role
 
         db = MagicMock()
+        # No organization shares the project by hand: its creator runs it.
+        db.query.return_value.filter.return_value.first.return_value = None
         project = Mock(
                 deleted_at=None,
             id="proj-1",

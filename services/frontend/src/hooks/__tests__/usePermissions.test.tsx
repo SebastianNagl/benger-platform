@@ -185,12 +185,13 @@ describe('usePermissions', () => {
   describe('CONTRIBUTOR', () => {
     beforeEach(() => setUser(makeUser({ role: 'CONTRIBUTOR' })))
 
-    it('can create + access data + start generation', () => {
+    it('can create (a private project) + access data, cannot start generation', () => {
       const { result } = renderHook(() => usePermissions())
       const p = result.current
       expect(p.canCreateProjects()).toBe(true)
       expect(p.canAccessProjectData()).toBe(true)
-      expect(p.canStartGeneration()).toBe(true)
+      // Starting runs administers a project: contributors only contribute.
+      expect(p.canStartGeneration()).toBe(false)
     })
 
     it('cannot edit task data without an ORG_ADMIN-effective project', () => {
@@ -283,7 +284,7 @@ describe('usePermissions', () => {
       ).toBe(true)
     })
 
-    it('canStartGeneration: public CONTRIBUTOR fallback grants generation', () => {
+    it('canStartGeneration: a public CONTRIBUTOR visitor does not start generation', () => {
       setUser(makeUser({ id: 'visitor', role: 'ANNOTATOR' }))
       const { result } = renderHook(() => usePermissions())
       expect(
@@ -294,7 +295,7 @@ describe('usePermissions', () => {
             public_role: 'CONTRIBUTOR',
           }),
         ),
-      ).toBe(true)
+      ).toBe(false)
     })
 
     it('canMakeProjectPublic: only the creator (non-superadmin) qualifies', () => {

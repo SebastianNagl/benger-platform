@@ -18,8 +18,9 @@ neither behavior nor the HTTP contract.
 
 Authorization semantics are intentionally unchanged: this dependency only calls
 the canonical ``check_project_accessible`` (and, when ``min_role="edit"``,
-``check_user_can_edit_project``) that already live in ``helpers.py``. It adds no
-new policy of its own.
+``check_user_can_edit_project``; when ``min_role="admin"``,
+``check_user_can_administer_project``) that live in
+``services/project_access.py``. It adds no new policy of its own.
 
 Adoption note: several existing project endpoints have unit tests that patch the
 authorization helpers on the *handler's own module* (e.g.
@@ -41,9 +42,13 @@ from project_models import Project
 
 from services.project_access import (
     check_project_accessible_async,
+    check_user_can_administer_project_async,
     check_user_can_edit_project_async,
     get_project_access_tier_async,
 )
+
+#: The ``min_role`` levels above plain read access.
+_STAFF_LEVELS = ("edit", "admin")
 
 
 class ProjectAccess:
@@ -79,8 +84,11 @@ def require_project_access(
     Args:
         min_role: ``"view"`` (default) checks read access via
             ``check_project_accessible``; ``"edit"`` additionally requires
-            ``check_user_can_edit_project``. Both decide from every active
-            org membership.
+            the contribute check ``check_user_can_edit_project`` (staff who
+            read everything and grade); ``"admin"`` instead requires
+            ``check_user_can_administer_project`` (settings, setup, members,
+            runs: never a CONTRIBUTOR on an organization project). All
+            decide from every active org membership.
         not_found_detail: Detail message for the 404 when the project is absent.
         access_denied_detail: Detail message for the 403 on failed read access.
         edit_denied_detail: Detail message for the 403 on failed edit access.
@@ -90,7 +98,8 @@ def require_project_access(
             for solver endpoints — and users with an own non-cancelled
             annotation pass with ``tier == "attempted"`` (read-only; the
             handler scopes to their own tasks and refuses writes via
-            ``require_write_tier``). Never combined with ``min_role="edit"``.
+            ``require_write_tier``). Never combined with ``min_role="edit"``
+            or ``"admin"``.
 
     Returns:
         A dependency callable yielding a :class:`ProjectAccess`. It raises
@@ -112,7 +121,7 @@ def require_project_access(
             raise HTTPException(status_code=404, detail=not_found_detail)
 
         tier = "full"
-        if allow_participant and min_role != "edit":
+        if allow_participant and min_role not in _STAFF_LEVELS:
             tier = await get_project_access_tier_async(
                 db, current_user, project_id, project=project
             )
@@ -124,6 +133,10 @@ def require_project_access(
             raise HTTPException(status_code=403, detail=access_denied_detail)
 
         if min_role == "edit" and not await check_user_can_edit_project_async(
+            db, current_user, project_id
+        ):
+            raise HTTPException(status_code=403, detail=edit_denied_detail)
+        if min_role == "admin" and not await check_user_can_administer_project_async(
             db, current_user, project_id
         ):
             raise HTTPException(status_code=403, detail=edit_denied_detail)

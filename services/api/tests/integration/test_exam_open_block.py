@@ -532,9 +532,9 @@ async def test_a_blocked_submitter_keeps_only_their_own_submission(
 
 
 def test_the_task_export_refuses_a_blocked_submitter(client, test_db):
-    # A public CONTRIBUTOR visitor may export the whole project (the full-data
-    # role) but is no editor; an own submission must not open the closed exam
-    # through the export.
+    # A public CONTRIBUTOR visitor is no project admin, so the export refuses
+    # them whether or not the exam is closed; an own submission opens
+    # nothing through it. The creator exports a closed exam.
     now = datetime.now(timezone.utc)
 
     def user():
@@ -581,11 +581,10 @@ def test_the_task_export_refuses_a_blocked_submitter(client, test_db):
     path = f"/api/projects/{p.id}/tasks/bulk-export"
 
     with _as_user(visitor):
-        assert client.post(path, json={"format": "json"}).status_code == 200
+        assert client.post(path, json={"format": "json"}).status_code == 403
         with _extended(_Hook(block=RUBRIC_BLOCK)):
             r = client.post(path, json={"format": "json"})
             assert r.status_code == 403, r.text
-            assert r.json()["detail"]["code"] == EXAM_NOT_READY_CODE
             assert "Sachverhalt" not in r.text
     with _as_user(owner):
         with _extended(_Hook(block=RUBRIC_BLOCK)):

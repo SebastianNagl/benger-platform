@@ -1,12 +1,12 @@
-"""The bulk exports honour the timed read window like the single export.
+"""The bulk exports follow the single export's gates.
 
-``POST /api/projects/{id}/exports`` refuses a non-editor (for example a
-public CONTRIBUTOR visitor) while the project's window has not opened yet
-(``enforce_project_read_window``). The three bulk exports dump the same task
-data, so they must apply the same gate: ``/bulk-export`` and
-``/bulk-export-full`` leave such a project out (they skip every project the
-caller may not export), ``/{id}/tasks/bulk-export`` answers 403. Editors and
-open or closed windows are unaffected.
+Exporting a project's data administers it (``can_export_project_data``), so
+a public CONTRIBUTOR visitor exports nothing, whatever the project's timed
+read window says: ``/bulk-export`` and ``/bulk-export-full`` leave such a
+project out (they skip every project the caller may not export),
+``/{id}/tasks/bulk-export`` answers 403. The creator, who administers the
+project, exports it also before the window opens (editors are exempt from
+the window).
 """
 
 import io
@@ -120,12 +120,12 @@ class TestBulkExportWindow:
         assert ids == []
         assert SECRET not in text
 
-    def test_visitor_exports_once_window_is_open(self, client, test_db):
+    def test_visitor_skipped_once_window_is_open(self, client, test_db):
         _owner, visitor, p = _seed(test_db, window="open")
         with _as_user(visitor):
             ids, text = _bulk_export_ids(client, p.id)
-        assert ids == [p.id]
-        assert SECRET in text
+        assert ids == []
+        assert SECRET not in text
 
     def test_creator_exports_before_window_opens(self, client, test_db):
         owner, _visitor, p = _seed(test_db, window="upcoming")
@@ -145,9 +145,16 @@ class TestBulkExportFullWindow:
         assert r.status_code == 404, r.text
         assert SECRET not in r.text
 
-    def test_visitor_exports_without_window(self, client, test_db):
+    def test_visitor_gets_nothing_without_window(self, client, test_db):
         _owner, visitor, p = _seed(test_db, window=None)
         with _as_user(visitor):
+            r = client.post(self.URL, json={"project_ids": [p.id]})
+        assert r.status_code == 404, r.text
+        assert SECRET not in r.text
+
+    def test_creator_exports_without_window(self, client, test_db):
+        owner, _visitor, p = _seed(test_db, window=None)
+        with _as_user(owner):
             r = client.post(self.URL, json={"project_ids": [p.id]})
         assert r.status_code == 200, r.text
         with zipfile.ZipFile(io.BytesIO(r.content)) as z:
@@ -171,17 +178,16 @@ class TestTaskBulkExportWindow:
                 self.URL.format(p.id), json={"format": "json", "task_ids": [f"task-{p.id}"]}
             )
         assert r.status_code == 403, r.text
-        assert r.json()["detail"]["code"] == "project_window_upcoming"
         assert SECRET not in r.text
 
-    def test_visitor_exports_once_window_is_open(self, client, test_db):
+    def test_visitor_403_once_window_is_open(self, client, test_db):
         _owner, visitor, p = _seed(test_db, window="open")
         with _as_user(visitor):
             r = client.post(
                 self.URL.format(p.id), json={"format": "json", "task_ids": [f"task-{p.id}"]}
             )
-        assert r.status_code == 200, r.text
-        assert SECRET in r.text
+        assert r.status_code == 403, r.text
+        assert SECRET not in r.text
 
     def test_creator_exports_before_window_opens(self, client, test_db):
         owner, _visitor, p = _seed(test_db, window="upcoming")

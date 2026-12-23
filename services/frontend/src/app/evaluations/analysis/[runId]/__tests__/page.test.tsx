@@ -88,6 +88,8 @@ function project(effectiveRole: string | null, canEdit = true) {
     title: 'Variants',
     effective_role: effectiveRole,
     can_edit: canEdit,
+    // Starting runs and downloading frames administer the project.
+    can_administer: canEdit && effectiveRole === 'ORG_ADMIN',
   }
 }
 
@@ -292,6 +294,7 @@ describe('AnalysisRunPage', () => {
   })
 
   it('downloads the frame through a short-lived URL', async () => {
+    mockGetProject.mockResolvedValue(project('ORG_ADMIN'))
     const user = userEvent.setup()
     const assign = jest
       .spyOn(window.location, 'assign')
@@ -311,14 +314,17 @@ describe('AnalysisRunPage', () => {
     )
   })
 
-  it('hides the frame download from roles the API refuses it to', async () => {
-    mockGetProject.mockResolvedValue(project('ANNOTATOR'))
-    render(<AnalysisRunPage />)
-    await screen.findByTestId('estimates-table')
-    await waitFor(() => expect(mockGetProject).toHaveBeenCalled())
-    expect(screen.getByText('Variants')).toBeInTheDocument()
-    expect(screen.queryByTestId('analysis-frame-download')).toBeNull()
-  })
+  it.each(['ANNOTATOR', 'CONTRIBUTOR'])(
+    'hides the frame download from the %s role, which the API refuses it to',
+    async (role) => {
+      mockGetProject.mockResolvedValue(project(role))
+      render(<AnalysisRunPage />)
+      await screen.findByTestId('estimates-table')
+      await waitFor(() => expect(mockGetProject).toHaveBeenCalled())
+      expect(screen.getByText('Variants')).toBeInTheDocument()
+      expect(screen.queryByTestId('analysis-frame-download')).toBeNull()
+    },
+  )
 
   it('offers the frame download to an org admin and a superadmin', async () => {
     mockGetProject.mockResolvedValue(project('ORG_ADMIN'))
@@ -336,7 +342,7 @@ describe('AnalysisRunPage', () => {
     ).toBeInTheDocument()
   })
 
-  it('offers a new run from this spec only to editors and superadmins', async () => {
+  it('offers a new run from this spec only to project admins and superadmins', async () => {
     const reuse = { name: 'New run from this spec' }
     // The link depends on the run and then the project loading; wait for
     // both (the project title in the breadcrumb) before asserting it.
@@ -355,6 +361,11 @@ describe('AnalysisRunPage', () => {
     first.unmount()
 
     mockGetProject.mockResolvedValue(project('CONTRIBUTOR', true))
+    const contributor = await renderLoaded()
+    expect(screen.queryByRole('link', reuse)).toBeNull()
+    contributor.unmount()
+
+    mockGetProject.mockResolvedValue(project('ORG_ADMIN', true))
     const second = await renderLoaded()
     expect(screen.getByRole('link', reuse)).toHaveAttribute(
       'href',
@@ -369,12 +380,13 @@ describe('AnalysisRunPage', () => {
   })
 
   it('explains a refused frame download', async () => {
+    mockGetProject.mockResolvedValue(project('ORG_ADMIN'))
     const user = userEvent.setup()
     mockGetFrameDownload.mockRejectedValue(httpError(403))
     render(<AnalysisRunPage />)
     await user.click(await screen.findByTestId('analysis-frame-download'))
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Downloading the frame needs the org admin or contributor role',
+      'Downloading the frame needs admin rights',
     )
   })
 

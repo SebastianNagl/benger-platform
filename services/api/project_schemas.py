@@ -518,9 +518,13 @@ class ProjectResponse(ProjectBase):
     participant_via: Optional[str] = None  # share | entitlement | org_exam
     effective_role: Optional[str] = None  # ORG_ADMIN | CONTRIBUTOR | ANNOTATOR
     can_manage_shares: bool = False
-    # The backend's own edit decision (check_user_can_edit_project) for the
-    # caller, so the UI gates per project and never on the selected org.
+    # The backend's own edit decision (check_user_can_edit_project, the
+    # contribute check: staff who read everything and grade) for the caller,
+    # so the UI gates per project and never on the selected org.
     can_edit: bool = False
+    # The backend's admin decision (check_user_can_administer_project):
+    # settings, setup, members, imports, exports, runs and deletion.
+    can_administer: bool = False
     # Who the caller reviews submissions as (services.peer_review):
     # "staff", "peer" (peer review on and the caller a participant) or None.
     # Set on single-project responses only.

@@ -194,7 +194,7 @@ async def create_variant_design(
     project_id: str,
     body: VariantDesignCreate,
     db: AsyncSession = Depends(get_async_db),
-    access: ProjectAccess = Depends(require_project_access(min_role="edit")),
+    access: ProjectAccess = Depends(require_project_access(min_role="admin")),
 ):
     """Create a draft design. 422 with ``problems`` when key or spec is invalid."""
     return await _create(db, project_id, str(access.user.id), body.key, body.spec, body.provenance)
@@ -205,7 +205,7 @@ async def import_variant_design(
     project_id: str,
     body: VariantDesignImport,
     db: AsyncSession = Depends(get_async_db),
-    access: ProjectAccess = Depends(require_project_access(min_role="edit")),
+    access: ProjectAccess = Depends(require_project_access(min_role="admin")),
 ):
     """Create a draft from an export document. A frozen export arrives as a
     draft: its tasks come with a project or task import, which freezes it
@@ -259,7 +259,7 @@ async def update_variant_design(
     key: str,
     body: VariantDesignUpdate,
     db: AsyncSession = Depends(get_async_db),
-    access: ProjectAccess = Depends(require_project_access(min_role="edit")),
+    access: ProjectAccess = Depends(require_project_access(min_role="admin")),
 ):
     """Replace the spec of a draft (the version goes up by one). 409 on a
     frozen design or a version mismatch; 422 when the spec is invalid or a
@@ -287,7 +287,7 @@ async def delete_variant_design(
     project_id: str,
     key: str,
     db: AsyncSession = Depends(get_async_db),
-    access: ProjectAccess = Depends(require_project_access(min_role="edit")),
+    access: ProjectAccess = Depends(require_project_access(min_role="admin")),
 ):
     """Delete a draft that no task names. A frozen design is kept for good."""
     row = await _load(db, project_id, key)
@@ -334,7 +334,7 @@ async def freeze_variant_design(
     project_id: str,
     key: str,
     db: AsyncSession = Depends(get_async_db),
-    access: ProjectAccess = Depends(require_project_access(min_role="edit")),
+    access: ProjectAccess = Depends(require_project_access(min_role="admin")),
 ):
     """Freeze the design when every check passes: records the content hash
     and makes the tasks' ``data`` and ``meta.benger_variant`` read-only (409 on any

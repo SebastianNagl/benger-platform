@@ -295,14 +295,13 @@ async def patch_task(
     current_user: AuthUser = Depends(require_user),
     db: AsyncSession = Depends(get_async_db),
     _access: ProjectAccess = Depends(
-        require_project_access(min_role="edit", edit_denied_detail="Permission denied")
+        require_project_access(min_role="admin", edit_denied_detail="Permission denied")
     ),
 ):
     """Set a task's title and its schedule.
 
-    The title belongs to the project, like task metadata, so the edit gate is
-    the project one (creator, superadmin, CONTRIBUTOR or higher of an
-    attached org), not the stricter task-data one. It is not task content:
+    The title belongs to the project, like task metadata, so the gate is the
+    project admin one (``check_user_can_administer_project``). It is not task content:
     the change leaves ``data`` and ``meta`` alone, so it also works on a task
     of a frozen variant design.
 
@@ -360,7 +359,7 @@ async def bulk_delete_tasks(
     current_user: AuthUser = Depends(require_user),
     db: AsyncSession = Depends(get_async_db),
     _access: ProjectAccess = Depends(
-        require_project_access(min_role="edit", edit_denied_detail="Permission denied")
+        require_project_access(min_role="admin", edit_denied_detail="Permission denied")
     ),
 ):
     """Bulk delete tasks in a project"""
@@ -472,20 +471,15 @@ async def bulk_archive_tasks(
     data: dict,
     current_user: AuthUser = Depends(require_user),
     db: AsyncSession = Depends(get_async_db),
-    access: ProjectAccess = Depends(require_project_access()),
+    # Archiving tasks administers the project (404 "Project not found" / 403
+    # "Access denied" / 403 "Permission denied").
+    access: ProjectAccess = Depends(
+        require_project_access(min_role="admin", edit_denied_detail="Permission denied")
+    ),
 ):
     """Bulk archive tasks in a project"""
 
     task_ids = data.get("task_ids", [])
-
-    # Project existence + read access enforced by require_project_access
-    # (404 "Project not found" / 403 "Access denied").
-    project = access.project
-
-    # Check permission (custom: creator or superadmin only — narrower than the
-    # dependency's min_role="edit", so it stays inline).
-    if project.created_by != current_user.id and not current_user.is_superadmin:
-        raise HTTPException(status_code=403, detail="Permission denied")
 
     archived_count = 0
 

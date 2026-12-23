@@ -8,8 +8,8 @@
  * page shares. A started run opens in the evaluations page's Analyses view,
  * which follows it until it completes.
  *
- * The host shows it to the CONTRIBUTOR and ORG_ADMIN roles only (the roles
- * the API lets start runs, save plans and freeze designs).
+ * The host shows it to the project's admins only (the API lets only them
+ * start runs, save plans and freeze designs).
  */
 
 import { AnalysisPlansPanel } from '@/components/analysis/AnalysisPlansPanel'

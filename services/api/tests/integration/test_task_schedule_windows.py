@@ -635,10 +635,11 @@ async def test_guards_without_task_windows_keep_the_project_rule(async_test_db):
 
 
 @pytest.mark.integration
-def test_evaluation_run_checks_only_the_tasks_it_names(client, test_db):
-    """A public CONTRIBUTOR visitor passes the launch gate without being an
-    editor, so the window guard applies: a run over the whole project is
-    refused while one task is closed, a run naming only the open task is not."""
+def test_evaluation_run_is_for_admins_who_are_exempt_from_task_windows(client, test_db):
+    """Starting evaluation runs administers the project: a public CONTRIBUTOR
+    visitor is refused, whatever the task windows say, and the project's owner
+    (an editor, exempt from the windows) runs over the whole project while a
+    task is closed."""
     from unittest.mock import MagicMock, patch
 
     w = _sync_world(test_db, "none")
@@ -654,23 +655,22 @@ def test_evaluation_run_checks_only_the_tasks_it_names(client, test_db):
             "reference_fields": ["sachverhalt"], "enabled": True,
         }],
     }
-    with _as_user(visitor), patch(
+    with patch(
         "routers.evaluations.multi_field.run.celery_app.send_task",
         MagicMock(return_value=MagicMock(id="celery-run")),
     ), patch(
         "routers.evaluations.multi_field.run.resolve_user_org_for_project",
         return_value=None,
     ):
-        r = client.post("/api/evaluations/run", json=body)
-        assert r.status_code == 403 and _code(r) == "task_window_upcoming", r.text
-        r = client.post(
-            "/api/evaluations/run", json={**body, "task_ids": [w.tasks["closed"].id]}
-        )
-        assert r.status_code == 403 and _code(r) == "task_window_closed", r.text
-        r = client.post(
-            "/api/evaluations/run", json={**body, "task_ids": [w.tasks["open"].id]}
-        )
-        assert r.status_code == 200, r.text
+        with _as_user(visitor):
+            for task_ids in (None, [w.tasks["open"].id]):
+                extra = {"task_ids": task_ids} if task_ids else {}
+                r = client.post("/api/evaluations/run", json={**body, **extra})
+                assert r.status_code == 403, r.text
+                assert "project admins" in r.json()["detail"], r.text
+        with _as_user(w.owner):
+            r = client.post("/api/evaluations/run", json=body)
+            assert r.status_code == 200, r.text
 
 
 # ── participant grants ──────────────────────────────────────────────────────

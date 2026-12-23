@@ -10,7 +10,7 @@ single project is ``require_project_access`` in
 """
 
 import logging
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, NamedTuple, Optional, Tuple
 
 from fastapi import HTTPException
 from sqlalchemy import and_, exists, func, or_, select
@@ -1123,27 +1123,18 @@ async def get_soft_deletable_project_ids_async(db: AsyncSession, user, projects)
 def check_user_can_edit_task_data(db: Session, user, project: Project) -> bool:
     """Whether a user may edit the `data` of a task within the given project.
 
-    Allowed: superadmins, the project creator, and whoever holds the
-    effective role ORG_ADMIN on the project (an active ORG_ADMIN of an
-    attached org, or an Admin of an attachment's group - the central
-    resolver :func:`get_effective_project_role`). Mirrors the frontend
-    notion of getEffectiveProjectRole(...) == 'ORG_ADMIN'. This governs
-    *who* may edit; callers still verify project/task access separately.
+    Editing task data administers the project
+    (:func:`check_user_can_administer_project`: superadmins, the effective
+    ORG_ADMINs, and the creator only where no organization shares the
+    project by hand). This governs *who* may edit; callers still verify
+    project/task access separately.
     """
-    if user.is_superadmin:
-        return True
-    if str(user.id) == str(project.created_by):
-        return True
-    return get_effective_project_role(db, user, project) == "ORG_ADMIN"
+    return check_user_can_administer_project(db, user, str(project.id))
 
 
 async def check_user_can_edit_task_data_async(db: AsyncSession, user, project: Project) -> bool:
     """Async equivalent of :func:`check_user_can_edit_task_data`."""
-    if user.is_superadmin:
-        return True
-    if str(user.id) == str(project.created_by):
-        return True
-    return await get_effective_project_role_async(db, user, project) == "ORG_ADMIN"
+    return await check_user_can_administer_project_async(db, user, str(project.id))
 
 
 def _build_select_task_in_project(task_id: str, project_id):
@@ -1350,7 +1341,11 @@ def get_effective_project_role(
 
     Returns one of: "ORG_ADMIN", "CONTRIBUTOR", "ANNOTATOR", or None.
     Resolution order:
-      1. Superadmin or project creator → ORG_ADMIN.
+      1. Superadmin → ORG_ADMIN. The project creator → ORG_ADMIN where they
+         administer it as creator (a private project, or one no organization
+         shares by hand, :func:`creator_administers`); on an organization
+         project the role their memberships give them, but at least
+         CONTRIBUTOR (:func:`creator_role_on_project`).
       2. Someone else's private project: only the staff role a live LMS link
          grants (the private rule of the access and edit checks).
       3. Otherwise, active org membership in any org assigned to this
@@ -1362,7 +1357,12 @@ def get_effective_project_role(
     Sync body kept on the legacy ``db.query`` API to preserve the existing
     ``db.query``-mocking unit tests; the async twin lives below.
     """
-    if user.is_superadmin or str(project.created_by) == str(user.id):
+    if user.is_superadmin:
+        return "ORG_ADMIN"
+    is_creator = str(project.created_by) == str(user.id)
+    if is_creator and creator_administers(
+        project, project_has_manual_attachment(db, str(project.id))
+    ):
         return "ORG_ADMIN"
 
     user_with_memberships = get_user_with_memberships(db, str(user.id))
@@ -1399,6 +1399,8 @@ def get_effective_project_role(
             attachment_groups=attachment_groups,
             user_groups=user_groups,
         )
+    if is_creator:
+        return creator_role_on_project(project, role, True)
     if role is None and get_student_read_access(db, user, str(project.id)):
         return PARTICIPANT_EFFECTIVE_ROLE
     return role
@@ -1410,7 +1412,12 @@ async def get_effective_project_role_async(
     project: Project,
 ) -> Optional[str]:
     """Async equivalent of :func:`get_effective_project_role`."""
-    if user.is_superadmin or str(project.created_by) == str(user.id):
+    if user.is_superadmin:
+        return "ORG_ADMIN"
+    is_creator = str(project.created_by) == str(user.id)
+    if is_creator and creator_administers(
+        project, await project_has_manual_attachment_async(db, str(project.id))
+    ):
         return "ORG_ADMIN"
 
     user_with_memberships = await get_user_with_memberships_async(db, str(user.id))
@@ -1447,6 +1454,8 @@ async def get_effective_project_role_async(
             attachment_groups=attachment_groups,
             user_groups=user_groups,
         )
+    if is_creator:
+        return creator_role_on_project(project, role, True)
     if role is None and await get_student_read_access_async(db, user, str(project.id)):
         return PARTICIPANT_EFFECTIVE_ROLE
     return role
@@ -1702,8 +1711,8 @@ async def check_user_can_manage_shares_async(db: AsyncSession, user, project: Pr
     people in on their own. Personal projects (no org rows, or only rows
     created by LMS linking): the creator. The attached orgs' ORG_ADMINs and
     the attachments' group admins also manage an LMS-linked exam.
-    Superadmins always. Viewing links / the roster / evicting stays on the
-    edit tier.
+    Superadmins always. Viewing links / the roster / evicting needs project
+    admin rights (:func:`check_user_can_administer_project`).
     """
     if user.is_superadmin:
         return True
@@ -1969,9 +1978,15 @@ def check_user_can_edit_project(
     project_id: str,
     allowed_roles: tuple = ("ORG_ADMIN", "CONTRIBUTOR"),
 ) -> bool:
-    """Check if a user can edit a project (creator, superadmin, or allowed org role).
+    """Whether a user may CONTRIBUTE to a project as staff (creator,
+    superadmin, or an allowed org role through an eligible attachment).
 
-    Used for project updates, bulk task operations, and other write actions.
+    The contribute check: reading every submission and the full task data,
+    grading, and the editor exemptions of the access windows and the SEB
+    gate. It does not decide project administration (settings, setup, runs,
+    imports, exports, deletion): that is
+    :func:`check_user_can_administer_project`, which a CONTRIBUTOR never
+    passes on an organization project, also not as its creator.
     Does NOT check general project accessibility (public projects, archived
     annotators, org context) — call check_project_accessible first. It does
     apply the private-project rule itself (:func:`_private_edit_role`), so a
@@ -1988,7 +2003,12 @@ def check_user_can_edit_project(
         return False
     if project and str(project.created_by) == str(user.id):
         return True
+    return _attachment_role_allows(db, user, project, project_id, allowed_roles)
 
+
+def _attachment_role_allows(db: Session, user, project, project_id: str, allowed_roles) -> bool:
+    """Sync: does the role ``user`` holds through the project's attachments
+    (never through creatorship) lie in ``allowed_roles``?"""
     if _is_private_row(project):
         if getattr(project, "kind", None) != "exam":
             return False
@@ -2031,6 +2051,126 @@ def check_user_can_edit_project(
         )
 
     return False
+
+
+# ── Administering a project ─────────────────────────────────────────────────
+# Contributors contribute to a project someone else administers: they read
+# it in full, annotate and grade. Everything else - changing settings, the
+# label and evaluation setup, tasks, members and visibility, imports, data
+# exports, starting generation or evaluation runs, deleting - is project
+# administration: superadmins, the effective ORG_ADMINs of the project
+# (active org admins of an attached org, Admins of an attachment's group, the
+# admin staff of an LMS-linked exam) and the creator only where no
+# organization shares the project by hand (a private project, or one without
+# manual attachments: personal, public, or only LMS-linked).
+
+ADMIN_ROLES = ("ORG_ADMIN",)
+
+
+def _build_select_manual_attachment(project_id: str):
+    """Shared SQL builder: one manual (non-LMS) attachment of the project."""
+    return (
+        select(ProjectOrganization.id)
+        .where(
+            ProjectOrganization.project_id == str(project_id),
+            non_lti_attachment(ProjectOrganization),
+        )
+        .limit(1)
+    )
+
+
+def creator_administers(project, has_manual_attachment: bool) -> bool:
+    """Pure: does the project's creator administer it as its creator?
+
+    Yes on a private project and on one no organization shares by hand;
+    no on an organization project, which its organization's admins run.
+    """
+    return _is_private_row(project) or not has_manual_attachment
+
+
+def project_has_manual_attachment(db: Session, project_id: str) -> bool:
+    """Sync: is the project attached to an organization by hand (not only
+    through LMS linking)?"""
+    # db.query, like the other sync readers here (their mock-based tests).
+    return (
+        db.query(ProjectOrganization.id)
+        .filter(
+            ProjectOrganization.project_id == str(project_id),
+            non_lti_attachment(ProjectOrganization),
+        )
+        .first()
+        is not None
+    )
+
+
+async def project_has_manual_attachment_async(db: AsyncSession, project_id: str) -> bool:
+    """Async twin of :func:`project_has_manual_attachment`."""
+    return (
+        await db.execute(_build_select_manual_attachment(project_id))
+    ).first() is not None
+
+
+def creator_role_on_project(project, role, has_manual_attachment: bool) -> str:
+    """Pure: the effective role of the project's creator, given the role
+    ``role`` their memberships give them there.
+
+    ORG_ADMIN where they administer as creator (:func:`creator_administers`);
+    on an organization project their own role, but never below CONTRIBUTOR,
+    so a creator keeps contributing to (and seeing) their project.
+    """
+    if creator_administers(project, has_manual_attachment):
+        return "ORG_ADMIN"
+    return best_role([role, "CONTRIBUTOR"])
+
+
+def check_user_can_administer_project(db: Session, user, project_id: str) -> bool:
+    """Whether a user may administer a project (the rule of the section above).
+
+    Does NOT check general project accessibility; callers still do.
+    """
+    if user.is_superadmin:
+        return True
+    project = db.query(Project).filter(Project.id == project_id).first()
+    return user_administers_project(db, user, project)
+
+
+def user_administers_project(db: Session, user, project) -> bool:
+    """Sync: :func:`check_user_can_administer_project` for an already loaded
+    project row (None: no project, nobody but superadmins)."""
+    if user.is_superadmin:
+        return True
+    if project is None or _is_deleted(project):
+        return False
+    project_id = str(project.id)
+    if str(project.created_by) == str(user.id) and creator_administers(
+        project, project_has_manual_attachment(db, project_id)
+    ):
+        return True
+    return _attachment_role_allows(db, user, project, project_id, ADMIN_ROLES)
+
+
+async def check_user_can_administer_project_async(
+    db: AsyncSession, user, project_id: str
+) -> bool:
+    """Async twin of :func:`check_user_can_administer_project`."""
+    if user.is_superadmin:
+        return True
+    result = await db.execute(select(Project).where(Project.id == project_id))
+    return await user_administers_project_async(db, user, result.scalar_one_or_none())
+
+
+async def user_administers_project_async(db: AsyncSession, user, project) -> bool:
+    """Async twin of :func:`user_administers_project`."""
+    if user.is_superadmin:
+        return True
+    if project is None or _is_deleted(project):
+        return False
+    project_id = str(project.id)
+    if str(project.created_by) == str(user.id) and creator_administers(
+        project, await project_has_manual_attachment_async(db, project_id)
+    ):
+        return True
+    return await _attachment_role_allows_async(db, user, project, project_id, ADMIN_ROLES)
 
 
 def _is_private_row(project) -> bool:
@@ -2088,6 +2228,14 @@ def _best_attachment_role(memberships, attachment_groups, user_groups) -> Option
     return best_role(roles)
 
 
+class ProjectRoles(NamedTuple):
+    """The caller's per-project answers on a list page."""
+
+    role: Optional[str]
+    can_edit: bool
+    can_administer: bool
+
+
 async def resolve_project_roles_batch_async(
     db: AsyncSession,
     user,
@@ -2095,27 +2243,29 @@ async def resolve_project_roles_batch_async(
     *,
     memberships=None,
     user_groups=None,
-) -> Dict[str, "tuple[Optional[str], bool]"]:
-    """``{project_id: (effective_role, can_edit)}`` for one list page.
+) -> Dict[str, ProjectRoles]:
+    """``{project_id: ProjectRoles(effective_role, can_edit, can_administer)}``
+    for one list page.
 
-    The per-row answers of :func:`get_effective_project_role_async` and
-    :func:`check_user_can_edit_project_async`, computed from data loaded once
-    for the page: the caller's memberships and group context, and one
-    protected-org hook call over the LMS orgs of the page's foreign exams.
-    Each project's ``project_organizations`` must be loaded (the list query
-    eager-loads them), so the per-row work is pure. Only someone else's
-    private exam (an LMS-staff row) reads its attachment map. A ``None``
-    role on a participant row is the caller's business
+    The per-row answers of :func:`get_effective_project_role_async`,
+    :func:`check_user_can_edit_project_async` and
+    :func:`check_user_can_administer_project_async`, computed from data
+    loaded once for the page: the caller's memberships and group context,
+    and one protected-org hook call over the LMS orgs of the page's foreign
+    exams. Each project's ``project_organizations`` must be loaded (the list
+    query eager-loads them), so the per-row work is pure. Only someone
+    else's private exam (an LMS-staff row) reads its attachment map. A
+    ``None`` role on a participant row is the caller's business
     (``PARTICIPANT_EFFECTIVE_ROLE``).
     """
     from types import SimpleNamespace
 
-    out: Dict[str, "tuple[Optional[str], bool]"] = {}
+    out: Dict[str, ProjectRoles] = {}
     if not projects:
         return out
     uid = str(user.id)
     if getattr(user, "is_superadmin", False):
-        return {str(p.id): ("ORG_ADMIN", True) for p in projects}
+        return {str(p.id): ProjectRoles("ORG_ADMIN", True, True) for p in projects}
     if memberships is None:
         loaded = await get_user_with_memberships_async(db, uid)
         memberships = list(_memberships_of(loaded))
@@ -2140,10 +2290,14 @@ async def resolve_project_roles_batch_async(
     for p in projects:
         pid = str(p.id)
         if _is_deleted(p):
-            out[pid] = (None, False)
+            out[pid] = ProjectRoles(None, False, False)
             continue
-        if str(p.created_by) == uid:
-            out[pid] = ("ORG_ADMIN", True)
+        is_creator = str(p.created_by) == uid
+        has_manual = any(
+            getattr(po, "attached_via", None) != "lti" for po in _attachments(p)
+        )
+        if is_creator and creator_administers(p, has_manual):
+            out[pid] = ProjectRoles("ORG_ADMIN", True, True)
             continue
         if _is_private_row(p):
             role = None
@@ -2156,7 +2310,7 @@ async def resolve_project_roles_batch_async(
                         user_groups,
                         await protected_lti_org_ids_async(db, lti_attachments),
                     )
-            out[pid] = (role, role in editor_roles)
+            out[pid] = ProjectRoles(role, role in editor_roles, role in ADMIN_ROLES)
             continue
         attachment_groups = {
             str(po.organization_id): (str(po.group_id) if po.group_id else None)
@@ -2180,10 +2334,18 @@ async def resolve_project_roles_batch_async(
             attachment_groups=attachment_groups,
             user_groups=user_groups,
         )
+        can_administer = _membership_grants_edit(
+            memberships, attachment_groups, user_groups, ADMIN_ROLES
+        )
+        if is_creator:
+            out[pid] = ProjectRoles(
+                creator_role_on_project(p, role, has_manual), True, can_administer
+            )
+            continue
         can_edit = _membership_grants_edit(
             memberships, attachment_groups, user_groups, editor_roles
         )
-        out[pid] = (role, can_edit)
+        out[pid] = ProjectRoles(role, can_edit, can_administer)
     return out
 
 
@@ -2193,7 +2355,8 @@ async def check_user_can_edit_project_async(
     project_id: str,
     allowed_roles: tuple = ("ORG_ADMIN", "CONTRIBUTOR"),
 ) -> bool:
-    """Async equivalent of :func:`check_user_can_edit_project`."""
+    """Async equivalent of :func:`check_user_can_edit_project` (the
+    contribute check)."""
     if user.is_superadmin:
         return True
 
@@ -2204,7 +2367,13 @@ async def check_user_can_edit_project_async(
         return False
     if project and str(project.created_by) == str(user.id):
         return True
+    return await _attachment_role_allows_async(db, user, project, project_id, allowed_roles)
 
+
+async def _attachment_role_allows_async(
+    db: AsyncSession, user, project, project_id: str, allowed_roles
+) -> bool:
+    """Async twin of :func:`_attachment_role_allows`."""
     if _is_private_row(project):
         # Lockstep with the sync lane: a private project opens to others
         # only through a live LMS link.
@@ -3149,6 +3318,27 @@ async def can_read_all_task_content_async(db: AsyncSession, user, project) -> bo
     if getattr(project, "seb_required", False):
         return await check_user_can_edit_project_async(db, user, project.id)
     return await check_project_write_access_async(db, user, project.id)
+
+
+def can_export_project_data(db: Session, user, project) -> bool:
+    """Sync: whether ``user`` may export the project's data in bulk.
+
+    The data exports carry the full task payload (the model solution
+    included) and every participant's work. They are no step of grading
+    (graders read and grade every submission in the grading views, which
+    contributors keep), so exporting administers the project
+    (:func:`check_user_can_administer_project`).
+    """
+    if project is None:
+        return False
+    return check_user_can_administer_project(db, user, str(project.id))
+
+
+async def can_export_project_data_async(db: AsyncSession, user, project) -> bool:
+    """Async twin of :func:`can_export_project_data`."""
+    if project is None:
+        return False
+    return await check_user_can_administer_project_async(db, user, str(project.id))
 
 
 def enforce_seb(

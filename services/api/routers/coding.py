@@ -303,7 +303,7 @@ def serialize_coding_project(row: CodingProject, project: Optional[Project] = No
 async def create_coding_project(
     project_id: str,
     body: Dict[str, Any] = Body(...),
-    access: ProjectAccess = Depends(require_project_access(min_role="edit")),
+    access: ProjectAccess = Depends(require_project_access(min_role="admin")),
     db: AsyncSession = Depends(get_async_db),
 ):
     """Draw a seeded sample of the project's answers into a new coding
@@ -528,7 +528,7 @@ def parse_validation_request(body: Mapping[str, Any], coding: CodingProject, con
 async def start_code_validation(
     project_id: str,
     body: Dict[str, Any] = Body(...),
-    access: ProjectAccess = Depends(require_project_access(min_role="edit")),
+    access: ProjectAccess = Depends(require_project_access(min_role="admin")),
     db: AsyncSession = Depends(get_async_db),
 ):
     """Validate a code on this coding project: ``{"code": {...}, "control":

@@ -301,8 +301,11 @@ async def test_list_is_the_union_over_every_membership(async_test_client, async_
         assert rows[w["exam"].id]["access_tier"] == "full"
         assert rows[w["exam"].id]["effective_role"] == "CONTRIBUTOR"
         assert rows[w["exam"].id]["can_edit"] is True
-        assert rows[w["other_project"].id]["effective_role"] == "ORG_ADMIN"
+        # Their own project in an org where they contribute: they contribute
+        # to it, the org's admins administer it.
+        assert rows[w["other_project"].id]["effective_role"] == "CONTRIBUTOR"
         assert rows[w["other_project"].id]["can_edit"] is True
+        assert rows[w["other_project"].id]["can_administer"] is False
 
         rows = await listed(w["contributor"], ctx)
         assert w["exam"].id in rows and w["other_project"].id not in rows, ctx
@@ -341,7 +344,12 @@ async def test_id_helper_ignores_the_context_on_both_lanes(async_test_db):
     assert w["exam"].id not in annotator_ids
 
 
-async def test_creator_holds_org_admin_permissions_without_a_membership(async_test_db):
+async def test_creator_of_an_org_project_keeps_reading_but_does_not_administer(
+    async_test_db,
+):
+    """The creator of an organization project keeps role-based reads of it,
+    whatever context the client sends, but administering it (PROJECT_EDIT,
+    PROJECT_DELETE) is for its org's admins."""
     from app.core.authorization import AuthorizationService, Permission
 
     db = async_test_db
@@ -351,17 +359,25 @@ async def test_creator_holds_org_admin_permissions_without_a_membership(async_te
     project = await _project(db, creator, kind="exam")
     await _attach(db, project, org, org_admin)
     svc = AuthorizationService()
-    principal = _principal(creator)
-    for ctx in ("private", org.id, "elsewhere", None):
-        for perm in (Permission.TASK_VIEW, Permission.PROJECT_EDIT, Permission.PROJECT_DELETE):
-            assert await svc.check_project_access_async(
-                principal, project, perm, db
-            ) is True, (ctx, perm)
-            assert await db.run_sync(
-                lambda s, c=ctx, p=perm: svc.check_project_access(
-                    principal, project, p, s
-                )
-            ) is True, (ctx, perm)
+    expected = {
+        (creator.id, Permission.TASK_VIEW): True,
+        (creator.id, Permission.PROJECT_EDIT): False,
+        (creator.id, Permission.PROJECT_DELETE): False,
+        (org_admin.id, Permission.TASK_VIEW): True,
+        (org_admin.id, Permission.PROJECT_EDIT): True,
+        (org_admin.id, Permission.PROJECT_DELETE): True,
+    }
+    for user in (creator, org_admin):
+        principal = _principal(user)
+        for ctx in ("private", org.id, "elsewhere", None):
+            for perm in (Permission.TASK_VIEW, Permission.PROJECT_EDIT, Permission.PROJECT_DELETE):
+                want = expected[(user.id, perm)]
+                assert await svc.check_project_access_async(
+                    principal, project, perm, db
+                ) is want, (ctx, perm)
+                assert await db.run_sync(
+                    lambda s, p=perm: svc.check_project_access(principal, project, p, s)
+                ) is want, (ctx, perm)
 
 
 # ------------------------------------------------------------ core 2.22 ----
@@ -375,7 +391,18 @@ async def test_create_project_targets_the_org_named_in_the_body(
     db = async_test_db
     w = await _world(db)
 
+    # A contributor creates private projects only.
     with _as_user(w["contributor"]):
+        r = await async_test_client.post("/api/projects/", json={"title": "mine"})
+        assert r.status_code == 200, r.text
+        assert r.json()["is_private"] is True
+        r = await async_test_client.post(
+            "/api/projects/",
+            json={"title": "for lmu", "organization_id": w["lmu"].id},
+        )
+        assert r.status_code == 403, r.text
+
+    with _as_user(w["creator"]):
         # No organization_id: private, whatever the (ignored) header says.
         r = await async_test_client.post(
             "/api/projects/", json={"title": "mine"}

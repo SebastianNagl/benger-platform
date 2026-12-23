@@ -55,6 +55,17 @@ class Permission(Enum):
     ADMIN_EDIT = "admin:edit"
 
 
+#: Permissions that administer a project (its settings, evaluation setup,
+#: runs, deletion): decided by ``check_user_can_administer_project``, never by
+#: the role table below, so a CONTRIBUTOR (also as the creator of an
+#: organization project) never holds them.
+PROJECT_ADMIN_PERMISSIONS = (
+    Permission.PROJECT_EDIT,
+    Permission.PROJECT_DELETE,
+    Permission.PROJECT_CREATE,
+)
+
+
 class AuthorizationService:
     """Service for handling authorization and permission checks."""
 
@@ -264,16 +275,16 @@ class AuthorizationService:
         if getattr(project, 'is_public', False) is True:
             if user.id == project.created_by:
                 return self._check_org_role_permission("ORG_ADMIN", permission)
-            if permission in (
-                Permission.PROJECT_EDIT,
-                Permission.PROJECT_DELETE,
-                Permission.PROJECT_CREATE,
-            ):
+            if permission in PROJECT_ADMIN_PERMISSIONS:
                 return False
             public_role = getattr(project, 'public_role', None)
             if public_role:
                 return self._check_org_role_permission(public_role, permission)
             return False
+        if permission in PROJECT_ADMIN_PERMISSIONS:
+            from services.project_access import user_administers_project
+
+            return user_administers_project(db, user, project)
         # A private project resolves on creatorship alone, except someone
         # else's private exam: its LMS attachments may grant staff (the
         # decider below), so that shape falls through to the reads.
@@ -347,6 +358,10 @@ class AuthorizationService:
         # Soft-deleted (093): gone for every non-superadmin.
         if getattr(project, "deleted_at", None) is not None:
             return False
+        if permission in PROJECT_ADMIN_PERMISSIONS:
+            from services.project_access import user_administers_project_async
+
+            return await user_administers_project_async(db, user, project)
 
         from org_groups import (
             get_attachment_group_map_async,
@@ -468,8 +483,6 @@ class AuthorizationService:
             ],
             "contributor": [
                 Permission.PROJECT_VIEW,
-                Permission.PROJECT_EDIT,
-                Permission.PROJECT_CREATE,
                 Permission.TASK_VIEW,
                 Permission.TASK_EDIT,
                 Permission.TASK_CREATE,

@@ -383,7 +383,7 @@ async def public_visitor_project_ids(db, viewer, project_ids: Iterable[Any]) -> 
     )
     if projects:
         roles = await resolve_project_roles_batch_async(db, viewer, projects)
-        visitor |= {pid for pid, (_role, can_edit) in roles.items() if not can_edit}
+        visitor |= {pid for pid, answer in roles.items() if not answer.can_edit}
     return visitor
 
 

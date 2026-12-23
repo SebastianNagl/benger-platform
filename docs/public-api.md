@@ -194,8 +194,8 @@ submissions.
 ### Exports
 
 An export contains the complete, unblinded project data, so it needs
-`exports:read`, `tasks:read_reference` and the ORG_ADMIN or CONTRIBUTOR
-role on the project, checked again on every poll and download.
+`exports:read`, `tasks:read_reference` and admin rights on the project (an
+ORG_ADMIN key), checked again on every poll and download.
 
 ```http
 POST /api/v1/projects/{project_id}/exports

@@ -32,10 +32,10 @@ def _mock_request(headers=None):
 
 @pytest.fixture(autouse=True)
 def _caller_can_edit():
-    """These tests stub access with check_project_accessible. The editors-only
-    rule of the bulk exports has its own integration test
-    (test_seb_enforcement.py::test_bulk_exports_are_for_contributors)."""
-    with patch("routers.projects.import_export.can_read_all_task_content", return_value=True):
+    """These tests stub access with check_project_accessible. The admins-only
+    rule of the bulk exports has its own integration tests
+    (test_contributor_role_boundary.py, test_seb_enforcement.py)."""
+    with patch("routers.projects.import_export.can_export_project_data", return_value=True):
         yield
 
 

@@ -275,7 +275,8 @@ class TestAssignmentPermissions:
         data = resp.json()
         assert data["assignments_created"] == 1
 
-    def test_contributor_can_assign(self, client, auth_headers, assignment_project):
+    def test_contributor_cannot_assign(self, client, auth_headers, assignment_project):
+        # Assigning work administers the project: contributors only contribute.
         p = assignment_project
         task_ids = [p["tasks"][0].id]
         user_ids = [p["users"]["annotator"].id]
@@ -285,9 +286,7 @@ class TestAssignmentPermissions:
             json={"task_ids": task_ids, "user_ids": user_ids, "distribution": "manual"},
             headers=auth_headers["contributor"],
         )
-        assert resp.status_code == 200
-        data = resp.json()
-        assert data["assignments_created"] == 1
+        assert resp.status_code == 403
 
     def test_annotator_cannot_assign(self, client, auth_headers, assignment_project):
         p = assignment_project
@@ -1189,7 +1188,8 @@ class TestFourRolePermissions:
         assert resp.status_code == 200
 
     @pytest.mark.asyncio
-    async def test_contributor_can_update_project(self, async_test_client, async_test_db):
+    async def test_contributor_cannot_update_project(self, async_test_client, async_test_db):
+        # Project settings are for its admins only.
         p = await _make_assignment_project_async(async_test_db)
         await async_test_db.commit()
         with _as_user(p["users"]["contributor"]):
@@ -1197,7 +1197,7 @@ class TestFourRolePermissions:
                 f"/api/projects/{p['project'].id}",
                 json={"description": "Updated by contributor"},
             )
-        assert resp.status_code == 200
+        assert resp.status_code == 403
 
     @pytest.mark.asyncio
     async def test_annotator_cannot_update_project(self, async_test_client, async_test_db):

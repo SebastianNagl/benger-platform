@@ -307,6 +307,8 @@ class TestPublicProjectAuthorization:
         from app.core.authorization import AuthorizationService, Permission
 
         service = AuthorizationService()
+        # A public project has no organization attachment: its creator runs it.
+        mock_db.query.return_value.filter.return_value.first.return_value = None
         assert service.check_project_access(
             creator_user, public_project_annotator, Permission.PROJECT_EDIT, mock_db
         ) == True  # noqa: E712

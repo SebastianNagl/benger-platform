@@ -39,7 +39,6 @@ import {
 } from '@/components/shared/Select'
 import { useToast } from '@/components/shared/Toast'
 import { TaskDataViewModal } from '@/components/tasks/TaskDataViewModal'
-import { useAuth } from '@/contexts/AuthContext'
 import { useI18n } from '@/contexts/I18nContext'
 import { useBillingOrganization } from '@/hooks/useBillingOrganization'
 import { apiClient } from '@/lib/api/client'
@@ -54,7 +53,6 @@ import {
 import { EMPTY_VALUE, formatDecimal } from '@/lib/i18n/locales'
 import { annotatorLabel } from '@/lib/utils/displayName'
 import { Task as LabelStudioTask } from '@/types/labelStudio'
-import { canStartGeneration } from '@/utils/permissions'
 import {
   ArrowDownTrayIcon,
   ArrowPathIcon,
@@ -151,7 +149,6 @@ export function EvaluationResults({
   const { addToast } = useToast()
   // Single-cell re-runs bill the org picked in the evaluation dialog.
   const { billingOrganizationId } = useBillingOrganization(String(projectId))
-  const { user } = useAuth()
   const { t, locale } = useI18n()
   // Off by default: every cell shows the current score of its method (one
   // per method and submission); history is opt-in.
@@ -2167,9 +2164,7 @@ export function EvaluationResults({
           onReEvaluate={
             // No run controls (onRunEvaluation unset) means the caller may not
             // start evaluation runs on this project: no per-cell re-run either.
-            canStartGeneration(user) && onRunEvaluation
-              ? handleCellReEvaluate
-              : undefined
+            onRunEvaluation ? handleCellReEvaluate : undefined
           }
           evaluationConfigs={evaluationConfigs}
           selectedMetricName={

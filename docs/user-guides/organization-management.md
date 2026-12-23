@@ -15,14 +15,14 @@ BenGER supports **multi-organization management** to enable:
 ### **Global Roles**
 - **Superadmin**: Full system access, can manage all organizations
 - **Org Admin**: Can manage their assigned organizations
-- **Contributor**: Can create tasks and upload data for their organizations
+- **Contributor**: Contributes to their organizations' projects: reads them in full (reference solutions included), annotates and grades; does not create organization projects or change their settings
 - **Annotator**: Can annotate tasks from their organizations
 - **User**: Basic read access to their organization's tasks
 
 ### **Organization Permissions**
 Users can belong to multiple organizations, with different roles in each:
 - **Organization Admin**: Manage users and tasks within the organization
-- **Organization Contributor**: Create and manage tasks for the organization
+- **Organization Contributor**: Read, annotate and grade the organization's projects; their admins create and set them up
 - **Organization User**: Basic access to organization tasks
 
 ## Organization Features

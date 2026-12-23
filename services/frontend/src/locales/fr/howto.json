@@ -114,7 +114,7 @@
     },
     "org-roles": {
       "title": "Quels rôles existent dans une organisation et que peuvent-ils faire ?",
-      "summary": "Trois rôles : l'**Admin** gère l'organisation, invite et voit tout. Le **Contributeur** crée des projets, importe des données, lance la génération et l'évaluation. L'**Annotateur** annote les tâches qui lui sont attribuées ou ouvertes et résout des examens. Chaque membre a un rôle dans l'organisation et, dans chacun de ses groupes, un rôle propre au groupe.",
+      "summary": "Trois rôles : l'**Admin** gère l'organisation, invite et voit tout. Le **Contributeur** voit les projets en entier (corrigés types compris), annote et corrige ; créer des projets, les paramètres, les imports, les exportations et le lancement de la génération et de l'évaluation restent aux admins. L'**Annotateur** annote les tâches qui lui sont attribuées ou ouvertes et résout des examens. Chaque membre a un rôle dans l'organisation et, dans chacun de ses groupes, un rôle propre au groupe.",
       "steps": [
         "**Admin** : membres et rôles, groupes, clés API de l'organisation, invitations, visibilité des projets et [connexions aux plateformes d'apprentissage](/how-to#lti-manage) (Moodle, ILIAS). Voit les noms réels des personnes issues de ses propres connexions. Contourne les attributions et les fenêtres d'accès. Les administrateurs de groupe gèrent les connexions de leur groupe.",
         "**Contributeur** : tout ce qui concerne les projets et les données (import, export, génération, évaluation, rapports), mais pas la gestion des membres. Voit et corrige aussi les examens privés d'autres personnes qui sont reliés à une plateforme d'apprentissage de l'organisation. Les personnes issues d'une plateforme d'apprentissage apparaissent dans les listes sous leur pseudonyme, sauf pour les examens que le contributeur est autorisé à noter.",
@@ -469,7 +469,7 @@
       ],
       "pitfalls": [
         "Le CSV est simplement découpé à chaque virgule. **Les virgules ou retours à la ligne à l'intérieur des cellules cassent la ligne.** Utilisez JSON pour les textes longs.",
-        "Seuls les contributeurs et les administrateurs peuvent importer. Les annotateurs ne voient pas la page des données.",
+        "Seuls les administrateurs peuvent importer. Les contributeurs voient la page des données sans importer, exporter ni modifier les tâches ; les annotateurs ne la voient pas.",
         "L'import crée de nouvelles tâches, il ne met pas à jour les tâches existantes. Importer une seconde fois le même fichier double les tâches."
       ],
       "keywords": [
@@ -524,7 +524,7 @@
       ],
       "pitfalls": [
         "Un projet importé est une copie avec de nouveaux identifiants. Les utilisateurs et les organisations ne sont pas copiés ; vous redéfinissez la visibilité.",
-        "Dans l'organisation où vous importez, il vous faut le rôle **Contributeur** ou **Admin**. Avec **Privé**, vous seul voyez la copie.",
+        "Dans l'organisation où vous importez, il vous faut le rôle **Admin**. Avec **Privé**, vous seul voyez la copie.",
         "**Fusionner les résultats** ajoute seulement des générations et des évaluations aux tâches que le projet possède déjà. Si les tâches du fichier ne sont pas celles de ce projet, rien n'est importé ; importez alors ce fichier comme nouveau projet.",
         "**Importer un projet** n'accepte que les exports de projet. Un export de tâches issu de *Données du projet* s'importe sur la page *Données du projet* d'un projet existant.",
         "*Version de format de fichier non prise en charge* signifie que le fichier provient d'une version plus ancienne ou d'une autre installation. Exportez-le à nouveau depuis la plateforme actuelle.",
@@ -1596,7 +1596,7 @@
         "Vous pouvez demander au plus 200 liens d'envoi pour les imports en 24 heures, les deux routes d'envoi confondues. Une demande de plus répond `429 upload_url_limit_exceeded` ; `Retry-After` indique quand le suivant est disponible.",
         "Une fusion ajoute seulement des résultats et ne crée aucune tâche : si les tâches du fichier ne sont pas celles du projet, la tâche d'import échoue avec `merge_task_mismatch` et n'importe rien.",
         "Un id de modèle du fichier qui n'existe pas ici et ne figure pas dans `model_id_map` arrête la fusion avec `merge_unknown_models`. Une cible de `model_id_map` qui n'existe pas est refusée immédiatement avec `unknown_model_id_map_target`.",
-        "L'export contient les corrigés types et exige donc le rôle **Contributeur** ou **Admin** et une clé avec `exports:read` et `tasks:read_reference`. L'import et la fusion exigent des droits de modification sur le projet cible et une clé avec `projects:write` et `tasks:write`. Le modèle **API complète pour pipelines de recherche** contient les quatre.",
+        "L'export contient les corrigés types et exige donc le rôle **Admin** et une clé avec `exports:read` et `tasks:read_reference`. L'import et la fusion exigent des droits de modification sur le projet cible et une clé avec `projects:write` et `tasks:write`. Le modèle **API complète pour pipelines de recherche** contient les quatre.",
         "Un export terminé reste téléchargeable pendant sept jours, jusqu'au `expires_at` de sa tâche. Ensuite, le téléchargement répond 410 et vous exportez à nouveau."
       ],
       "keywords": [

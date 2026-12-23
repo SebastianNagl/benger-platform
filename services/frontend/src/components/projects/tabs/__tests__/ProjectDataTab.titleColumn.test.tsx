@@ -178,7 +178,12 @@ describe('ProjectDataTab — Titel column', () => {
       task('task-1', 1, 'Klausur Sachenrecht'),
       task('task-2', 2, null),
     ]
-    mockCurrentProject = { id: 'project-1', title: 'Exam', can_edit: true }
+    mockCurrentProject = {
+      id: 'project-1',
+      title: 'Exam',
+      can_edit: true,
+      can_administer: true,
+    }
   })
 
   it('shows a sortable Titel column with the title or the numbered label', () => {
@@ -254,7 +259,12 @@ describe('ProjectDataTab — Titel column', () => {
   })
 
   it('is read-only for people who cannot edit the project', () => {
-    mockCurrentProject = { id: 'project-1', title: 'Exam', can_edit: false }
+    mockCurrentProject = {
+      id: 'project-1',
+      title: 'Exam',
+      can_edit: false,
+      can_administer: false,
+    }
     render(<ProjectDataTab projectId="project-1" />)
 
     const cell = screen.getByTestId('task-title-task-1')

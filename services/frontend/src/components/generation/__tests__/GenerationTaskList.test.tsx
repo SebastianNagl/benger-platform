@@ -929,17 +929,44 @@ describe('GenerationTaskList', () => {
       await user.click(startButton)
     })
 
-    it('shows Start Generation button for CONTRIBUTOR users', async () => {
+    it('hides Start Generation from CONTRIBUTOR users', async () => {
+      // Starting generation administers the project; contributors read
+      // the results.
       mockUseAuth.mockReturnValue({
         user: { is_superadmin: false, role: 'CONTRIBUTOR' },
         isLoading: false,
       })
 
+      const { apiClient } = require('@/lib/api/client')
       render(<GenerationTaskList projectId="test-project" />)
 
-      await waitFor(() => {
-        expect(screen.getByText('Start Generation')).toBeInTheDocument()
+      await waitFor(() => expect(apiClient.get).toHaveBeenCalled())
+      expect(screen.queryByText('Start Generation')).not.toBeInTheDocument()
+    })
+
+    it("follows the project's can_administer once it is loaded", async () => {
+      mockUseAuth.mockReturnValue({
+        user: { id: 'u-1', is_superadmin: false, role: 'ORG_ADMIN' },
+        isLoading: false,
       })
+      const { apiClient } = require('@/lib/api/client')
+      const original = apiClient.get.getMockImplementation()
+      apiClient.get.mockImplementation((url: string, ...rest: unknown[]) =>
+        url === '/projects/test-project'
+          ? Promise.resolve({ id: 'test-project', can_administer: false })
+          : original
+            ? original(url, ...rest)
+            : Promise.resolve({}),
+      )
+
+      render(<GenerationTaskList projectId="test-project" />)
+
+      await waitFor(() =>
+        expect(apiClient.get).toHaveBeenCalledWith('/projects/test-project'),
+      )
+      await waitFor(() =>
+        expect(screen.queryByText('Start Generation')).not.toBeInTheDocument(),
+      )
     })
 
     it('shows Start Generation button for ORG_ADMIN users', async () => {

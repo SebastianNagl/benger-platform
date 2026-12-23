@@ -650,7 +650,9 @@ class TestCheckProjectAccessibleBranches:
     def test_legacy_no_org_fallback_to_creator(self):
         db = Mock()
         user = Mock(is_superadmin=False, id="user-1")
-        project = Mock(deleted_at=None, is_private=False, created_by="user-1")
+        project = Mock(
+            deleted_at=None, is_private=False, is_archived=False, created_by="user-1"
+        )
 
         proj_q = MagicMock()
         proj_q.filter.return_value = proj_q

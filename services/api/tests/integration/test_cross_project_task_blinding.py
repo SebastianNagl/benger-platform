@@ -260,12 +260,20 @@ class TestGlobalExport:
             assert row["data"] == BLINDED_VIEW
 
     @pytest.mark.asyncio
-    async def test_editor_export_is_full(self, async_test_client, world):
+    async def test_admin_export_is_full(self, async_test_client, world):
         ids = [t.id for t in world["tasks"]]
-        rows = await _export(async_test_client, world["contributor"], ids)
+        rows = await _export(async_test_client, world["admin"], ids)
         assert len(rows) == 2
         for row in rows:
             assert row["data"] == TASK_DATA
+
+    @pytest.mark.asyncio
+    async def test_contributor_export_carries_no_full_rows(self, async_test_client, world):
+        # Contributors read the full data in the app, but exporting it
+        # administers the project.
+        ids = [t.id for t in world["tasks"]]
+        rows = await _export(async_test_client, world["contributor"], ids)
+        assert rows == []
 
 
 class TestTaskFields:
@@ -404,11 +412,24 @@ class TestBulkWritesRequireEditRights:
         assert resp.status_code == 403, resp.text
 
     @pytest.mark.asyncio
-    async def test_editor_bulk_writes_still_work(
+    async def test_contributor_bulk_writes_are_refused(
         self, async_test_client, async_test_db, world
     ):
         ids = [t.id for t in world["tasks"]]
         with _as_user(world["contributor"]):
+            status = await async_test_client.post(
+                "/api/data/bulk-update-status?is_labeled=true", json=ids
+            )
+        assert status.status_code == 403, status.text
+        async_test_db.expire_all()
+        assert set((await _is_labeled(async_test_db, ids)).values()) == {False}
+
+    @pytest.mark.asyncio
+    async def test_admin_bulk_writes_still_work(
+        self, async_test_client, async_test_db, world
+    ):
+        ids = [t.id for t in world["tasks"]]
+        with _as_user(world["admin"]):
             status = await async_test_client.post(
                 "/api/data/bulk-update-status?is_labeled=true", json=ids
             )

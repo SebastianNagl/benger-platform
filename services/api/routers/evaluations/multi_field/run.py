@@ -177,14 +177,14 @@ def _store_configs_if_unconfigured(db, user, project_id: str, evaluation_configs
 
 
 def _can_launch_evaluation(db, user, project_id: str) -> bool:
-    """Who may start an evaluation run: the same rule the app applies to its
-    "run evaluation" controls, an effective project role of CONTRIBUTOR or
-    higher (creator, superadmin, org admins and contributors through an
-    eligible attachment, and a public project's CONTRIBUTOR visitors).
-    ANNOTATORs never launch runs, also not through an access key, because a
-    run spends judge budget.
+    """Who may start an evaluation run (AI grading among them): the project's
+    admins (``check_user_can_administer_project``: superadmins, its effective
+    ORG_ADMINs, and the creator of a project no organization shares by hand).
+    Contributors grade but do not start runs, nor do annotators or public
+    visitors, also not through an access key, because a run spends judge
+    budget and is part of the evaluation setup.
     """
-    return check_project_write_access(db, user, project_id)
+    return check_user_can_administer_project(db, user, project_id)
 
 
 @router.post("/run", response_model=EvaluationRunResponse)
@@ -227,10 +227,7 @@ def run_evaluation(
         if not _can_launch_evaluation(db, current_user, request.project_id):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail=(
-                    "Only contributors or admins can run evaluations on this "
-                    "project"
-                ),
+                detail="Only project admins can run evaluations on this project",
             )
 
         # Timed access window: the access group can only run evaluations while

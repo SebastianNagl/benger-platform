@@ -4,8 +4,8 @@
  * when the project has analysis runs or variant designs but no metric
  * configs, and the metrics view otherwise. The analysis reads are never
  * made for annotators or participants. The Evaluation card's Analyses part
- * (variant designs, plans, start dialog) shows for the CONTRIBUTOR and
- * ORG_ADMIN roles only.
+ * (variant designs, plans, start dialog) shows for the project's admins only
+ * (contributors read the results but start nothing).
  *
  * @jest-environment jsdom
  */
@@ -469,11 +469,12 @@ describe('ProjectDetailPage — Analyses on the Evaluation card', () => {
     return view
   }
 
-  it.each([
-    ['CONTRIBUTOR', 'CONTRIBUTOR'],
-    ['ORG_ADMIN', 'ORG_ADMIN'],
-  ])('shows the Analyses part to the %s role', async (_label, role) => {
-    await renderFor({ effective_role: role, can_edit: true }, member(role))
+  it('shows the Analyses part to the ORG_ADMIN role', async () => {
+    const role = 'ORG_ADMIN'
+    await renderFor(
+      { effective_role: role, can_edit: true, can_administer: true },
+      member(role),
+    )
     const title = await screen.findByText('analysis.section.title')
     // The badge counts the designs and the saved plans.
     await waitFor(() =>
@@ -496,11 +497,20 @@ describe('ProjectDetailPage — Analyses on the Evaluation card', () => {
     ).toBeInTheDocument()
   })
 
+  it('hides it from a contributor (who reads but starts nothing)', async () => {
+    await renderFor(
+      { effective_role: 'CONTRIBUTOR', can_edit: true, can_administer: false },
+      member('CONTRIBUTOR'),
+    )
+    await screen.findByText('project.evaluation.title')
+    expect(screen.queryByText('analysis.section.title')).not.toBeInTheDocument()
+  })
+
   it('says not configured when there are no designs and no plans', async () => {
     mockListDesignKeys.mockResolvedValue([])
     await renderFor(
-      { effective_role: 'CONTRIBUTOR', can_edit: true },
-      member('CONTRIBUTOR'),
+      { effective_role: 'ORG_ADMIN', can_edit: true, can_administer: true },
+      member('ORG_ADMIN'),
       { evaluation_configs: [] },
     )
     await screen.findByText('analysis.section.title')
@@ -513,8 +523,8 @@ describe('ProjectDetailPage — Analyses on the Evaluation card', () => {
   it('shows no Analyses part and asks for no designs while variant_experiments is off', async () => {
     setMockFeatureFlags({})
     await renderFor(
-      { effective_role: 'CONTRIBUTOR', can_edit: true },
-      member('CONTRIBUTOR'),
+      { effective_role: 'ORG_ADMIN', can_edit: true, can_administer: true },
+      member('ORG_ADMIN'),
     )
     await screen.findByText('project.quickActions.title')
     expect(screen.queryByText('analysis.section.title')).not.toBeInTheDocument()

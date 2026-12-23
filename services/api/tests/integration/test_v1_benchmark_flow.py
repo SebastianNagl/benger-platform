@@ -70,6 +70,11 @@ async def test_benchmark_flow(async_test_client, async_test_db, world):
         db, w, org_role="CONTRIBUTOR",
         scopes=["projects:read", "tasks:read_reference", "exports:read"],
     )
+    # Exporting administers the project: an ORG_ADMIN key exports.
+    _, exporter = await _org_key(
+        db, w, org_role="ORG_ADMIN",
+        scopes=["projects:read", "tasks:read_reference", "exports:read"],
+    )
 
     with v1_auth(db):
         c = async_test_client
@@ -123,7 +128,14 @@ async def test_benchmark_flow(async_test_client, async_test_db, world):
         r = await c.get(f"/api/v1/projects/{w['p1'].id}", headers=bearer(contrib))
         assert r.json()["access"]["blinded"] is False
 
-        # Exports: job created, polled, downloaded through a presigned 302.
+        # Exports: refused for the contributor key; for the admin key the job
+        # is created, polled, downloaded through a presigned 302.
+        r = await c.post(
+            f"/api/v1/projects/{w['p1'].id}/exports",
+            json={"format": "json"},
+            headers=bearer(contrib),
+        )
+        assert r.status_code == 403, r.text
         with patch(
             "routers.projects.import_export.send_task_safe",
             return_value=MagicMock(id="celery-1"),
@@ -131,7 +143,7 @@ async def test_benchmark_flow(async_test_client, async_test_db, world):
             r = await c.post(
                 f"/api/v1/projects/{w['p1'].id}/exports",
                 json={"format": "json"},
-                headers=bearer(contrib),
+                headers=bearer(exporter),
             )
         assert r.status_code == 202, r.text
         job = r.json()
@@ -139,7 +151,7 @@ async def test_benchmark_flow(async_test_client, async_test_db, world):
         assert r.headers["location"] == f"/api/v1/exports/{job['id']}"
         send.assert_called_once()
 
-        r = await c.get(f"/api/v1/exports/{job['id']}/download", headers=bearer(contrib))
+        r = await c.get(f"/api/v1/exports/{job['id']}/download", headers=bearer(exporter))
         assert r.status_code == 404 and r.json()["error"]["code"] == "export_not_ready"
 
         row = (
@@ -149,7 +161,7 @@ async def test_benchmark_flow(async_test_client, async_test_db, world):
         row.object_key = "exports/x.json"
         await db.flush()
 
-        r = await c.get(f"/api/v1/exports/{job['id']}", headers=bearer(contrib))
+        r = await c.get(f"/api/v1/exports/{job['id']}", headers=bearer(exporter))
         assert r.json()["download_url"] == f"/api/v1/exports/{job['id']}/download"
         with patch(
             "routers.projects.import_export.object_storage.get_download_url",
@@ -157,7 +169,7 @@ async def test_benchmark_flow(async_test_client, async_test_db, world):
         ):
             r = await c.get(
                 f"/api/v1/exports/{job['id']}/download",
-                headers=bearer(contrib),
+                headers=bearer(exporter),
                 follow_redirects=False,
             )
         assert r.status_code == 302
@@ -208,7 +220,7 @@ async def test_export_idempotency_replays_the_first_job(
     async_test_client, async_test_db, world
 ):
     _, contrib = await _org_key(
-        async_test_db, world, org_role="CONTRIBUTOR",
+        async_test_db, world, org_role="ORG_ADMIN",
         scopes=["tasks:read_reference", "exports:read"],
     )
     url = f"/api/v1/projects/{world['p1'].id}/exports"

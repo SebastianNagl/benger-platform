@@ -1641,7 +1641,7 @@ describe('ProjectCreationWizard: organization preselection', () => {
   })
 
   it('preselects the only organization the user may create in, and says why', async () => {
-    mockAuthValue = { organizations: [{ ...LMU, role: 'CONTRIBUTOR' }] }
+    mockAuthValue = { organizations: [{ ...LMU, role: 'ORG_ADMIN' }] }
     mockOrganizations = [LMU]
     render(<ProjectCreationWizard />)
     await waitFor(() =>
@@ -1660,10 +1660,18 @@ describe('ProjectCreationWizard: organization preselection', () => {
     mockAuthValue = {
       organizations: [
         { ...LMU, role: 'ORG_ADMIN' },
-        { ...TUM, role: 'CONTRIBUTOR' },
+        { ...TUM, role: 'ORG_ADMIN' },
       ],
     }
     mockOrganizations = [LMU, TUM]
+    render(<ProjectCreationWizard />)
+    expect(visibilityRadios()[0]).toBeChecked()
+  })
+
+  it('ignores organizations where the user only contributes', () => {
+    // Contributors contribute to projects their admins create.
+    mockAuthValue = { organizations: [{ ...LMU, role: 'CONTRIBUTOR' }] }
+    mockOrganizations = [LMU]
     render(<ProjectCreationWizard />)
     expect(visibilityRadios()[0]).toBeChecked()
   })
@@ -1710,7 +1718,7 @@ describe('ProjectCreationWizard: organization preselection', () => {
 
   it('names the organization next to Create and sends it as the creation target', async () => {
     const user = userEvent.setup()
-    mockAuthValue = { organizations: [{ ...LMU, role: 'CONTRIBUTOR' }] }
+    mockAuthValue = { organizations: [{ ...LMU, role: 'ORG_ADMIN' }] }
     mockOrganizations = [LMU]
     mockCreateProject.mockResolvedValue({ id: 'project-lmu' })
     mockFetchProject.mockResolvedValue({})
@@ -1769,7 +1777,7 @@ describe('ProjectCreationWizard: organization preselection', () => {
   })
 
   it('never re-applies the preselection once the user chose private', async () => {
-    mockAuthValue = { organizations: [{ ...LMU, role: 'CONTRIBUTOR' }] }
+    mockAuthValue = { organizations: [{ ...LMU, role: 'ORG_ADMIN' }] }
     mockOrganizations = [LMU]
     const { rerender } = render(<ProjectCreationWizard />)
     await waitFor(() => expect(visibilityRadios()[1]).toBeChecked())
@@ -1779,7 +1787,7 @@ describe('ProjectCreationWizard: organization preselection', () => {
 
     // The membership list arriving again (a new object for the same
     // organization) must not override the user's decision.
-    mockAuthValue = { organizations: [{ ...LMU, role: 'CONTRIBUTOR' }] }
+    mockAuthValue = { organizations: [{ ...LMU, role: 'ORG_ADMIN' }] }
     rerender(<ProjectCreationWizard />)
     await waitFor(() => expect(visibilityRadios()[0]).toBeChecked())
     expect(

@@ -125,6 +125,7 @@ import { logger } from '@/lib/utils/logger'
 import { useUIStore } from '@/stores'
 import { useProjectStore } from '@/stores/projectStore'
 import type { GradingReleaseMode } from '@/types/labelStudio'
+import { canAdministerProject } from '@/utils/permissions'
 import { computeWindowState } from '@/utils/projectWindow'
 import {
   ACCESS_WINDOW_ANCHOR,
@@ -408,10 +409,11 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
     models: availableModels,
     loading: modelsLoading,
     error: modelsError,
-    // Only editors configure models here; for everyone else the endpoint
-    // answers 403 (a failed request and a console error per page view).
+    // Only the project's admins configure models here; for everyone else
+    // the endpoint answers 403 (a failed request and a console error per
+    // page view).
   } = useModels({
-    enabled: !!user?.is_superadmin || !!currentProject?.can_edit,
+    enabled: !!user?.is_superadmin || !!currentProject?.can_administer,
   })
 
   // The API lists the models in catalog order, grouped by provider and
@@ -1057,9 +1059,22 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
   // page is read-only until it is restored (DeletedProjectBanner).
   const isDeletedView = Boolean(currentProject?.deleted_at)
 
-  // The backend's own edit decision (creator, superadmin or an elevated
-  // membership in any of the project's orgs); public visitors get false.
+  // Settings, setup and runs: the backend's admin decision (superadmins,
+  // the project's effective ORG_ADMINs, and the creator of a project no
+  // organization shares by hand). Contributors, also as the creator of an
+  // organization project, and public visitors get false.
   const canEditProject = () => {
+    if (!user || !currentProject) return false
+    if (isDeletedView) return false
+    if (user.is_superadmin) return true
+    if (isParticipant) return false
+    return canAdministerProject(user, currentProject)
+  }
+
+  // Grading-side staff actions (extended's editor actions such as the
+  // release review of AI gradings): the backend's contribute decision, so
+  // contributors keep them.
+  const canContributeAsStaff = () => {
     if (!user || !currentProject) return false
     if (isDeletedView) return false
     if (user.is_superadmin) return true
@@ -1067,15 +1082,8 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
     return currentProject.can_edit === true
   }
 
-  // Icon: creator, org admins and superadmins may change it later.
-  const canEditIcon = () => {
-    if (!user || !currentProject) return false
-    if (isDeletedView) return false
-    if (user.is_superadmin) return true
-    if (isParticipant) return false
-    if (String(currentProject.created_by) === String(user.id)) return true
-    return currentProject.effective_role === 'ORG_ADMIN'
-  }
+  // Icon: the project's admins (creator included where they administer).
+  const canEditIcon = () => canEditProject()
 
   const handlePickIcon = async (icon: string) => {
     if (!projectId) return
@@ -1135,8 +1143,9 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
       case 'evaluations':
         return role === 'ORG_ADMIN' || role === 'CONTRIBUTOR'
       case 'editorActions':
-        // Extended editor actions; their endpoints check edit rights too.
-        return canEditProject()
+        // Extended editor actions (grading side); their endpoints check
+        // the caller's rights too.
+        return canContributeAsStaff()
       case 'deleteProject':
         return role === 'ORG_ADMIN'
       default:
@@ -1216,14 +1225,9 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
           })
 
   // Variant designs, analysis plans and starting analysis runs (the
-  // Analyses part of the Evaluation card): variant_experiments, edit rights
-  // and the CONTRIBUTOR or ORG_ADMIN role, like starting a run in the API.
-  const canManageAnalyses =
-    variantExperiments &&
-    canEditProject() &&
-    (Boolean(user?.is_superadmin) ||
-      currentProject?.effective_role === 'ORG_ADMIN' ||
-      currentProject?.effective_role === 'CONTRIBUTOR')
+  // Analyses part of the Evaluation card): variant_experiments and admin
+  // rights, like starting a run in the API.
+  const canManageAnalyses = variantExperiments && canEditProject()
   const analysisDesignCount =
     analysisPresence?.projectId === projectId ? analysisPresence.designs : 0
   const onAnalysesSummary = useCallback(
@@ -2888,63 +2892,56 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
 
                 {/* Who reaches the project, and when: visibility, access
               window, sharing (extended). */}
-                {currentProject &&
-                  !isDeletedView &&
-                  (user?.is_superadmin ||
-                    String(user?.id) === String(currentProject.created_by) ||
-                    canEditProject()) && (
-                    <div data-testid="project-visibility-danger-zone">
-                      <SubSection
-                        title={t('project.settings.visibilityDangerZone.title')}
-                        badge={
-                          currentProject.is_public
-                            ? t('project.permissions.public')
-                            : currentProject.is_private
-                              ? t('project.permissions.private')
-                              : t('project.permissions.organization')
-                        }
+                {currentProject && !isDeletedView && canEditProject() && (
+                  <div data-testid="project-visibility-danger-zone">
+                    <SubSection
+                      title={t('project.settings.visibilityDangerZone.title')}
+                      badge={
+                        currentProject.is_public
+                          ? t('project.permissions.public')
+                          : currentProject.is_private
+                            ? t('project.permissions.private')
+                            : t('project.permissions.organization')
+                      }
+                    >
+                      <p className="mb-3 text-xs text-red-700 dark:text-red-300">
+                        {t('project.settings.visibilityDangerZone.help')}
+                      </p>
+                      <p
+                        className="mb-3 text-xs text-zinc-500 dark:text-zinc-400"
+                        data-testid="project-visibility-prepare-hint"
                       >
-                        <p className="mb-3 text-xs text-red-700 dark:text-red-300">
-                          {t('project.settings.visibilityDangerZone.help')}
-                        </p>
-                        <p
-                          className="mb-3 text-xs text-zinc-500 dark:text-zinc-400"
-                          data-testid="project-visibility-prepare-hint"
-                        >
-                          {t(
-                            'project.settings.visibilityDangerZone.prepareHint',
-                          )}
-                        </p>
-                        <ProjectPermissionsPanel
-                          projectId={projectId}
-                          projectCreatorId={currentProject.created_by}
-                          effectiveRole={currentProject.effective_role}
-                          initialVisibility={
-                            currentProject.is_public
-                              ? 'public'
-                              : currentProject.is_private
-                                ? 'private'
-                                : 'organization'
-                          }
-                          initialPublicRole={
-                            currentProject.public_role === 'CONTRIBUTOR'
-                              ? 'CONTRIBUTOR'
-                              : 'ANNOTATOR'
-                          }
-                          initialOrganizations={
-                            currentProject.organizations ?? []
-                          }
-                          onSave={() => fetchProject(projectId)}
-                        />
-                        {ProjectLmsLinking &&
-                          currentProject.kind === 'exam' && (
-                            <div className="mt-6 empty:hidden">
-                              <ProjectLmsLinking projectId={projectId} />
-                            </div>
-                          )}
-                      </SubSection>
-                    </div>
-                  )}
+                        {t('project.settings.visibilityDangerZone.prepareHint')}
+                      </p>
+                      <ProjectPermissionsPanel
+                        projectId={projectId}
+                        projectCreatorId={currentProject.created_by}
+                        effectiveRole={currentProject.effective_role}
+                        initialVisibility={
+                          currentProject.is_public
+                            ? 'public'
+                            : currentProject.is_private
+                              ? 'private'
+                              : 'organization'
+                        }
+                        initialPublicRole={
+                          currentProject.public_role === 'CONTRIBUTOR'
+                            ? 'CONTRIBUTOR'
+                            : 'ANNOTATOR'
+                        }
+                        initialOrganizations={
+                          currentProject.organizations ?? []
+                        }
+                        onSave={() => fetchProject(projectId)}
+                      />
+                      {ProjectLmsLinking && currentProject.kind === 'exam' && (
+                        <div className="mt-6 empty:hidden">
+                          <ProjectLmsLinking projectId={projectId} />
+                        </div>
+                      )}
+                    </SubSection>
+                  </div>
+                )}
 
                 {/* Access window: when the access group may see and work on
               the project ("Privat" plus a window is how a project is

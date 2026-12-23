@@ -241,7 +241,7 @@ async def test_org_contributor_group_annotator_is_annotator_on_group_projects(
     ).scalar_one()
     await db.refresh(loaded, ["project_organizations"])
     roles = await resolve_project_roles_batch_async(db, w["mixed"], [loaded])
-    assert roles[proj.id] == ("ANNOTATOR", False)
+    assert tuple(roles[proj.id]) == ("ANNOTATOR", False, False)
 
 
 async def test_group_admin_runs_group_projects(async_test_db):

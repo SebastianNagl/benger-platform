@@ -389,11 +389,9 @@ async def can_edit_report(db: AsyncSession, user: Optional[User], project_id: st
     # (report_paper, core 2.75): off, only superadmins author, as before.
     if not await flag_on(db, user, REPORT_PAPER):
         return False
-    from services.project_access import check_user_can_edit_project_async
+    from services.project_access import check_user_can_administer_project_async
 
-    return await check_user_can_edit_project_async(
-        db, user, project_id, allowed_roles=REPORT_AUTHOR_ROLES
-    )
+    return await check_user_can_administer_project_async(db, user, project_id)
 
 
 async def require_report_author(

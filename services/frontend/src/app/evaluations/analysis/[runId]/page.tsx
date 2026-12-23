@@ -114,7 +114,6 @@ function AnalysisRunPageContent() {
   const [estimates, setEstimates] = useState<AnalysisEstimate[] | null>(null)
   const [estimatesError, setEstimatesError] = useState<string | null>(null)
   const [projectTitle, setProjectTitle] = useState<string | null>(null)
-  const [projectRole, setProjectRole] = useState<string | null>(null)
   const [projectCanEdit, setProjectCanEdit] = useState(false)
   const [failedPolls, setFailedPolls] = useState(0)
   const [downloading, setDownloading] = useState(false)
@@ -159,8 +158,7 @@ function AnalysisRunPageContent() {
       .then((project) => {
         if (cancelled) return
         setProjectTitle(project?.title ?? null)
-        setProjectRole(project?.effective_role ?? null)
-        setProjectCanEdit(project?.can_edit === true)
+        setProjectCanEdit(project?.can_administer === true)
       })
       .catch(() => {
         // The breadcrumb falls back to a generic label.
@@ -203,10 +201,9 @@ function AnalysisRunPageContent() {
   }, [status, runId])
 
   const mayStartRun = !!user?.is_superadmin || projectCanEdit
-  const mayDownloadFrame =
-    !!user?.is_superadmin ||
-    projectRole === 'ORG_ADMIN' ||
-    projectRole === 'CONTRIBUTOR'
+  // The frame is an export of the project's data: its admins only (the
+  // API's rule).
+  const mayDownloadFrame = !!user?.is_superadmin || projectCanEdit
 
   const downloadFrame = async () => {
     setDownloading(true)

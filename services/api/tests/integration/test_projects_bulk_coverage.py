@@ -391,11 +391,11 @@ class TestBulkArchive:
         assert row.is_archived is True
 
     @pytest.mark.asyncio
-    async def test_contributor_can_archive_org_project(
+    async def test_contributor_cannot_archive_org_project(
         self, async_test_client, async_test_db
     ):
-        """A CONTRIBUTOR org member passes check_user_can_edit_project_async and
-        may archive a project owned by someone else in the org."""
+        """Archiving administers the project: a CONTRIBUTOR org member's
+        request skips a project owned by someone else in the org."""
         admin = await _make_user(async_test_db, is_superadmin=True)
         contributor = await _make_user(async_test_db, is_superadmin=False)
         org = await _make_org(async_test_db)
@@ -416,10 +416,10 @@ class TestBulkArchive:
                 "/api/projects/bulk-archive", json={"project_ids": [pid]}
             )
         assert resp.status_code == 200, resp.text
-        assert resp.json()["archived"] == 1
+        assert resp.json()["archived"] == 0
         row = await _get_project(async_test_db, pid)
         await async_test_db.refresh(row)
-        assert row.is_archived is True
+        assert not row.is_archived
 
     @pytest.mark.asyncio
     async def test_annotator_cannot_archive_is_skipped(

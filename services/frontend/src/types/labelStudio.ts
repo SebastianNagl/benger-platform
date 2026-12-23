@@ -194,9 +194,15 @@ export interface Project {
   participant_via?: 'share' | 'entitlement' | 'org_exam' | 'attempted' | null
   effective_role?: string | null
   // The backend's own edit decision for the caller (creator, superadmin or
-  // an elevated membership in ANY of the project's orgs). Never derived from
-  // the selected organization context.
+  // an elevated membership in ANY of the project's orgs): the contribute
+  // level, reading everything and grading. Never derived from the selected
+  // organization context.
   can_edit?: boolean
+  // The backend's admin decision for the caller: settings, setup, members,
+  // imports, exports, runs and deletion. Superadmins, the project's
+  // effective ORG_ADMINs, and the creator only of a project no organization
+  // shares by hand; never a CONTRIBUTOR on an organization project.
+  can_administer?: boolean
   can_manage_shares?: boolean
   // Who the caller reviews submissions as: staff, a peer (peer review on
   // and the caller a participant), or not at all.

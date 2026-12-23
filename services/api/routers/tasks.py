@@ -127,6 +127,9 @@ class _DataScope:
     - ``closed_task_ids``: readable tasks of those projects that the exam
       readiness hook keeps closed (``readable_tasks_open_block``) while
       another exam of the project is ready; left out unless own submissions.
+    - ``administered``: projects the caller administers
+      (``check_user_can_administer_project``); only those export their full
+      task data (``can_export_project_data``).
     """
 
     __slots__ = (
@@ -138,6 +141,7 @@ class _DataScope:
         "tiers",
         "window_gated",
         "closed_task_ids",
+        "administered",
     )
 
     def __init__(self, user_id: str):
@@ -149,6 +153,7 @@ class _DataScope:
         self.window_gated: Set[str] = set()
         self.closed_task_ids: Set[str] = set()
         self.tiers: Dict[str, str] = {}
+        self.administered: Set[str] = set()
 
     def is_blinded(self, project_id: str) -> bool:
         return self.bound.get(project_id) is not None
@@ -158,6 +163,16 @@ class _DataScope:
 
     def editor_ids(self) -> List[str]:
         return [pid for pid in self.project_ids if not self.is_blinded(pid)]
+
+    def exportable_ids(self) -> List[str]:
+        """The projects whose rows the export may carry: blinded ones (the
+        caller's own reduced view) and administered ones. A contributor's
+        full view of a project they do not administer stays in the app."""
+        return [
+            pid
+            for pid in self.project_ids
+            if self.is_blinded(pid) or pid in self.administered
+        ]
 
     def task_clause(self):
         """SQL condition over ``Task``: the rows the caller may see."""
@@ -304,6 +319,7 @@ async def _resolve_data_scope(
     if user.is_superadmin:
         scope.project_ids = ids
         scope.bound = {pid: None for pid in ids}
+        scope.administered = set(ids)
         return scope
 
     projects = (
@@ -360,7 +376,7 @@ async def _resolve_data_scope(
 
     for project in sorted(projects, key=lambda p: str(p.id)):
         pid = str(project.id)
-        role, can_edit = roles.get(pid, (None, False))
+        role, can_edit, can_administer = roles.get(pid, (None, False, False))
         archived = bool(getattr(project, "is_archived", False))
         if pid in full_ids and not (archived and role == "ANNOTATOR"):
             tier = TIER_FULL
@@ -389,6 +405,8 @@ async def _resolve_data_scope(
                 tier = TIER_ATTEMPTED
         scope.project_ids.append(pid)
         scope.tiers[pid] = tier
+        if can_administer and tier == TIER_FULL:
+            scope.administered.add(pid)
         if pid in task_windowed and not can_edit:
             scope.window_gated.add(pid)
         scope.bound[pid] = bound_fields_for_role(role, project)
@@ -477,12 +495,12 @@ def _served_task_meta(task: Task, decisions: Dict[str, Optional[Set[str]]]):
 
 
 async def _require_edit_rights(db: AsyncSession, user: AuthUser, tasks: Iterable[Task]) -> None:
-    """403 unless ``user`` may edit EVERY project the selected tasks belong
+    """403 unless ``user`` administers EVERY project the selected tasks belong
     to. Bulk writes are all-or-nothing: a mixed selection is rejected whole."""
-    from services.project_access import check_user_can_edit_project_async
+    from services.project_access import check_user_can_administer_project_async
 
     for project_id in sorted({t.project_id for t in tasks}):
-        if not await check_user_can_edit_project_async(db, user, project_id):
+        if not await check_user_can_administer_project_async(db, user, project_id):
             raise HTTPException(
                 status_code=403,
                 detail="You don't have permission to modify tasks in some of the selected projects",
@@ -852,6 +870,9 @@ async def export_tasks(
         .options(joinedload(Task.project))
         .where(scope.task_clause())
     )
+
+    # Full task data leaves the app only for administrators.
+    stmt = stmt.where(Task.project_id.in_(scope.exportable_ids()))
 
     # Filter by specific task IDs if provided
     if task_ids:

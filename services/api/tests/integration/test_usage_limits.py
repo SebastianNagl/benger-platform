@@ -452,7 +452,8 @@ class TestActiveRunLimitOnGeneration:
         monkeypatch.setattr(settings, "max_active_runs_per_user", limit)
         user = await _make_user(db, is_superadmin=False, username_prefix="runlim")
         org = await _make_org(db)
-        await _add_membership(db, user, org, role="CONTRIBUTOR")
+        # Starting generation administers the project.
+        await _add_membership(db, user, org, role="ORG_ADMIN")
         config = _with_structures({"selected_configuration": {"models": ["gpt-4o"]}})
         target = await _create_project(db, user, generation_config=config, org=org, num_tasks=2)
         other = await _create_project(db, user, generation_config=config, org=org, num_tasks=1)

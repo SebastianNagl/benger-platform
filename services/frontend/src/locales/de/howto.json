@@ -150,7 +150,7 @@
     },
     "org-roles": {
       "title": "Welche Rollen gibt es in einer Organisation und was dürfen sie?",
-      "summary": "Drei Rollen: **Admin** verwaltet die Organisation, lädt ein und sieht alles. **Mitwirkender** legt Projekte an, importiert Daten, startet Generierung und Evaluation. **Annotator** annotiert zugewiesene oder offene Aufgaben und löst Klausuren. Jedes Mitglied hat eine Rolle in der Organisation und in jeder seiner Gruppen eine eigene Rolle in der Gruppe.",
+      "summary": "Drei Rollen: **Admin** verwaltet die Organisation, lädt ein und sieht alles. **Mitwirkender** sieht die Projekte vollständig (samt Musterlösungen), annotiert und korrigiert; Projekte anlegen, Einstellungen, Importe, Exporte und das Starten von Generierung und Evaluation bleiben bei den Admins. **Annotator** annotiert zugewiesene oder offene Aufgaben und löst Klausuren. Jedes Mitglied hat eine Rolle in der Organisation und in jeder seiner Gruppen eine eigene Rolle in der Gruppe.",
       "steps": [
         "**Admin**: Mitglieder und Rollen, Gruppen, API-Schlüssel der Organisation, Einladungen, Projekt-Sichtbarkeit und [Lernplattform-Anbindungen](/how-to#lti-manage) (Moodle, ILIAS). Sieht die Klarnamen der Personen aus den eigenen Anbindungen. Umgeht Zuweisungen und Zugriffsfenster. Gruppen-Admins verwalten die Anbindungen ihrer Gruppe.",
         "**Mitwirkender**: Alles rund um Projekte und Daten (Import, Export, Generierung, Evaluation, Berichte), aber keine Mitgliederverwaltung. Sieht und korrigiert auch private Klausuren anderer, die mit einer Lernplattform der Organisation verknüpft sind. Personen aus einer Lernplattform erscheinen in Listen unter ihrem Pseudonym, außer bei Klausuren, die der Mitwirkende bewerten darf.",
@@ -491,7 +491,7 @@
       ],
       "pitfalls": [
         "CSV wird einfach am Komma getrennt. **Kommas oder Zeilenumbrüche innerhalb von Zellen zerreißen die Zeile.** Nutze für Fließtexte JSON.",
-        "Nur Mitwirkende und Admins dürfen importieren. Annotator:innen sehen die Datenseite nicht.",
+        "Nur Admins dürfen importieren. Mitwirkende sehen die Datenseite, importieren, exportieren und ändern aber keine Aufgaben; Annotator:innen sehen sie nicht.",
         "Der Import legt neue Aufgaben an, er aktualisiert keine bestehenden. Ein zweiter Import derselben Datei verdoppelt die Aufgaben."
       ],
       "keywords": [
@@ -543,7 +543,7 @@
       ],
       "pitfalls": [
         "Ein importiertes Projekt ist eine Kopie mit neuen IDs. Nutzer:innen und Organisationen werden nicht mitkopiert, die Sichtbarkeit setzt du neu.",
-        "In der Organisation, in die du importierst, brauchst du die Rolle **Mitwirkender** oder **Admin**. Mit **Privat** siehst nur du die Kopie.",
+        "In der Organisation, in die du importierst, brauchst du die Rolle **Admin**. Mit **Privat** siehst nur du die Kopie.",
         "**Ergebnisse zusammenführen** fügt nur Generierungen und Evaluationen zu Aufgaben hinzu, die das Projekt schon hat. Gehören die Aufgaben der Datei nicht zu diesem Projekt, wird nichts importiert; eine solche Datei importierst du als neues Projekt.",
         "**Projekt importieren** nimmt nur Projekt-Exporte an. Einen Aufgaben-Export aus *Projektdaten* spielst du auf der Seite *Projektdaten* eines bestehenden Projekts ein.",
         "*Nicht unterstützte Dateiformatversion* heißt, die Datei stammt aus einer älteren oder fremden Version. Exportiere sie erneut aus der aktuellen Plattform.",
@@ -1572,7 +1572,7 @@
         "Du kannst in 24 Stunden höchstens 200 Upload-Links für Importe anfordern, beide Upload-Routen zusammen. Eine weitere Anfrage antwortet mit `429 upload_url_limit_exceeded`; `Retry-After` nennt, wann der nächste frei ist.",
         "Die Zusammenführung fügt nur Ergebnisse hinzu und legt keine Aufgaben an: Gehören die Aufgaben der Datei nicht zum Projekt, schlägt der Job mit `merge_task_mismatch` fehl und importiert nichts.",
         "Eine Modell-ID der Datei, die es hier nicht gibt und die auch nicht in `model_id_map` steht, stoppt die Zusammenführung mit `merge_unknown_models`. Ein Ziel in `model_id_map`, das es nicht gibt, wird sofort mit `unknown_model_id_map_target` abgelehnt.",
-        "Der Export enthält Musterlösungen und braucht deshalb die Rolle **Mitwirkender** oder **Admin** und einen Schlüssel mit `exports:read` und `tasks:read_reference`. Importieren und Zusammenführen brauchen Bearbeitungsrechte am Zielprojekt und einen Schlüssel mit `projects:write` und `tasks:write`. Die Vorlage **Volle API für Forschungs-Pipelines** hat alle vier.",
+        "Der Export enthält Musterlösungen und braucht deshalb die Rolle **Admin** und einen Schlüssel mit `exports:read` und `tasks:read_reference`. Importieren und Zusammenführen brauchen Bearbeitungsrechte am Zielprojekt und einen Schlüssel mit `projects:write` und `tasks:write`. Die Vorlage **Volle API für Forschungs-Pipelines** hat alle vier.",
         "Einen fertigen Export kannst du sieben Tage lang herunterladen, bis zum `expires_at` seines Jobs. Danach antwortet der Download mit 410, und du exportierst neu."
       ],
       "keywords": [

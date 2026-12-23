@@ -22,13 +22,11 @@ BenGER now supports task-level assignment with role-based access control (RBAC),
 - Can manage annotators and assignments
 - Cannot access billing/organization settings
 
-#### 3. **Contributor** (Manager)
-- Can see all projects in their organization
-- Can create new projects
-- Can manage annotators on their own projects
-- Can assign tasks to annotators
-- Can view all tasks in projects they manage
-- Cannot delete projects they didn't create
+#### 3. **Contributor**
+- Can see all projects in their organization, with all their tasks and data
+- Can annotate and grade
+- Cannot create organization projects (private projects stay open to everyone)
+- Cannot change project settings, assign tasks, start generation or evaluation runs, import, export or delete, also not on a project they created in the organization
 
 #### 4. **Annotator**
 - Can only see projects they are members of
