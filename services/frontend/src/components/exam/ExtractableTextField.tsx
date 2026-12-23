@@ -7,7 +7,8 @@ import { Alert } from '@/components/shared/Alert'
 import { Button } from '@/components/shared/Button'
 import { Textarea } from '@/components/shared/Textarea'
 import { useI18n } from '@/contexts/I18nContext'
-import { ExtractTextError, filesAPI } from '@/lib/api/files'
+import { extractTextErrorText } from '@/lib/api/extractTextErrors'
+import { filesAPI } from '@/lib/api/files'
 
 interface Props {
   label: string
@@ -25,8 +26,8 @@ interface Props {
 /**
  * A labelled text field with BOTH a paste area and an "upload" button that
  * POSTs the chosen file to /api/files/extract-text and fills the field with
- * the extracted text. Image-only PDFs (422 {code,message}) surface the
- * backend's message inline.
+ * the extracted text. A refusal (an image-only PDF, a file too large or too
+ * long) shows the catalog text of its code inline.
  */
 export function ExtractableTextField({
   label,
@@ -61,11 +62,9 @@ export function ExtractableTextField({
       }
       setWarnings(res.warnings ?? [])
     } catch (err) {
-      if (err instanceof ExtractTextError) {
-        setError(err.message)
-      } else {
-        setError(t('student.exam.extract.genericError'))
-      }
+      setError(
+        extractTextErrorText(t, err) || t('student.exam.extract.genericError'),
+      )
     } finally {
       setUploading(false)
       if (inputRef.current) inputRef.current.value = ''

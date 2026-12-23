@@ -6893,6 +6893,15 @@
     "published": "Published"
   },
   "errors": {
+    "extractText": {
+      "document_too_large": "The file is too large (at most {max_mb} MB). Please upload a smaller file or paste the text directly.",
+      "document_too_many_pages": "The PDF has {pages} pages; at most {max_pages} can be read. Please upload only the part you need or paste the text directly.",
+      "document_too_complex": "The document is too extensive to read its text. Please upload a shorter version or paste the text directly.",
+      "extraction_busy": "Other documents are being processed right now. Please try again in a moment.",
+      "pdf_no_text_layer": "This PDF has no text layer (probably a scan). Please paste the text directly or upload a searchable PDF.",
+      "unsupported_type": "Unsupported file format. Supported are Word (.docx), text-based PDFs and text files (.txt, .md). Image PDFs (scans) are not supported.",
+      "extraction_failed": "The text could not be extracted. Please paste the text directly."
+    },
     "404": {
       "code": "404",
       "title": "Page not found",

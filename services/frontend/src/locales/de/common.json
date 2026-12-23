@@ -7017,6 +7017,15 @@
     }
   },
   "errors": {
+    "extractText": {
+      "document_too_large": "Die Datei ist zu groß (höchstens {max_mb} MB). Bitte eine kleinere Datei hochladen oder den Text direkt einfügen.",
+      "document_too_many_pages": "Das PDF hat {pages} Seiten; ausgelesen werden höchstens {max_pages}. Bitte nur den benötigten Teil hochladen oder den Text direkt einfügen.",
+      "document_too_complex": "Das Dokument ist zu umfangreich, um den Text auszulesen. Bitte eine kürzere Fassung hochladen oder den Text direkt einfügen.",
+      "extraction_busy": "Gerade werden andere Dokumente verarbeitet. Bitte in einem Moment erneut versuchen.",
+      "pdf_no_text_layer": "Dieses PDF enthält keine Textebene (vermutlich ein Scan). Bitte den Text direkt einfügen oder eine durchsuchbare PDF-Version hochladen.",
+      "unsupported_type": "Nicht unterstütztes Dateiformat. Unterstützt werden Word (.docx), text-basierte PDFs und Textdateien (.txt, .md). Bild-PDFs (Scans) werden nicht unterstützt.",
+      "extraction_failed": "Der Text konnte nicht extrahiert werden. Bitte den Text direkt einfügen."
+    },
     "404": {
       "code": "404",
       "title": "Seite nicht gefunden",

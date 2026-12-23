@@ -19,6 +19,8 @@ from models import UploadedData
 from object_storage import object_storage
 from services.text_extraction import (
     MAX_EXTRACT_BYTES,
+    DocumentTooLargeError,
+    ExtractionBusyError,
     UnsupportedDocumentError,
     extract_text,
 )
@@ -47,26 +49,35 @@ def extract_document_text(
     Backs the comfortable exam-setup flow: a student uploads a Word file, a
     text-layer PDF, or a text file for an exam field (Angabe / Musterlösung /
     rubric / Gliederung) and gets back editable text. Synchronous ``def``
-    handler — the parse is CPU-bound on small documents, so FastAPI runs it on
-    the threadpool; it never touches the DB. Image-only PDFs fail loud (422)
-    rather than silently returning an empty field.
+    handler on the threadpool; it never touches the DB. Word and PDF files are
+    parsed in a separate, memory-capped process (``services.text_extraction``).
+    Refusals answer ``{code, message, **params}``: 413 for a file over
+    :data:`MAX_EXTRACT_BYTES`, 422 for an image-only PDF, too many pages or a
+    document too large to parse, 503 while every parse slot is taken.
     """
     if not file.filename:
         raise HTTPException(status_code=400, detail="No filename provided")
 
-    data = file.file.read()
-    if len(data) > MAX_EXTRACT_BYTES:
-        raise HTTPException(
-            status_code=413,
-            detail=f"Document exceeds the {MAX_EXTRACT_BYTES // (1024 * 1024)} MB limit.",
-        )
+    # The upload is spooled to disk already; read at most one byte past the
+    # cap so an oversized file never lands in memory as a whole.
+    data = file.file.read(MAX_EXTRACT_BYTES + 1)
 
     try:
         result = extract_text(file.filename, data)
+    except ExtractionBusyError as exc:
+        raise HTTPException(
+            status_code=503, detail={"code": exc.code, "message": exc.message}
+        )
     except UnsupportedDocumentError as exc:
         # Machine-readable code + human message so the frontend can localize.
         raise HTTPException(
-            status_code=422, detail={"code": exc.code, "message": exc.message}
+            status_code=422,
+            detail={"code": exc.code, "message": exc.message, **exc.params},
+        )
+    except DocumentTooLargeError as exc:
+        raise HTTPException(
+            status_code=413,
+            detail={"code": exc.code, "message": exc.message, **exc.params},
         )
     except ValueError as exc:
         raise HTTPException(status_code=413, detail=str(exc))

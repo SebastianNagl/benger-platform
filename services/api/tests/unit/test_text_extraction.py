@@ -3,7 +3,9 @@
 Covers the dispatch + error logic of ``services.text_extraction``. The heavy
 parsers (mammoth, pdfplumber) are stubbed where convenient — their own parsing
 is their concern; what matters here is that we route by extension, fail loud on
-an image-only PDF / unsupported type, and enforce the size cap.
+an image-only PDF / unsupported type, and enforce the size cap. Stubs only
+reach the in-process parse (``_parse``); ``extract_text`` parses Word and PDF
+files in a separate process (tests/unit/test_text_extraction_isolation.py).
 """
 
 import sys
@@ -51,15 +53,16 @@ def test_size_limit_enforced():
 
 
 def test_docx_routes_to_mammoth(monkeypatch):
+    # The parse itself, as the parse process runs it.
     monkeypatch.setattr(te, "_extract_docx", lambda data: "Aus Word")
-    out = extract_text("angabe.docx", b"PK\x03\x04 fake docx")
+    out = te._parse("angabe.docx", b"PK\x03\x04 fake docx")
     assert out["source_format"] == "docx"
     assert out["text"] == "Aus Word"
 
 
 def test_pdf_routes_to_pdfplumber(monkeypatch):
-    monkeypatch.setattr(te, "_extract_pdf", lambda data: "Aus PDF")
-    out = extract_text("fall.pdf", b"%PDF-1.4 fake")
+    monkeypatch.setattr(te, "_extract_pdf", lambda data, max_pages: "Aus PDF")
+    out = te._parse("fall.pdf", b"%PDF-1.4 fake")
     assert out["source_format"] == "pdf"
     assert out["text"] == "Aus PDF"
 
@@ -91,16 +94,48 @@ def _install_fake_pdfplumber(monkeypatch, page_texts):
 
 def test_pdf_with_text_layer(monkeypatch):
     _install_fake_pdfplumber(monkeypatch, ["Seite 1 Text", "Seite 2 Text"])
-    out = extract_text("fall.pdf", b"%PDF-1.4")
+    out = te._parse("fall.pdf", b"%PDF-1.4")
     assert out["source_format"] == "pdf"
     assert "Seite 1 Text" in out["text"] and "Seite 2 Text" in out["text"]
+
+
+def test_pdf_pages_are_released_after_reading(monkeypatch):
+    # pdfplumber keeps a page's parsed objects until the page is closed;
+    # holding all of them took a 300-page PDF to 1.9 GB.
+    closed = []
+
+    class _Page:
+        def __init__(self, n):
+            self.n = n
+
+        def extract_text(self):
+            assert closed == list(range(self.n)), "previous pages stay open"
+            return f"Seite {self.n}"
+
+        def close(self):
+            closed.append(self.n)
+
+    class _PDF:
+        pages = [_Page(n) for n in range(3)]
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    fake = types.ModuleType("pdfplumber")
+    fake.open = lambda _bytesio: _PDF()
+    monkeypatch.setitem(sys.modules, "pdfplumber", fake)
+    assert te._parse("fall.pdf", b"%PDF-1.4")["text"] == "Seite 0\n\nSeite 1\n\nSeite 2"
+    assert closed == [0, 1, 2]
 
 
 def test_image_only_pdf_fails_loud(monkeypatch):
     # No page yields text -> scanned/image PDF -> must fail loud, not return "".
     _install_fake_pdfplumber(monkeypatch, ["", "   ", None])
     with pytest.raises(UnsupportedDocumentError) as exc:
-        extract_text("scan.pdf", b"%PDF-1.4")
+        te._parse("scan.pdf", b"%PDF-1.4")
     assert exc.value.code == "pdf_no_text_layer"
 
 

@@ -9,8 +9,8 @@
  * generic-error fallback, and the empty-warnings path.
  *
  * ExtractTextError is defined INSIDE the jest.mock factory (out-of-scope refs
- * are forbidden) and re-imported from the mocked path so the component's
- * `instanceof ExtractTextError` check matches the thrown instance.
+ * are forbidden) and re-imported from the mocked path; the component reads
+ * its name, code and params.
  */
 import '@testing-library/jest-dom'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -48,10 +48,16 @@ const mockExtractText = jest.fn()
 jest.mock('@/lib/api/files', () => {
   class ExtractTextError extends Error {
     code: string
-    constructor(code: string, message: string) {
+    params: Record<string, string | number>
+    constructor(
+      code: string,
+      message: string,
+      params: Record<string, string | number> = {},
+    ) {
       super(message)
       this.name = 'ExtractTextError'
       this.code = code
+      this.params = params
     }
   }
   return {
@@ -216,6 +222,25 @@ describe('ExtractableTextField', () => {
     ).toBeInTheDocument()
     // A failed extract must not overwrite the field.
     expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it('shows the localized text of a coded refusal with its numbers', async () => {
+    mockExtractText.mockRejectedValueOnce(
+      new (ExtractTextError as any)('document_too_large', 'server text', {
+        max_mb: 15,
+      }),
+    )
+    const { container } = render(
+      <ExtractableTextField label="Angabe" value="" onChange={jest.fn()} />,
+    )
+    await act(async () => {
+      selectFile(container, makeFile())
+    })
+    expect(
+      await screen.findByText(
+        'Die Datei ist zu groß (höchstens 15 MB). Bitte eine kleinere Datei hochladen oder den Text direkt einfügen.',
+      ),
+    ).toBeInTheDocument()
   })
 
   it('falls back to a generic error for a non-ExtractTextError rejection', async () => {
