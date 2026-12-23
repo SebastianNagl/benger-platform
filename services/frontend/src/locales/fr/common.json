@@ -5325,7 +5325,8 @@
       "questionsUploaded": "Questions téléversées avec succès",
       "promptsUploaded": "Prompts téléversés avec succès",
       "takingLonger": "L'évaluation prend plus de temps que prévu",
-      "partialResults": "Certaines méthodes ne se sont pas terminées dans le délai prévu. Des résultats partiels sont affichés ci-dessous."
+      "partialResults": "Certaines méthodes ne se sont pas terminées dans le délai prévu. Des résultats partiels sont affichés ci-dessous.",
+      "slowLane": "La correction s'exécute avec le temps imparti au modèle et arrivera plus tard ; vous recevrez une notification dès qu'elle sera prête."
     },
     "upload": {
       "fileRequired": "Un fichier est requis pour le téléversement",

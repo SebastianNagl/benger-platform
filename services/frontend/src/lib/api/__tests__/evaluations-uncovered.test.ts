@@ -214,6 +214,74 @@ describe('EvaluationsClient - uncovered methods', () => {
       expect(requestSpy).toHaveBeenCalledTimes(2)
     })
 
+    it('stops polling a grading on the slow lane and says it comes later', async () => {
+      const slow = {
+        success: true,
+        task_id: 't1',
+        status: 'pending',
+        lane: 'slow',
+        evaluation_id: 'eval-1',
+        results: [],
+        message: 'Evaluation in progress (0/1)',
+        methods: [
+          {
+            metric_name: 'llm_judge_falloesung',
+            display_name: 'Notenpunkte',
+            status: 'pending',
+          },
+        ],
+      }
+      requestSpy.mockResolvedValueOnce(slow)
+      const onUpdate = jest.fn()
+
+      const result = await client.pollImmediateEvaluation(
+        'p1',
+        't1',
+        'eval-1',
+        {
+          onUpdate,
+        },
+      )
+
+      // One poll, no wait for the ceiling: the slow lane may outlast it.
+      expect(requestSpy).toHaveBeenCalledTimes(1)
+      expect(onUpdate).toHaveBeenCalledWith(slow)
+      // Still pending, not a failure: the grading runs on and arrives later.
+      expect(result).toEqual({
+        ...slow,
+        message: 'evaluation.api.slowLane',
+      })
+    })
+
+    it('keeps polling a grading on the quick lane', async () => {
+      jest.useFakeTimers()
+      const quick = {
+        success: true,
+        task_id: 't1',
+        status: 'pending',
+        lane: 'quick',
+        results: [],
+        message: 'working',
+      }
+      const completed = {
+        success: true,
+        task_id: 't1',
+        status: 'completed',
+        lane: 'quick',
+        results: [],
+        message: 'done',
+      }
+      requestSpy.mockResolvedValueOnce(quick).mockResolvedValueOnce(completed)
+
+      const promise = client.pollImmediateEvaluation('p1', 't1', 'eval-1', {
+        intervalMs: 1,
+      })
+      await jest.advanceTimersByTimeAsync(2)
+
+      expect(await promise).toBe(completed)
+      expect(requestSpy).toHaveBeenCalledTimes(2)
+    })
+
     it('returns a soft-failure payload when it times out without polling', async () => {
       // timeoutMs: 0 makes the while-guard false on entry: request is never
       // called and the synthetic timeout payload is returned (last === null).
