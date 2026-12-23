@@ -2,8 +2,9 @@
 
 Drives the endpoint through the real app with the real parsers (mammoth,
 pdfplumber) on small generated documents: each accepted format, the coded
-refusals (scan without text layer, unsupported type, size), the mapping of
-unexpected parser failures, and authentication.
+refusals (scan without text layer, unsupported type, size, page count,
+document too large to parse, busy parser), the mapping of unexpected parser
+failures, and authentication.
 """
 
 import io
@@ -114,10 +115,49 @@ def test_an_unsupported_type_is_refused_with_a_code(client, auth_headers):
     assert resp.json()["detail"]["code"] == "unsupported_type"
 
 
-def test_an_oversized_document_is_refused(client, auth_headers):
+def test_an_oversized_document_is_refused_with_a_code(client, auth_headers):
     resp = _post(client, auth_headers["annotator"], "gross.txt", b"a" * (MAX_EXTRACT_BYTES + 1))
     assert resp.status_code == 413
-    assert "MB limit" in resp.json()["detail"]
+    assert resp.json()["detail"] == {
+        "code": "document_too_large",
+        "message": (
+            "Die Datei ist zu groß (höchstens 15 MB). Bitte eine kleinere Datei "
+            "hochladen oder den Text direkt einfügen."
+        ),
+        "max_mb": 15,
+    }
+
+
+def test_a_pdf_with_too_many_pages_is_refused_with_its_count(client, auth_headers, monkeypatch):
+    import services.text_extraction as te
+
+    monkeypatch.setattr(te, "MAX_PDF_PAGES", 0)
+    resp = _post(client, auth_headers["annotator"], "fall.pdf", _pdf("Der Anspruch besteht."))
+    assert resp.status_code == 422
+    detail = resp.json()["detail"]
+    assert detail["code"] == "document_too_many_pages"
+    assert (detail["pages"], detail["max_pages"]) == (1, 0)
+
+
+def test_a_document_too_large_to_parse_is_refused_with_a_code(client, auth_headers, monkeypatch):
+    import services.text_extraction as te
+
+    monkeypatch.setattr(te, "MAX_DOCX_XML_BYTES", 10)
+    resp = _post(client, auth_headers["annotator"], "angabe.docx", _docx("Die Klage ist zulässig."))
+    assert resp.status_code == 422
+    assert resp.json()["detail"]["code"] == "document_too_complex"
+
+
+def test_a_busy_parser_answers_503_with_a_code(client, auth_headers, monkeypatch):
+    from services.text_extraction import ExtractionBusyError
+
+    def busy(_name, _data):
+        raise ExtractionBusyError()
+
+    monkeypatch.setattr(file_uploads, "extract_text", busy)
+    resp = _post(client, auth_headers["annotator"], "fall.pdf", b"%PDF-1.4")
+    assert resp.status_code == 503
+    assert resp.json()["detail"]["code"] == "extraction_busy"
 
 
 def test_a_size_error_from_the_parser_is_a_413(client, auth_headers, monkeypatch):

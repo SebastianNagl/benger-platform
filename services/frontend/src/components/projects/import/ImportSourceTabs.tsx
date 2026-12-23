@@ -25,6 +25,7 @@ import {
 import { Textarea } from '@/components/shared/Textarea'
 import { useToast } from '@/components/shared/Toast'
 import { useI18n } from '@/contexts/I18nContext'
+import { extractTextErrorText } from '@/lib/api/extractTextErrors'
 import { filesAPI } from '@/lib/api/files'
 import { detectFormat, extractColumns } from '@/lib/import/parseImportData'
 import { CheckCircleIcon, CloudArrowUpIcon } from '@heroicons/react/24/outline'
@@ -153,7 +154,9 @@ export function ImportSourceTabs({
         if (res.warnings?.length) addToast(res.warnings.join(' '), 'warning')
       } catch (err: any) {
         addToast(
-          err?.message || t('tasks.importModal.extractText.failed'),
+          extractTextErrorText(t, err) ||
+            err?.message ||
+            t('tasks.importModal.extractText.failed'),
           'error',
         )
       } finally {

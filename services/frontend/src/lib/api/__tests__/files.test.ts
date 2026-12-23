@@ -46,4 +46,30 @@ describe('filesAPI.extractText', () => {
     )
     expect(new ExtractTextError('x', 'y')).toBeInstanceOf(Error)
   })
+
+  it('reads the coded detail of a refusal from the API client error', async () => {
+    // The API client puts the response body on `err.response.data`.
+    apiClient.post.mockRejectedValueOnce({
+      message: 'Das PDF hat 412 Seiten',
+      response: {
+        status: 422,
+        data: {
+          detail: {
+            code: 'document_too_many_pages',
+            message: 'Das PDF hat 412 Seiten',
+            pages: 412,
+            max_pages: 300,
+          },
+        },
+      },
+    })
+    await expect(
+      filesAPI.extractText(new File([''], 'lang.pdf')),
+    ).rejects.toMatchObject({
+      name: 'ExtractTextError',
+      code: 'document_too_many_pages',
+      message: 'Das PDF hat 412 Seiten',
+      params: { pages: 412, max_pages: 300 },
+    })
+  })
 })

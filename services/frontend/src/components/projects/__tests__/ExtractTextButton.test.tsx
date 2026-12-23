@@ -54,4 +54,21 @@ describe('ExtractTextButton', () => {
     )
     expect(onText).not.toHaveBeenCalled()
   })
+
+  it('a coded refusal toasts the catalog text of its code', async () => {
+    const err = Object.assign(new Error('Das PDF hat 412 Seiten'), {
+      name: 'ExtractTextError',
+      code: 'document_too_many_pages',
+      params: { pages: 412, max_pages: 300 },
+    })
+    mockExtract.mockRejectedValue(err)
+    render(<ExtractTextButton onText={jest.fn()} />)
+    pick(new File(['x'], 'lang.pdf'))
+    await waitFor(() =>
+      expect(mockAddToast).toHaveBeenCalledWith(
+        'errors.extractText.document_too_many_pages',
+        'error',
+      ),
+    )
+  })
 })

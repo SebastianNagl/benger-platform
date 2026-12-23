@@ -14,14 +14,33 @@ export interface ExtractTextResponse {
   warnings: string[]
 }
 
-/** Thrown by extractText on a 4xx with a structured `{code, message}` body. */
+/** Thrown by extractText on a refusal with a coded `{code, message}` body;
+ *  `params` are the detail's other values (a page count, a maximum). The
+ *  text to show comes from `extractTextErrorText` (`./extractTextErrors`). */
 export class ExtractTextError extends Error {
   code: string
-  constructor(code: string, message: string) {
+  params: Record<string, string | number>
+  constructor(
+    code: string,
+    message: string,
+    params: Record<string, string | number> = {},
+  ) {
     super(message)
     this.name = 'ExtractTextError'
     this.code = code
+    this.params = params
   }
+}
+
+/** The `{code, message, ...params}` of a failed call: the API client puts
+ *  the response body on `err.response.data`, whose `detail` holds them. */
+function codedBody(err: any): Record<string, unknown> | null {
+  const data = err?.response?.data ?? err?.data ?? err?.body
+  if (!data || typeof data !== 'object') return null
+  const detail = (data as { detail?: unknown }).detail
+  return detail && typeof detail === 'object' && !Array.isArray(detail)
+    ? (detail as Record<string, unknown>)
+    : (data as Record<string, unknown>)
 }
 
 export const EXTRACTABLE_ACCEPT = '.pdf,.docx,.txt,.md'
@@ -33,13 +52,23 @@ export const filesAPI = {
     try {
       return await apiClient.post('/files/extract-text', form)
     } catch (err: any) {
-      // The apiClient surfaces the parsed body on `err.data` / `err.body`;
-      // an image-only PDF returns 422 {code, message}.
-      const body = err?.response?.data ?? err?.data ?? err?.body
+      // A refusal (an image-only PDF, a file too large or too long, every
+      // parse slot busy) answers {detail: {code, message, ...params}}.
+      const body = codedBody(err)
       if (body && (body.code || body.message)) {
+        const { code, message, ...rest } = body
+        const params: Record<string, string | number> = {}
+        for (const [name, value] of Object.entries(rest)) {
+          if (typeof value === 'string' || typeof value === 'number') {
+            params[name] = value
+          }
+        }
         throw new ExtractTextError(
-          body.code ?? 'extract_failed',
-          body.message ?? String(err?.message ?? 'Extraction failed'),
+          typeof code === 'string' && code ? code : 'extract_failed',
+          typeof message === 'string' && message
+            ? message
+            : String(err?.message ?? 'Extraction failed'),
+          params,
         )
       }
       throw err
