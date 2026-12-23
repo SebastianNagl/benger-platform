@@ -40,6 +40,7 @@ from routers.generation_revoke import (
 from services.project_access import (
     check_project_accessible,
     check_project_accessible_async,
+    check_user_can_administer_project_async,
     get_accessible_project_ids_async,
 )
 
@@ -525,6 +526,20 @@ async def resume_generation(
                     status_code=status.HTTP_404_NOT_FOUND, detail="Generation not found"
                 )
 
+        # Restarting a run spends the project's model budget again: project
+        # admins only, as for starting one (generation_task_list).
+        if (
+            not current_user.is_superadmin
+            and generation.project_id
+            and not await check_user_can_administer_project_async(
+                db, current_user, generation.project_id
+            )
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Only project admins can start generation for this project",
+            )
+
         # Only allow resuming paused generations
         if generation.status != "paused":
             raise HTTPException(
@@ -621,6 +636,20 @@ async def retry_generation(
                 raise HTTPException(
                     status_code=status.HTTP_404_NOT_FOUND, detail="Generation not found"
                 )
+
+        # Restarting a run spends the project's model budget again: project
+        # admins only, as for starting one (generation_task_list).
+        if (
+            not current_user.is_superadmin
+            and generation.project_id
+            and not await check_user_can_administer_project_async(
+                db, current_user, generation.project_id
+            )
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Only project admins can start generation for this project",
+            )
 
         # Only allow retrying failed or stopped generations
         if generation.status not in ["failed", "stopped"]:

@@ -82,11 +82,10 @@ function GenerationControlModalBody({
   // 100 with variant_experiments, else 25 (the API enforces the same).
   const maxRunsPerTask = useMaxGenerationRunsPerTask()
   const [mode, setMode] = useState<'all' | 'missing'>('missing')
-  // "Regenerate all" cancels every pending or running generation on the
-  // project, so it is for real project members only (the API's
-  // check_user_can_edit_project); a public project's visitors generate the
-  // missing cells.
-  const canRegenerateAll = project?.can_edit !== false
+  // Starting generation is for the project's admins (the API's
+  // check_user_can_administer_project); "Regenerate all" stays behind the
+  // same rule.
+  const canRegenerateAll = project?.can_administer !== false
   const [selectedModels, setSelectedModels] = useState<string[]>([])
   const [selectedStructures, setSelectedStructures] = useState<string[]>([])
   const [loading, setLoading] = useState(false)

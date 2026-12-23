@@ -499,7 +499,7 @@ export function GenerationTaskList({
       clearLabel={t('common.filters.clearAll')}
       leftExtras={projectInlinePicker}
       rightExtras={
-        canStartGeneration(user) && projectId ? (
+        canStartGeneration(user, project) && projectId ? (
           <Button variant="filled" onClick={() => setShowControlModal(true)}>
             {t('generation.taskList.startGeneration')}
           </Button>
@@ -749,7 +749,7 @@ export function GenerationTaskList({
                     const isRunningOrPending =
                       status === 'running' || status === 'pending'
                     const canGenerate =
-                      canStartGeneration(user) &&
+                      canStartGeneration(user, project) &&
                       !isRunningOrPending &&
                       !isGenerating
 
@@ -758,7 +758,7 @@ export function GenerationTaskList({
                         key={model}
                         className="relative px-4 py-3 text-center whitespace-nowrap"
                         onContextMenu={(e) => {
-                          if (!canStartGeneration(user)) return
+                          if (!canStartGeneration(user, project)) return
                           e.preventDefault()
                           setContextMenu({
                             x: e.clientX,
@@ -860,7 +860,7 @@ export function GenerationTaskList({
             setSelectedTaskModel(null)
           }}
           onRegenerate={
-            canStartGeneration(user) ? handleCellGenerate : undefined
+            canStartGeneration(user, project) ? handleCellGenerate : undefined
           }
           availableStructureKeys={Object.keys(
             project?.generation_config?.prompt_structures || {},

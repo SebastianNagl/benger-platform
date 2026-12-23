@@ -48,7 +48,7 @@ from database import get_async_db
 from project_models import Project, Task, TaskRubric, project_is_deleted
 from services.project_access import (
     can_read_all_task_content_async,
-    check_user_can_edit_project_async,
+    check_user_can_administer_project_async,
 )
 from routers.projects.tasks.blinding import (
     revealed_task_ids_async,
@@ -195,7 +195,8 @@ async def _get_editable_project(project_id: str, current_user: User, db: AsyncSe
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Project {project_id} not found",
         )
-    if not await check_user_can_edit_project_async(db, current_user, project_id):
+    # The grading sheets are evaluation setup: project admins only.
+    if not await check_user_can_administer_project_async(db, current_user, project_id):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You don't have permission to edit this project",

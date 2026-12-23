@@ -77,6 +77,7 @@ from routers.projects.helpers import (
     require_org_key_own_organization,
 )
 from services.project_access import (
+    check_user_can_administer_project_async,
     check_user_can_edit_project_async,
     check_user_can_manage_shares_async,
     enforce_project_opened_async,
@@ -120,7 +121,7 @@ def _notify_project_created_sync(**kwargs) -> None:
 
 _CREATOR_ROLE_DETAIL = (
     "User with role {role} is not authorized to create projects. "
-    "Only ORG_ADMIN and CONTRIBUTOR roles can create projects."
+    "Only organization admins can create projects in an organization."
 )
 
 
@@ -132,9 +133,10 @@ async def _require_attachment_creator_role(
     The rule of project creation, the create-new import and newly added
     visibility attachments: an ACTIVE membership in the org, and the
     attachment role (``org_groups.attachment_role``: the org role without a
-    group, the group role with one, ORG_ADMIN for org admins) at least
-    CONTRIBUTOR. A group Admin whose org role is ANNOTATOR may create in
-    their group but not org-wide. Superadmins pass.
+    group, the group role with one, ORG_ADMIN for org admins) ORG_ADMIN.
+    Contributors contribute to projects their admins create; a group Admin
+    whose org role is CONTRIBUTOR or ANNOTATOR may create in their group but
+    not org-wide. Superadmins pass.
     """
     if current_user.is_superadmin:
         return
@@ -161,7 +163,7 @@ async def _require_attachment_creator_role(
             status_code=403,
             detail="You can only scope a project to a group you belong to",
         )
-    if not role_at_least(role, "CONTRIBUTOR"):
+    if not role_at_least(role, "ORG_ADMIN"):
         raise HTTPException(
             status_code=403,
             detail=_CREATOR_ROLE_DETAIL.format(role=role),
@@ -195,9 +197,9 @@ async def _validate_group_attachment(
     """Validate scoping a project attachment to an organization group.
 
     The group must be an ACTIVE group of the target org, and the caller must
-    hold at least CONTRIBUTOR there (:func:`_require_attachment_creator_role`:
-    superadmin, ORG_ADMIN of the org, or group role CONTRIBUTOR / ORG_ADMIN;
-    a group ANNOTATOR may not scope a project to the group).
+    administer it (:func:`_require_attachment_creator_role`: superadmin,
+    ORG_ADMIN of the org, or the group's Admin; a group CONTRIBUTOR or
+    ANNOTATOR may not scope a project to the group).
     """
     group = (
         await db.execute(
@@ -526,7 +528,9 @@ async def list_projects(
             response.created_by_name = _masked_creator_name(project, creator_masks)
             via = participant_map.get(str(project.id))
             outside_full = accessible_set is not None and project.id not in accessible_set
-            effective_role, can_edit = roles.get(str(project.id), (None, False))
+            effective_role, can_edit, can_administer = roles.get(
+                str(project.id), (None, False, False)
+            )
             if via is not None and outside_full:
                 response.access_tier = TIER_PARTICIPANT
                 response.participant_via = via
@@ -535,16 +539,19 @@ async def list_projects(
                 # (get_effective_project_role's fallback).
                 effective_role = effective_role or PARTICIPANT_EFFECTIVE_ROLE
                 can_edit = False
+                can_administer = False
             elif outside_full and str(project.id) in attempted_ids:
                 # Precedence full > participant > attempted, like the
                 # per-project resolver.
                 response.access_tier = TIER_ATTEMPTED
                 _strip_participant_fields(response)
                 can_edit = False
+                can_administer = False
             else:
                 response.access_tier = TIER_FULL
             response.effective_role = effective_role
             response.can_edit = can_edit
+            response.can_administer = can_administer
 
             # Apply pre-fetched statistics
             stats = stats_map.get(
@@ -621,9 +628,9 @@ async def create_project(
     """Create a new project.
 
     The body decides where the project lives: ``organization_id`` creates an
-    org-assigned project (the caller needs an active ORG_ADMIN or
-    CONTRIBUTOR membership there; a superadmin may target any existing
-    org), ``is_public=True`` a public project (visible to all authenticated
+    org-assigned project (the caller needs an active ORG_ADMIN membership
+    there, or the Admin role of the named group; a superadmin may target any
+    existing org), ``is_public=True`` a public project (visible to all authenticated
     users; public_role defaults to ANNOTATOR), otherwise a private one.
     A request made with an organization access key must name the key's
     organization (400 ``organization_required`` otherwise), so the project
@@ -657,7 +664,7 @@ async def create_project(
         # group); membership and role are checked there, never in a
         # selected context. With a group the group role decides
         # (_validate_group_attachment below, after the group itself is
-        # validated); org-wide needs org role CONTRIBUTOR+.
+        # validated); org-wide needs org role ORG_ADMIN.
         if project.organization_group_id:
             await _require_attachment_member(db, current_user, target_org_id)
         else:
@@ -937,6 +944,9 @@ async def _apply_caller_fields(db, current_user, project, response, tier) -> Non
     response.access_tier = tier
     response.effective_role = await get_effective_project_role_async(db, current_user, project)
     response.can_edit = await check_user_can_edit_project_async(db, current_user, str(project.id))
+    response.can_administer = await check_user_can_administer_project_async(
+        db, current_user, str(project.id)
+    )
     response.can_manage_shares = await check_user_can_manage_shares_async(
         db, current_user, project
     )
@@ -1044,8 +1054,10 @@ async def update_project(
         # Soft-deleted (093): not editable, not even by its creator.
         raise HTTPException(status_code=404, detail="Project not found")
 
-    # Check permission - project creator, superadmin, org admin, or contributor
-    if not await check_user_can_edit_project_async(db, current_user, project_id):
+    # Changing a project administers it: superadmins, its effective
+    # ORG_ADMINs, and the creator only where no organization shares it by
+    # hand. Contributors (organization creators included) only contribute.
+    if not await check_user_can_administer_project_async(db, current_user, project_id):
         raise HTTPException(status_code=403, detail="Permission denied")
 
     # Update fields

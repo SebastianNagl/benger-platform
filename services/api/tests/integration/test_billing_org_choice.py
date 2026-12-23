@@ -313,7 +313,8 @@ def test_evaluation_run_checks_the_chosen_payer(client, test_db):
                 id=str(uuid.uuid4()),
                 user_id=member.id,
                 organization_id=org.id,
-                role=OrganizationRole.CONTRIBUTOR,
+                # Starting runs administers the project.
+                role=OrganizationRole.ORG_ADMIN,
                 is_active=True,
             )
         )

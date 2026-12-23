@@ -16,6 +16,11 @@ import {
  */
 export const PLATFORM_CHANGELOG: ChangelogEntry[] = [
   {
+    id: '2026-12-23-contributors-contribute',
+    date: '2026-12-23',
+    audience: 'benger',
+  },
+  {
     id: '2026-12-22-invite-link-short-names',
     date: '2026-12-22',
     audience: 'benger',

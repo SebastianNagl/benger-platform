@@ -7,14 +7,13 @@ async def _metadata_write_allowed(db, user, project_id: str) -> bool:
 
     The read gate is the one every task endpoint has (no access → 403). Task
     metadata belongs to the project, not to one contributor's work, so the
-    edit gate is the real-membership one (``check_user_can_edit_project``:
-    creator, superadmin, CONTRIBUTOR or higher of an attached org): a public
-    project's visitors, ``public_role=CONTRIBUTOR`` included, cannot change
-    ``task.meta``.
+    edit gate is the admin one (``check_user_can_administer_project``):
+    contributors and a public project's visitors, ``public_role=CONTRIBUTOR``
+    included, cannot change ``task.meta``.
     """
     if not await check_project_accessible_async(db, user, project_id):
         return False
-    return await check_user_can_edit_project_async(db, user, project_id)
+    return await check_user_can_administer_project_async(db, user, project_id)
 
 
 @router.patch("/tasks/{task_id}/metadata")

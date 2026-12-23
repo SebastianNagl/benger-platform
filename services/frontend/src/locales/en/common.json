@@ -162,7 +162,7 @@
     "create": {
       "title": "Create",
       "accessDenied": "Access Denied",
-      "permissionDenied": "Only superadmins, organization admins, and contributors can create projects."
+      "permissionDenied": "Only superadmins and organization admins can create organization projects."
     },
     "import": {
       "noData": "No data to import",
@@ -302,7 +302,7 @@
             "annotator": "Annotator",
             "annotatorDescription": "Visitors can view tasks and create annotations",
             "contributor": "Contributor",
-            "contributorDescription": "Also download all data including reference solutions, and add their own annotations, generations and evaluation runs. Only project members change tasks, imports or settings."
+            "contributorDescription": "Also see all data including reference solutions, and add their own annotations. Exports, runs, tasks, imports and settings stay with the project's admins."
           },
           "assignedOrganizations": "Assigned organizations",
           "assignedOrganizationsHelp": "Pick the organizations whose members can access this project.",
@@ -1123,7 +1123,7 @@
       }
     },
     "permissions": {
-      "orgAdminOnly": "Only organization administrators and contributors can manage {section}.",
+      "orgAdminOnly": "Only organization administrators can manage {section}.",
       "creatorOnly": "Only the project creator can manage {section}.",
       "noPermission": "You do not have permission to change project visibility.",
       "viewOnly": "Visibility is read-only. It can be changed by the project creator, organization admins and superadmins.",
@@ -1143,7 +1143,7 @@
         "annotator": "Annotator",
         "annotatorDescription": "View tasks and create annotations.",
         "contributor": "Contributor",
-        "contributorDescription": "Also download all data including reference solutions, and add their own annotations, generations and evaluation runs. Tasks, imports and settings stay with project members."
+        "contributorDescription": "Also see all data including reference solutions, and add their own annotations. Exports, runs, tasks, imports and settings stay with the project's admins."
       },
       "organizations": "Organizations",
       "organizationsDescription": "Pick one or more organizations whose members get access.",
@@ -10348,7 +10348,7 @@
       },
       "org_full": {
         "label": "Full access to your own organization",
-        "description": "Everything in \"Run and submit\", plus reference solutions and exports. Needs the Contributor role."
+        "description": "Everything in \"Run and submit\", plus reference solutions and exports. Reference solutions need the Contributor role, exports and runs the Admin role."
       },
       "full_access": {
         "label": "Full API for research pipelines",
@@ -10710,7 +10710,7 @@
       "reuseSpec": "New run from this spec",
       "frameDownload": "Download frame (Parquet)",
       "frameDownloading": "Preparing download…",
-      "frameForbidden": "Downloading the frame needs the org admin or contributor role on the project.",
+      "frameForbidden": "Downloading the frame needs admin rights on the project.",
       "frameFailed": "The frame could not be downloaded."
     },
     "forest": {

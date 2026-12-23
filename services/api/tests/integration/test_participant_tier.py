@@ -423,15 +423,18 @@ async def test_share_governance_endpoints(async_test_client, async_test_db):
 
     with _as_user(contrib):
         r = await async_test_client.post(f"/api/projects/{p.id}/shares", json={"password": "abcdefgh"})
-        assert r.status_code == 403 and r.json()["detail"]["code"] == "share_admin_only"
+        assert r.status_code == 403
     with _as_user(admin):
         r = await async_test_client.post(f"/api/projects/{p.id}/shares", json={"password": "abcdefgh"})
         assert r.status_code == 201, r.text
         share_id = r.json()["id"]
-    with _as_user(contrib):
-        # Editor tier keeps listing + roster.
         assert (await async_test_client.get(f"/api/projects/{p.id}/shares")).status_code == 200
         assert (await async_test_client.get(f"/api/projects/{p.id}/shares/roster")).status_code == 200
+    with _as_user(contrib):
+        # Listing, roster and eviction administer the project too: the
+        # contributor who created it sees none of them.
+        assert (await async_test_client.get(f"/api/projects/{p.id}/shares")).status_code == 403
+        assert (await async_test_client.get(f"/api/projects/{p.id}/shares/roster")).status_code == 403
         r = await async_test_client.put(f"/api/projects/{p.id}/shares/{share_id}", json={"is_listed": True})
         assert r.status_code == 403
         r = await async_test_client.delete(f"/api/projects/{p.id}/shares/{share_id}")

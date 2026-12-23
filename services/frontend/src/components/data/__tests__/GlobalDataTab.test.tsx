@@ -790,6 +790,42 @@ describe('GlobalDataTab', () => {
         )
       })
     })
+
+    it('shows the API refusal instead of a success toast on a 403 export', async () => {
+      const user = userEvent.setup()
+      const refusal = Object.assign(new Error('HTTP error! status: 403'), {
+        response: {
+          status: 403,
+          data: {
+            detail:
+              'Only project admins can export tasks of some of the selected projects',
+          },
+        },
+      })
+      mockPost.mockRejectedValue(refusal)
+
+      render(<GlobalDataTab />)
+
+      await waitFor(() => {
+        expect(screen.getByText('3 total tasks')).toBeInTheDocument()
+      })
+
+      const checkboxes = screen.getAllByRole('checkbox')
+      await user.click(checkboxes[1])
+      await user.click(screen.getByRole('button', { name: /Actions/i }))
+      await user.click(screen.getByText('Export as JSON'))
+
+      await waitFor(() => {
+        expect(mockShowToast).toHaveBeenCalledWith(
+          'Only project admins can export tasks of some of the selected projects',
+          'error',
+        )
+      })
+      expect(mockShowToast).not.toHaveBeenCalledWith(
+        expect.anything(),
+        'success',
+      )
+    })
   })
 
   describe('Pagination', () => {

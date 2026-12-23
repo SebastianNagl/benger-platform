@@ -109,8 +109,8 @@ writes, annotations, models, runs, evaluations, results, exports and files.
 ## Example: register a model, generate, evaluate
 
 The steps a research team takes to benchmark its own model on an existing
-project. `$API` is the deployment's base URL, `$KEY` a personal key (or a
-CONTRIBUTOR or ORG_ADMIN organisation key) with the `full_access` preset.
+project. `$API` is the deployment's base URL, `$KEY` a personal key (or an
+ORG_ADMIN organisation key) with the `full_access` preset.
 
 ```bash
 API=https://api.what-a-benger.net   # the API host; what-a-benger.net/api/... works too
@@ -303,8 +303,8 @@ takes, besides `mode` and `model_ids`:
   `runs_per_task` (1-100) and `billing_organization_id` (the organisation
   whose provider keys pay, one of the caller's billing options);
 * `mode` is `missing`, `all` or `single`. `all` regenerates every cell and
-  cancels pending generations of the project, so only project members may
-  use it (creator, or CONTRIBUTOR or higher of an attached organisation).
+  cancels pending generations of the project. Every mode needs admin rights
+  on the project; contributors do not start generation runs.
 
 It answers `{project_id, mode, tasks_queued, models_count,
 generation_job_ids, estimated_time_seconds, message}`.

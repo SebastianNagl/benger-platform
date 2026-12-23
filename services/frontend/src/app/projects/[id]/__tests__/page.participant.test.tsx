@@ -397,33 +397,49 @@ describe('ProjectDetailPage — participant tier', () => {
     expect(screen.getByText('project.settings.title')).toBeInTheDocument()
   })
 
-  it('mounts the deck workspace slot with canEdit for editors', async () => {
-    // Edit rights come from the API's per-project can_edit; the selected
-    // org context (null) and the global user.role (ANNOTATOR) play no part.
-    setup({
-      access_tier: 'full',
-      effective_role: 'CONTRIBUTOR',
-      can_edit: true,
-    })
-    const { registerSlot } = jest.requireActual('@/lib/extensions/slots')
-    const Stub = jest.fn(({ project, canEdit }: any) => (
-      <div data-testid="deck-stub" data-can-edit={String(canEdit)}>
-        {project.id}
-      </div>
-    ))
-    registerSlot('project-deck-workspace', Stub)
-    const params = Promise.resolve({ id: 'test-project-123' })
-    render(<ProjectDetailPage params={params} />)
-    const stub = await screen.findByTestId('deck-stub')
-    expect(stub).toHaveAttribute('data-can-edit', 'true')
-    expect(stub).toHaveTextContent('test-project-123')
-    registerSlot('project-deck-workspace', null as any)
-  })
+  it.each([
+    [
+      'an admin',
+      { effective_role: 'ORG_ADMIN', can_edit: true, can_administer: true },
+      'true',
+    ],
+    [
+      'a contributor',
+      { effective_role: 'CONTRIBUTOR', can_edit: true, can_administer: false },
+      'false',
+    ],
+  ])(
+    'mounts the deck workspace slot, editable for %s = %s',
+    async (_who, roles, editable) => {
+      // Edit rights come from the API's per-project can_administer; the
+      // selected org context (null) and the global user.role (ANNOTATOR) play
+      // no part.
+      setup({ access_tier: 'full', ...roles })
+      const { registerSlot } = jest.requireActual('@/lib/extensions/slots')
+      const Stub = jest.fn(({ project, canEdit }: any) => (
+        <div data-testid="deck-stub" data-can-edit={String(canEdit)}>
+          {project.id}
+        </div>
+      ))
+      registerSlot('project-deck-workspace', Stub)
+      const params = Promise.resolve({ id: 'test-project-123' })
+      render(<ProjectDetailPage params={params} />)
+      const stub = await screen.findByTestId('deck-stub')
+      expect(stub).toHaveAttribute('data-can-edit', editable)
+      expect(stub).toHaveTextContent('test-project-123')
+      registerSlot('project-deck-workspace', null as any)
+    },
+  )
 
   it.each([
     [
-      'an editor',
-      { access_tier: 'full', effective_role: 'CONTRIBUTOR', can_edit: true },
+      'a contributor (grading side)',
+      {
+        access_tier: 'full',
+        effective_role: 'CONTRIBUTOR',
+        can_edit: true,
+        can_administer: false,
+      },
       true,
     ],
     [
@@ -465,17 +481,20 @@ describe('ProjectDetailPage — participant tier', () => {
     }
   })
 
-  it('private mode: a CONTRIBUTOR per the API gets the Korrektur action and edit affordances', async () => {
+  it('private mode: a CONTRIBUTOR per the API gets the Korrektur action but no settings editors', async () => {
     // currentOrganization is null (private mode) and the global user.role is
     // ANNOTATOR; the project belongs to LMU and the API resolved the caller
-    // to CONTRIBUTOR with can_edit: true across their memberships.
+    // to CONTRIBUTOR with can_edit: true (contribute) and can_administer:
+    // false across their memberships.
     setup({
       access_tier: 'full',
       effective_role: 'CONTRIBUTOR',
       can_edit: true,
+      can_administer: false,
       korrektur_enabled: true,
       organizations: [{ id: 'org-1', name: 'LMU' }],
       created_by: 'someone-else',
+      task_count: 0,
     })
     const params = Promise.resolve({ id: 'test-project-123' })
     render(<ProjectDetailPage params={params} />)
@@ -486,17 +505,41 @@ describe('ProjectDetailPage — participant tier', () => {
     expect(
       screen.getByText('project.quickActions.projectData'),
     ).toBeInTheDocument()
-    // Contributors may edit but not delete.
+    // Contributors neither delete nor change the settings: the settings card
+    // stays readable, without its editors.
     expect(screen.queryByText('project.deleteProject')).not.toBeInTheDocument()
-    // Edit affordances: the config cards render their editable UI, not the
-    // read-only notices.
     expect(screen.getByText('project.settings.title')).toBeInTheDocument()
+    expect((await screen.findByTestId('project-header-icon')).tagName).toBe(
+      'SPAN',
+    )
+    // Importing is for admins: no import shortcut on the activity card.
     expect(
-      screen.queryByText(/project\.permissions\.(orgAdminOnly|creatorOnly)/),
+      screen.queryByText('project.recentActivity.importData'),
     ).not.toBeInTheDocument()
     expect(
       screen.queryByTestId('participant-card-stub'),
     ).not.toBeInTheDocument()
+  })
+
+  it('an ORG_ADMIN per the API gets the editing affordances', async () => {
+    setup({
+      access_tier: 'full',
+      effective_role: 'ORG_ADMIN',
+      can_edit: true,
+      can_administer: true,
+      organizations: [{ id: 'org-1', name: 'LMU' }],
+      created_by: 'someone-else',
+      task_count: 0,
+    })
+    const params = Promise.resolve({ id: 'test-project-123' })
+    render(<ProjectDetailPage params={params} />)
+    await screen.findAllByText('Test Project')
+    expect((await screen.findByTestId('project-header-icon')).tagName).toBe(
+      'BUTTON',
+    )
+    expect(
+      screen.getByText('project.recentActivity.importData'),
+    ).toBeInTheDocument()
   })
 
   it('private mode: an ANNOTATOR participant per the API gets neither, whatever the global role', async () => {
@@ -747,9 +790,26 @@ describe('ProjectDetailPage — header icon editing', () => {
   }
   beforeEach(() => jest.clearAllMocks())
 
+  it('contributor creator of an organization project: icon is plain text', async () => {
+    // The org's admins run the project; its creator only contributes.
+    setup(
+      {
+        icon: '📚',
+        kind: 'exam',
+        created_by: 'user-123',
+        can_administer: false,
+      },
+      { ...mockUser, is_superadmin: false, role: 'CONTRIBUTOR' },
+    )
+    const params = Promise.resolve({ id: 'test-project-123' })
+    render(<ProjectDetailPage params={params} />)
+    const icon = await screen.findByTestId('project-header-icon')
+    expect(icon.tagName).toBe('SPAN')
+  })
+
   it('creator: icon is a button that opens the picker and PATCHes the choice', async () => {
     const { updateProject } = setup(
-      { icon: '📚', kind: 'exam', created_by: 'user-123' },
+      { icon: '📚', kind: 'exam', created_by: 'user-123', organizations: [] },
       { ...mockUser, is_superadmin: false, role: 'ANNOTATOR' },
     )
     const params = Promise.resolve({ id: 'test-project-123' })

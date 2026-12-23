@@ -521,16 +521,18 @@ class TestGetImportJobStatus:
         assert resp.status_code == 403
 
     @pytest.mark.asyncio
-    async def test_status_allowed_for_contributor_with_write(
+    async def test_status_refused_for_contributor(
         self, async_test_client, async_test_db
     ):
+        # Imports administer the project: a CONTRIBUTOR does not read a
+        # colleague's import job.
         admin, contributor, _annot, _org, project = await _seed_world(async_test_db)
         job = await _make_job(async_test_db, project.id, admin.id)
         with _as_user(contributor):
             resp = await async_test_client.get(
                 f"/api/projects/{project.id}/imports/{job.id}",
             )
-        assert resp.status_code == 200
+        assert resp.status_code == 403
 
 
 @pytest.mark.integration
@@ -564,13 +566,27 @@ class TestCreateFullImportJobTarget:
         target = await _make_org(async_test_db, name="Target Org")
         user = await _make_user(async_test_db, name="Member")
         await _add_member(async_test_db, user, first, OrganizationRole.CONTRIBUTOR)
-        await _add_member(async_test_db, user, target, OrganizationRole.CONTRIBUTOR)
+        await _add_member(async_test_db, user, target, OrganizationRole.ORG_ADMIN)
         await async_test_db.commit()
 
         resp, _ = await self._post(async_test_client, user, target.id)
         assert resp.status_code == 202, resp.text
         job = await _get_job(async_test_db, resp.json()["job_id"])
         assert job.organization_id == target.id
+
+    @pytest.mark.asyncio
+    async def test_contributor_may_not_import_into_the_org(
+        self, async_test_client, async_test_db
+    ):
+        # Creating organization projects is for org admins only.
+        org = await _make_org(async_test_db, name="Contributing Org")
+        user = await _make_user(async_test_db, name="Contributor")
+        await _add_member(async_test_db, user, org, OrganizationRole.CONTRIBUTOR)
+        await async_test_db.commit()
+
+        resp, mock_send = await self._post(async_test_client, user, org.id)
+        assert resp.status_code == 403, resp.text
+        mock_send.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_non_member_target_403_and_no_job(
@@ -616,7 +632,7 @@ class TestCreateFullImportJobTarget:
                 id=_uid(),
                 user_id=user.id,
                 organization_id=org.id,
-                role=OrganizationRole.CONTRIBUTOR,
+                role=OrganizationRole.ORG_ADMIN,
                 is_active=False,
             )
         )

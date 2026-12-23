@@ -177,14 +177,14 @@ def _store_configs_if_unconfigured(db, user, project_id: str, evaluation_configs
 
 
 def _can_launch_evaluation(db, user, project_id: str) -> bool:
-    """Who may start an evaluation run: the same rule the app applies to its
-    "run evaluation" controls, an effective project role of CONTRIBUTOR or
-    higher (creator, superadmin, org admins and contributors through an
-    eligible attachment, and a public project's CONTRIBUTOR visitors).
-    ANNOTATORs never launch runs, also not through an access key, because a
-    run spends judge budget.
+    """Who may start an evaluation run (AI grading among them): the project's
+    admins (``check_user_can_administer_project``: superadmins, its effective
+    ORG_ADMINs, and the creator of a project no organization shares by hand).
+    Contributors grade but do not start runs, nor do annotators or public
+    visitors, also not through an access key, because a run spends judge
+    budget and is part of the evaluation setup.
     """
-    return check_project_write_access(db, user, project_id)
+    return check_user_can_administer_project(db, user, project_id)
 
 
 @router.post("/run", response_model=EvaluationRunResponse)
@@ -221,22 +221,19 @@ def run_evaluation(
 
         # Launch gate. PROJECT_VIEW admits every signed-in user of a PUBLIC
         # project (public_role=ANNOTATOR included), and a batch run spends the
-        # org's / creator's judge budget. Only an effective CONTRIBUTOR or
-        # higher may launch (see _can_launch_evaluation); ANNOTATORs, org
-        # members and public visitors alike, may not.
+        # org's / creator's judge budget. Only a project admin may launch
+        # (see _can_launch_evaluation); CONTRIBUTORs, ANNOTATORs and public
+        # visitors may not.
         if not _can_launch_evaluation(db, current_user, request.project_id):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail=(
-                    "Only contributors or admins can run evaluations on this "
-                    "project"
-                ),
+                detail="Only project admins can run evaluations on this project",
             )
 
         # Timed access window: the access group can only run evaluations while
-        # the window is open (editors exempt). The launch gate above still
-        # admits public CONTRIBUTOR visitors, who are not editors, so this
-        # gate is load-bearing here. No-op without a window. With per-task
+        # the window is open (editors exempt). The launch gate above admits
+        # only project admins, who are editors, so this gate is a second line
+        # should that gate ever widen. No-op without a window. With per-task
         # windows every task the run touches (task_ids, else every task of the
         # project) must be open.
         enforce_tasks_write_window(db, current_user, project, request.task_ids or None)

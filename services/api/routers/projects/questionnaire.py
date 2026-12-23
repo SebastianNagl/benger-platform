@@ -41,7 +41,7 @@ from questionnaires import (
 from routers.projects.deps import ProjectAccess, require_project_access
 from services.project_access import (
     check_task_assigned_to_user_async,
-    check_user_can_edit_project_async,
+    check_user_can_administer_project_async,
     enforce_seb_async,
     require_write_tier,
 )
@@ -51,7 +51,7 @@ from spreadsheet_cells import formula_safe
 router = APIRouter()
 
 _EDIT = dict(
-    min_role="edit",
+    min_role="admin",
     access_denied_detail="You don't have access to this project",
     edit_denied_detail="Not authorized to change or read this project's questionnaires",
 )
@@ -81,7 +81,7 @@ async def list_project_questionnaires(
     settings; everyone else only the switched-on ones of the moments they
     answer (participants never see the graders' Korrektur questionnaire)."""
     rows = await qs.list_questionnaires(db, project_id)
-    can_edit = access.tier == "full" and await check_user_can_edit_project_async(
+    can_edit = access.tier == "full" and await check_user_can_administer_project_async(
         db, current_user, project_id
     )
     items = []

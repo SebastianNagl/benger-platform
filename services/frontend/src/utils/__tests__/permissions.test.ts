@@ -7,6 +7,7 @@ import { Organization, User } from '@/lib/api'
 import {
   bestOrgRole,
   canAccessProjectData,
+  canAdministerProject,
   canCreateProjects,
   canDeleteProjects,
   canEditTaskData,
@@ -235,7 +236,7 @@ describe('Permission Utilities', () => {
         canCreate: true,
         canAccessData: true,
         canDelete: false,
-        canStartGeneration: true,
+        canStartGeneration: false,
         canAccessReports: true,
         isAnnotatorOnly: false,
         role: 'CONTRIBUTOR',
@@ -304,9 +305,10 @@ describe('Permission Utilities', () => {
       expect(canStartGeneration(orgAdmin)).toBe(true)
     })
 
-    it('should allow CONTRIBUTOR to start generation', () => {
+    it('should deny CONTRIBUTOR from starting generation', () => {
+      // Contributors contribute; starting runs administers the project.
       const contributor = createMockUser({ role: 'CONTRIBUTOR' })
-      expect(canStartGeneration(contributor)).toBe(true)
+      expect(canStartGeneration(contributor)).toBe(false)
     })
 
     it('should deny ANNOTATOR from starting generation', () => {
@@ -463,11 +465,54 @@ describe('Public visibility helpers', () => {
       ).toBe('ORG_ADMIN')
     })
 
-    it('returns ORG_ADMIN for the project creator', () => {
+    it('returns ORG_ADMIN for the creator of a project without organizations', () => {
       expect(
         getEffectiveProjectRole(
           mkUser({ id: 'creator-1' }),
           mkProject({ created_by: 'creator-1' }),
+        ),
+      ).toBe('ORG_ADMIN')
+      expect(
+        getEffectiveProjectRole(
+          mkUser({ id: 'creator-1' }),
+          mkProject({
+            created_by: 'creator-1',
+            is_private: true,
+            organizations: [{ id: 'org-1', name: 'Org' }],
+          }),
+        ),
+      ).toBe('ORG_ADMIN')
+    })
+
+    it('sees no creator when an id is missing on either side', () => {
+      expect(
+        getEffectiveProjectRole(
+          mkUser({ id: undefined }),
+          mkProject({ created_by: undefined }),
+        ),
+      ).toBeNull()
+    })
+
+    it('keeps the creator of an organization project at their own role, at least CONTRIBUTOR', () => {
+      const orgProject = mkProject({
+        created_by: 'creator-1',
+        organizations: [{ id: 'org-1', name: 'Org' }],
+      })
+      expect(
+        getEffectiveProjectRole(mkUser({ id: 'creator-1' }), orgProject),
+      ).toBe('CONTRIBUTOR')
+      expect(
+        getEffectiveProjectRole(
+          mkUser({ id: 'creator-1' }),
+          orgProject,
+          'CONTRIBUTOR',
+        ),
+      ).toBe('CONTRIBUTOR')
+      expect(
+        getEffectiveProjectRole(
+          mkUser({ id: 'creator-1' }),
+          orgProject,
+          'ORG_ADMIN',
         ),
       ).toBe('ORG_ADMIN')
     })
@@ -631,7 +676,7 @@ describe('Public visibility helpers', () => {
   })
 
   describe('canStartGeneration with project context', () => {
-    it('public CONTRIBUTOR visitor passes', () => {
+    it('public CONTRIBUTOR visitor is denied (runs administer the project)', () => {
       expect(
         canStartGeneration(
           mkUser({ id: 'visitor' }),
@@ -640,6 +685,21 @@ describe('Public visibility helpers', () => {
             is_public: true,
             public_role: 'CONTRIBUTOR',
           }),
+        ),
+      ).toBe(false)
+    })
+
+    it("follows the API's can_administer over the role", () => {
+      expect(
+        canStartGeneration(
+          mkUser({ id: 'visitor' }),
+          mkProject({ effective_role: 'CONTRIBUTOR', can_administer: false }),
+        ),
+      ).toBe(false)
+      expect(
+        canStartGeneration(
+          mkUser({ id: 'visitor' }),
+          mkProject({ effective_role: 'ORG_ADMIN', can_administer: true }),
         ),
       ).toBe(true)
     })
@@ -825,5 +885,51 @@ describe('Public visibility helpers', () => {
         }),
       ).toBe(false)
     })
+  })
+})
+
+describe('canAdministerProject', () => {
+  it('follows the API decision first', () => {
+    expect(
+      canAdministerProject(
+        mkUser({ id: 'creator-1' }),
+        mkProject({ effective_role: 'CONTRIBUTOR', can_administer: false }),
+      ),
+    ).toBe(false)
+    expect(
+      canAdministerProject(
+        mkUser({ id: 'visitor' }),
+        mkProject({ created_by: 'someone', can_administer: true }),
+      ),
+    ).toBe(true)
+  })
+
+  it('falls back to the effective role, then to the local mirror', () => {
+    expect(
+      canAdministerProject(
+        mkUser({ id: 'visitor' }),
+        mkProject({ created_by: 'someone', effective_role: 'ORG_ADMIN' }),
+      ),
+    ).toBe(true)
+    expect(
+      canAdministerProject(
+        mkUser({ id: 'visitor' }),
+        mkProject({ created_by: 'someone', effective_role: 'CONTRIBUTOR' }),
+      ),
+    ).toBe(false)
+    expect(canAdministerProject(mkUser({ id: 'creator-1' }), mkProject())).toBe(
+      true,
+    )
+  })
+
+  it('is false without a user or project and true for superadmins', () => {
+    expect(canAdministerProject(null, mkProject())).toBe(false)
+    expect(
+      canAdministerProject(null, mkProject({ can_administer: true })),
+    ).toBe(true)
+    expect(canAdministerProject(mkUser(), null)).toBe(false)
+    expect(
+      canAdministerProject(mkUser({ is_superadmin: true }), mkProject()),
+    ).toBe(true)
   })
 })

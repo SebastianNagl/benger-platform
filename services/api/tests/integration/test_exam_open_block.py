@@ -531,10 +531,12 @@ async def test_a_blocked_submitter_keeps_only_their_own_submission(
         assert sorted(t["id"] for t in r.json()["items"]) == sorted([task.id, unsubmitted.id])
 
 
-def test_the_task_export_refuses_a_blocked_submitter(client, test_db):
-    # A public CONTRIBUTOR visitor may export the whole project (the full-data
-    # role) but is no editor; an own submission must not open the closed exam
-    # through the export.
+def test_the_task_export_needs_an_admin_even_for_a_submitter(client, test_db):
+    # The task export is admin-only, so a public CONTRIBUTOR visitor with an
+    # own submission is refused whether or not the exam is closed, and the
+    # exam content never leaks through it. Every caller who passes the admin
+    # gate is an editor exempt from the exam block, so the creator exports a
+    # closed exam.
     now = datetime.now(timezone.utc)
 
     def user():
@@ -581,11 +583,10 @@ def test_the_task_export_refuses_a_blocked_submitter(client, test_db):
     path = f"/api/projects/{p.id}/tasks/bulk-export"
 
     with _as_user(visitor):
-        assert client.post(path, json={"format": "json"}).status_code == 200
+        assert client.post(path, json={"format": "json"}).status_code == 403
         with _extended(_Hook(block=RUBRIC_BLOCK)):
             r = client.post(path, json={"format": "json"})
             assert r.status_code == 403, r.text
-            assert r.json()["detail"]["code"] == EXAM_NOT_READY_CODE
             assert "Sachverhalt" not in r.text
     with _as_user(owner):
         with _extended(_Hook(block=RUBRIC_BLOCK)):

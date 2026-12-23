@@ -821,8 +821,8 @@ async def test_creator_keeps_share_links_on_a_linked_exam(
         )
     assert detail.status_code == 200
     assert detail.json()["can_manage_shares"] is False
+    # Share links administer the project: refused before the share rule.
     assert refused.status_code == 403
-    assert refused.json()["detail"]["code"] == "share_admin_only"
 
     with _as_user(w.org_admin):
         created = await async_test_client.post(
@@ -972,7 +972,7 @@ async def test_visibility_patch_keeps_the_protected_rule(
     db = async_test_db
     w = await _world(db)
     url = f"/api/projects/{w.exam_wide.id}/visibility"
-    # A newly added attachment needs CONTRIBUTOR+ in that org.
+    # A newly added attachment needs ORG_ADMIN in that org.
     with _as_user(w.creator):
         response = await async_test_client.patch(
             url,
@@ -980,6 +980,23 @@ async def test_visibility_patch_keeps_the_protected_rule(
         )
     assert response.status_code == 403, response.text
     await _member(db, w.creator, w.foreign, OrganizationRole.CONTRIBUTOR)
+    await db.commit()
+    with _as_user(w.creator):
+        response = await async_test_client.patch(
+            url,
+            json={"is_private": False, "organization_ids": [w.foreign.id]},
+        )
+    assert response.status_code == 403, response.text
+    from sqlalchemy import update
+
+    await db.execute(
+        update(OrganizationMembership)
+        .where(
+            OrganizationMembership.user_id == w.creator.id,
+            OrganizationMembership.organization_id == w.foreign.id,
+        )
+        .values(role=OrganizationRole.ORG_ADMIN)
+    )
     await db.commit()
     with _as_user(w.creator):
         response = await async_test_client.patch(

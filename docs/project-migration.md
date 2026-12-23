@@ -529,18 +529,17 @@ questionnaire, reading the old section only for answers
 ## Security Considerations
 
 ### Permissions
-- **Export**: needs the effective role ORG_ADMIN or CONTRIBUTOR on the
-  project, the roles that see unblinded task data (annotators cannot export).
-  A project with a timed access window cannot be exported by non-editors
-  before the window opens; with own task windows, not while any exported
-  task's window is still upcoming.
-- **Import into an existing project** (nested or merge import): needs edit
-  rights on the project: its creator, a superadmin, or a CONTRIBUTOR or
-  ORG_ADMIN of an organisation it is attached to. Visitors of a public project
-  with `public_role=CONTRIBUTOR` may read and export it but not import into it.
+- **Export**: needs admin rights on the project: a superadmin, an ORG_ADMIN
+  of an organisation it is attached to (or the Admin of the attachment's
+  group), or its creator when no organisation shares it by hand. Contributors
+  and annotators cannot export; contributors read the unblinded data in the
+  app.
+- **Import into an existing project** (nested or merge import): needs the same
+  admin rights. Contributors and visitors of a public project with
+  `public_role=CONTRIBUTOR` may read it but not import into it.
 - **Import as a new project**: open to every signed-in user. Naming an
-  `organization_id` additionally needs a CONTRIBUTOR or ORG_ADMIN membership
-  there.
+  `organization_id` additionally needs an ORG_ADMIN membership there (or the
+  Admin role of the named group).
 - **Superadmin**: can export and import any project.
 
 ### Data Privacy

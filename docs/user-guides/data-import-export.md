@@ -249,6 +249,6 @@ curl -s -H "$H" "$API/api/projects/$PROJECT_ID/imports/$JOB"
 ## Security Considerations
 
 - Exports contain complete task data including sensitive annotations
-- Exports need the effective role CONTRIBUTOR or ORG_ADMIN on the project (annotators cannot export), because they contain unblinded task data
+- Exports need admin rights on the project (an organisation admin, or the creator of a project no organisation shares), because they contain unblinded task data; contributors and annotators cannot export
 - Exports include audit trail with user ID and timestamp
 - Store exported files securely according to your data governance policies 

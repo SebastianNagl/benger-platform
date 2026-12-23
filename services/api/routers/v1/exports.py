@@ -25,7 +25,7 @@ from database import get_async_db
 from models import ExportJob, JobStatus
 from project_models import Project
 from routers.projects.deps import ProjectAccess
-from services.project_access import can_read_all_task_content_async
+from services.project_access import can_export_project_data_async
 from routers.projects.import_export import enqueue_export_job, export_download_url
 from routers.v1._deps import (
     SCOPES_ATTR,
@@ -104,7 +104,7 @@ async def _load_job(db: AsyncSession, request: Request, user, job_id: str) -> Ex
         (principal is None or not principal.is_api_key)
         and str(job.requested_by) == str(user.id)
     )
-    if not own_session_job and not await can_read_all_task_content_async(db, user, project):
+    if not own_session_job and not await can_export_project_data_async(db, user, project):
         raise _job_not_found()
     return job
 
@@ -129,11 +129,11 @@ async def create_export(
     Poll ``GET /api/v1/exports/{id}`` until ``status`` is ``completed``."""
     body = body or ExportCreate()
     project = access.project
-    if not await can_read_all_task_content_async(db, user, project):
+    if not await can_export_project_data_async(db, user, project):
         raise V1Error(
             403,
             "forbidden",
-            "Exports need the ORG_ADMIN or CONTRIBUTOR role on the project",
+            "Exports need admin rights on the project",
         )
     job = await enqueue_export_job(db, user, project, body.format, body.task_ids)
     await db.refresh(job)  # server-side updated_at after the enqueue commit

@@ -162,7 +162,7 @@
     "create": {
       "title": "Créer",
       "accessDenied": "Accès refusé",
-      "permissionDenied": "Seuls les superadministrateurs, les administrateurs d'organisation et les contributeurs peuvent créer des projets."
+      "permissionDenied": "Seuls les superadministrateurs et les administrateurs d'organisation peuvent créer des projets d'organisation."
     },
     "import": {
       "noData": "Aucune donnée à importer",
@@ -302,7 +302,7 @@
             "annotator": "Annotateur",
             "annotatorDescription": "Les visiteurs peuvent consulter les tâches et créer des annotations",
             "contributor": "Contributeur",
-            "contributorDescription": "Peuvent aussi télécharger toutes les données, solutions de référence comprises, et ajouter leurs propres annotations, générations et évaluations. Seuls les membres du projet modifient les tâches, les imports ou les paramètres."
+            "contributorDescription": "Peuvent aussi voir toutes les données, solutions de référence comprises, et ajouter leurs propres annotations. Les exportations, les exécutions, les tâches, les imports et les paramètres restent aux administrateurs du projet."
           },
           "assignedOrganizations": "Organisations attribuées",
           "assignedOrganizationsHelp": "Choisissez les organisations dont les membres peuvent accéder à ce projet.",
@@ -1123,7 +1123,7 @@
       }
     },
     "permissions": {
-      "orgAdminOnly": "Seuls les administrateurs et les contributeurs de l'organisation peuvent gérer {section}.",
+      "orgAdminOnly": "Seuls les administrateurs de l'organisation peuvent gérer {section}.",
       "creatorOnly": "Seul le créateur du projet peut gérer {section}.",
       "noPermission": "Vous n'avez pas l'autorisation de modifier la visibilité.",
       "viewOnly": "La visibilité est en lecture seule. Elle peut être modifiée par la personne qui a créé le projet, les administrateurs de l'organisation et les superadministrateurs.",
@@ -1143,7 +1143,7 @@
         "annotator": "Annotateur",
         "annotatorDescription": "Consulter les tâches et créer des annotations.",
         "contributor": "Contributeur",
-        "contributorDescription": "Peuvent aussi télécharger toutes les données, solutions de référence comprises, et ajouter leurs propres annotations, générations et évaluations. Les tâches, les imports et les paramètres restent aux membres du projet."
+        "contributorDescription": "Peuvent aussi voir toutes les données, solutions de référence comprises, et ajouter leurs propres annotations. Les exportations, les exécutions, les tâches, les imports et les paramètres restent aux administrateurs du projet."
       },
       "organizations": "Organisations",
       "organizationsDescription": "Choisissez une ou plusieurs organisations dont les membres obtiennent l'accès.",
@@ -10341,7 +10341,7 @@
       },
       "org_full": {
         "label": "Accès complet à votre organisation",
-        "description": "Tout ce que permet « Exécuter et soumettre », plus les corrigés types et les exportations. Nécessite le rôle Contributeur."
+        "description": "Tout ce que permet « Exécuter et soumettre », plus les corrigés types et les exportations. Les corrigés types nécessitent le rôle Contributeur, les exportations et les exécutions le rôle Admin."
       },
       "full_access": {
         "label": "API complète pour pipelines de recherche",
@@ -10703,7 +10703,7 @@
       "reuseSpec": "Nouvelle analyse avec cette spécification",
       "frameDownload": "Télécharger le frame (Parquet)",
       "frameDownloading": "Préparation du téléchargement…",
-      "frameForbidden": "Le téléchargement du frame nécessite le rôle administrateur d'organisation ou contributeur sur le projet.",
+      "frameForbidden": "Le téléchargement du frame nécessite des droits d'administration sur le projet.",
       "frameFailed": "Le frame n'a pas pu être téléchargé."
     },
     "forest": {

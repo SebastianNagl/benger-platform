@@ -57,16 +57,19 @@ async def _create(client, **extra):
 
 
 async def _org_world(db):
-    teacher, colleague, student = [await _user(db) for _ in range(3)]
+    # The teacher runs the org's projects (only admins create them); the tutor
+    # contributes to them.
+    teacher, colleague, student, tutor = [await _user(db) for _ in range(4)]
     org = await _org(
         db,
-        (teacher, OrganizationRole.CONTRIBUTOR),
+        (teacher, OrganizationRole.ORG_ADMIN),
         (colleague, OrganizationRole.ORG_ADMIN),
         (student, OrganizationRole.ANNOTATOR),
+        (tutor, OrganizationRole.CONTRIBUTOR),
     )
     group = await _group(db, org, "Lehrstuhl", (teacher, False))
     return {"teacher": teacher, "colleague": colleague, "student": student, "org": org,
-            "group": group}
+            "group": group, "tutor": tutor}
 
 
 def _queue():
@@ -263,6 +266,16 @@ async def test_save_checks_the_version_and_size(async_test_client, async_test_db
         assert current["state"] == {"step": 2} and current["state_version"] == 2
 
 
+async def test_a_contributor_cannot_target_the_org(async_test_client, async_test_db):
+    db = async_test_db
+    w = await _org_world(db)
+    with _as_user(w["tutor"]):
+        r = await async_test_client.post(
+            BASE, json=_body(target_organization_id=w["org"].id)
+        )
+    assert r.status_code == 403, r.text
+
+
 async def test_save_moves_the_target_with_validation(async_test_client, async_test_db):
     db = async_test_db
     w = await _org_world(db)
@@ -352,7 +365,7 @@ async def test_finish_revalidates_the_creators_rights(async_test_client, async_t
     c = async_test_client
     with _as_user(w["teacher"]):
         draft = await _create(c, target_organization_id=w["org"].id)
-    # While the draft waited, the teacher became an annotator of the org.
+    # While the draft waited, the teacher became a contributor of the org.
     from models import OrganizationMembership
 
     membership = (
@@ -363,7 +376,7 @@ async def test_finish_revalidates_the_creators_rights(async_test_client, async_t
             )
         )
     ).scalar_one()
-    membership.role = OrganizationRole.ANNOTATOR
+    membership.role = OrganizationRole.CONTRIBUTOR
     await db.commit()
     with _as_user(w["teacher"]):
         r = await c.post(

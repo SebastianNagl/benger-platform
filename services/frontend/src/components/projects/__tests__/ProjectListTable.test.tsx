@@ -333,6 +333,7 @@ describe('ProjectListTable', () => {
         progress_percentage: 0,
         access_tier: 'full',
         can_edit: false,
+        can_administer: false,
         organizations: [{ id: 'org-1', name: 'LMU' }],
       },
     ]
@@ -384,7 +385,7 @@ describe('ProjectListTable', () => {
 
     it('offers no bulk checkbox when the API says the row is not editable', () => {
       render(<ProjectListTable />)
-      // Full tier, but can_edit: false (e.g. an ANNOTATOR of the org).
+      // Full tier, but can_edit and can_administer false (e.g. an ANNOTATOR of the org).
       expect(
         screen.queryByTestId('projects-table-checkbox-ro-1'),
       ).not.toBeInTheDocument()
@@ -2670,8 +2671,11 @@ describe('ProjectListTable', () => {
     })
 
     it('preselects the only org the user may create in', async () => {
+      // Only org admins create projects in an organization: the
+      // contributor and annotator memberships offer nothing.
       mockOrganizations = [
-        { id: 'org-lmu', name: 'LMU', role: 'CONTRIBUTOR' },
+        { id: 'org-lmu', name: 'LMU', role: 'ORG_ADMIN' },
+        { id: 'org-tum', name: 'TUM', role: 'CONTRIBUTOR' },
         { id: 'org-a', name: 'Annotating', role: 'ANNOTATOR' },
       ]
       const clickSpy = jest.spyOn(HTMLInputElement.prototype, 'click')
@@ -2681,6 +2685,7 @@ describe('ProjectListTable', () => {
       await screen.findByTestId('project-import-target')
       expect(screen.getByTestId('project-import-target-org-lmu')).toBeChecked()
       expect(screen.queryByTestId('project-import-target-org-a')).toBeNull()
+      expect(screen.queryByTestId('project-import-target-org-tum')).toBeNull()
       expect(
         screen.getByTestId('project-import-target-private'),
       ).not.toBeChecked()
@@ -2754,8 +2759,8 @@ describe('ProjectListTable', () => {
       })
     })
 
-    it('lets an org contributor keep the import org-wide or pick a group', async () => {
-      mockOrganizations = [{ id: 'org-lmu', name: 'LMU', role: 'CONTRIBUTOR' }]
+    it('lets an org admin keep the import org-wide or pick a group', async () => {
+      mockOrganizations = [{ id: 'org-lmu', name: 'LMU', role: 'ORG_ADMIN' }]
       mockGetGroups.mockResolvedValue([
         {
           id: 'grp-b',
@@ -2791,7 +2796,7 @@ describe('ProjectListTable', () => {
     it('asks for an explicit choice with several orgs and offers private', async () => {
       mockOrganizations = [
         { id: 'org-lmu', name: 'LMU', role: 'ORG_ADMIN' },
-        { id: 'org-tum', name: 'TUM', role: 'CONTRIBUTOR' },
+        { id: 'org-tum', name: 'TUM', role: 'ORG_ADMIN' },
       ]
       render(<ProjectListTable />)
 

@@ -34,7 +34,13 @@ import { useMemo } from 'react'
 
 type ProjectRoleInput = Pick<
   Project,
-  'created_by' | 'is_public' | 'public_role' | 'effective_role'
+  | 'created_by'
+  | 'is_public'
+  | 'public_role'
+  | 'effective_role'
+  | 'can_administer'
+  | 'is_private'
+  | 'organizations'
 >
 
 export function usePermissions() {

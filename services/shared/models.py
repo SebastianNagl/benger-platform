@@ -36,7 +36,8 @@ class OrganizationRole(str, Enum):
 
     Available roles:
     - ORG_ADMIN: Can manage organization and invite users
-    - CONTRIBUTOR: Can create and manage tasks
+    - CONTRIBUTOR: Contributes to projects its organization's admins run
+      (reads them in full, annotates, grades); does not administer them
     - ANNOTATOR: Can annotate tasks
 
     Usage:
@@ -46,7 +47,7 @@ class OrganizationRole(str, Enum):
     """
 
     ORG_ADMIN = "ORG_ADMIN"  # Can manage organization and invite users
-    CONTRIBUTOR = "CONTRIBUTOR"  # Can create and manage tasks
+    CONTRIBUTOR = "CONTRIBUTOR"  # Contributes: reads in full, annotates, grades
     ANNOTATOR = "ANNOTATOR"  # Can annotate tasks
 
     @classmethod

@@ -227,6 +227,7 @@ describe('ProjectDataTab — Zeitplan column', () => {
       id: 'project-1',
       title: 'Klausurensammlung',
       can_edit: true,
+      can_administer: true,
       window_start_at: null,
       window_end_at: null,
       annotation_time_limit_enabled: false,
@@ -272,7 +273,11 @@ describe('ProjectDataTab — Zeitplan column', () => {
   })
 
   it('shows no settings link to people who cannot edit the project', () => {
-    mockCurrentProject = { ...mockCurrentProject, can_edit: false }
+    mockCurrentProject = {
+      ...mockCurrentProject,
+      can_edit: false,
+      can_administer: false,
+    }
     render(<ProjectDataTab projectId="project-1" />)
 
     expect(screen.getByTestId('task-schedule-task-1')).toBeInTheDocument()

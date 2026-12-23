@@ -1,8 +1,8 @@
 /**
  * Report Editor Page
  *
- * Lets report authors (the project owner, admins of the project's
- * organizations and superadmins; the API's `can_edit`) edit a project
+ * Lets report authors (the project's admins and superadmins; the API's
+ * `can_edit` on the report) edit a project
  * report: free-text fields per section, section visibility switches, the
  * presentation of the evaluation (primary metric / judge configuration,
  * visible metrics + configurations, hidden models/participants,

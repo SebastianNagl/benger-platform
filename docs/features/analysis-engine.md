@@ -87,8 +87,9 @@ index.
 column `project_id` keeps the rows apart; combine it with `unit` in fixed
 effects and clusters when two projects can use the same unit ids, and scope
 by `project_id` to report each project separately. Starting such a run and
-downloading its frame need the ORG_ADMIN or CONTRIBUTOR role on every input
-project (a project-restricted access key must also include each of them),
+downloading its frame need admin rights on the run's own project and full
+read access to the task content (ORG_ADMIN or CONTRIBUTOR) of every other
+input project (a project-restricted access key must also include each of them),
 because their answers enter the frame. Reading such a run (its detail, fits
 and estimates, also through `/api/v1`) needs read access to every input
 project as well, as for the run's own project; a viewer without it gets 404
@@ -332,14 +333,14 @@ p-value; `family` and `p_adjusted` are its first family.
 
 | Route | Who | What |
 |---|---|---|
-| `POST /api/projects/{project_id}/analysis-runs` | edit rights | start a run: `{"spec": {...}, "name": "optional"}` (202) |
+| `POST /api/projects/{project_id}/analysis-runs` | admin rights | start a run: `{"spec": {...}, "name": "optional"}` (202) |
 | `GET /api/projects/{project_id}/analysis-runs` | project members | the runs, newest first (without those reading an input project the viewer may not read) |
 | `GET /api/analysis-runs/{analysis_run_id}` | project members (and of every input project) | the run: normalized spec and hash, frame hash and counts, engine and library versions, lockfile hash, the identity and validation of every code measure (`codes`), per-fit summaries, warnings, timings |
 | `GET /api/analysis-runs/{analysis_run_id}/estimates` | project members (and of every input project) | the estimates in engine order, each with its row `id` (what a compliance finding's `analysis_estimate_id` cites; the v1 route leaves it out) |
-| `GET /api/analysis-runs/{analysis_run_id}/frame` | ORG_ADMIN, CONTRIBUTOR (on every input project) | the Parquet snapshot (short-lived URL) |
-| `POST /api/projects/{project_id}/analysis-frame-hashes` | edit rights | hash the frame of a spec without running it: `{"spec": {...}}` (202) |
+| `GET /api/analysis-runs/{analysis_run_id}/frame` | admin rights on the run's project, full content access on every other input project | the Parquet snapshot (short-lived URL) |
+| `POST /api/projects/{project_id}/analysis-frame-hashes` | admin rights | hash the frame of a spec without running it: `{"spec": {...}}` (202) |
 | `GET /api/projects/{project_id}/analysis-frame-hashes/{id}` | project members (and of every input project) | the request: `status`, and once `completed` the `frame_hash`, row count, frame counts, resolved inputs and code identities |
-| `POST /api/projects/{project_id}/analysis-lookups` | edit rights | store the next version of a lookup table (201) |
+| `POST /api/projects/{project_id}/analysis-lookups` | admin rights | store the next version of a lookup table (201) |
 | `GET /api/projects/{project_id}/analysis-lookups` | project members | the tables without rows, by name and newest version first (`?name=`) |
 | `GET /api/projects/{project_id}/analysis-lookups/{name}/versions/{version}` | project members | one version with its rows |
 
@@ -393,8 +394,8 @@ The dashboard's older keys `projects_with_generations` and
 
 Analyses are configured and started where evaluations are: the project
 page's **Evaluation Configuration** card has an **Analyses** part for the
-CONTRIBUTOR and ORG_ADMIN roles (the roles that may start runs, save plans
-and freeze designs). It holds:
+project's admins (the people who may start runs, save plans and freeze
+designs). It holds:
 
 - **Variant designs**: every design of the project with its status (draft or
   frozen), version, units, cells and tasks (the distinct units, distinct
@@ -515,7 +516,7 @@ evaluation configs, so runs stay reachable after their designs are deleted.
   values and flags and opens the request it sent, with the hash check. The
   units need full read access to the task content (ORG_ADMIN, CONTRIBUTOR).
 
-Superadmins and members whose project grants edit rights (`can_edit`) get
+Superadmins and the project's admins (`can_administer`) get
 **Start analysis**: a dialog that takes a spec as JSON, a saved plan or an
 earlier run's spec (see above), validates it against the engine (every
 problem it names is listed) and starts the run, which the view then selects
@@ -532,8 +533,8 @@ request), the spec (normalized, or as submitted), the per-fit summaries and
 the Agreement and validity block of a run with codes. It also shows the
 profile of a contrast that varies over an ordered scope and the examples.
 "New run from this spec" opens the start dialog prefilled with that run's
-spec (`&newRunFrom={analysis_run_id}`). The frame download button (ORG_ADMIN
-and CONTRIBUTOR) fetches the short-lived URL of the Parquet snapshot.
+spec (`&newRunFrom={analysis_run_id}`). The frame download button (the
+project's admins) fetches the short-lived URL of the Parquet snapshot.
 
 The old paths redirect permanently: `/projects/{project_id}/analysis` to
 `/evaluations?projectId={project_id}&type=analysis`, its `?from={run}` to

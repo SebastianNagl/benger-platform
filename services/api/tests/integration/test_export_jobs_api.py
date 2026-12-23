@@ -381,18 +381,18 @@ class TestGetExportJobStatus:
         assert resp.status_code == 403
 
     @pytest.mark.asyncio
-    async def test_status_allowed_for_contributor_with_write(
+    async def test_status_refused_for_contributor(
         self, async_test_client, async_test_db
     ):
-        # Job requested by admin; a CONTRIBUTOR org member has write access and
-        # may inspect a colleague's export job.
+        # Job requested by admin; exporting administers the project, so a
+        # CONTRIBUTOR org member does not inspect a colleague's export job.
         admin, contributor, _annot, _org, project = await _seed_world(async_test_db)
         job = await _make_job(async_test_db, project, admin.id)
         with _as_user(contributor):
             resp = await async_test_client.get(
                 f"/api/projects/{project.id}/exports/{job.id}",
             )
-        assert resp.status_code == 200
+        assert resp.status_code == 403
 
 
 @pytest.mark.integration

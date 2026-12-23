@@ -16,7 +16,14 @@ from unittest.mock import MagicMock, patch
 import pytest
 from sqlalchemy import select, update
 
-from models import CodeValidation, CodingProject, Generation, OrganizationRole, ResponseGeneration
+from models import (
+    CodeValidation,
+    CodingProject,
+    Generation,
+    OrganizationMembership,
+    OrganizationRole,
+    ResponseGeneration,
+)
 from project_models import Project, ProjectOrganization, Task
 from tests.fixtures.access_keys import make_membership, make_user, seed_world
 from tests.fixtures.v1 import make_project, v1_auth
@@ -36,10 +43,24 @@ PATTERN_SET = {"name": "blame", "version": "1",
 async def world(async_test_db):
     db = async_test_db
     w = await seed_world(db, group=False)
+    # Drawing a coding project from a project administers it: the coder in
+    # these tests ("member") is a second admin of the source's org, so the
+    # first admin stays someone who sees the source but not their copies.
+    await db.execute(
+        update(OrganizationMembership)
+        .where(
+            OrganizationMembership.user_id == w["member"].id,
+            OrganizationMembership.organization_id == w["org"].id,
+        )
+        .values(role=OrganizationRole.ORG_ADMIN)
+    )
+    contributor = make_user(name="Contributor")
     annotator = make_user(name="Annotator")
-    db.add(annotator)
+    db.add_all([contributor, annotator])
     await db.flush()
+    db.add(make_membership(contributor.id, w["org"].id, OrganizationRole.CONTRIBUTOR))
     db.add(make_membership(annotator.id, w["org"].id, OrganizationRole.ANNOTATOR))
+    w["contributor"] = contributor
     w["annotator"] = annotator
     project = await make_project(db, w["admin"].id, org_id=w["org"].id, title="answers")
     w["project"] = project
@@ -125,6 +146,14 @@ async def test_create_draws_a_seeded_sample_into_a_new_project(async_test_client
         )
     ).scalars().all()
     assert orgs == []
+
+
+async def test_a_contributor_draws_no_coding_project(async_test_client, async_test_db, world):
+    """A coding project copies the source's answers into a new project:
+    administration of the source, which contributors only read."""
+    with v1_auth(async_test_db, session_user=world["contributor"]):
+        r = await _create(async_test_client, world["project"].id)
+    assert r.status_code == 403, r.text
 
 
 async def _share_with_org(client, coding_id, org_id):

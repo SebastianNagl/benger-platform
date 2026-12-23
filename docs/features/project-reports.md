@@ -7,7 +7,7 @@ author writes the prose and chooses what to show; the numbers come from a
 snapshot computed on the server, so a published report stays stable and an
 anonymous reader of a public report never touches live data.
 
-The authorship of project owners and organization admins, the publish rule
+The authorship of project admins, the publish rule
 below and the data, generation, human evaluation and reproducibility parts
 need the platform flag `report_paper`. While it is off, superadmins author
 reports, a report needs tasks, LLM generations and completed evaluations to
@@ -34,14 +34,16 @@ report: who may view the draft, edit it, publish and unpublish it, switch it
 between organizations-only and public, and refresh its snapshot.
 
 - A superadmin.
-- The project's creator (its owner).
-- An active `ORG_ADMIN` of an organization the project is attached to,
+- A project admin as `check_user_can_administer_project_async` decides it:
+  an effective `ORG_ADMIN` of an organization the project is attached to,
   through an attachment that counts for them (a grouped attachment counts
   only for the group's members and the organization's admins, and a
-  protected LMS link never does).
+  protected LMS link never does), and the project's creator only where no
+  organization shares the project by hand (a private project, or one with
+  only LMS-linking attachments).
 
-This is the project edit rule of `check_user_can_edit_project_async`
-narrowed to the `ORG_ADMIN` role. Contributors, annotators and other members
+The creator of an organization project does not author its report unless
+they are an admin there. Contributors, annotators and other members
 read a published report of their organization but do not author it, and a
 soft-deleted project's report is authored by superadmins only. Every report
 response carries `can_edit`, which the project page's report card, the

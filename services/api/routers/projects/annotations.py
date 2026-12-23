@@ -22,7 +22,7 @@ from services.annotation_service import (
 from services.project_access import (
     check_task_assigned_to_user,
     check_task_assigned_to_user_async,
-    check_user_can_edit_project_async,
+    check_user_can_administer_project_async,
     enforce_task_read_window_async,
     enforce_task_write_window,
     enforce_task_write_window_async,
@@ -440,11 +440,11 @@ async def withdraw_annotation(
                 db, current_user, project, await _annotation_task(db, db_annotation)
             )
             await enforce_seb_async(db, current_user, project, request, tier=tier)
-    elif not await check_user_can_edit_project_async(
+    elif not await check_user_can_administer_project_async(
         db, current_user, db_annotation.project_id
     ):
-        # Someone else's submission on a project the caller cannot edit:
-        # indistinguishable from a missing one.
+        # Someone else's submission on a project the caller does not
+        # administer: indistinguishable from a missing one.
         raise HTTPException(status_code=404, detail="Annotation not found")
 
     if db_annotation.was_cancelled:

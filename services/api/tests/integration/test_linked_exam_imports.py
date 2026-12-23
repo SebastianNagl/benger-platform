@@ -91,7 +91,8 @@ def _seed(db, *, kind="exam", linked=True, tasks=1, links=("whole",)):
     db.flush()
     db.add(OrganizationMembership(
         id=_uid(), user_id=user.id, organization_id=org.id,
-        role=OrganizationRole.CONTRIBUTOR, is_active=True,
+        # Imports administer the project: the teacher is an org admin.
+        role=OrganizationRole.ORG_ADMIN, is_active=True,
     ))
     project = Project(
         id=_uid(), title="Linked exam", created_by=user.id, kind=kind,

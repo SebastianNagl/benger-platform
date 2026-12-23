@@ -2873,6 +2873,13 @@
     },
     {
       "module": "services.project_access",
+      "name": "check_user_can_administer_project",
+      "importers": [
+        "benger_extended/api/routers/marketplace.py"
+      ]
+    },
+    {
+      "module": "services.project_access",
       "name": "check_user_can_edit_project",
       "importers": [
         "benger_extended/api/routers/korrektur.py",
@@ -3119,6 +3126,24 @@
         "benger_extended/api/routers/student_exams.py",
         "benger_extended/api/routers/timer.py",
         "benger_extended/uploads/scope.py"
+      ]
+    },
+    {
+      "module": "services.project_access",
+      "name": "user_administers_project",
+      "importers": [
+        "benger_extended/api/routers/immediate_evaluation.py"
+      ]
+    },
+    {
+      "module": "services.project_access",
+      "name": "user_administers_project_async",
+      "importers": [
+        "benger_extended/api/routers/exam_tools.py",
+        "benger_extended/api/routers/falloesung_judge_keys.py",
+        "benger_extended/api/routers/seb.py",
+        "benger_extended/api/routers/student_decks.py",
+        "benger_extended/api/routers/student_exams.py"
       ]
     },
     {
