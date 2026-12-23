@@ -9,6 +9,7 @@
 
 'use client'
 
+import { AccessWindowTimeWarning } from '@/components/projects/AccessWindowTimeWarning'
 import { Input } from '@/components/shared/Input'
 import { Label } from '@/components/shared/Label'
 import { useI18n } from '@/contexts/I18nContext'
@@ -61,6 +62,14 @@ interface AccessWindowFieldsProps {
    * settings and a task's schedule) keep unique ids.
    */
   idPrefix?: string
+  /**
+   * The time limit students get inside this window (null: none). Passed, it
+   * warns when the window leaves too little room for it
+   * (AccessWindowTimeWarning); a host that warns itself leaves it out.
+   */
+  timeLimitSeconds?: number | null
+  /** Whether that limit is a strict timer (no pauses, handed in at 0:00). */
+  strictTimer?: boolean
 }
 
 export function AccessWindowFields({
@@ -72,6 +81,8 @@ export function AccessWindowFields({
   title,
   hint,
   idPrefix = 'access-window',
+  timeLimitSeconds,
+  strictTimer = false,
 }: AccessWindowFieldsProps) {
   const { t } = useI18n()
   const switchName = title ?? t('project.settings.accessWindow.title')
@@ -186,6 +197,14 @@ export function AccessWindowFields({
             <p className="text-xs text-red-500" role="alert">
               {t('project.settings.accessWindow.invalid')}
             </p>
+          )}
+          {timeLimitSeconds !== undefined && (
+            <AccessWindowTimeWarning
+              windowStartAt={value.window_start_at}
+              windowEndAt={value.window_end_at}
+              timeLimitSeconds={timeLimitSeconds}
+              strictTimer={strictTimer}
+            />
           )}
         </div>
       )}

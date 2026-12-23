@@ -17,6 +17,7 @@ import {
   isAccessWindowValid,
   type AccessWindowValue,
 } from '@/components/projects/AccessWindowFields'
+import { AccessWindowTimeWarning } from '@/components/projects/AccessWindowTimeWarning'
 import { Button } from '@/components/shared/Button'
 import { Input } from '@/components/shared/Input'
 import { Label } from '@/components/shared/Label'
@@ -134,6 +135,21 @@ export function TaskScheduleForm({
     formatWindow(project.window_start_at, project.window_end_at, t, locale) ??
     t('tasks.schedule.noWindow')
   const projectLimit = formatTimeLimit(projectLimitSeconds(project), t)
+  // The window and limit this draft would give the task, for the warning
+  // when the window leaves too little room for the limit.
+  const effectiveWindow =
+    draft.windowMode === 'own'
+      ? draft.ownWindow
+      : {
+          window_start_at: project.window_start_at ?? null,
+          window_end_at: project.window_end_at ?? null,
+        }
+  const effectiveLimitSeconds =
+    draft.limitMode === 'own'
+      ? minutesValid && minutesValue !== null
+        ? minutesValue * 60
+        : null
+      : projectLimitSeconds(project)
 
   const discard = () => {
     setDraft(draftOf(task))
@@ -263,6 +279,16 @@ export function TaskScheduleForm({
           </div>
         )}
       </section>
+
+      {/* With both inherited the project's window already warns above. */}
+      {(draft.windowMode === 'own' || draft.limitMode === 'own') && (
+        <AccessWindowTimeWarning
+          windowStartAt={effectiveWindow.window_start_at}
+          windowEndAt={effectiveWindow.window_end_at}
+          timeLimitSeconds={effectiveLimitSeconds}
+          strictTimer={!!project.strict_timer_enabled}
+        />
+      )}
 
       <div className="flex flex-wrap justify-end gap-2">
         <Button

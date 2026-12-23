@@ -23,6 +23,8 @@ export interface TaskScheduleProjectDefaults {
   window_end_at?: string | null
   annotation_time_limit_enabled?: boolean
   annotation_time_limit_seconds?: number | null
+  /** The project's strict timer, which every task's limit follows. */
+  strict_timer_enabled?: boolean
 }
 
 /** The task's stored schedule. */

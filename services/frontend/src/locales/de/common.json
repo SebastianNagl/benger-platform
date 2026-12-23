@@ -1345,7 +1345,14 @@
         "tasksHint": "Jede Aufgabe folgt dem Zeitfenster und der Bearbeitungszeit des Projekts, bis sie einen eigenen Zeitplan bekommt. Ein eigener Zeitraum ersetzt den des Projekts für diese Aufgabe.",
         "tasksEmpty": "Das Projekt hat noch keine Aufgaben.",
         "tasksLoadFailed": "Die Aufgaben konnten nicht geladen werden.",
-        "tasksLoadMore": "Weitere Aufgaben laden ({shown} von {total})"
+        "tasksLoadMore": "Weitere Aufgaben laden ({shown} von {total})",
+        "timeWarning": {
+          "tooShort": "Das Zeitfenster ist kürzer als die Bearbeitungszeit: Wer zur Öffnungszeit beginnt, kann die volle Zeit nicht nutzen.",
+          "tight": "Nach der Bearbeitungszeit bleiben bis zum Schließen nur {minutes} Minuten.",
+          "pause": "Ohne strikten Timer kann pausiert werden. Pausen verschieben das persönliche Ende, das Zeitfenster schließt aber zur festen Zeit.",
+          "strictEnd": "Mit striktem Timer wird die Bearbeitung trotzdem am Ende der Bearbeitungszeit automatisch abgegeben.",
+          "lateAccepted": "Eine Abgabe nach dem Schließen wird angenommen und als verspätet markiert."
+        }
       },
       "groups": {
         "assignment": "Zuteilung",
@@ -6166,8 +6173,13 @@
       "readyWarning": "Ein Neuladen der Seite setzt den Timer nicht zurück.",
       "startButton": "Starten",
       "timeOverTitle": "Zeit abgelaufen",
-      "timeOverDescription": "Deine Zeit ist abgelaufen. Deine Arbeit wurde in der zuletzt gespeicherten Form abgesendet.",
-      "continueButton": "Weiter"
+      "timeOverDescription": "Deine Zeit ist abgelaufen. Deine Arbeit wurde abgegeben, unten siehst du sie so, wie sie abgegeben wurde.",
+      "continueButton": "Weiter",
+      "timeOverPendingDescription": "Deine Zeit ist abgelaufen. Deine zuletzt gespeicherte Fassung wird in Kürze automatisch abgegeben und erscheint dann hier.",
+      "submittedTitle": "Deine Abgabe",
+      "statusErrorTitle": "Timer nicht erreichbar",
+      "statusErrorDescription": "Der Stand deines Timers konnte gerade nicht geladen werden. Prüfe deine Internetverbindung und versuche es erneut.",
+      "statusErrorRetry": "Erneut versuchen"
     },
     "instructions": {
       "title": "Annotationsanweisungen",
@@ -6303,7 +6315,8 @@
       "notOpenTitle": "Noch nicht geöffnet",
       "notOpenDescription": "Dieses Projekt öffnet am {date}. Komm dann wieder, um zu starten.",
       "closedReadOnly": "Dieses Projekt ist beendet – nur Ansicht, keine weiteren Änderungen.",
-      "attemptedReadOnly": "Frühere Abgabe. Nur Ansicht, keine weiteren Änderungen."
+      "attemptedReadOnly": "Frühere Abgabe. Nur Ansicht, keine weiteren Änderungen.",
+      "lateSubmissionOpen": "Das Zeitfenster ist geschlossen. Weil deine Bearbeitung noch läuft, kannst du weiterschreiben und abgeben. Deine Abgabe wird als verspätet markiert."
     },
     "examNotReady": {
       "description": "Diese Klausur ist noch nicht freigegeben, weil ihr noch ein Bewertungsbogen fehlt."
@@ -7927,6 +7940,12 @@
       "notOpenYet": "Noch nicht geöffnet",
       "notOpenYetSentence": "Noch nicht geöffnet.",
       "listHint": "Ausgegraute Einträge sind noch nicht geöffnet. Du kannst sie ab der Zeit öffnen, die daneben steht."
+    },
+    "lateSubmission": {
+      "label": "Verspätet abgegeben",
+      "labelAt": "Verspätet abgegeben {date}",
+      "sentence": "Nach dem Schließen abgegeben.",
+      "sentenceAt": "Nach dem Schließen abgegeben, am {date}."
     }
   },
   "layout": {

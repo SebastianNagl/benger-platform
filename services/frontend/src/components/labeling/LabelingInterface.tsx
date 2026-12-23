@@ -29,12 +29,14 @@ import { CloseOnEscape } from '@/hooks/useEscapeKey'
 import { useExternalPasteGuard } from '@/hooks/useExternalPasteGuard'
 import { useModernExamLayout } from '@/hooks/useModernExamLayout'
 import { useServerDraftSync } from '@/hooks/useServerDraftSync'
+import { apiErrorCode } from '@/lib/api/errorCode'
 import { isMaximumAnnotationsError } from '@/lib/api/errors'
 import { projectsAPI } from '@/lib/api/projects'
 import {
   questionnairesAPI,
   type ProjectQuestionnaire,
 } from '@/lib/api/questionnaires'
+import { apiErrorStatus, withTransientRetry } from '@/lib/api/transientRetry'
 import { useSlot } from '@/lib/extensions/slots'
 import { dateFnsLocale, intlTag } from '@/lib/i18n/locales'
 import type { ExamToolsVariant } from '@/lib/labelConfig/examLayout'
@@ -165,14 +167,33 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
   // community edition the GET 404s and we stay in 'annotating' (the early
   // returns below are gated on isStrictMode anyway, which requires both
   // strict_timer_enabled and annotation_time_limit_enabled — both extended).
-  type StrictTimerPhase = 'loading' | 'pre_start' | 'annotating' | 'time_over'
+  type StrictTimerPhase =
+    | 'loading'
+    | 'pre_start'
+    | 'annotating'
+    | 'time_over'
+    // The timer status could not be read (5xx / network after the
+    // retries) in a strict-timer project: never start the timer blind,
+    // show a retry instead.
+    | 'status_error'
   // Start in 'loading' so TimerSlot doesn't briefly mount and fire a
   // premature POST /start-timer before the init useEffect can route the
   // user to pre_start. The init effect always resolves this to one of
-  // pre_start | annotating | time_over (or stays 'annotating' on error /
-  // community edition).
+  // pre_start | annotating | time_over | status_error ('annotating' in the
+  // community edition and, without a strict timer, when the status cannot
+  // be read).
   const [strictTimerPhase, setStrictTimerPhase] =
     useState<StrictTimerPhase>('loading')
+  // Bumped to read the timer status again (the retry button, and leaving
+  // the time-over screen).
+  const [timerStatusRequest, setTimerStatusRequest] = useState(0)
+  // The timer status says this user's session still runs after the task's
+  // access window closed (late_submission_open, extended): the editor,
+  // drafts and the manual submit stay on and the hand-in is marked late.
+  const [lateSubmissionOpen, setLateSubmissionOpen] = useState(false)
+  // Bumped to load the user's latest submission again (the time-over
+  // screen shows what was handed in).
+  const [annotationsReload, setAnnotationsReload] = useState(0)
   // Non-strict overtime: set once a non-strict countdown crosses 0. Purely
   // informational — the editor stays open and submission stays manual (an
   // auto-submitted snapshot would fire a KI-Votum grading on a half-finished
@@ -224,6 +245,9 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
     if (nonStrictOvertime) {
       setNonStrictOvertime(false)
     }
+    if (lateSubmissionOpen) {
+      setLateSubmissionOpen(false)
+    }
   }
 
   // Load existing annotations when task changes
@@ -273,7 +297,7 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
     }
 
     loadExistingAnnotations()
-  }, [currentTask?.id])
+  }, [currentTask?.id, annotationsReload])
 
   // Strict-timer phase init: runs on every task change. Decides whether to
   // show pre_start (block on a Start button), time_over (just auto-submitted),
@@ -292,35 +316,57 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
     const initPhase = async () => {
       setStrictTimerPhase('loading')
       setNonStrictOvertime(false)
+      setLateSubmissionOpen(false)
+      let status: {
+        session: any | null
+        server_time: string
+        late_submission_open?: boolean
+      }
       try {
-        const status = (await apiClient.get(
-          `/projects/${currentProject.id}/tasks/${currentTask.id}/timer-status`,
-        )) as { session: any | null; server_time: string }
-        if (cancelled) return
-
-        if (status.session) {
-          if (status.session.completed_at) {
-            // already submitted (auto or manual). In strict mode, the user
-            // shouldn't be back here — but if they navigate manually, show
-            // time_over rather than letting them re-annotate.
-            setStrictTimerPhase(isStrictMode ? 'time_over' : 'annotating')
-          } else if (status.session.is_expired) {
-            // zombie: never auto-submitted (e.g. server-side Celery missed it).
-            // Strict mode: send them back to pre_start; the next start_timer
-            // call will replace the zombie session.
-            setStrictTimerPhase(isStrictMode ? 'pre_start' : 'annotating')
-          } else {
-            setStrictTimerPhase('annotating')
-          }
-        } else {
-          // No session yet. In strict mode, gate on the Start button so
-          // reading the instructions doesn't burn timer seconds.
-          setStrictTimerPhase(isStrictMode ? 'pre_start' : 'annotating')
-        }
+        // A restarting API or a dropped connection is retried (1, 2, 4 s)
+        // before anything is decided.
+        status = (await withTransientRetry(
+          () =>
+            apiClient.get(
+              `/projects/${currentProject.id}/tasks/${currentTask.id}/timer-status`,
+            ),
+          { shouldStop: () => cancelled },
+        )) as typeof status
       } catch (err) {
-        // 404 = endpoint missing (community edition) — assume non-strict flow.
-        // Other errors: don't strand the user; let them annotate.
-        if (!cancelled) setStrictTimerPhase('annotating')
+        if (cancelled) return
+        // 404 = no timer endpoints (community edition, or the package is
+        // off for this project): the plain flow without a server timer.
+        if (apiErrorStatus(err) === 404) {
+          setStrictTimerPhase('annotating')
+          return
+        }
+        // Anything else: a strict timer must not start without knowing the
+        // session (it may already have run out), so the student gets a
+        // retry. Without a strict timer they annotate as before.
+        logger.warn('Timer status unavailable:', err)
+        setStrictTimerPhase(isStrictMode ? 'status_error' : 'annotating')
+        return
+      }
+      if (cancelled) return
+      setLateSubmissionOpen(status?.late_submission_open === true)
+      if (status?.session) {
+        if (status.session.completed_at) {
+          // already submitted (auto or manual). In strict mode, the user
+          // shouldn't be back here — but if they navigate manually, show
+          // time_over rather than letting them re-annotate.
+          setStrictTimerPhase(isStrictMode ? 'time_over' : 'annotating')
+        } else if (status.session.is_expired) {
+          // zombie: never auto-submitted (e.g. server-side Celery missed it).
+          // Strict mode: send them back to pre_start; the next start_timer
+          // call will replace the zombie session.
+          setStrictTimerPhase(isStrictMode ? 'pre_start' : 'annotating')
+        } else {
+          setStrictTimerPhase('annotating')
+        }
+      } else {
+        // No session yet. In strict mode, gate on the Start button so
+        // reading the instructions doesn't burn timer seconds.
+        setStrictTimerPhase(isStrictMode ? 'pre_start' : 'annotating')
       }
     }
 
@@ -336,7 +382,14 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
     attemptedReadOnly,
     isStrictMode,
     apiClient,
+    timerStatusRequest,
   ])
+
+  // The time-over screen shows what was handed in: load the user's latest
+  // submission again (the server's auto-submit may have handed in first).
+  useEffect(() => {
+    if (strictTimerPhase === 'time_over') setAnnotationsReload((n) => n + 1)
+  }, [strictTimerPhase])
 
   // Activity tracker for enhanced timing (Issue #1208)
   const activityTracker = useActivityTracker()
@@ -611,7 +664,12 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
     : (currentProject as any)?.window_end_at
   const _winState = computeWindowState(_winStart, _winEnd)
   const windowUpcoming = !_isWindowEditor && _winState === 'upcoming'
-  const windowReadOnly = !_isWindowEditor && _winState === 'closed'
+  const windowClosed = !_isWindowEditor && _winState === 'closed'
+  // A session that still runs after the closing time keeps the task
+  // writable: the hand-in is accepted and marked late (the server decides,
+  // allows_late_submission; this mirrors it).
+  const lateSubmission = windowClosed && lateSubmissionOpen
+  const windowReadOnly = windowClosed && !lateSubmissionOpen
   // View-only rendering: closed window or attempted tier. Both hide submit /
   // skip and stop every draft write (local and server).
   const readOnlyView = windowReadOnly || attemptedReadOnly
@@ -924,7 +982,7 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
           <Card className="mx-auto max-w-lg text-center">
             <div className="space-y-6 p-8">
               <ClockIcon className="mx-auto h-16 w-16 text-emerald-600" />
-              <h2 className="text-2xl font-bold">
+              <h2 className="text-2xl font-bold text-zinc-900 dark:text-white">
                 {t('annotation.window.notOpenTitle')}
               </h2>
               <p className="text-zinc-500 dark:text-zinc-400">
@@ -993,13 +1051,13 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
         <Card className="mx-auto max-w-2xl">
           <div className="py-12 text-center">
             {nextTaskUserCompleted === 0 ? (
-              <h2 className="mb-6 text-2xl font-bold">
+              <h2 className="mb-6 text-2xl font-bold text-zinc-900 dark:text-white">
                 {t('project.quickActions.noTasksForYou')}
               </h2>
             ) : (
               <>
                 <CheckIcon className="mx-auto mb-4 h-12 w-12 text-emerald-500" />
-                <h2 className="mb-2 text-2xl font-bold">
+                <h2 className="mb-2 text-2xl font-bold text-zinc-900 dark:text-white">
                   {t('annotation.allTasksCompleted')}
                 </h2>
                 <p className="mb-6 text-zinc-500 dark:text-zinc-400">
@@ -1132,6 +1190,67 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
     )
   }
 
+  // Waiting for the timer status where it decides what the page may show:
+  // a strict timer (start screen, running or already over) and a closed
+  // window (a session that still runs keeps it writable, and the editor
+  // restores the local draft only when it mounts writable).
+  if (
+    hasTimeLimit &&
+    !attemptedReadOnly &&
+    !allTasksCompleted &&
+    (isStrictMode || windowClosed) &&
+    strictTimerPhase === 'loading'
+  ) {
+    return (
+      <div
+        className="flex min-h-screen items-center justify-center"
+        data-testid="timer-status-loading"
+      >
+        <div className="h-8 w-8 animate-spin rounded-full border-2 border-zinc-300 border-t-emerald-500 dark:border-zinc-600 dark:border-t-emerald-400"></div>
+      </div>
+    )
+  }
+
+  // The timer status could not be read in a strict-timer project: the timer
+  // never starts blind. The student retries once the connection is back.
+  if (isStrictMode && strictTimerPhase === 'status_error') {
+    return (
+      <div
+        className="flex min-h-screen flex-col"
+        data-testid="timer-status-error"
+      >
+        <div className="border-b px-6 py-4">
+          <Button
+            variant="text"
+            onClick={() => router.push(`/projects/${projectId}`)}
+          >
+            <ArrowLeftIcon className="mr-2 h-4 w-4" />
+            {t('annotation.backToProject')}
+          </Button>
+        </div>
+        <div className="flex flex-1 items-center justify-center">
+          <Card className="mx-auto max-w-lg text-center">
+            <div className="space-y-6 p-8">
+              <ExclamationTriangleIcon className="mx-auto h-16 w-16 text-amber-500" />
+              <h2 className="text-2xl font-bold text-zinc-900 dark:text-white">
+                {t('annotation.strictTimer.statusErrorTitle')}
+              </h2>
+              <p className="text-zinc-500 dark:text-zinc-400">
+                {t('annotation.strictTimer.statusErrorDescription')}
+              </p>
+              <Button
+                variant="filled"
+                onClick={() => setTimerStatusRequest((n) => n + 1)}
+              >
+                {t('annotation.strictTimer.statusErrorRetry')}
+              </Button>
+            </div>
+          </Card>
+        </div>
+      </div>
+    )
+  }
+
   // Strict-timer pre-start screen: in strict mode, hold the timer at zero
   // until the user explicitly clicks Start. Mirrors BenGer_old/services/
   // frontend/src/components/labeling/LabelingInterface.tsx:788-850.
@@ -1160,7 +1279,7 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
           <Card className="mx-auto max-w-lg text-center">
             <div className="space-y-6 p-8">
               <ClockIcon className="mx-auto h-16 w-16 text-emerald-600" />
-              <h2 className="text-2xl font-bold">
+              <h2 className="text-2xl font-bold text-zinc-900 dark:text-white">
                 {t('annotation.strictTimer.readyTitle')}
               </h2>
               {variantContent && (
@@ -1200,8 +1319,15 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
     !showQuestionnaireModal &&
     !allTasksCompleted
   ) {
+    // What was handed in, read-only below the card, so the student sees
+    // their text is there. Empty while the server's own auto-submit (time
+    // limit + 30 s) has not handed the saved text in yet.
+    const handedIn = loadedAnnotations.length > 0
     return (
-      <div className="flex min-h-screen flex-col">
+      <div
+        className="flex min-h-screen flex-col"
+        data-testid="strict-time-over"
+      >
         <div className="border-b px-6 py-4">
           <Button
             variant="text"
@@ -1215,11 +1341,13 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
           <Card className="mx-auto max-w-lg text-center">
             <div className="space-y-6 p-8">
               <ExclamationTriangleIcon className="mx-auto h-16 w-16 text-amber-500" />
-              <h2 className="text-2xl font-bold">
+              <h2 className="text-2xl font-bold text-zinc-900 dark:text-white">
                 {t('annotation.strictTimer.timeOverTitle')}
               </h2>
               <p className="text-zinc-500 dark:text-zinc-400">
-                {t('annotation.strictTimer.timeOverDescription')}
+                {handedIn
+                  ? t('annotation.strictTimer.timeOverDescription')
+                  : t('annotation.strictTimer.timeOverPendingDescription')}
               </p>
               <div className="flex flex-col gap-3">
                 <Button
@@ -1242,6 +1370,32 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
             </div>
           </Card>
         </div>
+        {handedIn && currentProject?.label_config && (
+          <div
+            className="mx-auto w-full max-w-4xl space-y-4 px-6 pb-10"
+            data-testid="strict-time-over-submission"
+          >
+            <h3 className="text-lg font-semibold text-zinc-900 dark:text-white">
+              {t('annotation.strictTimer.submittedTitle')}
+            </h3>
+            <AnnotationContextWrapper>
+              <DynamicAnnotationInterface
+                key={`${currentTask.id}-submitted`}
+                labelConfig={currentProject.label_config}
+                taskData={currentTask.data || {}}
+                taskId={currentTask.id}
+                projectId={projectId}
+                initialValues={loadedAnnotations}
+                readOnly
+                enableAutoSave={false}
+                showSubmitButton={false}
+                // Nothing to submit here: no buttons, no shortcut.
+                hostOwnsSubmit
+                onSubmit={() => {}}
+              />
+            </AnnotationContextWrapper>
+          </div>
+        )}
       </div>
     )
   }
@@ -1320,25 +1474,50 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
             !!currentProject?.immediate_evaluation_enabled
           const hasQuestionnaire = !!isQuestionnaireEnabled
 
+          const payload = {
+            ...buildSubmissionPayload({
+              result,
+              // The full time limit ran out.
+              leadTimeSeconds: timeLimitSeconds || 0,
+              timing,
+              instructionVariant: selectedVariantId,
+            }),
+            auto_submitted: true,
+          } as any
           let annotation: any
           try {
-            annotation = await projectsAPI.createAnnotation(currentTask.id, {
-              ...buildSubmissionPayload({
-                result,
-                // The full time limit ran out.
-                leadTimeSeconds: timeLimitSeconds || 0,
-                timing,
-                instructionVariant: selectedVariantId,
-              }),
-              auto_submitted: true,
-            } as any)
+            // The hand-in must survive a restarting API or a dropped
+            // connection: repeated after 1, 2 and 4 s on a 5xx or a
+            // network error.
+            annotation = await withTransientRetry(() =>
+              projectsAPI.createAnnotation(currentTask.id, payload),
+            )
           } catch (err) {
-            logger.error('Auto-submit failed:', err)
             if (isMaximumAnnotationsError(err)) {
               await refuseFullTask()
               return
             }
-            if (isStrictMode) setStrictTimerPhase('time_over')
+            const code = apiErrorCode(err)
+            if (
+              apiErrorStatus(err) === 409 &&
+              (code === 'timer_completed' || code === 'timer_expired')
+            ) {
+              // The server's own auto-submit handed the attempt in first.
+              logger.debug('Auto-submit: the server already handed it in')
+            } else {
+              logger.error('Auto-submit failed:', err)
+              // Leave the newest text where the server's auto-submit
+              // (time limit + 30 s) takes it from.
+              try {
+                await projectsAPI.saveDraft(projectId, currentTask.id, result)
+              } catch (draftErr) {
+                logger.error(
+                  'Draft flush after the auto-submit failed:',
+                  draftErr,
+                )
+              }
+            }
+            setStrictTimerPhase('time_over')
             return
           }
 
@@ -1375,6 +1554,10 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
 
           // Neither modal will intercept — show time_over directly so the user
           // sees an explicit "your time ran out" screen before advancing.
+          // It shows the text just handed in at once (the reload follows).
+          if (Array.isArray(annotation?.result)) {
+            setLoadedAnnotations(annotation.result)
+          }
           if (isStrictMode) setStrictTimerPhase('time_over')
         }}
       />
@@ -1417,7 +1600,7 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
                 </Button>
                 <Separator orientation="vertical" className="h-6" />
                 <div>
-                  <h1 className="text-lg font-semibold">
+                  <h1 className="text-lg font-semibold text-zinc-900 dark:text-white">
                     {currentProject?.title}
                   </h1>
                   <p className="text-sm text-zinc-500 dark:text-zinc-400">
@@ -1509,6 +1692,15 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
                     {attemptedReadOnly
                       ? t('annotation.window.attemptedReadOnly')
                       : t('annotation.window.closedReadOnly')}
+                  </p>
+                </Alert>
+              </div>
+            )}
+            {lateSubmission && (
+              <div data-testid="labeling-late-submission-notice">
+                <Alert variant="warning">
+                  <p className="text-sm text-amber-900 dark:text-amber-200">
+                    {t('annotation.window.lateSubmissionOpen')}
                   </p>
                 </Alert>
               </div>
@@ -1675,7 +1867,7 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
               Object.keys((currentTask as any).llm_responses).length > 0 && (
                 <Card>
                   <div className="p-6 pb-0">
-                    <h3 className="flex items-center gap-2 text-lg font-semibold">
+                    <h3 className="flex items-center gap-2 text-lg font-semibold text-zinc-900 dark:text-white">
                       <SparklesIcon className="h-5 w-5" />
                       {t('tasks.generationTab.llmResponses')}
                     </h3>
