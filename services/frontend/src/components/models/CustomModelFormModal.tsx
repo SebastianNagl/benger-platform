@@ -91,6 +91,11 @@ export const MAX_CONCURRENT_REQUESTS_LIMIT = 256
 export const MIN_REQUEST_TIMEOUT_SECONDS = 30
 export const MAX_REQUEST_TIMEOUT_SECONDS = 1500
 export const DEFAULT_REQUEST_TIMEOUT_SECONDS = 300
+// Seconds a grading on submit leaves its judge calls on the quick lane
+// (immediate_eval_dispatch.quick_lane_call_seconds: the 420 s soft limit of
+// tasks.run_single_sample_evaluation less 30 s). A judge whose timeout is
+// longer grades on the slow lane, with the model's own limits.
+export const QUICK_GRADING_CALL_SECONDS = 390
 
 // The reasoning knobs the worker can forward — mirrors the backend
 // allowlist in OpenAICompatibleService (_REASONING_PARAMS). 'none' keeps
@@ -874,6 +879,7 @@ export function CustomModelFormModal({
                       default: DEFAULT_REQUEST_TIMEOUT_SECONDS,
                       min: MIN_REQUEST_TIMEOUT_SECONDS,
                       max: MAX_REQUEST_TIMEOUT_SECONDS,
+                      quick: QUICK_GRADING_CALL_SECONDS,
                     })}
                   </p>
                   {fieldError('request_timeout_seconds')}

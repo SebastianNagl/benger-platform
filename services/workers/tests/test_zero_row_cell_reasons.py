@@ -38,6 +38,45 @@ class TestNoKeyIsRetryable:
         assert _row_is_terminal_error({"llm_judge_rubric": blob}) is True
 
 
+class TestJudgeAnswerBlobs:
+    """A single-criterion judge stores its failed answer under
+    ``<metric>_response``: ``error: true`` with the message in
+    ``error_message`` and the call in ``_call_metadata``. A timeout there is
+    retryable like in the unified blob; it used to count as a terminal error,
+    so neither a cell retry nor a missing-only run graded it again."""
+
+    TIMEOUT = {
+        "error": True,
+        "error_message": "Custom model call timed out: the endpoint sent nothing within 300 s",
+        "_call_metadata": {"error_type": "timeout"},
+    }
+
+    def test_a_timed_out_judge_answer_is_retryable(self):
+        assert _error_is_retryable(self.TIMEOUT) is True
+        assert _row_is_terminal_error({
+            "raw_score": None,
+            "llm_judge_correctness": None,
+            "llm_judge_correctness_response": self.TIMEOUT,
+        }) is False
+
+    def test_its_type_alone_is_enough(self):
+        blob = {**self.TIMEOUT, "error_message": "provider gave up"}
+        assert _error_is_retryable(blob) is True
+
+    def test_its_message_alone_is_enough(self):
+        blob = {"error": True, "error_message": "Read timed out"}
+        assert _error_is_retryable(blob) is True
+
+    def test_a_judge_answer_that_failed_for_good_stays_terminal(self):
+        blob = {
+            "error": True,
+            "error_message": "judge response missing parseable score",
+            "_call_metadata": {"error_type": "parse_error"},
+        }
+        assert _error_is_retryable(blob) is False
+        assert _row_is_terminal_error({"llm_judge_correctness_response": blob}) is True
+
+
 class TestSkips:
     def test_describe_names_the_distinct_reasons_and_caps_them(self):
         skips = []

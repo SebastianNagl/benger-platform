@@ -4389,7 +4389,9 @@
       "heading": "{count} evaluation run(s) currently in progress",
       "samples": "samples",
       "failuresLabel": "Failures by reason:",
-      "failuresMore": "+{count} more"
+      "failuresMore": "+{count} more",
+      "timeoutRetrying": "The model's time limit was reached: retrying {count} grading(s)",
+      "timeoutRetried": "{cells} grading(s) retried after the model's time limit, {recovered} of them succeeded"
     },
     "lifecycle": {
       "pause": "Pause",
@@ -8210,7 +8212,7 @@
       "maxConcurrentRequestsHelp": "How many requests a generation run sends to this endpoint at the same time. Further jobs wait in the queue, not at the provider, where the wait would count toward their time limit. Leave empty for the default of 2.",
       "maxConcurrentRequestsInvalid": "A whole number from 1 to {max}, or empty",
       "requestTimeoutSeconds": "Request timeout (seconds)",
-      "requestTimeoutSecondsHelp": "How long this endpoint may stay silent (before its answer starts, and between two parts of the streamed answer) before the request is cancelled. A model that keeps streaming is not cut off. Leave empty for the default of {default} s; allowed are {min} to {max} s.",
+      "requestTimeoutSecondsHelp": "How long this endpoint may stay silent (before its answer starts, and between two parts of the streamed answer) before the request is cancelled. A model that keeps streaming is not cut off. Leave empty for the default of {default} s; allowed are {min} to {max} s. Above {quick} s, an AI grading on submit runs as a long job with this time limit; its result may then arrive some minutes later.",
       "requestTimeoutSecondsInvalid": "A whole number from {min} to {max}, or empty",
       "requiresApiKey": "API key required",
       "requiresApiKeyHelp": "Disable if the endpoint is reachable without authentication (e.g. a local Ollama server). Otherwise every user stores their own key.",

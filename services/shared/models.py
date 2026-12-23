@@ -3372,10 +3372,11 @@ class LLMModel(Base):
     # (generation/endpoint_slots.py). Further jobs wait in the Celery queue,
     # not at the provider, where the wait would count toward their time limit.
     max_concurrent_requests = Column(Integer, nullable=True)
-    # Seconds one HTTP attempt against a custom endpoint may take (migration
-    # 135, 30-1500); NULL = the default of 300
-    # (ai_services/openai_compatible_service.py). The completion is not
-    # streamed, so a reasoning model needs enough time for its whole output.
+    # Seconds a custom endpoint may stay silent in one call (migration 135,
+    # 30-1500): before the first byte of its streamed answer and between two
+    # chunks; NULL = the default of 300 (ai_services/call_deadline.py). A
+    # grading on submit whose judge has a longer timeout than the quick lane
+    # allows runs on the slow lane (immediate_eval_dispatch.grading_lane).
     request_timeout_seconds = Column(Integer, nullable=True)
     # Position of an official row in the catalog (migration 163): the seed
     # writes each model's index in llm_models.yaml, whose list order is the

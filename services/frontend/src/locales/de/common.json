@@ -4389,7 +4389,9 @@
       "heading": "{count} Auswertung(en) laufen gerade",
       "samples": "Samples",
       "failuresLabel": "Fehlschläge nach Grund:",
-      "failuresMore": "+{count} weitere"
+      "failuresMore": "+{count} weitere",
+      "timeoutRetrying": "Zeitlimit des Modells erreicht: {count} Bewertung(en) werden erneut versucht",
+      "timeoutRetried": "{cells} Bewertung(en) nach dem Zeitlimit des Modells erneut versucht, davon {recovered} gelungen"
     },
     "lifecycle": {
       "pause": "Pausieren",
@@ -8220,7 +8222,7 @@
       "maxConcurrentRequestsHelp": "Wie viele Anfragen eine Generierung gleichzeitig an diesen Endpunkt schickt. Weitere Aufgaben warten in der Warteschlange, nicht beim Anbieter, wo die Wartezeit auf ihr Zeitlimit angerechnet würde. Leer lassen für den Standardwert 2.",
       "maxConcurrentRequestsInvalid": "Eine ganze Zahl von 1 bis {max} oder leer",
       "requestTimeoutSeconds": "Zeitlimit pro Anfrage (Sekunden)",
-      "requestTimeoutSecondsHelp": "Wie lange dieser Endpunkt schweigen darf (bevor seine Antwort beginnt und zwischen zwei Teilen der gestreamten Antwort), bevor die Anfrage abgebrochen wird. Ein Modell, das weiter streamt, wird nicht abgeschnitten. Leer lassen für den Standardwert von {default} s; erlaubt sind {min} bis {max} s.",
+      "requestTimeoutSecondsHelp": "Wie lange dieser Endpunkt schweigen darf (bevor seine Antwort beginnt und zwischen zwei Teilen der gestreamten Antwort), bevor die Anfrage abgebrochen wird. Ein Modell, das weiter streamt, wird nicht abgeschnitten. Leer lassen für den Standardwert von {default} s; erlaubt sind {min} bis {max} s. Bei mehr als {quick} s läuft eine KI-Bewertung bei der Abgabe als lange Aufgabe mit diesem Zeitlimit; ihr Ergebnis kann dann einige Minuten später kommen.",
       "requestTimeoutSecondsInvalid": "Eine ganze Zahl von {min} bis {max} oder leer",
       "requiresApiKey": "API-Schlüssel erforderlich",
       "requiresApiKeyHelp": "Deaktivieren, wenn der Endpunkt ohne Authentifizierung erreichbar ist (z. B. ein lokaler Ollama-Server). Andernfalls hinterlegt jeder Nutzer seinen eigenen Schlüssel.",

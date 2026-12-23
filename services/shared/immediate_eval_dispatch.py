@@ -49,6 +49,20 @@ grading that succeeds with the judge ends the outage), and the hourly
 sweep does not retry the answer, since that cannot succeed until someone
 adds a key; a manual retrigger still dispatches it.
 
+Slow models: a grading whose judge is a custom model with a request
+timeout longer than the quick lane leaves its calls (``grading_lane``), or
+an answer whose last grading timed out, runs as
+``celery_queues.SLOW_GRADING_TASK`` on its own queue with the evaluation
+queue's long limits, so the judge's calls are bounded by the model's own
+limits instead of the quick lane's. A grading that times out on the quick
+lane is graded again on the slow lane right away
+(``tasks.regrade_timed_out_grading``); one that times out on the slow lane
+is graded again ten minutes later, and the hourly sweep retries on the slow
+lane as well, until :data:`SLOW_LANE_MAX_TIMEOUTS` slow gradings of the
+answer timed out. A partly graded answer grades again only the configs
+still without a grade (:func:`timed_out_configs`). A grading whose worker
+was lost counts as timed out (:func:`reap_lost_immediate_runs`).
+
 This module lives in ``/shared`` so the api (hook, endpoint, CLI) and the
 workers (auto-submit, sweep) import the same logic. It avoids importing any
 api-only module at top level — the Celery dispatch is resolved lazily so it
@@ -394,6 +408,9 @@ def scan_ungraded(db, project, *, cutoff=None):
       * ``candidate``  = ``(annotation, task)`` with ZERO eligible real-score rows,
       * ``partial``    = ``(annotation, present_metrics, missing_metrics)``,
         reported only (re-dispatching risks duplicating the present metric).
+        A partly graded annotation whose last grading timed out is a
+        candidate instead: its regrade grades only the configs still
+        without a grade (:func:`timed_out_configs`).
 
     ``cutoff`` (a tz-aware datetime) excludes submits newer than it so an
     in-flight client eval isn't raced. A newer submit whose latest immediate
@@ -434,17 +451,19 @@ def scan_ungraded(db, project, *, cutoff=None):
     }
     if any(is_rubric_judge(c) for c in cfgs):
         review_required = bool(getattr(project, "rubric_review_required", False))
-        elig_by_task = {
-            task_id: graded_metrics(
-                split_held_rubric_judges(db, task, cfgs, review_required=review_required)[0]
-            )
+        cfgs_by_task = {
+            task_id: split_held_rubric_judges(
+                db, task, cfgs, review_required=review_required
+            )[0]
             for task_id, task in tasks_by_id.items()
         }
     else:
-        elig_by_task = {}
+        cfgs_by_task = {}
+    timed_out_ids = last_grading_timed_out_ids(db, project.id, anns)
     candidates, partials = [], []
     for a in anns:
-        elig = elig_by_task.get(a.task_id, graded_metrics(cfgs))
+        task_cfgs = cfgs_by_task.get(a.task_id, cfgs)
+        elig = graded_metrics(task_cfgs)
         rows = (
             db.query(TaskEvaluation.metrics)
             .filter(TaskEvaluation.annotation_id == a.id)
@@ -458,6 +477,10 @@ def scan_ungraded(db, project, *, cutoff=None):
         if not present:
             if not gradable_configs(cfgs, parse_annotation_results(a)):
                 continue
+            task = tasks_by_id.get(a.task_id)
+            if task is not None:
+                candidates.append((a, task))
+        elif str(a.id) in timed_out_ids and ungraded_configs(db, a.id, task_cfgs):
             task = tasks_by_id.get(a.task_id)
             if task is not None:
                 candidates.append((a, task))
@@ -510,6 +533,278 @@ def sweep_attempt_counts(db, project_id) -> dict:
         if aid:
             counts[aid] = counts.get(aid, 0) + 1
     return counts
+
+
+# --------------------------------------------------------------------------- #
+# Which lane grades an answer: the quick one, or the slow one for slow models.
+# --------------------------------------------------------------------------- #
+QUICK_GRADING_TASK = "tasks.run_single_sample_evaluation"
+SLOW_GRADING_TASK = celery_queues.SLOW_GRADING_TASK
+#: ``eval_metadata`` key: the lane a grading was dispatched on.
+LANE_KEY = "lane"
+LANE_QUICK = "quick"
+LANE_SLOW = "slow"
+#: ``eval_metadata`` key: why a grading runs on the slow lane
+#: (``slow_judge_models`` with their ids, or ``previous_timeout``).
+SLOW_LANE_REASON_KEY = "slow_lane_reason"
+#: ``eval_metadata`` key the worker sets on a grading that ran into a time
+#: limit (its own, or one of its judge calls').
+TIMED_OUT_KEY = "timed_out"
+#: Trigger of the regrade the worker queues when a grading times out on the
+#: quick lane.
+TIMEOUT_RETRY_TRIGGER = "timeout_retry"
+#: The retry state's reason for an answer whose gradings timed out.
+MODEL_TIMEOUT = "model_timeout"
+#: Gradings of one answer on the slow lane that may time out before nothing
+#: retries it any more (the retry state is then ``exhausted``, reason
+#: :data:`MODEL_TIMEOUT`). The slow lane gives the judge its own limits, so
+#: one that still runs out of time there is not helped by many more tries.
+SLOW_LANE_MAX_TIMEOUTS = 2
+
+
+def grading_task(lane: str) -> str:
+    """The Celery task that grades on ``lane``."""
+    return SLOW_GRADING_TASK if lane == LANE_SLOW else QUICK_GRADING_TASK
+
+
+def quick_lane_call_seconds() -> float:
+    """Seconds the quick lane leaves a grading's judge calls: its soft time
+    limit less the wrap-up time (``call_deadline.seconds_before_soft_limit``)."""
+    from ai_services.call_deadline import seconds_before_soft_limit
+
+    soft, _hard = celery_queues.time_limits_for(QUICK_GRADING_TASK)
+    return seconds_before_soft_limit(soft)
+
+
+def judge_model_ids(configs) -> set:
+    """The judge models the configs of a grading call."""
+    ids: set = set()
+    for cfg in configs or []:
+        params = (cfg or {}).get("metric_parameters") or {}
+        judges = params.get("judges")
+        if isinstance(judges, list):
+            ids.update(
+                str(j["judge_model_id"])
+                for j in judges
+                if isinstance(j, dict) and j.get("judge_model_id")
+            )
+        if params.get("judge_model"):
+            ids.add(str(params["judge_model"]))
+    return ids
+
+
+def slow_judge_models(db, configs) -> list:
+    """Ids of the custom judge models of ``configs`` whose request timeout
+    does not fit the quick lane (:func:`quick_lane_call_seconds`): a single
+    silent stretch of such a model may last longer than the quick lane lets
+    the whole grading run."""
+    from ai_services.call_deadline import custom_model_request_timeout
+    from models import LLMModel
+
+    ids = judge_model_ids(configs)
+    if not ids:
+        return []
+    rows = db.query(LLMModel).filter(LLMModel.id.in_(sorted(ids))).all()
+    budget = quick_lane_call_seconds()
+    return sorted(
+        str(row.id)
+        for row in rows
+        if row.base_url and custom_model_request_timeout(row) > budget
+    )
+
+
+def _finished_runs_meta(db, project_id, annotations) -> list:
+    """``eval_metadata`` of the finished immediate runs of the annotations,
+    newest first. Blocked runs are left out: they never graded. Keyed by
+    the submitters' ``created_by`` like :func:`existing_immediate_run`, so a
+    lookup for one answer reads that student's runs, not the project's."""
+    ids = sorted({str(a.id) for a in annotations})
+    if not ids:
+        return []
+    submitters = sorted({str(a.completed_by) for a in annotations})
+    rows = (
+        db.query(EvaluationRun.eval_metadata)
+        .filter(
+            EvaluationRun.project_id == str(project_id),
+            EvaluationRun.model_id == "immediate",
+            EvaluationRun.created_by.in_(submitters),
+            EvaluationRun.status.notin_(IN_FLIGHT_RUN_STATUSES),
+            EvaluationRun.eval_metadata["annotation_id"].as_string().in_(ids),
+        )
+        .order_by(EvaluationRun.created_at.desc(), EvaluationRun.id.desc())
+        .all()
+    )
+    return [
+        meta for (meta,) in rows
+        if isinstance(meta, dict) and not meta.get(BILLING_BLOCK_KEY)
+    ]
+
+
+def last_grading_timed_out_ids(db, project_id, annotations) -> set:
+    """Ids of the annotations whose newest finished grading timed out, in
+    one query for all of them."""
+    newest: dict = {}
+    for meta in _finished_runs_meta(db, project_id, annotations):
+        newest.setdefault(str(meta.get("annotation_id") or ""), meta)
+    return {aid for aid, meta in newest.items() if meta.get(TIMED_OUT_KEY)}
+
+
+def last_grading_timed_out(db, project_id, annotation) -> bool:
+    """Whether the newest finished grading of the answer timed out."""
+    return str(annotation.id) in last_grading_timed_out_ids(db, project_id, [annotation])
+
+
+def slow_lane_timeout_counts(db, project_id, annotations) -> dict:
+    """``{annotation_id: n}``: gradings on the slow lane that timed out."""
+    counts: dict = {}
+    for meta in _finished_runs_meta(db, project_id, annotations):
+        if meta.get(LANE_KEY) == LANE_SLOW and meta.get(TIMED_OUT_KEY):
+            aid = str(meta.get("annotation_id") or "")
+            counts[aid] = counts.get(aid, 0) + 1
+    return counts
+
+
+def ungraded_configs(db, annotation_id, configs) -> list:
+    """The configs of ``configs`` that grade (:func:`graded_metrics`) and
+    have no real score of their own for the answer yet. A row is a config's
+    by its ``evaluation_config_id``; a row without one counts for every
+    config of its metric."""
+    grade = graded_metrics(configs)
+    rows = (
+        db.query(TaskEvaluation.evaluation_config_id, TaskEvaluation.metrics)
+        .filter(TaskEvaluation.annotation_id == annotation_id)
+        .all()
+    )
+    scored_ids: set = set()
+    scored_metrics: set = set()
+    for config_id, metrics in rows:
+        for metric in grade:
+            if row_has_real_score_for(metrics, {metric}):
+                if config_id:
+                    scored_ids.add(str(config_id))
+                else:
+                    scored_metrics.add(metric)
+    return [
+        c
+        for c in configs
+        if c.get("metric", "") in grade
+        and c.get("metric", "") not in scored_metrics
+        and str(c.get("id") or "") not in scored_ids
+    ]
+
+
+def timed_out_configs(db, project_id, annotation, configs) -> list:
+    """The configs of a partly graded answer to grade again because its last
+    grading timed out: those still without a grade
+    (:func:`ungraded_configs`). Empty when the last grading did not time
+    out, so a config that failed for another reason is not retried."""
+    if not last_grading_timed_out(db, project_id, annotation):
+        return []
+    return ungraded_configs(db, annotation.id, configs)
+
+
+#: ``eval_metadata`` key: when the worker started the grading (UTC, ISO).
+GRADING_STARTED_KEY = "grading_started_at"
+#: ``eval_metadata`` key of a grading whose worker was lost
+#: (:func:`reap_lost_immediate_runs`).
+WORKER_LOST_KEY = "worker_lost"
+#: Covers the moment between a grading's start and its stamp, and a beat
+#: tick that fires a little early.
+LOST_RUN_GRACE = timedelta(minutes=5)
+LOST_RUN_MESSAGE = (
+    "The grading worker stopped before the grading finished (it was "
+    "restarted or ran out of memory); the answer is graded again."
+)
+
+
+def grading_lease(lane) -> timedelta:
+    """How long after its start a grading on ``lane`` can still be alive:
+    its task's hard time limit and :data:`LOST_RUN_GRACE`."""
+    return timedelta(seconds=celery_queues.time_limits_for(grading_task(lane))[1]) + LOST_RUN_GRACE
+
+
+def _grading_lost(meta, now: datetime) -> bool:
+    if not isinstance(meta, dict):
+        return False
+    try:
+        started = datetime.fromisoformat(str(meta.get(GRADING_STARTED_KEY) or ""))
+    except ValueError:
+        return False
+    if started.tzinfo is None:
+        return False
+    return now - started > grading_lease(meta.get(LANE_KEY))
+
+
+def reap_lost_immediate_runs(db) -> list:
+    """Fail the immediate runs still in flight past their lane's
+    :func:`grading_lease`: their worker was killed (a rollout past its
+    grace, an OOM kill), no handler ran, and the run would count as in
+    flight forever. Each is re-checked under a row lock and marked
+    ``timed_out`` and :data:`WORKER_LOST_KEY`, so the hourly sweep grades
+    the answer again on the slow lane, within ``SLOW_LANE_MAX_TIMEOUTS``.
+    A run whose worker has not started it yet has no start stamp and is
+    left alone. Returns the ids of the runs it failed."""
+    from sqlalchemy.orm.attributes import flag_modified
+
+    now = datetime.now(timezone.utc)
+    candidates = [
+        run_id
+        for run_id, meta in db.query(EvaluationRun.id, EvaluationRun.eval_metadata).filter(
+            EvaluationRun.model_id == "immediate",
+            EvaluationRun.status.in_(IN_FLIGHT_RUN_STATUSES),
+        )
+        if _grading_lost(meta, now)
+    ]
+    db.rollback()
+    reaped = []
+    for run_id in candidates:
+        run = (
+            db.query(EvaluationRun)
+            .filter(EvaluationRun.id == run_id)
+            .with_for_update()
+            .first()
+        )
+        if (
+            run is None
+            or run.status not in IN_FLIGHT_RUN_STATUSES
+            or not _grading_lost(run.eval_metadata, now)
+        ):
+            db.rollback()
+            continue
+        meta = dict(run.eval_metadata or {})
+        meta[TIMED_OUT_KEY] = True
+        meta[WORKER_LOST_KEY] = True
+        meta["error"] = LOST_RUN_MESSAGE
+        run.eval_metadata = meta
+        flag_modified(run, "eval_metadata")
+        run.status = "failed"
+        run.error_message = LOST_RUN_MESSAGE
+        run.completed_at = now
+        db.commit()
+        logger.error(
+            "[immediate-eval] run %s failed: started at %s on the %s lane and "
+            "never finished; its worker was lost",
+            run_id,
+            meta.get(GRADING_STARTED_KEY),
+            meta.get(LANE_KEY) or LANE_QUICK,
+        )
+        reaped.append(str(run_id))
+    return reaped
+
+
+def grading_lane(db, project_id, annotation, configs) -> tuple:
+    """``(lane, reason)`` for a grading of the answer with ``configs``.
+
+    The slow lane when a judge is a custom model whose request timeout does
+    not fit the quick lane (reason ``{"slow_judge_models": [...]}``), or when
+    the answer's last grading timed out (``{"previous_timeout": True}``);
+    else the quick lane, with reason None."""
+    slow = slow_judge_models(db, configs)
+    if slow:
+        return LANE_SLOW, {"slow_judge_models": slow}
+    if annotation is not None and last_grading_timed_out(db, project_id, annotation):
+        return LANE_SLOW, {"previous_timeout": True}
+    return LANE_QUICK, None
 
 
 def existing_immediate_run(db, project_id, annotation):
@@ -1224,9 +1519,12 @@ def grading_retry_state(db, project, annotation) -> dict:
       why, e.g. ``rubric_missing``); the sweep retries it until the block is
       lifted, without the attempt cap;
     - ``retrying``: the sweep will try again (``attempts`` of
-      ``max_attempts`` used);
-    - ``exhausted``: the sweep stopped after ``max_attempts``; only a manual
-      retrigger grades it now;
+      ``max_attempts`` used; ``reason`` ``model_timeout`` when the last
+      grading timed out, so the next one runs on the slow lane);
+    - ``exhausted``: the sweep stopped after ``max_attempts``, or, with
+      ``reason`` ``model_timeout``, after :data:`SLOW_LANE_MAX_TIMEOUTS`
+      gradings on the slow lane timed out; only a manual retrigger grades it
+      now;
     - ``none``: nothing grades it automatically (no immediate grading on the
       project, the project is deleted, the sweep skips the answer because
       no configured grader has anything in it to grade, or, with ``reason``
@@ -1270,6 +1568,13 @@ def grading_retry_state(db, project, annotation) -> dict:
     if newest is not None and _key_missing_only(newest[0]):
         state["reason"] = JUDGE_KEY_MISSING
         return state
+    if slow_lane_timeout_counts(db, project.id, [annotation]).get(
+        str(annotation.id), 0
+    ) >= SLOW_LANE_MAX_TIMEOUTS:
+        state.update(state=RETRY_EXHAUSTED, reason=MODEL_TIMEOUT)
+        return state
+    if newest is not None and isinstance(newest[0], dict) and newest[0].get(TIMED_OUT_KEY):
+        state["reason"] = MODEL_TIMEOUT
     attempts = (
         db.query(EvaluationRun.eval_metadata)
         .filter(
@@ -1292,21 +1597,22 @@ def grading_retry_state(db, project, annotation) -> dict:
 # --------------------------------------------------------------------------- #
 # Portable Celery dispatch (api: send_task_safe; worker: worker_celery.app).
 # --------------------------------------------------------------------------- #
-def _dispatch_task(task_name: str, kwargs: dict, queue: str):
+def _dispatch_task(task_name: str, kwargs: dict, queue: str, countdown: int = 0):
+    options = {"countdown": countdown} if countdown else {}
     try:
         from celery_client import send_task_safe  # api process
 
-        return send_task_safe(task_name, kwargs=kwargs, queue=queue)
+        return send_task_safe(task_name, kwargs=kwargs, queue=queue, **options)
     except Exception:
         pass
     try:
         from worker_celery import app as _app  # worker process
 
-        return _app.send_task(task_name, kwargs=kwargs, queue=queue)
+        return _app.send_task(task_name, kwargs=kwargs, queue=queue, **options)
     except Exception:
         from celery import current_app
 
-        return current_app.send_task(task_name, kwargs=kwargs, queue=queue)
+        return current_app.send_task(task_name, kwargs=kwargs, queue=queue, **options)
 
 
 # --------------------------------------------------------------------------- #
@@ -1383,12 +1689,15 @@ def ensure_immediate_evaluation_outcome(
     )
     if not cfgs:
         return EnsureOutcome(None, OUTCOME_NO_CONFIGS)
-    elig = eligible_metrics(cfgs)
-
-    # Already graded → never re-dispatch; surface the grading run.
+    # Already graded → never re-dispatch; surface the grading run. A partly
+    # graded answer whose last grading timed out grades only the configs
+    # still without a grade, and keeps its real scores.
     graded = graded_run_id(db, annotation.id, graded_metrics(cfgs))
     if graded is not None:
-        return EnsureOutcome(graded, OUTCOME_GRADED)
+        cfgs = timed_out_configs(db, project.id, annotation, cfgs)
+        if not cfgs:
+            return EnsureOutcome(graded, OUTCOME_GRADED)
+    elig = eligible_metrics(cfgs)
 
     # A run is already in flight for this annotation → attach to it.
     existing = existing_immediate_run(db, project.id, annotation)
@@ -1450,7 +1759,7 @@ def ensure_immediate_evaluation_outcome(
             RUBRIC_MISSING,
         )
         return EnsureOutcome(run_id, OUTCOME_BLOCKED)
-    if held:
+    if held and graded is None:
         graded = graded_run_id(db, annotation.id, graded_metrics(cfgs))
         if graded is not None:
             return EnsureOutcome(graded, OUTCOME_GRADED)
@@ -1481,6 +1790,10 @@ def ensure_immediate_evaluation_outcome(
     meta = _run_metadata(annotation, cfgs, trigger)
     if held:
         meta[HELD_CONFIGS_KEY] = held_configs_metadata(held)
+    lane, lane_reason = grading_lane(db, project.id, annotation, cfgs)
+    meta[LANE_KEY] = lane
+    if lane_reason:
+        meta[SLOW_LANE_REASON_KEY] = lane_reason
     prior_block = latest_blocked_run(db, project.id, annotation)
     if prior_block is not None:
         from sqlalchemy.orm.attributes import flag_modified
@@ -1508,7 +1821,7 @@ def ensure_immediate_evaluation_outcome(
 
     try:
         _dispatch_task(
-            "tasks.run_single_sample_evaluation",
+            grading_task(lane),
             {
                 "evaluation_record_id": eval_record_id,
                 "project_id": str(project.id),
@@ -1524,7 +1837,7 @@ def ensure_immediate_evaluation_outcome(
             # passed explicitly: the last fallback below goes through
             # `celery.current_app`, which in a bare worker/script context may
             # carry no task_routes at all.
-            celery_queues.queue_for("tasks.run_single_sample_evaluation"),
+            celery_queues.queue_for(grading_task(lane)),
         )
     except Exception:
         # The run row is already committed as "running". If the dispatch itself
@@ -1547,10 +1860,11 @@ def ensure_immediate_evaluation_outcome(
         raise
 
     logger.info(
-        "[immediate-eval] dispatched run=%s annotation=%s trigger=%s metrics=%s",
+        "[immediate-eval] dispatched run=%s annotation=%s trigger=%s lane=%s metrics=%s",
         eval_record_id,
         annotation.id,
         trigger,
+        lane,
         sorted(elig),
     )
     return EnsureOutcome(eval_record_id, OUTCOME_DISPATCHED)

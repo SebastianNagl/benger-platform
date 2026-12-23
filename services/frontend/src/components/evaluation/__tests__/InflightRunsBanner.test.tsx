@@ -394,4 +394,59 @@ describe('InflightRunsBanner', () => {
     expect(screen.queryByText('reason_8: 4')).not.toBeInTheDocument()
     expect(screen.getByText('+4 weitere')).toBeInTheDocument()
   })
+
+  test('says when cells are retried after the model time limit', () => {
+    render(
+      <InflightRunsBanner
+        projectId={PROJECT_ID}
+        evaluations={[
+          baseRun('r1', {
+            timeout_retries: { cells: 3, pending: 2, recovered: 1, failed: 0 },
+          }),
+          baseRun('r2', {
+            timeout_retries: { cells: 1, pending: 1, recovered: 0, failed: 0 },
+          }),
+        ]}
+        onChanged={jest.fn()}
+      />,
+    )
+    expect(screen.getByTestId('eval-timeout-retrying')).toHaveTextContent(
+      'Zeitlimit des Modells erreicht: 3 Bewertung(en) werden erneut versucht',
+    )
+  })
+
+  test('shows no retry notice once no retry is pending', () => {
+    render(
+      <InflightRunsBanner
+        projectId={PROJECT_ID}
+        evaluations={[
+          baseRun('r1', {
+            timeout_retries: { cells: 2, pending: 0, recovered: 2, failed: 0 },
+          }),
+        ]}
+        onChanged={jest.fn()}
+      />,
+    )
+    expect(screen.queryByTestId('eval-timeout-retrying')).toBeNull()
+  })
+
+  test('says how the timeout retries of the failed run ended', () => {
+    render(
+      <InflightRunsBanner
+        projectId={PROJECT_ID}
+        evaluations={[
+          baseRun('r1', {
+            status: 'failed',
+            created_at: '2026-12-23T10:00:00Z',
+            timeout_retries: { cells: 2, pending: 0, recovered: 0, failed: 2 },
+          }),
+        ]}
+        onChanged={jest.fn()}
+      />,
+    )
+    expect(screen.getByTestId('eval-timeout-retried')).toHaveTextContent(
+      '2 Bewertung(en) nach dem Zeitlimit des Modells erneut versucht, davon 0 gelungen',
+    )
+    expect(screen.queryByTestId('eval-timeout-retrying')).toBeNull()
+  })
 })

@@ -44,10 +44,36 @@ MIN_CALL_SECONDS = 5
 #: How a timeout message names a deadline set without a name of its own.
 DEFAULT_LIMIT_NAME = "the job's time limit"
 
+#: Seconds a custom endpoint may stay silent when the model row sets no
+#: ``request_timeout_seconds``: before the first byte of the answer and
+#: between two streamed chunks. A model that streams is not limited by it.
+DEFAULT_REQUEST_TIMEOUT_SECONDS = 300
+#: Bounds of ``llm_models.request_timeout_seconds``. The upper bound stays
+#: below the generation job's 1,800 s Celery soft limit, which has to cover
+#: the request plus the job's own work around it.
+MIN_REQUEST_TIMEOUT_SECONDS = 30
+MAX_REQUEST_TIMEOUT_SECONDS = 1500
+
 
 class CallTimeoutError(TimeoutError):
     """A provider call hit one of its time limits. The message says which,
     in words the job record and the UI can show."""
+
+
+#: Words a recorded call error carries when the call ran out of time: the
+#: messages of :class:`CallTimeoutError` ("... call timed out: ...") and the
+#: providers' own timeout errors.
+TIMEOUT_MESSAGE_MARKERS = ("timed out", "timeout")
+
+
+def is_timeout_error(error_type: Optional[str], message: Optional[str]) -> bool:
+    """Whether a recorded call error (a row's ``error_type`` and
+    ``error_message``) was a timeout. A typed error says so itself
+    (``base_service.classify_error_type``); an untyped one by its message."""
+    if error_type:
+        return error_type == "timeout"
+    text = str(message or "").lower()
+    return any(marker in text for marker in TIMEOUT_MESSAGE_MARKERS)
 
 
 #: ``(monotonic deadline, name of the limit)``, or None without a deadline.
@@ -104,6 +130,21 @@ def deadline_limit_name() -> str:
     """The name of the limit the current deadline stands for."""
     current = _deadline_ctx.get()
     return current[1] if current is not None else DEFAULT_LIMIT_NAME
+
+
+def custom_model_request_timeout(model: object) -> int:
+    """The silence limit of one call to a custom model row, in seconds.
+
+    The row's ``request_timeout_seconds`` when it is an integer in range
+    (the API validates it on write; a value out of range is clamped here
+    rather than trusted), else the default. Kept here, without the client
+    (``openai_compatible_service``), so the dispatch of a grading on submit
+    can read it without loading the provider SDKs.
+    """
+    value = getattr(model, "request_timeout_seconds", None)
+    if not isinstance(value, int) or isinstance(value, bool):
+        return DEFAULT_REQUEST_TIMEOUT_SECONDS
+    return max(MIN_REQUEST_TIMEOUT_SECONDS, min(MAX_REQUEST_TIMEOUT_SECONDS, value))
 
 
 def seconds_before_soft_limit(soft_limit: object) -> Optional[float]:

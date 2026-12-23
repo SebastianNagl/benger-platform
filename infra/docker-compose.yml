@@ -293,7 +293,7 @@ services:
       - --concurrency=${WORKER_CONCURRENCY:-2}
       - --prefetch-multiplier=1
       - -Q
-      - generation,evaluation,bulk,analysis,default
+      - generation,slow_grading,evaluation,bulk,analysis,default
     env_file:
       - ../services/workers/.env
     depends_on:

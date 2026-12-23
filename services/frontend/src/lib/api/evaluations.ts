@@ -44,6 +44,17 @@ export interface BillingOptions {
 }
 
 /** Result of a pause/resume/retry lifecycle action on a run (issue #198). */
+/** A batch run's cells retried after their judge calls timed out
+ * (eval_metadata.timeout_retries, services/workers/tasks.py
+ * _retry_cell_after_timeout): retried at least once, waiting for or running
+ * a retry, graded by one, still timed out after the last. */
+export interface TimeoutRetries {
+  cells: number
+  pending: number
+  recovered: number
+  failed: number
+}
+
 export interface EvaluationLifecycleResult {
   evaluation_id: string
   action: 'pause' | 'resume' | 'retry'
@@ -1271,6 +1282,7 @@ export class EvaluationsClient extends BaseApiClient {
       cells_total: number | null
       failures_by_reason: Record<string, number> | null
       gradings_without_facts?: number
+      timeout_retries?: TimeoutRetries | null
       error_message: string | null
       evaluation_configs: Array<{
         id: string

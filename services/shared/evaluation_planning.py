@@ -105,12 +105,28 @@ def _error_is_retryable(blob: dict) -> bool:
     """Whether a failed metric blob failed for a reason the provider side can
     fix (credit topped up, rate limit passed, key replaced). Those rows must
     not count as graded: a run on a key without credit used to mark every
-    cell as a terminal error, and missing-only skipped them for good."""
+    cell as a terminal error, and missing-only skipped them for good.
+
+    Two blob shapes carry the reason: the unified one (``error`` holds the
+    message, ``details.call_metadata`` the call) and the judge's own answer
+    stored under ``<metric>_response`` (``error: true``, the message in
+    ``error_message``, the call in ``_call_metadata``). Reading only the
+    first made a timed-out single-criterion judge a terminal error, so
+    neither a retry nor a missing-only run graded it again."""
     details = blob.get("details")
-    meta = details.get("call_metadata") if isinstance(details, dict) else None
-    if isinstance(meta, dict) and meta.get("error_type") in _RETRYABLE_ERROR_TYPES:
+    metas = [
+        details.get("call_metadata") if isinstance(details, dict) else None,
+        blob.get("_call_metadata"),
+    ]
+    if any(
+        isinstance(meta, dict) and meta.get("error_type") in _RETRYABLE_ERROR_TYPES
+        for meta in metas
+    ):
         return True
-    msg = str(blob.get("error") or "").lower()
+    error = blob.get("error")
+    msg = str(
+        error if isinstance(error, str) and error else blob.get("error_message") or ""
+    ).lower()
     return any(marker in msg for marker in _RETRYABLE_ERROR_MARKERS)
 
 
@@ -316,17 +332,28 @@ _SCORED_METRICS_SQL = (
 
 
 # SQL twin of ``_row_is_terminal_error`` over ``task_evaluations.metrics``:
-# a metric blob carries an error that ``_error_is_retryable`` does not accept.
+# a metric blob carries an error that ``_error_is_retryable`` does not accept
+# (its message in ``error``, or with ``error: true`` in ``error_message``;
+# its type in ``details.call_metadata`` or ``_call_metadata``).
+_RETRYABLE_TYPES_SQL = " || ".join(f'@ == "{t}"' for t in sorted(_RETRYABLE_ERROR_TYPES))
+_RETRYABLE_MARKERS_SQL = "|".join(_RETRYABLE_ERROR_MARKERS)
 _TERMINAL_ERROR_SQL = (
     "jsonb_path_exists(task_evaluations.metrics, "
     "'$.keyvalue() ? (@.key != \"error\" "
     "&& exists(@.value.error ? ((@.type() == \"string\" && @ != \"\") "
     "|| @.type() == \"object\" || @.type() == \"array\" || @ == true)) "
-    "&& !exists(@.value.error ? (@ like_regex \""
-    + "|".join(_RETRYABLE_ERROR_MARKERS)
+    "&& !exists(@.value.error ? (@.type() == \"string\" && @ like_regex \""
+    + _RETRYABLE_MARKERS_SQL
     + "\" flag \"i\")) "
+    "&& !(exists(@.value.error ? (@.type() != \"string\" || @ == \"\")) "
+    "&& exists(@.value.error_message ? (@ like_regex \""
+    + _RETRYABLE_MARKERS_SQL
+    + "\" flag \"i\"))) "
     "&& !exists(@.value.details.call_metadata.error_type ? ("
-    + " || ".join(f'@ == "{t}"' for t in sorted(_RETRYABLE_ERROR_TYPES))
+    + _RETRYABLE_TYPES_SQL
+    + ")) "
+    "&& !exists(@.value._call_metadata.error_type ? ("
+    + _RETRYABLE_TYPES_SQL
     + ")))', '{}', true)"
 )
 
