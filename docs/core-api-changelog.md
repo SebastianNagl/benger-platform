@@ -3562,7 +3562,7 @@ restarting API.
     `strictTimer`; `TaskScheduleProjectDefaults` carries
     `strict_timer_enabled`. `Annotation.submitted_late` in the frontend types.
 
-2.137 (2026-12-23): a grading on submit by a slow model runs on the slow lane,
+2.136 (2026-12-23): a grading on submit by a slow model runs on the slow lane,
 and timed-out gradings and batch cells are retried.
   - `celery_queues.SLOW_GRADING_TASK` (`tasks.run_single_sample_evaluation_slow`,
     queue `evaluation`, its 3300/3600 s limits): the same grading body as

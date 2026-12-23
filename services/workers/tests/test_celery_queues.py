@@ -343,7 +343,7 @@ def test_account_link_confirmation_is_a_platform_email_task():
 
 
 def test_slow_grading_runs_on_the_evaluation_queue_with_its_long_limits():
-    """A grading on submit by a slow model (core 2.137) keeps the grading
+    """A grading on submit by a slow model (core 2.136) keeps the grading
     body but leaves the quick lane: the evaluation queue and its limits, so
     a judge's calls follow the model's own request timeout, not 390 s."""
     import tasks  # noqa: F401
