@@ -1,5 +1,5 @@
 {
-  "generated_from": "b6dcdaf8354889d4734ec004d39629667e056005",
+  "generated_from": "6c9679fa22b2559d25f7f01caeb0e893e4ccabd5",
   "api_shared": [
     {
       "module": "ai_services.provider_capabilities",
@@ -404,6 +404,13 @@
       "name": "get_redis_client",
       "importers": [
         "benger_rubric/rubric_key_check.py"
+      ]
+    },
+    {
+      "module": "redis_client",
+      "name": "get_redis_client",
+      "importers": [
+        "benger_rubric/rubric_jobs.py"
       ]
     },
     {
