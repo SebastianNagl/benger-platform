@@ -369,7 +369,9 @@ async def test_project_response_tells_the_caller_their_review_role(
 
 
 @pytest.mark.parametrize(
-    "who, allowed", [("owner", True), ("org_admin", True), ("superadmin", True),
+    # The owner created the project but holds no admin role in the org it is
+    # attached to: an organization project is run by its org's admins.
+    "who, allowed", [("owner", False), ("org_admin", True), ("superadmin", True),
                      ("contributor", False)],
 )
 async def test_only_a_project_admin_switches_peer_review(
@@ -390,17 +392,36 @@ async def test_only_a_project_admin_switches_peer_review(
         assert project.peer_review_enabled is True
     else:
         assert r.status_code == 403, r.text
-        assert r.json()["detail"]["code"] == "peer_review_admin_only"
         assert project.peer_review_enabled is False
 
 
-async def test_a_contributor_may_echo_the_stored_value_and_edit_the_rest(
+async def test_a_contributor_changes_no_setting_not_even_by_echoing(
+    async_test_db, async_test_client
+):
+    # Project settings are for admins only: a contributor's PATCH is refused
+    # whole, also when it only echoes the stored switch.
+    db = async_test_db
+    project, people = await _world(db, enabled=True)
+
+    with _as_user(people["contributor"]):
+        r = await async_test_client.patch(
+            f"/api/projects/{project.id}",
+            json={"peer_review_enabled": True, "description": "Neu"},
+        )
+        assert r.status_code == 403, r.text
+
+    await db.refresh(project)
+    assert project.peer_review_enabled is True
+    assert project.description != "Neu"
+
+
+async def test_an_admin_may_echo_the_stored_value_and_edit_the_rest(
     async_test_db, async_test_client
 ):
     db = async_test_db
     project, people = await _world(db, enabled=True)
 
-    with _as_user(people["contributor"]):
+    with _as_user(people["org_admin"]):
         r = await async_test_client.patch(
             f"/api/projects/{project.id}",
             json={"peer_review_enabled": True, "description": "Neu"},

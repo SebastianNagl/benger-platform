@@ -12,7 +12,7 @@
  *   parameter of the evaluations page);
  * - a blank spec to paste.
  *
- * Hosts decide who may open it (the CONTRIBUTOR or ORG_ADMIN role).
+ * Hosts decide who may open it (the project's admins).
  */
 
 import { NewAnalysisRunForm } from '@/components/analysis/NewAnalysisRunForm'

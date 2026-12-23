@@ -953,12 +953,10 @@ export function MetricResultsView({
     return modelMatch
   })
 
-  // Starting a run needs an effective project role of CONTRIBUTOR or higher
-  // (the API's rule): annotators see the results but no run controls.
+  // Starting a run needs admin rights on the project (the API's rule):
+  // contributors and annotators see the results but no run controls.
   const canRunEvaluation =
-    Boolean(user?.is_superadmin) ||
-    selectedProject?.effective_role === 'ORG_ADMIN' ||
-    selectedProject?.effective_role === 'CONTRIBUTOR'
+    Boolean(user?.is_superadmin) || selectedProject?.can_administer === true
 
   const toggleModel = (modelId: string) => {
     if (selectedModels.includes(modelId)) {

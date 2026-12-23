@@ -422,9 +422,11 @@ class TestPublicContributorVisitorWritePaths:
             )
         assert resp.status_code == 400, resp.text
 
-    async def test_visitor_may_generate_missing_but_not_regenerate_all(
+    async def test_visitor_starts_no_generation(
         self, async_test_client, async_test_db
     ):
+        """Starting generation administers the project: a public project's
+        CONTRIBUTOR visitor starts none, in any mode."""
         creator = await _make_creator(async_test_db)
         visitor = await _make_visitor(async_test_db)
         project = await _public_project(async_test_db, creator, "CONTRIBUTOR")
@@ -436,10 +438,8 @@ class TestPublicContributorVisitorWritePaths:
             all_resp = await async_test_client.post(url, json={"mode": "all"})
             missing_resp = await async_test_client.post(url, json={"mode": "missing"})
         assert all_resp.status_code == 403, all_resp.text
-        assert "regenerate all" in all_resp.json()["detail"]
-        # "missing" clears the permission gates; whatever follows (no models
-        # configured here) is not a 403.
-        assert missing_resp.status_code != 403, missing_resp.text
+        assert missing_resp.status_code == 403, missing_resp.text
+        assert "project admins" in missing_resp.json()["detail"]
 
     def test_visitor_cannot_assign_tasks(self, client, test_db):
         creator = _sync_make_user(test_db, "creator")

@@ -1284,7 +1284,7 @@ export function ProjectListTable({
                           {!locked &&
                             project.access_tier !== 'participant' &&
                             project.access_tier !== 'attempted' &&
-                            project.can_edit !== false && (
+                            project.can_administer !== false && (
                               <TableCheckbox
                                 checked={selectedProjects.has(project.id)}
                                 onChange={() => handleSelectProject(project.id)}

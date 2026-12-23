@@ -70,7 +70,7 @@ The assignment is never shown to a system under test or to an annotator who work
 
 `POST .../freeze` runs the same checks and, when all pass, records a content hash over the spec and every task's data and assignment. From then on the tasks' `data` and `meta.benger_variant` are read-only (409), the design takes no new tasks, and its tasks cannot be deleted; tags and other meta stay editable. A frozen design is never thawed: a changed experiment is a new design with a new key. A draft's spec can be replaced (`PUT`, the version goes up by one) as long as every task already in it still fits; the tasks' cells are derived again from the new spec, and a spec under which two tasks of one unit would share a cell is refused with 409.
 
-On the project page, the **Analyses** part of the **Evaluation Configuration** card lists the designs with their status, version, units and cells (the distinct units and design cells among the tasks that name the design), tasks and content hash, and offers **Check**, **Freeze** and **Import design** for the CONTRIBUTOR and ORG_ADMIN roles; what it shows after each action is the route's answer ([analysis engine](../features/analysis-engine.md#configuring-and-starting-analyses)).
+On the project page, the **Analyses** part of the **Evaluation Configuration** card lists the designs with their status, version, units and cells (the distinct units and design cells among the tasks that name the design), tasks and content hash, and offers **Check**, **Freeze** and **Import design** to the project's admins; what it shows after each action is the route's answer ([analysis engine](../features/analysis-engine.md#configuring-and-starting-analyses)).
 
 ## Export and import
 
@@ -80,7 +80,7 @@ The JSON and comprehensive project exports carry a `variant_designs` array when 
 
 A unit ties the variants of one item together. `GET /api/projects/{id}/variant-designs/{key}/units` lists a design's units in name order with their task counts (`limit` up to 500, `offset`). `GET .../units/{unit}` shows one unit: every task with its factors, the texts the design lets vary (`invariance.fields`) with their declared spans, the free texts (`invariance.free`), the gold values and the answers, and the unit's own assignment, balance and invariance check, the check a freeze runs. `?system=` keeps the answers of one system (its system key or its model id); `systems` lists every system that answered the unit. Texts longer than 20,000 characters are cut and marked, and a task with more than 100 answers shows the first 100 with `generations_truncated` set.
 
-The unit view carries task data and answers, so both routes need full read access to the project's task content (ORG_ADMIN or CONTRIBUTOR, an editor on a SEB exam), like the frame download of an analysis run; others get 403 `variant_unit_forbidden`. On the evaluations page, the Examples panel of an analysis run opens these units in the unit viewer: twin tasks side by side along the factor a contrast compares, with the declared spans highlighted, each answer's parsed values and the request it sent.
+The unit view carries task data and answers, so both routes need full read access to the project's task content (ORG_ADMIN or CONTRIBUTOR, an editor on a SEB exam); others get 403 `variant_unit_forbidden`. On the evaluations page, the Examples panel of an analysis run opens these units in the unit viewer: twin tasks side by side along the factor a contrast compares, with the declared spans highlighted, each answer's parsed values and the request it sent.
 
 ## Routes
 

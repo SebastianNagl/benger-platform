@@ -600,7 +600,9 @@ async def test_report_authors_edit_publish_and_unpublish(async_test_client, asyn
     org_admin = await _user(async_test_db)
     superadmin = await _user(async_test_db, is_superadmin=True)
     ann = await _user(async_test_db)
-    org = await _org_with(async_test_db, [(owner, "CONTRIBUTOR"), (org_admin, "ORG_ADMIN"), (ann, "ANNOTATOR")])
+    # The owner administers the project as its org's admin (a contributor who
+    # created it would not author its report).
+    org = await _org_with(async_test_db, [(owner, "ORG_ADMIN"), (org_admin, "ORG_ADMIN"), (ann, "ANNOTATOR")])
     project, report = await _seed_benchmark(async_test_db, owner, ann, org=org)
     # The draft is created on first view by an author.
     await async_test_db.delete(report)
@@ -805,7 +807,7 @@ async def test_public_readers_get_hashes_members_get_parameters(async_test_clien
     owner = await _user(async_test_db)
     member = await _user(async_test_db)
     outsider = await _user(async_test_db)
-    org = await _org_with(async_test_db, [(owner, "CONTRIBUTOR"), (member, "ANNOTATOR")])
+    org = await _org_with(async_test_db, [(owner, "ORG_ADMIN"), (member, "ANNOTATOR")])
     project, report = await _seed_benchmark(async_test_db, owner, member, org=org)
     await _seed_data(async_test_db, project, owner)
     await _seed_private_judge_and_parameters(async_test_db, project)

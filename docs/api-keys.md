@@ -85,9 +85,10 @@ name the key's organisation as
 key starts shared with that organisation instead of private.
 
 A key acts with exactly the rights its user has in the web app; the scopes
-only narrow them. Starting evaluation runs, for example, needs a CONTRIBUTOR
-or higher role on the project (ANNOTATOR keys cannot start runs), and a run
-is billed to an organisation only for a CONTRIBUTOR or higher member of it.
+only narrow them. Starting evaluation runs, for example, needs admin rights on
+the project (an ORG_ADMIN key; CONTRIBUTOR and ANNOTATOR keys cannot start
+runs), and a run is billed to an organisation only for a CONTRIBUTOR or higher
+member of it.
 
 A key carries its owner's superadmin rights only when it holds the scope
 `admin:platform`, which only a superadmin can grant, and only to a personal

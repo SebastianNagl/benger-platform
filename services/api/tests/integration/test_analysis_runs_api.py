@@ -105,7 +105,7 @@ async def _completed_run(db, project, user, estimates=3, frame_key=None) -> Anal
 
 
 async def test_engine_info(async_test_client, async_test_db, world):
-    with v1_auth(async_test_db, session_user=world["member"]):
+    with v1_auth(async_test_db, session_user=world["admin"]):
         r = await async_test_client.get("/api/analysis/engine")
     assert r.status_code == 200
     body = r.json()
@@ -118,7 +118,7 @@ async def test_engine_info(async_test_client, async_test_db, world):
 
 
 async def test_validate_spec(async_test_client, async_test_db, world):
-    with v1_auth(async_test_db, session_user=world["member"]):
+    with v1_auth(async_test_db, session_user=world["admin"]):
         ok = await async_test_client.post("/api/analysis/specs/validate", json={"spec": SPEC})
         bad = await async_test_client.post(
             "/api/analysis/specs/validate",
@@ -139,9 +139,9 @@ async def test_validate_spec(async_test_client, async_test_db, world):
 # --------------------------------------------------------------------------- #
 
 
-async def test_contributor_starts_a_run(async_test_client, async_test_db, world):
+async def test_admin_starts_a_run(async_test_client, async_test_db, world):
     project = world["project"]
-    with v1_auth(async_test_db, session_user=world["member"]), _queued() as send:
+    with v1_auth(async_test_db, session_user=world["admin"]), _queued() as send:
         r = await _start(async_test_client, project.id, name="first analysis")
     assert r.status_code == 202, r.text
     body = r.json()
@@ -151,23 +151,26 @@ async def test_contributor_starts_a_run(async_test_client, async_test_db, world)
     assert send.call_args.args[0] == "tasks.run_analysis"
     assert send.call_args.kwargs["args"] == [body["id"]]
     run = (await async_test_db.execute(select(AnalysisRun).where(AnalysisRun.id == body["id"]))).scalar_one()
-    assert run.celery_task_id == "celery-analysis-1" and run.created_by == world["member"].id
+    assert run.celery_task_id == "celery-analysis-1" and run.created_by == world["admin"].id
     assert run.spec == SPEC and run.normalized_spec["estimands"][0]["vcov"]["type"] == "cluster"
     assert run.spec_hash == body["spec_hash"]
 
 
 async def test_the_spec_name_is_the_default_run_name(async_test_client, async_test_db, world):
-    with v1_auth(async_test_db, session_user=world["member"]), _queued():
+    with v1_auth(async_test_db, session_user=world["admin"]), _queued():
         r = await _start(async_test_client, world["project"].id)
     assert r.json()["name"] == "role swap"
 
 
-async def test_starting_needs_edit_rights_and_a_valid_spec(async_test_client, async_test_db, world):
+async def test_starting_needs_admin_rights_and_a_valid_spec(async_test_client, async_test_db, world):
     project = world["project"]
     with _queued() as send:
         with v1_auth(async_test_db, session_user=world["annotator"]):
             denied = await _start(async_test_client, project.id)
+        # Contributors read the project in full but do not start runs.
         with v1_auth(async_test_db, session_user=world["member"]):
+            contributor_denied = await _start(async_test_client, project.id)
+        with v1_auth(async_test_db, session_user=world["admin"]):
             invalid = await _start(async_test_client, project.id, spec={"spec_version": 1})
             no_spec = await async_test_client.post(f"/api/projects/{project.id}/analysis-runs", json={})
             bad_name = await _start(async_test_client, project.id, name="  ")
@@ -175,6 +178,7 @@ async def test_starting_needs_edit_rights_and_a_valid_spec(async_test_client, as
         with v1_auth(async_test_db, session_user=world["other"]["admin"]):
             foreign = await _start(async_test_client, project.id)
     assert denied.status_code == 403
+    assert contributor_denied.status_code == 403
     assert invalid.status_code == 422 and invalid.json()["detail"]["errors"]
     assert no_spec.status_code == 422 and bad_name.status_code == 422
     assert unknown.status_code == 404
@@ -185,7 +189,7 @@ async def test_starting_needs_edit_rights_and_a_valid_spec(async_test_client, as
 
 
 async def test_an_unreachable_queue_fails_the_run(async_test_client, async_test_db, world):
-    with v1_auth(async_test_db, session_user=world["member"]), patch(
+    with v1_auth(async_test_db, session_user=world["admin"]), patch(
         "routers.analysis.send_task_safe", side_effect=RuntimeError("broker down at redis://secret")
     ):
         r = await _start(async_test_client, world["project"].id)
@@ -228,7 +232,7 @@ async def test_runs_are_invisible_outside_the_project(async_test_client, async_t
 
 async def test_estimates_in_engine_order_with_filters(async_test_client, async_test_db, world):
     run = await _completed_run(async_test_db, world["project"], world["admin"], estimates=4)
-    with v1_auth(async_test_db, session_user=world["member"]):
+    with v1_auth(async_test_db, session_user=world["admin"]):
         everything = await async_test_client.get(f"/api/analysis-runs/{run.id}/estimates")
         role = await async_test_client.get(f"/api/analysis-runs/{run.id}/estimates", params={"estimand_id": "role"})
         pooled = await async_test_client.get(f"/api/analysis-runs/{run.id}/estimates", params={"scope": "pooled", "family": "primary"})
@@ -260,7 +264,7 @@ async def test_long_data_built_labels_are_selectable(async_test_client, async_te
     await db.commit()
     key = await _key(db, world, ["results:read"])
     params = {"scope": scope, "contrast_id": contrast}
-    with v1_auth(db, session_user=world["member"]):
+    with v1_auth(db, session_user=world["admin"]):
         full = await async_test_client.get(f"/api/analysis-runs/{run.id}/estimates", params=params)
     with v1_auth(db):
         v1 = await async_test_client.get(f"/api/v1/analysis-runs/{run.id}/estimates", params=params, headers=bearer(key))
@@ -271,7 +275,7 @@ async def test_long_data_built_labels_are_selectable(async_test_client, async_te
     assert "id" in full.json()["items"][0] and "id" not in v1.json()["items"][0]
 
 
-async def test_frame_download_needs_full_data_access(async_test_client, async_test_db, world):
+async def test_frame_download_needs_admin_rights(async_test_client, async_test_db, world):
     stored = await _completed_run(async_test_db, world["project"], world["admin"], frame_key="analysis/2026/11/f.parquet")
     pending = await _completed_run(async_test_db, world["project"], world["admin"])
     with patch(
@@ -279,11 +283,17 @@ async def test_frame_download_needs_full_data_access(async_test_client, async_te
     ) as url:
         with v1_auth(async_test_db, session_user=world["annotator"]):
             denied = await async_test_client.get(f"/api/analysis-runs/{stored.id}/frame")
+        # The frame is a data export: contributors read the run, not the frame.
         with v1_auth(async_test_db, session_user=world["member"]):
+            contributor_denied = await async_test_client.get(f"/api/analysis-runs/{stored.id}/frame")
+            contributor_reads = await async_test_client.get(f"/api/analysis-runs/{stored.id}")
+        with v1_auth(async_test_db, session_user=world["admin"]):
             redirect = await async_test_client.get(f"/api/analysis-runs/{stored.id}/frame", follow_redirects=False)
             as_json = await async_test_client.get(f"/api/analysis-runs/{stored.id}/frame", params={"json": True})
             not_stored = await async_test_client.get(f"/api/analysis-runs/{pending.id}/frame")
     assert denied.status_code == 403
+    assert contributor_denied.status_code == 403
+    assert contributor_reads.status_code == 200, contributor_reads.text
     assert redirect.status_code == 302 and redirect.headers["location"] == "https://storage.example/frame"
     assert as_json.json() == {"url": "https://storage.example/frame", "frame_hash": "f" * 64, "frame_sha256": "a" * 64}
     assert not_stored.status_code == 404
@@ -361,7 +371,7 @@ async def test_lookup_tables_are_versioned(async_test_client, async_test_db, wor
 
     pid = world["project"].id
     base = f"/api/projects/{pid}/analysis-lookups"
-    with v1_auth(async_test_db, session_user=world["member"]):
+    with v1_auth(async_test_db, session_user=world["admin"]):
         first = await async_test_client.post(base, json=TABLE)
         second = await async_test_client.post(base, json={**TABLE, "rows": [["sys_a", "a", 2]]})
         invalid = await async_test_client.post(
@@ -396,7 +406,7 @@ def _lookup_spec(table):
 
 async def test_a_run_checks_its_stored_lookups(async_test_client, async_test_db, world):
     pid = world["project"].id
-    with v1_auth(async_test_db, session_user=world["member"]), _queued() as send:
+    with v1_auth(async_test_db, session_user=world["admin"]), _queued() as send:
         created = await async_test_client.post(f"/api/projects/{pid}/analysis-lookups", json=TABLE)
         digest = created.json()["content_hash"]
         ok = await _start(async_test_client, pid, spec=_lookup_spec({"name": "codes", "version": 1, "content_hash": digest}))
@@ -424,19 +434,19 @@ async def test_cross_project_inputs_need_content_access(async_test_client, async
         return {**SPEC, "inputs": {"designs": ["role_swap"], "projects": [{"project_id": project_id, "designs": ["d2"]}]}}
 
     with _queued() as send:
-        with v1_auth(db, session_user=world["member"]):
+        with v1_auth(db, session_user=world["admin"]):
             ok = await _start(async_test_client, pid, spec=spec_reading(sibling.id))
             foreign = await _start(async_test_client, pid, spec=spec_reading(world["other"]["project"].id))
             unknown = await _start(async_test_client, pid, spec=spec_reading(str(uuid.uuid4())))
         restricted = (await svc.create_personal_key(
-            db, world["member"].id, {"name": "k", "scopes": ["evaluations:run"], "project_ids": [pid]}
+            db, world["admin"].id, {"name": "k", "scopes": ["evaluations:run"], "project_ids": [pid]}
         ))[1]
         # the key gate authenticates keys on the full API (no session override)
         by_key = await async_test_client.post(
             f"/api/projects/{pid}/analysis-runs", json={"spec": spec_reading(sibling.id)}, headers=bearer(restricted)
         )
         allowed_key = (await svc.create_personal_key(
-            db, world["member"].id, {"name": "k2", "scopes": ["evaluations:run"], "project_ids": [pid, sibling.id]}
+            db, world["admin"].id, {"name": "k2", "scopes": ["evaluations:run"], "project_ids": [pid, sibling.id]}
         ))[1]
         by_wider_key = await async_test_client.post(
             f"/api/projects/{pid}/analysis-runs", json={"spec": spec_reading(sibling.id)}, headers=bearer(allowed_key)
@@ -470,7 +480,7 @@ async def test_the_frame_of_a_cross_project_run_needs_access_to_every_project(as
     _reading(via_lookup, lookup_owner=foreign)
     await db.commit()
     with patch("storage.object_storage.object_storage.get_download_url", return_value="https://storage.example/f"):
-        with v1_auth(db, session_user=world["member"]):
+        with v1_auth(db, session_user=world["admin"]):
             own = await async_test_client.get(f"/api/analysis-runs/{run.id}/frame", params={"json": True})
             detail = await async_test_client.get(f"/api/analysis-runs/{run.id}")
             lookup_frame = await async_test_client.get(f"/api/analysis-runs/{via_lookup.id}/frame")
@@ -502,7 +512,7 @@ async def test_a_cross_project_run_is_read_only_with_access_to_every_input_proje
     await db.commit()
     key = await _key(db, world, ["results:read"])
     hidden = (by_input, by_lookup)
-    with v1_auth(db, session_user=world["member"]):
+    with v1_auth(db, session_user=world["admin"]):
         listed = (await async_test_client.get(f"/api/projects/{pid}/analysis-runs")).json()
         paged = (await async_test_client.get(f"/api/projects/{pid}/analysis-runs", params={"limit": 1, "offset": 1})).json()
         reads = [await async_test_client.get(f"/api/analysis-runs/{r.id}{tail}") for r in hidden for tail in ("", "/estimates")]
@@ -549,7 +559,7 @@ async def test_a_run_stays_readable_after_its_input_project_is_purged(async_test
     await db.run_sync(lambda s: purge_project_data(s, foreign.id))
     await db.commit()
     key = await _key(db, world, ["results:read"])
-    with v1_auth(db, session_user=world["member"]):
+    with v1_auth(db, session_user=world["admin"]):
         listed = (await async_test_client.get(f"/api/projects/{pid}/analysis-runs")).json()
         detail = await async_test_client.get(f"/api/analysis-runs/{orphaned.id}")
         estimates = await async_test_client.get(f"/api/analysis-runs/{orphaned.id}/estimates")

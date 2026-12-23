@@ -530,7 +530,8 @@ describe('StepProjectInfo', () => {
       updated_at: null,
       member_count: 2,
       is_member: true,
-      my_role: 'CONTRIBUTOR',
+      // Creating in a group needs its Admin role.
+      my_role: 'ORG_ADMIN',
       ...overrides,
     })
 
@@ -563,7 +564,7 @@ describe('StepProjectInfo', () => {
       })
     })
 
-    it('preselects the sole member group as the default (lands in the wizard payload state)', async () => {
+    it('preselects the sole administered group as the default (lands in the wizard payload state)', async () => {
       mockGetOrganizations.mockResolvedValue([
         { id: 'org-1', name: 'Org One', role: 'CONTRIBUTOR' },
       ])
@@ -584,8 +585,9 @@ describe('StepProjectInfo', () => {
     })
 
     it('does not preselect when the user belongs to several groups', async () => {
+      // An org admin, who also has the org-wide option: nothing is pinned.
       mockGetOrganizations.mockResolvedValue([
-        { id: 'org-1', name: 'Org One', role: 'CONTRIBUTOR' },
+        { id: 'org-1', name: 'Org One', role: 'ORG_ADMIN' },
       ])
       mockGetGroups.mockResolvedValue([
         groupFixture(),
@@ -650,7 +652,7 @@ describe('StepProjectInfo', () => {
       ...overrides,
     })
 
-    it('offers only the groups with Contributor/Admin group role and no org-wide option', async () => {
+    it('offers only the groups with the Admin group role and no org-wide option', async () => {
       mockGetOrganizations.mockResolvedValue([
         { id: 'org-1', name: 'Org One', role: 'ANNOTATOR' },
       ])
@@ -674,10 +676,7 @@ describe('StepProjectInfo', () => {
       const select = (await screen.findByTestId(
         'wizard-organization-group-select-org-1',
       )) as HTMLSelectElement
-      expect(Array.from(select.options).map((o) => o.value)).toEqual([
-        'grp-2',
-        'grp-3',
-      ])
+      expect(Array.from(select.options).map((o) => o.value)).toEqual(['grp-2'])
       // No org-wide scope for an org annotator: the first eligible group is
       // pinned into the wizard state so the create request carries it.
       await waitFor(() =>
@@ -711,7 +710,7 @@ describe('StepProjectInfo', () => {
       )
     })
 
-    it('keeps the org-wide option for an org contributor but hides annotator groups', async () => {
+    it('gives an org contributor no org-wide option, only the groups they administer', async () => {
       mockGetOrganizations.mockResolvedValue([
         { id: 'org-1', name: 'Org One', role: 'CONTRIBUTOR' },
       ])
@@ -728,10 +727,7 @@ describe('StepProjectInfo', () => {
       const select = (await screen.findByTestId(
         'wizard-organization-group-select-org-1',
       )) as HTMLSelectElement
-      expect(Array.from(select.options).map((o) => o.value)).toEqual([
-        '__org__',
-        'grp-2',
-      ])
+      expect(Array.from(select.options).map((o) => o.value)).toEqual(['grp-2'])
     })
   })
 

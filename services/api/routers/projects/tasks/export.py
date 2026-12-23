@@ -1,6 +1,6 @@
 """Bulk export endpoint (streaming JSON/CSV/TSV)."""
 from services.project_access import (
-    can_read_all_task_content,
+    can_export_project_data,
     enforce_tasks_all_readable,
 )
 
@@ -47,15 +47,12 @@ def bulk_export_tasks(
     if not check_project_accessible(db, current_user, project_id):
         raise HTTPException(status_code=403, detail="Access denied")
     # The export streams raw ``task.data`` with NO annotator blinding (reference
-    # solutions included), so it is only for users who could see the full
-    # payload anyway: effective ORG_ADMIN / CONTRIBUTOR (the blinding module's
-    # full-data roles). Public ANNOTATOR visitors and org annotators are
-    # blinded on the task endpoints and must not get the unblinded dump here.
-    # A Safe Exam Browser exam narrows this to its editors.
-    if not can_read_all_task_content(db, current_user, project):
+    # solutions included) and everyone's work, which is no step of grading:
+    # project admins only (can_export_project_data).
+    if not can_export_project_data(db, current_user, project):
         raise HTTPException(
             status_code=403,
-            detail="Only contributors or admins can export tasks from this project",
+            detail="Only project admins can export tasks from this project",
         )
     # Timed access window, as on the single export: a non-editor (public
     # CONTRIBUTOR visitor) gets no task data before the window opens, and

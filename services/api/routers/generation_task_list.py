@@ -43,8 +43,7 @@ from routers.generation_revoke import (
 )
 from services.project_access import (
     check_project_accessible_async,
-    check_project_write_access_async,
-    check_user_can_edit_project_async,
+    check_user_can_administer_project_async,
     can_read_all_task_content_async,
     enforce_tasks_write_window_async,
 )
@@ -714,28 +713,14 @@ async def start_generation(
         project_id, current_user, db
     )
 
-    # Starting generation is a contribute-level action — block public-tier
-    # ANNOTATOR visitors, allow CONTRIBUTOR / org members / creator / superadmin.
-    if not await check_project_write_access_async(db, current_user, project_id):
+    # Starting generation runs administers the project (it spends the
+    # project's model budget): superadmins, its effective ORG_ADMINs and the
+    # creator of a project no organization shares by hand. Contributors and
+    # public visitors do not start runs.
+    if not await check_user_can_administer_project_async(db, current_user, project_id):
         raise HTTPException(
             status_code=403,
-            detail="Only contributors or admins can start generation for this project",
-        )
-
-    # "all" regenerates every cell and cancels every pending or running
-    # generation on the project, including other people's: a bulk operation
-    # on the project, so real members only (creator, superadmin, CONTRIBUTOR
-    # or higher of an attached org). A public project's CONTRIBUTOR visitors
-    # add their own generations through "missing" and "single".
-    if request.mode == "all" and not await check_user_can_edit_project_async(
-        db, current_user, project_id
-    ):
-        raise HTTPException(
-            status_code=403,
-            detail=(
-                "Only project members can regenerate all cells of this project; "
-                "generate the missing cells instead"
-            ),
+            detail="Only project admins can start generation for this project",
         )
 
     # Timed access window: no generation runs outside [start, end] for the

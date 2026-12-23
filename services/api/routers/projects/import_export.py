@@ -80,9 +80,9 @@ from routers.projects.helpers import require_org_key_own_organization  # noqa: E
 from services.project_access import (  # noqa: E402
     check_project_accessible,
     check_project_accessible_async,
-    check_user_can_edit_project_async,
-    can_read_all_task_content,
-    can_read_all_task_content_async,
+    can_export_project_data,
+    can_export_project_data_async,
+    check_user_can_administer_project_async,
     enforce_tasks_all_readable,
     enforce_tasks_all_readable_async,
 )
@@ -106,15 +106,15 @@ def _may_bulk_export(db: Session, current_user: AuthUser, project: Project) -> b
     """Whether a multi-project export may include ``project``.
 
     The gates of the single export (``enqueue_export_job``): read access,
-    the full-data role (whole-project exports carry task data and other
-    people's annotations, so plain members would bypass blinding, access
-    windows and the SEB gate) and the timed read window (a non-editor gets
+    the admin rule of data exports (``can_export_project_data``: whole-project
+    exports carry task data, the model solution included, and other people's
+    annotations) and the timed read window (a non-editor gets
     nothing before the window opens). The bulk exports skip a project that
     fails any of them instead of failing the whole request.
     """
     if not check_project_accessible(db, current_user, project.id):
         return False
-    if not can_read_all_task_content(db, current_user, project):
+    if not can_export_project_data(db, current_user, project):
         return False
     try:
         enforce_tasks_all_readable(db, current_user, project)
@@ -252,7 +252,7 @@ async def _load_export_job_for_read(
         project = (
             await db.execute(select(Project).where(Project.id == project_id))
         ).scalar_one_or_none()
-        if not await can_read_all_task_content_async(db, current_user, project):
+        if not await can_export_project_data_async(db, current_user, project):
             raise HTTPException(status_code=403, detail="Access denied")
     return job
 
@@ -273,15 +273,13 @@ async def enqueue_export_job(
     raises 503 when the queue is unavailable.
     """
     # The export worker streams raw ``task.data`` with NO annotator blinding
-    # (reference solutions included), so exporting is reserved for the roles
-    # that see the full payload anyway: effective ORG_ADMIN / CONTRIBUTOR
-    # (the blinding module's full-data roles; public CONTRIBUTOR visitors
-    # keep it per the public_role contract, public ANNOTATOR visitors and org
-    # annotators do not). A Safe Exam Browser exam narrows this to its editors.
-    if not await can_read_all_task_content_async(db, current_user, project):
+    # (reference solutions included) and everyone's work. That is no step of
+    # grading, so exporting administers the project (can_export_project_data):
+    # contributors grade in the app, admins export.
+    if not await can_export_project_data_async(db, current_user, project):
         raise HTTPException(
             status_code=403,
-            detail="Only contributors or admins can export this project",
+            detail="Only project admins can export this project",
         )
 
     if task_ids is not None:
@@ -360,8 +358,7 @@ async def create_export_job(
 ):
     """Create an async export job and enqueue the worker that streams it.
 
-    Write access to the project (effective ORG_ADMIN / CONTRIBUTOR — the
-    roles that see unblinded task data) is required. Returns 202 with the job
+    Admin rights on the project are required (``can_export_project_data``). Returns 202 with the job
     id; the client polls GET .../{job_id} for status.
 
     Optional body ``{"task_ids": [...]}`` restricts the export to a task subset
@@ -515,7 +512,7 @@ async def _load_import_job_for_read(
     """Fetch an ImportJob enforcing scope + authz, or raise the right HTTP error.
 
     Mirrors ``_load_export_job_for_read``: readable by its requester or by
-    anyone who may import into the project (``check_user_can_edit_project``).
+    anyone who may import into the project (``check_user_can_administer_project``).
     404 (not 403) when the job belongs to a different project so job-id
     existence doesn't leak across projects.
     """
@@ -524,7 +521,7 @@ async def _load_import_job_for_read(
     ).scalar_one_or_none()
     if job is None or job.project_id != project_id:
         raise HTTPException(status_code=404, detail="Import job not found")
-    if str(job.requested_by) != str(current_user.id) and not await check_user_can_edit_project_async(
+    if str(job.requested_by) != str(current_user.id) and not await check_user_can_administer_project_async(
         db, current_user, project_id
     ):
         raise HTTPException(status_code=403, detail="Access denied")
@@ -613,8 +610,9 @@ async def create_import_upload_url(
 ):
     """Hand the client a presigned URL to upload a nested-import artifact.
 
-    Edit rights on the project are required (``check_user_can_edit_project``:
-    creator, superadmin, or a CONTRIBUTOR or higher of an attached org).
+    Admin rights on the project are required
+    (``check_user_can_administer_project``: superadmin, an effective
+    ORG_ADMIN, or the creator of a project no organization shares by hand).
     Imports of every mode add to or rewrite the project as a whole, so a
     public project's ``public_role=CONTRIBUTOR`` visitors, who may read and
     export it and add their own annotations and generations, may not import
@@ -628,12 +626,12 @@ async def create_import_upload_url(
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
 
-    if not await check_user_can_edit_project_async(db, current_user, project_id):
+    if not await check_user_can_administer_project_async(db, current_user, project_id):
         raise HTTPException(
             status_code=403,
             detail=(
-                "Only members of the project's organizations (contributors or "
-                "admins), its creator or a superadmin can import into this project"
+                "Only the project's admins (organization admins, or its creator "
+                "where no organization shares it) or a superadmin can import into this project"
             ),
         )
     await _reject_import_into_linked_exam(db, project)
@@ -690,12 +688,12 @@ async def create_import_job(
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
 
-    if not await check_user_can_edit_project_async(db, current_user, project_id):
+    if not await check_user_can_administer_project_async(db, current_user, project_id):
         raise HTTPException(
             status_code=403,
             detail=(
-                "Only members of the project's organizations (contributors or "
-                "admins), its creator or a superadmin can import into this project"
+                "Only the project's admins (organization admins, or its creator "
+                "where no organization shares it) or a superadmin can import into this project"
             ),
         )
     await _reject_import_into_linked_exam(db, project)
@@ -872,12 +870,12 @@ async def create_cloud_import_jobs(
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
 
-    if not await check_user_can_edit_project_async(db, current_user, project_id):
+    if not await check_user_can_administer_project_async(db, current_user, project_id):
         raise HTTPException(
             status_code=403,
             detail=(
-                "Only members of the project's organizations (contributors or "
-                "admins), its creator or a superadmin can import into this project"
+                "Only the project's admins (organization admins, or its creator "
+                "where no organization shares it) or a superadmin can import into this project"
             ),
         )
     await _reject_import_into_linked_exam(db, project)
@@ -1013,7 +1011,7 @@ async def list_cloud_import_jobs(
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
 
-    if not await check_user_can_edit_project_async(db, current_user, project_id):
+    if not await check_user_can_administer_project_async(db, current_user, project_id):
         raise HTTPException(status_code=403, detail="Access denied")
 
     rows = (
@@ -1150,12 +1148,12 @@ async def _resolve_import_target_org(
     )
     if not role_at_least(
         attachment_role(organization_group_id or None, role, user_groups),
-        "CONTRIBUTOR",
+        "ORG_ADMIN",
     ):
         raise HTTPException(
             status_code=403,
             detail=(
-                "Only ORG_ADMIN and CONTRIBUTOR members may import into this "
+                "Only organization admins may import into this "
                 "organization"
                 + (" group" if organization_group_id else "")
             ),

@@ -72,9 +72,13 @@ def _as(db_user: User, *, tier="full", can_edit=False, assigned=True):
             "routers.projects.deps.check_project_accessible_async",
             new=AsyncMock(return_value=True),
         ))
+        # Questionnaire settings administer the project: the admin check
+        # decides (the contribute check stays patched for the shared deps).
         stack.enter_context(patch("routers.projects.deps.check_user_can_edit_project_async", new=edit))
-        stack.enter_context(patch("routers.projects.questionnaire.check_user_can_edit_project_async", new=edit))
+        stack.enter_context(patch("routers.projects.deps.check_user_can_administer_project_async", new=edit))
+        stack.enter_context(patch("routers.projects.questionnaire.check_user_can_administer_project_async", new=edit))
         stack.enter_context(patch("services.project_access.check_user_can_edit_project_async", new=edit))
+        stack.enter_context(patch("services.project_access.check_user_can_administer_project_async", new=edit))
         stack.enter_context(patch(
             "routers.projects.questionnaire.check_task_assigned_to_user_async",
             new=AsyncMock(return_value=assigned),

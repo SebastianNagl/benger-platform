@@ -116,7 +116,7 @@ class TestAnalysisPlansPut:
             client,
             project.id,
             {"analysis_plans": [{"name": "  Primary analysis ", "spec": SPEC}]},
-            auth_headers["contributor"],
+            auth_headers["org_admin"],
         )
         assert resp.status_code == 200, resp.text
 
@@ -125,7 +125,7 @@ class TestAnalysisPlansPut:
         assert plan["name"] == "Primary analysis"
         assert plan["spec"] == SPEC
         assert plan["spec_hash"] == _hash(SPEC) and len(plan["spec_hash"]) == 64
-        assert plan["saved_by"] == test_users[1].id and plan["saved_at"]
+        assert plan["saved_by"] == test_users[3].id and plan["saved_at"]
         assert uuid.UUID(plan["id"])
         # The response carries the stored plans.
         assert resp.json()["config"]["analysis_plans"] == [plan]
@@ -254,7 +254,7 @@ class TestAnalysisPlansPut:
                     "spec": SPEC,
                     "spec_hash": _hash(SPEC),
                     "saved_at": "2026-01-01T00:00:00+00:00",
-                    "saved_by": test_users[3].id,
+                    "saved_by": test_users[2].id,
                 }
             ]
         }
@@ -263,25 +263,25 @@ class TestAnalysisPlansPut:
             client,
             project.id,
             {"analysis_plans": [{"id": "plan-1", "name": "New name", "spec": SPEC}]},
-            auth_headers["contributor"],
+            auth_headers["org_admin"],
         )
         assert renamed.status_code == 200, renamed.text
         [plan] = _stored(test_db, project.id)["analysis_plans"]
         assert plan["name"] == "New name"
         assert plan["saved_at"] == "2026-01-01T00:00:00+00:00"
-        assert plan["saved_by"] == test_users[3].id
+        assert plan["saved_by"] == test_users[2].id
 
         changed = {**SPEC, "description": "with a note"}
         resp = _put(
             client,
             project.id,
             {"analysis_plans": [{"id": "plan-1", "name": "New name", "spec": changed}]},
-            auth_headers["contributor"],
+            auth_headers["org_admin"],
         )
         assert resp.status_code == 200, resp.text
         [plan] = _stored(test_db, project.id)["analysis_plans"]
         assert plan["spec_hash"] == _hash(changed) != _hash(SPEC)
-        assert plan["saved_by"] == test_users[1].id
+        assert plan["saved_by"] == test_users[3].id
         assert plan["saved_at"] != "2026-01-01T00:00:00+00:00"
 
     def test_an_empty_list_or_null_removes_the_plans(
@@ -304,6 +304,17 @@ class TestAnalysisPlansPut:
         project = _seed_project(test_db, test_users, test_org, copy.deepcopy(STORED))
         resp = _put(
             client, project.id, {"analysis_plans": [{"name": "P", "spec": SPEC}]}, auth_headers["annotator"]
+        )
+        assert resp.status_code == 403, resp.text
+        assert _stored(test_db, project.id) == STORED
+
+    def test_a_contributor_cannot_save_plans(
+        self, client, test_db, test_users, auth_headers, test_org
+    ):
+        # The evaluation setup is administration: contributors only grade.
+        project = _seed_project(test_db, test_users, test_org, copy.deepcopy(STORED))
+        resp = _put(
+            client, project.id, {"analysis_plans": [{"name": "P", "spec": SPEC}]}, auth_headers["contributor"]
         )
         assert resp.status_code == 403, resp.text
         assert _stored(test_db, project.id) == STORED
@@ -338,9 +349,9 @@ async def test_patch_validates_and_hashes_plans(async_test_client, async_test_db
     from tests.fixtures.v1 import v1_auth
 
     project_id = world["project"].id
-    member_id = world["member"].id
+    admin_id = world["admin"].id
     bad = {**SPEC, "estimands": "nope"}
-    with v1_auth(async_test_db, session_user=world["member"]):
+    with v1_auth(async_test_db, session_user=world["admin"]):
         refused = await async_test_client.patch(
             f"/api/projects/{project_id}",
             json={"evaluation_config": {"analysis_plans": [{"name": "B", "spec": bad}]}},
@@ -358,7 +369,7 @@ async def test_patch_validates_and_hashes_plans(async_test_client, async_test_db
     assert saved.status_code == 200, saved.text
     [plan] = (await _stored_async(async_test_db, project_id))["analysis_plans"]
     assert plan["spec_hash"] == _hash(SPEC)
-    assert plan["saved_by"] == member_id
+    assert plan["saved_by"] == admin_id
 
     # A GET that regenerates the document from the label config keeps them.
     assert regenerated.status_code == 200, regenerated.text
@@ -373,7 +384,7 @@ async def test_a_run_started_from_a_plan_has_the_plans_hash(
     from tests.fixtures.v1 import v1_auth
 
     project = world["project"]
-    with v1_auth(async_test_db, session_user=world["member"]):
+    with v1_auth(async_test_db, session_user=world["admin"]):
         saved = await async_test_client.patch(
             f"/api/projects/{project.id}",
             json={"evaluation_config": {"analysis_plans": [{"name": "Plan", "spec": SPEC}]}},
@@ -445,7 +456,7 @@ async def test_patch_ignores_plans_while_off(async_test_client, async_test_db, w
     from tests.fixtures.v1 import v1_auth
 
     project_id = world["project"].id
-    with v1_auth(async_test_db, session_user=world["member"]):
+    with v1_auth(async_test_db, session_user=world["admin"]):
         saved = await async_test_client.patch(
             f"/api/projects/{project_id}",
             json={"evaluation_config": {"default_temperature": 0.3, "analysis_plans": [{"name": "B", "spec": {}}]}},

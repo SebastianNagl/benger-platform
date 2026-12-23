@@ -212,9 +212,14 @@ async def _setup(db):
     second org for manual shares."""
     creator = await _user(db)
     colleague = await _user(db)
-    uni = await _org(db, (colleague, OrganizationRole.CONTRIBUTOR))
+    # Changing an organization project's visibility administers it: the
+    # creator is an admin of both orgs, as the creator fast path made them
+    # before contributors stopped administering their projects.
+    uni = await _org(
+        db, (colleague, OrganizationRole.CONTRIBUTOR), (creator, OrganizationRole.ORG_ADMIN)
+    )
     chair = await _group(db, uni, colleague)
-    other = await _org(db, (creator, OrganizationRole.CONTRIBUTOR))
+    other = await _org(db, (creator, OrganizationRole.ORG_ADMIN))
     return creator, colleague, uni, chair, other
 
 

@@ -506,8 +506,21 @@ async def test_attachment_endpoints_group_scope(async_test_client, async_test_db
     w = await _world(db)
     org_id = w["org"].id
 
-    # create_project with organization_group_id stamps the attachment.
+    # Only admins create organization projects: a group member who
+    # contributes is refused, the group's Admin creates in the group.
     with _as_user(w["contrib_a"]):
+        r = await async_test_client.post(
+            "/api/projects/",
+            json={
+                "title": "Grouped by a contributor",
+                "organization_id": org_id,
+                "organization_group_id": w["group_a"].id,
+            },
+        )
+        assert r.status_code == 403, r.text
+
+    # create_project with organization_group_id stamps the attachment.
+    with _as_user(w["gadmin_a"]):
         r = await async_test_client.post(
             "/api/projects/",
             json={
@@ -525,7 +538,7 @@ async def test_attachment_endpoints_group_scope(async_test_client, async_test_db
         )
         assert row is not None and row.group_id == w["group_a"].id
 
-        # Scoping to a group the caller doesn't belong to is rejected.
+        # Scoping to a group the caller does not administer is rejected.
         r = await async_test_client.post(
             "/api/projects/",
             json={
@@ -536,8 +549,20 @@ async def test_attachment_endpoints_group_scope(async_test_client, async_test_db
         )
         assert r.status_code == 403
 
-    # update_project_visibility with organization_attachments re-scopes.
+    # update_project_visibility with organization_attachments re-scopes; the
+    # creator of p_a (a contributor) may not, an org admin may.
     with _as_user(w["contrib_b"]):  # creator of p_a
+        r = await async_test_client.patch(
+            f"/api/projects/{w['p_a'].id}/visibility",
+            json={
+                "is_private": False,
+                "organization_attachments": [
+                    {"organization_id": org_id, "group_id": w["group_b"].id}
+                ],
+            },
+        )
+        assert r.status_code == 403, r.text
+    with _as_user(w["orgadmin"]):
         r = await async_test_client.patch(
             f"/api/projects/{w['p_a'].id}/visibility",
             json={

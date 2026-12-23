@@ -50,7 +50,7 @@ async def _start(client, project_id, spec=SPEC):
 
 async def test_start_queues_a_hash_only_read(async_test_client, async_test_db, world):
     project = world["project"]
-    with v1_auth(async_test_db, session_user=world["member"]), _queued() as send:
+    with v1_auth(async_test_db, session_user=world["admin"]), _queued() as send:
         r = await _start(async_test_client, project.id)
     assert r.status_code == 202, r.text
     body = r.json()
@@ -61,7 +61,7 @@ async def test_start_queues_a_hash_only_read(async_test_client, async_test_db, w
     row = (
         await async_test_db.execute(select(AnalysisFrameHash).where(AnalysisFrameHash.id == body["id"]))
     ).scalar_one()
-    assert row.celery_task_id == "celery-hash-1" and row.created_by == world["member"].id
+    assert row.celery_task_id == "celery-hash-1" and row.created_by == world["admin"].id
     assert row.spec == SPEC and len(row.spec_hash) == 64 and row.spec_hash == body["spec_hash"]
     # it is not an analysis run: nothing listed, nothing counted
     runs = (await async_test_db.execute(select(AnalysisRun).where(AnalysisRun.project_id == project.id))).all()
@@ -71,12 +71,15 @@ async def test_start_queues_a_hash_only_read(async_test_client, async_test_db, w
     assert listed.json() == {"items": [], "total": 0}
 
 
-async def test_start_needs_edit_rights_and_a_valid_spec(async_test_client, async_test_db, world):
+async def test_start_needs_admin_rights_and_a_valid_spec(async_test_client, async_test_db, world):
     project = world["project"]
     with _queued() as send:
         with v1_auth(async_test_db, session_user=world["annotator"]):
             denied = await _start(async_test_client, project.id)
+        # Contributors read the project in full but do not start reads of it.
         with v1_auth(async_test_db, session_user=world["member"]):
+            contributor_denied = await _start(async_test_client, project.id)
+        with v1_auth(async_test_db, session_user=world["admin"]):
             invalid = await _start(async_test_client, project.id, spec={"spec_version": 1})
             no_spec = await async_test_client.post(
                 f"/api/projects/{project.id}/analysis-frame-hashes", json={}
@@ -85,6 +88,7 @@ async def test_start_needs_edit_rights_and_a_valid_spec(async_test_client, async
         with v1_auth(async_test_db, session_user=world["other"]["admin"]):
             foreign = await _start(async_test_client, project.id)
     assert denied.status_code == 403
+    assert contributor_denied.status_code == 403
     assert invalid.status_code == 422 and invalid.json()["detail"]["code"] == "invalid_analysis_spec"
     assert no_spec.status_code == 422 and unknown.status_code == 404
     assert foreign.status_code in (403, 404)
@@ -96,7 +100,7 @@ async def test_start_needs_edit_rights_and_a_valid_spec(async_test_client, async
 
 
 async def test_an_unreachable_queue_fails_the_request(async_test_client, async_test_db, world):
-    with v1_auth(async_test_db, session_user=world["member"]), patch(
+    with v1_auth(async_test_db, session_user=world["admin"]), patch(
         "routers.analysis.send_task_safe", side_effect=RuntimeError("broker down at redis://secret")
     ):
         r = await _start(async_test_client, world["project"].id)
@@ -111,7 +115,7 @@ async def test_an_unreachable_queue_fails_the_request(async_test_client, async_t
 
 async def test_read_returns_the_worker_result(async_test_client, async_test_db, world):
     project = world["project"]
-    with v1_auth(async_test_db, session_user=world["member"]), _queued():
+    with v1_auth(async_test_db, session_user=world["admin"]), _queued():
         started = (await _start(async_test_client, project.id)).json()
     row = (
         await async_test_db.execute(select(AnalysisFrameHash).where(AnalysisFrameHash.id == started["id"]))

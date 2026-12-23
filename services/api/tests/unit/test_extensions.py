@@ -347,7 +347,10 @@ class TestExtensionLoader:
         # 2.136 grades on submit by a slow model on the slow lane
         # (SLOW_GRADING_TASK, grading_lane) and retries timed-out gradings
         # and batch cells.
-        assert CORE_API_VERSION == "2.136"
+        # 2.137 splits project administration from contributing: the admin
+        # check (check_user_can_administer_project and friends), the
+        # can_administer response field and min_role="admin".
+        assert CORE_API_VERSION == "2.137"
 
     def test_tasks_with_feedback_for_user_empty_without_package(self):
         """Community edition: no human-feedback workflow -> empty set."""

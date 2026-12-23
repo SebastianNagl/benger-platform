@@ -550,6 +550,8 @@ describe('ProjectDataTab - Surgical Branch Coverage 2', () => {
         title: 'Test Project',
         num_tasks: 3,
         num_annotations: 3,
+        // Exports and task writes are for the project's admins.
+        can_administer: true,
       },
       loading: false,
       fetchProjectTasks: mockFetchProjectTasks,

@@ -162,7 +162,7 @@
     "create": {
       "title": "Erstellen",
       "accessDenied": "Zugriff verweigert",
-      "permissionDenied": "Nur Superadmins, Organisationsadmins und Mitwirkende können Projekte erstellen."
+      "permissionDenied": "Nur Superadmins und Organisationsadmins können Organisationsprojekte erstellen."
     },
     "import": {
       "noData": "Keine Daten zum Importieren",
@@ -302,7 +302,7 @@
             "annotator": "Annotator",
             "annotatorDescription": "Besucher können Aufgaben ansehen und Annotationen erstellen",
             "contributor": "Mitwirkender",
-            "contributorDescription": "Zusätzlich alle Daten samt Musterlösungen herunterladen und eigene Annotationen, Generierungen und Evaluierungen hinzufügen. Aufgaben, Importe und Einstellungen ändern nur Projektmitglieder."
+            "contributorDescription": "Zusätzlich alle Daten samt Musterlösungen sehen und eigene Annotationen hinzufügen. Exporte, Läufe, Aufgaben, Importe und Einstellungen bleiben bei den Admins des Projekts."
           },
           "assignedOrganizations": "Zugewiesene Organisationen",
           "assignedOrganizationsHelp": "Wähle die Organisationen, deren Mitglieder auf dieses Projekt zugreifen können.",
@@ -1123,7 +1123,7 @@
       }
     },
     "permissions": {
-      "orgAdminOnly": "Nur Organisationsadministratoren und Mitwirkende können {section} verwalten.",
+      "orgAdminOnly": "Nur Organisationsadministratoren können {section} verwalten.",
       "creatorOnly": "Nur der Projektersteller kann {section} verwalten.",
       "noPermission": "Du hast keine Berechtigung, die Sichtbarkeit zu ändern.",
       "viewOnly": "Die Sichtbarkeit ist schreibgeschützt. Ändern können sie die Person, die das Projekt erstellt hat, Organisations-Admins und Superadmins.",
@@ -1143,7 +1143,7 @@
         "annotator": "Annotator",
         "annotatorDescription": "Aufgaben ansehen und Annotationen erstellen.",
         "contributor": "Mitwirkender",
-        "contributorDescription": "Zusätzlich alle Daten samt Musterlösungen herunterladen und eigene Annotationen, Generierungen und Evaluierungen hinzufügen. Aufgaben, Importe und Einstellungen bleiben bei den Projektmitgliedern."
+        "contributorDescription": "Zusätzlich alle Daten samt Musterlösungen sehen und eigene Annotationen hinzufügen. Exporte, Läufe, Aufgaben, Importe und Einstellungen bleiben bei den Admins des Projekts."
       },
       "organizations": "Organisationen",
       "organizationsDescription": "Wähle eine oder mehrere Organisationen, deren Mitglieder Zugriff erhalten.",
@@ -10358,7 +10358,7 @@
       },
       "org_full": {
         "label": "Vollzugriff auf die eigene Organisation",
-        "description": "Alles aus „Ausführen und einreichen“, dazu Musterlösungen und Exporte. Braucht die Rolle Mitwirkender."
+        "description": "Alles aus „Ausführen und einreichen“, dazu Musterlösungen und Exporte. Musterlösungen brauchen die Rolle Mitwirkender, Exporte und Läufe die Rolle Admin."
       },
       "full_access": {
         "label": "Volle API für Forschungs-Pipelines",
@@ -10720,7 +10720,7 @@
       "reuseSpec": "Neuer Lauf mit dieser Spezifikation",
       "frameDownload": "Frame herunterladen (Parquet)",
       "frameDownloading": "Download wird vorbereitet…",
-      "frameForbidden": "Zum Herunterladen des Frames brauchst du im Projekt die Rolle Org-Admin oder Contributor.",
+      "frameForbidden": "Zum Herunterladen des Frames brauchst du Adminrechte im Projekt.",
       "frameFailed": "Der Frame konnte nicht heruntergeladen werden."
     },
     "forest": {

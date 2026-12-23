@@ -35,6 +35,7 @@ import {
   hasConsistentMetadataStructure,
 } from '@/utils/dataColumnHelpers'
 import { extractNestedDataColumns } from '@/utils/nestedDataColumnHelpers'
+import { canAdministerProject } from '@/utils/permissions'
 import { taskScheduleSettingsHref } from '@/utils/taskSchedule'
 import { labelStudioTaskToApi } from '@/utils/taskTypeAdapter'
 import { Menu } from '@headlessui/react'
@@ -617,21 +618,15 @@ export function ProjectDataTab({ projectId }: ProjectDataTabProps) {
   // its tasks and answers can be looked at and exported, not changed.
   const isDeletedProject = Boolean(currentProject?.deleted_at)
 
-  // Per-project edit gate: superadmins and callers the API resolved to
-  // ORG_ADMIN for this project (creator, or org admin in any of its orgs).
-  // The backend re-checks and returns 403 if not allowed.
-  const canEditTasks =
-    !isDeletedProject &&
-    (!!user?.is_superadmin || currentProject?.effective_role === 'ORG_ADMIN')
-
-  // Project-level writes (import of every mode, merge, task metadata,
-  // archive, delete, assignment): real members only, the API's own edit
-  // decision (can_edit: creator, superadmin, CONTRIBUTOR or higher of an
-  // attached org). A public project's CONTRIBUTOR visitors read and export
-  // but do not see these controls; the API refuses them too.
-  const canManageProject =
-    !isDeletedProject &&
-    (!!user?.is_superadmin || currentProject?.can_edit === true)
+  // Project-level writes (task data, import of every mode, merge, task
+  // metadata, archive, delete, assignment) and the data exports: the
+  // project's admins only, the API's own admin decision (can_administer:
+  // superadmins, effective ORG_ADMINs, the creator of a project no
+  // organization shares by hand). Contributors read and grade but do not see
+  // these controls; the API refuses them too.
+  const canExportData = canAdministerProject(user, currentProject)
+  const canManageProject = !isDeletedProject && canExportData
+  const canEditTasks = canManageProject
 
   // Inline title edit of the Titel column: saved through the API, then
   // applied to the row so the table keeps its page and sort.
@@ -710,12 +705,16 @@ export function ProjectDataTab({ projectId }: ProjectDataTabProps) {
   const taskSchedules = useFeatureFlag(TASK_SCHEDULES)
   // The column settings may still hold the schedule column (a reset puts
   // every default column back); it is never shown while the flag is off.
+  // The row checkboxes only feed the bulk actions, so they go with them.
+  const canSelectRows = !isDeletedProject && canExportData
   const shownColumns = useMemo(
     () =>
-      taskSchedules
-        ? columns
-        : columns.filter((c) => c.id !== SCHEDULE_COLUMN_ID),
-    [columns, taskSchedules],
+      columns.filter(
+        (c) =>
+          (taskSchedules || c.id !== SCHEDULE_COLUMN_ID) &&
+          (canSelectRows || c.id !== 'select'),
+      ),
+    [columns, taskSchedules, canSelectRows],
   )
 
   // Track if initial columns have been set
@@ -986,7 +985,7 @@ export function ProjectDataTab({ projectId }: ProjectDataTabProps) {
                 </span>
               </Button>
 
-              {!isDeletedProject && (
+              {canSelectRows && (
                 <BulkActions
                   selectedCount={selectedTasks.size}
                   selectedTaskIds={Array.from(selectedTasks).map((id) =>
@@ -1169,27 +1168,29 @@ export function ProjectDataTab({ projectId }: ProjectDataTabProps) {
                 </Button>
               )}
 
-              <Button
-                variant="outline"
-                onClick={handleExportTasks}
-                disabled={filteredTasks.length === 0}
-                title={t('annotationTab.buttons.export')}
-                data-testid="export-button"
-              >
-                <svg
-                  className="h-4 w-4"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
+              {canExportData && (
+                <Button
+                  variant="outline"
+                  onClick={handleExportTasks}
+                  disabled={filteredTasks.length === 0}
+                  title={t('annotationTab.buttons.export')}
+                  data-testid="export-button"
                 >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"
-                  />
-                </svg>
-              </Button>
+                  <svg
+                    className="h-4 w-4"
+                    fill="none"
+                    stroke="currentColor"
+                    viewBox="0 0 24 24"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth={2}
+                      d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"
+                    />
+                  </svg>
+                </Button>
+              )}
             </div>
           </div>
         </div>

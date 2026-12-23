@@ -31,7 +31,8 @@ async def _personal(db, user, scopes, **extra):
 
 
 async def _org(db, world, scopes, **extra):
-    body = {"name": "k", "org_role": "CONTRIBUTOR", "scopes": scopes, **extra}
+    body = {"name": "k", "org_role": "CONTRIBUTOR", "scopes": scopes}
+    body.update(extra)
     return (await svc.create_org_key(db, world["admin"].id, world["org"].id, body))[1]
 
 
@@ -463,7 +464,8 @@ async def test_org_key_create_new_import_must_name_its_org(
         async_test_db,
         world["admin"].id,
         world["org"].id,
-        {"name": "k", "org_role": "CONTRIBUTOR", "scopes": ["projects:write", "tasks:write"]},
+        # Creating organization projects needs the ORG_ADMIN role.
+        {"name": "k", "org_role": "ORG_ADMIN", "scopes": ["projects:write", "tasks:write"]},
     )
     object_key = f"imports/2026/11/{key.user_id}/1_export.json"
     url = "/api/projects/project-imports"
@@ -506,7 +508,8 @@ async def test_org_key_created_project_must_name_its_org(
 
     from project_models import Project
 
-    org_plain = await _org(async_test_db, world, ["projects:write"])
+    # Creating organization projects needs the ORG_ADMIN role.
+    org_plain = await _org(async_test_db, world, ["projects:write"], org_role="ORG_ADMIN")
     url = "/api/projects/"
 
     for body in (

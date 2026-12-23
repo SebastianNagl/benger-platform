@@ -101,7 +101,7 @@ export default function TaskDetailPage({ params }: TaskDetailPageProps) {
   // is read-only.
   const canEditTitle =
     !currentProject?.deleted_at &&
-    (!!user?.is_superadmin || currentProject?.can_edit === true)
+    (!!user?.is_superadmin || currentProject?.can_administer === true)
 
   // The task's schedule (flag task_schedules): every reader sees what
   // governs it; project editors follow the link to the project settings,

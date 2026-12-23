@@ -142,10 +142,10 @@
     },
     "org-roles": {
       "title": "Which roles exist in an organization and what can they do?",
-      "summary": "Three roles: **Admin** manages the organization, invites and sees everything. **Contributor** creates projects, imports data, starts generation and evaluation. **Annotator** annotates assigned or open tasks and solves exams. Every member has one role in the organization and, in each of their groups, a separate role in the group.",
+      "summary": "Three roles: **Admin** manages the organization, invites and sees everything. **Contributor** reads the projects in full (reference solutions included), annotates and grades; creating projects, settings, imports, exports and starting generation and evaluation stay with admins. **Annotator** annotates assigned or open tasks and solves exams. Every member has one role in the organization and, in each of their groups, a separate role in the group.",
       "steps": [
         "**Admin**: members and roles, groups, the organization’s API keys, invitations, project visibility and [learning platform connections](/how-to#lti-manage) (Moodle, ILIAS). Sees the real names of the people on the organization’s own connections. Bypasses assignments and access windows. Group admins manage their group’s connections.",
-        "**Contributor**: everything around projects and data (import, export, generation, evaluation, reports), but no member management. Also sees and grades other people’s private exams that are linked to a learning platform of the organization. People from a learning platform appear in lists under their pseudonym, except on exams the contributor may grade.",
+        "**Contributor**: works in projects someone else created: reads them in full, reference solutions included, annotates and grades. Creating or deleting projects, settings, imports, exports, starting generation and evaluation and member management stay with admins. Also sees and grades other people’s private exams that are linked to a learning platform of the organization. People from a learning platform appear in lists under their pseudonym, except on exams the contributor may grade.",
         "**Annotator**: sees organization projects as an annotator, no data page, no member list. On exams only the participant view without the model solution before submission.",
         "**Organization role and group role**: the organization role applies to organization-wide projects and to everything at the organization level. On a project of a [group](/how-to#org-groups) the role in that group counts; it may be higher or lower. Example: annotator in the organization, annotator in chair A (exams there only as a participant), admin in chair B (creates and runs projects there). Organization admins are admin in every group.",
         "Change roles: [Users & organizations](/users-organizations) → tab *Organizations* → pick the organization → member list. Admins cannot change other admins. Group roles are changed under **Groups** → **Members**."
@@ -187,7 +187,7 @@
         "[Users & organizations](/users-organizations) → *Organizations* → pick the organization → button **Groups**.",
         "**New group**: name (e.g. *Chair of Civil Law*) and description, then **Create group**. Only organization admins can create, rename, deactivate and delete groups.",
         "**Members** of a group: **Add member** from the existing organization members with their **role in the group** (default Annotator). The role can be changed per member in the list. New people are invited straight into the group (invitation with the *Group* and group role set).",
-        "**Restrict projects to a group**: when creating, under *Visibility → Organization* pick the **group** per organization (default *Whole organization*), later on the project page under *Project visibility*. Offered are the groups where you are contributor or admin; *Whole organization* only with the role contributor or admin in the organization.",
+        "**Restrict projects to a group**: when creating, under *Visibility → Organization* pick the **group** per organization (default *Whole organization*), later on the project page under *Project visibility*. Offered are the groups where you are admin; *Whole organization* only with the role admin in the organization.",
         "**Keys per group**: in the organization’s *API keys* dialog set the **scope** to the group. Group projects use the group key first, else the organization’s."
       ],
       "tips": [
@@ -427,7 +427,7 @@
       ],
       "pitfalls": [
         "CSV is split on the comma, plainly. **Commas or line breaks inside cells tear the row apart.** Use JSON for running text.",
-        "Only contributors and admins may import. Annotators do not see the data page.",
+        "Only admins may import. Contributors see the data page but do not import, export or change tasks; annotators do not see it.",
         "The import creates new tasks, it does not update existing ones. Importing the same file twice doubles the tasks."
       ],
       "keywords": [
@@ -473,7 +473,7 @@
       ],
       "pitfalls": [
         "An imported project is a copy with new IDs. Users and organizations are not copied, you set the visibility anew.",
-        "In the organization you import into you need the **Contributor** or **Admin** role. **Private** makes the copy visible only to you.",
+        "In the organization you import into you need the **Admin** role. **Private** makes the copy visible only to you.",
         "**Merge results** only adds generations and evaluations to tasks the project already has. If the file's tasks are not this project's, nothing is imported; import such a file as a new project instead.",
         "**Import project** only accepts project exports. Import a task export from *Project data* on the *Project data* page of an existing project.",
         "*Unsupported file format version* means the file comes from an older or foreign version. Export it again from the current platform.",
@@ -1387,7 +1387,7 @@
       "steps": [
         "**Create the key**: on your [profile](/profile), under **API Keys** → **My API access keys**, create a key with **Full API for research pipelines** (see [Set up API access](/how-to#api-zugaenge)). Store it as an environment variable such as `BENGER_API_KEY` and send it with every call in the `Authorization: Bearer <key>` header.",
         "**Register the model**: send `POST /api/custom-models/` with `name`, `base_url` (the address of your OpenAI-compatible endpoint), `endpoint_model_name` and, if needed, `api_key`. The answer carries the model's `id`, which starts with `custom-`. Check the model with `POST /api/custom-models/{id}/test` and `{\"chat_ping\": true}`. BenGER then sends a short chat request to your model.",
-        "**Create the project**: `POST /api/projects/` with a `title` creates a private project. For a project of your organization also send its `organization_id` (listed by `GET /api/organizations/`); you need the **Contributor** or **Admin** role there. The answer carries the project's `id`. An existing project is listed by `GET /api/projects/`.",
+        "**Create the project**: `POST /api/projects/` with a `title` creates a private project. For a project of your organization also send its `organization_id` (listed by `GET /api/organizations/`); you need the **Admin** role there. The answer carries the project's `id`. An existing project is listed by `GET /api/projects/`.",
         "**Import the tasks**: write the tasks into a JSON file of the form `{\"data\": [{\"question\": \"…\", \"reference\": \"…\"}, …]}`, one object with the task's fields per task. A bare list is refused. `POST /api/projects/{id}/imports/upload-url?filename=tasks.json` hands you an upload form (`upload_url`, `fields`, `file_key`). Upload the file to `upload_url` as a multipart POST that carries every entry of `fields` unchanged and the file last, as the field `file`, without your BenGER key. Then start the import with `POST /api/projects/{id}/imports` and `{\"object_key\": \"<file_key>\"}` and poll `GET /api/projects/{id}/imports/{job_id}` until its `status` is `completed`.",
         "**Write the prompt**: generation needs a prompt structure. Create one with `PUT /api/projects/{id}/generation-config/structures/{key}`, for example with the key `default` and `{\"name\": \"Default\", \"system_prompt\": \"You answer legal questions.\", \"instruction_prompt\": \"{{question}}\"}`. `{{question}}` stands for the task field of that name, and `system_prompt` is required.",
         "**Configure generation**: pick the models with `PUT /api/projects/{id}/generation-config` and `{\"selected_configuration\": {\"models\": [\"<model id>\"]}}`. The call merges what you send into the stored configuration, so prompt structures are kept.",
@@ -1457,7 +1457,7 @@
         "You may request at most 200 import upload links in 24 hours, for both upload routes together. Another request answers `429 upload_url_limit_exceeded`; `Retry-After` says when the next one is free.",
         "A merge only adds results. It creates no tasks: if the file's tasks are not those of the project, the job fails with `merge_task_mismatch` and imports nothing.",
         "A model id of the file that exists neither here nor in `model_id_map` stops the merge with `merge_unknown_models`. A target in `model_id_map` that does not exist is refused at once with `unknown_model_id_map_target`.",
-        "The export contains reference solutions, so it needs the **Contributor** or **Admin** role and a key with `exports:read` and `tasks:read_reference`. Importing and merging need edit rights on the target project and a key with `projects:write` and `tasks:write`. The preset **Full API for research pipelines** has all four.",
+        "The export contains reference solutions, so it needs the **Admin** role and a key with `exports:read` and `tasks:read_reference`. Importing and merging need the **Admin** role on the target project and a key with `projects:write` and `tasks:write`. The preset **Full API for research pipelines** has all four.",
         "A finished export can be downloaded for seven days, until the `expires_at` of its job. After that the download answers 410 and you export again."
       ],
       "keywords": [

@@ -9,22 +9,38 @@ import { Project } from '@/types/labelStudio'
 /**
  * Resolve the effective role a user holds for a project. Mirrors the backend
  * helper of the same intent (services/api/services/project_access.py:
- * get_effective_project_role).
+ * get_effective_project_role); the API's per-project `effective_role` wins
+ * wherever a response carries it.
  *
  * Order:
- *   1. Superadmin or project creator → ORG_ADMIN
+ *   1. Superadmin → ORG_ADMIN. The project creator → ORG_ADMIN on a private
+ *      project or one without organizations; on an organization project
+ *      their org role, but at least CONTRIBUTOR (contributors contribute to
+ *      a project their organization's admins run, also when they created it)
  *   2. The user's org-membership role for an org assigned to the project
  *   3. Public projects → fall back to project.public_role
  *   4. Otherwise null
  */
 export const getEffectiveProjectRole = (
   user: User | null,
-  project: Pick<Project, 'created_by' | 'is_public' | 'public_role'> | null,
+  project: Pick<
+    Project,
+    'created_by' | 'is_public' | 'public_role' | 'is_private' | 'organizations'
+  > | null,
   orgRole?: 'ORG_ADMIN' | 'CONTRIBUTOR' | 'ANNOTATOR' | null,
 ): 'ORG_ADMIN' | 'CONTRIBUTOR' | 'ANNOTATOR' | null => {
   if (!user || !project) return null
   if (user.is_superadmin) return 'ORG_ADMIN'
-  if (String(user.id) === String(project.created_by)) return 'ORG_ADMIN'
+  // A missing id on either side is no creatorship ("undefined" equals
+  // "undefined" as strings).
+  if (
+    user.id != null &&
+    project.created_by != null &&
+    String(user.id) === String(project.created_by)
+  ) {
+    if (project.is_private || !project.organizations?.length) return 'ORG_ADMIN'
+    return orgRole === 'ORG_ADMIN' ? 'ORG_ADMIN' : 'CONTRIBUTOR'
+  }
   if (orgRole) return orgRole
   if (project.is_public && project.public_role) return project.public_role
   return null
@@ -67,8 +83,9 @@ export const canMakeProjectPublic = (
 
 /**
  * Every signed-in user may create a project: a private one always, an
- * organization one in any org where they are ORG_ADMIN or CONTRIBUTOR (the
- * wizard offers exactly those, the API checks the membership).
+ * organization one in any org where they are ORG_ADMIN, or in a group they
+ * are the Admin of (the wizard offers exactly those, the API checks the
+ * membership). Contributors contribute to projects their admins create.
  */
 export const canCreateProjects = (user: User | null): boolean => !!user
 
@@ -112,11 +129,12 @@ export const canAccessProjectData = (
 
 /**
  * Check if user can edit individual task data.
- * Allowed: superadmins and organization admins only (not contributors).
+ * Allowed: superadmins and project admins only (not contributors).
  *
- * When a `project` is supplied (per-project context), the API's per-project
- * `effective_role` must be ORG_ADMIN; when the response carries none, the
- * local effective-role mirror decides (covers the project creator).
+ * When a `project` is supplied (per-project context), the API's
+ * `can_administer` decides, else its per-project `effective_role` must be
+ * ORG_ADMIN; when the response carries neither, the local effective-role
+ * mirror decides (covers the creator of a project without organizations).
  * Without a project (the global /data page, which spans orgs), fall back to
  * the user's org-context role as a UI hint - the backend remains the source
  * of truth and returns 403 for tasks the user may not edit.
@@ -125,16 +143,18 @@ export const canEditTaskData = (
   user: User | null,
   project?: Pick<
     Project,
-    'created_by' | 'is_public' | 'public_role' | 'effective_role'
+    | 'created_by'
+    | 'is_public'
+    | 'public_role'
+    | 'effective_role'
+    | 'can_administer'
+    | 'is_private'
+    | 'organizations'
   > | null,
 ): boolean => {
   if (!user) return false
   if (user.is_superadmin) return true
-  if (project) {
-    if (project.effective_role != null)
-      return project.effective_role === 'ORG_ADMIN'
-    return getEffectiveProjectRole(user, project) === 'ORG_ADMIN'
-  }
+  if (project) return canAdministerProject(user, project)
   return user.role === 'ORG_ADMIN'
 }
 
@@ -162,25 +182,58 @@ export const isAnnotatorOnly = (user: User | null): boolean => {
 }
 
 /**
- * Check if user can start generations
- * Superadmins, ORG_ADMIN, and CONTRIBUTOR can start generations.
- * Matches backend GENERATION_CREATE permission.
- *
- * When a `project` is supplied, public-tier visitors fall back to the
- * project's `public_role` — public CONTRIBUTORs are allowed.
+ * Whether the user may administer a project: change its settings and setup,
+ * manage its tasks and members, import, export, start generation and
+ * evaluation runs. The API's per-project `can_administer` decides; without
+ * it the API's `effective_role` must be ORG_ADMIN, and without that the
+ * local effective-role mirror.
+ */
+export const canAdministerProject = (
+  user: User | null,
+  project?: Pick<
+    Project,
+    | 'created_by'
+    | 'is_public'
+    | 'public_role'
+    | 'effective_role'
+    | 'can_administer'
+    | 'is_private'
+    | 'organizations'
+  > | null,
+): boolean => {
+  if (!project) return false
+  if (user?.is_superadmin) return true
+  // The API's decision needs no user object.
+  if (project.can_administer != null) return project.can_administer
+  if (!user) return false
+  if (project.effective_role != null)
+    return project.effective_role === 'ORG_ADMIN'
+  return getEffectiveProjectRole(user, project) === 'ORG_ADMIN'
+}
+
+/**
+ * Check if user can start generations (and evaluation runs): superadmins and
+ * the project's admins (`canAdministerProject`), never contributors or
+ * public visitors (the API's rule). Without a project only the global
+ * ORG_ADMIN role is a hint; the API decides per project.
  */
 export const canStartGeneration = (
   user: User | null,
-  project?: Pick<Project, 'created_by' | 'is_public' | 'public_role'> | null,
+  project?: Pick<
+    Project,
+    | 'created_by'
+    | 'is_public'
+    | 'public_role'
+    | 'effective_role'
+    | 'can_administer'
+    | 'is_private'
+    | 'organizations'
+  > | null,
 ): boolean => {
   if (!user) return false
   if (user.is_superadmin) return true
-  if (user.role === 'ORG_ADMIN' || user.role === 'CONTRIBUTOR') return true
-  if (project) {
-    const eff = getEffectiveProjectRole(user, project)
-    return eff === 'ORG_ADMIN' || eff === 'CONTRIBUTOR'
-  }
-  return false
+  if (project) return canAdministerProject(user, project)
+  return user.role === 'ORG_ADMIN'
 }
 
 /**

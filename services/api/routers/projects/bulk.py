@@ -20,7 +20,7 @@ from routers.projects.crud import (
     purge_started,
     serialize_purge_job,
 )
-from services.project_access import check_user_can_edit_project_async
+from services.project_access import check_user_can_administer_project_async
 
 router = APIRouter()
 
@@ -237,8 +237,8 @@ async def bulk_archive_projects(
         if not project:
             continue
 
-        # Check permission - creator, superadmin, org admin, or contributor
-        if not await check_user_can_edit_project_async(db, current_user, project.id):
+        # Archiving administers the project (contributors only contribute).
+        if not await check_user_can_administer_project_async(db, current_user, project.id):
             continue
 
         project.is_archived = True
@@ -293,8 +293,8 @@ async def bulk_unarchive_projects(
         if not project:
             continue
 
-        # Check permission - creator, superadmin, org admin, or contributor
-        if not await check_user_can_edit_project_async(db, current_user, project.id):
+        # Archiving administers the project (contributors only contribute).
+        if not await check_user_can_administer_project_async(db, current_user, project.id):
             continue
 
         project.is_archived = False

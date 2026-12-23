@@ -33,8 +33,8 @@ export const PRIVATE_IMPORT_TARGET = 'private'
 
 interface ProjectImportTargetDialogProps {
   isOpen: boolean
-  /** Organizations the user may create projects in: org role
-   *  ORG_ADMIN/CONTRIBUTOR, or a group role CONTRIBUTOR/ORG_ADMIN there. */
+  /** Organizations the user may create projects in: org role ORG_ADMIN,
+   *  or the group role ORG_ADMIN (group Admin) there. */
   organizations: ImportTargetOrganization[]
   /** An organization id, PRIVATE_IMPORT_TARGET, or null while nothing is chosen. */
   value: string | null

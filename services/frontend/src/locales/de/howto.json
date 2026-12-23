@@ -150,10 +150,10 @@
     },
     "org-roles": {
       "title": "Welche Rollen gibt es in einer Organisation und was dürfen sie?",
-      "summary": "Drei Rollen: **Admin** verwaltet die Organisation, lädt ein und sieht alles. **Mitwirkender** legt Projekte an, importiert Daten, startet Generierung und Evaluation. **Annotator** annotiert zugewiesene oder offene Aufgaben und löst Klausuren. Jedes Mitglied hat eine Rolle in der Organisation und in jeder seiner Gruppen eine eigene Rolle in der Gruppe.",
+      "summary": "Drei Rollen: **Admin** verwaltet die Organisation, lädt ein und sieht alles. **Mitwirkender** sieht die Projekte vollständig (samt Musterlösungen), annotiert und korrigiert; Projekte anlegen, Einstellungen, Importe, Exporte und das Starten von Generierung und Evaluation bleiben bei den Admins. **Annotator** annotiert zugewiesene oder offene Aufgaben und löst Klausuren. Jedes Mitglied hat eine Rolle in der Organisation und in jeder seiner Gruppen eine eigene Rolle in der Gruppe.",
       "steps": [
         "**Admin**: Mitglieder und Rollen, Gruppen, API-Schlüssel der Organisation, Einladungen, Projekt-Sichtbarkeit und [Lernplattform-Anbindungen](/how-to#lti-manage) (Moodle, ILIAS). Sieht die Klarnamen der Personen aus den eigenen Anbindungen. Umgeht Zuweisungen und Zugriffsfenster. Gruppen-Admins verwalten die Anbindungen ihrer Gruppe.",
-        "**Mitwirkender**: Alles rund um Projekte und Daten (Import, Export, Generierung, Evaluation, Berichte), aber keine Mitgliederverwaltung. Sieht und korrigiert auch private Klausuren anderer, die mit einer Lernplattform der Organisation verknüpft sind. Personen aus einer Lernplattform erscheinen in Listen unter ihrem Pseudonym, außer bei Klausuren, die der Mitwirkende bewerten darf.",
+        "**Mitwirkender**: Arbeitet in Projekten mit, die andere angelegt haben: sieht sie vollständig samt Musterlösungen, annotiert und korrigiert. Projekte anlegen oder löschen, Einstellungen, Importe, Exporte, das Starten von Generierung und Evaluation sowie die Mitgliederverwaltung bleiben bei den Admins. Sieht und korrigiert auch private Klausuren anderer, die mit einer Lernplattform der Organisation verknüpft sind. Personen aus einer Lernplattform erscheinen in Listen unter ihrem Pseudonym, außer bei Klausuren, die der Mitwirkende bewerten darf.",
         "**Annotator**: Sieht Projekte der Organisation als Annotierende:r, keine Datenseite, keine Mitgliederliste. Bei Klausuren nur die Teilnehmer-Sicht ohne Musterlösung vor der Abgabe.",
         "**Rolle in der Organisation und Rolle in der Gruppe**: Die Rolle in der Organisation gilt für organisationsweite Projekte und für alles auf Ebene der Organisation. Auf einem Projekt einer [Gruppe](/how-to#org-groups) zählt die Rolle in dieser Gruppe; sie darf höher oder niedriger sein. Beispiel: In der Organisation Annotator, im Lehrstuhl A Annotator (dort Klausuren nur als Teilnehmer:in), im Lehrstuhl B Admin (dort Projekte anlegen und betreuen). Organisationsadmins sind in jeder Gruppe Admin.",
         "Rollen ändern: [Benutzer & Organisationen](/users-organizations) → Tab *Organisationen* → Organisation wählen → Mitgliederliste. Admins können andere Admins nicht ändern. Rollen in einer Gruppe änderst du unter **Gruppen** → **Mitglieder**."
@@ -203,7 +203,7 @@
         "[Benutzer & Organisationen](/users-organizations) → *Organisationen* → Organisation wählen → Button **Gruppen**.",
         "**Neue Gruppe**: Name (z.B. *Lehrstuhl für Zivilrecht*) und Beschreibung, dann **Gruppe erstellen**. Nur Organisationsadmins können Gruppen anlegen, umbenennen, deaktivieren und löschen.",
         "**Mitglieder** einer Gruppe: **Mitglied hinzufügen** aus den bestehenden Organisationsmitgliedern mit der **Rolle in der Gruppe** (Vorgabe Annotator). Die Rolle lässt sich je Mitglied in der Liste ändern. Neue Personen lädst du direkt in die Gruppe ein (Einladung mit gesetzter *Gruppe* und Rolle in der Gruppe).",
-        "**Projekte auf eine Gruppe beschränken**: Beim Anlegen unter *Sichtbarkeit → Organisation* je Organisation die **Gruppe** wählen (Vorgabe *Gesamte Organisation*), später auf der Projektseite unter *Projekt-Sichtbarkeit*. Angeboten werden die Gruppen, in denen du Mitwirkender oder Admin bist; *Gesamte Organisation* nur mit der Rolle Mitwirkender oder Admin in der Organisation.",
+        "**Projekte auf eine Gruppe beschränken**: Beim Anlegen unter *Sichtbarkeit → Organisation* je Organisation die **Gruppe** wählen (Vorgabe *Gesamte Organisation*), später auf der Projektseite unter *Projekt-Sichtbarkeit*. Angeboten werden die Gruppen, in denen du Admin bist; *Gesamte Organisation* nur mit der Rolle Admin in der Organisation.",
         "**Schlüssel je Gruppe**: Im Dialog *API-Schlüssel* der Organisation den **Geltungsbereich** auf die Gruppe stellen. Gruppenprojekte nutzen zuerst den Gruppenschlüssel, sonst den der Organisation."
       ],
       "tips": [
@@ -491,7 +491,7 @@
       ],
       "pitfalls": [
         "CSV wird einfach am Komma getrennt. **Kommas oder Zeilenumbrüche innerhalb von Zellen zerreißen die Zeile.** Nutze für Fließtexte JSON.",
-        "Nur Mitwirkende und Admins dürfen importieren. Annotator:innen sehen die Datenseite nicht.",
+        "Nur Admins dürfen importieren. Mitwirkende sehen die Datenseite, importieren, exportieren und ändern aber keine Aufgaben; Annotator:innen sehen sie nicht.",
         "Der Import legt neue Aufgaben an, er aktualisiert keine bestehenden. Ein zweiter Import derselben Datei verdoppelt die Aufgaben."
       ],
       "keywords": [
@@ -543,7 +543,7 @@
       ],
       "pitfalls": [
         "Ein importiertes Projekt ist eine Kopie mit neuen IDs. Nutzer:innen und Organisationen werden nicht mitkopiert, die Sichtbarkeit setzt du neu.",
-        "In der Organisation, in die du importierst, brauchst du die Rolle **Mitwirkender** oder **Admin**. Mit **Privat** siehst nur du die Kopie.",
+        "In der Organisation, in die du importierst, brauchst du die Rolle **Admin**. Mit **Privat** siehst nur du die Kopie.",
         "**Ergebnisse zusammenführen** fügt nur Generierungen und Evaluationen zu Aufgaben hinzu, die das Projekt schon hat. Gehören die Aufgaben der Datei nicht zu diesem Projekt, wird nichts importiert; eine solche Datei importierst du als neues Projekt.",
         "**Projekt importieren** nimmt nur Projekt-Exporte an. Einen Aufgaben-Export aus *Projektdaten* spielst du auf der Seite *Projektdaten* eines bestehenden Projekts ein.",
         "*Nicht unterstützte Dateiformatversion* heißt, die Datei stammt aus einer älteren oder fremden Version. Exportiere sie erneut aus der aktuellen Plattform.",
@@ -1502,7 +1502,7 @@
       "steps": [
         "**Schlüssel anlegen**: Lege in deinem [Profil](/profile) unter **API-Schlüssel** → **Eigene API-Zugänge** einen Schlüssel mit **Volle API für Forschungs-Pipelines** an (siehe [API-Zugänge einrichten](/how-to#api-zugaenge)). Speichere ihn als Umgebungsvariable, etwa `BENGER_API_KEY`, und schick ihn bei jedem Aufruf im Header `Authorization: Bearer <Schlüssel>` mit.",
         "**Modell registrieren**: Schick `POST /api/custom-models/` mit `name`, `base_url` (die Adresse deines OpenAI-kompatiblen Endpunkts), `endpoint_model_name` und bei Bedarf `api_key`. Die Antwort enthält die `id` des Modells, sie beginnt mit `custom-`. Prüfe das Modell mit `POST /api/custom-models/{id}/test` und `{\"chat_ping\": true}`. BenGER schickt dann eine kurze Chat-Anfrage an dein Modell.",
-        "**Projekt anlegen**: `POST /api/projects/` mit einem `title` legt ein privates Projekt an. Für ein Projekt deiner Organisation schickst du zusätzlich deren `organization_id` mit (aufgelistet unter `GET /api/organizations/`); dort brauchst du die Rolle **Mitwirkender** oder **Admin**. Die Antwort enthält die `id` des Projekts. Vorhandene Projekte listet `GET /api/projects/`.",
+        "**Projekt anlegen**: `POST /api/projects/` mit einem `title` legt ein privates Projekt an. Für ein Projekt deiner Organisation schickst du zusätzlich deren `organization_id` mit (aufgelistet unter `GET /api/organizations/`); dort brauchst du die Rolle **Admin**. Die Antwort enthält die `id` des Projekts. Vorhandene Projekte listet `GET /api/projects/`.",
         "**Aufgaben importieren**: Schreib die Aufgaben in eine JSON-Datei der Form `{\"data\": [{\"question\": \"…\", \"reference\": \"…\"}, …]}`, ein Objekt mit den Feldern der Aufgabe pro Aufgabe. Eine bloße Liste wird abgelehnt. `POST /api/projects/{id}/imports/upload-url?filename=tasks.json` gibt dir ein Upload-Formular (`upload_url`, `fields`, `file_key`). Lade die Datei als Multipart-POST an `upload_url` hoch, mit allen Einträgen aus `fields` unverändert und der Datei zuletzt als Feld `file`, ohne deinen BenGER-Schlüssel. Danach startest du den Import mit `POST /api/projects/{id}/imports` und `{\"object_key\": \"<file_key>\"}` und fragst `GET /api/projects/{id}/imports/{job_id}` ab, bis `status` auf `completed` steht.",
         "**Prompt schreiben**: Die Generierung braucht eine Prompt-Struktur. Lege sie mit `PUT /api/projects/{id}/generation-config/structures/{key}` an, zum Beispiel mit dem Schlüssel `default` und `{\"name\": \"Standard\", \"system_prompt\": \"Du beantwortest juristische Fragen.\", \"instruction_prompt\": \"{{question}}\"}`. `{{question}}` steht für das gleichnamige Feld der Aufgabe, `system_prompt` ist Pflicht.",
         "**Generierung einrichten**: Wähle die Modelle mit `PUT /api/projects/{id}/generation-config` und `{\"selected_configuration\": {\"models\": [\"<Modell-ID>\"]}}`. Der Aufruf führt deine Angaben mit der gespeicherten Konfiguration zusammen, Prompt-Strukturen bleiben also erhalten.",
@@ -1572,7 +1572,7 @@
         "Du kannst in 24 Stunden höchstens 200 Upload-Links für Importe anfordern, beide Upload-Routen zusammen. Eine weitere Anfrage antwortet mit `429 upload_url_limit_exceeded`; `Retry-After` nennt, wann der nächste frei ist.",
         "Die Zusammenführung fügt nur Ergebnisse hinzu und legt keine Aufgaben an: Gehören die Aufgaben der Datei nicht zum Projekt, schlägt der Job mit `merge_task_mismatch` fehl und importiert nichts.",
         "Eine Modell-ID der Datei, die es hier nicht gibt und die auch nicht in `model_id_map` steht, stoppt die Zusammenführung mit `merge_unknown_models`. Ein Ziel in `model_id_map`, das es nicht gibt, wird sofort mit `unknown_model_id_map_target` abgelehnt.",
-        "Der Export enthält Musterlösungen und braucht deshalb die Rolle **Mitwirkender** oder **Admin** und einen Schlüssel mit `exports:read` und `tasks:read_reference`. Importieren und Zusammenführen brauchen Bearbeitungsrechte am Zielprojekt und einen Schlüssel mit `projects:write` und `tasks:write`. Die Vorlage **Volle API für Forschungs-Pipelines** hat alle vier.",
+        "Der Export enthält Musterlösungen und braucht deshalb die Rolle **Admin** und einen Schlüssel mit `exports:read` und `tasks:read_reference`. Importieren und Zusammenführen brauchen die Rolle **Admin** am Zielprojekt und einen Schlüssel mit `projects:write` und `tasks:write`. Die Vorlage **Volle API für Forschungs-Pipelines** hat alle vier.",
         "Einen fertigen Export kannst du sieben Tage lang herunterladen, bis zum `expires_at` seines Jobs. Danach antwortet der Download mit 410, und du exportierst neu."
       ],
       "keywords": [

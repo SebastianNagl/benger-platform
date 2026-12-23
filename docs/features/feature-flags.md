@@ -162,8 +162,9 @@ With the flag off:
 ## `report_paper`
 
 Covers the project report as the project's paper: authorship of the
-project owner and the admins of the project's organizations besides
-superadmins (the project page's report card for them too), the publish rule
+project's admins besides superadmins (see
+[project-reports.md](project-reports.md); the project page's report card
+for them too), the publish rule
 for every project type (tasks plus at least one annotation, generation,
 evaluation or, with `variant_experiments`, analysis run), the snapshot's
 data, generation, human evaluation and reproducibility parts with

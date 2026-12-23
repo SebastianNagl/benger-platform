@@ -562,6 +562,7 @@ describe('ProjectDataTab', () => {
         num_annotations: 2,
         // A real project member (the API's edit decision).
         can_edit: true,
+        can_administer: true,
       },
       loading: false,
       fetchProjectTasks: mockFetchProjectTasks,
@@ -663,6 +664,7 @@ describe('ProjectDataTab', () => {
       num_tasks: 2,
       num_annotations: 2,
       can_edit: true,
+      can_administer: true,
     }
 
     it('leads into the task queue like the project page start button', async () => {
@@ -1094,8 +1096,8 @@ describe('ProjectDataTab', () => {
 
   describe('Import Modal', () => {
     it('hides import and merge from callers who may not change the project', async () => {
-      // A public project's CONTRIBUTOR visitor: reads and exports, but the
-      // API refuses imports and merges, so the controls are not shown.
+      // A public project's CONTRIBUTOR visitor: reads, but the API refuses
+      // imports, merges and exports, so the controls are not shown.
       mockUseProjectStore.mockReturnValue({
         currentProject: {
           id: 'project-1',
@@ -1106,6 +1108,7 @@ describe('ProjectDataTab', () => {
           public_role: 'CONTRIBUTOR',
           effective_role: 'CONTRIBUTOR',
           can_edit: false,
+          can_administer: false,
         },
         loading: false,
         fetchProjectTasks: mockFetchProjectTasks,
@@ -1121,8 +1124,36 @@ describe('ProjectDataTab', () => {
         screen.queryByTestId('merge-results-button'),
       ).not.toBeInTheDocument()
       expect(
-        screen.getByTitle(/annotationTab\.buttons\.export/i),
-      ).toBeInTheDocument()
+        screen.queryByTitle(/annotationTab\.buttons\.export/i),
+      ).not.toBeInTheDocument()
+    })
+
+    it('shows a contributor the data but none of the admin controls', async () => {
+      mockUseProjectStore.mockReturnValue({
+        currentProject: {
+          id: 'project-1',
+          title: 'Org Project',
+          num_tasks: 2,
+          num_annotations: 2,
+          effective_role: 'CONTRIBUTOR',
+          can_edit: true,
+          can_administer: false,
+        },
+        loading: false,
+        fetchProjectTasks: mockFetchProjectTasks,
+      } as any)
+      render(<ProjectDataTab projectId="project-1" />)
+
+      await waitFor(() => {
+        expect(screen.getAllByTitle('View complete task data')).toHaveLength(2)
+      })
+      expect(screen.queryByTestId('import-button')).not.toBeInTheDocument()
+      expect(
+        screen.queryByTitle(/annotationTab\.buttons\.export/i),
+      ).not.toBeInTheDocument()
+      expect(screen.queryByTitle('annotation.editTaskData')).toBeNull()
+      // Without bulk actions there is nothing to select rows for.
+      expect(screen.queryByTestId('header-checkbox')).toBeNull()
     })
 
     it('should open import modal', async () => {
@@ -1520,6 +1551,17 @@ describe('ProjectDataTab', () => {
 
       it('hides the edit-data column and pencil from an ANNOTATOR', async () => {
         setAuthUser({ role: 'ANNOTATOR' })
+        mockUseProjectStore.mockReturnValue({
+          currentProject: {
+            id: 'project-1',
+            title: 'Test Project',
+            num_tasks: 2,
+            num_annotations: 2,
+            effective_role: 'ANNOTATOR',
+          },
+          loading: false,
+          fetchProjectTasks: mockFetchProjectTasks,
+        } as any)
 
         render(<ProjectDataTab projectId="project-1" />)
 
@@ -2735,6 +2777,7 @@ describe('ProjectDataTab', () => {
           title: '',
           num_tasks: 2,
           num_annotations: 2,
+          can_administer: true,
         },
         loading: false,
         fetchProjectTasks: mockFetchProjectTasks,

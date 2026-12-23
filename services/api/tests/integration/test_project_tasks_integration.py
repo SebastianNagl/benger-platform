@@ -428,14 +428,12 @@ class TestUpdateTaskAuthorization:
         assert resp.status_code == 403
 
     @pytest.mark.asyncio
-    async def test_project_creator_can_edit(
+    async def test_contributor_creator_of_an_org_project_cannot_edit(
         self, async_test_client, async_test_db, seeded
     ):
         # Project created by the contributor (non-superadmin, CONTRIBUTOR role,
-        # no ORG_ADMIN membership anywhere): the creator branch of
-        # check_user_can_edit_task_data fires before the ORG_ADMIN check, so the
-        # creator may edit despite holding a non-admin org role
-        # (test_contributor_cannot_edit proves the role alone is insufficient).
+        # no ORG_ADMIN membership anywhere) and attached to the org: the org's
+        # admins run it, so its creator may not edit task data either.
         users, org = seeded
         project, tasks = await _setup(async_test_db, users[1], org)
         with _as_user(users[1]):
@@ -443,8 +441,7 @@ class TestUpdateTaskAuthorization:
                 f"/api/projects/{project.id}/tasks/{tasks[0].id}",
                 json={"data": {"text": "Edited by creator"}},
             )
-        assert resp.status_code == 200
-        assert resp.json()["data"]["text"] == "Edited by creator"
+        assert resp.status_code == 403
 
     @pytest.mark.asyncio
     async def test_non_member_cannot_edit(

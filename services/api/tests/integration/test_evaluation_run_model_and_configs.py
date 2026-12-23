@@ -156,13 +156,12 @@ class TestInlineConfigsAreStored:
         stored = test_db.get(Project, project.id).evaluation_config
         assert [c["id"] for c in stored["evaluation_configs"]] == ["cfg-mine"]
 
-    def test_a_launcher_without_edit_rights_leaves_the_config_untouched(
+    def test_a_caller_without_admin_rights_starts_no_run_and_leaves_the_config(
         self, client, test_db, seeded
     ):
-        # A public project's CONTRIBUTOR visitor passes the launch gate (an
-        # effective CONTRIBUTOR role) but is not an editor, so PUT
-        # .../evaluation-config refuses them; the run must not write the
-        # project's configs on their behalf.
+        # A public project's CONTRIBUTOR visitor used to pass the launch gate;
+        # starting runs now administers the project, so the run is refused
+        # and the project's configs stay as they are.
         _owner, project = seeded
         visitor = User(
             id=_uid(), username=f"pv-{_uid()[:8]}", email=f"{_uid()[:8]}@example.com",
@@ -179,7 +178,7 @@ class TestInlineConfigsAreStored:
             "evaluation_configs": [CONFIG],
             "model_ids": ["model-other"],
         })
-        assert resp.status_code == 200, resp.text
+        assert resp.status_code == 403, resp.text
         test_db.expire_all()
         stored = test_db.get(Project, project.id).evaluation_config or {}
         assert not stored.get("evaluation_configs")

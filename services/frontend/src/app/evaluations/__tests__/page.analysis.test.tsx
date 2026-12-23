@@ -120,6 +120,7 @@ const project = (overrides = {}) => ({
   task_count: 24,
   effective_role: 'CONTRIBUTOR',
   can_edit: true,
+  can_administer: true,
   ...overrides,
 })
 
@@ -531,7 +532,13 @@ describe('Evaluations page, Analyses result type', () => {
 
   it('keeps run controls from annotators', async () => {
     mockList.mockResolvedValue({
-      items: [project({ effective_role: 'ANNOTATOR', can_edit: false })],
+      items: [
+        project({
+          effective_role: 'ANNOTATOR',
+          can_edit: false,
+          can_administer: false,
+        }),
+      ],
       total: 1,
     })
     mockSearch = new URLSearchParams(
@@ -544,7 +551,13 @@ describe('Evaluations page, Analyses result type', () => {
 
   it('follows the edit decision, not the role, for run controls', async () => {
     mockList.mockResolvedValue({
-      items: [project({ effective_role: 'CONTRIBUTOR', can_edit: false })],
+      items: [
+        project({
+          effective_role: 'CONTRIBUTOR',
+          can_edit: false,
+          can_administer: false,
+        }),
+      ],
       total: 1,
     })
     mockSearch = new URLSearchParams(
@@ -558,7 +571,13 @@ describe('Evaluations page, Analyses result type', () => {
   it('offers run controls to superadmins without edit rights', async () => {
     mockUser = { id: 'u1', is_superadmin: true }
     mockList.mockResolvedValue({
-      items: [project({ effective_role: 'ANNOTATOR', can_edit: false })],
+      items: [
+        project({
+          effective_role: 'ANNOTATOR',
+          can_edit: false,
+          can_administer: false,
+        }),
+      ],
       total: 1,
     })
     await renderReady()
