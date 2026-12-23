@@ -221,9 +221,9 @@ def run_evaluation(
 
         # Launch gate. PROJECT_VIEW admits every signed-in user of a PUBLIC
         # project (public_role=ANNOTATOR included), and a batch run spends the
-        # org's / creator's judge budget. Only an effective CONTRIBUTOR or
-        # higher may launch (see _can_launch_evaluation); ANNOTATORs, org
-        # members and public visitors alike, may not.
+        # org's / creator's judge budget. Only a project admin may launch
+        # (see _can_launch_evaluation); CONTRIBUTORs, ANNOTATORs and public
+        # visitors may not.
         if not _can_launch_evaluation(db, current_user, request.project_id):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
@@ -231,9 +231,9 @@ def run_evaluation(
             )
 
         # Timed access window: the access group can only run evaluations while
-        # the window is open (editors exempt). The launch gate above still
-        # admits public CONTRIBUTOR visitors, who are not editors, so this
-        # gate is load-bearing here. No-op without a window. With per-task
+        # the window is open (editors exempt). The launch gate above admits
+        # only project admins, who are editors, so this gate is a second line
+        # should that gate ever widen. No-op without a window. With per-task
         # windows every task the run touches (task_ids, else every task of the
         # project) must be open.
         enforce_tasks_write_window(db, current_user, project, request.task_ids or None)

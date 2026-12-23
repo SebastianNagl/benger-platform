@@ -367,11 +367,11 @@ async def bulk_delete_tasks(
 
     task_ids = data.get("task_ids", [])
 
-    # Project existence + read access + edit permission are enforced by
-    # require_project_access(min_role="edit"): 404 "Project not found",
-    # 403 "Access denied" on read, 403 "Permission denied" on edit — the
-    # same three checks (in the same order) the inline preamble ran via
-    # check_project_accessible_async + check_user_can_edit_project_async.
+    # Project existence + read access + admin permission are enforced by
+    # require_project_access(min_role="admin"): 404 "Project not found",
+    # 403 "Access denied" on read, 403 "Permission denied" for a non-admin,
+    # via check_project_accessible_async and
+    # check_user_can_administer_project_async.
 
     # Tasks of a frozen variant design stay: the design's balance and its
     # content hash cover every one of them.
