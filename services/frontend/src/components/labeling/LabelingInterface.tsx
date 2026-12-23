@@ -68,6 +68,10 @@ interface LabelingInterfaceProps {
 // minute (it lands at time limit + 30 s).
 const TIME_OVER_RELOAD_INTERVAL_MS = 10_000
 const TIME_OVER_RELOADS = 6
+// A clock ahead of the server's asks before the close: read again every 3 s,
+// up to 5 times, while the server's time is still before the closing time.
+const CLOSE_STATUS_REREAD_MS = 3_000
+const CLOSE_STATUS_REREADS = 5
 // setTimeout fires at once for a longer delay.
 const MAX_TIMEOUT_MS = 2 ** 31 - 1
 
@@ -732,23 +736,36 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
       return
     }
     let cancelled = false
+    let retryTimeout: ReturnType<typeof setTimeout> | undefined
     const refresh = async () => {
       let open = false
-      try {
-        const status = (await withTransientRetry(
-          () =>
-            apiClient.get(
-              `/projects/${currentProject.id}/tasks/${currentTask.id}/timer-status`,
-            ),
-          { shouldStop: () => cancelled },
-        )) as { late_submission_open?: boolean }
-        open = status?.late_submission_open === true
-      } catch (err) {
-        if (apiErrorStatus(err) !== 404) {
-          logger.warn('Timer status unavailable at the closing time:', err)
+      for (let read = 0; ; read++) {
+        let serverBeforeClose = false
+        try {
+          const status = (await withTransientRetry(
+            () =>
+              apiClient.get(
+                `/projects/${currentProject.id}/tasks/${currentTask.id}/timer-status`,
+              ),
+            { shouldStop: () => cancelled },
+          )) as { late_submission_open?: boolean; server_time?: string }
+          open = status?.late_submission_open === true
+          const serverMs = status?.server_time
+            ? new Date(status.server_time).getTime()
+            : NaN
+          serverBeforeClose = serverMs <= _winEndMs
+        } catch (err) {
+          if (apiErrorStatus(err) !== 404) {
+            logger.warn('Timer status unavailable at the closing time:', err)
+          }
         }
+        if (cancelled) return
+        if (open || !serverBeforeClose || read >= CLOSE_STATUS_REREADS) break
+        await new Promise<void>((resolve) => {
+          retryTimeout = setTimeout(resolve, CLOSE_STATUS_REREAD_MS)
+        })
+        if (cancelled) return
       }
-      if (cancelled) return
       setLateSubmissionOpen(open)
       setLateStatusReadAt(Date.now())
     }
@@ -759,6 +776,7 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
     return () => {
       cancelled = true
       clearTimeout(timeout)
+      clearTimeout(retryTimeout)
     }
   }, [
     currentProject?.id,

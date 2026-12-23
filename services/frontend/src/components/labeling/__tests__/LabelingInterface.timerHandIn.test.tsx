@@ -330,10 +330,14 @@ describe('hand-in after the closing time', () => {
   })
 
   describe('the closing time passes while the student writes', () => {
-    const closingSoon = () => ({
-      window_start_at: new Date(Date.now() - HOUR).toISOString(),
-      window_end_at: new Date(Date.now() + 300).toISOString(),
-    })
+    let closesAt = 0
+    const closingSoon = () => {
+      closesAt = Date.now() + 300
+      return {
+        window_start_at: new Date(Date.now() - HOUR).toISOString(),
+        window_end_at: new Date(closesAt).toISOString(),
+      }
+    }
 
     async function writeUntilClose(afterClose: Promise<unknown>) {
       mockApiGet
@@ -396,6 +400,38 @@ describe('hand-in after the closing time', () => {
         screen.queryByTestId('labeling-late-submission-notice'),
       ).not.toBeInTheDocument()
     })
+
+    it('a clock ahead of the server asks again once the server has closed too', async () => {
+      let answer: (value: unknown) => void = () => {}
+      const editor = await writeUntilClose(
+        new Promise((resolve) => {
+          answer = resolve
+        }),
+      )
+      mockApiGet.mockResolvedValueOnce(status({ late_submission_open: true }))
+      // The server's clock is 3 s behind: its window is still open.
+      await act(async () => {
+        answer(
+          status({
+            late_submission_open: false,
+            server_time: new Date(closesAt - 3000).toISOString(),
+          }),
+        )
+      })
+      expect(editor).toHaveAttribute('data-read-only', 'false')
+      expect(
+        screen.queryByTestId('labeling-read-only-notice'),
+      ).not.toBeInTheDocument()
+
+      await waitFor(() => expect(mockApiGet).toHaveBeenCalledTimes(3), {
+        timeout: 5000,
+      })
+      expect(
+        await screen.findByTestId('labeling-late-submission-notice'),
+      ).toHaveTextContent(/marked as late/)
+      expect(screen.getByTestId('dynamic-annotation-interface')).toBe(editor)
+      expect(editor).toHaveAttribute('data-read-only', 'false')
+    }, 15000)
   })
 
   it('the community edition (404) keeps a closed task read-only', async () => {
