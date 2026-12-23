@@ -7000,6 +7000,15 @@
     }
   },
   "errors": {
+    "extractText": {
+      "document_too_large": "Le fichier est trop volumineux ({max_mb} Mo au maximum). Veuillez téléverser un fichier plus petit ou coller le texte directement.",
+      "document_too_many_pages": "Le PDF compte {pages} pages ; {max_pages} au maximum peuvent être lues. Veuillez téléverser uniquement la partie utile ou coller le texte directement.",
+      "document_too_complex": "Le document est trop volumineux pour en extraire le texte. Veuillez téléverser une version plus courte ou coller le texte directement.",
+      "extraction_busy": "D'autres documents sont en cours de traitement. Veuillez réessayer dans un instant.",
+      "pdf_no_text_layer": "Ce PDF ne contient pas de couche texte (probablement un scan). Veuillez coller le texte directement ou téléverser un PDF consultable.",
+      "unsupported_type": "Format de fichier non pris en charge. Sont pris en charge Word (.docx), les PDF avec texte et les fichiers texte (.txt, .md). Les PDF image (scans) ne sont pas pris en charge.",
+      "extraction_failed": "Le texte n'a pas pu être extrait. Veuillez coller le texte directement."
+    },
     "404": {
       "code": "404",
       "title": "Page introuvable",

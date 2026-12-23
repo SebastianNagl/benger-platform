@@ -6,6 +6,7 @@ import { useRef, useState } from 'react'
 import { Button } from '@/components/shared/Button'
 import { useToast } from '@/components/shared/Toast'
 import { useI18n } from '@/contexts/I18nContext'
+import { extractTextErrorText } from '@/lib/api/extractTextErrors'
 import { EXTRACTABLE_ACCEPT, filesAPI } from '@/lib/api/files'
 
 interface Props {
@@ -35,7 +36,9 @@ export function ExtractTextButton({ onText, className }: Props) {
       if (res.warnings?.length) addToast(res.warnings.join(' '), 'warning')
     } catch (err: any) {
       addToast(
-        err?.message || t('tasks.importModal.extractText.failed'),
+        extractTextErrorText(t, err) ||
+          err?.message ||
+          t('tasks.importModal.extractText.failed'),
         'error',
       )
     } finally {
