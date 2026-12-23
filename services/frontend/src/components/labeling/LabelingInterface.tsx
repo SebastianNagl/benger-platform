@@ -64,6 +64,13 @@ interface LabelingInterfaceProps {
   projectId: string
 }
 
+// The time-over screen looks for the server's auto-submit every 10 s for a
+// minute (it lands at time limit + 30 s).
+const TIME_OVER_RELOAD_INTERVAL_MS = 10_000
+const TIME_OVER_RELOADS = 6
+// setTimeout fires at once for a longer delay.
+const MAX_TIMEOUT_MS = 2 ** 31 - 1
+
 export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
   const router = useRouter()
   const searchParams = useSearchParams()
@@ -191,6 +198,10 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
   // access window closed (late_submission_open, extended): the editor,
   // drafts and the manual submit stay on and the hand-in is marked late.
   const [lateSubmissionOpen, setLateSubmissionOpen] = useState(false)
+  // When that status was read (ms). A status read before the closing time
+  // says nothing about after it: it is read again at the closing time, and
+  // until that answer the open editor stays writable.
+  const [lateStatusReadAt, setLateStatusReadAt] = useState<number | null>(null)
   // Bumped to load the user's latest submission again (the time-over
   // screen shows what was handed in).
   const [annotationsReload, setAnnotationsReload] = useState(0)
@@ -248,7 +259,14 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
     if (lateSubmissionOpen) {
       setLateSubmissionOpen(false)
     }
+    if (lateStatusReadAt !== null) {
+      setLateStatusReadAt(null)
+    }
   }
+
+  // The task whose submission loadedAnnotations holds: a failed reload of
+  // the same task keeps it on screen.
+  const loadedAnnotationsTaskRef = useRef<string | null>(null)
 
   // Load existing annotations when task changes
   useEffect(() => {
@@ -290,9 +308,12 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
         } else {
           setLoadedAnnotations([])
         }
+        loadedAnnotationsTaskRef.current = currentTask.id
       } catch (error) {
         logger.warn('Failed to load existing annotations:', error)
-        setLoadedAnnotations([])
+        if (loadedAnnotationsTaskRef.current !== currentTask.id) {
+          setLoadedAnnotations([])
+        }
       }
     }
 
@@ -317,6 +338,7 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
       setStrictTimerPhase('loading')
       setNonStrictOvertime(false)
       setLateSubmissionOpen(false)
+      setLateStatusReadAt(null)
       let status: {
         session: any | null
         server_time: string
@@ -349,6 +371,7 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
       }
       if (cancelled) return
       setLateSubmissionOpen(status?.late_submission_open === true)
+      setLateStatusReadAt(Date.now())
       if (status?.session) {
         if (status.session.completed_at) {
           // already submitted (auto or manual). In strict mode, the user
@@ -390,6 +413,20 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
   useEffect(() => {
     if (strictTimerPhase === 'time_over') setAnnotationsReload((n) => n + 1)
   }, [strictTimerPhase])
+
+  // Nothing handed in yet: the server's auto-submit (time limit + 30 s)
+  // may still land, so the time-over screen looks again for a minute.
+  const timeOverHandedIn = loadedAnnotations.length > 0
+  useEffect(() => {
+    if (strictTimerPhase !== 'time_over' || timeOverHandedIn) return
+    let reloads = 0
+    const interval = setInterval(() => {
+      reloads += 1
+      setAnnotationsReload((n) => n + 1)
+      if (reloads >= TIME_OVER_RELOADS) clearInterval(interval)
+    }, TIME_OVER_RELOAD_INTERVAL_MS)
+    return () => clearInterval(interval)
+  }, [strictTimerPhase, timeOverHandedIn])
 
   // Activity tracker for enhanced timing (Issue #1208)
   const activityTracker = useActivityTracker()
@@ -668,11 +705,70 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
   // A session that still runs after the closing time keeps the task
   // writable: the hand-in is accepted and marked late (the server decides,
   // allows_late_submission; this mirrors it).
+  const _winEndMs = _winEnd ? new Date(_winEnd).getTime() : NaN
+  const lateStatusPending =
+    windowClosed &&
+    strictTimerPhase === 'annotating' &&
+    lateStatusReadAt !== null &&
+    lateStatusReadAt <= _winEndMs
   const lateSubmission = windowClosed && lateSubmissionOpen
-  const windowReadOnly = windowClosed && !lateSubmissionOpen
+  const windowReadOnly =
+    windowClosed && !lateSubmissionOpen && !lateStatusPending
   // View-only rendering: closed window or attempted tier. Both hide submit /
   // skip and stop every draft write (local and server).
   const readOnlyView = windowReadOnly || attemptedReadOnly
+
+  // The closing time passes while the student annotates: read the timer
+  // status again (late_submission_open) without leaving the editor.
+  useEffect(() => {
+    if (
+      !currentProject ||
+      !currentTask ||
+      _isWindowEditor ||
+      strictTimerPhase !== 'annotating' ||
+      lateStatusReadAt === null ||
+      !(lateStatusReadAt <= _winEndMs)
+    ) {
+      return
+    }
+    let cancelled = false
+    const refresh = async () => {
+      let open = false
+      try {
+        const status = (await withTransientRetry(
+          () =>
+            apiClient.get(
+              `/projects/${currentProject.id}/tasks/${currentTask.id}/timer-status`,
+            ),
+          { shouldStop: () => cancelled },
+        )) as { late_submission_open?: boolean }
+        open = status?.late_submission_open === true
+      } catch (err) {
+        if (apiErrorStatus(err) !== 404) {
+          logger.warn('Timer status unavailable at the closing time:', err)
+        }
+      }
+      if (cancelled) return
+      setLateSubmissionOpen(open)
+      setLateStatusReadAt(Date.now())
+    }
+    const timeout = setTimeout(
+      refresh,
+      Math.min(Math.max(0, _winEndMs - Date.now() + 1), MAX_TIMEOUT_MS),
+    )
+    return () => {
+      cancelled = true
+      clearTimeout(timeout)
+    }
+  }, [
+    currentProject?.id,
+    currentTask?.id,
+    _isWindowEditor,
+    strictTimerPhase,
+    lateStatusReadAt,
+    _winEndMs,
+    apiClient,
+  ])
 
   // Before-task questionnaire: after the instructions, before the task. While
   // it is owed (phase !== 'done') the page shows it INSTEAD of the task: no
@@ -1557,6 +1653,7 @@ export function LabelingInterface({ projectId }: LabelingInterfaceProps) {
           // It shows the text just handed in at once (the reload follows).
           if (Array.isArray(annotation?.result)) {
             setLoadedAnnotations(annotation.result)
+            loadedAnnotationsTaskRef.current = currentTask.id
           }
           if (isStrictMode) setStrictTimerPhase('time_over')
         }}

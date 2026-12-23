@@ -329,6 +329,75 @@ describe('hand-in after the closing time', () => {
     ).not.toBeInTheDocument()
   })
 
+  describe('the closing time passes while the student writes', () => {
+    const closingSoon = () => ({
+      window_start_at: new Date(Date.now() - HOUR).toISOString(),
+      window_end_at: new Date(Date.now() + 300).toISOString(),
+    })
+
+    async function writeUntilClose(afterClose: Promise<unknown>) {
+      mockApiGet
+        .mockResolvedValueOnce(status({ late_submission_open: false }))
+        .mockReturnValueOnce(afterClose)
+      setupMocks({ currentProject: { ...lenientProject, ...closingSoon() } })
+      const view = render(<LabelingInterface projectId="proj-1" />)
+      const editor = await screen.findByTestId('dynamic-annotation-interface')
+      expect(editor).toHaveAttribute('data-read-only', 'false')
+      // At the closing time the status is read again.
+      await waitFor(() => expect(mockApiGet).toHaveBeenCalledTimes(2), {
+        timeout: 3000,
+      })
+      // Typing re-renders the page while that answer is still out.
+      view.rerender(<LabelingInterface projectId="proj-1" />)
+      expect(screen.getByTestId('dynamic-annotation-interface')).toBe(editor)
+      expect(editor).toHaveAttribute('data-read-only', 'false')
+      expect(
+        screen.queryByTestId('timer-status-loading'),
+      ).not.toBeInTheDocument()
+      return editor
+    }
+
+    it('a session still running stays writable and is told it is late', async () => {
+      let answer: (value: unknown) => void = () => {}
+      const editor = await writeUntilClose(
+        new Promise((resolve) => {
+          answer = resolve
+        }),
+      )
+      await act(async () => {
+        answer(status({ late_submission_open: true }))
+      })
+      expect(
+        await screen.findByTestId('labeling-late-submission-notice'),
+      ).toHaveTextContent(/marked as late/)
+      expect(screen.getByTestId('dynamic-annotation-interface')).toBe(editor)
+      expect(editor).toHaveAttribute('data-read-only', 'false')
+      expect(editor).toHaveAttribute('data-show-submit', 'true')
+      expect(editor).toHaveAttribute('data-auto-save', 'true')
+    })
+
+    it('without a late hand-in the task turns read-only', async () => {
+      let answer: (value: unknown) => void = () => {}
+      await writeUntilClose(
+        new Promise((resolve) => {
+          answer = resolve
+        }),
+      )
+      await act(async () => {
+        answer(status({ late_submission_open: false }))
+      })
+      expect(
+        await screen.findByTestId('labeling-read-only-notice'),
+      ).toBeInTheDocument()
+      expect(
+        screen.getByTestId('dynamic-annotation-interface'),
+      ).toHaveAttribute('data-read-only', 'true')
+      expect(
+        screen.queryByTestId('labeling-late-submission-notice'),
+      ).not.toBeInTheDocument()
+    })
+  })
+
   it('the community edition (404) keeps a closed task read-only', async () => {
     mockApiGet.mockRejectedValue(httpError(404))
     setupMocks({ currentProject: { ...lenientProject, ...closedWindow } })
@@ -441,6 +510,75 @@ describe('strict auto-submit at 0:00', () => {
     expect(
       screen.queryByTestId('strict-time-over-submission'),
     ).not.toBeInTheDocument()
+  })
+
+  it('keeps the handed-in text when the reload after it fails', async () => {
+    mountTimer()
+    ;(projectsAPI.createAnnotation as jest.Mock).mockResolvedValueOnce({
+      id: 'auto-ann-1',
+      result: RESULT,
+    })
+    ;(projectsAPI.getTaskAnnotations as jest.Mock)
+      .mockResolvedValueOnce([])
+      .mockRejectedValue(httpError(503))
+    setupMocks({ currentProject: strictProject })
+    await fire()
+    await waitFor(() =>
+      expect(projectsAPI.getTaskAnnotations).toHaveBeenCalledTimes(2),
+    )
+    await act(async () => {})
+    expect(screen.getByTestId('strict-time-over-submission')).toHaveTextContent(
+      'live text',
+    )
+    expect(screen.getByText(/below you can see it/)).toBeInTheDocument()
+  })
+
+  it("shows the server's later hand-in once it lands", async () => {
+    jest.useFakeTimers()
+    try {
+      mountTimer()
+      ;(projectsAPI.createAnnotation as jest.Mock).mockRejectedValue(
+        httpError(500),
+      )
+      ;(projectsAPI.getTaskAnnotations as jest.Mock)
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([])
+        .mockResolvedValue([
+          {
+            id: 'server-ann',
+            result: [{ from_name: 'l', value: 'server copy' }],
+          },
+        ])
+      setupMocks({ currentProject: strictProject })
+      await fire()
+      await waitFor(() =>
+        expect(projectsAPI.getTaskAnnotations).toHaveBeenCalledTimes(2),
+      )
+      expect(
+        screen.getByText(/handed in automatically in a moment/),
+      ).toBeInTheDocument()
+      expect(
+        screen.queryByTestId('strict-time-over-submission'),
+      ).not.toBeInTheDocument()
+
+      // The server's auto-submit lands within its 30 s grace.
+      await act(async () => {
+        jest.advanceTimersByTime(10_000)
+      })
+      expect(
+        await screen.findByTestId('strict-time-over-submission'),
+      ).toHaveTextContent('server copy')
+      expect(screen.getByText(/below you can see it/)).toBeInTheDocument()
+      // Found: no more reloads.
+      const calls = (projectsAPI.getTaskAnnotations as jest.Mock).mock.calls
+        .length
+      await act(async () => {
+        jest.advanceTimersByTime(60_000)
+      })
+      expect(projectsAPI.getTaskAnnotations).toHaveBeenCalledTimes(calls)
+    } finally {
+      jest.useRealTimers()
+    }
   })
 
   it('flushes the draft after a refusal that is not the timer', async () => {
