@@ -100,6 +100,7 @@ class TestHookGating:
         GATED needs this test to change on purpose."""
         always = {
             "before_annotation_write",
+            "allows_late_submission",
             "before_annotation_withdraw",
             "on_annotation_withdrawn",
             "on_annotation_created",

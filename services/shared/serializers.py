@@ -184,6 +184,7 @@ def serialize_annotation(
         "focused_duration_ms": ann.focused_duration_ms,
         "tab_switches": ann.tab_switches,
         "auto_submitted": ann.auto_submitted,
+        "submitted_late": bool(getattr(ann, "submitted_late", False)),
         "instruction_variant": ann.instruction_variant,
         "ai_assisted": ann.ai_assisted,
         "reviewed_by": ann.reviewed_by,

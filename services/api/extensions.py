@@ -66,6 +66,9 @@ UNION = "union"
 #: The answers (dicts) are merged; on an overlapping key the earlier package
 #: wins and the overlap is logged.
 DICT_FIRST_WINS = "dict_first_wins"
+#: Every implementation runs, each one isolated (an exception is logged and
+#: counts as False); the answer is True when any implementation said True.
+ANY_TRUE = "any_true"
 #: Exactly one package may implement the hook. A second implementer fails
 #: startup when any implementer is required, else it is logged and the first
 #: one wins.
@@ -73,6 +76,7 @@ SINGLE_OWNER = "single_owner"
 
 HOOK_SPECS = {
     "before_annotation_write": CALL_ALL,
+    "allows_late_submission": ANY_TRUE,
     "before_annotation_withdraw": CALL_ALL,
     "on_annotation_withdrawn": CALL_ALL,
     "on_annotation_created": CALL_ALL,
@@ -116,6 +120,11 @@ HOOK_GATING = {
     # real submission. before_annotation_write refuses a client write once
     # the strict timer has run out, so it must hold while the package is off.
     "before_annotation_write": activation.ALWAYS,
+    # A running exam timer session lets its student hand in after the access
+    # window closed (marked late). Like the other timer hooks it must hold
+    # while the package is off: a student who started inside the window must
+    # never lose the hand-in because a switch changed meanwhile.
+    "allows_late_submission": activation.ALWAYS,
     # A withdrawal must respect the overlay's grading state (no withdrawal
     # once graded, no return after an LMS grade went out) and take the
     # overlay's released results with it, also while the package is off for
@@ -153,9 +162,15 @@ HOOK_GATING = {
 
 #: Keys the platform calls but an overlay need not implement: without an
 #: implementation the platform keeps its own default (``public_api_enabled``:
-#: the platform's ``public_api`` flag).
+#: the platform's ``public_api`` flag; ``allows_late_submission``: a closed
+#: window stays closed).
 OPTIONAL_HOOK_KEYS = frozenset(
-    {"evaluation_method_selection", "public_api_enabled", "sample_row_annotations"}
+    {
+        "allows_late_submission",
+        "evaluation_method_selection",
+        "public_api_enabled",
+        "sample_row_annotations",
+    }
 )
 #: Keys an overlay's handshake test must not require. It should expect every
 #: other key to be implemented.
@@ -748,6 +763,34 @@ def before_annotation_write(
             annotation_id=annotation_id,
             is_update=is_update,
         )
+
+
+def allows_late_submission(db, task_id, user_id, project_id):
+    """Whether ``user_id`` may still hand in on ``task_id`` although the
+    task's access window has closed (ANY_TRUE, core 2.135).
+
+    ``POST /tasks/{task_id}/annotations`` asks it only when the effective
+    window is ``closed`` (never while it is ``upcoming``) and the caller is
+    not a window editor, inside ``use_context(project_id=...)``. True from
+    any package lets the submit through; SEB and ``before_annotation_write``
+    still run. The package that answers True marks the submission late
+    (``Annotation.submitted_late``, in its ``on_annotation_created``).
+    benger_extended answers True while the caller has an open exam timer
+    session on the task. Each implementation runs in a savepoint; an
+    exception is logged and counts as False, so a broken check keeps the
+    window closed. False when no package implements it.
+    """
+    for name, hook in _hook_impls("allows_late_submission"):
+        try:
+            # In a savepoint: a failed query of one package leaves the
+            # request's transaction usable for the next and for the submit.
+            if _run_hook_in_savepoint(db, hook, task_id, user_id, project_id):
+                return True
+        except Exception:  # noqa: BLE001 - a failing check keeps the window shut
+            logger.exception(
+                "allows_late_submission hook of %s failed for task %s", name, task_id
+            )
+    return False
 
 
 def before_annotation_withdraw(db, annotation, actor_id, *, by_author):

@@ -1207,6 +1207,7 @@ def run_nested_import(
                 # Alternating-instruction + AI-assist provenance.
                 instruction_variant=ann_data.get("instruction_variant"),
                 auto_submitted=ann_data.get("auto_submitted", False),
+                submitted_late=bool(ann_data.get("submitted_late", False)),
                 ai_assisted=ann_data.get("ai_assisted", False),
                 # Review trail.
                 reviewed_by=ann_data.get("reviewed_by"),
@@ -2697,6 +2698,7 @@ def _insert_annotation(ctx: _FullImportContext, annotation_data: dict) -> None:
             # Alternating-instruction + AI-assist provenance.
             instruction_variant=annotation_data.get("instruction_variant"),
             auto_submitted=annotation_data.get("auto_submitted", False),
+            submitted_late=bool(annotation_data.get("submitted_late", False)),
             ai_assisted=annotation_data.get("ai_assisted", False),
             # Review trail.
             reviewed_by=ctx.id_mappings["users"].get(

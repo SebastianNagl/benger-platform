@@ -18,6 +18,7 @@ import {
 } from '@/components/shared/Select'
 import { useI18n } from '@/contexts/I18nContext'
 import type { EvaluationConfig } from '@/lib/api/evaluation-types'
+import { projectLimitSeconds } from '@/utils/taskSchedule'
 import { ProjectSettings } from './types'
 import { WizardToggleRow } from './WizardToggleRow'
 
@@ -314,6 +315,8 @@ export function StepSettings({
               window_end_at: settings.window_end_at,
             }}
             onChange={update}
+            timeLimitSeconds={projectLimitSeconds(settings)}
+            strictTimer={!!settings.strict_timer_enabled}
           />
         </div>
 

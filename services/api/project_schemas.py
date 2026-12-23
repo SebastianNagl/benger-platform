@@ -812,6 +812,10 @@ class AnnotationResponse(AnnotationBase):
     tab_switches: int = 0
     instruction_variant: Optional[str] = None
     ai_assisted: bool = False
+    # Handed in after the task's access window closed (an overlay allowed
+    # it, see extensions.allows_late_submission); ``created_at`` is when.
+    # Read-only: clients never set it.
+    submitted_late: Optional[bool] = False
     # Review workflow (extended)
     reviewed_by: Optional[str] = None
     reviewed_at: Optional[datetime] = None

@@ -1345,7 +1345,14 @@
         "tasksHint": "Chaque tâche suit la fenêtre d'accès et la durée du projet tant qu'elle n'a pas de calendrier propre. Une période propre remplace celle du projet pour cette tâche.",
         "tasksEmpty": "Le projet n'a pas encore de tâches.",
         "tasksLoadFailed": "Les tâches n'ont pas pu être chargées.",
-        "tasksLoadMore": "Charger plus de tâches ({shown} sur {total})"
+        "tasksLoadMore": "Charger plus de tâches ({shown} sur {total})",
+        "timeWarning": {
+          "tooShort": "La fenêtre est plus courte que la durée limite : qui commence à l'heure d'ouverture ne peut pas utiliser tout son temps.",
+          "tight": "Après la durée limite, il ne reste que {minutes} minutes avant la fermeture.",
+          "pause": "Sans minuteur strict, il est possible de faire une pause. Une pause repousse la fin personnelle, mais la fenêtre ferme toujours à l'heure fixée.",
+          "strictEnd": "Avec un minuteur strict, la tentative est tout de même remise automatiquement à la fin de la durée limite.",
+          "lateAccepted": "Une remise après la fermeture est acceptée et marquée comme tardive."
+        }
       },
       "groups": {
         "assignment": "Attribution",
@@ -6149,8 +6156,13 @@
       "readyWarning": "Recharger la page ne réinitialise pas le minuteur.",
       "startButton": "Démarrer",
       "timeOverTitle": "Temps écoulé",
-      "timeOverDescription": "Votre temps est écoulé. Votre travail a été soumis dans sa dernière version enregistrée.",
-      "continueButton": "Continuer"
+      "timeOverDescription": "Votre temps est écoulé. Votre travail a été remis ; vous le voyez ci-dessous tel qu'il a été remis.",
+      "continueButton": "Continuer",
+      "timeOverPendingDescription": "Votre temps est écoulé. Votre dernière version enregistrée sera remise automatiquement dans un instant et apparaîtra alors ici.",
+      "submittedTitle": "Votre remise",
+      "statusErrorTitle": "Minuteur injoignable",
+      "statusErrorDescription": "L'état de votre minuteur n'a pas pu être chargé. Vérifiez votre connexion internet et réessayez.",
+      "statusErrorRetry": "Réessayer"
     },
     "instructions": {
       "title": "Instructions d'annotation",
@@ -6286,7 +6298,8 @@
       "notOpenTitle": "Pas encore ouvert",
       "notOpenDescription": "Ce projet ouvre le {date}. Revenez à cette date pour commencer.",
       "closedReadOnly": "Ce projet est terminé : consultation uniquement, aucune modification possible.",
-      "attemptedReadOnly": "Remise antérieure. Consultation uniquement, aucune modification possible."
+      "attemptedReadOnly": "Remise antérieure. Consultation uniquement, aucune modification possible.",
+      "lateSubmissionOpen": "La fenêtre d'accès est fermée. Comme votre session est encore en cours, vous pouvez continuer à écrire et remettre votre travail. Votre remise sera marquée comme tardive."
     },
     "examNotReady": {
       "description": "Cet examen n'est pas encore disponible, car il lui manque encore une grille d'évaluation."
@@ -7910,6 +7923,12 @@
       "notOpenYet": "Pas encore ouvert",
       "notOpenYetSentence": "Pas encore ouvert.",
       "listHint": "Les entrées grisées ne sont pas encore ouvertes. Vous pourrez les ouvrir à partir de l'heure indiquée à côté."
+    },
+    "lateSubmission": {
+      "label": "Rendu en retard",
+      "labelAt": "Rendu en retard {date}",
+      "sentence": "Remis après la fermeture.",
+      "sentenceAt": "Remis après la fermeture, le {date}."
     }
   },
   "layout": {
