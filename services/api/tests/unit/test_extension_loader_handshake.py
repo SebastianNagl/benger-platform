@@ -490,6 +490,7 @@ class TestHookOwnership:
         }
         # The platform decides these itself when no package implements them.
         assert extensions.OPTIONAL_HOOK_KEYS == {
+            "allows_late_submission",
             "evaluation_method_selection",
             "public_api_enabled",
             "sample_row_annotations",
@@ -500,6 +501,7 @@ class TestHookOwnership:
             extensions.CALL_ALL_ISOLATED,
             extensions.UNION,
             extensions.DICT_FIRST_WINS,
+            extensions.ANY_TRUE,
             extensions.SINGLE_OWNER,
         }
 

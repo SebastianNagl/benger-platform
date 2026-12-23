@@ -1345,7 +1345,14 @@
         "tasksHint": "Every task follows the project's window and time limit until it gets a schedule of its own. An own window replaces the project's for that task.",
         "tasksEmpty": "The project has no tasks yet.",
         "tasksLoadFailed": "The tasks could not be loaded.",
-        "tasksLoadMore": "Load more tasks ({shown} of {total})"
+        "tasksLoadMore": "Load more tasks ({shown} of {total})",
+        "timeWarning": {
+          "tooShort": "The window is shorter than the time limit: whoever starts at the opening time cannot use the full time.",
+          "tight": "After the time limit only {minutes} minutes remain until the window closes.",
+          "pause": "Without a strict timer students can pause. A pause moves their personal end later, while the window still closes at its fixed time.",
+          "strictEnd": "With a strict timer the attempt is still handed in automatically when the time limit ends.",
+          "lateAccepted": "A hand-in after the closing time is accepted and marked as late."
+        }
       },
       "groups": {
         "assignment": "Assignment",
@@ -6156,8 +6163,13 @@
       "readyWarning": "Page refresh will not reset the timer.",
       "startButton": "Start",
       "timeOverTitle": "Time's Up",
-      "timeOverDescription": "Your time is over. Your work so far has been submitted in its latest form.",
-      "continueButton": "Continue"
+      "timeOverDescription": "Your time is over. Your work has been handed in; below you can see it as it was handed in.",
+      "continueButton": "Continue",
+      "timeOverPendingDescription": "Your time is over. Your last saved version will be handed in automatically in a moment and then appears here.",
+      "submittedTitle": "Your submission",
+      "statusErrorTitle": "Timer not reachable",
+      "statusErrorDescription": "The state of your timer could not be loaded just now. Check your internet connection and try again.",
+      "statusErrorRetry": "Try again"
     },
     "instructions": {
       "title": "Annotation Instructions",
@@ -6293,7 +6305,8 @@
       "notOpenTitle": "Not open yet",
       "notOpenDescription": "This project opens at {date}. Come back then to start.",
       "closedReadOnly": "This project has closed — view only, no further changes.",
-      "attemptedReadOnly": "Past submission. View only, no further changes."
+      "attemptedReadOnly": "Past submission. View only, no further changes.",
+      "lateSubmissionOpen": "The access window has closed. As your attempt is still running, you can keep writing and hand in. Your submission will be marked as late."
     },
     "examNotReady": {
       "description": "This exam is not released yet because a grading sheet is still missing."
@@ -7803,6 +7816,12 @@
       "notOpenYet": "Not open yet",
       "notOpenYetSentence": "Not open yet.",
       "listHint": "Greyed-out entries are not open yet. You can open them from the time shown next to them."
+    },
+    "lateSubmission": {
+      "label": "Submitted late",
+      "labelAt": "Submitted late {date}",
+      "sentence": "Handed in after the closing time.",
+      "sentenceAt": "Handed in after the closing time, on {date}."
     }
   },
   "evaluations": {

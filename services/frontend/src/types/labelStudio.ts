@@ -412,6 +412,9 @@ export interface Annotation {
   withdrawn_at?: string | null
   withdrawn_by?: string | null
   withdrawal_reason?: string | null
+  /** Handed in after the task's access window closed (an exam timer
+   * session still ran); `created_at` is when. Set by the server only. */
+  submitted_late?: boolean
   created_at: string
   metadata?: Record<string, any>
   updated_at?: string

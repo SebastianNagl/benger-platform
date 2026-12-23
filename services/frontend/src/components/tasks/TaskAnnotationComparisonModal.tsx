@@ -4,6 +4,7 @@ import { AnnotationCreator } from '@/components/labeling/AnnotationCreator'
 import { Alert } from '@/components/shared/Alert'
 import { Button } from '@/components/shared/Button'
 import { Card } from '@/components/shared/Card'
+import { LateSubmissionBadge } from '@/components/shared/LateSubmissionBadge'
 import { useAuth } from '@/contexts/AuthContext'
 import { useI18n } from '@/contexts/I18nContext'
 import { projectsAPI } from '@/lib/api/projects'
@@ -673,6 +674,14 @@ export function TaskAnnotationComparisonModal({
                             ),
                           })}
                         </div>
+                        {tab.annotations[0]?.submitted_late && (
+                          <div className="mt-2">
+                            <LateSubmissionBadge
+                              submittedAt={tab.annotations[0].created_at}
+                              data-testid="comparison-late-submission"
+                            />
+                          </div>
+                        )}
                         {tab.annotations[0]?.metadata?.time_spent && (
                           <div className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
                             {t('annotation.comparison.info.timeSpent', {
@@ -709,7 +718,7 @@ export function TaskAnnotationComparisonModal({
                                 key={annotation.id}
                                 className="border-l-4 border-emerald-500 pl-4"
                               >
-                                <div className="mb-2 text-sm text-zinc-600 dark:text-zinc-400">
+                                <div className="mb-2 flex flex-wrap items-center gap-2 text-sm text-zinc-600 dark:text-zinc-400">
                                   {t(
                                     'annotation.comparison.info.versionLabel',
                                     {
@@ -719,6 +728,11 @@ export function TaskAnnotationComparisonModal({
                                           annotation.created_at,
                                       ).toLocaleString(intlTag(locale)),
                                     },
+                                  )}
+                                  {annotation.submitted_late && (
+                                    <LateSubmissionBadge
+                                      submittedAt={annotation.created_at}
+                                    />
                                   )}
                                 </div>
                                 {renderAnnotationFields(annotation)}

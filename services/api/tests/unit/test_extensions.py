@@ -341,7 +341,10 @@ class TestExtensionLoader:
         # activation, the rubric overlay's pin pair and frontend manifest
         # entry, the generic judge/key/label helpers and the exam answer
         # primitives.
-        assert CORE_API_VERSION == "2.134"
+        # 2.135 lets an exam timer session hand in after the window closed:
+        # the allows_late_submission hook, annotations.submitted_late and
+        # the frontend LateSubmissionBadge.
+        assert CORE_API_VERSION == "2.135"
 
     def test_tasks_with_feedback_for_user_empty_without_package(self):
         """Community edition: no human-feedback workflow -> empty set."""

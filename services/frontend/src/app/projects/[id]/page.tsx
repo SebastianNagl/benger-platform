@@ -129,6 +129,7 @@ import { computeWindowState } from '@/utils/projectWindow'
 import {
   ACCESS_WINDOW_ANCHOR,
   TASK_SCHEDULE_ANCHOR_PREFIX,
+  projectLimitSeconds,
 } from '@/utils/taskSchedule'
 import {
   CheckCircleIcon,
@@ -2954,6 +2955,8 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
                     windowEndAt={currentProject.window_end_at}
                     onSave={(value) => updateProject(projectId, value)}
                     defaultExpanded={accessWindowLinked}
+                    timeLimitSeconds={projectLimitSeconds(currentProject)}
+                    strictTimer={!!currentProject.strict_timer_enabled}
                     taskSchedules={
                       taskSchedules
                         ? {
@@ -2963,6 +2966,8 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
                                 currentProject.annotation_time_limit_enabled,
                               annotation_time_limit_seconds:
                                 currentProject.annotation_time_limit_seconds,
+                              strict_timer_enabled:
+                                currentProject.strict_timer_enabled,
                             },
                             focusTaskId: linkedScheduleTask,
                           }

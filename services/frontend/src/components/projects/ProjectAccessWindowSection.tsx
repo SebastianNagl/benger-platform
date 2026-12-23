@@ -46,6 +46,12 @@ interface ProjectAccessWindowSectionProps {
   /** Open the section (a link to it); turning true later opens it too. */
   defaultExpanded?: boolean
   /**
+   * The project's time limit (null: none) and whether it is a strict timer:
+   * the window warns when it leaves too little room for the limit.
+   */
+  timeLimitSeconds?: number | null
+  strictTimer?: boolean
+  /**
    * The task schedules listed under the project's window (flag
    * task_schedules); without it the section holds the project window only.
    */
@@ -54,7 +60,9 @@ interface ProjectAccessWindowSectionProps {
     /** The project's time limit the tasks inherit (its window is above). */
     timeLimit: Pick<
       TaskScheduleProjectDefaults,
-      'annotation_time_limit_enabled' | 'annotation_time_limit_seconds'
+      | 'annotation_time_limit_enabled'
+      | 'annotation_time_limit_seconds'
+      | 'strict_timer_enabled'
     >
     /** A task to open and scroll to (#task-schedule-<id>). */
     focusTaskId?: string | null
@@ -72,6 +80,8 @@ export function ProjectAccessWindowSection({
   windowEndAt,
   onSave,
   defaultExpanded = false,
+  timeLimitSeconds,
+  strictTimer = false,
   taskSchedules,
 }: ProjectAccessWindowSectionProps) {
   const { t, locale } = useI18n()
@@ -191,6 +201,8 @@ export function ProjectAccessWindowSection({
           }
           onChange={setEdit}
           onCommit={commit}
+          timeLimitSeconds={timeLimitSeconds}
+          strictTimer={strictTimer}
         />
         {taskSchedules && (
           <div className="mt-6">

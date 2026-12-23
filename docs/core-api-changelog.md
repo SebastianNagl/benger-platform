@@ -3516,3 +3516,48 @@ pieces every tier shares.
     `@/lib/evaluation/ownGradingView`, `@/lib/modelPickerOptions`,
     `@/lib/markdown/*` and `cleanTaskTitle` / `numberWithTitle` in
     `@/lib/utils/taskLabel`.
+
+2.135 (2026-12-23): an exam timer session that still runs may hand in after
+the access window closed, marked late, and the timer's hand-in survives a
+restarting API.
+  - Hook `allows_late_submission(db, task_id, user_id, project_id) -> bool`
+    (new merge class `ANY_TRUE`: True when any package says True; each
+    implementation runs in a savepoint, an exception is logged and counts as
+    False; False without packages; gating class `always`; optional, in
+    `OPTIONAL_HOOK_KEYS`). `POST /tasks/{task_id}/annotations` asks it inside
+    `use_context(project_id=...)` only when the task's effective window is
+    `closed` (never while `upcoming`) and the caller is no window editor; True
+    skips the window 403, while SEB and `before_annotation_write` still run.
+    PATCH and every other write keep the plain window guard.
+    `services.project_access.enforce_task_write_window` takes the keyword
+    `allow_late` (a callable asked in that case).
+  - `annotations.submitted_late` (migration 201, boolean, default false): the
+    late mark, set by the overlay (its auto-submit or `on_annotation_created`),
+    never by the platform; `created_at` is when it was handed in. In
+    `AnnotationResponse` (read-only, clients cannot set it), the annotation
+    export and both imports. `annotation_submission.persist_submission` takes
+    the keyword `submitted_late` (None keeps the row's mark, false on a new
+    row).
+  - GET `/projects/{id}/tasks/{task_id}/timer-status` (overlay) may answer a
+    top-level `late_submission_open: true`: `LabelingInterface` then keeps a
+    closed task writable (editor, drafts, manual submit) with a late notice.
+    It waits for the status before it mounts the editor wherever the status
+    decides the page (strict timer, closed window). It falls back to the
+    plain flow only on a 404; a 5xx or a network error is retried after 1, 2
+    and 4 s, and a strict-timer project then shows a retry screen instead of
+    starting the timer.
+  - The strict auto-submit (`onAutoSubmit` of the `TimerIntegration` slot)
+    retries `createAnnotation` after 1, 2 and 4 s on a 5xx or a network
+    error, takes a 409 `timer_completed` / `timer_expired` as handed in by
+    the server, and otherwise flushes `saveDraft` once before the time-over
+    screen, which shows the handed-in text read-only.
+  - Frontend: `@/lib/api/transientRetry` (`withTransientRetry`,
+    `isTransientApiError`, `apiErrorStatus`, `TRANSIENT_RETRY_DELAYS_MS`),
+    `@/components/shared/LateSubmissionBadge` (`submittedAt`; catalog keys
+    `shared.lateSubmission.*`), shown by `TaskAnnotationComparisonModal`, and
+    `@/components/projects/AccessWindowTimeWarning` (`accessWindowTimeProblem`,
+    `PAUSE_MARGIN_SECONDS`): the settings warning when a window leaves too
+    little room for the time limit, shown only while the `TimerIntegration`
+    slot is filled. `AccessWindowFields` takes `timeLimitSeconds` and
+    `strictTimer`; `TaskScheduleProjectDefaults` carries
+    `strict_timer_enabled`. `Annotation.submitted_late` in the frontend types.
