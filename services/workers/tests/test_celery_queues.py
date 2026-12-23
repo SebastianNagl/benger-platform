@@ -342,17 +342,25 @@ def test_account_link_confirmation_is_a_platform_email_task():
     assert celery_queues.route_task(name) == {"queue": celery_queues.EMAILS}
 
 
-def test_slow_grading_runs_on_the_evaluation_queue_with_its_long_limits():
+def test_slow_grading_runs_on_its_own_queue_with_the_evaluation_limits():
     """A grading on submit by a slow model (core 2.136) keeps the grading
-    body but leaves the quick lane: the evaluation queue and its limits, so
-    a judge's calls follow the model's own request timeout, not 390 s."""
+    body but leaves the quick lane: the evaluation queue's limits, so a
+    judge's calls follow the model's own request timeout, not 390 s, on a
+    queue of its own so it never waits behind a batch chord's cells. It is
+    acknowledged late, so a grading killed with its worker comes back."""
     import tasks  # noqa: F401
 
     from worker_celery import app
 
     slow = celery_queues.SLOW_GRADING_TASK
     assert slow in app.tasks
-    assert celery_queues.queue_for(slow) == celery_queues.EVALUATION
+    assert celery_queues.queue_for(slow) == celery_queues.SLOW_GRADING
+    assert celery_queues.SLOW_GRADING in celery_queues.QUEUES
+    assert celery_queues.SLOW_GRADING != celery_queues.queue_for("tasks.evaluate_annotation_cell")
+    assert celery_queues.SLOW_GRADING != celery_queues.queue_for("tasks.evaluate_generation_cell")
+    assert app.tasks[slow].acks_late is True
+    assert app.tasks[slow].reject_on_worker_lost is True
+    assert celery_queues.time_limits_for(slow)[1] < app.conf.broker_transport_options["visibility_timeout"]
     assert celery_queues.time_limits_for(slow) == celery_queues.QUEUE_TIME_LIMITS[
         celery_queues.EVALUATION
     ]

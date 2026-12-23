@@ -52,13 +52,16 @@ adds a key; a manual retrigger still dispatches it.
 Slow models: a grading whose judge is a custom model with a request
 timeout longer than the quick lane leaves its calls (``grading_lane``), or
 an answer whose last grading timed out, runs as
-``celery_queues.SLOW_GRADING_TASK`` on the evaluation queue with its long
-limits, so the judge's calls are bounded by the model's own limits instead
-of the quick lane's. A grading that times out on the quick lane is graded
-again on the slow lane right away (``tasks.regrade_timed_out_grading``);
-one that times out on the slow lane is graded again ten minutes later, and
-the hourly sweep retries on the slow lane as well, until
-:data:`SLOW_LANE_MAX_TIMEOUTS` slow gradings of the answer timed out.
+``celery_queues.SLOW_GRADING_TASK`` on its own queue with the evaluation
+queue's long limits, so the judge's calls are bounded by the model's own
+limits instead of the quick lane's. A grading that times out on the quick
+lane is graded again on the slow lane right away
+(``tasks.regrade_timed_out_grading``); one that times out on the slow lane
+is graded again ten minutes later, and the hourly sweep retries on the slow
+lane as well, until :data:`SLOW_LANE_MAX_TIMEOUTS` slow gradings of the
+answer timed out. A partly graded answer grades again only the configs
+still without a grade (:func:`timed_out_configs`). A grading whose worker
+was lost counts as timed out (:func:`reap_lost_immediate_runs`).
 
 This module lives in ``/shared`` so the api (hook, endpoint, CLI) and the
 workers (auto-submit, sweep) import the same logic. It avoids importing any
@@ -405,6 +408,9 @@ def scan_ungraded(db, project, *, cutoff=None):
       * ``candidate``  = ``(annotation, task)`` with ZERO eligible real-score rows,
       * ``partial``    = ``(annotation, present_metrics, missing_metrics)``,
         reported only (re-dispatching risks duplicating the present metric).
+        A partly graded annotation whose last grading timed out is a
+        candidate instead: its regrade grades only the configs still
+        without a grade (:func:`timed_out_configs`).
 
     ``cutoff`` (a tz-aware datetime) excludes submits newer than it so an
     in-flight client eval isn't raced. A newer submit whose latest immediate
@@ -445,17 +451,18 @@ def scan_ungraded(db, project, *, cutoff=None):
     }
     if any(is_rubric_judge(c) for c in cfgs):
         review_required = bool(getattr(project, "rubric_review_required", False))
-        elig_by_task = {
-            task_id: graded_metrics(
-                split_held_rubric_judges(db, task, cfgs, review_required=review_required)[0]
-            )
+        cfgs_by_task = {
+            task_id: split_held_rubric_judges(
+                db, task, cfgs, review_required=review_required
+            )[0]
             for task_id, task in tasks_by_id.items()
         }
     else:
-        elig_by_task = {}
+        cfgs_by_task = {}
     candidates, partials = [], []
     for a in anns:
-        elig = elig_by_task.get(a.task_id, graded_metrics(cfgs))
+        task_cfgs = cfgs_by_task.get(a.task_id, cfgs)
+        elig = graded_metrics(task_cfgs)
         rows = (
             db.query(TaskEvaluation.metrics)
             .filter(TaskEvaluation.annotation_id == a.id)
@@ -469,6 +476,10 @@ def scan_ungraded(db, project, *, cutoff=None):
         if not present:
             if not gradable_configs(cfgs, parse_annotation_results(a)):
                 continue
+            task = tasks_by_id.get(a.task_id)
+            if task is not None:
+                candidates.append((a, task))
+        elif timed_out_configs(db, project.id, a.id, task_cfgs):
             task = tasks_by_id.get(a.task_id)
             if task is not None:
                 candidates.append((a, task))
@@ -638,6 +649,134 @@ def slow_lane_timeout_counts(db, project_id, annotation_ids) -> dict:
             aid = str(meta.get("annotation_id") or "")
             counts[aid] = counts.get(aid, 0) + 1
     return counts
+
+
+def ungraded_configs(db, annotation_id, configs) -> list:
+    """The configs of ``configs`` that grade (:func:`graded_metrics`) and
+    have no real score of their own for the answer yet. A row is a config's
+    by its ``evaluation_config_id``; a row without one counts for every
+    config of its metric."""
+    grade = graded_metrics(configs)
+    rows = (
+        db.query(TaskEvaluation.evaluation_config_id, TaskEvaluation.metrics)
+        .filter(TaskEvaluation.annotation_id == annotation_id)
+        .all()
+    )
+    scored_ids: set = set()
+    scored_metrics: set = set()
+    for config_id, metrics in rows:
+        for metric in grade:
+            if row_has_real_score_for(metrics, {metric}):
+                if config_id:
+                    scored_ids.add(str(config_id))
+                else:
+                    scored_metrics.add(metric)
+    return [
+        c
+        for c in configs
+        if c.get("metric", "") in grade
+        and c.get("metric", "") not in scored_metrics
+        and str(c.get("id") or "") not in scored_ids
+    ]
+
+
+def timed_out_configs(db, project_id, annotation_id, configs) -> list:
+    """The configs of a partly graded answer to grade again because its last
+    grading timed out: those still without a grade
+    (:func:`ungraded_configs`). Empty when the last grading did not time
+    out, so a config that failed for another reason is not retried."""
+    if not last_grading_timed_out(db, project_id, annotation_id):
+        return []
+    return ungraded_configs(db, annotation_id, configs)
+
+
+#: ``eval_metadata`` key: when the worker started the grading (UTC, ISO).
+GRADING_STARTED_KEY = "grading_started_at"
+#: ``eval_metadata`` key of a grading whose worker was lost
+#: (:func:`reap_lost_immediate_runs`).
+WORKER_LOST_KEY = "worker_lost"
+#: Covers the moment between a grading's start and its stamp, and a beat
+#: tick that fires a little early.
+LOST_RUN_GRACE = timedelta(minutes=5)
+LOST_RUN_MESSAGE = (
+    "The grading worker stopped before the grading finished (it was "
+    "restarted or ran out of memory); the answer is graded again."
+)
+
+
+def grading_lease(lane) -> timedelta:
+    """How long after its start a grading on ``lane`` can still be alive:
+    its task's hard time limit and :data:`LOST_RUN_GRACE`."""
+    return timedelta(seconds=celery_queues.time_limits_for(grading_task(lane))[1]) + LOST_RUN_GRACE
+
+
+def _grading_lost(meta, now: datetime) -> bool:
+    if not isinstance(meta, dict):
+        return False
+    try:
+        started = datetime.fromisoformat(str(meta.get(GRADING_STARTED_KEY) or ""))
+    except ValueError:
+        return False
+    if started.tzinfo is None:
+        return False
+    return now - started > grading_lease(meta.get(LANE_KEY))
+
+
+def reap_lost_immediate_runs(db) -> list:
+    """Fail the immediate runs still in flight past their lane's
+    :func:`grading_lease`: their worker was killed (a rollout past its
+    grace, an OOM kill), no handler ran, and the run would count as in
+    flight forever. Each is re-checked under a row lock and marked
+    ``timed_out`` and :data:`WORKER_LOST_KEY`, so the hourly sweep grades
+    the answer again on the slow lane, within ``SLOW_LANE_MAX_TIMEOUTS``.
+    A run whose worker has not started it yet has no start stamp and is
+    left alone. Returns the ids of the runs it failed."""
+    from sqlalchemy.orm.attributes import flag_modified
+
+    now = datetime.now(timezone.utc)
+    candidates = [
+        run_id
+        for run_id, meta in db.query(EvaluationRun.id, EvaluationRun.eval_metadata).filter(
+            EvaluationRun.model_id == "immediate",
+            EvaluationRun.status.in_(IN_FLIGHT_RUN_STATUSES),
+        )
+        if _grading_lost(meta, now)
+    ]
+    db.rollback()
+    reaped = []
+    for run_id in candidates:
+        run = (
+            db.query(EvaluationRun)
+            .filter(EvaluationRun.id == run_id)
+            .with_for_update()
+            .first()
+        )
+        if (
+            run is None
+            or run.status not in IN_FLIGHT_RUN_STATUSES
+            or not _grading_lost(run.eval_metadata, now)
+        ):
+            db.rollback()
+            continue
+        meta = dict(run.eval_metadata or {})
+        meta[TIMED_OUT_KEY] = True
+        meta[WORKER_LOST_KEY] = True
+        meta["error"] = LOST_RUN_MESSAGE
+        run.eval_metadata = meta
+        flag_modified(run, "eval_metadata")
+        run.status = "failed"
+        run.error_message = LOST_RUN_MESSAGE
+        run.completed_at = now
+        db.commit()
+        logger.error(
+            "[immediate-eval] run %s failed: started at %s on the %s lane and "
+            "never finished; its worker was lost",
+            run_id,
+            meta.get(GRADING_STARTED_KEY),
+            meta.get(LANE_KEY) or LANE_QUICK,
+        )
+        reaped.append(str(run_id))
+    return reaped
 
 
 def grading_lane(db, project_id, annotation_id, configs) -> tuple:
@@ -1537,12 +1676,15 @@ def ensure_immediate_evaluation_outcome(
     )
     if not cfgs:
         return EnsureOutcome(None, OUTCOME_NO_CONFIGS)
-    elig = eligible_metrics(cfgs)
-
-    # Already graded → never re-dispatch; surface the grading run.
+    # Already graded → never re-dispatch; surface the grading run. A partly
+    # graded answer whose last grading timed out grades only the configs
+    # still without a grade, and keeps its real scores.
     graded = graded_run_id(db, annotation.id, graded_metrics(cfgs))
     if graded is not None:
-        return EnsureOutcome(graded, OUTCOME_GRADED)
+        cfgs = timed_out_configs(db, project.id, annotation.id, cfgs)
+        if not cfgs:
+            return EnsureOutcome(graded, OUTCOME_GRADED)
+    elig = eligible_metrics(cfgs)
 
     # A run is already in flight for this annotation → attach to it.
     existing = existing_immediate_run(db, project.id, annotation)
@@ -1604,7 +1746,7 @@ def ensure_immediate_evaluation_outcome(
             RUBRIC_MISSING,
         )
         return EnsureOutcome(run_id, OUTCOME_BLOCKED)
-    if held:
+    if held and graded is None:
         graded = graded_run_id(db, annotation.id, graded_metrics(cfgs))
         if graded is not None:
             return EnsureOutcome(graded, OUTCOME_GRADED)

@@ -334,7 +334,7 @@ services:
       - --concurrency=${WORKER_CONCURRENCY:-2}
       - --prefetch-multiplier=1
       - -Q
-      - interactive,emails,maintenance,generation,evaluation,bulk,ocr,analysis,celery,default
+      - interactive,emails,maintenance,generation,slow_grading,evaluation,bulk,ocr,analysis,celery,default
     restart: unless-stopped
     depends_on:
       test-db:

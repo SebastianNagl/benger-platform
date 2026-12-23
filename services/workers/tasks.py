@@ -3731,7 +3731,12 @@ def run_single_sample_evaluation(
     )
 
 
-@app.task(name=SLOW_GRADING_TASK, bind=True)
+@app.task(
+    name=SLOW_GRADING_TASK,
+    bind=True,
+    acks_late=True,
+    reject_on_worker_lost=True,
+)
 def run_single_sample_evaluation_slow(
     self,
     evaluation_record_id: str,
@@ -3744,11 +3749,16 @@ def run_single_sample_evaluation_slow(
     organization_id: Optional[str] = None,
     user_id: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Grade one answer on submit on the slow lane: the evaluation queue
-    with its long limits (``celery_queues.SLOW_GRADING_TASK``), so a judge's
-    calls are bounded by the model's own request timeout (up to
+    """Grade one answer on submit on the slow lane: its own queue with the
+    evaluation queue's long limits (``celery_queues.SLOW_GRADING_TASK``), so
+    a judge's calls are bounded by the model's own request timeout (up to
     ``MAX_REQUEST_TIMEOUT_SECONDS``) and the longest streamed answer, not by
-    the quick lane's 390 s."""
+    the quick lane's 390 s.
+
+    ``acks_late``: a grading longer than a worker's shutdown grace comes
+    back after the worker is lost. A message whose run has finished
+    meanwhile (``immediate_eval_dispatch.reap_lost_immediate_runs`` failed
+    it, and the sweep grades the answer again) grades nothing."""
     return _run_single_sample_evaluation(
         evaluation_record_id=evaluation_record_id,
         project_id=project_id,
@@ -3853,8 +3863,9 @@ def _record_grading_timeout(
     only_if_rows_timed_out: bool = False,
 ) -> None:
     """Mark a finished grading that timed out (``eval_metadata.timed_out``)
-    and, when it left the answer without a grade, queue its regrade on the
-    slow lane (:func:`regrade_timed_out_grading`): at once after a quick-lane
+    and queue its regrade on the slow lane (:func:`regrade_timed_out_grading`),
+    which grades the configs still without a grade and nothing when there is
+    none (``immediate_eval_dispatch.timed_out_configs``): at once after a quick-lane
     timeout, after :data:`SLOW_LANE_REGRADE_DELAY_SECONDS` after a slow-lane
     one, so the retry runs well within the hour without waiting for the
     hourly sweep (which stays the backstop). ``only_if_rows_timed_out``: a
@@ -3876,7 +3887,7 @@ def _record_grading_timeout(
         run.eval_metadata = meta
         flag_modified(run, "eval_metadata")
         db.commit()
-        if run.status != "failed" or not annotation_id:
+        if not annotation_id:
             return
         delay = 0 if lane == LANE_QUICK else SLOW_LANE_REGRADE_DELAY_SECONDS
         _dispatch_task(
@@ -3915,8 +3926,9 @@ def regrade_timed_out_grading(
     """Grade an answer again after its grading timed out.
 
     ``ensure_immediate_evaluation_outcome`` sends it to the slow lane, since
-    its last grading timed out (``grading_lane``), and skips it when it was
-    graded or is in flight meanwhile. Nothing is dispatched once
+    its last grading timed out (``grading_lane``), grades only the configs
+    of a partly graded answer still without a grade, and skips it when it
+    was graded or is in flight meanwhile. Nothing is dispatched once
     ``SLOW_LANE_MAX_TIMEOUTS`` slow gradings of the answer timed out."""
     from immediate_eval_dispatch import (
         SLOW_LANE_MAX_TIMEOUTS,
@@ -3993,6 +4005,26 @@ def _run_single_sample_evaluation(
 
     db = SessionLocal()
     try:
+        if lane == "slow":
+            from immediate_eval_dispatch import IN_FLIGHT_RUN_STATUSES
+            from models import EvaluationRun
+
+            status = (
+                db.query(EvaluationRun.status)
+                .filter(EvaluationRun.id == evaluation_record_id)
+                .scalar()
+            )
+            if status is not None and status not in IN_FLIGHT_RUN_STATUSES:
+                logger.info(
+                    "[SingleSampleEval] run %s is %s already; nothing to grade",
+                    evaluation_record_id,
+                    status,
+                )
+                return {
+                    "status": "skipped",
+                    "reason": "run_finished",
+                    "evaluation_record_id": evaluation_record_id,
+                }
         if lane == "quick":
             handed_off = _hand_off_to_slow_lane(
                 db,
@@ -4064,8 +4096,10 @@ def _run_single_sample_evaluation(
         # here so the worker is robust whether or not it already exists. The
         # worker additionally stamps run_provenance (worker image tag, schema
         # snapshot) which the API can't know.
+        from immediate_eval_dispatch import GRADING_STARTED_KEY
         from sqlalchemy.orm.attributes import flag_modified
 
+        run_provenance[GRADING_STARTED_KEY] = datetime.now(timezone.utc).isoformat()
         dispatch_eval_id = evaluation_record_id
         configs_meta = [
             {
@@ -6498,8 +6532,13 @@ def sweep_missing_immediate_evals(self, min_age_minutes: int = 15):
 
     An annotation whose last grading timed out is retried on the slow lane
     (``immediate_eval_dispatch.grading_lane``), with the judge's own time
-    limits; once ``SLOW_LANE_MAX_TIMEOUTS`` gradings on the slow lane timed
-    out, it is left alone (``timed_out`` counts those).
+    limits, a partly graded one only for the configs still without a grade;
+    once ``SLOW_LANE_MAX_TIMEOUTS`` gradings on the slow lane timed out, it
+    is left alone (``timed_out`` counts those).
+
+    First it fails the gradings whose worker was lost
+    (``immediate_eval_dispatch.reap_lost_immediate_runs``, ``lost`` counts
+    them), so their answers are graded again in the same pass.
     """
     from datetime import datetime as _dt
     from datetime import timedelta, timezone
@@ -6512,6 +6551,7 @@ def sweep_missing_immediate_evals(self, min_age_minutes: int = 15):
         SWEEP_TRIGGER,
         ensure_immediate_evaluation_outcome,
         judge_key_missing_annotations,
+        reap_lost_immediate_runs,
         scan_ungraded,
         slow_lane_timeout_counts,
         sweep_attempt_counts,
@@ -6522,6 +6562,14 @@ def sweep_missing_immediate_evals(self, min_age_minutes: int = 15):
     cutoff = _dt.now(timezone.utc) - timedelta(minutes=min_age_minutes)
     scanned_projects = dispatched = blocked = capped = key_missing = timed_out = 0
     try:
+        lost_runs = reap_lost_immediate_runs(db)
+        for run_id in lost_runs:
+            try:
+                _finalize_judge_runs_by_rows(db, run_id)
+            except Exception:
+                db.rollback()
+                logger.exception(f"judge runs of lost immediate run {run_id} not settled")
+            _run_grading_finalize_hook(run_id, False)
         projects = (
             db.query(Project)
             .filter(
@@ -6567,8 +6615,9 @@ def sweep_missing_immediate_evals(self, min_age_minutes: int = 15):
                     db.rollback()
         logger.info(
             "sweep_missing_immediate_evals: projects_with_gaps=%d dispatched=%d "
-            "blocked=%d capped=%d key_missing=%d timed_out=%d",
+            "blocked=%d capped=%d key_missing=%d timed_out=%d lost=%d",
             scanned_projects, dispatched, blocked, capped, key_missing, timed_out,
+            len(lost_runs),
         )
         return {
             "status": "success",
@@ -6578,6 +6627,7 @@ def sweep_missing_immediate_evals(self, min_age_minutes: int = 15):
             "capped": capped,
             "key_missing": key_missing,
             "timed_out": timed_out,
+            "lost": len(lost_runs),
         }
     except Exception as exc:
         logger.error("sweep_missing_immediate_evals failed: %s", exc, exc_info=True)
