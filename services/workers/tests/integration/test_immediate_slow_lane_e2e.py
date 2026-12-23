@@ -316,7 +316,7 @@ def test_a_timed_out_grading_is_regraded_on_the_slow_lane_until_the_cap(
     # and the answer says why.
     tasks.regrade_timed_out_grading.run(**second.kwargs)
     assert len(_runs(db_conn, project.id)) == 3
-    assert ied.slow_lane_timeout_counts(db_conn, project.id, [annotation.id]) == {
+    assert ied.slow_lane_timeout_counts(db_conn, project.id, [annotation]) == {
         annotation.id: ied.SLOW_LANE_MAX_TIMEOUTS
     }
     assert tasks.regrade_timed_out_grading.run(**_regrades(dispatch)[-1].kwargs) == {

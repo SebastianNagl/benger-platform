@@ -459,6 +459,7 @@ def scan_ungraded(db, project, *, cutoff=None):
         }
     else:
         cfgs_by_task = {}
+    timed_out_ids = last_grading_timed_out_ids(db, project.id, anns)
     candidates, partials = [], []
     for a in anns:
         task_cfgs = cfgs_by_task.get(a.task_id, cfgs)
@@ -479,7 +480,7 @@ def scan_ungraded(db, project, *, cutoff=None):
             task = tasks_by_id.get(a.task_id)
             if task is not None:
                 candidates.append((a, task))
-        elif timed_out_configs(db, project.id, a.id, task_cfgs):
+        elif str(a.id) in timed_out_ids and ungraded_configs(db, a.id, task_cfgs):
             task = tasks_by_id.get(a.task_id)
             if task is not None:
                 candidates.append((a, task))
@@ -612,17 +613,21 @@ def slow_judge_models(db, configs) -> list:
     )
 
 
-def _finished_runs_meta(db, project_id, annotation_ids) -> list:
+def _finished_runs_meta(db, project_id, annotations) -> list:
     """``eval_metadata`` of the finished immediate runs of the annotations,
-    newest first. Blocked runs are left out: they never graded."""
-    ids = sorted({str(a) for a in annotation_ids})
+    newest first. Blocked runs are left out: they never graded. Keyed by
+    the submitters' ``created_by`` like :func:`existing_immediate_run`, so a
+    lookup for one answer reads that student's runs, not the project's."""
+    ids = sorted({str(a.id) for a in annotations})
     if not ids:
         return []
+    submitters = sorted({str(a.completed_by) for a in annotations})
     rows = (
         db.query(EvaluationRun.eval_metadata)
         .filter(
             EvaluationRun.project_id == str(project_id),
             EvaluationRun.model_id == "immediate",
+            EvaluationRun.created_by.in_(submitters),
             EvaluationRun.status.notin_(IN_FLIGHT_RUN_STATUSES),
             EvaluationRun.eval_metadata["annotation_id"].as_string().in_(ids),
         )
@@ -635,16 +640,24 @@ def _finished_runs_meta(db, project_id, annotation_ids) -> list:
     ]
 
 
-def last_grading_timed_out(db, project_id, annotation_id) -> bool:
+def last_grading_timed_out_ids(db, project_id, annotations) -> set:
+    """Ids of the annotations whose newest finished grading timed out, in
+    one query for all of them."""
+    newest: dict = {}
+    for meta in _finished_runs_meta(db, project_id, annotations):
+        newest.setdefault(str(meta.get("annotation_id") or ""), meta)
+    return {aid for aid, meta in newest.items() if meta.get(TIMED_OUT_KEY)}
+
+
+def last_grading_timed_out(db, project_id, annotation) -> bool:
     """Whether the newest finished grading of the answer timed out."""
-    metas = _finished_runs_meta(db, project_id, [annotation_id])
-    return bool(metas and metas[0].get(TIMED_OUT_KEY))
+    return str(annotation.id) in last_grading_timed_out_ids(db, project_id, [annotation])
 
 
-def slow_lane_timeout_counts(db, project_id, annotation_ids) -> dict:
+def slow_lane_timeout_counts(db, project_id, annotations) -> dict:
     """``{annotation_id: n}``: gradings on the slow lane that timed out."""
     counts: dict = {}
-    for meta in _finished_runs_meta(db, project_id, annotation_ids):
+    for meta in _finished_runs_meta(db, project_id, annotations):
         if meta.get(LANE_KEY) == LANE_SLOW and meta.get(TIMED_OUT_KEY):
             aid = str(meta.get("annotation_id") or "")
             counts[aid] = counts.get(aid, 0) + 1
@@ -680,14 +693,14 @@ def ungraded_configs(db, annotation_id, configs) -> list:
     ]
 
 
-def timed_out_configs(db, project_id, annotation_id, configs) -> list:
+def timed_out_configs(db, project_id, annotation, configs) -> list:
     """The configs of a partly graded answer to grade again because its last
     grading timed out: those still without a grade
     (:func:`ungraded_configs`). Empty when the last grading did not time
     out, so a config that failed for another reason is not retried."""
-    if not last_grading_timed_out(db, project_id, annotation_id):
+    if not last_grading_timed_out(db, project_id, annotation):
         return []
-    return ungraded_configs(db, annotation_id, configs)
+    return ungraded_configs(db, annotation.id, configs)
 
 
 #: ``eval_metadata`` key: when the worker started the grading (UTC, ISO).
@@ -779,7 +792,7 @@ def reap_lost_immediate_runs(db) -> list:
     return reaped
 
 
-def grading_lane(db, project_id, annotation_id, configs) -> tuple:
+def grading_lane(db, project_id, annotation, configs) -> tuple:
     """``(lane, reason)`` for a grading of the answer with ``configs``.
 
     The slow lane when a judge is a custom model whose request timeout does
@@ -789,7 +802,7 @@ def grading_lane(db, project_id, annotation_id, configs) -> tuple:
     slow = slow_judge_models(db, configs)
     if slow:
         return LANE_SLOW, {"slow_judge_models": slow}
-    if annotation_id is not None and last_grading_timed_out(db, project_id, annotation_id):
+    if annotation is not None and last_grading_timed_out(db, project_id, annotation):
         return LANE_SLOW, {"previous_timeout": True}
     return LANE_QUICK, None
 
@@ -1555,7 +1568,7 @@ def grading_retry_state(db, project, annotation) -> dict:
     if newest is not None and _key_missing_only(newest[0]):
         state["reason"] = JUDGE_KEY_MISSING
         return state
-    if slow_lane_timeout_counts(db, project.id, [annotation.id]).get(
+    if slow_lane_timeout_counts(db, project.id, [annotation]).get(
         str(annotation.id), 0
     ) >= SLOW_LANE_MAX_TIMEOUTS:
         state.update(state=RETRY_EXHAUSTED, reason=MODEL_TIMEOUT)
@@ -1681,7 +1694,7 @@ def ensure_immediate_evaluation_outcome(
     # still without a grade, and keeps its real scores.
     graded = graded_run_id(db, annotation.id, graded_metrics(cfgs))
     if graded is not None:
-        cfgs = timed_out_configs(db, project.id, annotation.id, cfgs)
+        cfgs = timed_out_configs(db, project.id, annotation, cfgs)
         if not cfgs:
             return EnsureOutcome(graded, OUTCOME_GRADED)
     elig = eligible_metrics(cfgs)
@@ -1777,7 +1790,7 @@ def ensure_immediate_evaluation_outcome(
     meta = _run_metadata(annotation, cfgs, trigger)
     if held:
         meta[HELD_CONFIGS_KEY] = held_configs_metadata(held)
-    lane, lane_reason = grading_lane(db, project.id, annotation.id, cfgs)
+    lane, lane_reason = grading_lane(db, project.id, annotation, cfgs)
     meta[LANE_KEY] = lane
     if lane_reason:
         meta[SLOW_LANE_REASON_KEY] = lane_reason

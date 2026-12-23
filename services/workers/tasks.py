@@ -3950,7 +3950,7 @@ def regrade_timed_out_grading(
         if project is None or task is None or annotation is None:
             return {"status": "skipped", "reason": "not_found"}
         if (
-            slow_lane_timeout_counts(db, project.id, [annotation.id]).get(
+            slow_lane_timeout_counts(db, project.id, [annotation]).get(
                 str(annotation.id), 0
             )
             >= SLOW_LANE_MAX_TIMEOUTS
@@ -6586,7 +6586,9 @@ def sweep_missing_immediate_evals(self, min_age_minutes: int = 15):
             attempts = sweep_attempt_counts(db, project.id)
             candidate_ids = [a.id for a, _t in candidates]
             no_key = judge_key_missing_annotations(db, project.id, candidate_ids)
-            slow_timeouts = slow_lane_timeout_counts(db, project.id, candidate_ids)
+            slow_timeouts = slow_lane_timeout_counts(
+                db, project.id, [a for a, _t in candidates]
+            )
             for annotation, task in candidates:
                 if str(annotation.id) in no_key:
                     key_missing += 1

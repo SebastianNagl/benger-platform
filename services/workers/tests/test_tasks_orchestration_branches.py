@@ -1169,7 +1169,7 @@ class TestSweepMissingImmediateEvals:
         assert result["timed_out"] == 1
         [call] = disp.ensure_immediate_evaluation_outcome.call_args_list
         assert call.args[3] is retried
-        disp.slow_lane_timeout_counts.assert_called_once_with(db, "p1", ["a0", "a1"])
+        disp.slow_lane_timeout_counts.assert_called_once_with(db, "p1", [given_up, retried])
 
     def test_lost_gradings_are_settled_before_the_scan(self):
         """A grading whose worker was lost is failed by the dispatch module;

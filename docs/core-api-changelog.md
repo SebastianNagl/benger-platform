@@ -3577,7 +3577,7 @@ and timed-out gradings and batch cells are retried.
     so a dispatcher that still sends the quick task (the overlay's
     `/immediate` endpoint) keeps working; calling the helpers below skips
     that hop.
-  - `immediate_eval_dispatch.grading_lane(db, project_id, annotation_id,
+  - `immediate_eval_dispatch.grading_lane(db, project_id, annotation,
     configs) -> (lane, reason)` and `grading_task(lane)`: the slow lane when a
     judge is a custom model whose `request_timeout_seconds` exceeds
     `quick_lane_call_seconds()`, or when the answer's last grading timed out.
@@ -3592,8 +3592,8 @@ and timed-out gradings and batch cells are retried.
     `grading_retry_state` then answers `exhausted` with reason
     `model_timeout`, and `retrying` with that reason while a retry is due.
     A partly graded answer whose last grading timed out grades again only
-    the configs still without a grade (`timed_out_configs`,
-    `ungraded_configs`), and `scan_ungraded` lists it as a candidate.
+    the configs still without a grade (`timed_out_configs(db, project_id,
+    annotation, configs)`, `ungraded_configs`), and `scan_ungraded` lists it as a candidate.
   - `immediate_eval_dispatch.reap_lost_immediate_runs(db)`, run by the
     hourly sweep first: an immediate run still in flight past its lane's hard
     limit plus five minutes since the worker stamped
