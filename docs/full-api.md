@@ -109,8 +109,8 @@ writes, annotations, models, runs, evaluations, results, exports and files.
 ## Example: register a model, generate, evaluate
 
 The steps a research team takes to benchmark its own model on an existing
-project. `$API` is the deployment's base URL, `$KEY` a personal key (or a
-CONTRIBUTOR or ORG_ADMIN organisation key) with the `full_access` preset.
+project. `$API` is the deployment's base URL, `$KEY` a personal key (or an
+ORG_ADMIN organisation key) with the `full_access` preset.
 
 ```bash
 API=https://api.what-a-benger.net   # the API host; what-a-benger.net/api/... works too

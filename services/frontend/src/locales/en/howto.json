@@ -187,7 +187,7 @@
         "[Users & organizations](/users-organizations) → *Organizations* → pick the organization → button **Groups**.",
         "**New group**: name (e.g. *Chair of Civil Law*) and description, then **Create group**. Only organization admins can create, rename, deactivate and delete groups.",
         "**Members** of a group: **Add member** from the existing organization members with their **role in the group** (default Annotator). The role can be changed per member in the list. New people are invited straight into the group (invitation with the *Group* and group role set).",
-        "**Restrict projects to a group**: when creating, under *Visibility → Organization* pick the **group** per organization (default *Whole organization*), later on the project page under *Project visibility*. Offered are the groups where you are contributor or admin; *Whole organization* only with the role contributor or admin in the organization.",
+        "**Restrict projects to a group**: when creating, under *Visibility → Organization* pick the **group** per organization (default *Whole organization*), later on the project page under *Project visibility*. Offered are the groups where you are admin; *Whole organization* only with the role admin in the organization.",
         "**Keys per group**: in the organization’s *API keys* dialog set the **scope** to the group. Group projects use the group key first, else the organization’s."
       ],
       "tips": [

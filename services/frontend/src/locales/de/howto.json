@@ -203,7 +203,7 @@
         "[Benutzer & Organisationen](/users-organizations) → *Organisationen* → Organisation wählen → Button **Gruppen**.",
         "**Neue Gruppe**: Name (z.B. *Lehrstuhl für Zivilrecht*) und Beschreibung, dann **Gruppe erstellen**. Nur Organisationsadmins können Gruppen anlegen, umbenennen, deaktivieren und löschen.",
         "**Mitglieder** einer Gruppe: **Mitglied hinzufügen** aus den bestehenden Organisationsmitgliedern mit der **Rolle in der Gruppe** (Vorgabe Annotator). Die Rolle lässt sich je Mitglied in der Liste ändern. Neue Personen lädst du direkt in die Gruppe ein (Einladung mit gesetzter *Gruppe* und Rolle in der Gruppe).",
-        "**Projekte auf eine Gruppe beschränken**: Beim Anlegen unter *Sichtbarkeit → Organisation* je Organisation die **Gruppe** wählen (Vorgabe *Gesamte Organisation*), später auf der Projektseite unter *Projekt-Sichtbarkeit*. Angeboten werden die Gruppen, in denen du Mitwirkender oder Admin bist; *Gesamte Organisation* nur mit der Rolle Mitwirkender oder Admin in der Organisation.",
+        "**Projekte auf eine Gruppe beschränken**: Beim Anlegen unter *Sichtbarkeit → Organisation* je Organisation die **Gruppe** wählen (Vorgabe *Gesamte Organisation*), später auf der Projektseite unter *Projekt-Sichtbarkeit*. Angeboten werden die Gruppen, in denen du Admin bist; *Gesamte Organisation* nur mit der Rolle Admin in der Organisation.",
         "**Schlüssel je Gruppe**: Im Dialog *API-Schlüssel* der Organisation den **Geltungsbereich** auf die Gruppe stellen. Gruppenprojekte nutzen zuerst den Gruppenschlüssel, sonst den der Organisation."
       ],
       "tips": [
