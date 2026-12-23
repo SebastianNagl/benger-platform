@@ -1152,6 +1152,8 @@ describe('ProjectDataTab', () => {
         screen.queryByTitle(/annotationTab\.buttons\.export/i),
       ).not.toBeInTheDocument()
       expect(screen.queryByTitle('annotation.editTaskData')).toBeNull()
+      // Without bulk actions there is nothing to select rows for.
+      expect(screen.queryByTestId('header-checkbox')).toBeNull()
     })
 
     it('should open import modal', async () => {

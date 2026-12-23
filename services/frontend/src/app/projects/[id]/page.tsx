@@ -2877,6 +2877,15 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
                 dirty={projectSettingsBuffer.dirty}
                 saving={projectSettingsBuffer.saving}
               >
+                {/* Every setting below is for the project's admins; others
+              read why the card is empty, as on the other config cards. */}
+                {!canEditProject() && (
+                  <div className="py-6 text-center">
+                    <p className="text-sm text-zinc-500 dark:text-zinc-400">
+                      {getReadOnlyMessage(t('project.settings.title'))}
+                    </p>
+                  </div>
+                )}
                 {/* Project type (exam / deck / generic) — the flag the student
               surfaces key discovery off. Student-created projects keep it
               locked (server-enforced too). */}
@@ -3325,13 +3334,18 @@ function ProjectDetailPageContent({ params }: ProjectDetailPageProps) {
                 <p className="mb-3 text-sm text-zinc-500 dark:text-zinc-400">
                   {t('project.recentActivity.noTasks')}
                 </p>
-                <Button
-                  onClick={() => router.push(`/projects/${projectId}?tab=data`)}
-                  variant="outline"
-                  className="text-sm"
-                >
-                  {t('project.recentActivity.importData')}
-                </Button>
+                {/* Importing is for the project's admins. */}
+                {canEditProject() && (
+                  <Button
+                    onClick={() =>
+                      router.push(`/projects/${projectId}?tab=data`)
+                    }
+                    variant="outline"
+                    className="text-sm"
+                  >
+                    {t('project.recentActivity.importData')}
+                  </Button>
+                )}
               </div>
             ) : (
               <div className="space-y-3">

@@ -705,12 +705,16 @@ export function ProjectDataTab({ projectId }: ProjectDataTabProps) {
   const taskSchedules = useFeatureFlag(TASK_SCHEDULES)
   // The column settings may still hold the schedule column (a reset puts
   // every default column back); it is never shown while the flag is off.
+  // The row checkboxes only feed the bulk actions, so they go with them.
+  const canSelectRows = !isDeletedProject && canExportData
   const shownColumns = useMemo(
     () =>
-      taskSchedules
-        ? columns
-        : columns.filter((c) => c.id !== SCHEDULE_COLUMN_ID),
-    [columns, taskSchedules],
+      columns.filter(
+        (c) =>
+          (taskSchedules || c.id !== SCHEDULE_COLUMN_ID) &&
+          (canSelectRows || c.id !== 'select'),
+      ),
+    [columns, taskSchedules, canSelectRows],
   )
 
   // Track if initial columns have been set
@@ -981,7 +985,7 @@ export function ProjectDataTab({ projectId }: ProjectDataTabProps) {
                 </span>
               </Button>
 
-              {!isDeletedProject && canExportData && (
+              {canSelectRows && (
                 <BulkActions
                   selectedCount={selectedTasks.size}
                   selectedTaskIds={Array.from(selectedTasks).map((id) =>

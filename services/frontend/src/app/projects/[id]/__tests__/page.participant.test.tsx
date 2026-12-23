@@ -494,6 +494,7 @@ describe('ProjectDetailPage — participant tier', () => {
       korrektur_enabled: true,
       organizations: [{ id: 'org-1', name: 'LMU' }],
       created_by: 'someone-else',
+      task_count: 0,
     })
     const params = Promise.resolve({ id: 'test-project-123' })
     render(<ProjectDetailPage params={params} />)
@@ -511,6 +512,10 @@ describe('ProjectDetailPage — participant tier', () => {
     expect((await screen.findByTestId('project-header-icon')).tagName).toBe(
       'SPAN',
     )
+    // Importing is for admins: no import shortcut on the activity card.
+    expect(
+      screen.queryByText('project.recentActivity.importData'),
+    ).not.toBeInTheDocument()
     expect(
       screen.queryByTestId('participant-card-stub'),
     ).not.toBeInTheDocument()
@@ -524,6 +529,7 @@ describe('ProjectDetailPage — participant tier', () => {
       can_administer: true,
       organizations: [{ id: 'org-1', name: 'LMU' }],
       created_by: 'someone-else',
+      task_count: 0,
     })
     const params = Promise.resolve({ id: 'test-project-123' })
     render(<ProjectDetailPage params={params} />)
@@ -531,6 +537,9 @@ describe('ProjectDetailPage — participant tier', () => {
     expect((await screen.findByTestId('project-header-icon')).tagName).toBe(
       'BUTTON',
     )
+    expect(
+      screen.getByText('project.recentActivity.importData'),
+    ).toBeInTheDocument()
   })
 
   it('private mode: an ANNOTATOR participant per the API gets neither, whatever the global role', async () => {
