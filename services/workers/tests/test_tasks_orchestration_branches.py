@@ -941,7 +941,8 @@ class TestEvaluateLLMJudgeSingleMultidim:
 
 
 def _patch_dispatch_module(
-    scan_side=None, ensure_side=None, attempts_side=None, key_missing_side=None
+    scan_side=None, ensure_side=None, attempts_side=None, key_missing_side=None,
+    slow_timeouts_side=None,
 ):
     """Inject a fake `immediate_eval_dispatch` module so the sweep's local
     import resolves without the real (DB-heavy) scan/dispatch machinery.
@@ -957,6 +958,10 @@ def _patch_dispatch_module(
     fake.sweep_attempt_counts = MagicMock(side_effect=attempts_side or (lambda *_a: {}))
     fake.judge_key_missing_annotations = MagicMock(
         side_effect=key_missing_side or (lambda *_a: set())
+    )
+    fake.SLOW_LANE_MAX_TIMEOUTS = 2
+    fake.slow_lane_timeout_counts = MagicMock(
+        side_effect=slow_timeouts_side or (lambda *_a: {})
     )
     return patch.dict(sys.modules, {"immediate_eval_dispatch": fake})
 
@@ -995,6 +1000,7 @@ class TestSweepMissingImmediateEvals:
             "blocked": 0,
             "capped": 0,
             "key_missing": 0,
+            "timed_out": 0,
         }
         assert disp.ensure_immediate_evaluation_outcome.call_count == 2
         # Every dispatch is stamped with the sweep trigger for the audit trail.
@@ -1029,6 +1035,7 @@ class TestSweepMissingImmediateEvals:
             "blocked": 1,
             "capped": 0,
             "key_missing": 0,
+            "timed_out": 0,
         }
         db.rollback.assert_not_called()
 
@@ -1059,6 +1066,7 @@ class TestSweepMissingImmediateEvals:
             "blocked": 0,
             "capped": 0,
             "key_missing": 0,
+            "timed_out": 0,
         }
         db.rollback.assert_called_once()
         db.close.assert_called_once()
@@ -1090,6 +1098,7 @@ class TestSweepMissingImmediateEvals:
             "blocked": 0,
             "capped": 2,
             "key_missing": 0,
+            "timed_out": 0,
         }
         [call] = disp.ensure_immediate_evaluation_outcome.call_args_list
         assert call.args[3] is fresh
@@ -1123,10 +1132,38 @@ class TestSweepMissingImmediateEvals:
             "blocked": 0,
             "capped": 0,
             "key_missing": 1,
+            "timed_out": 0,
         }
         [call] = disp.ensure_immediate_evaluation_outcome.call_args_list
         assert call.args[3] is fresh
         disp.judge_key_missing_annotations.assert_called_once_with(db, "p1", ["a0", "a1"])
+
+    def test_annotations_past_the_slow_lane_timeout_cap_are_not_dispatched(self):
+        """An annotation whose gradings timed out on the slow lane
+        SLOW_LANE_MAX_TIMEOUTS times is left alone and counted as timed_out;
+        one with fewer is retried (on the slow lane, by the dispatch)."""
+        db = MagicMock()
+        project = MagicMock(id="p1")
+        db.query.return_value.filter.return_value.all.return_value = [project]
+        given_up, retried = MagicMock(id="a0"), MagicMock(id="a1")
+        anns = [(given_up, MagicMock()), (retried, MagicMock())]
+
+        with _patch_dispatch_module(
+            scan_side=lambda *_a, **_k: (anns, []),
+            slow_timeouts_side=lambda _db, _pid, _ids: {"a0": 2, "a1": 1},
+        ):
+            disp = sys.modules["immediate_eval_dispatch"]
+            disp.ensure_immediate_evaluation_outcome.side_effect = [
+                _outcome("run-new", "dispatched"),
+            ]
+            with patch.object(tasks_module, "SessionLocal", MagicMock(return_value=db)):
+                result = sweep_missing_immediate_evals()
+
+        assert result["dispatched"] == 1
+        assert result["timed_out"] == 1
+        [call] = disp.ensure_immediate_evaluation_outcome.call_args_list
+        assert call.args[3] is retried
+        disp.slow_lane_timeout_counts.assert_called_once_with(db, "p1", ["a0", "a1"])
 
     def test_attempts_are_not_counted_for_a_clean_project(self):
         """No candidates → no attempt lookup (one query saved per project)."""

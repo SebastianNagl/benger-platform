@@ -411,6 +411,12 @@ async def get_project_evaluation_results(
                     "failures_by_reason": (evaluation.eval_metadata or {}).get(
                         "failures_by_reason"
                     ),
+                    # Cells retried after their judge calls timed out
+                    # (tasks._retry_cell_after_timeout): cells, pending,
+                    # recovered, failed.
+                    "timeout_retries": (evaluation.eval_metadata or {}).get(
+                        "timeout_retries"
+                    ),
                     # Judge gradings that saw no case facts although the task
                     # had a facts-like field (shared/case_facts.py).
                     "gradings_without_facts": (evaluation.eval_metadata or {}).get(

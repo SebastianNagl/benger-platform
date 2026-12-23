@@ -76,10 +76,14 @@ from .base_service import (
     derive_refusal,
     derive_truncated,
 )
-from .call_deadline import (  # noqa: F401 (MAX_STREAM_SECONDS, MIN_CALL_SECONDS re-exported)
+from .call_deadline import (  # noqa: F401 (re-exported: MAX_STREAM_SECONDS, MIN_CALL_SECONDS and the request timeout bounds)
+    DEFAULT_REQUEST_TIMEOUT_SECONDS,
+    MAX_REQUEST_TIMEOUT_SECONDS,
     MAX_STREAM_SECONDS,
     MIN_CALL_SECONDS,
+    MIN_REQUEST_TIMEOUT_SECONDS,
     CallTimeoutError,
+    custom_model_request_timeout,
     stream_time_limits,
     stream_timeout_message,
 )
@@ -116,12 +120,6 @@ _REASONING_PARAMS = frozenset(
         "enable_thinking",
     }
 )
-
-
-#: Seconds a custom endpoint may stay silent when the model row sets no
-#: ``request_timeout_seconds``: before the first byte of the answer and
-#: between two streamed chunks. A model that streams is not limited by it.
-DEFAULT_REQUEST_TIMEOUT_SECONDS = 300
 
 
 class CustomModelTimeoutError(CallTimeoutError):
@@ -196,26 +194,6 @@ async def _read_event_stream(
         done = _handle(buffer.strip()[5:].strip())
 
     return stream.result(done)
-
-
-#: Bounds of ``llm_models.request_timeout_seconds``. The upper bound stays
-#: below the generation job's 1,800 s Celery soft limit, which has to cover
-#: the request plus the job's own work around it.
-MIN_REQUEST_TIMEOUT_SECONDS = 30
-MAX_REQUEST_TIMEOUT_SECONDS = 1500
-
-
-def custom_model_request_timeout(model: Any) -> int:
-    """The per-attempt HTTP timeout for a custom model row, in seconds.
-
-    The row's ``request_timeout_seconds`` when it is an integer in range
-    (the API validates it on write; a value out of range is clamped here
-    rather than trusted), else the default.
-    """
-    value = getattr(model, "request_timeout_seconds", None)
-    if not isinstance(value, int) or isinstance(value, bool):
-        return DEFAULT_REQUEST_TIMEOUT_SECONDS
-    return max(MIN_REQUEST_TIMEOUT_SECONDS, min(MAX_REQUEST_TIMEOUT_SECONDS, value))
 
 
 class OpenAICompatibleService(BaseAIService):

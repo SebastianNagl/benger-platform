@@ -98,6 +98,13 @@ MODEL_FREE_QUEUES = frozenset({EMAILS, MAINTENANCE})
 #: metrics (until core 2.118). Its task only closes a hand-off still queued
 #: from before (``tasks.close_retired_heavy_lane``).
 HEAVY_LANE_TASK = "tasks.run_single_sample_heavy_metrics"
+#: A grading on submit whose judge may need longer than the quick lane's
+#: budget (``tasks.run_single_sample_evaluation``, 420 s soft): a custom
+#: model whose request timeout exceeds that budget, or an answer whose last
+#: grading timed out. Same task body, on the evaluation queue with its long
+#: limits, so the judge's calls are bounded by the model's own limits
+#: (``immediate_eval_dispatch.grading_task_for``).
+SLOW_GRADING_TASK = "tasks.run_single_sample_evaluation_slow"
 
 TASK_QUEUES: dict[str, str] = {
     # --- interactive: a human is waiting on the result right now ---
@@ -107,6 +114,9 @@ TASK_QUEUES: dict[str, str] = {
     # the sheet is confirmed: a short fan-out of run_single_sample_evaluation
     # dispatches while the students wait for their grade.
     "tasks.dispatch_waiting_gradings": INTERACTIVE,
+    # An answer whose grading timed out on the quick lane, graded again on
+    # the slow lane: one dispatch, seconds.
+    "tasks.regrade_timed_out_grading": INTERACTIVE,
     # --- emails: rate-limited, own pool ---
     "emails.send_invitation": EMAILS,
     "emails.send_bulk_invitations": EMAILS,
@@ -141,6 +151,9 @@ TASK_QUEUES: dict[str, str] = {
     # Closes a semantic hand-off of a grading on submit queued before core
     # 2.118, where the old messages wait.
     HEAVY_LANE_TASK: EVALUATION,
+    # A grading on submit by a slow model: the queue's long limits
+    # (QUEUE_TIME_LIMITS[EVALUATION]) instead of the quick 420 s.
+    SLOW_GRADING_TASK: EVALUATION,
     # --- bulk: long single jobs. NOT on `aux` -- two concurrent exports would
     # block invitation mail, which is the same starvation just relocated.
     "tasks.export_project": BULK,
@@ -230,6 +243,7 @@ TASK_TIME_LIMIT_OVERRIDES: dict[str, tuple[int, int]] = {
 # limit".
 TASK_TIME_LIMIT_NAMES: dict[str, str] = {
     "tasks.run_single_sample_evaluation": "the on-submit time limit",
+    SLOW_GRADING_TASK: "the time limit of a slow on-submit grading",
 }
 
 

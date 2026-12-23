@@ -340,3 +340,29 @@ def test_account_link_confirmation_is_a_platform_email_task():
     name = "emails.send_account_link_confirmation"
     assert name in app.tasks
     assert celery_queues.route_task(name) == {"queue": celery_queues.EMAILS}
+
+
+def test_slow_grading_runs_on_the_evaluation_queue_with_its_long_limits():
+    """A grading on submit by a slow model (core 2.137) keeps the grading
+    body but leaves the quick lane: the evaluation queue and its limits, so
+    a judge's calls follow the model's own request timeout, not 390 s."""
+    import tasks  # noqa: F401
+
+    from worker_celery import app
+
+    slow = celery_queues.SLOW_GRADING_TASK
+    assert slow in app.tasks
+    assert celery_queues.queue_for(slow) == celery_queues.EVALUATION
+    assert celery_queues.time_limits_for(slow) == celery_queues.QUEUE_TIME_LIMITS[
+        celery_queues.EVALUATION
+    ]
+    assert celery_queues.time_limits_for("tasks.run_single_sample_evaluation") == (420, 480)
+    assert celery_queues.TASK_TIME_LIMIT_NAMES[slow] != celery_queues.TASK_TIME_LIMIT_NAMES[
+        "tasks.run_single_sample_evaluation"
+    ]
+
+
+def test_the_timeout_regrade_is_a_quick_interactive_dispatch():
+    """The regrade after a timed-out grading only dispatches; it waits behind
+    no bulk work."""
+    assert celery_queues.queue_for("tasks.regrade_timed_out_grading") == celery_queues.INTERACTIVE

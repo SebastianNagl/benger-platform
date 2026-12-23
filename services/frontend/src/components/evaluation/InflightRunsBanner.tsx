@@ -23,6 +23,7 @@ import { useToast } from '@/components/shared/Toast'
 import { useI18n } from '@/contexts/I18nContext'
 import { useConfirm } from '@/hooks/useDialogs'
 import { apiClient } from '@/lib/api/client'
+import type { TimeoutRetries } from '@/lib/api/evaluations'
 import {
   ArrowPathIcon,
   PauseIcon,
@@ -41,6 +42,8 @@ type EvaluationLike = {
   /** The run's cells; null before it dispatched. */
   cells_total?: number | null
   failures_by_reason?: Record<string, number> | null
+  /** Cells retried after their judge calls timed out. */
+  timeout_retries?: TimeoutRetries | null
 }
 
 export interface InflightRunsBannerProps {
@@ -216,6 +219,17 @@ export function InflightRunsBanner({
   const shownFailures = failureBuckets.slice(0, MAX_FAILURE_BADGES)
   const hiddenFailureCount = failureBuckets.length - shownFailures.length
 
+  // Cells whose judge calls ran into the model's time limit: while their
+  // retry is pending, say so; on the failed run, how the retries ended.
+  const retryingAfterTimeout = inflight.reduce(
+    (sum, e) => sum + (e.timeout_retries?.pending ?? 0),
+    0,
+  )
+  const failedRunRetries =
+    latestFailed && (latestFailed.timeout_retries?.cells ?? 0) > 0
+      ? latestFailed.timeout_retries
+      : null
+
   const lifecycleButtonClass =
     'inline-flex items-center gap-1 rounded border border-amber-400 px-2 py-0.5 text-amber-800 hover:bg-amber-100 disabled:opacity-50 dark:border-amber-600 dark:text-amber-100 dark:hover:bg-amber-800/30'
 
@@ -341,6 +355,27 @@ export function InflightRunsBanner({
         <ul className="mt-2 space-y-1.5">
           {(latestFailed ? [latestFailed] : inflight).map(renderRow)}
         </ul>
+        {retryingAfterTimeout > 0 && (
+          <p
+            className="mt-2 text-xs text-amber-900 dark:text-amber-100"
+            data-testid="eval-timeout-retrying"
+          >
+            {t('evaluation.inflight.timeoutRetrying', {
+              count: retryingAfterTimeout,
+            } as any)}
+          </p>
+        )}
+        {failedRunRetries && (
+          <p
+            className="mt-2 text-xs text-amber-900 dark:text-amber-100"
+            data-testid="eval-timeout-retried"
+          >
+            {t('evaluation.inflight.timeoutRetried', {
+              cells: failedRunRetries.cells,
+              recovered: failedRunRetries.recovered,
+            } as any)}
+          </p>
+        )}
         {shownFailures.length > 0 && (
           <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-amber-900 dark:text-amber-100">
             <span className="opacity-70">

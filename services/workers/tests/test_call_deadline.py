@@ -171,3 +171,80 @@ def test_the_retry_decorator_survives_a_reset_from_another_context():
     with pytest.raises(StopIteration) as done:
         contextvars.copy_context().run(coro.send, None)  # reset there
     assert done.value.value == "answer"
+
+
+class TestSlowGradingDeadline:
+    """A grading on submit by a slow model runs as ``SLOW_GRADING_TASK``:
+    its judge calls are bounded by the model's own request timeout and the
+    longest streamed answer, not by the quick lane's 390 s."""
+
+    @staticmethod
+    def _limits_under(task_name, model_timeout):
+        import celery_queues
+        from worker_celery import _reset_call_deadline, _set_call_deadline
+
+        task = _task(soft=celery_queues.time_limits_for(task_name)[0])
+        task.name = task_name
+        _set_call_deadline(task_id=f"slow-{task_name}", task=task)
+        try:
+            return call_deadline.stream_time_limits(model_timeout, "Custom model")
+        finally:
+            _reset_call_deadline(task_id=f"slow-{task_name}")
+
+    def test_the_quick_lane_cuts_a_slow_model_at_390_s(self):
+        silence, total = self._limits_under("tasks.run_single_sample_evaluation", 900)
+        assert 389 < total <= 390
+        assert silence == total
+
+    @pytest.mark.parametrize("model_timeout", [400, 900, call_deadline.MAX_REQUEST_TIMEOUT_SECONDS])
+    def test_the_slow_lane_follows_the_models_own_timeout(self, model_timeout):
+        import celery_queues
+
+        silence, total = self._limits_under(celery_queues.SLOW_GRADING_TASK, model_timeout)
+        assert silence == model_timeout
+        assert total == call_deadline.MAX_STREAM_SECONDS
+
+    def test_the_slow_lane_names_its_limit(self):
+        import celery_queues
+        from worker_celery import _reset_call_deadline, _set_call_deadline
+
+        task = _task(soft=3300)
+        task.name = celery_queues.SLOW_GRADING_TASK
+        _set_call_deadline(task_id="slow-name", task=task)
+        try:
+            assert call_deadline.deadline_limit_name() == (
+                "the time limit of a slow on-submit grading"
+            )
+        finally:
+            _reset_call_deadline(task_id="slow-name")
+
+
+@pytest.mark.parametrize(
+    "error_type,message,expected",
+    [
+        ("timeout", None, True),
+        (None, "Custom model call timed out: the endpoint sent nothing within 300 s", True),
+        (None, "Read timeout on endpoint", True),
+        ("rate_limit", "429 after a timeout", False),
+        (None, "provider error 503", False),
+        (None, None, False),
+    ],
+)
+def test_a_recorded_timeout_is_recognised(error_type, message, expected):
+    assert call_deadline.is_timeout_error(error_type, message) is expected
+
+
+@pytest.mark.parametrize(
+    "value,expected",
+    [(None, 300), (900, 900), (5, 30), (99999, 1500), (True, 300), ("900", 300)],
+)
+def test_the_request_timeout_of_a_model_row(value, expected):
+    """Moved next to the deadline so the dispatch reads it without the
+    provider SDKs; the client module still exports it."""
+    from ai_services import openai_compatible_service
+
+    row = SimpleNamespace(request_timeout_seconds=value)
+    assert call_deadline.custom_model_request_timeout(row) == expected
+    assert openai_compatible_service.custom_model_request_timeout is (
+        call_deadline.custom_model_request_timeout
+    )

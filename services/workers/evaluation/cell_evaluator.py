@@ -109,6 +109,40 @@ _SKIPS_WITH_ROW = frozenset({SKIP_MISSING_REFERENCE, SKIP_NO_JUDGE_RUN, SKIP_VAL
 _SKIP_TEXT_MAX = 300
 
 
+def _task_retries(task) -> int:
+    """How often Celery retried this cell task (``task.request.retries``)."""
+    retries = getattr(getattr(task, "request", None), "retries", 0)
+    return retries if isinstance(retries, int) and not isinstance(retries, bool) else 0
+
+
+def _retry_filter(retry_pairs):
+    """``(pairs, field_keys)`` a timeout retry is limited to, as sets of
+    ``(judge_run_id, field_key)`` and of field keys; ``(None, None)`` on a
+    cell's first attempt, which runs everything."""
+    if retry_pairs is None:
+        return None, None
+    pairs = {(str(jr), str(fk)) for jr, fk in retry_pairs}
+    return pairs, {fk for _jr, fk in pairs}
+
+
+def _timed_out_pairs(rows) -> List[List[str]]:
+    """``[judge_run_id, field_key]`` of the cell's rows whose judge call ran
+    out of time (``call_deadline.is_timeout_error``): what a timeout retry of
+    the cell grades again."""
+    from ai_services.call_deadline import is_timeout_error
+
+    pairs: List[List[str]] = []
+    for row in rows:
+        if row.get("passed") is True or not row.get("judge_run_id"):
+            continue
+        if not is_timeout_error(row.get("error_type"), row.get("error_message")):
+            continue
+        pair = [str(row["judge_run_id"]), str(row.get("field_name"))]
+        if pair not in pairs:
+            pairs.append(pair)
+    return pairs
+
+
 def _note_skip(skips, kind, config_id, metric, field_key, message, ground_truth=None, prediction=None):
     skips.append({
         "kind": kind,
@@ -516,6 +550,7 @@ def evaluate_generation_cell_impl(
     already_evaluated_field_keys: Optional[List[str]] = None,
     *,
     regrade: bool = False,
+    retry_pairs: Optional[List[List[str]]] = None,
 ) -> Dict[str, Any]:
     """Per-(task, generation) sub-task dispatched by the eval orchestrator.
 
@@ -586,7 +621,7 @@ def evaluate_generation_cell_impl(
         # Poison-cell guard: cap broker-level redeliveries via Redis
         # counter so a deterministic-OOM cell doesn't loop forever.
         attempts = _record_cell_attempt(evaluation_id, f"gen:{generation_id}")
-        if attempts > _CELL_ATTEMPT_LIMIT:
+        if attempts > _CELL_ATTEMPT_LIMIT + _task_retries(self):
             logger.error(
                 f"evaluate_generation_cell: poison cell — gen {generation_id} "
                 f"hit attempt #{attempts} for eval {evaluation_id}; bailing"
@@ -661,6 +696,9 @@ def evaluate_generation_cell_impl(
             _normalize_field_key(fk, is_annotation=False)
             for fk in (already_evaluated_field_keys or [])
         }
+        # A retry after judge timeouts (tasks._retry_cell_after_timeout)
+        # calls only the judges that timed out; the cell's other rows stand.
+        _retry_pairs, _retry_field_keys = _retry_filter(retry_pairs)
 
         # Local accumulators (returned to caller via counter bump at end).
         sample_results: List[Dict[str, Any]] = []
@@ -719,6 +757,8 @@ def evaluate_generation_cell_impl(
                             skips, SKIP_ALREADY_GRADED, config_id, metric, field_key,
                             f"{field_key} was already graded by an earlier run",
                         )
+                        continue
+                    if _retry_field_keys is not None and field_key not in _retry_field_keys:
                         continue
 
                     # Ground truth extraction.
@@ -920,6 +960,8 @@ def evaluate_generation_cell_impl(
                                 jr_id = jr_entry["judge_run_id"]
                                 jr_judge_model = jr_entry["judge_model_id"]
                                 jr_run_index = jr_entry["run_index"]
+                                if _retry_pairs is not None and (str(jr_id), field_key) not in _retry_pairs:
+                                    continue
 
                                 if jr_evaluator is None:
                                     not_initialized = _judge_init_message(
@@ -1274,7 +1316,7 @@ def evaluate_generation_cell_impl(
         # — defense against the `acks_late=True` double-bump path.
         # Every row records the grading scheme it was graded on
         # (grading_basis); a model generation's row never becomes a draft.
-        if not sample_results:
+        if not sample_results and _retry_pairs is None:
             sample_results.extend(_rows_for_unproduced_cell(
                 new_id=lambda: str(_gen_uuid.uuid4()),
                 evaluation_id=evaluation_id,
@@ -1339,6 +1381,7 @@ def evaluate_generation_cell_impl(
             "samples_added": n_inserted,
             "samples_passed": n_passed,
             "samples_failed": n_failed,
+            "timed_out_pairs": _timed_out_pairs(sample_results),
         }
     except Exception as e:
         logger.error(
@@ -1387,6 +1430,7 @@ def evaluate_annotation_cell_impl(
     already_evaluated_field_keys: Optional[List[str]] = None,
     *,
     regrade: bool = False,
+    retry_pairs: Optional[List[List[str]]] = None,
 ) -> Dict[str, Any]:
     """Per-(task, annotation) sub-task dispatched by the eval orchestrator.
 
@@ -1443,7 +1487,7 @@ def evaluate_annotation_cell_impl(
 
         # Poison-cell guard — mirror of evaluate_generation_cell.
         attempts = _record_cell_attempt(evaluation_id, f"ann:{annotation_id}")
-        if attempts > _CELL_ATTEMPT_LIMIT:
+        if attempts > _CELL_ATTEMPT_LIMIT + _task_retries(self):
             logger.error(
                 f"evaluate_annotation_cell: poison cell — ann {annotation_id} "
                 f"hit attempt #{attempts} for eval {evaluation_id}; bailing"
@@ -1494,6 +1538,9 @@ def evaluate_annotation_cell_impl(
             _normalize_field_key(fk, is_annotation=True)
             for fk in (already_evaluated_field_keys or [])
         }
+        # A retry after judge timeouts (tasks._retry_cell_after_timeout)
+        # calls only the judges that timed out; the cell's other rows stand.
+        _retry_pairs, _retry_field_keys = _retry_filter(retry_pairs)
 
         sample_results: List[Dict[str, Any]] = []
         skips: List[Dict[str, Any]] = []
@@ -1572,6 +1619,8 @@ def evaluate_annotation_cell_impl(
                                 skips, SKIP_ALREADY_GRADED, config_id, metric, field_key,
                                 f"{field_key} was already graded by an earlier run",
                             )
+                            continue
+                        if _retry_field_keys is not None and field_key not in _retry_field_keys:
                             continue
 
                         gt_key = (task.id, ref_field)
@@ -1719,6 +1768,8 @@ def evaluate_annotation_cell_impl(
                                     jr_id = jr_entry["judge_run_id"]
                                     jr_judge_model = jr_entry["judge_model_id"]
                                     jr_run_index = jr_entry["run_index"]
+                                    if _retry_pairs is not None and (str(jr_id), field_key) not in _retry_pairs:
+                                        continue
 
                                     if jr_evaluator is None:
                                         not_initialized = _judge_init_message(
@@ -2057,7 +2108,7 @@ def evaluate_annotation_cell_impl(
                             local_samples_evaluated += 1
                             local_samples_failed += 1
 
-        if not sample_results:
+        if not sample_results and _retry_pairs is None:
             sample_results.extend(_rows_for_unproduced_cell(
                 new_id=lambda: str(_ann_uuid.uuid4()),
                 evaluation_id=evaluation_id,
@@ -2123,6 +2174,7 @@ def evaluate_annotation_cell_impl(
             "samples_added": n_inserted,
             "samples_passed": n_passed,
             "samples_failed": n_failed,
+            "timed_out_pairs": _timed_out_pairs(sample_results),
         }
     except Exception as e:
         logger.error(

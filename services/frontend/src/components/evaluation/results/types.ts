@@ -10,6 +10,8 @@
  * `useResultsData` hook, and the `ResultsModal`.
  */
 
+import type { TimeoutRetries } from '@/lib/api/evaluations'
+
 /** Statistics data structure from computeStatistics API */
 export interface StatisticsData {
   by_model?: Record<
@@ -66,6 +68,9 @@ export interface SampleEvaluationResult {
   /** Judge gradings that saw no case facts although the task had a
    * facts-like field (eval_metadata.gradings_without_facts). */
   gradings_without_facts?: number
+  /** Cells retried after their judge calls timed out
+   * (eval_metadata.timeout_retries). */
+  timeout_retries?: TimeoutRetries | null
   evaluation_configs: Array<{
     id: string
     metric: string

@@ -2112,6 +2112,17 @@ export function EvaluationResults({
                       })}
                     </span>
                   )}
+                  {(evaluation.timeout_retries?.cells ?? 0) > 0 && (
+                    <span
+                      className="text-zinc-500 dark:text-zinc-400"
+                      data-testid="run-timeout-retried"
+                    >
+                      {t('evaluation.inflight.timeoutRetried', {
+                        cells: evaluation.timeout_retries?.cells,
+                        recovered: evaluation.timeout_retries?.recovered,
+                      })}
+                    </span>
+                  )}
                 </div>
                 <span className="text-zinc-500 dark:text-zinc-400">
                   ID: {evaluation.evaluation_id.slice(0, 8)}...

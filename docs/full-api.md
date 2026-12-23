@@ -188,6 +188,15 @@ another try, so the job fails within minutes with the timeout as its reason.
 An endpoint that ignores `stream` and answers in one piece still works, but
 then has to deliver the whole answer within this limit.
 
+When the model grades answers on submit and this limit is above 390 s (what
+the quick on-submit job leaves its calls), the grading runs as a long job
+with this limit instead, so its result may arrive a few minutes later. A
+grading that still times out is graded again on the long job (at once after
+the quick job, ten minutes later after a long one) until two gradings on the
+long job have timed out; in a batch evaluation, a cell whose judge call timed out is retried
+twice (after one and after five minutes), and the run lists those cells
+(`timeout_retries` in the results above).
+
 A thinking model served by vLLM or SGLang (such as Qwen) can have its thinking
 switched off for every call by declaring
 `"default_config": {"reasoning_config": {"parameter": "enable_thinking", "type": "select", "values": ["off", "on"], "default": "off"}}`:

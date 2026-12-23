@@ -3561,3 +3561,39 @@ restarting API.
     slot is filled. `AccessWindowFields` takes `timeLimitSeconds` and
     `strictTimer`; `TaskScheduleProjectDefaults` carries
     `strict_timer_enabled`. `Annotation.submitted_late` in the frontend types.
+
+2.137 (2026-12-23): a grading on submit by a slow model runs on the slow lane,
+and timed-out gradings and batch cells are retried.
+  - `celery_queues.SLOW_GRADING_TASK` (`tasks.run_single_sample_evaluation_slow`,
+    queue `evaluation`, its 3300/3600 s limits): the same grading body as
+    `tasks.run_single_sample_evaluation`, so a judge's calls follow the
+    model's own request timeout (up to `MAX_REQUEST_TIMEOUT_SECONDS`) and the
+    longest streamed answer instead of the quick lane's 390 s. The quick task
+    hands a grading the quick lane cannot hold to it under the same run id,
+    so a dispatcher that still sends the quick task (the overlay's
+    `/immediate` endpoint) keeps working; calling the helpers below skips
+    that hop.
+  - `immediate_eval_dispatch.grading_lane(db, project_id, annotation_id,
+    configs) -> (lane, reason)` and `grading_task(lane)`: the slow lane when a
+    judge is a custom model whose `request_timeout_seconds` exceeds
+    `quick_lane_call_seconds()`, or when the answer's last grading timed out.
+    `ensure_immediate_evaluation_outcome` dispatches on it and stamps
+    `eval_metadata.lane` (`quick` / `slow`) and `slow_lane_reason`.
+  - `eval_metadata.timed_out` on a finished grading that ran into a time
+    limit. `tasks.regrade_timed_out_grading` (queue `interactive`, trigger
+    `timeout_retry`) grades the answer again on the slow lane: at once after a
+    quick-lane timeout, ten minutes after a slow-lane one. The hourly sweep
+    retries on the slow lane too and stops once `SLOW_LANE_MAX_TIMEOUTS` (2)
+    slow gradings of the answer timed out (`slow_lane_timeout_counts`).
+    `grading_retry_state` then answers `exhausted` with reason
+    `model_timeout`, and `retrying` with that reason while a retry is due.
+  - Batch cells (`tasks.evaluate_generation_cell` / `evaluate_annotation_cell`)
+    retry the judge calls that timed out, after 60 s and then 300 s, with the
+    new keyword `retry_pairs`; the run counts them in
+    `eval_metadata.timeout_retries` (`cells`, `pending`, `recovered`,
+    `failed`), which `GET /api/evaluations/run/results/project/{project_id}` returns as
+    `timeout_retries`.
+  - `ai_services.call_deadline` now holds `custom_model_request_timeout`, its
+    bounds (`DEFAULT_`/`MIN_`/`MAX_REQUEST_TIMEOUT_SECONDS`, still importable
+    from `openai_compatible_service`) and `is_timeout_error(error_type,
+    message)`.
