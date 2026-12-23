@@ -62,6 +62,7 @@ import {
   CommandLineIcon,
   DocumentMagnifyingGlassIcon,
   EnvelopeIcon,
+  IdentificationIcon,
   KeyIcon,
   PencilIcon,
   PlusIcon,
@@ -166,6 +167,7 @@ export function OrganizationsTab() {
   const [showOcrModelPanel, setShowOcrModelPanel] = useState(false)
   const [showToolProvidersPanel, setShowToolProvidersPanel] = useState(false)
   const [showJurisdictionModal, setShowJurisdictionModal] = useState(false)
+  const [showRealNamesModal, setShowRealNamesModal] = useState(false)
   const [isEditingOrg, setIsEditingOrg] = useState(false)
 
   // Form states
@@ -1237,6 +1239,22 @@ export function OrganizationsTab() {
                       )}
                     </Menu.Item>
                   )}
+                  {canManageOrg && (
+                    <Menu.Item>
+                      {({ active }) => (
+                        <button
+                          className={`${
+                            active ? 'bg-zinc-100 dark:bg-zinc-800' : ''
+                          } group flex w-full items-center gap-2 rounded-md px-3 py-2 text-sm text-zinc-900 dark:text-white`}
+                          onClick={() => setShowRealNamesModal(true)}
+                          data-testid="org-real-names-button"
+                        >
+                          <IdentificationIcon className="h-4 w-4 text-zinc-500 dark:text-zinc-400" />
+                          {t('admin.organizations.realNames.menuLabel')}
+                        </button>
+                      )}
+                    </Menu.Item>
+                  )}
                   {showOcrModelMenuItem && (
                     <Menu.Item>
                       {({ active }) => (
@@ -1425,13 +1443,6 @@ export function OrganizationsTab() {
               </div>
             </div>
           </Card>
-
-          {/* Real names for admins (org admins and superadmins) */}
-          {canManageOrg && (
-            <Card>
-              <OrgRealNamesSetting organizationId={selectedOrganization.id} />
-            </Card>
-          )}
 
           {/* Members Section */}
           <Card>
@@ -1821,6 +1832,15 @@ export function OrganizationsTab() {
                 )
                 await refreshOrganizations()
               }}
+            />
+          )}
+
+          {/* Real names for admins (org admins and superadmins) */}
+          {selectedOrganization && canManageOrg && (
+            <OrgRealNamesSetting
+              organizationId={selectedOrganization.id}
+              open={showRealNamesModal}
+              onOpenChange={setShowRealNamesModal}
             />
           )}
 

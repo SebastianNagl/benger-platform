@@ -14,6 +14,8 @@
 
 import { useEffect, useState } from 'react'
 
+import { Dialog } from '@/components/shared/Dialog'
+import { LoadingSpinner } from '@/components/shared/LoadingSpinner'
 import { useToast } from '@/components/shared/Toast'
 import { ToggleSwitch } from '@/components/shared/ToggleSwitch'
 import { useI18n } from '@/contexts/I18nContext'
@@ -110,16 +112,13 @@ function EventLine({ event }: { event: OrganizationSettingEvent }) {
 }
 
 /**
- * The organization's switch (org admins and superadmins) and the history
- * of every real-name switch of the organization and its groups.
+ * The organization's switch and the history of every real-name switch of
+ * the organization and its groups. Loads afresh each time it mounts.
  */
-export function OrgRealNamesSetting({
-  organizationId,
-}: {
-  organizationId: string
-}) {
+function OrgRealNamesPanel({ organizationId }: { organizationId: string }) {
   const { t } = useI18n()
-  const [enabled, setEnabled] = useState<boolean | null>(null)
+  // undefined while loading, null when the setting could not be read.
+  const [enabled, setEnabled] = useState<boolean | null | undefined>(undefined)
   const [events, setEvents] = useState<OrganizationSettingEvent[]>([])
   const [showHistory, setShowHistory] = useState(false)
 
@@ -147,10 +146,26 @@ export function OrgRealNamesSetting({
     }
   }, [organizationId])
 
-  if (enabled === null) return null
+  if (enabled === undefined) {
+    return (
+      <div className="flex justify-center py-4">
+        <LoadingSpinner size="small" />
+      </div>
+    )
+  }
+  if (enabled === null) {
+    return (
+      <p
+        className="text-sm text-zinc-500 dark:text-zinc-400"
+        data-testid="org-real-names-load-failed"
+      >
+        {t(`${KEY}.loadFailed`)}
+      </p>
+    )
+  }
 
   return (
-    <div className="space-y-3 p-4" data-testid="org-real-names">
+    <div className="space-y-3" data-testid="org-real-names">
       <RealNamesSwitch
         enabled={enabled}
         help={t(`${KEY}.orgHelp`)}
@@ -190,6 +205,33 @@ export function OrgRealNamesSetting({
           ))}
       </div>
     </div>
+  )
+}
+
+/**
+ * The organization's switch in a dialog, opened from the organization's
+ * "Mehr" menu (org admins and superadmins). The dialog mounts its content
+ * only while it is shown, so every opening loads the current state.
+ */
+export function OrgRealNamesSetting({
+  organizationId,
+  open,
+  onOpenChange,
+}: {
+  organizationId: string
+  open: boolean
+  onOpenChange: (open: boolean) => void
+}) {
+  const { t } = useI18n()
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title={t(`${KEY}.menuLabel`)}
+      className="max-w-lg"
+    >
+      <OrgRealNamesPanel organizationId={organizationId} />
+    </Dialog>
   )
 }
 
