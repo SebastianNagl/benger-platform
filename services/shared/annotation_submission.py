@@ -108,12 +108,15 @@ def persist_submission(
     fields: Dict[str, Any],
     was_cancelled: bool = False,
     auto_submitted: Optional[bool] = None,
+    submitted_late: Optional[bool] = None,
 ):
     """Store ``fields`` as ``user_id``'s submission for ``task``; commits.
 
     ``fields`` holds :data:`SUBMISSION_FIELDS` (missing keys are None).
     ``auto_submitted`` None keeps the historic behaviour (copied from
     ``fields`` on an update only); True/False sets it on new and updated rows.
+    ``submitted_late`` (the late mark, core 2.135) None leaves it as it is
+    (false on a new row); True/False sets it on new and updated rows.
     Returns the stored row (new, or the existing active one updated in place).
     Raises :class:`MaximumAnnotationsReached`.
     """
@@ -154,6 +157,8 @@ def persist_submission(
             if auto_submitted is not None
             else bool(fields.get("auto_submitted") or False)
         )
+        if submitted_late is not None:
+            target.submitted_late = bool(submitted_late)
 
     if existing is not None:
         row = existing
@@ -176,6 +181,7 @@ def persist_submission(
         )
         if auto_submitted is not None:
             row.auto_submitted = bool(auto_submitted)
+        row.submitted_late = bool(submitted_late)
 
     if existing is None and not was_cancelled and _has_result(result):
         count = (

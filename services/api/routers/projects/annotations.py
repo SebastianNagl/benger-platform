@@ -71,9 +71,17 @@ def create_annotation(
     # effective window is open; editors (owner / admin / contributor) are
     # exempt. No-op without a window. Guards manual submits AND client-present
     # auto-submits (both land here); the server-side timer worker is gated
-    # separately.
+    # separately. After the window closed an overlay may still let this
+    # caller hand in (a running exam timer session); it marks the
+    # submission late. Only this create path has that seam.
     if project is not None:
-        enforce_task_write_window(db, current_user, project, task)
+        enforce_task_write_window(
+            db,
+            current_user,
+            project,
+            task,
+            allow_late=lambda: _late_submission_allowed(db, task, current_user.id),
+        )
         # Safe Exam Browser: client submits (manual and client auto-submit)
         # must come from SEB; the server-side timer worker never lands here.
         enforce_seb(db, current_user, project, request, tier=tier)
@@ -94,6 +102,15 @@ async def _annotation_task(db: AsyncSession, annotation) -> Optional[Task]:
     return (
         await db.execute(select(Task).where(Task.id == annotation.task_id))
     ).scalar_one_or_none()
+
+
+def _late_submission_allowed(db: Session, task: Task, user_id: str) -> bool:
+    """The ``allows_late_submission`` hook for a submit after the window."""
+    from extension_activation import use_context
+    from extensions import allows_late_submission
+
+    with use_context(project_id=task.project_id):
+        return allows_late_submission(db, task.id, user_id, task.project_id)
 
 
 def _run_before_annotation_write(

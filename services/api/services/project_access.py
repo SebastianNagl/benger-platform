@@ -2757,13 +2757,24 @@ async def enforce_task_read_window_async(
     raise refusal
 
 
-def enforce_task_write_window(db: Session, user, project, task) -> None:
-    """:func:`enforce_project_write_window` for one task's effective window."""
+def enforce_task_write_window(
+    db: Session, user, project, task, *, allow_late=None
+) -> None:
+    """:func:`enforce_project_write_window` for one task's effective window.
+
+    ``allow_late`` (core 2.135): a callable asked only when the window has
+    closed (never while it is upcoming) and the caller is no window editor;
+    True lets the write through (the late hand-in of a submit, see
+    ``extensions.allows_late_submission``).
+    """
     if task_writes_allowed(project, task):
         return
     if _is_window_editor(db, user, project):
         return
-    raise _task_window_403(project, task, task_window_state(project, task))
+    state = task_window_state(project, task)
+    if state == "closed" and allow_late is not None and allow_late():
+        return
+    raise _task_window_403(project, task, state)
 
 
 async def enforce_task_write_window_async(db: AsyncSession, user, project, task) -> None:

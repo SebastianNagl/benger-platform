@@ -791,6 +791,12 @@ class Annotation(Base):
     auto_submitted = Column(
         Boolean, default=False, nullable=False
     )  # Timer-expired auto-submit (Issue #1205)
+    # Handed in after the task's access window closed, which an overlay may
+    # allow (extensions.allows_late_submission; migration 201). Set by the
+    # overlay, never by the platform; created_at is when it was handed in.
+    submitted_late = Column(
+        Boolean, default=False, server_default="false", nullable=False
+    )
     # Enhanced timing (Issue #1208)
     active_duration_ms = Column(BigInteger, nullable=True)  # Time tab was visible
     focused_duration_ms = Column(BigInteger, nullable=True)  # Time with user interaction
