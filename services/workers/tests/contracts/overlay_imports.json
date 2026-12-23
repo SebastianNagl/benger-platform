@@ -1,5 +1,5 @@
 {
-  "generated_from": "018c679b9ec267e686c5546732275c5c93e4d8eb",
+  "generated_from": "79b7d7fbdcfd49339379b0a50c0fef47739c85ae",
   "api_shared": [
     {
       "module": "account_activation",
@@ -106,7 +106,6 @@
       "importers": [
         "benger_extended/lti/billing.py",
         "benger_extended/ocr_availability.py",
-        "benger_extended/rubric_key_check.py",
         "benger_extended/workers/judge_resolution.py",
         "benger_extended/workers/ocr_tasks.py"
       ]
@@ -196,34 +195,9 @@
       ]
     },
     {
-      "module": "app.core.authorization",
-      "name": "Permission",
-      "importers": [
-        "benger_extended/api/routers/bewertungsbogen.py",
-        "benger_extended/rubric_tier/ports.py"
-      ]
-    },
-    {
-      "module": "app.core.authorization",
-      "name": "auth_service",
-      "importers": [
-        "benger_extended/api/routers/bewertungsbogen.py",
-        "benger_extended/rubric_tier/ports.py"
-      ]
-    },
-    {
-      "module": "app_version",
-      "name": "app_version",
-      "importers": [
-        "benger_extended/rubric_jobs.py",
-        "benger_extended/rubric_review.py"
-      ]
-    },
-    {
       "module": "auth_module",
       "name": "require_user",
       "importers": [
-        "benger_extended/api/routers/bewertungsbogen.py",
         "benger_extended/api/routers/billing.py",
         "benger_extended/api/routers/exam_tool_links.py",
         "benger_extended/api/routers/exam_tool_providers.py",
@@ -247,10 +221,6 @@
         "benger_extended/api/routers/lti.py",
         "benger_extended/api/routers/marketplace.py",
         "benger_extended/api/routers/reviews.py",
-        "benger_extended/api/routers/rubric_delta.py",
-        "benger_extended/api/routers/rubric_print.py",
-        "benger_extended/api/routers/rubric_readiness.py",
-        "benger_extended/api/routers/rubric_review.py",
         "benger_extended/api/routers/seb.py",
         "benger_extended/api/routers/student_decks.py",
         "benger_extended/api/routers/student_exams.py",
@@ -352,17 +322,14 @@
       "module": "celery_client",
       "name": "get_celery_app",
       "importers": [
-        "benger_extended/api/routers/bewertungsbogen.py",
         "benger_extended/api/routers/flashcards.py",
-        "benger_extended/api/routers/synthetic.py",
-        "benger_extended/rubric_jobs.py"
+        "benger_extended/api/routers/synthetic.py"
       ]
     },
     {
       "module": "celery_client",
       "name": "send_task_safe",
       "importers": [
-        "benger_extended/api/routers/bewertungsbogen.py",
         "benger_extended/api/routers/exam_tool_links.py",
         "benger_extended/api/routers/exam_tool_providers.py",
         "benger_extended/api/routers/exam_tools.py",
@@ -375,13 +342,6 @@
         "benger_extended/lti/grade_sync.py",
         "benger_extended/lti/identity.py",
         "benger_extended/lti/provisioning.py"
-      ]
-    },
-    {
-      "module": "celery_queues",
-      "name": "time_limits_for",
-      "importers": [
-        "benger_extended/rubric_jobs.py"
       ]
     },
     {
@@ -432,15 +392,13 @@
       "module": "custom_model_key_resolution",
       "name": "invokable_org_custom_model_ids_async",
       "importers": [
-        "benger_extended/api/routers/falloesung_judge_keys.py",
-        "benger_extended/api/routers/rubric_review.py"
+        "benger_extended/api/routers/falloesung_judge_keys.py"
       ]
     },
     {
       "module": "database",
       "name": "SessionLocal",
       "importers": [
-        "benger_extended/api/routers/bewertungsbogen.py",
         "benger_extended/api/routers/falloesung_judge_keys.py",
         "benger_extended/api/routers/flashcards.py",
         "benger_extended/api/routers/synthetic.py",
@@ -450,8 +408,6 @@
         "benger_extended/lti/grade_enqueue.py",
         "benger_extended/lti/grade_sync.py",
         "benger_extended/maintenance/seed_vertretbar_org.py",
-        "benger_extended/rubric_jobs.py",
-        "benger_extended/rubric_key_check.py",
         "benger_extended/rubric_ports.py"
       ]
     },
@@ -460,15 +416,13 @@
       "name": "engine",
       "importers": [
         "benger_extended/maintenance/free_judge_backfill.py",
-        "benger_extended/maintenance/lti_korrektur_backfill.py",
-        "benger_extended/maintenance/rubric_reconstruction_check.py"
+        "benger_extended/maintenance/lti_korrektur_backfill.py"
       ]
     },
     {
       "module": "database",
       "name": "get_async_db",
       "importers": [
-        "benger_extended/api/routers/bewertungsbogen.py",
         "benger_extended/api/routers/exam_tool_links.py",
         "benger_extended/api/routers/exam_tool_providers.py",
         "benger_extended/api/routers/exam_tools.py",
@@ -476,9 +430,6 @@
         "benger_extended/api/routers/flashcards.py",
         "benger_extended/api/routers/grading_feedback.py",
         "benger_extended/api/routers/live_activity.py",
-        "benger_extended/api/routers/rubric_delta.py",
-        "benger_extended/api/routers/rubric_readiness.py",
-        "benger_extended/api/routers/rubric_review.py",
         "benger_extended/api/routers/seb.py",
         "benger_extended/api/routers/student_decks.py",
         "benger_extended/api/routers/student_exams.py",
@@ -490,7 +441,6 @@
       "module": "database",
       "name": "get_db",
       "importers": [
-        "benger_extended/api/routers/bewertungsbogen.py",
         "benger_extended/api/routers/billing.py",
         "benger_extended/api/routers/feedback_review.py",
         "benger_extended/api/routers/grading_files.py",
@@ -507,7 +457,6 @@
         "benger_extended/api/routers/lti_pending.py",
         "benger_extended/api/routers/marketplace.py",
         "benger_extended/api/routers/reviews.py",
-        "benger_extended/api/routers/rubric_print.py",
         "benger_extended/api/routers/submission_uploads.py",
         "benger_extended/api/routers/timer.py"
       ]
@@ -526,7 +475,6 @@
       "module": "eval_field_classification",
       "name": "bare_field_name",
       "importers": [
-        "benger_extended/api/routers/bewertungsbogen.py",
         "benger_extended/api/routers/immediate_evaluation.py",
         "benger_extended/korrektur_grading.py"
       ]
@@ -554,24 +502,10 @@
     },
     {
       "module": "extension_activation",
-      "name": "GATED",
-      "importers": [
-        "benger_extended/rubric_tier/ports.py"
-      ]
-    },
-    {
-      "module": "extension_activation",
       "name": "flag_active",
       "importers": [
         "benger_extended/workers/feedback_judge.py",
         "benger_extended/workers/margin_notes.py"
-      ]
-    },
-    {
-      "module": "extension_activation",
-      "name": "package_active",
-      "importers": [
-        "benger_extended/rubric_tier/ports.py"
       ]
     },
     {
@@ -854,13 +788,6 @@
     },
     {
       "module": "grade_scale_history",
-      "name": "apply_grade_scale_write",
-      "importers": [
-        "benger_extended/api/routers/bewertungsbogen.py"
-      ]
-    },
-    {
-      "module": "grade_scale_history",
       "name": "carry_grade_scale_history",
       "importers": [
         "benger_extended/api/routers/student_exams.py"
@@ -870,22 +797,7 @@
       "module": "grade_scale_history",
       "name": "grade_scale_changed",
       "importers": [
-        "benger_extended/api/routers/bewertungsbogen.py",
         "benger_extended/api/routers/student_exams.py"
-      ]
-    },
-    {
-      "module": "grading_basis",
-      "name": "is_human_method",
-      "importers": [
-        "benger_extended/sheet_penalties.py"
-      ]
-    },
-    {
-      "module": "grading_basis",
-      "name": "project_release_mode",
-      "importers": [
-        "benger_extended/sheet_penalties.py"
       ]
     },
     {
@@ -927,6 +839,27 @@
     {
       "module": "immediate_eval_dispatch",
       "name": "HELD_CONFIGS_KEY",
+      "importers": [
+        "benger_extended/api/routers/immediate_evaluation.py"
+      ]
+    },
+    {
+      "module": "immediate_eval_dispatch",
+      "name": "LANE_KEY",
+      "importers": [
+        "benger_extended/api/routers/immediate_evaluation.py"
+      ]
+    },
+    {
+      "module": "immediate_eval_dispatch",
+      "name": "LANE_QUICK",
+      "importers": [
+        "benger_extended/api/routers/immediate_evaluation.py"
+      ]
+    },
+    {
+      "module": "immediate_eval_dispatch",
+      "name": "SLOW_LANE_REASON_KEY",
       "importers": [
         "benger_extended/api/routers/immediate_evaluation.py"
       ]
@@ -977,9 +910,23 @@
     },
     {
       "module": "immediate_eval_dispatch",
+      "name": "grading_lane",
+      "importers": [
+        "benger_extended/api/routers/immediate_evaluation.py"
+      ]
+    },
+    {
+      "module": "immediate_eval_dispatch",
       "name": "grading_retry_state",
       "importers": [
         "benger_extended/api/routers/student_exams.py"
+      ]
+    },
+    {
+      "module": "immediate_eval_dispatch",
+      "name": "grading_task",
+      "importers": [
+        "benger_extended/api/routers/immediate_evaluation.py"
       ]
     },
     {
@@ -1060,13 +1007,6 @@
       ]
     },
     {
-      "module": "lms_name_masking",
-      "name": "NameVisibility",
-      "importers": [
-        "benger_extended/rubric_tier/ports.py"
-      ]
-    },
-    {
       "module": "mailer.notification_links",
       "name": "is_submission_notice_type",
       "importers": [
@@ -1098,25 +1038,9 @@
     },
     {
       "module": "model_availability",
-      "name": "inactive_models_message",
-      "importers": [
-        "benger_extended/api/routers/bewertungsbogen.py",
-        "benger_extended/workers/__init__.py"
-      ]
-    },
-    {
-      "module": "model_availability",
       "name": "inactive_official_model_ids",
       "importers": [
-        "benger_extended/workers/__init__.py",
         "benger_extended/workers/judge_call.py"
-      ]
-    },
-    {
-      "module": "model_availability",
-      "name": "inactive_official_model_ids_async",
-      "importers": [
-        "benger_extended/api/routers/bewertungsbogen.py"
       ]
     },
     {
@@ -1141,8 +1065,7 @@
       "module": "model_defaults",
       "name": "RUBRIC_JUDGE_MAX_TOKENS",
       "importers": [
-        "benger_extended/student_creation.py",
-        "benger_extended/workers/bewertungsbogen_tasks.py"
+        "benger_extended/student_creation.py"
       ]
     },
     {
@@ -1229,13 +1152,8 @@
       "name": "LLMModel",
       "importers": [
         "benger_extended/api/routers/korrektur_grades.py",
-        "benger_extended/api/routers/rubric_print.py",
         "benger_extended/api/routers/synthetic.py",
         "benger_extended/ocr_availability.py",
-        "benger_extended/rubric_jobs.py",
-        "benger_extended/rubric_judge_name.py",
-        "benger_extended/rubric_key_check.py",
-        "benger_extended/workers/bewertungsbogen_tasks.py",
         "benger_extended/workers/judge_resolution.py",
         "benger_extended/workers/ocr_tasks.py",
         "benger_extended/workers/synthetic_tasks.py"
@@ -1597,7 +1515,6 @@
         "benger_extended/maintenance/seed_vertretbar_org.py",
         "benger_extended/marketplace/service.py",
         "benger_extended/rubric_ports.py",
-        "benger_extended/rubric_tier/ports.py",
         "benger_extended/uploads/people.py",
         "benger_extended/uploads/scope.py",
         "benger_extended/workers/lti_grade_push.py"
@@ -1778,13 +1695,6 @@
       ]
     },
     {
-      "module": "org_resolution",
-      "name": "resolve_dispatch_org_for_project_async",
-      "importers": [
-        "benger_extended/api/routers/bewertungsbogen.py"
-      ]
-    },
-    {
       "module": "page_documents",
       "name": "PageDocumentError",
       "importers": [
@@ -1889,6 +1799,7 @@
       "importers": [
         "benger_extended/api/hooks.py",
         "benger_extended/api/routers/timer.py",
+        "benger_extended/late_submission.py",
         "benger_extended/ocr_submission.py",
         "benger_extended/withdrawal.py",
         "benger_extended/workers/auto_submit_timer.py"
@@ -2007,7 +1918,6 @@
       "importers": [
         "benger_extended/api/grade_headline.py",
         "benger_extended/api/hooks.py",
-        "benger_extended/api/routers/bewertungsbogen.py",
         "benger_extended/api/routers/billing.py",
         "benger_extended/api/routers/exam_tools.py",
         "benger_extended/api/routers/falloesung_judge_keys.py",
@@ -2023,9 +1933,6 @@
         "benger_extended/api/routers/live_activity.py",
         "benger_extended/api/routers/lti.py",
         "benger_extended/api/routers/reviews.py",
-        "benger_extended/api/routers/rubric_delta.py",
-        "benger_extended/api/routers/rubric_print.py",
-        "benger_extended/api/routers/rubric_review.py",
         "benger_extended/api/routers/seb.py",
         "benger_extended/api/routers/student_decks.py",
         "benger_extended/api/routers/student_exams.py",
@@ -2055,7 +1962,6 @@
         "benger_extended/uploads/files.py",
         "benger_extended/uploads/scope.py",
         "benger_extended/workers/auto_submit_timer.py",
-        "benger_extended/workers/bewertungsbogen_tasks.py",
         "benger_extended/workers/falloesung_tasks.py",
         "benger_extended/workers/lti_grade_push.py",
         "benger_extended/workers/ocr_tasks.py"
@@ -2101,15 +2007,6 @@
     },
     {
       "module": "project_models",
-      "name": "RubricGenerationJob",
-      "importers": [
-        "benger_extended/api/routers/bewertungsbogen.py",
-        "benger_extended/api/routers/rubric_delta.py",
-        "benger_extended/rubric_jobs.py"
-      ]
-    },
-    {
-      "module": "project_models",
       "name": "SkippedTask",
       "importers": [
         "benger_extended/api/routers/seb.py"
@@ -2144,7 +2041,6 @@
         "benger_extended/api/grade_headline.py",
         "benger_extended/api/hooks.py",
         "benger_extended/api/key_routes.py",
-        "benger_extended/api/routers/bewertungsbogen.py",
         "benger_extended/api/routers/exam_tools.py",
         "benger_extended/api/routers/feedback_review.py",
         "benger_extended/api/routers/flashcards.py",
@@ -2158,8 +2054,6 @@
         "benger_extended/api/routers/live_activity.py",
         "benger_extended/api/routers/lti.py",
         "benger_extended/api/routers/reviews.py",
-        "benger_extended/api/routers/rubric_print.py",
-        "benger_extended/api/routers/rubric_review.py",
         "benger_extended/api/routers/seb.py",
         "benger_extended/api/routers/student_decks.py",
         "benger_extended/api/routers/student_exams.py",
@@ -2185,14 +2079,12 @@
         "benger_extended/lti/teacher_access.py",
         "benger_extended/ocr_submission.py",
         "benger_extended/peer_grading.py",
-        "benger_extended/rubric_jobs.py",
         "benger_extended/student_creation.py",
         "benger_extended/student_discovery.py",
         "benger_extended/task_schedule.py",
         "benger_extended/uploads/files.py",
         "benger_extended/uploads/scope.py",
         "benger_extended/workers/auto_submit_timer.py",
-        "benger_extended/workers/bewertungsbogen_tasks.py",
         "benger_extended/workers/flashcard_tasks.py",
         "benger_extended/workers/lti_grade_push.py",
         "benger_extended/workers/ocr_tasks.py"
@@ -2229,29 +2121,14 @@
       "module": "project_models",
       "name": "TaskRubric",
       "importers": [
-        "benger_extended/api/routers/bewertungsbogen.py",
         "benger_extended/api/routers/feedback_review.py",
         "benger_extended/api/routers/immediate_evaluation.py",
         "benger_extended/api/routers/korrektur.py",
         "benger_extended/api/routers/korrektur_grades.py",
-        "benger_extended/api/routers/rubric_delta.py",
-        "benger_extended/api/routers/rubric_print.py",
-        "benger_extended/api/routers/rubric_review.py",
         "benger_extended/api/routers/student_exams.py",
         "benger_extended/exam_readiness.py",
         "benger_extended/korrektur_basis.py",
-        "benger_extended/lti/exam_gate.py",
-        "benger_extended/rubric_jobs.py",
-        "benger_extended/workers/__init__.py",
-        "benger_extended/workers/bewertungsbogen_tasks.py"
-      ]
-    },
-    {
-      "module": "project_models",
-      "name": "TaskRubricReviewEvent",
-      "importers": [
-        "benger_extended/api/routers/rubric_delta.py",
-        "benger_extended/api/routers/rubric_review.py"
+        "benger_extended/lti/exam_gate.py"
       ]
     },
     {
@@ -2285,14 +2162,6 @@
       "name": "attach_ocr_job_to_user",
       "importers": [
         "benger_extended/api/routers/submission_uploads.py"
-      ]
-    },
-    {
-      "module": "project_models",
-      "name": "project_is_deleted",
-      "importers": [
-        "benger_extended/api/routers/bewertungsbogen.py",
-        "benger_extended/api/routers/rubric_print.py"
       ]
     },
     {
@@ -2359,13 +2228,6 @@
       "name": "effective_window",
       "importers": [
         "benger_extended/task_schedule.py"
-      ]
-    },
-    {
-      "module": "project_window",
-      "name": "project_task_started_sql",
-      "importers": [
-        "benger_extended/api/routers/student_exams.py"
       ]
     },
     {
@@ -2497,8 +2359,7 @@
       "module": "real_name_access",
       "name": "resolve",
       "importers": [
-        "benger_extended/lti/name_visibility.py",
-        "benger_extended/rubric_tier/ports.py"
+        "benger_extended/lti/name_visibility.py"
       ]
     },
     {
@@ -2519,7 +2380,7 @@
         "benger_extended/lti/identity.py",
         "benger_extended/lti/oidc.py",
         "benger_extended/lti/pending.py",
-        "benger_extended/rubric_key_check.py"
+        "benger_extended/workers/synthetic_jobs.py"
       ]
     },
     {
@@ -2589,13 +2450,6 @@
       ]
     },
     {
-      "module": "rubric_generation_jobs",
-      "name": "serialize_rubric_generation_job",
-      "importers": [
-        "benger_extended/rubric_jobs.py"
-      ]
-    },
-    {
       "module": "rubric_judge_prompts",
       "name": "requirement_judge_prompts",
       "importers": [
@@ -2606,16 +2460,14 @@
       "module": "rubric_penalties",
       "name": "PenaltyApplicationError",
       "importers": [
-        "benger_extended/score_review.py",
-        "benger_extended/sheet_penalties.py"
+        "benger_extended/score_review.py"
       ]
     },
     {
       "module": "rubric_penalties",
       "name": "apply_penalties",
       "importers": [
-        "benger_extended/score_review.py",
-        "benger_extended/sheet_penalties.py"
+        "benger_extended/score_review.py"
       ]
     },
     {
@@ -2628,25 +2480,9 @@
     },
     {
       "module": "rubric_penalties",
-      "name": "penalties_equal",
-      "importers": [
-        "benger_extended/api/routers/rubric_review.py",
-        "benger_extended/sheet_penalties.py"
-      ]
-    },
-    {
-      "module": "rubric_penalties",
       "name": "penalties_without_guidance",
       "importers": [
         "benger_extended/api/rubric_visibility.py"
-      ]
-    },
-    {
-      "module": "rubric_penalties",
-      "name": "validate_penalties",
-      "importers": [
-        "benger_extended/api/routers/rubric_review.py",
-        "benger_extended/sheet_penalties.py"
       ]
     },
     {
@@ -2661,14 +2497,6 @@
       "name": "SHEET_DEFAULT_MARKER_KEY",
       "importers": [
         "benger_extended/api/routers/student_exams.py"
-      ]
-    },
-    {
-      "module": "rubric_structure",
-      "name": "criteria_from_structure",
-      "importers": [
-        "benger_extended/api/routers/bewertungsbogen.py",
-        "benger_extended/workers/bewertungsbogen_tasks.py"
       ]
     },
     {
@@ -2695,15 +2523,6 @@
     },
     {
       "module": "rubric_structure",
-      "name": "grade_scale_applies",
-      "importers": [
-        "benger_extended/api/routers/rubric_print.py",
-        "benger_extended/api/routers/rubric_review.py",
-        "benger_extended/sheet_penalties.py"
-      ]
-    },
-    {
-      "module": "rubric_structure",
       "name": "grade_scale_is_default",
       "importers": [
         "benger_extended/api/routers/student_exams.py"
@@ -2711,23 +2530,9 @@
     },
     {
       "module": "rubric_structure",
-      "name": "mirror_rubric_into_task_data",
-      "importers": [
-        "benger_extended/bewertungsbogen_shared.py"
-      ]
-    },
-    {
-      "module": "rubric_structure",
       "name": "normalize_grade_scale",
       "importers": [
         "benger_extended/api/routers/student_exams.py"
-      ]
-    },
-    {
-      "module": "rubric_structure",
-      "name": "normalize_structure",
-      "importers": [
-        "benger_extended/api/routers/bewertungsbogen.py"
       ]
     },
     {
@@ -2749,25 +2554,14 @@
       "name": "resolve_grade_scale",
       "importers": [
         "benger_extended/api/routers/feedback_review.py",
-        "benger_extended/api/routers/rubric_print.py",
         "benger_extended/korrektur_grading.py",
-        "benger_extended/rubric_print.py",
-        "benger_extended/sheet_penalties.py",
         "benger_extended/workers/falloesung_tasks.py"
-      ]
-    },
-    {
-      "module": "rubric_structure",
-      "name": "slugify_step_key",
-      "importers": [
-        "benger_extended/workers/bewertungsbogen_constants.py"
       ]
     },
     {
       "module": "rubric_structure",
       "name": "structure_from_flat_criteria",
       "importers": [
-        "benger_extended/api/routers/bewertungsbogen.py",
         "benger_extended/api/routers/student_exams.py",
         "benger_extended/student_creation.py"
       ]
@@ -2783,7 +2577,6 @@
       "module": "rubric_structure",
       "name": "total_points_from_structure",
       "importers": [
-        "benger_extended/api/routers/bewertungsbogen.py",
         "benger_extended/api/routers/student_exams.py"
       ]
     },
@@ -2798,9 +2591,7 @@
       "module": "rubric_structure",
       "name": "validate_structure",
       "importers": [
-        "benger_extended/api/routers/bewertungsbogen.py",
-        "benger_extended/api/routers/student_exams.py",
-        "benger_extended/workers/bewertungsbogen_tasks.py"
+        "benger_extended/api/routers/student_exams.py"
       ]
     },
     {
@@ -3029,8 +2820,7 @@
       "module": "services.project_access",
       "name": "can_read_all_task_content",
       "importers": [
-        "benger_extended/api/routers/immediate_evaluation.py",
-        "benger_extended/api/routers/rubric_print.py"
+        "benger_extended/api/routers/immediate_evaluation.py"
       ]
     },
     {
@@ -3097,14 +2887,14 @@
         "benger_extended/api/routers/exam_tools.py",
         "benger_extended/api/routers/seb.py",
         "benger_extended/api/routers/student_decks.py",
-        "benger_extended/api/routers/student_exams.py"
+        "benger_extended/api/routers/student_exams.py",
+        "benger_extended/student_discovery.py"
       ]
     },
     {
       "module": "services.project_access",
       "name": "check_user_can_edit_task_data_async",
       "importers": [
-        "benger_extended/api/routers/bewertungsbogen.py",
         "benger_extended/api/routers/student_decks.py"
       ]
     },
@@ -3346,41 +3136,6 @@
       ]
     },
     {
-      "module": "services.rate_limiter",
-      "name": "rate_limiter",
-      "importers": [
-        "benger_extended/api/routers/bewertungsbogen.py"
-      ]
-    },
-    {
-      "module": "services.rubric_import",
-      "name": "MAX_RUBRIC_FILE_BYTES",
-      "importers": [
-        "benger_extended/api/routers/bewertungsbogen.py"
-      ]
-    },
-    {
-      "module": "services.rubric_import",
-      "name": "RubricImportError",
-      "importers": [
-        "benger_extended/api/routers/bewertungsbogen.py"
-      ]
-    },
-    {
-      "module": "services.rubric_import",
-      "name": "parse_rubric_file",
-      "importers": [
-        "benger_extended/api/routers/bewertungsbogen.py"
-      ]
-    },
-    {
-      "module": "services.rubric_import",
-      "name": "rubric_document_text",
-      "importers": [
-        "benger_extended/api/routers/bewertungsbogen.py"
-      ]
-    },
-    {
       "module": "services.text_extraction",
       "name": "MAX_EXTRACT_BYTES",
       "importers": [
@@ -3452,28 +3207,6 @@
     },
     {
       "module": "task_rubric_resolution",
-      "name": "is_rubric_judge",
-      "importers": [
-        "benger_extended/sheet_judges.py"
-      ]
-    },
-    {
-      "module": "task_rubric_resolution",
-      "name": "is_unchecked_fallback",
-      "importers": [
-        "benger_extended/api/routers/rubric_review.py"
-      ]
-    },
-    {
-      "module": "task_rubric_resolution",
-      "name": "pick_grading_rubric",
-      "importers": [
-        "benger_extended/api/routers/rubric_review.py",
-        "benger_extended/rubric_print.py"
-      ]
-    },
-    {
-      "module": "task_rubric_resolution",
       "name": "register_sheet_judge_metric",
       "importers": [
         "benger_extended/__init__.py"
@@ -3488,24 +3221,8 @@
     },
     {
       "module": "task_rubric_service",
-      "name": "RubricReviewRequired",
-      "importers": [
-        "benger_extended/api/routers/rubric_review.py"
-      ]
-    },
-    {
-      "module": "task_rubric_service",
-      "name": "RubricValidationError",
-      "importers": [
-        "benger_extended/api/routers/_rubric_errors.py"
-      ]
-    },
-    {
-      "module": "task_rubric_service",
       "name": "UNSET",
       "importers": [
-        "benger_extended/api/routers/bewertungsbogen.py",
-        "benger_extended/api/routers/rubric_review.py",
         "benger_extended/api/routers/student_exams.py"
       ]
     },
@@ -3513,8 +3230,6 @@
       "module": "task_rubric_service",
       "name": "activate_task_rubric",
       "importers": [
-        "benger_extended/api/routers/bewertungsbogen.py",
-        "benger_extended/api/routers/rubric_review.py",
         "benger_extended/api/routers/student_exams.py"
       ]
     },
@@ -3522,8 +3237,6 @@
       "module": "task_rubric_service",
       "name": "archive_task_rubric",
       "importers": [
-        "benger_extended/api/routers/bewertungsbogen.py",
-        "benger_extended/api/routers/rubric_review.py",
         "benger_extended/api/routers/student_exams.py"
       ]
     },
@@ -3538,30 +3251,13 @@
       "module": "task_rubric_service",
       "name": "edit_task_rubric",
       "importers": [
-        "benger_extended/api/routers/bewertungsbogen.py",
-        "benger_extended/api/routers/rubric_review.py",
         "benger_extended/api/routers/student_exams.py"
-      ]
-    },
-    {
-      "module": "task_rubric_service",
-      "name": "remirror_project_rubrics",
-      "importers": [
-        "benger_extended/bewertungsbogen_shared.py"
-      ]
-    },
-    {
-      "module": "task_rubric_service",
-      "name": "rubric_referenced_by_gradings",
-      "importers": [
-        "benger_extended/api/routers/rubric_review.py"
       ]
     },
     {
       "module": "task_rubric_service",
       "name": "sheet_default_grade_scale",
       "importers": [
-        "benger_extended/api/routers/bewertungsbogen.py",
         "benger_extended/api/routers/student_exams.py"
       ]
     },
@@ -3569,8 +3265,6 @@
       "module": "task_rubric_service",
       "name": "structure_equal",
       "importers": [
-        "benger_extended/api/routers/bewertungsbogen.py",
-        "benger_extended/api/routers/rubric_review.py",
         "benger_extended/api/routers/student_exams.py"
       ]
     },
@@ -3592,8 +3286,7 @@
       "module": "user_api_key_service",
       "name": "user_api_key_service",
       "importers": [
-        "benger_extended/maintenance/seed_vertretbar_org.py",
-        "benger_extended/rubric_key_check.py"
+        "benger_extended/maintenance/seed_vertretbar_org.py"
       ]
     },
     {
@@ -3606,8 +3299,7 @@
         "benger_extended/grading_files.py",
         "benger_extended/grading_import.py",
         "benger_extended/korrektur_people.py",
-        "benger_extended/lti/name_visibility.py",
-        "benger_extended/rubric_tier/ports.py"
+        "benger_extended/lti/name_visibility.py"
       ]
     },
     {
@@ -3616,8 +3308,7 @@
       "importers": [
         "benger_extended/api/routers/korrektur_items.py",
         "benger_extended/korrektur_people.py",
-        "benger_extended/lti/name_visibility.py",
-        "benger_extended/rubric_tier/ports.py"
+        "benger_extended/lti/name_visibility.py"
       ]
     },
     {
@@ -3657,7 +3348,6 @@
       "importers": [
         "benger_extended/workers/__init__.py",
         "benger_extended/workers/auto_submit_timer.py",
-        "benger_extended/workers/bewertungsbogen_tasks.py",
         "benger_extended/workers/billing_tasks.py",
         "benger_extended/workers/flashcard_tasks.py",
         "benger_extended/workers/lti_grade_push.py",
@@ -3699,16 +3389,8 @@
       "module": "tasks",
       "name": null,
       "importers": [
-        "benger_extended/workers/bewertungsbogen_tasks.py",
         "benger_extended/workers/ocr_tasks.py",
         "benger_extended/workers/synthetic_tasks.py"
-      ]
-    },
-    {
-      "module": "tasks",
-      "name": "GenerationStructureParser",
-      "importers": [
-        "benger_extended/workers/bewertungsbogen_tasks.py"
       ]
     },
     {
@@ -3721,16 +3403,8 @@
     },
     {
       "module": "tasks",
-      "name": "HAS_GENERATION_PARSER",
-      "importers": [
-        "benger_extended/workers/bewertungsbogen_tasks.py"
-      ]
-    },
-    {
-      "module": "tasks",
       "name": "clamp_temperature_to_constraint",
       "importers": [
-        "benger_extended/workers/bewertungsbogen_tasks.py",
         "benger_extended/workers/ocr_tasks.py",
         "benger_extended/workers/synthetic_tasks.py"
       ]
