@@ -531,10 +531,12 @@ async def test_a_blocked_submitter_keeps_only_their_own_submission(
         assert sorted(t["id"] for t in r.json()["items"]) == sorted([task.id, unsubmitted.id])
 
 
-def test_the_task_export_refuses_a_blocked_submitter(client, test_db):
-    # A public CONTRIBUTOR visitor is no project admin, so the export refuses
-    # them whether or not the exam is closed; an own submission opens
-    # nothing through it. The creator exports a closed exam.
+def test_the_task_export_needs_an_admin_even_for_a_submitter(client, test_db):
+    # The task export is admin-only, so a public CONTRIBUTOR visitor with an
+    # own submission is refused whether or not the exam is closed, and the
+    # exam content never leaks through it. Every caller who passes the admin
+    # gate is an editor exempt from the exam block, so the creator exports a
+    # closed exam.
     now = datetime.now(timezone.utc)
 
     def user():

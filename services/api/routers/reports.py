@@ -360,25 +360,21 @@ def _refuse_public_member_only(snapshot: Any) -> None:
 
 #: 403 detail for callers who may not author a project's report.
 REPORT_AUTHOR_REQUIRED_DETAIL = (
-    "Only the project owner, admins of the project's organizations and "
-    "superadmins can edit or publish this report"
+    "Only the project's admins and superadmins can edit or publish this report"
 )
-
-# Org roles that author a project's report besides the project creator.
-REPORT_AUTHOR_ROLES = ("ORG_ADMIN",)
 
 
 async def can_edit_report(db: AsyncSession, user: Optional[User], project_id: str) -> bool:
     """Who authors a project's report: edit it, publish, unpublish, refresh
     its snapshot and switch its visibility.
 
-    A superadmin; the project's creator (its owner); an active ORG_ADMIN of
-    an organization the project is attached to through an attachment that
-    counts for them (a grouped attachment only for the group's members and
-    the org's admins, never through a protected LMS link). This is the
-    project edit rule of ``check_user_can_edit_project_async`` narrowed to
-    the ORG_ADMIN role: contributors, annotators and plain members read a
-    published report but do not author it. A soft-deleted project's report
+    A superadmin, or a project admin as ``check_user_can_administer_project_async``
+    decides it: an effective ORG_ADMIN through an attachment that counts for
+    them, and the creator only where no organization shares the project by
+    hand (a private project, or one with only LMS-linking attachments). The
+    creator of an organization project does not author its report unless
+    they are an admin there. Contributors, annotators and plain members read
+    a published report but do not author it. A soft-deleted project's report
     is authored by superadmins only.
     """
     if user is None:

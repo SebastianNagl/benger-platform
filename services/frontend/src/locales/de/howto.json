@@ -1572,7 +1572,7 @@
         "Du kannst in 24 Stunden höchstens 200 Upload-Links für Importe anfordern, beide Upload-Routen zusammen. Eine weitere Anfrage antwortet mit `429 upload_url_limit_exceeded`; `Retry-After` nennt, wann der nächste frei ist.",
         "Die Zusammenführung fügt nur Ergebnisse hinzu und legt keine Aufgaben an: Gehören die Aufgaben der Datei nicht zum Projekt, schlägt der Job mit `merge_task_mismatch` fehl und importiert nichts.",
         "Eine Modell-ID der Datei, die es hier nicht gibt und die auch nicht in `model_id_map` steht, stoppt die Zusammenführung mit `merge_unknown_models`. Ein Ziel in `model_id_map`, das es nicht gibt, wird sofort mit `unknown_model_id_map_target` abgelehnt.",
-        "Der Export enthält Musterlösungen und braucht deshalb die Rolle **Admin** und einen Schlüssel mit `exports:read` und `tasks:read_reference`. Importieren und Zusammenführen brauchen Bearbeitungsrechte am Zielprojekt und einen Schlüssel mit `projects:write` und `tasks:write`. Die Vorlage **Volle API für Forschungs-Pipelines** hat alle vier.",
+        "Der Export enthält Musterlösungen und braucht deshalb die Rolle **Admin** und einen Schlüssel mit `exports:read` und `tasks:read_reference`. Importieren und Zusammenführen brauchen die Rolle **Admin** am Zielprojekt und einen Schlüssel mit `projects:write` und `tasks:write`. Die Vorlage **Volle API für Forschungs-Pipelines** hat alle vier.",
         "Einen fertigen Export kannst du sieben Tage lang herunterladen, bis zum `expires_at` seines Jobs. Danach antwortet der Download mit 410, und du exportierst neu."
       ],
       "keywords": [

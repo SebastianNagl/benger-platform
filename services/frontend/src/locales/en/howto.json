@@ -1457,7 +1457,7 @@
         "You may request at most 200 import upload links in 24 hours, for both upload routes together. Another request answers `429 upload_url_limit_exceeded`; `Retry-After` says when the next one is free.",
         "A merge only adds results. It creates no tasks: if the file's tasks are not those of the project, the job fails with `merge_task_mismatch` and imports nothing.",
         "A model id of the file that exists neither here nor in `model_id_map` stops the merge with `merge_unknown_models`. A target in `model_id_map` that does not exist is refused at once with `unknown_model_id_map_target`.",
-        "The export contains reference solutions, so it needs the **Admin** role and a key with `exports:read` and `tasks:read_reference`. Importing and merging need edit rights on the target project and a key with `projects:write` and `tasks:write`. The preset **Full API for research pipelines** has all four.",
+        "The export contains reference solutions, so it needs the **Admin** role and a key with `exports:read` and `tasks:read_reference`. Importing and merging need the **Admin** role on the target project and a key with `projects:write` and `tasks:write`. The preset **Full API for research pipelines** has all four.",
         "A finished export can be downloaded for seven days, until the `expires_at` of its job. After that the download answers 410 and you export again."
       ],
       "keywords": [

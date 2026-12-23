@@ -1596,7 +1596,7 @@
         "Vous pouvez demander au plus 200 liens d'envoi pour les imports en 24 heures, les deux routes d'envoi confondues. Une demande de plus répond `429 upload_url_limit_exceeded` ; `Retry-After` indique quand le suivant est disponible.",
         "Une fusion ajoute seulement des résultats et ne crée aucune tâche : si les tâches du fichier ne sont pas celles du projet, la tâche d'import échoue avec `merge_task_mismatch` et n'importe rien.",
         "Un id de modèle du fichier qui n'existe pas ici et ne figure pas dans `model_id_map` arrête la fusion avec `merge_unknown_models`. Une cible de `model_id_map` qui n'existe pas est refusée immédiatement avec `unknown_model_id_map_target`.",
-        "L'export contient les corrigés types et exige donc le rôle **Admin** et une clé avec `exports:read` et `tasks:read_reference`. L'import et la fusion exigent des droits de modification sur le projet cible et une clé avec `projects:write` et `tasks:write`. Le modèle **API complète pour pipelines de recherche** contient les quatre.",
+        "L'export contient les corrigés types et exige donc le rôle **Admin** et une clé avec `exports:read` et `tasks:read_reference`. L'import et la fusion exigent le rôle **Admin** sur le projet cible et une clé avec `projects:write` et `tasks:write`. Le modèle **API complète pour pipelines de recherche** contient les quatre.",
         "Un export terminé reste téléchargeable pendant sept jours, jusqu'au `expires_at` de sa tâche. Ensuite, le téléchargement répond 410 et vous exportez à nouveau."
       ],
       "keywords": [
