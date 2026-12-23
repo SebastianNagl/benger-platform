@@ -286,6 +286,10 @@ export interface ImmediateEvaluationData {
   completed_metrics?: string[] | null
   /** Per-method status for the streaming sidebar (added with parallel eval). */
   methods?: ImmediateMethodStatus[] | null
+  /** The lane the grading runs on (core 2.136): `slow` when it runs with the
+   *  judge model's own time limit and may arrive long after polling stops,
+   *  else `quick`. Sent by the extended edition's endpoint. */
+  lane?: 'quick' | 'slow' | null
 }
 
 /**

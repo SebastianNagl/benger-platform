@@ -3610,3 +3610,10 @@ and timed-out gradings and batch cells are retried.
     bounds (`DEFAULT_`/`MIN_`/`MAX_REQUEST_TIMEOUT_SECONDS`, still importable
     from `openai_compatible_service`) and `is_timeout_error(error_type,
     message)`.
+  - The `eval_metadata` keys and values are importable as
+    `immediate_eval_dispatch.LANE_KEY`, `LANE_QUICK`, `LANE_SLOW` and
+    `SLOW_LANE_REASON_KEY`. In the frontend, `ImmediateEvaluationData.lane`
+    (`quick` / `slow`) carries the lane an endpoint reports, and
+    `pollImmediateEvaluation` stops polling a `slow` grading after the first
+    poll and returns it still pending with the message
+    `evaluation.api.slowLane` (the "grade received" notification follows).

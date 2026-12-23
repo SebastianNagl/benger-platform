@@ -5325,7 +5325,8 @@
       "questionsUploaded": "Questions uploaded successfully",
       "promptsUploaded": "Prompts uploaded successfully",
       "takingLonger": "Evaluation is taking longer than expected",
-      "partialResults": "Some methods did not finish within the expected time. Partial results are shown below."
+      "partialResults": "Some methods did not finish within the expected time. Partial results are shown below.",
+      "slowLane": "The grading runs with the model's own time limit and arrives later; you will get a notification as soon as it is ready."
     },
     "upload": {
       "fileRequired": "File is required for upload",

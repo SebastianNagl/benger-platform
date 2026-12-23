@@ -1104,6 +1104,13 @@ export class EvaluationsClient extends BaseApiClient {
       }
       // Surface partial progress (methods + any results that already landed).
       options?.onUpdate?.(result)
+      // A grading on the slow lane runs with the model's own time limit
+      // (core 2.136), which may outlast any wait here: stop polling and say
+      // it comes later. It stays pending; the "grade received" notification
+      // fires when it is in.
+      if (result.lane === 'slow') {
+        return { ...result, message: translate('evaluation.api.slowLane') }
+      }
       await new Promise((resolve) => setTimeout(resolve, interval))
     }
     // Timed out — return the last partial payload (so any results that DID
