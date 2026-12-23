@@ -25,6 +25,7 @@ import { useI18n } from '@/contexts/I18nContext'
 import { useProgress } from '@/contexts/ProgressContext'
 import { useDebouncedValue } from '@/hooks/useDebouncedValue'
 import { apiClient } from '@/lib/api/client'
+import { apiErrorMessage } from '@/lib/api/errors'
 import { Task } from '@/lib/api/types'
 import { dateFnsLocale } from '@/lib/i18n/locales'
 import { canEditTaskData } from '@/utils/permissions'
@@ -282,7 +283,10 @@ export function GlobalDataTab() {
       showToast(t('toasts.tasks.exportCompleted'), 'success')
     } catch (error) {
       completeProgress(progressId, 'error')
-      showToast(t('toasts.dataTab.exportFailed'), 'error')
+      showToast(
+        apiErrorMessage(error, t('toasts.dataTab.exportFailed')),
+        'error',
+      )
     }
   }
 

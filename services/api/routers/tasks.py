@@ -864,22 +864,30 @@ async def export_tasks(
     scope = await _accessible_scope(db, current_user)
 
     # Build query — eager-load project so task.project.title doesn't lazy-load.
+    visible = scope.task_clause()
+    if task_ids:
+        visible = and_(visible, Task.id.in_(task_ids))
+    exportable = Task.project_id.in_(scope.exportable_ids())
     stmt = (
         select(Task)
         .join(Project)
         .options(joinedload(Task.project))
-        .where(scope.task_clause())
+        .where(visible, exportable)
     )
-
-    # Full task data leaves the app only for administrators.
-    stmt = stmt.where(Task.project_id.in_(scope.exportable_ids()))
-
-    # Filter by specific task IDs if provided
-    if task_ids:
-        stmt = stmt.where(Task.id.in_(task_ids))
 
     tasks_result = await db.execute(stmt)
     tasks = tasks_result.unique().scalars().all()
+
+    # Full task data leaves the app only for administrators.
+    if task_ids or not tasks:
+        withheld = await db.scalar(
+            select(Task.id).where(visible, ~exportable).limit(1)
+        )
+        if withheld:
+            raise HTTPException(
+                status_code=403,
+                detail="Only project admins can export tasks of some of the selected projects",
+            )
 
     # Annotator blinding, same as the listing above.
     decisions = scope.bound

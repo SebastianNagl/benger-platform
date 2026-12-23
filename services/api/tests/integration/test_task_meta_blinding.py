@@ -360,7 +360,8 @@ class TestCrossProjectDataSurface:
         for row in rows:
             assert row["meta"] == BLINDED_META
         _assert_no_hidden_meta(rows)
-        editor_rows = await _export(async_test_client, world["contributor"], ids)
+        editor_rows = await _export(async_test_client, world["admin"], ids)
+        assert len(editor_rows) == 2
         for row in editor_rows:
             assert row["meta"] == TASK_META
 

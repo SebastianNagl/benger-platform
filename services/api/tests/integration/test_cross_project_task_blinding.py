@@ -268,12 +268,40 @@ class TestGlobalExport:
             assert row["data"] == TASK_DATA
 
     @pytest.mark.asyncio
-    async def test_contributor_export_carries_no_full_rows(self, async_test_client, world):
+    @pytest.mark.parametrize("task_ids", ["selected", None])
+    async def test_contributor_export_is_refused(self, async_test_client, world, task_ids):
         # Contributors read the full data in the app, but exporting it
-        # administers the project.
-        ids = [t.id for t in world["tasks"]]
-        rows = await _export(async_test_client, world["contributor"], ids)
-        assert rows == []
+        # administers the project: refused, never an empty file.
+        ids = [t.id for t in world["tasks"]] if task_ids else None
+        with _as_user(world["contributor"]):
+            resp = await async_test_client.post("/api/data/export?format=json", json=ids)
+        assert resp.status_code == 403, resp.text
+        assert SECRET not in resp.text
+
+    @pytest.mark.asyncio
+    async def test_mixed_export_selection_is_refused_whole(
+        self, async_test_client, async_test_db, world
+    ):
+        task2 = await _second_org_project(
+            async_test_db, world, role=OrganizationRole.ORG_ADMIN
+        )
+        ids = [world["tasks"][0].id, task2.id]
+        with _as_user(world["contributor"]):
+            resp = await async_test_client.post("/api/data/export?format=json", json=ids)
+        assert resp.status_code == 403, resp.text
+        assert SECRET not in resp.text
+
+    @pytest.mark.asyncio
+    async def test_export_of_administered_selection_is_full(
+        self, async_test_client, async_test_db, world
+    ):
+        task2 = await _second_org_project(
+            async_test_db, world, role=OrganizationRole.ORG_ADMIN
+        )
+        rows = await _export(async_test_client, world["contributor"], [task2.id])
+        assert [(row["id"], row["data"]) for row in rows] == [
+            (task2.id, {"Sachverhalt": "x"})
+        ]
 
 
 class TestTaskFields:
@@ -326,9 +354,10 @@ class TestSearchRobustness:
         assert [item["id"] for item in body["items"]] == [world["tasks"][0].id]
 
 
-async def _second_org_project(db, world):
-    """A project in another org where the CONTRIBUTOR of ``world`` is only an
-    ANNOTATOR (so a selection spanning both projects is mixed for them)."""
+async def _second_org_project(db, world, role=OrganizationRole.ANNOTATOR):
+    """A project in another org where the CONTRIBUTOR of ``world`` holds
+    ``role`` (by default ANNOTATOR, so a selection spanning both projects is
+    mixed for them)."""
     org2 = Organization(
         id=_uid(),
         name="XBlind Org 2",
@@ -343,7 +372,7 @@ async def _second_org_project(db, world):
             id=_uid(),
             user_id=world["contributor"].id,
             organization_id=org2.id,
-            role=OrganizationRole.ANNOTATOR,
+            role=role,
             is_active=True,
             joined_at=datetime.now(timezone.utc),
         )
