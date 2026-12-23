@@ -344,7 +344,10 @@ class TestExtensionLoader:
         # 2.135 lets an exam timer session hand in after the window closed:
         # the allows_late_submission hook, annotations.submitted_late and
         # the frontend LateSubmissionBadge.
-        assert CORE_API_VERSION == "2.135"
+        # 2.136 grades on submit by a slow model on the slow lane
+        # (SLOW_GRADING_TASK, grading_lane) and retries timed-out gradings
+        # and batch cells.
+        assert CORE_API_VERSION == "2.136"
 
     def test_tasks_with_feedback_for_user_empty_without_package(self):
         """Community edition: no human-feedback workflow -> empty set."""

@@ -60,6 +60,11 @@ MAINTENANCE = "maintenance"
 # Served by the `workers` (bulk) pool: minutes-to-hours, memory-hungry.
 GENERATION = "generation"
 EVALUATION = "evaluation"
+# Gradings on submit by a slow model (SLOW_GRADING_TASK), served by the bulk
+# pool next to `evaluation` but on a queue of their own, listed before it in
+# the pool's -Q: a batch chord of thousands of cells on `evaluation` must not
+# hold up a student's grade for hours.
+SLOW_GRADING = "slow_grading"
 BULK = "bulk"
 # Served by the `ocr` pool: handwritten-solution transcription (vision LLM
 # calls, up to a few minutes per job, no local ML). Its own pool so a burst of
@@ -73,7 +78,9 @@ OCR = "ocr"
 # pool consumes it next to generation/evaluation/bulk.
 ANALYSIS = "analysis"
 
-QUEUES = (INTERACTIVE, EMAILS, MAINTENANCE, GENERATION, EVALUATION, BULK, OCR, ANALYSIS)
+QUEUES = (
+    INTERACTIVE, EMAILS, MAINTENANCE, GENERATION, SLOW_GRADING, EVALUATION, BULK, OCR, ANALYSIS
+)
 
 # Retired queue names kept as consumers only while their Redis lists drain.
 # The pool-split names ("celery", "default") were dropped 2026-07-30 after
@@ -98,6 +105,13 @@ MODEL_FREE_QUEUES = frozenset({EMAILS, MAINTENANCE})
 #: metrics (until core 2.118). Its task only closes a hand-off still queued
 #: from before (``tasks.close_retired_heavy_lane``).
 HEAVY_LANE_TASK = "tasks.run_single_sample_heavy_metrics"
+#: A grading on submit whose judge may need longer than the quick lane's
+#: budget (``tasks.run_single_sample_evaluation``, 420 s soft): a custom
+#: model whose request timeout exceeds that budget, or an answer whose last
+#: grading timed out. Same task body, on its own queue with the evaluation
+#: queue's long limits, so the judge's calls are bounded by the model's own
+#: limits (``immediate_eval_dispatch.grading_lane``).
+SLOW_GRADING_TASK = "tasks.run_single_sample_evaluation_slow"
 
 TASK_QUEUES: dict[str, str] = {
     # --- interactive: a human is waiting on the result right now ---
@@ -107,6 +121,9 @@ TASK_QUEUES: dict[str, str] = {
     # the sheet is confirmed: a short fan-out of run_single_sample_evaluation
     # dispatches while the students wait for their grade.
     "tasks.dispatch_waiting_gradings": INTERACTIVE,
+    # An answer whose grading timed out on the quick lane, graded again on
+    # the slow lane: one dispatch, seconds.
+    "tasks.regrade_timed_out_grading": INTERACTIVE,
     # --- emails: rate-limited, own pool ---
     "emails.send_invitation": EMAILS,
     "emails.send_bulk_invitations": EMAILS,
@@ -141,6 +158,9 @@ TASK_QUEUES: dict[str, str] = {
     # Closes a semantic hand-off of a grading on submit queued before core
     # 2.118, where the old messages wait.
     HEAVY_LANE_TASK: EVALUATION,
+    # --- slow_grading: a grading on submit by a slow model, with the long
+    # limits of the evaluation queue instead of the quick 420 s ---
+    SLOW_GRADING_TASK: SLOW_GRADING,
     # --- bulk: long single jobs. NOT on `aux` -- two concurrent exports would
     # block invitation mail, which is the same starvation just relocated.
     "tasks.export_project": BULK,
@@ -203,6 +223,7 @@ QUEUE_TIME_LIMITS: dict[str, tuple[int, int]] = {
     # chord never fires -> run stuck 'running'). Stays below the broker
     # visibility_timeout (7200) so acks_late redelivery semantics hold.
     EVALUATION: (3300, 3600),
+    SLOW_GRADING: (3300, 3600),
     BULK: (5100, 5400),
     # A 30-page job is ~8 vision calls, three at a time.
     OCR: (600, 660),
@@ -230,6 +251,7 @@ TASK_TIME_LIMIT_OVERRIDES: dict[str, tuple[int, int]] = {
 # limit".
 TASK_TIME_LIMIT_NAMES: dict[str, str] = {
     "tasks.run_single_sample_evaluation": "the on-submit time limit",
+    SLOW_GRADING_TASK: "the time limit of a slow on-submit grading",
 }
 
 

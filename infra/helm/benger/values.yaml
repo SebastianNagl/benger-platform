@@ -248,8 +248,10 @@ workers:
   # (The drain-only `default` queue was removed 2026-07-30 once its Redis list
   # hit 0 in both namespaces — issue #286.)
   # `analysis` (analysis runs of variant experiments, CPU-bound minutes) is
-  # served here until it needs a pool of its own.
-  queues: [generation, evaluation, bulk, analysis]
+  # served here until it needs a pool of its own. `slow_grading` (gradings on
+  # submit by a slow model) comes before `evaluation` so a student's grade
+  # never waits behind a batch chord.
+  queues: [generation, slow_grading, evaluation, bulk, analysis]
   replicaCount: 2
   # Concurrency = number of cell-eval forks per worker pod. Each fork that
   # loads embedding evaluators (BERTScore + MoverScore + sentence-

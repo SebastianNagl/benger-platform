@@ -4389,7 +4389,9 @@
       "heading": "{count} évaluation(s) en cours",
       "samples": "échantillons",
       "failuresLabel": "Échecs par motif :",
-      "failuresMore": "+{count} de plus"
+      "failuresMore": "+{count} de plus",
+      "timeoutRetrying": "Délai du modèle atteint : nouvelle tentative pour {count} évaluation(s)",
+      "timeoutRetried": "{cells} évaluation(s) relancée(s) après le délai du modèle, dont {recovered} réussie(s)"
     },
     "lifecycle": {
       "pause": "Mettre en pause",
@@ -8203,7 +8205,7 @@
       "maxConcurrentRequestsHelp": "Nombre de requêtes qu'une génération envoie en même temps à ce point de terminaison. Les tâches suivantes attendent dans la file, pas chez le fournisseur, où l'attente compterait dans leur limite de temps. Laisser vide pour la valeur par défaut de 2.",
       "maxConcurrentRequestsInvalid": "Un nombre entier de 1 à {max}, ou vide",
       "requestTimeoutSeconds": "Délai par requête (secondes)",
-      "requestTimeoutSecondsHelp": "Durée pendant laquelle ce point de terminaison peut rester silencieux (avant le début de sa réponse, et entre deux parties de la réponse transmise en flux) avant que la requête soit annulée. Un modèle qui continue à transmettre n’est pas interrompu. Laisser vide pour la valeur par défaut de {default} s ; valeurs autorisées : {min} à {max} s.",
+      "requestTimeoutSecondsHelp": "Durée pendant laquelle ce point de terminaison peut rester silencieux (avant le début de sa réponse, et entre deux parties de la réponse transmise en flux) avant que la requête soit annulée. Un modèle qui continue à transmettre n’est pas interrompu. Laisser vide pour la valeur par défaut de {default} s ; valeurs autorisées : {min} à {max} s. Au-delà de {quick} s, une évaluation par IA à la remise s’exécute comme tâche longue avec ce délai ; son résultat peut alors arriver quelques minutes plus tard.",
       "requestTimeoutSecondsInvalid": "Un nombre entier de {min} à {max}, ou vide",
       "requiresApiKey": "Clé API requise",
       "requiresApiKeyHelp": "Désactivez cette option si le point de terminaison est accessible sans authentification (p. ex. un serveur Ollama local). Sinon, chaque utilisateur enregistre sa propre clé.",
