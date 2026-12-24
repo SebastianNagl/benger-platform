@@ -54,10 +54,27 @@ def test_size_limit_enforced():
 
 def test_docx_routes_to_mammoth(monkeypatch):
     # The parse itself, as the parse process runs it.
-    monkeypatch.setattr(te, "_extract_docx", lambda data: "Aus Word")
+    monkeypatch.setattr(te, "_extract_docx", lambda data: ("Aus Word", []))
     out = te._parse("angabe.docx", b"PK\x03\x04 fake docx")
     assert out["source_format"] == "docx"
     assert out["text"] == "Aus Word"
+    assert out["flattened"] == []
+
+
+def test_flattened_word_content_is_reported_with_a_message(monkeypatch):
+    # Each code comes with its German text, which also joins the warnings
+    # (callers that only read warnings still tell the student).
+    monkeypatch.setattr(
+        te, "_extract_docx", lambda data: ("| a |", ["merged_cells", "subscript"])
+    )
+    out = te._parse("loesung.docx", b"PK\x03\x04 fake docx")
+    assert [n["code"] for n in out["flattened"]] == ["merged_cells", "subscript"]
+    assert out["warnings"] == [n["message"] for n in out["flattened"]]
+    assert all(n["message"] for n in out["flattened"])
+
+
+def test_text_and_pdf_report_nothing_flattened():
+    assert extract_text("notes.txt", b"Hallo")["flattened"] == []
 
 
 def test_pdf_routes_to_pdfplumber(monkeypatch):
@@ -212,54 +229,6 @@ def test_docx_drops_bookmark_anchors_and_unwraps_toc_links():
     # The heading and body text stay; the external link is untouched.
     assert "Die Klage ist zulässig" in text
     assert "[Gesetz](https://www.gesetze-bayern.de/)" in text
-
-
-@pytest.mark.parametrize(
-    "raw, expected",
-    [
-        ('<a id="_Toc179377815"></a>A\\. Zulässigkeit', "A. Zulässigkeit"),
-        ("## <a id='_Ref1'></a>Titel", "## Titel"),
-        ('<a name="bm"> </a>x', "x"),
-        ("[A\\.\tZulässigkeit\t3](#_Toc179377816)", "A. Zulässigkeit 3"),
-        ("[Siehe \\[1\\]](#_Ref2)", "Siehe \\[1\\]"),
-        ("[extern](https://example.org/#frag)", "[extern](https://example.org/#frag)"),
-        ("[Gesetz](https://www\\.gesetze\\-bayern\\.de/)", "[Gesetz](https://www.gesetze-bayern.de/)"),
-        ("[q](https://x\\.org/a\\_b?c\\=1\\&d\\#f)", "[q](https://x.org/a_b?c=1&d#f)"),
-        ("[p](https://x\\.org/a\\(1\\))", "[p](https://x.org/a\\(1\\))"),
-        ('<a href="https://example.org">keep</a>', '<a href="https://example.org">keep</a>'),
-        ('<a id="x">Text</a>', '<a id="x">Text</a>'),
-    ],
-)
-def test_clean_docx_markdown_patterns(raw, expected):
-    assert te._clean_docx_markdown(raw) == expected
-
-
-@pytest.mark.parametrize(
-    "raw, expected",
-    [
-        # Prose punctuation mammoth escapes reaches judges and graders clean.
-        ("Die Klage ist begründet\\.", "Die Klage ist begründet."),
-        ("§ 433 Abs\\. 1 S\\. 2", "§ 433 Abs. 1 S. 2"),
-        ("\\(1\\) Der Verkäufer", "(1) Der Verkäufer"),
-        ("§§ 433\\-435 \\{a\\} Satz\\!", "§§ 433-435 {a} Satz!"),
-        ("Nr\\. 3 \\#1 und 2 \\+ 2", "Nr. 3 #1 und 2 + 2"),
-        # Escapes that keep text from turning into Markdown syntax stay.
-        ("1\\. Teil", "1\\. Teil"),
-        ("  12\\. Abschnitt", "  12\\. Abschnitt"),
-        ("\\- kein Spiegelstrich", "\\- kein Spiegelstrich"),
-        ("\\+ kein Spiegelstrich", "\\+ kein Spiegelstrich"),
-        ("\\# keine Überschrift", "\\# keine Überschrift"),
-        ("\\*nicht fett\\* \\_nicht kursiv\\_ \\`kein Code\\`", "\\*nicht fett\\* \\_nicht kursiv\\_ \\`kein Code\\`"),
-        ("\\[kein Link\\]\\(x\\)", "\\[kein Link\\](x)"),
-        # A literal backslash (doubled by mammoth) does not escape what follows.
-        ("C:\\\\\\. Ende", "C:\\\\. Ende"),
-        # Link targets keep their escapes; text after a link is mid-line.
-        ("[p](https://x.org/a\\(1\\)) und \\(2\\)", "[p](https://x.org/a\\(1\\)) und (2)"),
-        ("[a](https://x.org)\\- b", "[a](https://x.org)- b"),
-    ],
-)
-def test_clean_docx_markdown_drops_inert_escapes(raw, expected):
-    assert te._clean_docx_markdown(raw) == expected
 
 
 def _docx_paragraphs(paragraphs) -> bytes:

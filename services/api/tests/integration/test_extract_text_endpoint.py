@@ -21,7 +21,7 @@ _W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 _PKG_REL_NS = "http://schemas.openxmlformats.org/package/2006/relationships"
 
 
-def _docx(text: str) -> bytes:
+def _docx(text: str, body: str = "") -> bytes:
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as zf:
         zf.writestr(
@@ -45,7 +45,7 @@ def _docx(text: str) -> bytes:
             "word/document.xml",
             '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
             f'<w:document xmlns:w="{_W_NS}"><w:body>'
-            f"<w:p><w:r><w:t>{text}</w:t></w:r></w:p><w:sectPr/></w:body></w:document>",
+            f"<w:p><w:r><w:t>{text}</w:t></w:r></w:p>{body}<w:sectPr/></w:body></w:document>",
         )
     return buffer.getvalue()
 
@@ -99,6 +99,24 @@ def test_each_accepted_format_returns_its_text(client, auth_headers, name, data,
     assert body["source_format"] == fmt
     assert body["text"] == text
     assert body["warnings"] == []
+    assert body["flattened"] == []
+
+
+def test_word_content_markdown_cannot_hold_is_reported(client, auth_headers):
+    # A table whose header cell spans both columns: the table stays a table,
+    # the merged cell is split and the response says so.
+    body = (
+        "<w:tbl><w:tr><w:tc><w:tcPr><w:gridSpan w:val=\"2\"/></w:tcPr>"
+        "<w:p><w:r><w:t>Anspruch</w:t></w:r></w:p></w:tc></w:tr>"
+        "<w:tr><w:tc><w:p><w:r><w:t>K</w:t></w:r></w:p></w:tc>"
+        "<w:tc><w:p><w:r><w:t>V</w:t></w:r></w:p></w:tc></w:tr></w:tbl>"
+    )
+    resp = _post(client, auth_headers, "loesung.docx", _docx("", body))
+    assert resp.status_code == 200, resp.text
+    result = resp.json()
+    assert result["text"] == "| Anspruch |  |\n| --- | --- |\n| K | V |"
+    assert [n["code"] for n in result["flattened"]] == ["merged_cells"]
+    assert result["warnings"] == [result["flattened"][0]["message"]]
 
 
 def test_a_scan_without_text_layer_is_refused_with_a_code(client, auth_headers):

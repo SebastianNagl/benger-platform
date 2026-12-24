@@ -117,6 +117,7 @@ def test_a_normal_word_file_and_pdf_come_back_unchanged():
         "text": "Seite 1 Zeile 0: Der Anspruch besteht.\n\nSeite 2 Zeile 0: Der Anspruch besteht.",
         "source_format": "pdf",
         "warnings": [],
+        "flattened": [],
     }
 
 

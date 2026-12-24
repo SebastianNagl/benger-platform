@@ -44,6 +44,38 @@ describe('ExtractTextButton', () => {
     expect(mockAddToast).toHaveBeenCalledWith('Seite 3 übersprungen', 'warning')
   })
 
+  it('toasts the simplified Word formatting once, with its lead line', async () => {
+    mockExtract.mockResolvedValue({
+      text: '- a',
+      source_format: 'docx',
+      warnings: ['Verschachtelte Aufzählungen …'],
+      flattened: [
+        { code: 'nested_list', message: 'Verschachtelte Aufzählungen …' },
+      ],
+    })
+    render(<ExtractTextButton onText={jest.fn()} />)
+    pick(new File(['x'], 'loesung.docx'))
+    await waitFor(() =>
+      expect(mockAddToast).toHaveBeenCalledWith(
+        'errors.extractTextFlattened.intro errors.extractTextFlattened.nested_list',
+        'warning',
+      ),
+    )
+  })
+
+  it('does not toast without warnings', async () => {
+    mockExtract.mockResolvedValue({
+      text: 'x',
+      source_format: 'docx',
+      warnings: [],
+    })
+    const onText = jest.fn()
+    render(<ExtractTextButton onText={onText} />)
+    pick(new File(['x'], 'a.docx'))
+    await waitFor(() => expect(onText).toHaveBeenCalled())
+    expect(mockAddToast).not.toHaveBeenCalled()
+  })
+
   it('failure toasts the error and does not call onText', async () => {
     mockExtract.mockRejectedValue(new Error('Nur Bilder'))
     const onText = jest.fn()

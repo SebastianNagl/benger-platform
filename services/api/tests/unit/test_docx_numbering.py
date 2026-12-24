@@ -1,7 +1,9 @@
 """Word display labels are the oracle, including the reported French outline.
 
 These execute the public extraction interface through real Mammoth; decimal-only
-conversion, ignored overrides and unwanted Markdown lists all fail these checks.
+conversion, ignored overrides and Markdown lists that would show other labels
+than Word all fail these checks. Plain ``1.``, ``2.`` labels may become a
+Markdown ordered list, which renders the same numbers.
 """
 
 import io
@@ -182,7 +184,8 @@ def test_numbering_inherited_from_based_on_style(linked_style_level):
 @pytest.mark.parametrize(
     "fmt,start,expected",
     [
-        ("decimal", 7, "7\\. First\n\n8\\. Second"),
+        # A Markdown ordered list starting at 7 renders the same labels.
+        ("decimal", 7, "7. First\n8. Second"),
         ("lowerLetter", 3, "c. First\n\nd. Second"),
         ("upperLetter", 27, "AA. First\n\nBB. Second"),
         ("decimalZero", 9, "09\\. First\n\n10\\. Second"),
@@ -258,8 +261,8 @@ def test_custom_restart_level_ignores_intermediate_parent():
         restart={2: 1},
     )
     assert extract_text("outline.docx", data)["text"] == (
-        "I. Top\n\nA) Parent\n\n1\\. First\n\nB) Next parent\n\n"
-        "2\\. Continue\n\nII. Next top\n\n1\\. Restart"
+        "I. Top\n\nA) Parent\n\n1. First\n\nB) Next parent\n\n"
+        "2. Continue\n\nII. Next top\n\n1. Restart"
     )
 
 
@@ -326,8 +329,9 @@ def test_footnotes_and_endnotes_keep_labels_and_quotation_marks():
         + _paragraph(1, 0, "&lt;&lt;", "salut", "&gt;&gt; ici"),
         _paragraph(1, 3, "Fin &lt;", "/b&gt; &amp;am", "p;"),
     )
+    # The notes are Markdown footnotes; their back links are dropped.
     assert extract_text("notes.docx", data)["text"] == (
-        "Body\\[1\\]\\[2\\]\n\n"
-        "1. I. Voir <&lt;bonjour>>\n\nII. <&lt;salut>> ici ↑\n\n\n"
-        "2. a) Fin &lt;/b> &amp;amp; ↑"
+        "Body[^1][^2]\n\n"
+        "[^1]: I. Voir <&lt;bonjour>>\n\n    II. <&lt;salut>> ici\n\n"
+        "[^2]: a) Fin &lt;/b> &amp;amp;"
     )

@@ -8,6 +8,6 @@ A) Upper A
 
 B) Upper B
 
-1\. Decimal one
+1. Decimal one
 
-a) Lower a
+   a) Lower a

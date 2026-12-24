@@ -31,12 +31,25 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/files", tags=["files"])
 
 
+class FlattenedNotice(BaseModel):
+    """A kind of Word content whose formatting Markdown could not keep."""
+
+    code: str
+    message: str
+
+
 class ExtractTextResponse(BaseModel):
-    """Result of extracting text from an uploaded exam-setup document."""
+    """Result of extracting text from an uploaded exam-setup document.
+
+    ``flattened`` lists the Word content that lost its form (a merged table
+    cell, list indentation); the frontend shows the text of each code, and
+    the German messages are in ``warnings`` too.
+    """
 
     text: str
     source_format: str
     warnings: List[str] = []
+    flattened: List[FlattenedNotice] = []
 
 
 @router.post("/extract-text", response_model=ExtractTextResponse)

@@ -2,7 +2,9 @@ import { createMockT } from '@/test-utils/i18nMock'
 
 import {
   EXTRACT_TEXT_ERROR_CODES,
+  EXTRACT_TEXT_FLATTENED_CODES,
   extractTextErrorText,
+  extractTextNotes,
 } from '../extractTextErrors'
 import { ExtractTextError } from '../files'
 
@@ -51,5 +53,71 @@ describe('extractTextErrorText', () => {
       null,
     )
     expect(extractTextErrorText(createMockT('en'), undefined)).toBe(null)
+  })
+})
+
+describe('extractTextNotes', () => {
+  it('shows simplified Word formatting in the reader language, once', () => {
+    const result = {
+      warnings: ['Verbundene Tabellenzellen …', 'Anderer Hinweis'],
+      flattened: [
+        { code: 'merged_cells', message: 'Verbundene Tabellenzellen …' },
+      ],
+    }
+    expect(extractTextNotes(createMockT('en'), result)).toEqual({
+      intro:
+        'Some Word formatting could not be kept. Check the text at these points:',
+      items: [
+        'Merged table cells were split into separate cells.',
+        'Anderer Hinweis',
+      ],
+    })
+  })
+
+  it('addresses the student informally in German', () => {
+    const { intro } = extractTextNotes(createMockT('de'), {
+      warnings: [],
+      flattened: [{ code: 'subscript', message: 'x' }],
+    })
+    expect(intro).toContain('Prüfe den Text')
+  })
+
+  it('keeps the server message for a code without catalog text', () => {
+    expect(
+      extractTextNotes(createMockT('en'), {
+        warnings: ['Neu'],
+        flattened: [{ code: 'something_new', message: 'Neu' }],
+      }).items,
+    ).toEqual(['Neu'])
+  })
+
+  it('passes other warnings through without a lead line', () => {
+    expect(
+      extractTextNotes(createMockT('en'), { warnings: ['Seite 3'] }),
+    ).toEqual({ intro: null, items: ['Seite 3'] })
+    expect(extractTextNotes(createMockT('en'), { warnings: [] })).toEqual({
+      intro: null,
+      items: [],
+    })
+  })
+
+  it('has text for every code in all three catalogs', () => {
+    for (const locale of ['de', 'en', 'fr'] as const) {
+      const t = createMockT(locale)
+      const { intro, items } = extractTextNotes(t, {
+        warnings: [],
+        flattened: EXTRACT_TEXT_FLATTENED_CODES.map((code) => ({
+          code,
+          message: 'server',
+        })),
+      })
+      expect(intro).not.toBe('errors.extractTextFlattened.intro')
+      items.forEach((item, index) => {
+        expect(item).not.toBe('server')
+        expect(item).not.toBe(
+          `errors.extractTextFlattened.${EXTRACT_TEXT_FLATTENED_CODES[index]}`,
+        )
+      })
+    }
   })
 })

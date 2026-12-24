@@ -7,7 +7,10 @@ import { Alert } from '@/components/shared/Alert'
 import { Button } from '@/components/shared/Button'
 import { Textarea } from '@/components/shared/Textarea'
 import { useI18n } from '@/contexts/I18nContext'
-import { extractTextErrorText } from '@/lib/api/extractTextErrors'
+import {
+  extractTextErrorText,
+  extractTextNotes,
+} from '@/lib/api/extractTextErrors'
 import { filesAPI } from '@/lib/api/files'
 
 interface Props {
@@ -27,7 +30,9 @@ interface Props {
  * A labelled text field with BOTH a paste area and an "upload" button that
  * POSTs the chosen file to /api/files/extract-text and fills the field with
  * the extracted text. A refusal (an image-only PDF, a file too large or too
- * long) shows the catalog text of its code inline.
+ * long) shows the catalog text of its code inline; Word formatting that
+ * Markdown could not keep (merged table cells, list indentation) is listed
+ * below the field.
  */
 export function ExtractableTextField({
   label,
@@ -43,14 +48,17 @@ export function ExtractableTextField({
   const inputRef = useRef<HTMLInputElement>(null)
   const [uploading, setUploading] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [warnings, setWarnings] = useState<string[]>([])
+  const [notes, setNotes] = useState<{
+    intro: string | null
+    items: string[]
+  }>({ intro: null, items: [] })
   // Extracted text held back while the user decides replace/append/discard
   // (confirmOverwrite mode with existing content only).
   const [pendingText, setPendingText] = useState<string | null>(null)
 
   const handleFile = async (file: File) => {
     setError(null)
-    setWarnings([])
+    setNotes({ intro: null, items: [] })
     setPendingText(null)
     setUploading(true)
     try {
@@ -60,7 +68,7 @@ export function ExtractableTextField({
       } else {
         onChange(res.text)
       }
-      setWarnings(res.warnings ?? [])
+      setNotes(extractTextNotes(t, res))
     } catch (err) {
       setError(
         extractTextErrorText(t, err) || t('student.exam.extract.genericError'),
@@ -173,12 +181,26 @@ export function ExtractableTextField({
           {error}
         </p>
       )}
-      {warnings.length > 0 && (
-        <ul className="list-inside list-disc text-xs text-amber-600 dark:text-amber-400">
-          {warnings.map((w, i) => (
-            <li key={i}>{w}</li>
-          ))}
-        </ul>
+      {notes.items.length > 0 && (
+        <div data-testid="extract-notes">
+          {notes.intro && (
+            <p className="text-xs text-amber-600 dark:text-amber-400">
+              {notes.intro}
+            </p>
+          )}
+          {/* The items carry the colour: the dark theme's base style colours
+              every list item (and its marker) zinc. */}
+          <ul className="list-inside list-disc text-xs">
+            {notes.items.map((w, i) => (
+              <li
+                key={i}
+                className="text-amber-600 marker:text-amber-600 dark:text-amber-400 dark:marker:text-amber-400"
+              >
+                {w}
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
     </div>
   )

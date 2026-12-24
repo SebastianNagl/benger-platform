@@ -7009,6 +7009,14 @@
       "unsupported_type": "Format de fichier non pris en charge. Sont pris en charge Word (.docx), les PDF avec texte et les fichiers texte (.txt, .md). Les PDF image (scans) ne sont pas pris en charge.",
       "extraction_failed": "Le texte n'a pas pu être extrait. Veuillez coller le texte directement."
     },
+    "extractTextFlattened": {
+      "intro": "Une partie de la mise en forme Word n'a pas pu être conservée. Vérifiez le texte aux endroits suivants :",
+      "nested_list": "Les listes imbriquées s'affichent sans retrait ; leur numérotation reste en texte au début des paragraphes.",
+      "merged_cells": "Les cellules fusionnées du tableau ont été séparées en cellules distinctes.",
+      "cell_paragraphs": "Plusieurs paragraphes ou une liste dans une même cellule tiennent désormais sur une ligne.",
+      "nested_table": "Un tableau dans un tableau a été repris sous forme de texte.",
+      "subscript": "Le texte en indice a été repris comme texte normal."
+    },
     "404": {
       "code": "404",
       "title": "Page introuvable",

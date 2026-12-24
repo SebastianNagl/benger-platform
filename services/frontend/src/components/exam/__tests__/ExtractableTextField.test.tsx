@@ -163,6 +163,41 @@ describe('ExtractableTextField', () => {
     ).toBeInTheDocument()
   })
 
+  it('lists the Word formatting that was simplified, in the reader language', async () => {
+    // The server's German messages are also in warnings; each appears once.
+    mockExtractText.mockResolvedValue({
+      text: '| a |  |',
+      warnings: ['Verbundene Tabellenzellen …', 'Server-Hinweis'],
+      flattened: [
+        { code: 'merged_cells', message: 'Verbundene Tabellenzellen …' },
+      ],
+    })
+    const { container } = render(
+      <ExtractableTextField
+        label="Musterlösung"
+        value=""
+        onChange={jest.fn()}
+      />,
+    )
+    await act(async () => {
+      selectFile(container, makeFile('loesung.docx'))
+    })
+    const notes = await screen.findByTestId('extract-notes')
+    expect(notes).toHaveTextContent(
+      'Einige Formatierungen aus Word ließen sich nicht übernehmen. Prüfe den Text an diesen Stellen:',
+    )
+    expect(
+      Array.from(notes.querySelectorAll('li'), (li) => li.textContent),
+    ).toEqual([
+      'Verbundene Tabellenzellen wurden in einzelne Zellen aufgeteilt.',
+      'Server-Hinweis',
+    ])
+    // The dark theme colours every list item zinc; the notes keep amber.
+    for (const item of Array.from(notes.querySelectorAll('li'))) {
+      expect(item).toHaveClass('text-amber-600', 'dark:text-amber-400')
+    }
+  })
+
   it('renders no warnings list when the response omits warnings', async () => {
     mockExtractText.mockResolvedValue({ text: 'clean' }) // warnings undefined → []
     const onChange = jest.fn()

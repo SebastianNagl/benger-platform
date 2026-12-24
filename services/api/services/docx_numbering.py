@@ -1,13 +1,19 @@
 """Materialize Word list labels before Mammoth discards their definitions.
 
-Labels become ordinary paragraph text, so Markdown editors cannot renumber them.
-The rest of the document is still converted by Mammoth, including inline styles.
+Every list paragraph (numbered or bullet) leaves its Word list and starts with
+a run holding its Word label, styled with its kind and level
+(:func:`services.docx_markdown.list_label_style_id`). The Markdown writer
+nests the items by that level and decides whether a label can be a Markdown
+list marker; otherwise it stays text, so editors cannot renumber it. The rest
+of the document is still converted by Mammoth, including inline styles.
 """
 
 import io
 import re
 import zipfile
 from xml.etree import ElementTree as ET
+
+from services.docx_markdown import list_label_style_id
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 _PARTS = ("word/document.xml", "word/footnotes.xml", "word/endnotes.xml")
@@ -105,8 +111,8 @@ def materialize_numbering(data: bytes) -> bytes:
             result = levels(linked, seen) if linked else {}
             result.update(
                 {
-                    int(l.get(W + "ilvl")): {c.tag: c.get(W + "val") for c in l}
-                    for l in abstract.findall(W + "lvl")
+                    int(lvl.get(W + "ilvl")): {c.tag: c.get(W + "val") for c in lvl}
+                    for lvl in abstract.findall(W + "lvl")
                 }
             )
             for override in instance.findall(W + "lvlOverride"):
@@ -203,10 +209,14 @@ def materialize_numbering(data: bytes) -> bytes:
                     )
                     return _format(value, fmt)
 
-                # Leave ordinary bullet lists to Mammoth to preserve existing Markdown.
-                if current.get(W + "numFmt") == "bullet":
-                    continue
-                label = re.sub(r"%([1-9])", substitute, current.get(W + "lvlText", ""))
+                bullet = current.get(W + "numFmt") == "bullet"
+                # The bullet character itself does not matter: the item becomes
+                # a Markdown bullet. Text keeps the run when mammoth drops empty ones.
+                label = (
+                    "\u2022"
+                    if bullet
+                    else re.sub(r"%([1-9])", substitute, current.get(W + "lvlText", ""))
+                )
                 if ppr is None:
                     ppr = ET.Element(W + "pPr")
                     paragraph.insert(0, ppr)
@@ -215,14 +225,21 @@ def materialize_numbering(data: bytes) -> bytes:
                 num = ET.SubElement(ppr, W + "numPr")
                 ET.SubElement(num, W + "numId", {W + "val": "0"})
                 run = ET.Element(W + "r")
+                # The run style tells the Markdown writer that this paragraph
+                # is a list item, and of which level (services.docx_markdown).
+                ET.SubElement(
+                    ET.SubElement(run, W + "rPr"),
+                    W + "rStyle",
+                    {W + "val": list_label_style_id(bullet, min(index, 8))},
+                )
                 text = ET.SubElement(
                     run,
                     W + "t",
                     {"{http://www.w3.org/XML/1998/namespace}space": "preserve"},
                 )
-                text.text = label + (
-                    "" if current.get(W + "suff") == "nothing" else " "
-                )
+                text.text = (
+                    label + ("" if current.get(W + "suff") == "nothing" else " ")
+                ) or " "
                 paragraph.insert(list(paragraph).index(ppr) + 1, run)
         output = io.BytesIO()
         with zipfile.ZipFile(output, "w") as rewritten:

@@ -2,7 +2,7 @@
 import { execFileSync } from 'node:child_process'
 
 // Native ESM imports avoid replacing the actual Markdown/HTML parsers with Jest mocks.
-function render(markdown: string, raw: boolean): HTMLElement {
+function render(markdown: string, raw: boolean, gfm = false): HTMLElement {
   const html = execFileSync(
     process.execPath,
     [
@@ -12,14 +12,20 @@ function render(markdown: string, raw: boolean): HTMLElement {
        import {renderToStaticMarkup} from 'react-dom/server';
        import Markdown from 'react-markdown';
        import rehypeRaw from 'rehype-raw';
-       import rehypeSanitize from 'rehype-sanitize';
+       import rehypeSanitize, {defaultSchema} from 'rehype-sanitize';
+       import remarkGfm from 'remark-gfm';
        import {readFileSync} from 'node:fs';
-       const {markdown, raw} = JSON.parse(readFileSync(0, 'utf8'));
+       const {markdown, raw, gfm} = JSON.parse(readFileSync(0, 'utf8'));
+       // The Markdown views allow <u> on top of the default schema.
+       const schema = {...defaultSchema,
+         tagNames: [...defaultSchema.tagNames, 'u']};
        process.stdout.write(renderToStaticMarkup(React.createElement(Markdown,
-         {rehypePlugins: raw ? [rehypeRaw, rehypeSanitize] : []}, markdown)));`,
+         {remarkPlugins: gfm ? [remarkGfm] : [],
+          rehypePlugins: raw ? [rehypeRaw, [rehypeSanitize, schema]] : []},
+         markdown)));`,
     ],
     {
-      input: JSON.stringify({ markdown, raw }),
+      input: JSON.stringify({ markdown, raw, gfm }),
       encoding: 'utf8',
       cwd: process.cwd(),
     },
@@ -82,34 +88,49 @@ describe.each([false, true])(
   'Word Markdown with raw HTML enabled: %s',
   (raw) => {
     it('displays the exact Word labels and French quotation marks', () => {
-      // The API regression pins this Markdown output for french-outline.docx.
+      // The API regression pins this Markdown output for french-outline.docx:
+      // labels Markdown cannot show stay text, "1." is an ordered list with
+      // the lettered item nested inside.
       const markdown =
-        '<&lt;bonjour>> « salut »\n\nI. Roman one\n\nII. Roman two\n\nA) Upper A\n\nB) Upper B\n\n1\\. Decimal one\n\na) Lower a'
-      const element = render(markdown, raw)
-      expect(
-        Array.from(element.querySelectorAll('p'), (p) => p.textContent),
-      ).toEqual([
+        '<&lt;bonjour>> « salut »\n\nI. Roman one\n\nII. Roman two\n\nA) Upper A\n\nB) Upper B\n\n1. Decimal one\n\n   a) Lower a'
+      const expectLabels = (element: HTMLElement) => {
+        expect(
+          Array.from(
+            element.querySelectorAll(':scope > p'),
+            (p) => p.textContent,
+          ),
+        ).toEqual([
+          '<<bonjour>> « salut »',
+          'I. Roman one',
+          'II. Roman two',
+          'A) Upper A',
+          'B) Upper B',
+        ])
+        const list = element.querySelector(':scope > ol')
+        expect(list).not.toBeNull()
+        // No start attribute: the browser shows "1.".
+        expect(list?.getAttribute('start') ?? '1').toBe('1')
+        const items = list!.querySelectorAll(':scope > li')
+        expect(items).toHaveLength(1)
+        expect(
+          Array.from(items[0].querySelectorAll('p'), (p) => p.textContent),
+        ).toEqual(['Decimal one', 'a) Lower a'])
+        expect(element.querySelector('bonjour')).toBeNull()
+      }
+      expectLabels(render(markdown, raw))
+
+      // The upload is opened and saved in Milkdown before graders read it.
+      const saved = editRoundTrip(markdown)
+      expect(saved.paragraphs).toEqual([
         '<<bonjour>> « salut »',
         'I. Roman one',
         'II. Roman two',
         'A) Upper A',
         'B) Upper B',
-        '1. Decimal one',
+        'Decimal one',
         'a) Lower a',
       ])
-      expect(element.querySelector('ol')).toBeNull()
-      expect(element.querySelector('bonjour')).toBeNull()
-
-      // The upload is opened and saved in Milkdown before graders read it.
-      const saved = editRoundTrip(markdown)
-      expect(saved.paragraphs).toEqual(
-        Array.from(element.querySelectorAll('p'), (p) => p.textContent),
-      )
-      const savedElement = render(saved.markdown, raw)
-      expect(
-        Array.from(savedElement.querySelectorAll('p'), (p) => p.textContent),
-      ).toEqual(saved.paragraphs)
-      expect(savedElement.querySelector('ol')).toBeNull()
+      expectLabels(render(saved.markdown, raw))
     })
 
     it('keeps literal tags and entity-looking text visible', () => {
@@ -152,18 +173,23 @@ describe.each([false, true])(
     it('keeps labels and quotation marks in footnotes and endnotes', () => {
       // The API pins this Markdown for a footnote and an endnote with Word lists.
       const markdown =
-        'Body\\[1\\]\\[2\\]\n\n1. I. Voir <&lt;bonjour>>\n\nII. <&lt;salut>> ici ↑\n\n\n2. a) Fin &lt;/b> &amp;amp; ↑'
-      const element = render(markdown, raw)
-      for (const text of [
-        'Body[1][2]',
-        'I. Voir <<bonjour>>',
-        'II. <<salut>> ici ↑',
-        'a) Fin </b> &amp; ↑',
+        'Body[^1][^2]\n\n[^1]: I. Voir <&lt;bonjour>>\n\n    II. <&lt;salut>> ici\n\n[^2]: a) Fin &lt;/b> &amp;amp;'
+      for (const element of [
+        render(markdown, raw, true),
+        render(editRoundTrip(markdown).markdown, raw, true),
       ]) {
-        expect(element.textContent).toContain(text)
+        expect(element.querySelectorAll('sup a')).toHaveLength(2)
+        const notes = Array.from(
+          element.querySelectorAll('section li'),
+          (li) => li.textContent ?? '',
+        )
+        expect(notes).toHaveLength(2)
+        expect(notes[0]).toContain('I. Voir <<bonjour>>')
+        expect(notes[0]).toContain('II. <<salut>> ici')
+        expect(notes[1]).toContain('a) Fin </b> &amp;')
+        expect(element.querySelector('bonjour')).toBeNull()
+        expect(element.querySelector('section b')).toBeNull()
       }
-      expect(element.querySelector('bonjour')).toBeNull()
-      expect(element.querySelector('b')).toBeNull()
     })
 
     it('does not renumber decimal parenthesis labels', () => {
@@ -188,3 +214,55 @@ describe.each([false, true])(
     })
   },
 )
+
+describe('Word formatting in the uploaded Markdown', () => {
+  // test_docx_markdown.py pins this Markdown (FORMATTED_SOLUTION) for a Word
+  // file with a heading, underline, bold inside a word, a footnote, nested
+  // numbered and bullet lists, strikethrough, a table and superscript.
+  const markdown =
+    '# Lösung\n\n' +
+    '<u>Obersatz</u>: K könnte gegen V einen Anspruch auf **Kaufpreis**zahlung haben[^1].\n\n' +
+    '1. Angebot\n\n   a) Willenserklärung\n\n   b) Zugang\n\n2. Annahme\n\n' +
+    '- Gegenrechte\n  - ~~verjährt~~\n\n' +
+    '| Merkmal | Ergebnis |\n| --- | --- |\n| Fläche | 10 m<sup>2</sup> |\n\n' +
+    '[^1]: Vgl. § 433 II BGB.'
+
+  const expectFormatting = (element: HTMLElement) => {
+    expect(element.querySelector('h1')?.textContent).toBe('Lösung')
+    expect(element.querySelector('u')?.textContent).toBe('Obersatz')
+    expect(element.querySelector('strong')?.textContent).toBe('Kaufpreis')
+    expect(element.querySelector('del')?.textContent).toBe('verjährt')
+    expect(element.querySelector('td sup')?.textContent).toBe('2')
+
+    const ordered = element.querySelector(':scope > ol')!
+    const items = ordered.querySelectorAll(':scope > li')
+    expect(items).toHaveLength(2)
+    expect(
+      Array.from(items[0].querySelectorAll('p'), (p) => p.textContent),
+    ).toEqual(['Angebot', 'a) Willenserklärung', 'b) Zugang'])
+    expect(items[1].textContent?.trim()).toBe('Annahme')
+    expect(
+      element.querySelector(':scope > ul > li > ul > li')?.textContent,
+    ).toBe('verjährt')
+
+    expect(
+      Array.from(element.querySelectorAll('th'), (th) => th.textContent),
+    ).toEqual(['Merkmal', 'Ergebnis'])
+    expect(
+      Array.from(element.querySelectorAll('td'), (td) => td.textContent),
+    ).toEqual(['Fläche', '10 m2'])
+
+    expect(element.querySelector('p sup a')?.textContent).toBe('1')
+    expect(element.querySelector('section li')?.textContent).toContain(
+      'Vgl. § 433 II BGB.',
+    )
+  }
+
+  it('renders in the Markdown views (GFM, sanitized inline HTML)', () => {
+    expectFormatting(render(markdown, true, true))
+  })
+
+  it('keeps its form after a save in the editor', () => {
+    expectFormatting(render(editRoundTrip(markdown).markdown, true, true))
+  })
+})
