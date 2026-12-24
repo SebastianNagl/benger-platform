@@ -654,6 +654,29 @@ def test_marks_nest_as_they_open_so_no_delimiter_is_left_over(html, expected):
     assert _md(html) == expected
 
 
+@pytest.mark.parametrize(
+    "html, expected",
+    [
+        # Word: italic "Lies dies" crossing bold "dies jetzt".
+        # CommonMark: <p><em>Lies <strong>dies</strong></em> <strong>jetzt</strong></p>
+        (
+            "<p><em>Lies </em><strong><em>dies</em> jetzt</strong></p>",
+            "*Lies **dies*** **jetzt**",
+        ),
+        # CommonMark: <p><strong>a <em>b</em></strong> <em>c</em></p>
+        (
+            "<p><strong>a <em>b</em></strong><em> c</em></p>",
+            "**a *b*** *c*",
+        ),
+    ],
+)
+def test_crossing_marks_reopen_where_markdown_can_open_them(html, expected):
+    # Markdown cannot cross marks, so one is closed and reopened; reopened
+    # before the space (``*Lies **dies***** jetzt**``), CommonMark showed
+    # the asterisks literally and the reopened text lost its mark.
+    assert _md(html) == expected
+
+
 # ---------------------------------------------------------------------------
 # Contract with the frontend renderers
 # ---------------------------------------------------------------------------

@@ -713,13 +713,62 @@ def _opening_order(elements: list, index: int, marks) -> list:
     )
 
 
+def _plan(elements: list, breaks) -> list:
+    """How the marks open and close at each element: ``(depth, closed,
+    opened)`` (keep the open marks up to ``depth``, close ``closed``, open
+    ``opened``), or None for a space skipped at the start of a line."""
+    steps: list = []
+    stack: list = []
+    at_start = True
+    for index, (kind, value, marks) in enumerate(elements):
+        if kind == "br":
+            steps.append((0, stack[::-1], []))
+            stack = []
+            at_start = breaks is None
+            continue
+        if at_start and kind == "c" and value.isspace():
+            steps.append(None)
+            continue
+        depth = 0
+        while depth < len(stack) and stack[depth] in marks:
+            depth += 1
+        closed = stack[depth:][::-1]
+        opened = _opening_order(elements, index, marks.difference(stack[:depth]))
+        stack = stack[:depth] + opened
+        steps.append((depth, closed, opened))
+        at_start = False
+    return steps
+
+
+def _fit_splits(elements: list, steps: list) -> bool:
+    """Where crossing marks close a delimited mark only to reopen it, move
+    whitespace and punctuation out of it as :func:`_fit_delimiters` does at
+    the edges of a run. Returns whether anything moved."""
+    changed = False
+    previous = None
+    for index, step in enumerate(steps):
+        if step is None:
+            continue
+        _depth, closed, opened = step
+        for mark in set(closed).intersection(opened).intersection(_DELIMITED):
+            first, last = elements[index], elements[previous]
+            ch = _edge(first, last=False)
+            if _is_space(ch) or (_is_punct(ch) and _is_word(_edge(last, last=True))):
+                first[2].discard(mark)
+                changed = True
+            ch = _edge(last, last=True)
+            if _is_space(ch) or (_is_punct(ch) and _is_word(_edge(first, last=False))):
+                last[2].discard(mark)
+                changed = True
+        previous = index
+    return changed
+
+
 def _serialize(elements: list, breaks, line_start: bool, cell: bool) -> str:
     out: list[str] = []
-    stack: list = []
 
-    def close_to(depth):
-        while len(stack) > depth:
-            mark = stack.pop()
+    def close(marks):
+        for mark in marks:
             if isinstance(mark, tuple):
                 out.append(f"]({_link_target(mark[1])})")
             else:
@@ -730,27 +779,30 @@ def _serialize(elements: list, breaks, line_start: bool, cell: bool) -> str:
         elements = elements[1:]
     while elements and elements[-1][0] == "br":
         elements = elements[:-1]
+    steps = _plan(elements, breaks)
+    while _fit_splits(elements, steps):
+        _fit_delimiters(elements)
+        steps = _plan(elements, breaks)
+    open_marks: list = []
     at_start = True
     escape_at: set[int] = set()
     count = len(elements)
     for index, (kind, value, marks) in enumerate(elements):
+        step = steps[index]
+        if step is None:
+            continue
+        depth, closed, opened = step
+        close(closed)
+        open_marks = open_marks[:depth] + opened
         if kind == "br":
-            close_to(0)
             while out and out[-1].isspace():
                 out.pop()
             # A hard break is a backslash at the end of the line.
             out.append("\\\n" if breaks is None else breaks)
             at_start = breaks is None
             continue
-        if at_start and kind == "c" and value.isspace():
-            continue
-        depth = 0
-        while depth < len(stack) and stack[depth] in marks:
-            depth += 1
-        close_to(depth)
-        for mark in _opening_order(elements, index, marks.difference(stack)):
+        for mark in opened:
             out.append("[" if isinstance(mark, tuple) else _OPEN[mark])
-            stack.append(mark)
         if kind == "a":
             out.append(value)
             at_start = False
@@ -785,7 +837,7 @@ def _serialize(elements: list, breaks, line_start: bool, cell: bool) -> str:
             continue
         else:
             out.append(ch)
-    close_to(0)
+    close(open_marks[::-1])
     return "".join(out).strip()
 
 
