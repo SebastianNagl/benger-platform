@@ -11,6 +11,7 @@ real Markdown renderer and the editor.
 
 import io
 import itertools
+import time
 import zipfile
 from xml.sax.saxutils import escape
 
@@ -708,6 +709,8 @@ def test_marks_crossing_inside_a_word_leave_no_delimiter_as_text(html, rendered)
 # read the text (markdown-it, the reference parser's Python port).
 _COMMONMARK = MarkdownIt("commonmark").enable("strikethrough")
 _DELIMITED_TAGS = ("strong", "em", "s")
+# Underline and superscript reach the views as inline HTML, links as links.
+_TAG_MARKS = ("u", "sup", "a")
 
 
 def _rendered(markdown):
@@ -717,7 +720,15 @@ def _rendered(markdown):
     for token in _COMMONMARK.parse(markdown):
         for child in token.children or []:
             tag = child.type.rsplit("_", 1)[0]
-            if child.type.endswith("_open") and tag in _DELIMITED_TAGS:
+            if child.type == "link_open":
+                marks.append("a")
+            elif child.type == "link_close":
+                marks.remove("a")
+            elif child.type == "html_inline" and child.content in ("<u>", "<sup>"):
+                marks.append(child.content[1:-1])
+            elif child.type == "html_inline" and child.content in ("</u>", "</sup>"):
+                marks.remove(child.content[2:-1])
+            elif child.type.endswith("_open") and tag in _DELIMITED_TAGS:
                 marks.append(tag)
             elif child.type.endswith("_close") and tag in _DELIMITED_TAGS:
                 marks.remove(tag)
@@ -741,63 +752,94 @@ def _ranges(wanted, mark):
 def _bold_may_be_lost(text, wanted, index):
     """Whether CommonMark cannot write the bold run at ``index`` as Word
     marked it: it crosses another run (neither holds the other), or it
-    starts or ends inside a word where strikethrough (``~``, another
-    delimiter character) also starts or ends, so one of the two delimiter
-    runs touches the other instead of a letter and cannot open or close
-    (CommonMark spec, left- and right-flanking delimiter runs), or where
-    italic stays open across, so the ``**`` inside the word can close the
-    italic instead (the spec's rule of 3, emphasis rules 9 and 10)."""
+    starts or ends inside a word where a mark not written with ``*``
+    (strikethrough, underline, superscript, a link) also starts or ends,
+    so the ``**`` touches that mark's ``~~``, tag or bracket instead of a
+    letter and cannot open or close (CommonMark spec, left- and
+    right-flanking delimiter runs), or where italic stays open across, so
+    the ``**`` inside the word can close the italic instead (the spec's
+    rule of 3, emphasis rules 9 and 10)."""
     a, b = next((a, b) for a, b in _ranges(wanted, "strong") if a <= index < b)
-    for other in ("em", "s"):
+    for other in ("em", "s", *_TAG_MARKS):
         for c, d in _ranges(wanted, other):
             if c < b and a < d and not (a <= c and d <= b) and not (c <= a and b <= d):
                 return True
     for edge in (a, b):
         if 0 < edge < len(text) and text[edge - 1].isalnum() and text[edge].isalnum():
             left, right = wanted[edge - 1], wanted[edge]
-            if ("s" in left) != ("s" in right) or ("em" in left and "em" in right):
+            if any((m in left) != (m in right) for m in ("s", *_TAG_MARKS)) or (
+                "em" in left and "em" in right
+            ):
                 return True
     return False
 
 
-def _generated_paragraphs():
-    """Every split of a short text into 2-4 Word runs, each run with every
-    combination of bold, italic and strikethrough: marks that nest, cross,
-    and meet at a space, at punctuation and inside a word."""
-    mark_sets = [
-        combo
-        for size in range(4)
-        for combo in itertools.combinations(_DELIMITED_TAGS, size)
-    ]
-    for text in ("ab cd", "a(b)c"):
-        for parts in range(2, 5):
+def _wrap(text, marks):
+    part = escape(text)
+    for mark in marks:
+        attrs = ' href="https://example.org/x"' if mark == "a" else ""
+        part = f"<{mark}{attrs}>{part}</{mark}>"
+    return part
+
+
+def _generated_paragraphs(texts, max_runs, mark_sets):
+    """Every split of each text into 2 to ``max_runs`` Word runs, each run
+    with every one of ``mark_sets``: marks that nest, cross, and meet at a
+    space, at punctuation and inside a word."""
+    for text in texts:
+        for parts in range(2, max_runs + 1):
             for cuts in itertools.combinations(range(1, len(text)), parts - 1):
                 bounds = (0, *cuts, len(text))
                 runs = [text[a:b] for a, b in zip(bounds, bounds[1:])]
                 for marks in itertools.product(mark_sets, repeat=parts):
-                    html, wanted = "", []
-                    for run_text, run_marks in zip(runs, marks):
-                        part = escape(run_text)
-                        for mark in run_marks:
-                            part = f"<{mark}>{part}</{mark}>"
-                        html += part
-                        wanted.extend([frozenset(run_marks)] * len(run_text))
+                    html = "".join(_wrap(t, m) for t, m in zip(runs, marks))
+                    wanted = [frozenset(m) for t, m in zip(runs, marks) for _ch in t]
                     yield text, f"<p>{html}</p>", wanted
 
 
-def test_every_combination_of_marks_renders_without_stray_delimiters():
+_DELIMITED_SETS = [
+    combo
+    for size in range(4)
+    for combo in itertools.combinations(_DELIMITED_TAGS, size)
+]
+# Bold, italic or strikethrough, each alone or with underline,
+# superscript or a link around or inside it.
+_TAGGED_SETS = [
+    tags + delimited
+    for tags in ((), *((tag,) for tag in _TAG_MARKS))
+    for delimited in ((), ("strong",), ("em",), ("s",))
+]
+
+
+@pytest.mark.parametrize(
+    "texts, max_runs, mark_sets",
+    [
+        (("ab cd", "a(b)c"), 4, _DELIMITED_SETS),
+        (("ab cd",), 3, _TAGGED_SETS),
+    ],
+    ids=["bold-italic-strikethrough", "with-underline-superscript-links"],
+)
+def test_every_combination_of_marks_renders_without_stray_delimiters(
+    texts, max_runs, mark_sets
+):
     failures = []
-    for text, html, wanted in _generated_paragraphs():
-        markdown = _md(html)
+    for text, html, wanted in _generated_paragraphs(texts, max_runs, mark_sets):
+        markdown, flattened = html_to_markdown(html)
         rendered = _rendered(markdown)
         problem = None
         if "".join(ch for ch, _marks in rendered) != text:
             problem = "text changed"
         else:
+            lost = False
             for index, (ch, marks) in enumerate(rendered):
                 if not marks <= wanted[index]:
                     problem = f"{ch!r} gained {set(marks - wanted[index])}"
                     break
+                if ch.isalnum() and wanted[index] - marks - set(_DELIMITED_TAGS):
+                    problem = f"{ch!r} lost {set(wanted[index] - marks)}"
+                    break
+                if ch.isalnum() and wanted[index] - marks:
+                    lost = True
                 if (
                     ch.isalnum()
                     and "strong" in wanted[index] - marks
@@ -805,9 +847,97 @@ def test_every_combination_of_marks_renders_without_stray_delimiters():
                 ):
                     problem = f"{ch!r} lost its bold"
                     break
+            if not problem and lost and "inline_marks" not in flattened:
+                problem = "a lost mark was not reported"
         if problem:
             failures.append(f"{html} -> {markdown!r}: {problem}")
     assert not failures, f"{len(failures)} failures, e.g. " + "; ".join(failures[:5])
+
+
+@pytest.mark.parametrize(
+    "html, rendered",
+    [
+        # CommonMark: the bold stays inside the underline tag.
+        (
+            "<p><u><strong>ab</strong></u>cd</p>",
+            "<p><u><strong>ab</strong></u>cd</p>",
+        ),
+        (
+            "<p>ab<strong><u>cd</u></strong>ef</p>",
+            "<p>ab<u><strong>cd</strong></u>ef</p>",
+        ),
+        (
+            "<p>ab<em><u>cd</u></em><strong>ef</strong></p>",
+            "<p>ab<u><em>cd</em></u><strong>ef</strong></p>",
+        ),
+        (
+            "<p>x<strong><sup>2</sup></strong>y</p>",
+            "<p>x<sup><strong>2</strong></sup>y</p>",
+        ),
+    ],
+)
+def test_bold_and_italic_next_to_underline_or_superscript_keep_their_marks(
+    html, rendered
+):
+    # The ``**`` stood outside the tag (``**<u>ab</u>**cd``), touching ``>``,
+    # where CommonMark cannot close it, so the bold was dropped.
+    markdown, flattened = html_to_markdown(html)
+    assert _COMMONMARK.render(markdown).strip() == rendered
+    assert flattened == []
+
+
+@pytest.mark.parametrize(
+    "html, rendered",
+    [
+        # The italic "c" crossing bold "cd" inside a word loses its bold.
+        (
+            "<p><em>ab</em><strong><em>c</em>d</strong></p>",
+            "<p><em>abc</em><strong>d</strong></p>",
+        ),
+        # A bold word with one underlined letter loses its bold.
+        (
+            "<p><strong>Vertrag</strong><u><strong>s</strong></u>abschluss</p>",
+            "<p>Vertrag<u>s</u>abschluss</p>",
+        ),
+    ],
+)
+def test_formatting_markdown_cannot_keep_is_reported(html, rendered):
+    # CommonMark shows what was kept; the student is told to check the rest.
+    markdown, flattened = html_to_markdown(html)
+    assert _COMMONMARK.render(markdown).strip() == rendered
+    assert flattened == ["inline_marks"]
+
+
+@pytest.mark.parametrize(
+    "html",
+    [
+        # Spaces and punctuation move out of a mark at its edges: not a loss.
+        "<p><strong>fett </strong>und<em> (kursiv)</em></p>",
+        "<p><em>Lies </em><strong><em>dies</em> jetzt</strong></p>",
+    ],
+)
+def test_moving_spaces_out_of_a_mark_is_not_reported(html):
+    assert html_to_markdown(html)[1] == []
+
+
+def test_a_long_paragraph_with_many_unwritable_marks_converts_quickly():
+    # Every repetition has a boundary or crossing Markdown cannot write; the
+    # fitting must not re-plan the whole paragraph once per repetition.
+    html = (
+        "<p>"
+        + (
+            "ab<strong><u>cd</u></strong>"
+            "a<s><strong>b</strong></s>c "
+            "<em>ab</em><strong><em>c</em>d</strong> "
+        )
+        * 3000
+        + "</p>"
+    )
+    started = time.monotonic()
+    markdown, flattened = html_to_markdown(html)
+    assert time.monotonic() - started < 10
+    assert flattened == ["inline_marks"]
+    assert "*" not in "".join(ch for ch, _marks in _rendered(markdown))
 
 
 # ---------------------------------------------------------------------------

@@ -6909,7 +6909,8 @@
       "cell_paragraphs": "Several paragraphs or a list in one table cell now share one line.",
       "nested_table": "A table inside a table was kept as text.",
       "subscript": "Subscript text was kept as normal text.",
-      "deep_heading": "Headings below the sixth level are shown as normal paragraphs."
+      "deep_heading": "Headings below the sixth level are shown as normal paragraphs.",
+      "inline_marks": "In some places, bold, italic or strikethrough formatting could not be kept."
     },
     "404": {
       "code": "404",

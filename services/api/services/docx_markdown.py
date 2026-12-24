@@ -93,9 +93,15 @@ FLATTENED_MESSAGES = {
     "deep_heading": (
         "Überschriften unterhalb der sechsten Ebene stehen als normale Absätze."
     ),
+    "inline_marks": (
+        "An einigen Stellen ließ sich Fett-, Kursiv- oder "
+        "Durchgestrichen-Formatierung nicht übernehmen."
+    ),
 }
 
-_MARK_ORDER = {"link": 0, "strong": 1, "em": 2, "s": 3, "u": 4, "sup": 5}
+# Tie order of marks that open together: links and tags outside, so a
+# delimiter touches the text it marks rather than ``>`` or ``)``.
+_MARK_ORDER = {"link": 0, "u": 1, "sup": 2, "strong": 3, "em": 4, "s": 5}
 # Marks written with delimiter runs, which parse only when they flank text.
 _DELIMITED = ("strong", "em", "s")
 # Which of them goes first where Markdown cannot write them all.
@@ -459,9 +465,12 @@ class _Converter:
         if self._in_cell:
             breaks, line_start = " ", False
         _fit_delimiters(elements)
-        return _serialize(
+        text, lost = _serialize(
             elements, breaks=breaks, line_start=line_start, cell=bool(self._in_cell)
         )
+        if lost:
+            self.flag("inline_marks")
+        return text
 
     def _collect(self, nodes, marks: tuple, out: list) -> None:
         for node in nodes:
@@ -642,6 +651,15 @@ def _is_word(ch) -> bool:
     return not _is_space(ch) and not _is_punct(ch)
 
 
+def _leave_edge_tags(element, neighbour) -> None:
+    """Take a space or punctuation that leaves a delimited mark at its edge
+    out of the tags and links that start or end there too, so the mark and
+    the tag keep nesting instead of crossing."""
+    for mark in [m for m in element[2] if m not in _DELIMITED]:
+        if neighbour is None or mark not in neighbour[2]:
+            element[2].discard(mark)
+
+
 def _fit_delimiters(elements: list) -> None:
     """Move whitespace and punctuation at the edges of bold, italic and
     strikethrough out of the mark where CommonMark would not parse it.
@@ -672,6 +690,7 @@ def _fit_delimiters(elements: list) -> None:
                         or (_is_punct(ch) and _is_word(_edge(before, last=True)))
                     ):
                         first[2].discard(mark)
+                        _leave_edge_tags(first, before)
                         start += 1
                         changed = True
                     else:
@@ -686,6 +705,7 @@ def _fit_delimiters(elements: list) -> None:
                         or (_is_punct(ch) and _is_word(_edge(after, last=False)))
                     ):
                         last[2].discard(mark)
+                        _leave_edge_tags(last, after)
                         stop -= 1
                         changed = True
                     else:
@@ -742,13 +762,23 @@ def _plan(elements: list, breaks) -> list:
     return steps
 
 
-def _fit_splits(elements: list, steps: list) -> bool:
+def _drop(elements: list, mark, span: range) -> bool:
+    """Remove ``mark`` from the elements in ``span``; whether that took it
+    from visible text."""
+    visible = False
+    for position in span:
+        elements[position][2].discard(mark)
+        visible = visible or not _is_space(_edge(elements[position], last=False))
+    return visible
+
+
+def _fit_splits(elements: list, steps: list, lost: list) -> bool:
     """Where crossing marks close a delimited mark only to reopen it, move
     whitespace and punctuation out of it as :func:`_fit_delimiters` does at
     the edges of a run. Where nothing can move (inside a word), the closing
     and the reopening delimiters would touch and read as one run, so the
-    mark is dropped from the shorter side of the split instead. Returns
-    whether anything changed."""
+    mark is dropped from the shorter side of the split instead (noted in
+    ``lost``). Returns whether anything changed."""
     changed = False
     previous = None
     for index, step in enumerate(steps):
@@ -771,8 +801,8 @@ def _fit_splits(elements: list, steps: list) -> bool:
                 continue
             before = _span(elements, mark, previous, forward=False)
             after = _span(elements, mark, index, forward=True)
-            for position in before if len(before) <= len(after) else after:
-                elements[position][2].discard(mark)
+            if _drop(elements, mark, before if len(before) <= len(after) else after):
+                lost.append(mark)
         previous = index
     return changed
 
@@ -796,15 +826,18 @@ def _token(mark, opening: bool) -> str:
     return _OPEN[mark] if opening else _CLOSE[mark]
 
 
-def _fit_boundaries(elements: list, steps: list) -> bool:
+def _fit_boundaries(elements: list, steps: list, lost: list) -> bool:
     """Where delimiters that close or open together stand next to another
     delimiter, a link bracket or a tag instead of text (``a**~~b``), check
     each delimiter run against the characters it really touches; a run
     that CommonMark could not read as a delimiter makes its side lose a
     mark (strikethrough first, then italic, then bold). So does a run inside
     a word that only opens while the other mark written with ``*`` is open,
-    when CommonMark's rule of 3 lets it close that mark instead. Returns
-    whether anything changed."""
+    when CommonMark's rule of 3 lets it close that mark instead. Dropped
+    marks are noted in ``lost``; boundaries a drop reaches wait for the
+    next plan. Returns whether anything changed."""
+    changed = False
+    settled = -1
     previous = None
     stack: list = []
     run_length: dict = {}
@@ -812,6 +845,8 @@ def _fit_boundaries(elements: list, steps: list) -> bool:
         if step is None:
             continue
         depth, closed, opened = step
+        for m in closed:
+            run_length.pop(m, None)
         stack = stack[:depth]
         kept = [m for m in stack if m in _DELIMITED]
         stack += opened
@@ -820,7 +855,7 @@ def _fit_boundaries(elements: list, steps: list) -> bool:
         right = (
             None if elements[index][0] == "br" else _edge(elements[index], last=False)
         )
-        position = 0
+        position = 0 if index > settled else len(tokens)
         while position < len(tokens):
             mark = tokens[position][0]
             if mark not in _DELIMITED:
@@ -851,28 +886,39 @@ def _fit_boundaries(elements: list, steps: list) -> bool:
                 and not closes
                 and can_close
                 and any(
-                    _OPEN[m][0] == char and (run_length[m] + length) % 3 for m in kept
+                    _OPEN[m][0] == char
+                    and m in run_length
+                    and (run_length[m] + length) % 3
+                    for m in kept
                 )
             )
             if opens and (not can_open or ambiguous):
                 drop = next(m for m in _DROP_ORDER if m in opened)
-                for spot in _span(elements, drop, index, forward=True):
-                    elements[spot][2].discard(drop)
-                return True
-            if closes and not can_close:
+                span = _span(elements, drop, index, forward=True)
+            elif closes and not can_close:
                 drop = next(m for m in _DROP_ORDER if m in closed)
-                for spot in _span(elements, drop, previous, forward=False):
-                    elements[spot][2].discard(drop)
-                return True
+                span = _span(elements, drop, previous, forward=False)
+            else:
+                span = None
+            if span is not None:
+                if _drop(elements, drop, span):
+                    lost.append(drop)
+                changed = True
+                settled = max(index, span.stop)
+                break
             for m, opening in group:
                 if opening:
                     run_length[m] = length
             position = end
         previous = index
-    return False
+    return changed
 
 
-def _serialize(elements: list, breaks, line_start: bool, cell: bool) -> str:
+def _serialize(
+    elements: list, breaks, line_start: bool, cell: bool
+) -> tuple[str, bool]:
+    """The Markdown of ``elements``, and whether bold, italic or
+    strikethrough had to be dropped from some text."""
     out: list[str] = []
 
     def close(marks):
@@ -888,7 +934,8 @@ def _serialize(elements: list, breaks, line_start: bool, cell: bool) -> str:
     while elements and elements[-1][0] == "br":
         elements = elements[:-1]
     steps = _plan(elements, breaks)
-    while _fit_splits(elements, steps) or _fit_boundaries(elements, steps):
+    lost: list = []
+    while _fit_splits(elements, steps, lost) or _fit_boundaries(elements, steps, lost):
         _fit_delimiters(elements)
         steps = _plan(elements, breaks)
     open_marks: list = []
@@ -946,7 +993,7 @@ def _serialize(elements: list, breaks, line_start: bool, cell: bool) -> str:
         else:
             out.append(ch)
     close(open_marks[::-1])
-    return "".join(out).strip()
+    return "".join(out).strip(), bool(lost)
 
 
 def _plain_after(elements, index, limit) -> str:

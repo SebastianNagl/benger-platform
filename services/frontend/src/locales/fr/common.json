@@ -7016,7 +7016,8 @@
       "cell_paragraphs": "Plusieurs paragraphes ou une liste dans une même cellule tiennent désormais sur une ligne.",
       "nested_table": "Un tableau dans un tableau a été repris sous forme de texte.",
       "subscript": "Le texte en indice a été repris comme texte normal.",
-      "deep_heading": "Les titres au-delà du sixième niveau apparaissent comme des paragraphes normaux."
+      "deep_heading": "Les titres au-delà du sixième niveau apparaissent comme des paragraphes normaux.",
+      "inline_marks": "À certains endroits, la mise en forme gras, italique ou barré n'a pas pu être conservée."
     },
     "404": {
       "code": "404",

@@ -59,6 +59,7 @@ export const EXTRACT_TEXT_FLATTENED_CODES = [
   'nested_table',
   'subscript',
   'deep_heading',
+  'inline_marks',
 ] as const
 
 /**
