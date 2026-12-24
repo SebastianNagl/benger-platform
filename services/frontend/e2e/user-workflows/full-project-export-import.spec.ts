@@ -13,9 +13,11 @@
  */
 
 import { expect, test } from '@playwright/test'
+import { strFromU8, unzipSync } from 'fflate'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
+import { APISeedingHelper } from '../helpers/api-seeding'
 import { TestHelpers } from '../helpers/test-helpers'
 import {
   clickSubmitFromAnyStep,
@@ -66,49 +68,18 @@ test.describe('Full Project Export/Import Roundtrip (Issue #817)', () => {
     await page.locator('[data-testid="project-create-next-button"]').click()
     await page.waitForTimeout(1000)
 
-    // Step 2: Import sample data — the legacy project-create-step-2 testid
-    // doesn't exist on the new dynamic wizard; wait for an actual data-import
-    // affordance instead.
-
-    const sampleData = {
-      data: [
-        {
-          data: {
-            text: 'Test case for export/import with generations',
-            category: 'test',
-          },
-          meta: {
-            test_metadata: true,
-            priority: 'high',
-          },
-        },
-        {
-          data: {
-            text: 'Second test case with complex data',
-            category: 'test',
-          },
-          meta: {
-            test_metadata: true,
-            priority: 'medium',
-          },
-        },
-      ],
-    }
-
-    const jsonTab = page.locator('[data-testid="project-create-json-tab"]')
-    if (await jsonTab.isVisible()) {
-      await jsonTab.click()
-      await page.waitForTimeout(500)
-
-      const jsonInput = page.locator(
-        'textarea[placeholder*="JSON"], textarea.json-input',
-      )
-      if (await jsonInput.isVisible()) {
-        await jsonInput.fill(JSON.stringify(sampleData, null, 2))
-        await page.locator('button:has-text("Import")').click()
-        await page.waitForTimeout(2000)
-      }
-    }
+    // Step 2: Import sample data through the paste tab
+    const sampleData = [
+      {
+        text: 'Test case for export/import with generations',
+        category: 'test',
+      },
+      { text: 'Second test case with complex data', category: 'test' },
+    ]
+    await page.locator('[data-testid="project-create-paste-tab"]').click()
+    await page
+      .locator('[data-testid="project-create-paste-data-textarea"]')
+      .fill(JSON.stringify(sampleData))
 
     await page.locator('[data-testid="project-create-next-button"]').click()
     await page.waitForTimeout(1000)
@@ -140,34 +111,14 @@ test.describe('Full Project Export/Import Roundtrip (Issue #817)', () => {
       await helpers.login('admin', 'admin')
 
       try {
-        await page.goto('/projects')
-        await page.waitForTimeout(2000)
-
-        // Find project in list and delete
-        const projectRow = page.locator(`tr:has-text("${testProjectName}")`)
-        if (await projectRow.isVisible()) {
-          const checkbox = projectRow.locator('input[type="checkbox"]').first()
-          await checkbox.check()
-          await page.waitForTimeout(500)
-
-          // Click delete button
-          const deleteButton = page.locator(
-            'button:has-text("Delete"), [data-testid="delete-projects-button"]',
-          )
-          if (await deleteButton.isVisible()) {
-            await deleteButton.click()
-            await page.waitForTimeout(500)
-
-            // Confirm deletion
-            const confirmButton = page.locator(
-              'button:has-text("Confirm"), button:has-text("Delete")',
-            )
-            if (await confirmButton.isVisible()) {
-              await confirmButton.click()
-            }
+        // Delete by id: the imported copy carries the same title, so a
+        // lookup of the row by name matches both projects.
+        const seeder = new APISeedingHelper(page)
+        for (const id of [testProjectId, importedProjectId].filter(Boolean)) {
+          if (!(await seeder.deleteProject(id))) {
+            throw new Error(`delete of project ${id} failed`)
           }
         }
-
         console.log(`✅ Test project cleaned up: ${testProjectId}`)
       } catch (error) {
         console.warn(`⚠️ Failed to cleanup test project: ${error}`)
@@ -271,33 +222,20 @@ test.describe('Full Project Export/Import Roundtrip (Issue #817)', () => {
     expect(exportedFilePath).toBeTruthy()
     expect(fs.existsSync(exportedFilePath)).toBe(true)
 
-    // For this test, we need to extract the ZIP and read the JSON
-    // Using a simple approach: try to read if it's actually JSON (not ZIP)
-    // If it's a ZIP, we'll need to extract it first
-
-    let projectData: any
-
-    try {
-      // Try reading as JSON first (in case format changed)
-      const content = fs.readFileSync(exportedFilePath, 'utf-8')
-      projectData = JSON.parse(content)
-    } catch (error) {
-      // It's a ZIP file - for now, skip detailed validation
-      console.log('Export is a ZIP file - file validation successful')
-      console.log('Skipping detailed JSON validation for ZIP format')
-      // Mark test as passed if we got this far (export worked without error)
-      expect(fs.existsSync(exportedFilePath)).toBe(true)
-      console.warn('⚠️ Skipping test due to missing preconditions')
-      return
-    }
+    // The full export is a ZIP with one JSON file per project.
+    const entries = unzipSync(new Uint8Array(fs.readFileSync(exportedFilePath)))
+    const jsonNames = Object.keys(entries).filter((n) => n.endsWith('.json'))
+    expect(jsonNames).toHaveLength(1)
+    const projectData = JSON.parse(strFromU8(entries[jsonNames[0]]))
 
     // Verify project structure
     expect(projectData).toHaveProperty('format_version')
-    expect(projectData).toHaveProperty('projects')
-    expect(Array.isArray(projectData.projects)).toBe(true)
-    expect(projectData.projects.length).toBeGreaterThan(0)
+    expect(Array.isArray(projectData.tasks)).toBe(true)
+    expect(projectData.tasks.length).toBeGreaterThan(0)
 
-    const project = projectData.projects[0]
+    const project = projectData.project
+    expect(project.id).toBe(testProjectId)
+    expect(project.title).toBe(testProjectName)
 
     // Verify basic fields
     expect(project).toHaveProperty('id')
@@ -331,15 +269,12 @@ test.describe('Full Project Export/Import Roundtrip (Issue #817)', () => {
     console.log('Verifying require_comment_on_skip field...')
     expect(project).toHaveProperty('require_comment_on_skip')
 
-    console.log('Verifying show_annotation_history field...')
-    expect(project).toHaveProperty('show_annotation_history')
-
     console.log('Verifying is_archived field...')
     expect(project).toHaveProperty('is_archived')
 
     // Verify generations do NOT have deprecated prompt_id
-    if (project.generations && Array.isArray(project.generations)) {
-      for (const generation of project.generations) {
+    if (Array.isArray(projectData.generations)) {
+      for (const generation of projectData.generations) {
         expect(generation).not.toHaveProperty('prompt_id')
         console.log(
           '✅ Verified: No prompt_id in generations (removed in issue #759)',
@@ -412,55 +347,20 @@ test.describe('Full Project Export/Import Roundtrip (Issue #817)', () => {
     )
     await expect(importedProject.first()).toBeVisible({ timeout: 10000 })
 
-    // Find and store the imported project ID for subsequent tests
-    // The imported project may have a modified name, so search more broadly
-    const projectLinks = page.locator('tbody tr a[href*="/projects/"]')
-    const linkCount = await projectLinks.count()
-    console.log(`Found ${linkCount} project links in table`)
-
-    for (let i = 0; i < linkCount; i++) {
-      const link = projectLinks.nth(i)
-      const href = await link.getAttribute('href')
-      if (href) {
-        const projectIdFromHref = href.split('/projects/')[1]?.split('/')[0]
-        // Find a project ID that is NOT the original test project
-        if (projectIdFromHref && projectIdFromHref !== testProjectId) {
-          // Check if this row contains something related to our test project
-          const row = link.locator('xpath=ancestor::tr')
-          const rowText = await row.textContent()
-          // Look for any project that contains part of our test name or "Import"
-          const baseProjectName = testProjectName.split('_')[0] // "Full" from "Full_Export_Test_xxx"
-          if (
-            rowText?.includes(testProjectName) ||
-            rowText?.includes(baseProjectName) ||
-            rowText?.includes('Import')
-          ) {
-            importedProjectId = projectIdFromHref
-            console.log(
-              `Found imported project ID: ${importedProjectId} from row: ${rowText?.substring(0, 100)}`,
-            )
-            break
-          }
-        }
-      }
-    }
-
-    // If we didn't find a matching project, just use the first non-original project (fallback)
-    if (!importedProjectId) {
-      console.log('Using fallback method to find imported project...')
-      for (let i = 0; i < linkCount; i++) {
-        const link = projectLinks.nth(i)
-        const href = await link.getAttribute('href')
-        if (href) {
-          const projectIdFromHref = href.split('/projects/')[1]?.split('/')[0]
-          if (projectIdFromHref && projectIdFromHref !== testProjectId) {
-            importedProjectId = projectIdFromHref
-            console.log(`Fallback: Using project ID: ${importedProjectId}`)
-            break
-          }
-        }
-      }
-    }
+    // Store the imported copy's id for the next test: its row carries the
+    // same title as the original's and its id in the row's test id.
+    const rowIds = await page
+      .locator('tr[data-testid^="projects-table-row-"]', {
+        hasText: testProjectName,
+      })
+      .evaluateAll((rows) =>
+        rows.map((row) =>
+          row.getAttribute('data-testid')!.replace('projects-table-row-', ''),
+        ),
+      )
+    importedProjectId = rowIds.find((id) => id !== testProjectId) || ''
+    expect(importedProjectId).toBeTruthy()
+    console.log(`Found imported project ID: ${importedProjectId}`)
 
     console.log('✅ Imported project appears in projects list')
     console.log(
@@ -471,15 +371,7 @@ test.describe('Full Project Export/Import Roundtrip (Issue #817)', () => {
   test('Verify imported project has all settings preserved', async ({
     page,
   }) => {
-    // Skip early if imported project ID wasn't captured from previous test
-    // This is supplementary verification - core Issue #817 functionality is tested in other tests
-    if (!importedProjectId) {
-      console.log(
-        '⚠️ Skipping settings verification - imported project ID not available from previous test',
-      )
-      console.warn('⚠️ Skipping test due to missing preconditions')
-      return
-    }
+    expect(importedProjectId).toBeTruthy()
 
     test.setTimeout(60000)
     const helpers = new TestHelpers(page)
@@ -489,84 +381,49 @@ test.describe('Full Project Export/Import Roundtrip (Issue #817)', () => {
       '🔍 Testing: Imported project preserves all settings (roundtrip verification)',
     )
 
-    // Double-check the imported project ID is still valid
-    if (!importedProjectId) {
-      console.log('Finding imported project...')
-      await page.goto('/projects')
-      await page.waitForTimeout(3000)
-
-      // Wait for the table to load
-      await page.waitForSelector('table', { timeout: 10000 })
-
-      // Find project links in the table
-      const allLinks = await page.locator('a[href*="/projects/"]').all()
-      console.log(`Found ${allLinks.length} project links`)
-
-      for (const link of allLinks) {
-        const href = await link.getAttribute('href')
-        if (href) {
-          const projectIdFromHref = href
-            .split('/projects/')[1]
-            ?.split('/')[0]
-            ?.split('?')[0]
-          if (projectIdFromHref && projectIdFromHref !== testProjectId) {
-            // Check if this link's row contains our test project name
-            const parentRow = await link.evaluate((el) => {
-              const tr = el.closest('tr')
-              return tr ? tr.textContent : null
+    const [original, imported] = await page.evaluate(
+      async (ids) =>
+        Promise.all(
+          ids.map(async (id) => {
+            const resp = await fetch(`/api/projects/${id}`, {
+              credentials: 'include',
             })
-            if (
-              parentRow &&
-              (parentRow.includes(testProjectName) ||
-                parentRow.includes('Full_Export') ||
-                parentRow.includes('Import'))
-            ) {
-              importedProjectId = projectIdFromHref
-              console.log(`Found imported project ID: ${importedProjectId}`)
-              break
-            }
-          }
-        }
-      }
-    }
-
-    // If still not found, skip this test gracefully
-    if (!importedProjectId) {
-      console.log(
-        '⚠️ Could not find imported project - skipping settings verification',
-      )
-      console.warn('⚠️ Skipping test due to missing preconditions')
-      return
-    }
-
-    console.log(`Using imported project ID: ${importedProjectId}`)
-
-    // Navigate to imported project settings
-    await page.goto(`/projects/${importedProjectId}`)
-    await page.waitForTimeout(2000)
-
-    // Verify project loaded successfully
-    const projectTitle = page.locator('h1, [data-testid="project-title"]')
-    await expect(projectTitle).toBeVisible({ timeout: 10000 })
-
-    // Check if we can access settings tab to verify configuration
-    const settingsTab = page.locator('button:has-text("Settings")')
-    if (await settingsTab.isVisible()) {
-      await settingsTab.click()
-      await page.waitForTimeout(1000)
-
-      // Verify we can see settings (confirms project is fully functional)
-      const settingsContent = page.locator(
-        'text=/Label Config|Annotation Settings|Project Settings/',
-      )
-      await expect(settingsContent.first()).toBeVisible({ timeout: 5000 })
-    }
-
-    console.log('✅ Imported project is fully functional')
-    console.log('✅ All settings preserved in roundtrip')
-    console.log(
-      '✅ Issue #817 verification complete: Full export/import roundtrip works',
+            if (!resp.ok) throw new Error(`GET project ${id}: ${resp.status}`)
+            return resp.json()
+          }),
+        ),
+      [testProjectId, importedProjectId],
     )
+
+    for (const field of [
+      'description',
+      'label_config',
+      'generation_config',
+      'maximum_annotations',
+      'assignment_mode',
+      'show_submit_button',
+      'require_comment_on_skip',
+      'is_archived',
+    ]) {
+      expect(imported[field], field).toEqual(original[field])
+    }
+    // The import derives the detected answer types and available metrics
+    // from the label config, so only the configured part must match.
+    expect(imported.evaluation_config?.grade_scale_default).toEqual(
+      original.evaluation_config?.grade_scale_default,
+    )
+    expect(imported.evaluation_config?.selected_methods ?? {}).toEqual(
+      original.evaluation_config?.selected_methods ?? {},
+    )
+    expect(imported.task_count).toBe(original.task_count)
+
+    // The imported project opens
+    await page.goto(`/projects/${importedProjectId}`)
+    await expect(
+      page.locator('h1, [data-testid="project-title"]').first(),
+    ).toBeVisible({ timeout: 10000 })
+
+    console.log('✅ All settings preserved in roundtrip')
   })
 
   test('Export project with generations - no AttributeError', async ({

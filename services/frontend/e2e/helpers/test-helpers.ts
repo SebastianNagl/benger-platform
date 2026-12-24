@@ -312,17 +312,20 @@ export class TestHelpers {
         return false
       }
 
-      // Verify deletion by checking project no longer exists
+      // Verify deletion. The delete is a soft delete: the project is gone
+      // (404) for everyone but superadmins, who still read it with
+      // deleted_at set.
       const verifyResult = await throttledRequest(() =>
         this.page.evaluate(async (id) => {
           const response = await fetch(`/api/projects/${id}`, {})
-          return response.status
+          const body = response.ok ? await response.json() : null
+          return { status: response.status, deletedAt: body?.deleted_at }
         }, projectId),
       )
 
-      if (verifyResult !== 404) {
+      if (verifyResult.status !== 404 && !verifyResult.deletedAt) {
         console.warn(
-          `Project ${projectId} still exists after deletion (status: ${verifyResult})`,
+          `Project ${projectId} still exists after deletion (status: ${verifyResult.status})`,
         )
         return false
       }
