@@ -14,8 +14,9 @@ Every guess that a reviewer should double-check is reported as a warning
 ``{code, message, row?, node_id?}`` — see ``WARNING_CODES``.
 
 Both formats are read with the stdlib only (``zipfile`` + ``xml.etree``):
-mammoth flattens tables and there is no XLSX reader in the image, and a new
-dependency would silently be missing from the long-lived test image. XLSX
+mammoth gives document HTML, not a cell grid, there is no XLSX reader in
+the image, and a new dependency would silently be missing from the
+long-lived test image. XLSX
 and CSV go through the shared table reader (``table_grid``), Word through
 the same size-guarded zip helpers (``ooxml``); what the cells mean stays here.
 

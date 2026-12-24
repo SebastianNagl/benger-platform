@@ -8,10 +8,19 @@
  */
 import apiClient from '@/lib/api'
 
+/** Word content whose formatting Markdown could not keep (a merged table
+ *  cell, list indentation): `code` names it, `message` is German. */
+export interface FlattenedNotice {
+  code: string
+  message: string
+}
+
 export interface ExtractTextResponse {
   text: string
   source_format: string
   warnings: string[]
+  /** Absent from older servers; its messages are in `warnings` too. */
+  flattened?: FlattenedNotice[]
 }
 
 /** Thrown by extractText on a refusal with a coded `{code, message}` body;

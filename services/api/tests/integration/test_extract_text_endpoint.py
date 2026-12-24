@@ -21,7 +21,7 @@ _W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 _PKG_REL_NS = "http://schemas.openxmlformats.org/package/2006/relationships"
 
 
-def _docx(text: str) -> bytes:
+def _docx(text: str, body: str = "") -> bytes:
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as zf:
         zf.writestr(
@@ -45,7 +45,7 @@ def _docx(text: str) -> bytes:
             "word/document.xml",
             '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
             f'<w:document xmlns:w="{_W_NS}"><w:body>'
-            f"<w:p><w:r><w:t>{text}</w:t></w:r></w:p><w:sectPr/></w:body></w:document>",
+            f"<w:p><w:r><w:t>{text}</w:t></w:r></w:p>{body}<w:sectPr/></w:body></w:document>",
         )
     return buffer.getvalue()
 
@@ -60,7 +60,11 @@ def _pdf(text):
             b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
             b"/Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>"
         ),
-        b"<< /Length " + str(len(content)).encode() + b" >>\nstream\n" + content + b"\nendstream",
+        b"<< /Length "
+        + str(len(content)).encode()
+        + b" >>\nstream\n"
+        + content
+        + b"\nendstream",
         b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
     ]
     out = io.BytesIO()
@@ -73,32 +77,65 @@ def _pdf(text):
     out.write(f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode())
     for off in offsets:
         out.write(f"{off:010d} 00000 n \n".encode())
-    out.write(f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode())
+    out.write(
+        f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode()
+    )
     return out.getvalue()
 
 
 def _post(client, headers, name, data):
-    return client.post(URL, headers=headers, files={"file": (name, data, "application/octet-stream")})
+    return client.post(
+        URL, headers=headers, files={"file": (name, data, "application/octet-stream")}
+    )
 
 
 @pytest.mark.parametrize(
     "name,data,fmt,text",
     [
-        ("angabe.txt", "A verkauft B ein Auto.".encode(), "text", "A verkauft B ein Auto."),
+        (
+            "angabe.txt",
+            "A verkauft B ein Auto.".encode(),
+            "text",
+            "A verkauft B ein Auto.",
+        ),
         ("loesung.md", b"# I. Zulaessigkeit", "text", "# I. Zulaessigkeit"),
-        ("angabe.docx", _docx("Die Klage ist gem. § 253 ZPO zulässig."), "docx",
-         "Die Klage ist gem. § 253 ZPO zulässig."),
+        (
+            "angabe.docx",
+            _docx("Die Klage ist gem. § 253 ZPO zulässig."),
+            "docx",
+            "Die Klage ist gem. § 253 ZPO zulässig.",
+        ),
         ("fall.pdf", _pdf("Der Anspruch besteht."), "pdf", "Der Anspruch besteht."),
     ],
     ids=["txt", "md", "docx", "pdf"],
 )
-def test_each_accepted_format_returns_its_text(client, auth_headers, name, data, fmt, text):
+def test_each_accepted_format_returns_its_text(
+    client, auth_headers, name, data, fmt, text
+):
     resp = _post(client, auth_headers["annotator"], name, data)
     assert resp.status_code == 200, resp.text
     body = resp.json()
     assert body["source_format"] == fmt
     assert body["text"] == text
     assert body["warnings"] == []
+    assert body["flattened"] == []
+
+
+def test_word_content_markdown_cannot_hold_is_reported(client, auth_headers):
+    # A table whose header cell spans both columns: the table stays a table,
+    # the merged cell is split and the response says so.
+    body = (
+        '<w:tbl><w:tr><w:tc><w:tcPr><w:gridSpan w:val="2"/></w:tcPr>'
+        "<w:p><w:r><w:t>Anspruch</w:t></w:r></w:p></w:tc></w:tr>"
+        "<w:tr><w:tc><w:p><w:r><w:t>K</w:t></w:r></w:p></w:tc>"
+        "<w:tc><w:p><w:r><w:t>V</w:t></w:r></w:p></w:tc></w:tr></w:tbl>"
+    )
+    resp = _post(client, auth_headers["annotator"], "loesung.docx", _docx("", body))
+    assert resp.status_code == 200, resp.text
+    result = resp.json()
+    assert result["text"] == "| Anspruch |  |\n| --- | --- |\n| K | V |"
+    assert [n["code"] for n in result["flattened"]] == ["merged_cells"]
+    assert result["warnings"] == [result["flattened"][0]["message"]]
 
 
 def test_a_scan_without_text_layer_is_refused_with_a_code(client, auth_headers):
@@ -116,7 +153,9 @@ def test_an_unsupported_type_is_refused_with_a_code(client, auth_headers):
 
 
 def test_an_oversized_document_is_refused_with_a_code(client, auth_headers):
-    resp = _post(client, auth_headers["annotator"], "gross.txt", b"a" * (MAX_EXTRACT_BYTES + 1))
+    resp = _post(
+        client, auth_headers["annotator"], "gross.txt", b"a" * (MAX_EXTRACT_BYTES + 1)
+    )
     assert resp.status_code == 413
     assert resp.json()["detail"] == {
         "code": "document_too_large",
@@ -128,22 +167,33 @@ def test_an_oversized_document_is_refused_with_a_code(client, auth_headers):
     }
 
 
-def test_a_pdf_with_too_many_pages_is_refused_with_its_count(client, auth_headers, monkeypatch):
+def test_a_pdf_with_too_many_pages_is_refused_with_its_count(
+    client, auth_headers, monkeypatch
+):
     import services.text_extraction as te
 
     monkeypatch.setattr(te, "MAX_PDF_PAGES", 0)
-    resp = _post(client, auth_headers["annotator"], "fall.pdf", _pdf("Der Anspruch besteht."))
+    resp = _post(
+        client, auth_headers["annotator"], "fall.pdf", _pdf("Der Anspruch besteht.")
+    )
     assert resp.status_code == 422
     detail = resp.json()["detail"]
     assert detail["code"] == "document_too_many_pages"
     assert (detail["pages"], detail["max_pages"]) == (1, 0)
 
 
-def test_a_document_too_large_to_parse_is_refused_with_a_code(client, auth_headers, monkeypatch):
+def test_a_document_too_large_to_parse_is_refused_with_a_code(
+    client, auth_headers, monkeypatch
+):
     import services.text_extraction as te
 
     monkeypatch.setattr(te, "MAX_DOCX_XML_BYTES", 10)
-    resp = _post(client, auth_headers["annotator"], "angabe.docx", _docx("Die Klage ist zulässig."))
+    resp = _post(
+        client,
+        auth_headers["annotator"],
+        "angabe.docx",
+        _docx("Die Klage ist zulässig."),
+    )
     assert resp.status_code == 422
     assert resp.json()["detail"]["code"] == "document_too_complex"
 
@@ -180,11 +230,16 @@ def test_an_unexpected_parser_failure_is_a_coded_422(client, auth_headers, monke
     detail = resp.json()["detail"]
     assert detail["code"] == "extraction_failed"
     # Neutral wording: the endpoint serves both editions.
-    assert detail["message"] == "Der Text konnte nicht extrahiert werden. Bitte den Text direkt einfügen."
+    assert (
+        detail["message"]
+        == "Der Text konnte nicht extrahiert werden. Bitte den Text direkt einfügen."
+    )
 
 
 def test_a_broken_word_file_is_reported_not_crashed(client, auth_headers):
-    resp = _post(client, auth_headers["annotator"], "kaputt.docx", b"PK\x03\x04 not really a zip")
+    resp = _post(
+        client, auth_headers["annotator"], "kaputt.docx", b"PK\x03\x04 not really a zip"
+    )
     assert resp.status_code == 422
     assert resp.json()["detail"]["code"] == "extraction_failed"
 

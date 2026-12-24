@@ -7026,6 +7026,16 @@
       "unsupported_type": "Nicht unterstütztes Dateiformat. Unterstützt werden Word (.docx), text-basierte PDFs und Textdateien (.txt, .md). Bild-PDFs (Scans) werden nicht unterstützt.",
       "extraction_failed": "Der Text konnte nicht extrahiert werden. Bitte den Text direkt einfügen."
     },
+    "extractTextFlattened": {
+      "intro": "Einige Formatierungen aus Word ließen sich nicht übernehmen. Prüfe den Text an diesen Stellen:",
+      "nested_list": "Verschachtelte Aufzählungen stehen ohne Einrückung untereinander; ihre Nummerierung steht als Text am Anfang der Absätze.",
+      "merged_cells": "Verbundene Tabellenzellen wurden in einzelne Zellen aufgeteilt.",
+      "cell_paragraphs": "Mehrere Absätze oder Aufzählungen in einer Tabellenzelle stehen jetzt in einer Zeile.",
+      "nested_table": "Eine Tabelle innerhalb einer Tabelle wurde als Text übernommen.",
+      "subscript": "Tiefgestellter Text wurde als normaler Text übernommen.",
+      "deep_heading": "Überschriften unterhalb der sechsten Ebene stehen als normale Absätze.",
+      "inline_marks": "Einige Hervorhebungen (fett, kursiv, durchgestrichen, unterstrichen, hochgestellt oder Links) ließen sich nicht übernehmen."
+    },
     "404": {
       "code": "404",
       "title": "Seite nicht gefunden",
