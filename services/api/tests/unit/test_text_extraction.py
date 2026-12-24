@@ -269,6 +269,10 @@ def test_docx_prose_comes_out_without_escapes():
     pytest.importorskip("mammoth")
     out = extract_text(
         "loesung.docx",
-        _docx_paragraphs(["Die Klage ist gem. § 433 Abs. 1 (BGB) begründet.", "1. Teil"]),
+        _docx_paragraphs(
+            ["Die Klage ist gem. § 433 Abs. 1 (BGB) begründet.", "1. Teil"]
+        ),
     )
-    assert out["text"] == "Die Klage ist gem. § 433 Abs. 1 (BGB) begründet.\n\n1\\. Teil"
+    assert (
+        out["text"] == "Die Klage ist gem. § 433 Abs. 1 (BGB) begründet.\n\n1\\. Teil"
+    )

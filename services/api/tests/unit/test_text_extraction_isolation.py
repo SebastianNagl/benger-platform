@@ -102,7 +102,9 @@ def _pdf(pages: int, lines: int = 1) -> bytes:
     out.write(b"xref\n0 %d\n0000000000 65535 f \n" % size)
     for i in range(1, size):
         out.write(b"%010d 00000 n \n" % offsets[i])
-    out.write(b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (size, xref))
+    out.write(
+        b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (size, xref)
+    )
     return out.getvalue()
 
 

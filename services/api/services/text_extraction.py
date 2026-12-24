@@ -340,7 +340,9 @@ def _parse_in_child(filename: str, data: bytes) -> dict:
             proc.kill()
             proc.communicate()
             logger.warning(
-                "Text extraction of %s stopped after %s s", filename, PARSE_TIMEOUT_SECONDS
+                "Text extraction of %s stopped after %s s",
+                filename,
+                PARSE_TIMEOUT_SECONDS,
             )
             raise _too_complex()
     finally:
@@ -431,7 +433,11 @@ def _child_main() -> int:
 
         traceback.print_exc()
         payload = {
-            "error": {"kind": "failed", "type": type(exc).__name__, "message": str(exc)[:500]}
+            "error": {
+                "kind": "failed",
+                "type": type(exc).__name__,
+                "message": str(exc)[:500],
+            }
         }
     del data
     result_out.write(json.dumps(payload, ensure_ascii=False).encode("utf-8"))

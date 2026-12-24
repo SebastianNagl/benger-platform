@@ -8,7 +8,15 @@ import os
 import uuid
 from typing import List, Optional
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, UploadFile, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    File,
+    HTTPException,
+    UploadFile,
+    status,
+)
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -106,6 +114,7 @@ def extract_document_text(
 
     return ExtractTextResponse(**result)
 
+
 # Use the global object storage service (already initialized)
 
 
@@ -186,7 +195,9 @@ async def upload_file(
 
         # CDN URL is automatically handled by object_storage for static files
         cdn_url = None
-        if object_storage.cdn_enabled and storage_result.get("file_key", "").startswith("static/"):
+        if object_storage.cdn_enabled and storage_result.get("file_key", "").startswith(
+            "static/"
+        ):
             cdn_url = f"https://{object_storage.cdn_domain}/{object_storage.cdn_prefix}/{storage_result['file_key']}".replace(
                 "//", "/"
             )
@@ -305,11 +316,15 @@ async def download_file(
         file_record = result.scalar_one_or_none()
 
         if not file_record:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File not found")
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="File not found"
+            )
 
         # If using object storage, return presigned URL
         if file_record.storage_key:
-            url = object_storage.get_download_url(file_record.storage_key, expires_in=3600)
+            url = object_storage.get_download_url(
+                file_record.storage_key, expires_in=3600
+            )
 
             # Return redirect to presigned URL
             from fastapi.responses import RedirectResponse
@@ -326,7 +341,9 @@ async def download_file(
                 media_type=mimetypes.guess_type(file_record.original_filename)[0],
             )
 
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File data not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="File data not found"
+        )
 
     except HTTPException:
         raise
@@ -357,11 +374,15 @@ async def delete_file(
         file_record = result.scalar_one_or_none()
 
         if not file_record:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File not found")
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="File not found"
+            )
 
         # Delete from storage in background
         if file_record.storage_key:
-            background_tasks.add_task(object_storage.delete_file, file_record.storage_key)
+            background_tasks.add_task(
+                object_storage.delete_file, file_record.storage_key
+            )
 
         # Delete database record
         await db.delete(file_record)
