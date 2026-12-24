@@ -94,8 +94,8 @@ FLATTENED_MESSAGES = {
         "Überschriften unterhalb der sechsten Ebene stehen als normale Absätze."
     ),
     "inline_marks": (
-        "An einigen Stellen ließ sich Fett-, Kursiv- oder "
-        "Durchgestrichen-Formatierung nicht übernehmen."
+        "Einige Hervorhebungen (fett, kursiv, durchgestrichen, unterstrichen, "
+        "hochgestellt oder Links) ließen sich nicht übernehmen."
     ),
 }
 

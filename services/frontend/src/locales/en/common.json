@@ -6910,7 +6910,7 @@
       "nested_table": "A table inside a table was kept as text.",
       "subscript": "Subscript text was kept as normal text.",
       "deep_heading": "Headings below the sixth level are shown as normal paragraphs.",
-      "inline_marks": "In some places, bold, italic or strikethrough formatting could not be kept."
+      "inline_marks": "Some emphasis (bold, italic, strikethrough, underline, superscript or links) could not be kept."
     },
     "404": {
       "code": "404",

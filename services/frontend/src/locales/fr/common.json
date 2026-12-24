@@ -7017,7 +7017,7 @@
       "nested_table": "Un tableau dans un tableau a été repris sous forme de texte.",
       "subscript": "Le texte en indice a été repris comme texte normal.",
       "deep_heading": "Les titres au-delà du sixième niveau apparaissent comme des paragraphes normaux.",
-      "inline_marks": "À certains endroits, la mise en forme gras, italique ou barré n'a pas pu être conservée."
+      "inline_marks": "Certaines mises en forme (gras, italique, barré, souligné, exposant ou liens) n'ont pas pu être conservées."
     },
     "404": {
       "code": "404",
