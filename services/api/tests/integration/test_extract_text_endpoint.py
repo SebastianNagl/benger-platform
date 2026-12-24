@@ -130,7 +130,7 @@ def test_word_content_markdown_cannot_hold_is_reported(client, auth_headers):
         "<w:tr><w:tc><w:p><w:r><w:t>K</w:t></w:r></w:p></w:tc>"
         "<w:tc><w:p><w:r><w:t>V</w:t></w:r></w:p></w:tc></w:tr></w:tbl>"
     )
-    resp = _post(client, auth_headers, "loesung.docx", _docx("", body))
+    resp = _post(client, auth_headers["annotator"], "loesung.docx", _docx("", body))
     assert resp.status_code == 200, resp.text
     result = resp.json()
     assert result["text"] == "| Anspruch |  |\n| --- | --- |\n| K | V |"
