@@ -61,6 +61,7 @@ describe('ExtractTextButton', () => {
         'warning',
       ),
     )
+    expect(mockAddToast).toHaveBeenCalledTimes(1)
   })
 
   it('does not toast without warnings', async () => {
