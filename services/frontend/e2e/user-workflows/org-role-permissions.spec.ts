@@ -2,14 +2,17 @@
  * E2E tests for org-level role permissions (Issue #1313)
  *
  * Verifies that each org role (ORG_ADMIN, CONTRIBUTOR, ANNOTATOR) has
- * the correct access to project features via the API.
+ * the correct access to project features via the API. Since core 2.137
+ * (contributors contribute, admins administer) a CONTRIBUTOR reads and works
+ * on an organization project but its settings and its deletion belong to
+ * its admins.
  */
 import { expect, test } from '@playwright/test'
 import { APISeedingHelper } from '../helpers/api-seeding'
 import { TestHelpers } from '../helpers/test-helpers'
 
 test.describe('Org Role Permissions', () => {
-  test('contributor can edit project settings but not delete', async ({
+  test('contributor works on the project but cannot edit settings or delete', async ({
     browser,
   }) => {
     test.setTimeout(120000)
@@ -76,7 +79,28 @@ test.describe('Org Role Permissions', () => {
     const contribHelpers = new TestHelpers(contribPage)
     await contribHelpers.login('contributor', 'admin')
 
-    // Contributor CAN update project settings
+    // Contributor reads the project: it may contribute, not administer
+    const readResult = await contribPage.evaluate(
+      async ({ projectId }) => {
+        const resp = await fetch(`/api/projects/${projectId}`, {
+          credentials: 'include',
+        })
+        const body = resp.ok ? await resp.json() : null
+        return {
+          status: resp.status,
+          canEdit: body?.can_edit,
+          canAdminister: body?.can_administer,
+        }
+      },
+      { projectId },
+    )
+    expect(readResult).toEqual({
+      status: 200,
+      canEdit: true,
+      canAdminister: false,
+    })
+
+    // Contributor CANNOT update project settings
     const updateResult = await contribPage.evaluate(
       async ({ projectId }) => {
         const headers: Record<string, string> = {
@@ -92,9 +116,9 @@ test.describe('Org Role Permissions', () => {
       },
       { projectId },
     )
-    expect(updateResult.status).toBe(200)
+    expect(updateResult.status).toBe(403)
     console.log(
-      `Contributor PATCH project: ${updateResult.status} (expected 200)`,
+      `Contributor PATCH project: ${updateResult.status} (expected 403)`,
     )
 
     // Contributor CANNOT delete project
