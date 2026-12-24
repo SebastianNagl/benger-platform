@@ -6902,6 +6902,16 @@
       "unsupported_type": "Unsupported file format. Supported are Word (.docx), text-based PDFs and text files (.txt, .md). Image PDFs (scans) are not supported.",
       "extraction_failed": "The text could not be extracted. Please paste the text directly."
     },
+    "extractTextFlattened": {
+      "intro": "Some Word formatting could not be kept. Check the text at these points:",
+      "nested_list": "Nested lists are shown without indentation; their numbering stays as text at the start of the paragraphs.",
+      "merged_cells": "Merged table cells were split into separate cells.",
+      "cell_paragraphs": "Several paragraphs or a list in one table cell now share one line.",
+      "nested_table": "A table inside a table was kept as text.",
+      "subscript": "Subscript text was kept as normal text.",
+      "deep_heading": "Headings below the sixth level are shown as normal paragraphs.",
+      "inline_marks": "Some emphasis (bold, italic, strikethrough, underline, superscript or links) could not be kept."
+    },
     "404": {
       "code": "404",
       "title": "Page not found",

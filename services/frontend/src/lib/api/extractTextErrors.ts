@@ -1,5 +1,6 @@
 /**
- * Localized text for a refused `POST /files/extract-text`.
+ * Localized text for a refused `POST /files/extract-text`, and for the
+ * notes of a successful one (`extractTextNotes`).
  *
  * The endpoint answers `{detail: {code, message, ...params}}`; `extractText`
  * turns that into an `ExtractTextError` with `code` and `params`. The server's
@@ -8,6 +9,8 @@
  * the params (a page count, a maximum). Kept apart from `./files` because
  * component tests mock that module.
  */
+
+import type { ExtractTextResponse } from './files'
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string
 
@@ -45,4 +48,48 @@ export function extractTextErrorText(
     return t(`errors.extractText.${e.code}`, e.params ?? {})
   }
   return typeof e.message === 'string' && e.message ? e.message : null
+}
+
+/** Kinds of Word content whose formatting Markdown could not keep, with
+ *  catalog text (`errors.extractTextFlattened.<code>`). */
+export const EXTRACT_TEXT_FLATTENED_CODES = [
+  'nested_list',
+  'merged_cells',
+  'cell_paragraphs',
+  'nested_table',
+  'subscript',
+  'deep_heading',
+  'inline_marks',
+] as const
+
+/**
+ * What to tell the reader after an extraction: when Word formatting was
+ * simplified, a lead line (`intro`) and one item per kind in the reader's
+ * language (the server's German message for a code without catalog text),
+ * then the server's other warnings. Without simplified formatting `intro`
+ * is null and the items are the warnings.
+ */
+export function extractTextNotes(
+  t: Translate,
+  result: Pick<ExtractTextResponse, 'warnings' | 'flattened'>,
+): { intro: string | null; items: string[] } {
+  const flattened = result.flattened ?? []
+  const ownMessages = new Set(flattened.map((notice) => notice.message))
+  const others = (result.warnings ?? []).filter(
+    (warning) => !ownMessages.has(warning),
+  )
+  if (!flattened.length) return { intro: null, items: others }
+  return {
+    intro: t('errors.extractTextFlattened.intro'),
+    items: [
+      ...flattened.map((notice) =>
+        (EXTRACT_TEXT_FLATTENED_CODES as readonly string[]).includes(
+          notice.code,
+        )
+          ? t(`errors.extractTextFlattened.${notice.code}`)
+          : notice.message,
+      ),
+      ...others,
+    ],
+  }
 }

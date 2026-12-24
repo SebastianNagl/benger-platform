@@ -6,7 +6,10 @@ import { useRef, useState } from 'react'
 import { Button } from '@/components/shared/Button'
 import { useToast } from '@/components/shared/Toast'
 import { useI18n } from '@/contexts/I18nContext'
-import { extractTextErrorText } from '@/lib/api/extractTextErrors'
+import {
+  extractTextErrorText,
+  extractTextNotes,
+} from '@/lib/api/extractTextErrors'
 import { EXTRACTABLE_ACCEPT, filesAPI } from '@/lib/api/files'
 
 interface Props {
@@ -19,7 +22,8 @@ interface Props {
  * "Text aus Dokument extrahieren": picks a .pdf/.docx/.txt/.md file, runs it
  * through the platform text extractor and hands the plain text to the
  * caller (data import pre-fill, structured editors). Warnings from the
- * extractor (e.g. scanned pages skipped) surface as a toast.
+ * extractor (Word formatting Markdown could not keep, in the reader's
+ * language) surface as a toast.
  */
 export function ExtractTextButton({ onText, className }: Props) {
   const { t } = useI18n()
@@ -33,7 +37,13 @@ export function ExtractTextButton({ onText, className }: Props) {
     try {
       const res = await filesAPI.extractText(file)
       onText(res.text, file.name)
-      if (res.warnings?.length) addToast(res.warnings.join(' '), 'warning')
+      const notes = extractTextNotes(t, res)
+      if (notes.items.length) {
+        addToast(
+          [notes.intro, ...notes.items].filter(Boolean).join(' '),
+          'warning',
+        )
+      }
     } catch (err: any) {
       addToast(
         extractTextErrorText(t, err) ||
