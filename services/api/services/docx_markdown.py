@@ -24,8 +24,10 @@ writes that HTML as Markdown:
 What Markdown cannot hold is simplified and reported in ``flattened`` (codes
 from :data:`FLATTENED_MESSAGES`), so the upload can tell the student which
 parts to check: list nesting shown without indentation, merged table cells,
-several paragraphs or a list in one table cell, a table inside a table, and
-subscript.
+several paragraphs or a list in one table cell, a table inside a table,
+subscript, and headings deeper than level six. Headings come from
+:func:`services.docx_numbering.materialize_numbering`, which marks every
+paragraph Word shows as a heading with its level.
 
 Text is escaped only where it could start Markdown syntax: ``\\ * _ ` [ ] ~``
 everywhere (and ``|`` in table cells), ``#``, ``-``, ``+``, ``>``, ``=`` and a
@@ -47,10 +49,19 @@ def list_label_style_id(bullet: bool, level: int) -> str:
     return f"ExtractList{'B' if bullet else 'N'}{level}"
 
 
-_LIST_CLASS_RE = re.compile(r"^extract-list-([nb])-(\d)$")
+def heading_style_id(level: int) -> str:
+    """The paragraph style id materialize_numbering gives a heading of Word
+    outline level ``level`` (1-9)."""
+    return f"ExtractHeading{level}"
 
-# mammoth's style map on top of its defaults: underline (ignored by default)
-# and the label runs of list paragraphs, as spans this module recognises.
+
+_LIST_CLASS_RE = re.compile(r"^extract-list-([nb])-(\d)$")
+# Word headings of levels 7-9, deeper than Markdown's six.
+_DEEP_HEADING_CLASS = "extract-heading-deep"
+
+# mammoth's style map on top of its defaults: underline (ignored by default),
+# the label runs of list paragraphs, as spans this module recognises, and
+# the headings materialize_numbering marked.
 STYLE_MAP = "\n".join(
     ["u => u"]
     + [
@@ -58,6 +69,11 @@ STYLE_MAP = "\n".join(
         f"span.extract-list-{kind}-{level}:fresh"
         for kind in "nb"
         for level in LIST_LEVELS
+    ]
+    + [
+        f"p.{heading_style_id(level)} => "
+        + (f"h{level}:fresh" if level <= 6 else f"p.{_DEEP_HEADING_CLASS}:fresh")
+        for level in range(1, 10)
     ]
 )
 
@@ -74,6 +90,9 @@ FLATTENED_MESSAGES = {
     ),
     "nested_table": "Eine Tabelle innerhalb einer Tabelle wurde als Text übernommen.",
     "subscript": "Tiefgestellter Text wurde als normaler Text übernommen.",
+    "deep_heading": (
+        "Überschriften unterhalb der sechsten Ebene stehen als normale Absätze."
+    ),
 }
 
 _MARK_ORDER = {"link": 0, "strong": 1, "em": 2, "s": 3, "u": 4, "sup": 5}
@@ -203,6 +222,8 @@ class _Converter:
                 continue
             tag = node.tag
             if tag == "p":
+                if node.attrs.get("class") == _DEEP_HEADING_CLASS:
+                    self.flag("deep_heading")
                 item = _list_item(node)
                 if item is not None:
                     items.append(item)
@@ -672,8 +693,24 @@ def _fit_delimiters(elements: list) -> None:
             return
 
 
-def _ordered(marks: set) -> list:
-    return sorted(marks, key=lambda m: _MARK_ORDER[m[0] if isinstance(m, tuple) else m])
+def _opening_order(elements: list, index: int, marks) -> list:
+    """Marks that open together at ``index``: the one whose run lasts
+    longest outermost, so it is not closed and reopened where a shorter one
+    ends (ties in :data:`_MARK_ORDER`)."""
+
+    def run_length(mark):
+        end = index
+        while end < len(elements) and mark in elements[end][2]:
+            end += 1
+        return end - index
+
+    return sorted(
+        marks,
+        key=lambda m: (
+            -run_length(m),
+            _MARK_ORDER[m[0] if isinstance(m, tuple) else m],
+        ),
+    )
 
 
 def _serialize(elements: list, breaks, line_start: bool, cell: bool) -> str:
@@ -707,14 +744,11 @@ def _serialize(elements: list, breaks, line_start: bool, cell: bool) -> str:
             continue
         if at_start and kind == "c" and value.isspace():
             continue
-        wanted = _ordered(marks)
         depth = 0
-        while (
-            depth < len(stack) and depth < len(wanted) and stack[depth] == wanted[depth]
-        ):
+        while depth < len(stack) and stack[depth] in marks:
             depth += 1
         close_to(depth)
-        for mark in wanted[depth:]:
+        for mark in _opening_order(elements, index, marks.difference(stack)):
             out.append("[" if isinstance(mark, tuple) else _OPEN[mark])
             stack.append(mark)
         if kind == "a":

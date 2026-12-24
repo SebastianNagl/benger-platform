@@ -6,6 +6,12 @@ a run holding its Word label, styled with its kind and level
 nests the items by that level and decides whether a label can be a Markdown
 list marker; otherwise it stays text, so editors cannot renumber it. The rest
 of the document is still converted by Mammoth, including inline styles.
+
+Every paragraph Word shows as a heading (a heading style, a style based on
+one, or an outline level) gets the paragraph style
+:func:`services.docx_markdown.heading_style_id` of its level, which the style
+map turns into a Markdown heading, so mammoth's defaults (which know only the
+built-in heading style names) do not leave the others as plain paragraphs.
 """
 
 import io
@@ -13,10 +19,12 @@ import re
 import zipfile
 from xml.etree import ElementTree as ET
 
-from services.docx_markdown import list_label_style_id
+from services.docx_markdown import heading_style_id, list_label_style_id
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 _PARTS = ("word/document.xml", "word/footnotes.xml", "word/endnotes.xml")
+_HEADING_NAME_RE = re.compile(r"^heading ([1-9])$", re.IGNORECASE)
+_HEADING_ID_RE = re.compile(r"^Heading([1-9])$")
 
 
 def _val(element, path, default=None):
@@ -58,11 +66,14 @@ def _format(value, fmt):
 
 
 def materialize_numbering(data: bytes) -> bytes:
-    """Resolve numbering instances, style inheritance, overrides and restarts."""
+    """Resolve numbering instances, style inheritance, overrides and restarts,
+    and give headings the style of their level."""
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
-        if "word/numbering.xml" not in archive.namelist():
-            return data
-        numbering = ET.fromstring(archive.read("word/numbering.xml"))
+        numbering = (
+            ET.fromstring(archive.read("word/numbering.xml"))
+            if "word/numbering.xml" in archive.namelist()
+            else ET.Element(W + "numbering")
+        )
         # Footnotes and endnotes are separate stories with their own lists.
         parts = {
             name: ET.fromstring(archive.read(name))
@@ -125,6 +136,26 @@ def materialize_numbering(data: bytes) -> bytes:
                     result.setdefault(index, {})[W + "start"] = start
             return result
 
+        def heading_level(ppr, style_id):
+            """Word's outline level of a paragraph (1-9), or None for body
+            text: its own outline level, else that of the nearest style in its
+            basedOn chain that is a heading style or sets one."""
+            own = _val(ppr, W + "outlineLvl")
+            seen = set()
+            while own is None and style_id in styles and style_id not in seen:
+                seen.add(style_id)
+                style = styles[style_id]
+                builtin = _HEADING_NAME_RE.match(
+                    _val(style, W + "name", "")
+                ) or _HEADING_ID_RE.match(style_id)
+                if builtin:
+                    return int(builtin.group(1))
+                own = _val(style, W + "pPr/" + W + "outlineLvl")
+                style_id = _val(style, W + "basedOn")
+            if own is None or not own.isdigit() or int(own) > 8:
+                return None
+            return int(own) + 1
+
         default_style = next(
             (
                 key
@@ -150,6 +181,16 @@ def materialize_numbering(data: bytes) -> bytes:
             for paragraph in root.iter(W + "p"):
                 ppr = paragraph.find(W + "pPr")
                 style_id = _val(ppr, W + "pStyle", default_style)
+                level = heading_level(ppr, style_id)
+                if level is not None:
+                    if ppr is None:
+                        ppr = ET.Element(W + "pPr")
+                        paragraph.insert(0, ppr)
+                    pstyle = ppr.find(W + "pStyle")
+                    if pstyle is None:
+                        pstyle = ET.Element(W + "pStyle")
+                        ppr.insert(0, pstyle)
+                    pstyle.set(W + "val", heading_style_id(level))
                 props = properties(style_id)
                 num = ppr.find(W + "numPr") if ppr is not None else None
                 if num is not None:

@@ -437,6 +437,77 @@ def test_a_numbered_heading_keeps_its_label_in_the_heading():
     assert flattened == []
 
 
+def _outline(text, level):
+    """A paragraph that is a heading only through its own outline level."""
+    return f'<w:p><w:pPr><w:outlineLvl w:val="{level}"/></w:pPr>{r(text)}</w:p>'
+
+
+CUSTOM_HEADING_STYLES = HEADING_STYLES + (
+    # A house style derived from a built-in heading, as law faculties use.
+    '<w:style w:type="paragraph" w:styleId="LsgGliederung">'
+    '<w:name w:val="Lösung Gliederung"/><w:basedOn w:val="Heading2"/></w:style>'
+    '<w:style w:type="paragraph" w:styleId="LsgUnter">'
+    '<w:name w:val="Lösung Unterpunkt"/><w:basedOn w:val="LsgGliederung"/></w:style>'
+    # A style that is a heading only through its outline level.
+    '<w:style w:type="paragraph" w:styleId="Ebene3"><w:name w:val="Ebene 3"/>'
+    '<w:pPr><w:outlineLvl w:val="2"/></w:pPr></w:style>'
+    '<w:style w:type="paragraph" w:styleId="Heading7"><w:name w:val="heading 7"/></w:style>'
+)
+
+
+def test_headings_from_custom_styles_and_outline_levels_become_headings():
+    # Word shows each of these in its navigation pane at the given level:
+    # a style based on Heading 2 (directly or through another style) is a
+    # level-2 heading, outline level n (0-based in the XML) is heading n+1.
+    text, flattened = _convert(
+        _docx(
+            p("Begründetheit", style="LsgGliederung")
+            + p("Anspruchsgrundlage", style="LsgUnter")
+            + p("Einwendungen", style="Ebene3")
+            + _outline("Ergebnis", 0)
+            + _outline("Hilfsgutachten", 3)
+            + p("Fließtext"),
+            styles=CUSTOM_HEADING_STYLES,
+        )
+    )
+    assert text == (
+        "## Begründetheit\n\n## Anspruchsgrundlage\n\n### Einwendungen\n\n"
+        "# Ergebnis\n\n#### Hilfsgutachten\n\nFließtext"
+    )
+    assert flattened == []
+
+
+def test_a_numbered_custom_style_heading_keeps_its_label_in_the_heading():
+    num = numbering([("upperLetter", "%1."), ("upperRoman", "%2.")])
+    text, _flattened = _convert(
+        _docx(
+            p("Zulässigkeit", style="LsgGliederung", num=(1, 1)),
+            numbering=num,
+            styles=CUSTOM_HEADING_STYLES,
+        )
+    )
+    assert text == "## I. Zulässigkeit"
+
+
+def test_headings_deeper_than_markdown_allows_stay_paragraphs_and_are_reported():
+    # Markdown has six heading levels; Word has nine.
+    text, flattened = _convert(
+        _docx(
+            p("Siebte Ebene", style="Heading7") + _outline("Achte Ebene", 7),
+            styles=CUSTOM_HEADING_STYLES,
+        )
+    )
+    assert text == "Siebte Ebene\n\nAchte Ebene"
+    assert flattened == ["deep_heading"]
+
+
+def test_body_text_outline_level_is_not_a_heading():
+    # Outline level 9 is Word's "body text".
+    text, flattened = _convert(_docx(_outline("Fließtext", 9)))
+    assert text == "Fließtext"
+    assert flattened == []
+
+
 def test_every_flattened_code_has_a_message_addressing_the_student_informally():
     for code, message in FLATTENED_MESSAGES.items():
         assert message.endswith("."), code
@@ -542,6 +613,44 @@ def test_text_that_looks_like_html_stays_text(html, expected):
     ],
 )
 def test_links_anchors_and_images(html, expected):
+    assert _md(html) == expected
+
+
+@pytest.mark.parametrize(
+    "html, expected",
+    [
+        # CommonMark: <p><em>Lies <strong>dies</strong></em> jetzt</p>
+        (
+            "<p><em>Lies <strong>dies</strong></em> jetzt</p>",
+            "*Lies **dies*** jetzt",
+        ),
+        # CommonMark: <p><strong><a href="a">A</a> und <a href="b">B</a></strong></p>
+        (
+            '<p><strong><a href="a">A</a> und <a href="b">B</a></strong></p>',
+            "**[A](a) und [B](b)**",
+        ),
+        # CommonMark: <p><strong>Siehe <a href="x">Urteil</a> dazu</strong></p>
+        (
+            '<p><strong>Siehe <a href="x">Urteil</a> dazu</strong></p>',
+            "**Siehe [Urteil](x) dazu**",
+        ),
+        # CommonMark + GFM strikethrough: <p><del>alt <strong>fett</strong> text</del></p>
+        (
+            "<p><s>alt <strong>fett</strong> text</s></p>",
+            "~~alt **fett** text~~",
+        ),
+        # Bold-italic Word run then an italic run: italic lasts longer, so it
+        # is outermost. CommonMark: <p><em><strong>a</strong>b</em></p>
+        (
+            "<p><strong><em>a</em></strong><em>b</em></p>",
+            "***a**b*",
+        ),
+    ],
+)
+def test_marks_nest_as_they_open_so_no_delimiter_is_left_over(html, expected):
+    # The wrong output closed and reopened the outer mark at the inner one's
+    # edge (``*Lies ****dies***``, ``[**A**](a)** und **``), which CommonMark
+    # shows as literal asterisks.
     assert _md(html) == expected
 
 
