@@ -43,6 +43,16 @@ make test-workers GREP="evaluation_metrics"
 make test-frontend GREP="ProjectListTable"
 ```
 
+### API Test Workers
+
+`make test-api` runs the API suite on several pytest-xdist workers, and each one builds its own database and needs up to about 1 GB of memory. The default worker count is therefore the number of CPUs, capped at one worker per GB of available memory (`scripts/pytest_workers.py`), so a host with many cores and little free memory does not run out of it; on the CI runners it equals `-n auto`. `PYTEST_WORKERS` sets the count explicitly, also for `make test-unit` and `make test-all`:
+
+```bash
+make test-api PYTEST_WORKERS=2                      # two workers
+make test-api PYTEST_WORKERS=auto                   # one worker per CPU
+make test-api FILE="tests/unit" PYTEST_WORKERS=4
+```
+
 ---
 
 ## Test Infrastructure

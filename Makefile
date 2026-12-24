@@ -451,7 +451,7 @@ test-all: ## Run all tests (requires test-start first)
 	@API_RESULT=0; WORKER_RESULT=0; FRONTEND_RESULT=0; E2E_RESULT=0; \
 	\
 	echo "$(BLUE)1️⃣  API Tests$(NC)"; \
-	$(DOCKER_COMPOSE_TEST) --profile test run --rm test-api-runner && API_RESULT=0 || API_RESULT=1; \
+	$(API_RUNNER_ENV) $(DOCKER_COMPOSE_TEST) --profile test run --rm test-api-runner && API_RESULT=0 || API_RESULT=1; \
 	echo ""; \
 	\
 	echo "$(BLUE)2️⃣  Worker Tests$(NC)"; \
@@ -501,7 +501,7 @@ test-unit: ## Run unit tests only (API + Workers + Frontend Jest)
 	@API_RESULT=0; WORKER_RESULT=0; FRONTEND_RESULT=0; \
 	\
 	echo "$(BLUE)1️⃣  API Tests$(NC)"; \
-	$(DOCKER_COMPOSE_TEST) --profile test run --rm test-api-runner && API_RESULT=0 || API_RESULT=1; \
+	$(API_RUNNER_ENV) $(DOCKER_COMPOSE_TEST) --profile test run --rm test-api-runner && API_RESULT=0 || API_RESULT=1; \
 	echo ""; \
 	\
 	echo "$(BLUE)2️⃣  Worker Tests$(NC)"; \
@@ -538,17 +538,26 @@ test-e2e: ## Run E2E Playwright tests (skips tests of overlays not in E2E_OVERLA
 # a failing shard from suppressing the data the gate needs.
 API_COV_FLAGS := $(if $(COVERAGE),--cov=. --cov-branch --cov-report=term,)
 
+# pytest-xdist workers for the API suite. Each worker builds its own database
+# and peaks at about 1 GB, so the default is the CPU count capped at one
+# worker per GB of available memory (scripts/pytest_workers.py); on a CI
+# runner that equals -n auto. PYTEST_WORKERS=auto runs one worker per CPU,
+# PYTEST_WORKERS=2 a fixed number. Computed on first use only, and then kept,
+# so the count echoed is the count run.
+PYTEST_WORKERS ?= $(eval PYTEST_WORKERS := $(shell python3 scripts/pytest_workers.py 2>/dev/null || echo auto))$(PYTEST_WORKERS)
+API_RUNNER_ENV = PYTEST_WORKERS=$(PYTEST_WORKERS)
+
 .PHONY: test-api
-test-api: ## Run API tests only (use GREP="pattern" to filter, FILE="path" to target file; COVERAGE=1 for coverage)
-	@echo "$(BLUE)🔍 Running API tests...$(NC)"
+test-api: ## Run API tests only (use GREP="pattern" to filter, FILE="path" to target file; COVERAGE=1 for coverage; PYTEST_WORKERS=n|auto for the worker count)
+	@echo "$(BLUE)🔍 Running API tests ($(PYTEST_WORKERS) pytest workers)...$(NC)"
 ifdef GREP
 	@$(DOCKER_COMPOSE_TEST) --profile test run --rm test-api-runner \
-		"pip install -q -r requirements-test.txt && pytest -n auto $(if $(FILE),$(FILE),tests/) -v --tb=short --maxfail=10 --ignore=tests/e2e $(API_COV_FLAGS) -k '$(GREP)'"
+		"pip install -q -r requirements-test.txt && pytest -n $(PYTEST_WORKERS) $(if $(FILE),$(FILE),tests/) -v --tb=short --maxfail=10 --ignore=tests/e2e $(API_COV_FLAGS) -k '$(GREP)'"
 else ifdef FILE
 	@$(DOCKER_COMPOSE_TEST) --profile test run --rm test-api-runner \
-		"pip install -q -r requirements-test.txt && pytest -n auto $(FILE) -v --tb=short --maxfail=10 --ignore=tests/e2e $(API_COV_FLAGS)"
+		"pip install -q -r requirements-test.txt && pytest -n $(PYTEST_WORKERS) $(FILE) -v --tb=short --maxfail=10 --ignore=tests/e2e $(API_COV_FLAGS)"
 else
-	@$(DOCKER_COMPOSE_TEST) --profile test run --rm test-api-runner
+	@$(API_RUNNER_ENV) $(DOCKER_COMPOSE_TEST) --profile test run --rm test-api-runner
 endif
 
 .PHONY: test-workers
