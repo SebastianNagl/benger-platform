@@ -248,7 +248,9 @@ test.describe('Network Failure Recovery', () => {
       timeout: 20000, // Allow time for retries
     })
 
-    // Cleanup
+    // Cleanup: drop the interception first, or the cleanup request may be
+    // one of the aborted ones.
+    await context.unroute('**/api/projects/**')
     await helpers.deleteTestProject(projectId)
   })
 
