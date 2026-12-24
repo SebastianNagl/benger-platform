@@ -464,7 +464,6 @@ class _Converter:
         self._collect(nodes, (), elements)
         if self._in_cell:
             breaks, line_start = " ", False
-        _fit_delimiters(elements)
         text, lost = _serialize(
             elements, breaks=breaks, line_start=line_start, cell=bool(self._in_cell)
         )
@@ -651,16 +650,32 @@ def _is_word(ch) -> bool:
     return not _is_space(ch) and not _is_punct(ch)
 
 
-def _leave_edge_tags(element, neighbour) -> None:
-    """Take a space or punctuation that leaves a delimited mark at its edge
-    out of the tags and links that start or end there too, so the mark and
-    the tag keep nesting instead of crossing."""
+def _leave_edge_tags(
+    elements: list, position: int, start: int, stop: int, lost: list
+) -> None:
+    """The space or punctuation at ``position`` just left a delimited mark
+    whose run is now ``start``-``stop``: take it out of a tag or link that
+    starts (or ends) there too and would otherwise cross that run, so the
+    two keep nesting. Taking it from visible text is noted in ``lost``."""
+    element = elements[position]
     for mark in [m for m in element[2] if m not in _DELIMITED]:
-        if neighbour is None or mark not in neighbour[2]:
+        if position < start:
+            tag_end = _span(elements, mark, position, forward=True).stop
+            crosses = position == 0 or mark not in elements[position - 1][2]
+            crosses = crosses and start < tag_end < stop
+        else:
+            tag_start = _span(elements, mark, position, forward=False).start
+            crosses = position + 1 == len(elements) or (
+                mark not in elements[position + 1][2]
+            )
+            crosses = crosses and start < tag_start < stop
+        if crosses:
             element[2].discard(mark)
+            if not _is_space(_edge(element, last=False)):
+                lost.append(mark)
 
 
-def _fit_delimiters(elements: list) -> None:
+def _fit_delimiters(elements: list, lost: list) -> None:
     """Move whitespace and punctuation at the edges of bold, italic and
     strikethrough out of the mark where CommonMark would not parse it.
 
@@ -690,8 +705,8 @@ def _fit_delimiters(elements: list) -> None:
                         or (_is_punct(ch) and _is_word(_edge(before, last=True)))
                     ):
                         first[2].discard(mark)
-                        _leave_edge_tags(first, before)
                         start += 1
+                        _leave_edge_tags(elements, start - 1, start, stop, lost)
                         changed = True
                     else:
                         break
@@ -705,8 +720,8 @@ def _fit_delimiters(elements: list) -> None:
                         or (_is_punct(ch) and _is_word(_edge(after, last=False)))
                     ):
                         last[2].discard(mark)
-                        _leave_edge_tags(last, after)
                         stop -= 1
+                        _leave_edge_tags(elements, stop, start, stop, lost)
                         changed = True
                     else:
                         break
@@ -917,8 +932,8 @@ def _fit_boundaries(elements: list, steps: list, lost: list) -> bool:
 def _serialize(
     elements: list, breaks, line_start: bool, cell: bool
 ) -> tuple[str, bool]:
-    """The Markdown of ``elements``, and whether bold, italic or
-    strikethrough had to be dropped from some text."""
+    """The Markdown of ``elements``, and whether bold, italic,
+    strikethrough, a tag or a link had to be dropped from some text."""
     out: list[str] = []
 
     def close(marks):
@@ -933,10 +948,11 @@ def _serialize(
         elements = elements[1:]
     while elements and elements[-1][0] == "br":
         elements = elements[:-1]
-    steps = _plan(elements, breaks)
     lost: list = []
+    _fit_delimiters(elements, lost)
+    steps = _plan(elements, breaks)
     while _fit_splits(elements, steps, lost) or _fit_boundaries(elements, steps, lost):
-        _fit_delimiters(elements)
+        _fit_delimiters(elements, lost)
         steps = _plan(elements, breaks)
     open_marks: list = []
     at_start = True

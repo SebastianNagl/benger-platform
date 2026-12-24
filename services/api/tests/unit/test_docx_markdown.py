@@ -874,6 +874,16 @@ def test_every_combination_of_marks_renders_without_stray_delimiters(
             "<p>x<strong><sup>2</sup></strong>y</p>",
             "<p>x<sup><strong>2</strong></sup>y</p>",
         ),
+        # Punctuation leaving the bold at its edge stays underlined or
+        # linked: the tag holds the whole bold run, so they still nest.
+        (
+            "<p>Wort<u><strong>„Zitat“</strong></u> weiter</p>",
+            "<p>Wort<u>„<strong>Zitat“</strong></u> weiter</p>",
+        ),
+        (
+            '<p>siehe<a href="https://x.de"><strong>(Link)</strong></a> und</p>',
+            '<p>siehe<a href="https://x.de">(<strong>Link)</strong></a> und</p>',
+        ),
     ],
 )
 def test_bold_and_italic_next_to_underline_or_superscript_keep_their_marks(
