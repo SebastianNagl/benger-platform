@@ -10,10 +10,12 @@ real Markdown renderer and the editor.
 """
 
 import io
+import itertools
 import zipfile
 from xml.sax.saxutils import escape
 
 import pytest
+from markdown_it import MarkdownIt
 
 pytest.importorskip("mammoth")
 
@@ -675,6 +677,137 @@ def test_crossing_marks_reopen_where_markdown_can_open_them(html, expected):
     # before the space (``*Lies **dies***** jetzt**``), CommonMark showed
     # the asterisks literally and the reopened text lost its mark.
     assert _md(html) == expected
+
+
+@pytest.mark.parametrize(
+    "html, rendered",
+    [
+        # Italic "Vertrags" crossing bold "sabschluss" inside one word.
+        (
+            "<p><em>Vertrag</em><strong><em>s</em>abschluss</strong></p>",
+            "<p><em>Vertrags</em><strong>abschluss</strong></p>",
+        ),
+        (
+            "<p><em>ab</em><strong><em>c</em>d</strong></p>",
+            "<p><em>abc</em><strong>d</strong></p>",
+        ),
+        (
+            "<p><strong>ab<em>c</em></strong><em>d</em></p>",
+            "<p><strong>abc</strong><em>d</em></p>",
+        ),
+    ],
+)
+def test_marks_crossing_inside_a_word_leave_no_delimiter_as_text(html, rendered):
+    # A close and a reopen inside a word touched (``*Vertrag**s*****abschluss**``)
+    # and CommonMark showed asterisks; the crossing now ends on its shorter
+    # side, so the shared letter keeps one of its two marks.
+    assert _COMMONMARK.render(_md(html)).strip() == rendered
+
+
+# The oracle: a CommonMark parser with GFM strikethrough, as the Markdown views
+# read the text (markdown-it, the reference parser's Python port).
+_COMMONMARK = MarkdownIt("commonmark").enable("strikethrough")
+_DELIMITED_TAGS = ("strong", "em", "s")
+
+
+def _rendered(markdown):
+    """Each character CommonMark shows for a one-paragraph ``markdown``, with
+    the marks it is shown in."""
+    chars, marks = [], []
+    for token in _COMMONMARK.parse(markdown):
+        for child in token.children or []:
+            tag = child.type.rsplit("_", 1)[0]
+            if child.type.endswith("_open") and tag in _DELIMITED_TAGS:
+                marks.append(tag)
+            elif child.type.endswith("_close") and tag in _DELIMITED_TAGS:
+                marks.remove(tag)
+            elif child.type == "text":
+                chars.extend((ch, frozenset(marks)) for ch in child.content)
+    return chars
+
+
+def _ranges(wanted, mark):
+    """The maximal runs of ``mark`` over the characters' mark sets."""
+    ranges, start = [], None
+    for index, marks in enumerate([*wanted, frozenset()]):
+        if mark in marks and start is None:
+            start = index
+        elif mark not in marks and start is not None:
+            ranges.append((start, index))
+            start = None
+    return ranges
+
+
+def _bold_may_be_lost(text, wanted, index):
+    """Whether CommonMark cannot write the bold run at ``index`` as Word
+    marked it: it crosses another run (neither holds the other), or it
+    starts or ends inside a word where strikethrough (``~``, another
+    delimiter character) also starts or ends, so one of the two delimiter
+    runs touches the other instead of a letter and cannot open or close
+    (CommonMark spec, left- and right-flanking delimiter runs), or where
+    italic stays open across, so the ``**`` inside the word can close the
+    italic instead (the spec's rule of 3, emphasis rules 9 and 10)."""
+    a, b = next((a, b) for a, b in _ranges(wanted, "strong") if a <= index < b)
+    for other in ("em", "s"):
+        for c, d in _ranges(wanted, other):
+            if c < b and a < d and not (a <= c and d <= b) and not (c <= a and b <= d):
+                return True
+    for edge in (a, b):
+        if 0 < edge < len(text) and text[edge - 1].isalnum() and text[edge].isalnum():
+            left, right = wanted[edge - 1], wanted[edge]
+            if ("s" in left) != ("s" in right) or ("em" in left and "em" in right):
+                return True
+    return False
+
+
+def _generated_paragraphs():
+    """Every split of a short text into 2-4 Word runs, each run with every
+    combination of bold, italic and strikethrough: marks that nest, cross,
+    and meet at a space, at punctuation and inside a word."""
+    mark_sets = [
+        combo
+        for size in range(4)
+        for combo in itertools.combinations(_DELIMITED_TAGS, size)
+    ]
+    for text in ("ab cd", "a(b)c"):
+        for parts in range(2, 5):
+            for cuts in itertools.combinations(range(1, len(text)), parts - 1):
+                bounds = (0, *cuts, len(text))
+                runs = [text[a:b] for a, b in zip(bounds, bounds[1:])]
+                for marks in itertools.product(mark_sets, repeat=parts):
+                    html, wanted = "", []
+                    for run_text, run_marks in zip(runs, marks):
+                        part = escape(run_text)
+                        for mark in run_marks:
+                            part = f"<{mark}>{part}</{mark}>"
+                        html += part
+                        wanted.extend([frozenset(run_marks)] * len(run_text))
+                    yield text, f"<p>{html}</p>", wanted
+
+
+def test_every_combination_of_marks_renders_without_stray_delimiters():
+    failures = []
+    for text, html, wanted in _generated_paragraphs():
+        markdown = _md(html)
+        rendered = _rendered(markdown)
+        problem = None
+        if "".join(ch for ch, _marks in rendered) != text:
+            problem = "text changed"
+        else:
+            for index, (ch, marks) in enumerate(rendered):
+                if not marks <= wanted[index]:
+                    problem = f"{ch!r} gained {set(marks - wanted[index])}"
+                    break
+                if (
+                    ch.isalnum()
+                    and "strong" in wanted[index] - marks
+                    and not _bold_may_be_lost(text, wanted, index)
+                ):
+                    problem = f"{ch!r} lost its bold"
+                    break
+        if problem:
+            failures.append(f"{html} -> {markdown!r}: {problem}")
+    assert not failures, f"{len(failures)} failures, e.g. " + "; ".join(failures[:5])
 
 
 # ---------------------------------------------------------------------------

@@ -98,6 +98,8 @@ FLATTENED_MESSAGES = {
 _MARK_ORDER = {"link": 0, "strong": 1, "em": 2, "s": 3, "u": 4, "sup": 5}
 # Marks written with delimiter runs, which parse only when they flank text.
 _DELIMITED = ("strong", "em", "s")
+# Which of them goes first where Markdown cannot write them all.
+_DROP_ORDER = ("s", "em", "strong")
 _OPEN = {"strong": "**", "em": "*", "s": "~~", "u": "<u>", "sup": "<sup>"}
 _CLOSE = {"strong": "**", "em": "*", "s": "~~", "u": "</u>", "sup": "</sup>"}
 _TAG_MARKS = {
@@ -743,7 +745,10 @@ def _plan(elements: list, breaks) -> list:
 def _fit_splits(elements: list, steps: list) -> bool:
     """Where crossing marks close a delimited mark only to reopen it, move
     whitespace and punctuation out of it as :func:`_fit_delimiters` does at
-    the edges of a run. Returns whether anything moved."""
+    the edges of a run. Where nothing can move (inside a word), the closing
+    and the reopening delimiters would touch and read as one run, so the
+    mark is dropped from the shorter side of the split instead. Returns
+    whether anything changed."""
     changed = False
     previous = None
     for index, step in enumerate(steps):
@@ -751,17 +756,120 @@ def _fit_splits(elements: list, steps: list) -> bool:
             continue
         _depth, closed, opened = step
         for mark in set(closed).intersection(opened).intersection(_DELIMITED):
+            changed = True
             first, last = elements[index], elements[previous]
+            moved = False
             ch = _edge(first, last=False)
             if _is_space(ch) or (_is_punct(ch) and _is_word(_edge(last, last=True))):
                 first[2].discard(mark)
-                changed = True
+                moved = True
             ch = _edge(last, last=True)
             if _is_space(ch) or (_is_punct(ch) and _is_word(_edge(first, last=False))):
                 last[2].discard(mark)
-                changed = True
+                moved = True
+            if moved:
+                continue
+            before = _span(elements, mark, previous, forward=False)
+            after = _span(elements, mark, index, forward=True)
+            for position in before if len(before) <= len(after) else after:
+                elements[position][2].discard(mark)
         previous = index
     return changed
+
+
+def _span(elements: list, mark, index: int, forward: bool) -> range:
+    """The elements of the run of ``mark`` from ``index`` on (or up to it)."""
+    if forward:
+        end = index
+        while end < len(elements) and mark in elements[end][2]:
+            end += 1
+        return range(index, end)
+    start = index
+    while start > 0 and mark in elements[start - 1][2]:
+        start -= 1
+    return range(start, index + 1)
+
+
+def _token(mark, opening: bool) -> str:
+    if isinstance(mark, tuple):
+        return "[" if opening else f"]({_link_target(mark[1])})"
+    return _OPEN[mark] if opening else _CLOSE[mark]
+
+
+def _fit_boundaries(elements: list, steps: list) -> bool:
+    """Where delimiters that close or open together stand next to another
+    delimiter, a link bracket or a tag instead of text (``a**~~b``), check
+    each delimiter run against the characters it really touches; a run
+    that CommonMark could not read as a delimiter makes its side lose a
+    mark (strikethrough first, then italic, then bold). So does a run inside
+    a word that only opens while the other mark written with ``*`` is open,
+    when CommonMark's rule of 3 lets it close that mark instead. Returns
+    whether anything changed."""
+    previous = None
+    stack: list = []
+    run_length: dict = {}
+    for index, step in enumerate(steps):
+        if step is None:
+            continue
+        depth, closed, opened = step
+        stack = stack[:depth]
+        kept = [m for m in stack if m in _DELIMITED]
+        stack += opened
+        tokens = [(mark, False) for mark in closed] + [(mark, True) for mark in opened]
+        left = _edge(elements[previous], last=True) if previous is not None else None
+        right = (
+            None if elements[index][0] == "br" else _edge(elements[index], last=False)
+        )
+        position = 0
+        while position < len(tokens):
+            mark = tokens[position][0]
+            if mark not in _DELIMITED:
+                position += 1
+                continue
+            char = _OPEN[mark][0]
+            end = position
+            while (
+                end < len(tokens)
+                and tokens[end][0] in _DELIMITED
+                and _OPEN[tokens[end][0]][0] == char
+            ):
+                end += 1
+            before = _token(*tokens[position - 1])[-1] if position else left
+            after = _token(*tokens[end])[0] if end < len(tokens) else right
+            group = tokens[position:end]
+            length = sum(len(_OPEN[m]) for m, _opening in group)
+            can_open = not _is_space(after) and (
+                not _is_punct(after) or _is_space(before) or _is_punct(before)
+            )
+            can_close = not _is_space(before) and (
+                not _is_punct(before) or _is_space(after) or _is_punct(after)
+            )
+            opens = any(opening for _m, opening in group)
+            closes = not all(opening for _m, opening in group)
+            ambiguous = (
+                opens
+                and not closes
+                and can_close
+                and any(
+                    _OPEN[m][0] == char and (run_length[m] + length) % 3 for m in kept
+                )
+            )
+            if opens and (not can_open or ambiguous):
+                drop = next(m for m in _DROP_ORDER if m in opened)
+                for spot in _span(elements, drop, index, forward=True):
+                    elements[spot][2].discard(drop)
+                return True
+            if closes and not can_close:
+                drop = next(m for m in _DROP_ORDER if m in closed)
+                for spot in _span(elements, drop, previous, forward=False):
+                    elements[spot][2].discard(drop)
+                return True
+            for m, opening in group:
+                if opening:
+                    run_length[m] = length
+            position = end
+        previous = index
+    return False
 
 
 def _serialize(elements: list, breaks, line_start: bool, cell: bool) -> str:
@@ -780,7 +888,7 @@ def _serialize(elements: list, breaks, line_start: bool, cell: bool) -> str:
     while elements and elements[-1][0] == "br":
         elements = elements[:-1]
     steps = _plan(elements, breaks)
-    while _fit_splits(elements, steps):
+    while _fit_splits(elements, steps) or _fit_boundaries(elements, steps):
         _fit_delimiters(elements)
         steps = _plan(elements, breaks)
     open_marks: list = []
