@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Skip the gate on a push to main whose tree a green release PR run tested.
+"""Skip tests whose inputs a green run has already tested.
 
 A run stores its inputs as a notice annotation on one of its jobs (``record``);
 the push to main reads that annotation back through the API and skips the
@@ -13,6 +13,15 @@ release repositories' scripts/ci_reuse.py (benger-extended, benger-compliance).
     different commits, so the trees are compared, never the SHAs. The
     platform's gate depends on nothing outside this repository, so the tree
     is the only input.
+
+``nightly <workflow file>`` (nightly-tests.yml, nightly-coverage.yml, nightly-mutation.yml)
+    A scheduled run skips its tests when main is still at the commit of the
+    last finished run of the same workflow on main, and that run passed. A
+    skipped run passes too and has the same commit, so a quiet week skips
+    every night after the first green one. A manual run always runs; it
+    counts as the last run when it ran on main. As with the gate, the
+    repository is taken as the only input (the suites install from its
+    lockfiles).
 
 Every doubt (no record, an API error, another ref, a red or missing run)
 means "test again". Writes its answers to ``$GITHUB_OUTPUT``; env
@@ -43,6 +52,12 @@ REQUIRED_JOBS = (
 )
 #: The ci.yml job that records the tested tree on a PR into main.
 TREE_RECORDING_JOB = "Python Lint"
+
+#: Events whose finished run on main says whether main passed.
+NIGHTLY_EVENTS = ("schedule", "workflow_dispatch")
+#: Conclusions that say nothing about the code (a run cancelled by a newer one
+#: in the workflow's concurrency group, for one).
+NOT_A_RESULT = ("cancelled", "skipped", "neutral", "stale", None)
 
 Get = Callable[[str], object]
 
@@ -120,6 +135,53 @@ def main_push(get: Get, repo: str, sha: str, tree: str) -> tuple[bool, str]:
     return True, f"tree {tree} passed the required checks in {where}"
 
 
+# ---------------------------------------------------------------- nightly --
+
+
+def last_result(get: Get, repo: str, workflow: str, current_run_id: int) -> dict | None:
+    """The newest finished run of ``workflow`` on main that says something."""
+    runs = get(f"/repos/{repo}/actions/workflows/{workflow}/runs?branch=main&status=completed&per_page=30")[
+        "workflow_runs"
+    ]
+    candidates = [
+        run
+        for run in runs
+        if run["id"] != current_run_id
+        and run.get("event") in NIGHTLY_EVENTS
+        and run.get("head_branch") == "main"
+        and run.get("conclusion") not in NOT_A_RESULT
+    ]
+    return max(candidates, key=lambda run: run["created_at"], default=None)
+
+
+def nightly_skip(get: Get, repo: str, workflow: str, current_run_id: int, sha: str) -> tuple[bool, str]:
+    """(skip, reason): may the scheduled run of ``workflow`` at main ``sha`` skip its tests?"""
+    last = last_result(get, repo, workflow, current_run_id)
+    if last is None:
+        return False, f"no earlier finished {workflow} run on main"
+    if last["conclusion"] != "success":
+        return False, f"the last run did not pass ({last['conclusion']}): {last['html_url']}"
+    if last.get("head_sha") != sha:
+        return False, f"main moved from {last.get('head_sha')} to {sha} since {last['html_url']}"
+    return True, f"main is still at {sha}, which passed in {last['html_url']}"
+
+
+def nightly(get: Get, env: dict[str, str], workflow: str) -> bool:
+    """Whether this run of ``workflow`` runs its tests; prints the reason."""
+    if env.get("GITHUB_EVENT_NAME") != "schedule":
+        run, reason = True, "only a scheduled run is skipped"
+    else:
+        try:
+            skip, reason = nightly_skip(
+                get, env["GITHUB_REPOSITORY"], workflow, int(env["GITHUB_RUN_ID"]), env["GITHUB_SHA"]
+            )
+        except Exception as error:  # noqa: BLE001 - any failure: run the tests
+            skip, reason = False, f"could not compare with the last run: {error}"
+        run = not skip
+    print(("Running the tests: " if run else "::notice::Skipping the tests: ") + reason)
+    return run
+
+
 # ------------------------------------------------------------------ glue --
 
 
@@ -157,6 +219,9 @@ def main(argv: list[str]) -> int:
             reuse, reason = False, f"could not check the release PR's run: {error}"
         print(("::notice::Skipping the gate: " if reuse else "Running the gate: ") + reason)
         write_outputs({"reuse": str(reuse).lower()})
+        return 0
+    if command == "nightly" and len(args) == 1:
+        write_outputs({"run": str(nightly(get, dict(os.environ), args[0])).lower()})
         return 0
     print(__doc__, file=sys.stderr)
     return 2
