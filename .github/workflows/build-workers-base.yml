@@ -66,6 +66,14 @@ on:
       - services/workers/Dockerfile.base
       - .github/workflows/build-workers-base.yml
 
+# One base build and one lock refresh at a time per ref, in separate groups
+# so the Sunday refresh never waits on (or replaces) a build. Queued, not
+# cancelled: a build that is pushing the base should finish, and the newest
+# queued run still builds the newest lock.
+concurrency:
+  group: build-workers-base-${{ (github.event_name == 'schedule' && 'refresh-lock') || inputs.action || 'build' }}-${{ github.ref }}
+  cancel-in-progress: false
+
 permissions:
   contents: read
 
@@ -100,7 +108,8 @@ jobs:
     name: Build Workers Base (ML models + deps)
     if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.action == 'build')
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    # A build takes 4 to 8 minutes (December 2026).
+    timeout-minutes: 30
     permissions:
       contents: read
       packages: write

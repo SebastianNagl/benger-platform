@@ -41,6 +41,12 @@ jobs:
     name: Catalog ↔ DB drift
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # On the job, not the workflow: when this runs as a called workflow,
+    # github.workflow is the caller's name. A newer push to a PR cancels the
+    # older check; a called run (with a database_url) is never grouped.
+    concurrency:
+      group: model-catalog-drift-${{ (inputs.database_url != '' && github.run_id) || github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
     services:
       postgres:
@@ -65,13 +71,22 @@ jobs:
         with:
           python-version: '3.13'
 
+      # Same uv as the Dockerfiles. The cache keeps the downloaded wheels
+      # (prune-cache off), keyed on the lock, so a rerun installs offline.
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: '0.11.28'
+          enable-cache: true
+          cache-dependency-glob: services/api/uv.lock
+          prune-cache: false
+
       - name: Install API dependencies
         # Same locked set as the API image (services/api/uv.lock, installed
         # there with `uv sync --locked`); exported to a hashed requirements
         # file because this job installs into the runner's Python.
         run: |
           cd services/api
-          pip install uv==0.11.28
           uv export --locked --no-dev --no-emit-project -o "$RUNNER_TEMP/api-requirements.txt"
           uv pip install --system -r "$RUNNER_TEMP/api-requirements.txt"
 
