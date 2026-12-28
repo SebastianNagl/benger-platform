@@ -10,20 +10,51 @@ name: Nightly API Coverage
 # and alerts by mail (extended repo, nightly-status.yml). Ratchet the floor up
 # with every test-adding PR; never lower it without a comment on issue #33.
 # Target: 90.
+#
+# A scheduled night skips its shards when main has not moved since the last
+# finished run on main and that run passed (the decide job,
+# scripts/ci_reuse.py nightly). The skipped run still ends green, so
+# nightly-status.yml keeps seeing a fresh result. A manual run always runs.
 
 on:
   schedule:
     - cron: '0 18 * * *' # 18:00 UTC, after the 17:00 full-suite nightly
   workflow_dispatch:
 
+concurrency:
+  group: nightly-coverage
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
 jobs:
+  decide:
+    name: Decide
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      run: ${{ steps.decide.outputs.run }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts
+      - id: decide
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 scripts/ci_reuse.py nightly nightly-coverage.yml
+
   api-coverage-shards:
     name: ${{ matrix.shard }} coverage
+    needs: decide
+    if: needs.decide.outputs.run == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    # The slowest shard takes about 8 minutes (December 2026), the image
+    # build from the layer cache included.
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -71,7 +102,7 @@ jobs:
 
       - name: Run ${{ matrix.shard }} with coverage
         run: make test-api FILE="${{ matrix.glob }}" COVERAGE=1
-        timeout-minutes: 110
+        timeout-minutes: 20
 
       - name: Stash coverage data
         run: |

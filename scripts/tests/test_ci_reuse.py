@@ -191,3 +191,96 @@ def test_any_api_error_runs_the_gate(monkeypatch, capsys, tmp_path):
 def test_the_record_command_prints_the_notice(capsys):
     assert ci_reuse.main(["record", f"tree={TREE}"]) == 0
     assert capsys.readouterr().out == f"::notice title=CI inputs::tree={TREE}\n"
+
+
+# ---------------------------------------------------------------- nightly --
+
+NIGHTLY = "nightly-tests.yml"
+NIGHTLY_RUNS = f"/repos/{REPO}/actions/workflows/{NIGHTLY}/runs?branch=main&status=completed&per_page=30"
+CURRENT_RUN_ID = 900
+
+
+def nightly_run(run_id, created_at, sha=MAIN_SHA, conclusion="success", event="schedule", branch="main"):
+    return {
+        "id": run_id,
+        "created_at": created_at,
+        "head_sha": sha,
+        "head_branch": branch,
+        "event": event,
+        "conclusion": conclusion,
+        "html_url": f"https://github.com/{REPO}/actions/runs/{run_id}",
+    }
+
+
+def nightly_env(event="schedule"):
+    return {
+        "GITHUB_EVENT_NAME": event,
+        "GITHUB_REPOSITORY": REPO,
+        "GITHUB_RUN_ID": str(CURRENT_RUN_ID),
+        "GITHUB_SHA": MAIN_SHA,
+    }
+
+
+def runs_tests(*runs, event="schedule"):
+    get = fake_get({NIGHTLY_RUNS: {"workflow_runs": list(runs)}})
+    return ci_reuse.nightly(get, nightly_env(event), NIGHTLY)
+
+
+def test_a_night_on_the_commit_of_the_last_green_run_is_skipped(capsys):
+    assert not runs_tests(nightly_run(1, "2026-12-26T17:00:00Z"))
+    assert "::notice::Skipping the tests" in capsys.readouterr().out
+
+
+def test_a_night_after_main_moved_runs():
+    assert runs_tests(nightly_run(1, "2026-12-26T17:00:00Z", sha=HEAD_SHA))
+
+
+def test_a_night_after_a_red_run_runs_again():
+    assert runs_tests(nightly_run(1, "2026-12-26T17:00:00Z", conclusion="failure"))
+
+
+def test_the_newest_result_decides():
+    green_before = nightly_run(1, "2026-12-25T17:00:00Z")
+    red_after = nightly_run(2, "2026-12-26T17:00:00Z", conclusion="failure")
+    assert runs_tests(red_after, green_before)
+
+
+def test_cancelled_runs_and_the_current_run_say_nothing():
+    green = nightly_run(1, "2026-12-25T17:00:00Z")
+    cancelled = nightly_run(2, "2026-12-26T17:00:00Z", conclusion="cancelled", sha=HEAD_SHA)
+    current = nightly_run(CURRENT_RUN_ID, "2026-12-27T17:00:00Z", conclusion="failure")
+    assert not runs_tests(current, cancelled, green)
+
+
+def test_a_run_of_another_branch_or_event_says_nothing():
+    other_branch = nightly_run(1, "2026-12-26T17:00:00Z", branch="dev")
+    push = nightly_run(2, "2026-12-26T18:00:00Z", event="push")
+    assert runs_tests(other_branch, push)
+
+
+def test_a_green_manual_run_on_main_counts():
+    assert not runs_tests(nightly_run(1, "2026-12-26T17:00:00Z", event="workflow_dispatch"))
+
+
+def test_a_manual_run_always_runs():
+    assert runs_tests(nightly_run(1, "2026-12-26T17:00:00Z"), event="workflow_dispatch")
+
+
+def test_the_first_night_runs():
+    assert runs_tests()
+
+
+def test_any_api_error_runs_the_night(capsys):
+    assert ci_reuse.nightly(fake_get({}), nightly_env(), NIGHTLY)
+    assert "could not compare" in capsys.readouterr().out
+
+
+def test_the_nightly_command_writes_its_answer(monkeypatch, tmp_path):
+    output = tmp_path / "output"
+    responses = {NIGHTLY_RUNS: {"workflow_runs": [nightly_run(1, "2026-12-26T17:00:00Z")]}}
+    monkeypatch.setattr(ci_reuse, "api_get", lambda token: fake_get(responses))
+    for name, value in nightly_env().items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    assert ci_reuse.main(["nightly", NIGHTLY]) == 0
+    assert output.read_text() == "run=false\n"

@@ -24,11 +24,18 @@ on:
   schedule:
     - cron: "0 2 * * 2"
 
+# One run per PR: a newer push to the PR supersedes the older approval run.
+# The weekly batch has its own group and is never cancelled.
+concurrency:
+  group: dependabot-batch-${{ github.event.pull_request.number || github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions: {}
 
 jobs:
   approve:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     if: >-
       github.event_name == 'pull_request' &&
       github.actor == 'dependabot[bot]' &&
@@ -62,6 +69,7 @@ jobs:
 
   weekly-batch:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     if: github.event_name == 'schedule'
     permissions:
       contents: read

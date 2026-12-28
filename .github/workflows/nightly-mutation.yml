@@ -1,26 +1,60 @@
-name: Nightly Mutation
+name: Weekly Mutation
 
 # Mutation testing is the co-gate for the coverage ratchet: a filler test that
 # executes a line without asserting its behavior leaves the line's mutants alive,
 # dropping the mutation score — so coverage % can't be gamed with filler while
 # this gate holds. mutmut/Stryker are ~too slow for the per-merge gate (hours on
-# the larger modules), so they run here nightly, one crown-jewel module per shard.
+# the larger modules), so they run here weekly, one crown-jewel module per shard.
 # Each shard runs the module's tests against its mutants and enforces the per-module
 # floor (services/workers/mutation-floors.cfg, services/frontend/mutation-floors.json).
 # Floors are ratchets: raise to floor(measured) with every test-strengthening PR;
 # never lower without a comment on the meaningful-coverage program issue. Target: 90.
+#
+# Weekly, not nightly: a run takes about nine runner hours (the
+# llm_judge_evaluator shard alone two to four), and the floors only move with
+# test-strengthening PRs, so a week's delay costs little. A scheduled run also
+# skips its shards when main has not moved since the last finished run on
+# main and that run passed (the decide job, scripts/ci_reuse.py nightly). Run
+# it by hand (workflow_dispatch) to measure a floor change sooner; a manual
+# run always runs.
 
 on:
   schedule:
-    - cron: '0 20 * * *' # 20:00 UTC (after the 17:00 full-suite + 18:00 coverage nightlies)
+    - cron: '0 20 * * 6' # Saturday 20:00 UTC (after the 17:00 full-suite + 18:00 coverage nightlies)
   workflow_dispatch:
+
+# Queue rather than cancel: a run is hours of work, and a manual run started
+# during the scheduled one should not throw it away.
+concurrency:
+  group: nightly-mutation
+  cancel-in-progress: false
 
 permissions:
   contents: read
 
 jobs:
+  decide:
+    name: Decide
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      run: ${{ steps.decide.outputs.run }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts
+      - id: decide
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 scripts/ci_reuse.py nightly nightly-mutation.yml
+
   python-mutation:
     name: mutate ${{ matrix.name }}
+    needs: decide
+    if: needs.decide.outputs.run == 'true'
     runs-on: ubuntu-latest
     # Ceiling sized for the slowest shard. fail-fast:false isolates shards and
     # the fast ones (statistics/parsers) finish in well under an hour, so
@@ -141,6 +175,8 @@ jobs:
 
   ts-mutation:
     name: mutate frontend crown jewels (Stryker)
+    needs: decide
+    if: needs.decide.outputs.run == 'true'
     runs-on: ubuntu-latest
     # Scope grew from annotationDiff alone to +fieldPath +fieldMapping
     # +evaluation-types (1160 LOC) — more mutants, so raise from 60.
