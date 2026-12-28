@@ -12,6 +12,13 @@ out
 coverage
 test-results
 playwright-report
-e2e/.auth
+# Tests never reach an image: neither Dockerfile runs them (Jest and
+# Playwright run on the host or the CI runner), and tsconfig.json excludes
+# them from the type check of `next build`. Leaving them out keeps the
+# build context, and so the context key of the image builds, unchanged by
+# test-only edits. The dev compose files bind-mount the source tree, so a
+# dev container still sees them.
+e2e
+**/__tests__
 npm-debug.log*
 .DS_Store
