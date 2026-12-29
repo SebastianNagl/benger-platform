@@ -32,6 +32,7 @@ constraints = [
     { name = "pydantic", specifier = "==2.14.1" },
     { name = "pyjwt", specifier = "==2.15.1" },
     { name = "pypdfium2", specifier = ">=5.0,<6" },
+    { name = "python-dateutil", specifier = "==2.9.0.post0" },
     { name = "python-dotenv", specifier = "==1.2.4" },
     { name = "python-jose", specifier = "==3.5.0" },
     { name = "pyyaml", specifier = ">=6.0,<7" },
