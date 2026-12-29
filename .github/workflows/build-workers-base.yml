@@ -58,13 +58,17 @@ on:
         type: string
   schedule:
     - cron: "0 4 * * 0"  # Weekly, Sunday 04:00 UTC: lock refresh PR only
+  # The workflow file itself is deliberately not in these paths: a CI-only
+  # edit here would rebuild the base with a new digest for the same lock and
+  # make the next release restage the workers image. After changing the build
+  # steps, or bumping CONTENT_TAG without touching Dockerfile.base, run it by
+  # hand (workflow_dispatch, action=build).
   push:
     branches: [main]
     paths:
       - services/workers/uv.lock
       - services/workers/pyproject.toml
       - services/workers/Dockerfile.base
-      - .github/workflows/build-workers-base.yml
 
 # One base build and one lock refresh at a time per ref, in separate groups
 # so the Sunday refresh never waits on (or replaces) a build. Queued, not
