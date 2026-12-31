@@ -22,6 +22,9 @@ down_revision = "205_hot_path_partial_indexes"
 branch_labels = None
 depends_on = None
 
+# No release ever read this table: it was made by hand, outside the models.
+contract_phase = "no release reads task_eval_backup_20260630, a hand-made copy"
+
 TABLE = "task_eval_backup_20260630"
 
 
