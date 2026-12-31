@@ -16,8 +16,9 @@ recorded one:
 
 The schema names come from importing the schema modules, so run it in the
 api's Python environment (the api test runner or the api image, or on the
-host with the api's dependencies installed); it puts services/api on the
-path itself when the repository layout has it.
+host with the api's dependencies installed); run as a script, it puts
+services/api on the path itself when the repository layout has it. A plain
+import of this module leaves the path alone.
 """
 
 from __future__ import annotations
@@ -32,9 +33,8 @@ RECORD = HERE / "surface.json"
 
 API_DIR = HERE.parent.parent / "api"
 
-for path in (HERE.parent, API_DIR):
-    if path.is_dir() and str(path) not in sys.path:
-        sys.path.insert(0, str(path))
+if str(HERE.parent) not in sys.path:
+    sys.path.insert(0, str(HERE.parent))
 
 import benger_shared  # noqa: E402
 from core_version import CORE_API_VERSION  # noqa: E402
@@ -111,6 +111,8 @@ def write(record: dict | None = None, version: str = CORE_API_VERSION) -> dict:
 
 
 def main(argv: list[str] | None = None) -> int:
+    if API_DIR.is_dir() and str(API_DIR) not in sys.path:
+        sys.path.insert(0, str(API_DIR))
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument(
