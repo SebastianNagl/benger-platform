@@ -11,10 +11,11 @@ from sqlalchemy import Enum as SQLEnum
 from sqlalchemy import BigInteger, Float, ForeignKey, Index, Integer, Numeric, String, Text, UniqueConstraint
 from sqlalchemy import event as sa_event
 from sqlalchemy import text
-from sqlalchemy.orm import deferred, relationship
+from sqlalchemy.orm import column_property, deferred, relationship
 from sqlalchemy.sql import func
 
 import compliance_records
+import content_blobs
 from database import DATABASE_URL, Base
 
 # SQLite test engines have no JSONB; key off the URL database.py actually
@@ -2351,6 +2352,25 @@ class ResponseGeneration(Base):
         return f"<ResponseGeneration(id={self.id}, task_id={self.task_id}, model_id={self.model_id}, status={self.status})>"
 
 
+class ContentBlob(Base):
+    """A long text stored once and referenced by the rows that repeat it
+    (content_blobs.py, migration 209): the exact body under the SHA-256 of
+    its UTF-8 bytes. Never updated; deleted by ``content_blobs.sweep_orphans``
+    once no row references it."""
+
+    __tablename__ = "content_blobs"
+    __table_args__ = (
+        CheckConstraint(content_blobs.SHA_OF_BODY_CHECK, name="ck_content_blobs_sha256_of_body"),
+    )
+
+    sha256 = Column(String(64), primary_key=True)
+    body = Column(Text, nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    def __repr__(self):
+        return f"<ContentBlob(sha256={self.sha256})>"
+
+
 class Generation(Base):
     """Individual LLM generated response content database model"""
 
@@ -2363,6 +2383,13 @@ class Generation(Base):
             "generation_id",
             "run_index",
             unique=True,
+        ),
+        # Rows still holding their case data inline (migration 210), the
+        # work list of the background move; empty once it is done.
+        Index(
+            content_blobs.INLINE_INDEXES[1][0],
+            "id",
+            postgresql_where=text(content_blobs.INLINE_INDEXES[1][2]),
         ),
     )
 
@@ -2377,7 +2404,24 @@ class Generation(Base):
     model_id = Column(String, nullable=False)  # Model used for generation
     # prompt_id removed - prompts table dropped in issue #759
     # Prompt functionality now in generation_structure field
-    case_data = Column(Text, nullable=False)  # Input case data
+    # Input case data: the task fields the prompt was built from, stored once
+    # in content_blobs (migration 209) and referenced here; ``case_data`` reads
+    # and sets it (content_blobs.content_attribute). The inline column only
+    # holds values of rows the backfill (migration 210) has not reached yet
+    # and goes with the cleanup migration.
+    case_data_sha256 = Column(
+        String(64),
+        ForeignKey(
+            "content_blobs.sha256", name="fk_generations_case_data_sha256"
+        ),
+        nullable=True,
+        index=True,
+    )
+    _case_data_inline = Column("case_data", Text, nullable=True)
+    _case_data_text = column_property(
+        content_blobs.text_expression(_case_data_inline, case_data_sha256)
+    )
+    case_data = content_blobs.content_attribute(content_blobs.GENERATION_FIELDS[0])
     response_content = Column(Text, nullable=False)  # Generated response
     # Reasoning text the provider returned beside the answer (thinking
     # blocks, thought summaries, reasoning_content; see
@@ -2581,6 +2625,15 @@ class TaskEvaluation(Base):
     """
 
     __tablename__ = "task_evaluations"
+    __table_args__ = (
+        # Rows still holding a text inline (migration 210), the work list of
+        # the background move; empty once it is done.
+        Index(
+            content_blobs.INLINE_INDEXES[0][0],
+            "id",
+            postgresql_where=text(content_blobs.INLINE_INDEXES[0][2]),
+        ),
+    )
 
     id = Column(String, primary_key=True)
     evaluation_id = Column(
@@ -2612,9 +2665,40 @@ class TaskEvaluation(Base):
     evaluation_config_id = Column(String, nullable=True, index=True)
     answer_type = Column(String, nullable=False)
 
-    # Ground truth and prediction (stored as JSON for flexibility)
-    ground_truth = Column(JSON, nullable=False)
-    prediction = Column(JSON, nullable=False)
+    # Ground truth and prediction: JSON values, each stored once in
+    # content_blobs (migration 209) as its JSON text and referenced here;
+    # ``ground_truth`` and ``prediction`` read and set them
+    # (content_blobs.content_attribute). The inline columns only hold values
+    # of rows the backfill (migration 210) has not reached yet and go with
+    # the cleanup migration.
+    ground_truth_sha256 = Column(
+        String(64),
+        ForeignKey(
+            "content_blobs.sha256", name="fk_task_evaluations_ground_truth_sha256"
+        ),
+        nullable=True,
+        index=True,
+    )
+    prediction_sha256 = Column(
+        String(64),
+        ForeignKey(
+            "content_blobs.sha256", name="fk_task_evaluations_prediction_sha256"
+        ),
+        nullable=True,
+        index=True,
+    )
+    # none_as_null: clearing an inline value must write SQL NULL, not JSON
+    # null, which the move trigger would store as the row's text.
+    _ground_truth_inline = Column("ground_truth", JSON(none_as_null=True), nullable=True)
+    _prediction_inline = Column("prediction", JSON(none_as_null=True), nullable=True)
+    _ground_truth_text = column_property(
+        content_blobs.text_expression(_ground_truth_inline, ground_truth_sha256)
+    )
+    _prediction_text = column_property(
+        content_blobs.text_expression(_prediction_inline, prediction_sha256)
+    )
+    ground_truth = content_blobs.content_attribute(content_blobs.TASK_EVALUATION_FIELDS[0])
+    prediction = content_blobs.content_attribute(content_blobs.TASK_EVALUATION_FIELDS[1])
 
     # Computed metrics for this sample. Native JSONB (migration 087): the
     # score readers filter with has_key and slim the blob via jsonb_each on
@@ -2981,6 +3065,17 @@ TASK_EVALUATION_METRIC_KEYS_DDL = (
 # listener also brings a long-lived test database (whose tables create_all
 # skipped) to the current trigger definitions.
 for _statement in TASK_EVALUATION_METRIC_KEYS_DDL:
+    sa_event.listen(
+        Base.metadata,
+        "after_create",
+        sa.DDL(_statement).execute_if(dialect="postgresql"),
+    )
+del _statement
+
+
+# Migration 209's trigger and read functions (content_blobs.DDL), on the
+# metadata: they need task_evaluations, generations and content_blobs.
+for _statement in content_blobs.DDL:
     sa_event.listen(
         Base.metadata,
         "after_create",

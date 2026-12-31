@@ -265,7 +265,7 @@ def test_cell_sub_tasks_have_poison_cell_guard():
     )
 
 
-def test_bulk_upsert_groups_mixed_row_shapes_per_keyset():
+def test_bulk_upsert_groups_mixed_row_shapes_per_keyset(monkeypatch):
     """The cell sub-task's `sample_results` mixes rows from
     `SampleEvaluator.evaluate_sample()` (full payloads with
     `confidence_score`, `processing_time_ms`) with hand-built error
@@ -289,8 +289,14 @@ def test_bulk_upsert_groups_mixed_row_shapes_per_keyset():
         of LLM-judge cells errored on `truncated`/`refusal` NOT NULL
     """
     from unittest.mock import MagicMock
+
+    import content_blobs
     from tasks import _bulk_upsert_task_evaluations
 
+    # The texts go to content_blobs first (content_blobs.store, on the
+    # session's connection); the INSERTs carry their references.
+    stored = {}
+    monkeypatch.setattr(content_blobs, "store", lambda _conn, bodies: stored.update(bodies))
     executed_stmts = []
 
     def fake_execute(stmt):
@@ -356,6 +362,11 @@ def test_bulk_upsert_groups_mixed_row_shapes_per_keyset():
     assert len(executed_stmts) == 2, (
         f"expected 2 INSERTs (one per keyset); got {len(executed_stmts)}"
     )
+    assert sorted(stored.values()) == ['"x"', '"y"']
+    for stmt in executed_stmts:
+        columns = set(stmt.compile().params)
+        assert not {"ground_truth", "prediction"} & {c.rsplit("_m", 1)[0] for c in columns}
+        assert any(c.startswith("ground_truth_sha256") for c in columns)
 
 
 def test_bulk_upsert_does_not_null_fill_to_preserve_server_defaults():

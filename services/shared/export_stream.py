@@ -42,6 +42,7 @@ from typing import Any, Callable, Iterable, Iterator, List, Optional
 from sqlalchemy import JSON, String, select
 from sqlalchemy.orm import Session, undefer
 
+import content_blobs
 import current_scores
 import evaluation_methods
 from grading_basis import ORIGIN_BATCH
@@ -160,10 +161,19 @@ def _payload_size(model):
     over a project's generations costs milliseconds even when they hold GBs.
     The stored size of a compressed JSON value understates its in-memory
     size; ``MAX_BATCH_TASK_EVALS`` still caps the JSON-heavy evaluation rows.
-    Derived from the model's columns so a new column is counted as well.
+    Derived from the model's columns so a new column is counted as well. A
+    reference to a stored text (content_blobs) counts the text's length, as
+    the export serializes it once per row.
     """
     terms = []
     for column in model.__table__.columns:
+        if any(fk.column.table.name == content_blobs.TABLE for fk in column.foreign_keys):
+            body = (
+                select(sa_func.octet_length(content_blobs.blobs.c.body))
+                .where(content_blobs.blobs.c.sha256 == column)
+                .scalar_subquery()
+            )
+            terms.append(sa_func.coalesce(body, 0))
         if isinstance(column.type, String):
             terms.append(sa_func.coalesce(sa_func.octet_length(column), 0))
         elif isinstance(column.type, JSON):
