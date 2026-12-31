@@ -51,7 +51,9 @@ def _columns(conn) -> dict:
 
 def test_revision_chains_after_201():
     scripts = ScriptDirectory(str(API / "alembic"))
-    assert scripts.get_revision(REVISION).down_revision == "201_annotation_submitted_late"
+    assert (
+        scripts.get_revision(REVISION).down_revision == "201_annotation_submitted_late"
+    )
 
 
 def test_upgrade_adds_nullable_columns_without_default_and_is_idempotent(connection):
@@ -80,7 +82,10 @@ def test_downgrade_drops_the_columns_and_keeps_the_rows(connection):
         mig.downgrade()
         mig.downgrade()
     assert not set(NEW) & set(_columns(connection))
-    assert connection.execute(sa.text("SELECT count(*) FROM lti_grade_syncs")).scalar() == 1
+    assert (
+        connection.execute(sa.text("SELECT count(*) FROM lti_grade_syncs")).scalar()
+        == 1
+    )
 
 
 def test_model_and_read_schema_carry_the_columns():
