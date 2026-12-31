@@ -23,9 +23,9 @@ def _generation_pipeline_source() -> str:
     wherever that code now physically lives (tasks.py + the extracted module) so
     the assertions stay robust to the module split.
     """
-    import tasks
+    from tasks_source import tasks_source
 
-    sources = [open(tasks.__file__).read()]
+    sources = [tasks_source()]
     workers_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     for rel in (
         os.path.join("generation", "llm_generation_service.py"),

@@ -387,8 +387,9 @@ def test_task_evaluation_constructors_pass_evaluation_config_id():
     ``count(eval_cfg) >= count(TaskEvaluation()) `` is the floor we
     want, not a strict equality.
     """
-    tasks_path = Path(__file__).parent.parent / "tasks.py"
-    src = tasks_path.read_text()
+    from tasks_source import tasks_source
+
+    src = tasks_source()
 
     constructor_count = src.count("TaskEvaluation(")
     kwarg_count = len(re.findall(r"evaluation_config_id\s*=", src))

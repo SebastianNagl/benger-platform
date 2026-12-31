@@ -123,7 +123,9 @@ def test_cell_evaluator_threads_project_id():
 
 
 def test_tasks_judge_sites_thread_project_id():
-    src = (WORKERS / "tasks.py").read_text()
+    from tasks_source import tasks_source
+
+    src = tasks_source()
     blocks = _call_block(src, "create_llm_judge_for_user(")
     call_blocks = [b for b in blocks if "db=db" in b]
     assert len(call_blocks) >= 2, "expected orchestrator + sub-task judge init sites"

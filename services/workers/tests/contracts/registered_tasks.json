@@ -1,0 +1,711 @@
+{
+  "beat_schedule": {
+    "cleanup-api-key-usage-events": {
+      "options": null,
+      "schedule": "<crontab: 15 3 * * * (m/h/dM/MY/d)>",
+      "task": "tasks.cleanup_api_key_usage_events"
+    },
+    "cleanup-expired-refresh-tokens": {
+      "options": null,
+      "schedule": "<crontab: 25 3 * * * (m/h/dM/MY/d)>",
+      "task": "tasks.cleanup_expired_refresh_tokens"
+    },
+    "move-inline-content-texts": {
+      "options": null,
+      "schedule": "<crontab: */10 * * * * (m/h/dM/MY/d)>",
+      "task": "tasks.move_inline_content_texts"
+    },
+    "purge-stale-wizard-drafts": {
+      "options": null,
+      "schedule": "<crontab: 45 3 * * * (m/h/dM/MY/d)>",
+      "task": "tasks.purge_stale_wizard_drafts"
+    },
+    "reap-orphaned-evaluation-runs": {
+      "options": null,
+      "schedule": "<crontab: */5 * * * * (m/h/dM/MY/d)>",
+      "task": "tasks.reap_orphaned_evaluation_runs"
+    },
+    "recompute-aggregates": {
+      "options": null,
+      "schedule": "<crontab: 0 * * * * (m/h/dM/MY/d)>",
+      "task": "tasks.recompute_aggregates"
+    },
+    "sweep-missing-immediate-evals": {
+      "options": null,
+      "schedule": "<crontab: 30 * * * * (m/h/dM/MY/d)>",
+      "task": "tasks.sweep_missing_immediate_evals"
+    },
+    "sweep-orphan-content-blobs": {
+      "options": null,
+      "schedule": "<crontab: 5 4 * * * (m/h/dM/MY/d)>",
+      "task": "tasks.sweep_orphan_content_blobs"
+    },
+    "sweep-pending-bug-reports": {
+      "options": null,
+      "schedule": "<crontab: 40 * * * * (m/h/dM/MY/d)>",
+      "task": "tasks.sweep_pending_bug_reports"
+    },
+    "sweep-provider-batches": {
+      "options": null,
+      "schedule": "<crontab: */2 * * * * (m/h/dM/MY/d)>",
+      "task": "tasks.sweep_provider_batches"
+    }
+  },
+  "tasks": {
+    "emails.send_account_activation": {
+      "options": {
+        "acks_late": true,
+        "autoretry_for": [
+          "Exception"
+        ],
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 3,
+        "rate_limit": null,
+        "reject_on_worker_lost": true,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 60,
+        "time_limit": 90
+      },
+      "queue": "emails",
+      "signature": "(user_id: str, host: str = None, target_email: str = None, force: bool = False) -> Dict[str, Any]"
+    },
+    "emails.send_account_link_confirmation": {
+      "options": {
+        "acks_late": true,
+        "autoretry_for": [
+          "Exception"
+        ],
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 3,
+        "rate_limit": null,
+        "reject_on_worker_lost": true,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 60,
+        "time_limit": 90
+      },
+      "queue": "emails",
+      "signature": "(user_id: str, token: str, host: str = None, connection_name: str = None, organization_name: str = None) -> Dict[str, Any]"
+    },
+    "emails.send_bulk_invitations": {
+      "options": {
+        "acks_late": true,
+        "autoretry_for": null,
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 3,
+        "rate_limit": "5/m",
+        "reject_on_worker_lost": true,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 60,
+        "time_limit": 90
+      },
+      "queue": "emails",
+      "signature": "(invitations_data: List[Dict]) -> Dict[str, Any]"
+    },
+    "emails.send_invitation": {
+      "options": {
+        "acks_late": true,
+        "autoretry_for": [
+          "Exception"
+        ],
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 3,
+        "rate_limit": "120/m",
+        "reject_on_worker_lost": true,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 60,
+        "time_limit": 90
+      },
+      "queue": "emails",
+      "signature": "(invitation_id: str, to_email: str, inviter_name: str, organization_name: str, invitation_url: str, role: str, host: str = None) -> Dict[str, Any]"
+    },
+    "emails.send_notification_batch": {
+      "options": {
+        "acks_late": true,
+        "autoretry_for": [
+          "OperationalError",
+          "DBAPIError"
+        ],
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 3,
+        "rate_limit": null,
+        "reject_on_worker_lost": true,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 60,
+        "time_limit": 90
+      },
+      "queue": "emails",
+      "signature": "(notification_data: List[Dict]) -> Dict[str, Any]"
+    },
+    "tasks.cleanup_api_key_usage_events": {
+      "options": {
+        "acks_late": false,
+        "autoretry_for": null,
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 3,
+        "rate_limit": null,
+        "reject_on_worker_lost": null,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 600,
+        "time_limit": 660
+      },
+      "queue": "maintenance",
+      "signature": "(retention_days: int | None = None)"
+    },
+    "tasks.cleanup_expired_refresh_tokens": {
+      "options": {
+        "acks_late": false,
+        "autoretry_for": null,
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 3,
+        "rate_limit": null,
+        "reject_on_worker_lost": null,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 600,
+        "time_limit": 660
+      },
+      "queue": "maintenance",
+      "signature": "()"
+    },
+    "tasks.cleanup_project_data": {
+      "options": {
+        "acks_late": false,
+        "autoretry_for": null,
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 3,
+        "rate_limit": null,
+        "reject_on_worker_lost": null,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 600,
+        "time_limit": 660
+      },
+      "queue": "maintenance",
+      "signature": "(project_id: str) -> Dict[str, Any]"
+    },
+    "tasks.deliver_bug_report": {
+      "options": {
+        "acks_late": true,
+        "autoretry_for": null,
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": null,
+        "rate_limit": null,
+        "reject_on_worker_lost": null,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 600,
+        "time_limit": 660
+      },
+      "queue": "maintenance",
+      "signature": "(report_id: str) -> Dict[str, Any]"
+    },
+    "tasks.dispatch_waiting_gradings": {
+      "options": {
+        "acks_late": false,
+        "autoretry_for": null,
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 3,
+        "rate_limit": null,
+        "reject_on_worker_lost": null,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 180,
+        "time_limit": 240
+      },
+      "queue": "interactive",
+      "signature": "(task_id: str)"
+    },
+    "tasks.evaluate_annotation_cell": {
+      "options": {
+        "acks_late": true,
+        "autoretry_for": null,
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 2,
+        "rate_limit": null,
+        "reject_on_worker_lost": true,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 3300,
+        "time_limit": 3600
+      },
+      "queue": "evaluation",
+      "signature": "(evaluation_id: str, task_id: str, annotation_id: str, project_id: str, configs_for_cell: List[Dict[str, Any]], judge_run_ids_by_config: Dict[str, List[Dict[str, Any]]], default_judge_run_id: str, organization_id: str | None, triggered_by_user_id: str, already_evaluated_field_keys: List[str] | None = None, regrade: bool = False, retry_pairs: List[List[str]] | None = None) -> Dict[str, Any]"
+    },
+    "tasks.evaluate_generation_cell": {
+      "options": {
+        "acks_late": true,
+        "autoretry_for": null,
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 2,
+        "rate_limit": null,
+        "reject_on_worker_lost": true,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 3300,
+        "time_limit": 3600
+      },
+      "queue": "evaluation",
+      "signature": "(evaluation_id: str, task_id: str, generation_id: str, project_id: str, configs_for_cell: List[Dict[str, Any]], judge_run_ids_by_config: Dict[str, List[Dict[str, Any]]], default_judge_run_id: str, organization_id: str | None, triggered_by_user_id: str, label_config_version: str | None = None, already_evaluated_field_keys: List[str] | None = None, regrade: bool = False, retry_pairs: List[List[str]] | None = None, execution_mode: str = 'realtime', batch_round: int = 0) -> Dict[str, Any]"
+    },
+    "tasks.export_project": {
+      "options": {
+        "acks_late": true,
+        "autoretry_for": null,
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 0,
+        "rate_limit": null,
+        "reject_on_worker_lost": null,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 5100,
+        "time_limit": 5400
+      },
+      "queue": "bulk",
+      "signature": "(job_id: str, method_answer: Any = None) -> Dict[str, Any]"
+    },
+    "tasks.finalize_evaluation_run": {
+      "options": {
+        "acks_late": true,
+        "autoretry_for": null,
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 3,
+        "rate_limit": null,
+        "reject_on_worker_lost": true,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 3300,
+        "time_limit": 3600
+      },
+      "queue": "evaluation",
+      "signature": "(_sub_task_results: Any, evaluation_id: str, batch_replay_group: str | None = None) -> Dict[str, Any]"
+    },
+    "tasks.generate_llm_responses": {
+      "options": {
+        "acks_late": false,
+        "autoretry_for": null,
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 3,
+        "rate_limit": null,
+        "reject_on_worker_lost": null,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 1800,
+        "time_limit": 2100
+      },
+      "queue": "generation",
+      "signature": "(generation_id: str, config_data: dict, model_id: str, user_id: str, structure_key: str = None, organization_id: str = None, run_index: int = 0) -> Dict[str, Any]"
+    },
+    "tasks.generate_response": {
+      "options": {
+        "acks_late": true,
+        "autoretry_for": null,
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": null,
+        "rate_limit": null,
+        "reject_on_worker_lost": true,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 1800,
+        "time_limit": 2100
+      },
+      "queue": "generation",
+      "signature": "(generation_id: str, project_id: str, task_id: str, model_id: str, structure_key: str = None, force_rerun: bool = False, organization_id: str = None, run_index: int = 0, execution_mode: str = 'realtime') -> Dict[str, Any]"
+    },
+    "tasks.generate_synthetic_data": {
+      "options": {
+        "acks_late": false,
+        "autoretry_for": null,
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 3,
+        "rate_limit": null,
+        "reject_on_worker_lost": null,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 1800,
+        "time_limit": 2100
+      },
+      "queue": "generation",
+      "signature": "(task_id: str, num_samples: int = 10) -> Dict[str, Any]"
+    },
+    "tasks.get_supported_metrics": {
+      "options": {
+        "acks_late": false,
+        "autoretry_for": null,
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 3,
+        "rate_limit": null,
+        "reject_on_worker_lost": null,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 600,
+        "time_limit": 660
+      },
+      "queue": "maintenance",
+      "signature": "(task_type: str = None) -> Dict[str, Any]"
+    },
+    "tasks.hash_analysis_frame": {
+      "options": {
+        "acks_late": true,
+        "autoretry_for": null,
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 0,
+        "rate_limit": null,
+        "reject_on_worker_lost": null,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 3300,
+        "time_limit": 3600
+      },
+      "queue": "analysis",
+      "signature": "(check_id: str) -> Dict[str, Any]"
+    },
+    "tasks.import_project": {
+      "options": {
+        "acks_late": true,
+        "autoretry_for": null,
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 0,
+        "rate_limit": null,
+        "reject_on_worker_lost": null,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 5100,
+        "time_limit": 5400
+      },
+      "queue": "bulk",
+      "signature": "(job_id: str, model_id_map: Dict[str, str] | None = None, mode: str | None = None, dry_run: bool = False, reimport: bool = False) -> Dict[str, Any]"
+    },
+    "tasks.move_inline_content_texts": {
+      "options": {
+        "acks_late": false,
+        "autoretry_for": null,
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 3,
+        "rate_limit": null,
+        "reject_on_worker_lost": null,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 600,
+        "time_limit": 660
+      },
+      "queue": "maintenance",
+      "signature": "() -> Dict[str, Any]"
+    },
+    "tasks.purge_project": {
+      "options": {
+        "acks_late": true,
+        "autoretry_for": null,
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 0,
+        "rate_limit": null,
+        "reject_on_worker_lost": null,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 5100,
+        "time_limit": 5400
+      },
+      "queue": "bulk",
+      "signature": "(job_id: str) -> Dict[str, Any]"
+    },
+    "tasks.purge_stale_wizard_drafts": {
+      "options": {
+        "acks_late": false,
+        "autoretry_for": null,
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 3,
+        "rate_limit": null,
+        "reject_on_worker_lost": null,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 600,
+        "time_limit": 660
+      },
+      "queue": "maintenance",
+      "signature": "() -> Dict[str, Any]"
+    },
+    "tasks.reap_orphaned_evaluation_runs": {
+      "options": {
+        "acks_late": false,
+        "autoretry_for": null,
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 3,
+        "rate_limit": null,
+        "reject_on_worker_lost": null,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 600,
+        "time_limit": 660
+      },
+      "queue": "maintenance",
+      "signature": "() -> Dict[str, Any]"
+    },
+    "tasks.recompute_aggregates": {
+      "options": {
+        "acks_late": false,
+        "autoretry_for": null,
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 3,
+        "rate_limit": null,
+        "reject_on_worker_lost": null,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 600,
+        "time_limit": 660
+      },
+      "queue": "maintenance",
+      "signature": "()"
+    },
+    "tasks.regrade_timed_out_grading": {
+      "options": {
+        "acks_late": false,
+        "autoretry_for": null,
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 3,
+        "rate_limit": null,
+        "reject_on_worker_lost": null,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 180,
+        "time_limit": 240
+      },
+      "queue": "interactive",
+      "signature": "(project_id: str, task_id: str, annotation_id: str) -> Dict[str, Any]"
+    },
+    "tasks.run_analysis": {
+      "options": {
+        "acks_late": true,
+        "autoretry_for": null,
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 0,
+        "rate_limit": null,
+        "reject_on_worker_lost": null,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 3300,
+        "time_limit": 3600
+      },
+      "queue": "analysis",
+      "signature": "(run_id: str) -> Dict[str, Any]"
+    },
+    "tasks.run_code_validation": {
+      "options": {
+        "acks_late": true,
+        "autoretry_for": null,
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 0,
+        "rate_limit": null,
+        "reject_on_worker_lost": null,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 3300,
+        "time_limit": 3600
+      },
+      "queue": "analysis",
+      "signature": "(validation_id: str) -> Dict[str, Any]"
+    },
+    "tasks.run_evaluation": {
+      "options": {
+        "acks_late": false,
+        "autoretry_for": null,
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 3,
+        "rate_limit": null,
+        "reject_on_worker_lost": null,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 600,
+        "time_limit": 900
+      },
+      "queue": "evaluation",
+      "signature": "(evaluation_id: str, project_id: str, evaluation_configs: List[Dict[str, Any]], batch_size: int = 100, label_config_version: str | None = None, evaluate_missing_only: bool = False, organization_id: str | None = None, task_ids: List[str] | None = None, model_ids: List[str] | None = None, annotator_user_ids: List[str] | None = None, structure_keys: List[str] | None = None, outdated_only: bool = False, execution_mode: str = 'realtime') -> Dict[str, Any]"
+    },
+    "tasks.run_multi_field_evaluation": {
+      "options": {
+        "acks_late": false,
+        "autoretry_for": null,
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 3,
+        "rate_limit": null,
+        "reject_on_worker_lost": null,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 600,
+        "time_limit": 900
+      },
+      "queue": "evaluation",
+      "signature": "(evaluation_id: str, project_id: str, evaluation_configs: List[Dict[str, Any]], batch_size: int = 100, label_config_version: str | None = None, evaluate_missing_only: bool = False, organization_id: str | None = None, task_ids: List[str] | None = None, model_ids: List[str] | None = None, annotator_user_ids: List[str] | None = None, structure_keys: List[str] | None = None, outdated_only: bool = False, execution_mode: str = 'realtime') -> Dict[str, Any]"
+    },
+    "tasks.run_single_sample_evaluation": {
+      "options": {
+        "acks_late": false,
+        "autoretry_for": null,
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 3,
+        "rate_limit": null,
+        "reject_on_worker_lost": null,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 420,
+        "time_limit": 480
+      },
+      "queue": "interactive",
+      "signature": "(evaluation_record_id: str, project_id: str, task_id: str, annotation_id: str, evaluation_configs: List[Dict[str, Any]], annotation_results: Dict[str, Any], task_data: Dict[str, Any], organization_id: str | None = None, user_id: str | None = None) -> Dict[str, Any]"
+    },
+    "tasks.run_single_sample_evaluation_slow": {
+      "options": {
+        "acks_late": true,
+        "autoretry_for": null,
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 3,
+        "rate_limit": null,
+        "reject_on_worker_lost": true,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 3300,
+        "time_limit": 3600
+      },
+      "queue": "slow_grading",
+      "signature": "(evaluation_record_id: str, project_id: str, task_id: str, annotation_id: str, evaluation_configs: List[Dict[str, Any]], annotation_results: Dict[str, Any], task_data: Dict[str, Any], organization_id: str | None = None, user_id: str | None = None) -> Dict[str, Any]"
+    },
+    "tasks.run_single_sample_heavy_metrics": {
+      "options": {
+        "acks_late": false,
+        "autoretry_for": null,
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 3,
+        "rate_limit": null,
+        "reject_on_worker_lost": null,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 3300,
+        "time_limit": 3600
+      },
+      "queue": "evaluation",
+      "signature": "(evaluation_record_id: str, evaluation_configs: List[Dict[str, Any]], annotation_id: str | None = None, settled: bool = False, **_: Any) -> Dict[str, Any]"
+    },
+    "tasks.sweep_missing_immediate_evals": {
+      "options": {
+        "acks_late": false,
+        "autoretry_for": null,
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 3,
+        "rate_limit": null,
+        "reject_on_worker_lost": null,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 600,
+        "time_limit": 660
+      },
+      "queue": "maintenance",
+      "signature": "(min_age_minutes: int = 15)"
+    },
+    "tasks.sweep_orphan_content_blobs": {
+      "options": {
+        "acks_late": false,
+        "autoretry_for": null,
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 3,
+        "rate_limit": null,
+        "reject_on_worker_lost": null,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 600,
+        "time_limit": 660
+      },
+      "queue": "maintenance",
+      "signature": "() -> Dict[str, Any]"
+    },
+    "tasks.sweep_pending_bug_reports": {
+      "options": {
+        "acks_late": false,
+        "autoretry_for": null,
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 3,
+        "rate_limit": null,
+        "reject_on_worker_lost": null,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 600,
+        "time_limit": 660
+      },
+      "queue": "maintenance",
+      "signature": "() -> Dict[str, Any]"
+    },
+    "tasks.sweep_provider_batches": {
+      "options": {
+        "acks_late": false,
+        "autoretry_for": null,
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 3,
+        "rate_limit": null,
+        "reject_on_worker_lost": null,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 600,
+        "time_limit": 660
+      },
+      "queue": "maintenance",
+      "signature": "() -> Dict[str, Any]"
+    },
+    "tasks.update_report_annotations_async": {
+      "options": {
+        "acks_late": false,
+        "autoretry_for": null,
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 3,
+        "rate_limit": null,
+        "reject_on_worker_lost": null,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 180,
+        "time_limit": 240
+      },
+      "queue": "interactive",
+      "signature": "(project_id: str)"
+    }
+  }
+}

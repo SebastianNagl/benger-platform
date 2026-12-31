@@ -92,9 +92,9 @@ def test_worker_logs_structure_scope_at_run_start():
     structure_keys so 'why did this run only grade N cells' is answerable
     from the log alone. Pinned via the literal f-string fragments — a
     paren-bounded regex can't span the len(...) calls inside the message."""
-    import tasks
+    from tasks_source import tasks_source
 
-    src = inspect.getsource(tasks)
+    src = tasks_source()
     assert "if task_ids or model_ids or annotator_user_ids or structure_keys:" in src, (
         "the scope-log guard must include structure_keys"
     )

@@ -113,8 +113,9 @@ def test_finalize_evaluation_run_signature():
 
 
 def _tasks_source() -> str:
-    import tasks
-    return inspect.getsource(tasks)
+    from tasks_source import tasks_source
+
+    return tasks_source()
 
 
 def _cell_source() -> str:

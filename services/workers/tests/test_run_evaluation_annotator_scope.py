@@ -72,9 +72,9 @@ def test_worker_imports_shared_classifier():
     the shared planner the worker and the cost estimate both enumerate with.
     If either inlines its own classifier again, the two drift apart."""
     import evaluation_planning
-    import tasks
+    from tasks_source import tasks_source
 
-    assert "from evaluation_planning import plan_evaluation" in inspect.getsource(tasks), (
+    assert "from evaluation_planning import plan_evaluation" in tasks_source(), (
         "worker must enumerate through the shared planner"
     )
     assert "from eval_field_classification import classify_pred_fields" in (
@@ -103,8 +103,8 @@ def test_worker_logs_scope_filters_at_run_start():
     """E3 observability: scope-filter activity is logged once at function
     entry. The exact message can change but the log call must reference
     `evaluation_id` and at least one of the scope kwargs by name."""
-    import tasks
-    src = inspect.getsource(tasks)
+    from tasks_source import tasks_source
+    src = tasks_source()
     assert re.search(
         r"logger\.info\([^)]*evaluation_id[^)]*"
         r"(task_ids|model_ids|annotator_user_ids)",
