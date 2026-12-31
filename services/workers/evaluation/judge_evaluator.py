@@ -225,9 +225,8 @@ def evaluate_inline_judge_single(
     db.commit()
     blob = (row.get("metrics") or {}).get(metric_type) or {}
     value = blob.get("value") if isinstance(blob, dict) else None
-    failed = bool(row.get("error_message")) or value is None
     return {
-        "status": "failed" if failed else "completed",
+        "status": "error" if row.get("error_message") else "completed",
         "record_id": record_id,
         "metric": metric_type,
         "score": value,

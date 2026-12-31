@@ -129,6 +129,37 @@ class TestComputeJudgment:
         results, requested = judge.aggregated
         assert requested == 1 and [r["score"] for r in results] == [0.7]
 
+    def test_an_exception_while_waiting_does_not_join_a_running_run(self):
+        release = threading.Event()
+        started = threading.Event()
+
+        class Stuck(_RunJudge):
+            def compute(self, *, run_index=0, **kwargs):
+                if run_index == 0:
+                    return {"score": 0.5}
+                started.set()
+                release.wait(10)
+                return {"score": 0.5}
+
+        class SoftLimit(BaseException):
+            pass
+
+        def raise_on_wait(self, timeout=None):
+            started.wait(5)
+            raise SoftLimit()
+
+        import time
+        from concurrent.futures import Future
+
+        began = time.monotonic()
+        try:
+            with patch.object(Future, "result", raise_on_wait):
+                with pytest.raises(SoftLimit):
+                    compute_judgment(Stuck([0.5, 0.5]), runs=2, **_settings())
+            assert time.monotonic() - began < 5
+        finally:
+            release.set()
+
     def test_a_judge_without_aggregate_is_called_once_without_run_index(self):
         calls = []
 
@@ -228,6 +259,47 @@ class TestImmediateLane:
         inline_judge_row(Limited([0.5]), evaluator=evaluator, task_data={}, prediction="P",
                          metric_params={"aggregated_runs": 2}, row={"id": "r1"})
         assert seen == [32000, 32000]
+
+    def test_a_failed_aggregate_is_an_error_and_not_a_successful_grading(self):
+        import tasks as tasks_module
+
+        judge = _RunJudge([0.2, 0.8, 0.6], metric="llm_judge_graph")
+
+        def flaky(*, run_index=0, **kwargs):
+            if run_index:
+                raise RuntimeError("provider outage")
+            return {"score": 0.2}
+
+        judge.compute = flaky
+        evaluator = MagicMock(ai_service="svc", judge_model="m", temperature=0.0, max_tokens=100,
+                              thinking_budget=None, reasoning_effort=None, max_output_tokens=None)
+        with patch("evaluation.judge_evaluator.build_immediate_judge", return_value=(evaluator, "openai")):
+            result = self._run(judge, {"aggregated_runs": 3}, MagicMock())
+        assert result["status"] == "error"
+        assert result["error"] == "fewer than two usable runs"
+        with patch.object(tasks_module, "_run_grading_finalize_hook") as finalize, \
+                patch.object(tasks_module, "_notify_immediate_grading_received") as notify:
+            tasks_module._settle_immediate_grading(
+                MagicMock(), "eval-1", [result], "proj-1", "task-1", "ann-1", graded=True
+            )
+        finalize.assert_called_once_with("eval-1", False)
+        notify.assert_not_called()
+
+    def test_a_scoreless_successful_aggregate_is_completed(self):
+        class FeedbackOnly(_RunJudge):
+            def aggregate(self, results, *, requested):
+                return {"feedback": "well argued"}
+
+            def build_row(self, *, result, error_message):
+                return {"metrics": {self.metric: {"value": None, "details": result, "error": None}},
+                        "passed": None}
+
+        judge = FeedbackOnly([0.5, 0.5, 0.5], metric="llm_judge_graph")
+        evaluator = MagicMock(ai_service="svc", judge_model="m", temperature=0.0, max_tokens=100,
+                              thinking_budget=None, reasoning_effort=None, max_output_tokens=None)
+        with patch("evaluation.judge_evaluator.build_immediate_judge", return_value=(evaluator, "openai")):
+            result = self._run(judge, {"aggregated_runs": 3}, MagicMock())
+        assert result["status"] == "completed" and result["score"] is None and result["error"] is None
 
     def test_no_key_for_the_judge_writes_the_auth_error_row(self):
         judge = _RunJudge([0.5], metric="llm_judge_graph")

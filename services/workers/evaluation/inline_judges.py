@@ -132,9 +132,16 @@ def compute_judgment(judge: Any, *, runs: int, **compute_kwargs: Any) -> Dict[st
     else:
         # Each run in a copy of the caller's context, so context-bound
         # settings (the batch mode's call label) reach every run.
-        with ThreadPoolExecutor(max_workers=runs, thread_name_prefix="inline-judge-run") as pool:
+        # An exception in this waiting thread (the task's soft time limit)
+        # leaves the pool without joining the runs still calling the provider.
+        pool = ThreadPoolExecutor(max_workers=runs, thread_name_prefix="inline-judge-run")
+        finished = False
+        try:
             futures = [pool.submit(contextvars.copy_context().run, one, i) for i in range(runs)]
             results = [f.result() for f in futures]
+            finished = True
+        finally:
+            pool.shutdown(wait=finished, cancel_futures=not finished)
     return judge.aggregate(results, requested=runs)
 
 
