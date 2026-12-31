@@ -3795,15 +3795,18 @@ event loop.
   `task_rubric_service.create_task_rubric` and `edit_task_rubric` take
   `graph=` (the graph whose projection the given outline and penalty lines
   are), and an outline, penalty or Notenschlüssel edit of a sheet that
-  carries a graph without a new graph revision is refused, so a revision
-  names one key; a graph edit of a sheet an earlier edit replaced raises
-  `GraphRevisionConflict`. A task may have
+  carries a graph without a new graph revision is refused, as is a write
+  whose revision another sheet of the task carries under another key, so a
+  revision names one key per task; a graph edit of a sheet earlier edits
+  replaced raises `GraphRevisionConflict` naming the last sheet of the
+  chain (`successor_id`). A task may have
   a second active sheet (`status = 'second_active'`, unique per task;
   `activate_task_rubric(..., slot=2)`, `POST .../activate?slot=2`), which
   grades only where a sheet judge's `rubric_selector` says `slot: 2`; every
   reader of the task's active sheet still reads exactly one. The selector
-  `rubric_selector.graph_revisions` (`{task_id: revision_id}`) grades with the
-  sheet whose current graph is that revision, archived sheets included,
-  with the key of the oldest sheet that carries it, and never falls back to
-  other content. Sheet gradings record
+  `rubric_selector.graph_revisions` (`{task_id: {"rubric_id": ...,
+  "revision_id": ...}}`) grades with that sheet when its current graph is
+  that revision, archived sheets included (a bare revision id only when
+  exactly one sheet of the task carries it), and never falls back to other
+  content. Sheet gradings record
   `details.graph_revision_id`.

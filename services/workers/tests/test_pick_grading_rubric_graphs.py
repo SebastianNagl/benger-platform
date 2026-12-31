@@ -2,9 +2,9 @@
 
 ``task_rubric_resolution.pick_grading_rubric`` is pure. ``rubric_selector``
 ``slot: 2`` grades with the task's second active sheet and never falls back;
-``graph_revisions`` pins each task to the sheet whose current solution graph
-is the named immutable revision, whatever its status, and grades nothing
-where no sheet carries it.
+``graph_revisions`` pins each task to the named sheet when its current
+solution graph is the named immutable revision, whatever its status (a bare
+revision id: the one sheet that carries it), and grades nothing otherwise.
 """
 
 from datetime import datetime, timedelta, timezone
@@ -32,7 +32,6 @@ def _row(
     minutes=0,
     revision=None,
     criteria=SCORED,
-    grade_scale=None,
 ):
     return SimpleNamespace(
         id=rid,
@@ -42,7 +41,6 @@ def _row(
         generator_model_id=None,
         criteria=criteria,
         graph_revision_id=revision,
-        grade_scale=grade_scale,
     )
 
 
@@ -98,44 +96,42 @@ class TestPinnedRevision:
         assert _pick(rows, pinned=True, revision=REV_A) is None
         assert _pick(rows, pinned=True, revision=None) is None
 
-    def test_status_order_then_newest(self):
+    def test_a_named_sheet_grades_only_with_its_revision(self):
         rows = [
-            _row("arch", "archived", revision=REV_A, minutes=9),
-            _row("cand-old", revision=REV_A, minutes=1),
-            _row("cand-new", revision=REV_A, minutes=3),
-            _row("two", "second_active", revision=REV_A),
+            _row("graded", "archived", revision=REV_A),
+            _row("other", "active", revision=REV_A, minutes=5),
+            _row("moved", "active", revision=REV_B, minutes=9),
         ]
-        assert _pick(rows, pinned=True, revision=REV_A) == "two"
-        rows.append(_row("act", "active", revision=REV_A, minutes=-9))
-        assert _pick(rows, pinned=True, revision=REV_A) == "act"
-        assert _pick(rows[:3], pinned=True, revision=REV_A) == "cand-new"
+        # Either sheet that carries the revision, whichever graded.
+        assert _pick(rows, pinned=True, revision=REV_A, rubric_id="graded") == "graded"
+        assert _pick(rows, pinned=True, revision=REV_A, rubric_id="other") == "other"
+        # Sheet and revision disagree: nothing, not the sheet's newer content
+        # and not the other sheet with the revision.
+        assert _pick(rows, pinned=True, revision=REV_A, rubric_id="moved") is None
+        assert _pick(rows, pinned=True, revision=REV_B, rubric_id="graded") is None
+        assert _pick(rows, pinned=True, revision=REV_A, rubric_id="gone") is None
 
-    def test_with_the_check_confirmed_first_and_rejected_never(self):
-        rows = [
-            _row("unreviewed", "active", revision=REV_A),
-            _row("confirmed", "archived", "confirmed", revision=REV_A),
-        ]
-        assert _pick(rows, pinned=True, revision=REV_A, review_required=True) == "confirmed"
-        rejected = [_row("rejected", "active", "unusable", revision=REV_A)]
-        assert _pick(rejected, pinned=True, revision=REV_A, review_required=True) is None
-        assert _pick(rejected, pinned=True, revision=REV_A) == "rejected"
+    def test_a_bare_revision_needs_exactly_one_sheet(self):
+        one = [_row("only", "archived", revision=REV_A), _row("act", "active", revision=REV_B)]
+        assert _pick(one, pinned=True, revision=REV_A) == "only"
+        two = one + [_row("twin", "active", revision=REV_A, minutes=3)]
+        assert _pick(two, pinned=True, revision=REV_A) is None
 
-    def test_the_pin_keeps_the_key_of_the_oldest_sheet(self):
-        # The archived sheet graded with the pinned revision under its key; a
-        # newer active sheet carrying the same revision with another key must
-        # not take the pinned grading over.
-        old_key = {"unit": "BE", "thresholds": [10, 20]}
-        new_key = {"unit": "BE", "thresholds": [30, 40]}
+    def test_with_the_check_a_rejected_sheet_never_grades(self):
         rows = [
-            _row("graded", "archived", revision=REV_A, grade_scale=old_key),
-            _row("rekeyed", "active", revision=REV_A, minutes=5, grade_scale=new_key),
-            _row("same-key", "candidate", revision=REV_A, minutes=3, grade_scale=old_key),
+            _row("rejected", "archived", "unusable", revision=REV_A),
+            _row("confirmed", "active", "confirmed", revision=REV_A, minutes=5),
+            _row("unreviewed", "candidate", revision=REV_A, minutes=3),
         ]
-        assert _pick(rows, pinned=True, revision=REV_A) == "same-key"
-        assert _pick(rows[:2], pinned=True, revision=REV_A) == "graded"
-        rows[0].review_state = "unusable"
-        rows[2].review_state = "unusable"
-        assert _pick(rows, pinned=True, revision=REV_A, review_required=True) is None
+        pick = dict(pinned=True, revision=REV_A, review_required=True)
+        assert _pick(rows, rubric_id="rejected", **pick) is None
+        assert _pick(rows, rubric_id="confirmed", **pick) == "confirmed"
+        assert _pick(rows, rubric_id="unreviewed", **pick) == "unreviewed"
+        assert _pick(rows, rubric_id="rejected", pinned=True, revision=REV_A) == "rejected"
+
+    def test_a_scoreless_pinned_sheet_does_not_grade(self):
+        rows = [_row("bare", revision=REV_A, criteria={"s01": {"name": "X"}})]
+        assert _pick(rows, pinned=True, revision=REV_A, rubric_id="bare") is None
 
     def test_the_pin_wins_over_generator_and_slot(self):
         rows = [_row("two", "second_active"), _row("pinned", revision=REV_A)]
@@ -163,8 +159,20 @@ class TestSelectorParsing:
         assert selector_revisions(None) is None
 
     def test_revisions_map(self):
-        params = {"rubric_selector": {"graph_revisions": {"t1": REV_A, "t2": "", "t3": 5}}}
-        assert selector_revisions(params) == {"t1": REV_A}
+        params = {
+            "rubric_selector": {
+                "graph_revisions": {
+                    "t1": {"rubric_id": "r1", "revision_id": REV_A},
+                    "t2": REV_B,
+                    "t3": "",
+                    "t4": 5,
+                    "t5": {"rubric_id": "r5"},
+                    "t6": {"revision_id": REV_A},
+                    "t7": {"rubric_id": "", "revision_id": REV_A},
+                }
+            }
+        }
+        assert selector_revisions(params) == {"t1": ("r1", REV_A), "t2": (None, REV_B)}
 
     def test_a_broken_map_pins_nothing(self):
         # A pin that is not a map must grade nothing, not fall back.

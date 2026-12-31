@@ -36,8 +36,12 @@ names the sheet's current revision as its parent (a stale base, for
 example a concurrent save, raises :class:`GraphRevisionConflict`). The
 check locks the sheet row first, so concurrent writers of one sheet take
 turns, and a sheet an edit of a graded sheet replaced (archived,
-``superseded_by``) takes no new revision: the conflict names the current
-revision of its successor. A
+``superseded_by``) takes no new revision: the conflict names the sheet at
+the end of its ``superseded_by`` chain and that sheet's current revision.
+A revision names one Notenschlüssel per task: a sheet takes a revision
+that another sheet of the task carries as its current graph only with the
+same ``grade_scale`` (another key needs a new revision), so a grading
+pinned to a revision (``task_rubric_resolution``) reproduces its grade. A
 document whose revision id equals the current one changes only its
 ``revision`` record (approvals, header defaults): it is recorded as a new
 row with the same revision id, and an identical document records nothing.
@@ -72,6 +76,8 @@ MAX_DOCUMENT_BYTES = 2_000_000
 #: ``task_rubric_graphs.change`` value of a stored revision.
 CHANGE_RECORDED = "recorded"
 
+_SHEET_SCALE: Any = object()
+
 _REVISION_ID = re.compile(r"^[0-9a-f]{64}$")
 
 
@@ -91,13 +97,21 @@ class GraphRevisionConflict(Exception):
 
     code = "graph_revision_conflict"
 
-    def __init__(self, rubric_id: str, current: Optional[str], parent: Optional[str]):
+    def __init__(
+        self,
+        rubric_id: str,
+        current: Optional[str],
+        parent: Optional[str],
+        successor_id: Optional[str] = None,
+    ):
         self.rubric_id = rubric_id
         self.current_revision = current
         self.parent_revision = parent
+        self.successor_id = successor_id
+        where = f"sheet {successor_id}, which replaced it," if successor_id else "the sheet"
         super().__init__(
             f"graph revision of sheet {rubric_id} names parent {parent!r}, "
-            f"but the sheet's current revision is {current!r}"
+            f"but the current revision of {where} is {current!r}"
         )
 
 
@@ -281,27 +295,80 @@ async def _lock_sheet(db: AsyncSession, rubric: TaskRubric) -> None:
     await db.refresh(rubric, attribute_names=["status", "generation_metadata"])
 
 
+def _successor_of(row) -> Optional[str]:
+    if getattr(row, "status", None) != "archived":
+        return None
+    successor = (getattr(row, "generation_metadata", None) or {}).get("superseded_by")
+    return successor if isinstance(successor, str) and successor else None
+
+
+async def _last_successor(db: AsyncSession, rubric: TaskRubric) -> Optional[str]:
+    """The sheet at the end of ``rubric``'s ``superseded_by`` chain (the
+    first one that is not archived or names no successor), else None when
+    ``rubric`` was not replaced."""
+    successor = _successor_of(rubric)
+    seen = {rubric.id}
+    last = None
+    while successor and successor not in seen:
+        seen.add(successor)
+        last = successor
+        row = (
+            await db.execute(select(TaskRubric).where(TaskRubric.id == successor))
+        ).scalar_one_or_none()
+        successor = _successor_of(row)
+    return last
+
+
+async def _check_key(
+    db: AsyncSession, rubric: TaskRubric, revision_id: str, grade_scale: Any
+) -> None:
+    others = await db.execute(
+        select(TaskRubric.id, TaskRubric.grade_scale).where(
+            TaskRubric.task_id == rubric.task_id,
+            TaskRubric.graph_revision_id == revision_id,
+            TaskRubric.id != rubric.id,
+        )
+    )
+    for other_id, other_scale in others.all():
+        if other_scale != grade_scale:
+            raise GraphDocumentError(
+                [
+                    f"Revision {revision_id} gilt für diese Aufgabe schon mit einem "
+                    f"anderen Notenschlüssel (Bogen {other_id}); ein anderer "
+                    "Notenschlüssel braucht eine neue Graph-Revision."
+                ]
+            )
+
+
 async def check_graph_base(
-    db: AsyncSession, rubric: TaskRubric, document: Mapping[str, Any]
+    db: AsyncSession,
+    rubric: TaskRubric,
+    document: Mapping[str, Any],
+    *,
+    grade_scale: Any,
 ) -> Optional[TaskRubricGraph]:
     """Check that the valid envelope ``document`` may become the sheet's
     next graph revision (the base rule of the module doc) and return the
-    sheet's current revision (None: it has none). Locks the sheet until
-    commit and writes nothing, so a caller runs it before its first write.
-    A sheet an edit replaced (archived, ``superseded_by``) takes no new
-    revision: the edit goes to its successor, so a stale editor gets a
-    :class:`GraphRevisionConflict` naming the successor's current
+    sheet's current revision (None: it has none). ``grade_scale`` is the
+    key the sheet will have with it; another sheet of the task that
+    carries the revision under another key refuses it
+    (:class:`GraphDocumentError`). Locks the sheet until commit and writes
+    nothing, so a caller runs it before its first write. A sheet an edit
+    replaced (archived, ``superseded_by``) takes no new revision: the edit
+    goes to the last sheet of the chain, so a stale editor gets a
+    :class:`GraphRevisionConflict` naming that sheet and its current
     revision."""
     await _lock_sheet(db, rubric)
     parent = document["revision"].get("parent_revision")
-    successor = (rubric.generation_metadata or {}).get("superseded_by")
-    if rubric.status == "archived" and successor:
+    successor = await _last_successor(db, rubric)
+    if successor:
         replaced_by = await current_graph(db, successor)
         raise GraphRevisionConflict(
-            rubric.id, replaced_by.revision_id if replaced_by else None, parent
+            rubric.id, replaced_by.revision_id if replaced_by else None, parent, successor
         )
     current = await current_graph(db, rubric.id)
     revision_id = document["revision"]["revision_id"]
+    await _check_key(db, rubric, revision_id, grade_scale)
     if current is None:
         if parent is not None and not await _revision_known_for_task(db, rubric.task_id, parent):
             raise GraphDocumentError(
@@ -321,15 +388,21 @@ async def record_graph_revision(
     document: Any,
     *,
     actor_id: Optional[str],
+    grade_scale: Any = _SHEET_SCALE,
 ) -> TaskRubricGraph:
     """Record ``document`` as the sheet's new current graph revision and
     return its row (the current row when the document is already the
     current one). Raises :class:`GraphDocumentError` on an invalid envelope
-    or an unknown parent, :class:`GraphRevisionConflict` on a stale base.
+    or an unknown parent, or when another sheet of the task carries the
+    revision under another key than ``grade_scale`` (the key the sheet
+    has with it; default: its stored ``grade_scale``);
+    :class:`GraphRevisionConflict` on a stale base.
     The caller writes the sheet's projection in the same transaction and
     owns the commit; this function flushes."""
     document = _checked(document)
-    current = await check_graph_base(db, rubric, document)
+    if grade_scale is _SHEET_SCALE:
+        grade_scale = rubric.grade_scale
+    current = await check_graph_base(db, rubric, document, grade_scale=grade_scale)
     if (
         current is not None
         and document["revision"]["revision_id"] == current.revision_id

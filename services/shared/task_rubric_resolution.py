@@ -19,22 +19,20 @@ Selection (:func:`pick_grading_rubric`, the one rule for every reader):
   grades per submission; no fallback, a task without one has no sheet.
   ``slot: 1`` is the default path;
 - ``metric_parameters.rubric_selector.graph_revisions``, a map
-  ``{task_id: revision_id}``: the sheet of the task whose current solution
-  graph (``task_rubric_graphs``) is that immutable revision, whatever its
-  status (an archived sheet still grades what it graded), so a pinned
-  campaign or a replay grades with exactly the content it names, its
-  Notenschlüssel included: only the sheets with the key of the oldest
-  sheet that carries the revision count (an edit of a sheet that carries a
-  graph changes its key only with a new revision,
-  ``task_rubric_service.edit_task_rubric``, so a sheet with another key
-  carries the revision from a write of its own). Among
-  several such sheets the active one comes first, then the second active
-  one, a candidate and an archived one, newest first in each; on a project
-  with ``rubric_review_required`` a confirmed sheet comes before one
-  nobody reviewed, and a rejected one never grades. A task the map does not
-  name, or whose revision no sheet carries as its current graph, has no
-  sheet: a pinned grading never falls back to other content. The map wins
-  over ``generator_model_id`` and ``slot``;
+  ``{task_id: {"rubric_id": ..., "revision_id": ...}}``: that sheet of the
+  task, whatever its status (an archived sheet still grades what it
+  graded), when its current solution graph (``task_rubric_graphs``) is
+  that immutable revision, so a pinned campaign or a replay grades with
+  exactly the content it names, its Notenschlüssel included (a revision
+  names one key per task, ``task_rubric_graphs.check_graph_base``). A sheet
+  that does not carry the revision as its current graph grades nothing. A
+  bare revision id instead of the object pins the one sheet of the task
+  whose current graph it is; when several sheets carry it, the pin is
+  ambiguous and grades nothing, it never guesses. On a project with
+  ``rubric_review_required`` a rejected sheet never grades. A task the map
+  does not name, or whose pin no sheet matches, has no sheet (its judge is
+  held as ``rubric_missing``): a pinned grading never falls back to other
+  content. The map wins over ``generator_model_id`` and ``slot``;
 - ``metric_parameters.rubric_selector.generator_model_id``: that generator's
   newest non-archived sheet, the lever for crossed rubric-source x judge
   designs. It may be the task's second active sheet: the selector names
@@ -97,9 +95,6 @@ RUBRIC_MISSING = "rubric_missing"
 
 #: ``status`` of a task's second active sheet (``task_rubric_service``).
 STATUS_SECOND_ACTIVE = "second_active"
-
-#: Order of the statuses among the sheets a revision selector finds.
-_STATUS_RANK = {"active": 0, STATUS_SECOND_ACTIVE: 1, "candidate": 2, "archived": 3}
 
 #: ``review_state`` of a sheet a person checked and confirmed. Same value as
 #: ``task_rubric_service.REVIEW_STATE_CONFIRMED`` (that module is async-only
@@ -180,25 +175,20 @@ def _newest_first(rows) -> list:
     )
 
 
-def _pick_by_revision(rows, revision, review_required):
+def _pick_by_revision(rows, revision, rubric_id, review_required):
     found = [
         r
         for r in rows or ()
         if revision
         and getattr(r, "graph_revision_id", None) == revision
-        and _has_scored_step(r)
+        and (rubric_id is None or getattr(r, "id", None) == rubric_id)
     ]
-    found = _newest_first(found)
-    if found:
-        key = getattr(found[-1], "grade_scale", None)
-        found = [r for r in found if getattr(r, "grade_scale", None) == key]
-    found = sorted(
-        found,
-        key=lambda r: _STATUS_RANK.get(getattr(r, "status", None), len(_STATUS_RANK)),
-    )
-    if not review_required:
-        return found[0] if found else None
-    return _checked_or_unreviewed(found)
+    if len(found) != 1 or not _has_scored_step(found[0]):
+        return None
+    row = found[0]
+    if review_required and not (_is_confirmed(row) or _is_unreviewed(row)):
+        return None
+    return row
 
 
 def pick_grading_rubric(
@@ -208,6 +198,7 @@ def pick_grading_rubric(
     review_required: bool = False,
     slot: int = 1,
     revision: Optional[str] = None,
+    rubric_id: Optional[str] = None,
     pinned: bool = False,
 ):
     """The sheet a sheet judge grades one task with, picked from ``rows``
@@ -216,10 +207,11 @@ def pick_grading_rubric(
     ``generator_model_id``; ``review_required`` the project's
     ``rubric_review_required``; ``slot`` the selector's ``slot``.
     ``pinned`` says the selector carries a ``graph_revisions`` map, and
-    ``revision`` is what it names for this task (None: nothing), matched
-    against each row's ``graph_revision_id``."""
+    ``revision`` and ``rubric_id`` are what it names for this task
+    (revision None: nothing; rubric_id None: a bare revision id), matched
+    against each row's ``graph_revision_id`` and ``id``."""
     if pinned:
-        return _pick_by_revision(rows, revision, review_required)
+        return _pick_by_revision(rows, revision, rubric_id, review_required)
     usable = [
         r for r in rows or () if getattr(r, "status", None) != "archived" and _has_scored_step(r)
     ]
@@ -266,17 +258,31 @@ def selector_slot(metric_parameters) -> int:
     return 2 if slot == 2 and not isinstance(slot, bool) else 1
 
 
+def _pin(value) -> Optional[Tuple[Optional[str], str]]:
+    if isinstance(value, str):
+        return (None, value) if value else None
+    if not isinstance(value, dict):
+        return None
+    rubric_id, revision = value.get("rubric_id"), value.get("revision_id")
+    if isinstance(rubric_id, str) and rubric_id and isinstance(revision, str) and revision:
+        return rubric_id, revision
+    return None
+
+
 def selector_revisions(metric_parameters) -> Optional[dict]:
-    """The selector's ``graph_revisions`` map (``{task_id: revision_id}``),
-    else None. A map that is no object counts as an empty one, so a broken
-    pin grades nothing instead of grading something else."""
+    """The selector's ``graph_revisions`` map as ``{task_id: (rubric_id,
+    revision_id)}`` (rubric_id None for a bare revision id), else None. A
+    map that is no object counts as an empty one, and a broken entry pins
+    nothing, so a broken pin grades nothing instead of grading something
+    else."""
     selector = _selector(metric_parameters)
     if "graph_revisions" not in selector:
         return None
     revisions = selector.get("graph_revisions")
     if not isinstance(revisions, dict):
         return {}
-    return {str(t): r for t, r in revisions.items() if isinstance(r, str) and r}
+    pins = {str(t): _pin(v) for t, v in revisions.items()}
+    return {t: pin for t, pin in pins.items() if pin is not None}
 
 
 def _strict_pick_found(rows, generator, slot=1) -> bool:
@@ -301,9 +307,10 @@ def resolve_grading_rubric(db, task, metric_parameters, *, review_required: Opti
 
     revisions = selector_revisions(metric_parameters)
     if revisions is not None:
-        revision = revisions.get(str(task.id))
-        if not revision:
+        pin = revisions.get(str(task.id))
+        if pin is None:
             return None
+        rubric_id, revision = pin
         rows = (
             db.query(TaskRubric)
             .filter(TaskRubric.task_id == task.id, TaskRubric.graph_revision_id == revision)
@@ -312,7 +319,11 @@ def resolve_grading_rubric(db, task, metric_parameters, *, review_required: Opti
         if review_required is None:
             review_required = _project_requires_review(db, task)
         return pick_grading_rubric(
-            rows, review_required=bool(review_required), pinned=True, revision=revision
+            rows,
+            review_required=bool(review_required),
+            pinned=True,
+            revision=revision,
+            rubric_id=rubric_id,
         )
     generator = _selector_generator(metric_parameters)
     slot = selector_slot(metric_parameters)
@@ -369,11 +380,13 @@ def resolve_grading_rubric_ids(
     picked: dict = {}
     for task_id, rows in by_task.items():
         if revisions is not None:
+            rubric_id, revision = revisions[task_id]
             row = pick_grading_rubric(
                 rows,
                 review_required=bool(review_required),
                 pinned=True,
-                revision=revisions.get(task_id),
+                revision=revision,
+                rubric_id=rubric_id,
             )
         else:
             row = pick_grading_rubric(

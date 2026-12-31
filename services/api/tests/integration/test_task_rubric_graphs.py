@@ -13,8 +13,6 @@ routes (``activate?slot=2`` and the graph reads behind ``solution_graphs``).
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
-
 import pytest
 from sqlalchemy import func, select, text
 from sqlalchemy.exc import DBAPIError, IntegrityError
@@ -366,6 +364,66 @@ class TestServiceWrites:
         assert result.id == clone.id
 
     @pytest.mark.asyncio
+    async def test_a_conflict_names_the_last_sheet_of_the_chain(self, async_test_db):
+        db = async_test_db
+        owner, project, task = await _world(db)
+        first = await create_task_rubric(
+            db, task=task, project_id=project.id, actor_id=owner.id, status="active",
+            structure=_structure(), grade_scale=None, title="Graph", graph=graph_document(),
+        )
+        await _seed_grading(db, project, task, first, owner)
+        second_rev = _second_doc()["revision"]["revision_id"]
+        middle = await edit_task_rubric(db, first, task, graph=_second_doc(), actor_id=owner.id)
+        await _seed_grading(db, project, task, middle, owner)
+        third_doc = graph_document(text="Dritte Fassung", parent=second_rev)
+        last = await edit_task_rubric(db, middle, task, graph=third_doc, actor_id=owner.id)
+        assert len({first.id, middle.id, last.id}) == 3
+        stale = graph_document(text="Veraltet", parent=GRAPH_REVISION_ID)
+        with pytest.raises(GraphRevisionConflict) as caught:
+            await edit_task_rubric(db, first, task, graph=stale, actor_id=owner.id)
+        assert caught.value.successor_id == last.id
+        assert caught.value.current_revision == third_doc["revision"]["revision_id"]
+        # Rebased on what the conflict named, the edit goes through on that sheet.
+        rebased = graph_document(text="Vierte Fassung", parent=caught.value.current_revision)
+        result = await edit_task_rubric(db, last, task, graph=rebased, actor_id=owner.id)
+        assert result.id == last.id
+
+    @pytest.mark.asyncio
+    async def test_a_revision_names_one_key_per_task(self, async_test_db):
+        db = async_test_db
+        owner, project, task = await _world(db)
+        sheet = await create_task_rubric(
+            db, task=task, project_id=project.id, actor_id=owner.id,
+            structure=_structure(), grade_scale=None, title="Graph", graph=graph_document(),
+        )
+        # A second sheet with the same revision under another key: refused.
+        with pytest.raises(RubricValidationError):
+            async with db.begin_nested():
+                await create_task_rubric(
+                    db, task=task, project_id=project.id, actor_id=owner.id,
+                    structure=_structure(), grade_scale=SCALE_72, title="Anders",
+                    graph=graph_document(),
+                )
+        plain = await create_task_rubric(
+            db, task=task, project_id=project.id, actor_id=owner.id,
+            structure=_structure(), grade_scale=SCALE_72, title="Ohne Graph",
+        )
+        # Nor may another sheet take the revision with its own key by an edit.
+        with pytest.raises(RubricValidationError):
+            await edit_task_rubric(db, plain, task, graph=graph_document(), actor_id=owner.id)
+        assert await _stored_revision(db, plain.id) is None
+        # The same key is fine, and another key comes with a new revision.
+        twin = await create_task_rubric(
+            db, task=task, project_id=project.id, actor_id=owner.id,
+            structure=_structure(), grade_scale=None, title="Zwilling", graph=graph_document(),
+        )
+        assert twin.graph_revision_id == sheet.graph_revision_id == GRAPH_REVISION_ID
+        rekeyed = await edit_task_rubric(
+            db, plain, task, grade_scale=None, graph=graph_document(), actor_id=owner.id
+        )
+        assert rekeyed.graph_revision_id == GRAPH_REVISION_ID
+
+    @pytest.mark.asyncio
     async def test_a_pinned_replay_keeps_its_grade_after_a_key_change(self, async_test_db):
         db = async_test_db
         owner, project, task = await _world(db)
@@ -373,10 +431,14 @@ class TestServiceWrites:
             db, task=task, project_id=project.id, actor_id=owner.id, status="active",
             structure=_structure(), grade_scale=None, title="Graph", graph=graph_document(),
         )
-        sheet.created_at = datetime.now(timezone.utc) - timedelta(hours=1)
-        await db.flush()
         await _seed_grading(db, project, task, sheet, owner)
-        pin = {"rubric_selector": {"graph_revisions": {task.id: GRAPH_REVISION_ID}}}
+        pin = {
+            "rubric_selector": {
+                "graph_revisions": {
+                    task.id: {"rubric_id": sheet.id, "revision_id": GRAPH_REVISION_ID}
+                }
+            }
+        }
         points = 40
 
         def replay(session):
@@ -387,13 +449,12 @@ class TestServiceWrites:
         assert graded_id == sheet.id
         with pytest.raises(RubricValidationError):
             await edit_task_rubric(db, sheet, task, grade_scale=SCALE_72, actor_id=owner.id)
-        # A newer sheet of its own carries the same revision under another key
-        # and takes the active slot; the pinned replay keeps the graded key.
-        rekeyed = await create_task_rubric(
-            db, task=task, project_id=project.id, actor_id=owner.id, status="active",
-            structure=_structure(), grade_scale=SCALE_72, title="Neu", graph=graph_document(),
+        # The key changes with a new revision: the clone takes the active slot
+        # with the new key, the pinned replay keeps the graded one.
+        rekeyed = await edit_task_rubric(
+            db, sheet, task, grade_scale=SCALE_72, graph=_second_doc(), actor_id=owner.id
         )
-        assert rekeyed.graph_revision_id == GRAPH_REVISION_ID
+        assert rekeyed.id != sheet.id and rekeyed.status == "active"
         assert grade_for_rubric(rekeyed, points, None)[:2] != graded
         assert await db.run_sync(replay) == (sheet.id, graded)
 
@@ -523,19 +584,53 @@ class TestSelection:
             row = resolve_grading_rubric(session, target, params)
             return row.id if row is not None else None
 
-        pin = {"rubric_selector": {"graph_revisions": {task.id: GRAPH_REVISION_ID}}}
+        pin = {
+            "rubric_selector": {
+                "graph_revisions": {
+                    task.id: {"rubric_id": pinned.id, "revision_id": GRAPH_REVISION_ID}
+                }
+            }
+        }
+        bare = {"rubric_selector": {"graph_revisions": {task.id: GRAPH_REVISION_ID}}}
         assert await db.run_sync(resolve, {}) == active.id
         assert await db.run_sync(resolve, {"rubric_selector": {"slot": 2}}) == second.id
         assert await db.run_sync(resolve, pin) == pinned.id
         # A task the pin does not name grades with nothing, not its active sheet.
         assert await db.run_sync(resolve, pin, other) is None
+        assert await db.run_sync(resolve, bare) == pinned.id
         wrong = {"rubric_selector": {"graph_revisions": {task.id: "e" * 64}}}
         assert await db.run_sync(resolve, wrong) is None
+        # The named sheet does not carry the revision: nothing, no guess.
+        mismatch = {
+            "rubric_selector": {
+                "graph_revisions": {
+                    task.id: {"rubric_id": active.id, "revision_id": GRAPH_REVISION_ID}
+                }
+            }
+        }
+        assert await db.run_sync(resolve, mismatch) is None
 
         def ids(session, params):
             return resolve_grading_rubric_ids(session, [task.id, other.id], params)
 
         assert await db.run_sync(ids, pin) == {task.id: pinned.id}
+        assert await db.run_sync(ids, mismatch) == {}
+        # Two sheets carry the revision: each pinned by id grades, whichever
+        # of the two graded (older or newer); the bare id is ambiguous.
+        twin = await _seed_rubric(db, project, task, status="candidate")
+        await record_graph_revision(db, twin, graph_document(), actor_id=None)
+        twin_pin = {
+            "rubric_selector": {
+                "graph_revisions": {
+                    task.id: {"rubric_id": twin.id, "revision_id": GRAPH_REVISION_ID}
+                }
+            }
+        }
+        assert await db.run_sync(resolve, pin) == pinned.id
+        assert await db.run_sync(resolve, twin_pin) == twin.id
+        assert await db.run_sync(resolve, bare) is None
+        assert await db.run_sync(ids, bare) == {}
+        assert await db.run_sync(ids, twin_pin) == {task.id: twin.id}
         assert await db.run_sync(ids, {"rubric_selector": {"slot": 2}}) == {task.id: second.id}
 
 

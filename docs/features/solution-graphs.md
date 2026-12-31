@@ -63,8 +63,13 @@ stale base, for example a concurrent save from a second editor, raises
 `GraphRevisionConflict`. The check locks the sheet row first, so two
 writers of one sheet take turns, and a sheet that an edit of a graded sheet
 replaced (archived, `superseded_by`) takes no new revision: the conflict
-names the current revision of its successor, so a stale editor cannot fork
-the sheet. A document with the current revision id changes
+names the sheet at the end of the `superseded_by` chain (`successor_id`)
+and its current revision, so a stale editor cannot fork the sheet and can
+rebase on the sheet that now carries the edits. A revision also names one
+key (Notenschlüssel) per task: a sheet takes a revision that another sheet
+of the task carries as its current graph only with the same `grade_scale`,
+else the write is refused with a validation error and another key needs a
+new revision. A document with the current revision id changes
 only its `revision` record (approvals, header defaults) and is recorded as a
 new row with the same revision id; an identical document records nothing.
 
@@ -125,19 +130,18 @@ never mirrored and grades only where a judge config asks for it.
 | none, or `slot: 1` | the task's active sheet (today's rule, with the unchecked fallback of `rubric_review_required`, which never takes the second active sheet) |
 | `slot: 2` | the task's second active sheet; none, no fallback |
 | `generator_model_id` | that generator's newest sheet that is not archived (today's rule); it may be the second active sheet, since the selector names the sheet |
-| `graph_revisions: {task_id: revision_id}` | the sheet of the task whose current graph is that revision, archived sheets included |
+| `graph_revisions: {task_id: {rubric_id, revision_id}}` | that sheet of the task, archived sheets included, when its current graph is that revision |
 
-The revision selector pins content: a task the map does not name, or whose
-revision no sheet carries as its current graph, has no sheet (the grading is
-held as `rubric_missing`), never another sheet. Since a sheet with a graph
-changes its key only with a new revision, a revision names one key; when
-another sheet of the task carries the same revision from a write of its own
-with a different key, only the sheets with the key of the oldest sheet that
-carries it count, so a pinned replay never grades with another key. Among
-those, the active one comes first, then the second active one, a candidate and an
-archived one, newest first in each; on a project that requires the check a
-confirmed sheet comes before one nobody reviewed, and a rejected one never
-grades. The map wins over `generator_model_id` and `slot`. Every reader that
+The revision selector pins content by sheet and revision, as a grading
+records them (`details.rubric_id`, `details.graph_revision_id`): a task the
+map does not name, or whose named sheet does not carry the revision as its
+current graph, has no sheet (the grading is held as `rubric_missing`),
+never another sheet. A bare revision id instead of the object pins the one
+sheet of the task whose current graph it is; when several sheets carry it,
+the pin is ambiguous and grades nothing rather than guessing. Since a
+revision names one key per task, a pinned replay grades with the key the
+revision graded with. On a project that requires the check a rejected
+sheet never grades. The map wins over `generator_model_id` and `slot`. Every reader that
 sizes or runs a sheet judge (the bulk cells, the immediate grading, the cost
 estimate, the staleness check of `grading_basis`) goes through the same
 rule.

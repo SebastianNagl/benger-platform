@@ -42,9 +42,13 @@ Bewertungsbogen PATCH endpoint, the Vertretbar exam create/content PUT):
   Notenschlüssel edit that does not come with a new graph revision: the
   outline would no longer be the graph's projection, and a grading pinned
   to the revision (``task_rubric_resolution``) must reproduce its grade, key
-  included. A title edit stays allowed. A graph edit of a sheet that an
-  earlier edit replaced, or written against a stale base, raises
-  ``GraphRevisionConflict``.
+  included. A title edit stays allowed. A revision names one key per task:
+  a write (create, edit in place, the clone) whose revision another sheet
+  of the task carries under another ``grade_scale`` raises
+  ``RubricValidationError``, since another key needs a new revision. A
+  graph edit of a sheet that earlier edits replaced, or written against a
+  stale base, raises ``GraphRevisionConflict`` (naming the last sheet of
+  the ``superseded_by`` chain).
 - ``set_rubric_actor`` / ``set_rubric_actor_sync``: name the person behind
   the sheet writes of a transaction, for the versions the database records
   at commit (``task_rubric_versions``). The write functions above call it
@@ -456,11 +460,13 @@ async def edit_task_rubric(
     projection (``structure``, ``penalties``); a graph whose revision
     differs from the sheet's current one is a content change. On a sheet
     that carries a graph, an outline, penalty or Notenschlüssel change
-    without a new graph revision is refused (``RubricValidationError``), so
-    a revision always names one key; ``GraphRevisionConflict`` is raised
-    when ``graph`` was written against another revision than the sheet's
-    current one, or when the sheet was already replaced by an edit (its
-    successor carries the edits since).
+    without a new graph revision is refused (``RubricValidationError``), as
+    is a ``graph`` whose revision another sheet of the task carries under
+    another key, so a revision always names one key;
+    ``GraphRevisionConflict`` is raised when ``graph`` was written against
+    another revision than the sheet's current one, or when the sheet was
+    already replaced by an edit (``successor_id`` names the last sheet of
+    the chain, which carries the edits since).
 
     Omitted fields (``UNSET``) are left alone; ``grade_scale=None`` clears
     the scale (default table applies); ``title=None`` clears the title;
@@ -502,7 +508,9 @@ async def edit_task_rubric(
         graph_changed = False
     else:
         try:
-            stored_graph = await check_graph_base(db, rubric, graph)
+            stored_graph = await check_graph_base(
+                db, rubric, graph, grade_scale=scale if scale_changed else rubric.grade_scale
+            )
         except GraphDocumentError as exc:
             raise RubricValidationError(exc.errors) from exc
         graph_changed = (
@@ -532,7 +540,13 @@ async def edit_task_rubric(
     if graph is not UNSET:
         # Also an unchanged revision id: the revision record (approvals,
         # header defaults) may differ, which records a new row.
-        await _record_graph(db, rubric, graph, actor_id=actor_id)
+        await _record_graph(
+            db,
+            rubric,
+            graph,
+            actor_id=actor_id,
+            grade_scale=scale if scale_changed else rubric.grade_scale,
+        )
 
     if structure_changed:
         rubric.structure = normalized
@@ -653,11 +667,19 @@ async def _clone_for_edit(
     return clone
 
 
-async def _record_graph(db: AsyncSession, rubric: TaskRubric, graph: Any, *, actor_id) -> None:
+async def _record_graph(
+    db: AsyncSession, rubric: TaskRubric, graph: Any, *, actor_id, grade_scale: Any = UNSET
+) -> None:
     """:func:`task_rubric_graphs.record_graph_revision`, its envelope errors
-    as ``RubricValidationError`` (a ``GraphRevisionConflict`` passes)."""
+    as ``RubricValidationError`` (a ``GraphRevisionConflict`` passes).
+    ``grade_scale`` is the key the sheet has with the graph (default: its
+    stored one)."""
+    if grade_scale is UNSET:
+        grade_scale = rubric.grade_scale
     try:
-        await record_graph_revision(db, rubric, graph, actor_id=actor_id)
+        await record_graph_revision(
+            db, rubric, graph, actor_id=actor_id, grade_scale=grade_scale
+        )
     except GraphDocumentError as exc:
         raise RubricValidationError(exc.errors) from exc
 
