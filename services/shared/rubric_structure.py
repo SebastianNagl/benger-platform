@@ -1557,16 +1557,72 @@ def grade_for_rubric(
     ``resolve_grade_scale`` won: ``"project"`` (the exam's own
     Notenschlüssel), ``"rubric"`` (the sheet's) or ``"default"``.
     """
+    total = _grading_total(rubric, fallback_total)
+    scale = resolve_grade_scale(project_config, rubric)
+    grade, passed = grade_from_points(points, total, scale)
+    return grade, passed, _scale_source(project_config, scale, total)
+
+
+def _grading_total(rubric: Any, fallback_total: Any) -> Any:
     total = getattr(rubric, "total_points", None)
     if not _is_number(total) or float(total) <= 0:
-        total = fallback_total
+        return fallback_total
+    return total
+
+
+def _scale_source(project_config: Any, scale: Any, total: Any) -> str:
     project_scale = (
         _scale_or_none(project_config.get("grade_scale"))
         if isinstance(project_config, dict)
         else None
     )
-    scale = resolve_grade_scale(project_config, rubric)
-    grade, passed = grade_from_points(points, total, scale)
     if project_scale is not None and scale is project_scale:
-        return grade, passed, "project"
-    return grade, passed, effective_grade_scale(scale, total)["source"]
+        return "project"
+    return effective_grade_scale(scale, total)["source"]
+
+
+def applied_grade_scale(
+    rubric: Any, fallback_total: Any, project_config: Any = None
+) -> Dict[str, Any]:
+    """The key :func:`grade_for_rubric` applies for ``rubric``, as the
+    complete table it grades with (:func:`effective_grade_scale`, projected
+    onto the sheet total), with ``source`` the step of
+    :func:`resolve_grade_scale` that won. A grading records it, so a replay
+    can grade with exactly this key (:func:`grade_with_applied_scale`)."""
+    total = _grading_total(rubric, fallback_total)
+    scale = resolve_grade_scale(project_config, rubric)
+    return {
+        **effective_grade_scale(scale, total),
+        "source": _scale_source(project_config, scale, total),
+    }
+
+
+def is_applied_grade_scale(value: Any) -> bool:
+    """Whether ``value`` is a complete table of :func:`applied_grade_scale`."""
+    if not isinstance(value, dict):
+        return False
+    thresholds = value.get("thresholds")
+    pass_grade = value.get("pass_grade")
+    return (
+        isinstance(thresholds, list)
+        and len(thresholds) == GRADE_COUNT
+        and all(_is_number(t) for t in thresholds)
+        and isinstance(pass_grade, int)
+        and not isinstance(pass_grade, bool)
+        and not is_percent_scale(value)
+    )
+
+
+def grade_with_applied_scale(points: Any, applied: Dict[str, Any]) -> Tuple[int, bool]:
+    """``(grade, passed)`` for ``points`` with a recorded
+    :func:`applied_grade_scale` table, whatever key applies today."""
+    return grade_from_points(points, applied.get("max_points"), applied)
+
+
+def grade_scale_sha256(applied: Any) -> str:
+    """sha256 of the canonical JSON of a recorded key table."""
+    import hashlib
+    import json
+
+    encoded = json.dumps(applied, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()

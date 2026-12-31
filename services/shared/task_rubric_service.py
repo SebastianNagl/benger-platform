@@ -40,9 +40,10 @@ Bewertungsbogen PATCH endpoint, the Vertretbar exam create/content PUT):
   graph revision; the clone made for an edit of a graded sheet records the
   edit's graph. A sheet that carries a graph refuses an outline, penalty or
   Notenschlüssel edit that does not come with a new graph revision: the
-  outline would no longer be the graph's projection, and a grading pinned
-  to the revision (``task_rubric_resolution``) must reproduce its grade, key
-  included. A title edit stays allowed. A revision names one key per task:
+  outline would no longer be the graph's projection, and a revision must
+  name one sheet key (a pinned replay grades with the key table its
+  grading recorded, ``task_rubric_resolution``). A title edit stays
+  allowed. A revision names one key per task:
   a write (create, edit in place, the clone) whose revision another sheet
   of the task carries under another ``grade_scale`` raises
   ``RubricValidationError``, since another key needs a new revision. A

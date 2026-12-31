@@ -83,9 +83,8 @@ sheet that has already graded answers is cloned as for any content change,
 and the clone records the graph. An outline, penalty or key
 (Notenschlüssel) edit of a sheet that carries a graph is refused with a
 validation error unless it comes with a new graph revision: the outline
-would no longer be the graph's projection, and a grading pinned to the
-revision must reproduce its grade, key included. A title edit stays
-possible.
+would no longer be the graph's projection, and a revision must name one
+sheet key. A title edit stays possible.
 
 The platform routes never write graphs, because only the overlay that owns
 the contract can check that an outline is a graph's projection. They read:
@@ -138,9 +137,20 @@ map does not name, or whose named sheet does not carry the revision as its
 current graph, has no sheet (the grading is held as `rubric_missing`),
 never another sheet. A bare revision id instead of the object pins the one
 sheet of the task whose current graph it is; when several sheets carry it,
-the pin is ambiguous and grades nothing rather than guessing. Since a
-revision names one key per task, a pinned replay grades with the key the
-revision graded with. On a project that requires the check a rejected
+the pin is ambiguous and grades nothing rather than guessing. A revision
+names one sheet key per task, but the key a grading applies can be the
+exam's own Notenschlüssel, which wins over the sheet's and may change
+later. So every sheet grading records the table it graded with,
+`details.grade_scale_used` (the complete table, projected onto the sheet
+total, with `source` the step that won: `project`, `rubric` or `default`)
+and its `details.grade_scale_sha256`. A pin entry that carries that table,
+`{rubric_id, revision_id, grade_scale_used}`, grades with it whatever key
+applies today (`details.grade_scale_replayed: true`), so the replay gives
+the same Notenpunkte for the same points. A pin without it (a grading from
+before the table was recorded) grades with today's key and says so
+(`grade_scale_replayed: false`, `grade_scale_replay_reason:
+grade_scale_not_recorded`). A recompute after a key change refreshes the
+recorded table of every grading whose grade it rewrites. On a project that requires the check a rejected
 sheet never grades. The map wins over `generator_model_id` and `slot`. Every reader that
 sizes or runs a sheet judge (the bulk cells, the immediate grading, the cost
 estimate, the staleness check of `grading_basis`) goes through the same

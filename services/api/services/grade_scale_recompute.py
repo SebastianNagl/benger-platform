@@ -58,6 +58,11 @@ What is written back, per row:
   the grade itself moved
 * ``details.grade_scale_source`` — only when the key already exists (the
   writers set it; a stale one would misreport which key won)
+* ``details.grade_scale_used`` / ``details.grade_scale_sha256`` (the key
+  table the grade was computed with, which a pinned replay grades with),
+  only when the grading recorded them, and written with a row that changes
+  for its grade (a row whose grade stays keeps a table that grades it the
+  same)
 * the sibling metrics ``<metric>_grade_points`` / ``<metric>_passed``, only
   when they already exist (bulk + immediate judge rows carry them)
 * ``TaskEvaluation.passed`` from the row's headline grade
@@ -94,7 +99,12 @@ from grade_scale_history import latest_grade_scale_change, mark_recomputed
 from models import EvaluationRun, TaskEvaluation, User
 from project_models import Project, TaskRubric
 from rubric_penalties import regrade_with_penalties
-from rubric_structure import grade_for_rubric, grade_scale_is_default
+from rubric_structure import (
+    applied_grade_scale,
+    grade_for_rubric,
+    grade_scale_is_default,
+    grade_scale_sha256,
+)
 from run_metrics_aggregate import aggregate_runs_metrics_from_db
 
 logger = logging.getLogger(__name__)
@@ -306,6 +316,10 @@ def _plan_row(
         if "grade_scale_source" in details and details["grade_scale_source"] != source:
             details["grade_scale_source"] = source
             changed = True
+        if "grade_scale_used" in details:
+            applied = applied_grade_scale(rubric, fallback_total, project_config)
+            details["grade_scale_used"] = applied
+            details["grade_scale_sha256"] = grade_scale_sha256(applied)
 
         # Sibling metrics of the bulk / immediate judge rows. Only rewritten
         # where the writer put them; a row without them never grows them.

@@ -40,8 +40,11 @@ turns, and a sheet an edit of a graded sheet replaced (archived,
 the end of its ``superseded_by`` chain and that sheet's current revision.
 A revision names one Notenschlüssel per task: a sheet takes a revision
 that another sheet of the task carries as its current graph only with the
-same ``grade_scale`` (another key needs a new revision), so a grading
-pinned to a revision (``task_rubric_resolution``) reproduces its grade. A
+same ``grade_scale`` (another key needs a new revision), so a sheet and
+revision name one sheet key. The key a grading applies can still be the
+exam's own; the grading records the table it used
+(``details.grade_scale_used``), which a pinned replay grades with
+(``task_rubric_resolution``). A
 document whose revision id equals the current one changes only its
 ``revision`` record (approvals, header defaults): it is recorded as a new
 row with the same revision id, and an identical document records nothing.

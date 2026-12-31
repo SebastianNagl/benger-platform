@@ -358,6 +358,16 @@ def _build_multidim_judge_row_metrics(
         metrics[f"{metric}_passed"] = 1.0 if multidim["passed"] else 0.0
     if multidim.get("grade_scale_source"):
         details["grade_scale_source"] = multidim["grade_scale_source"]
+    # The key table the grade was computed with, so a pinned replay can
+    # grade with exactly it (cell_evaluator._stamp_rubric_grade).
+    for key in (
+        "grade_scale_used",
+        "grade_scale_sha256",
+        "grade_scale_replayed",
+        "grade_scale_replay_reason",
+    ):
+        if key in multidim:
+            details[key] = multidim[key]
     return metrics, float(normalized)
 
 

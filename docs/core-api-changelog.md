@@ -3808,5 +3808,9 @@ event loop.
   "revision_id": ...}}`) grades with that sheet when its current graph is
   that revision, archived sheets included (a bare revision id only when
   exactly one sheet of the task carries it), and never falls back to other
-  content. Sheet gradings record
-  `details.graph_revision_id`.
+  content. Sheet gradings record `details.graph_revision_id` and the key
+  table they graded with (`details.grade_scale_used`,
+  `details.grade_scale_sha256`; `rubric_structure.applied_grade_scale`);
+  a pin entry that carries `grade_scale_used` grades with that table
+  (`details.grade_scale_replayed: true`), one without it with today's key
+  (`grade_scale_replayed: false`, `grade_scale_replay_reason`).

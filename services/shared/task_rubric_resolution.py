@@ -23,8 +23,14 @@ Selection (:func:`pick_grading_rubric`, the one rule for every reader):
   task, whatever its status (an archived sheet still grades what it
   graded), when its current solution graph (``task_rubric_graphs``) is
   that immutable revision, so a pinned campaign or a replay grades with
-  exactly the content it names, its Notenschlüssel included (a revision
-  names one key per task, ``task_rubric_graphs.check_graph_base``). A sheet
+  exactly the content it names, the sheet's own key included (a revision
+  names one sheet key per task, ``task_rubric_graphs.check_graph_base``).
+  The key a grading applies may be the exam's, which can change after it;
+  a pin entry that carries ``grade_scale_used`` (the
+  ``details.grade_scale_used`` the grading recorded) grades with that table
+  instead (:func:`pinned_grade_scale`), and one without it grades with
+  today's key and the result says so (``grade_scale_replayed: false``,
+  ``grade_scale_replay_reason``). A sheet
   that does not carry the revision as its current graph grades nothing. A
   bare revision id instead of the object pins the one sheet of the task
   whose current graph it is; when several sheets carry it, the pin is
@@ -285,6 +291,21 @@ def selector_revisions(metric_parameters) -> Optional[dict]:
     return {t: pin for t, pin in pins.items() if pin is not None}
 
 
+def pinned_grade_scale(metric_parameters, task_id) -> Tuple[bool, Any]:
+    """``(pinned, recorded)``: whether the selector pins ``task_id``
+    (``graph_revisions``), and the key table the pin carries as
+    ``grade_scale_used`` (the ``details.grade_scale_used`` of the grading it
+    replays; None when the pin carries none, or none a grading records)."""
+    revisions = selector_revisions(metric_parameters)
+    if revisions is None or str(task_id) not in revisions:
+        return False, None
+    from rubric_structure import is_applied_grade_scale
+
+    entry = _selector(metric_parameters)["graph_revisions"].get(str(task_id))
+    recorded = entry.get("grade_scale_used") if isinstance(entry, dict) else None
+    return True, recorded if is_applied_grade_scale(recorded) else None
+
+
 def _strict_pick_found(rows, generator, slot=1) -> bool:
     """Whether the rule without the unchecked fallback finds a sheet, which
     then needs no review flag to be read."""
@@ -479,6 +500,7 @@ __all__ = [
     "register_sheet_judge_metric",
     "resolve_grading_rubric",
     "resolve_grading_rubric_ids",
+    "pinned_grade_scale",
     "selector_revisions",
     "selector_slot",
     "split_held_rubric_judges",

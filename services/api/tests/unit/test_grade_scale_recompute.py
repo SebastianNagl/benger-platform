@@ -154,6 +154,32 @@ class TestRubricLane:
         assert row_passed is True
         assert sources == {"project"}
 
+    def test_a_rewritten_grade_refreshes_its_recorded_key_table(self):
+        from rubric_structure import (
+            applied_grade_scale,
+            grade_scale_sha256,
+            grade_with_applied_scale,
+        )
+
+        old_table = applied_grade_scale(_rubric(), 100.0, STANDARD)
+        metrics = _rubric_lane(
+            grade_points=10,
+            grade_scale_used=old_table,
+            grade_scale_sha256=grade_scale_sha256(old_table),
+        )
+        _, updated, _, _ = _plan_row(metrics, True, UEBUNGSKLAUSUR, {"r1": _rubric()})
+        details = updated["llm_judge_rubric"]["details"]
+        assert details["grade_points"] == 12
+        # A replay with the recorded table gives the rewritten grade.
+        assert grade_with_applied_scale(73.5, details["grade_scale_used"])[0] == 12
+        assert details["grade_scale_used"]["source"] == "project"
+        assert details["grade_scale_sha256"] == grade_scale_sha256(details["grade_scale_used"])
+        # A grading that recorded no table does not grow one.
+        _, plain, _, _ = _plan_row(
+            _rubric_lane(grade_points=10), True, UEBUNGSKLAUSUR, {"r1": _rubric()}
+        )
+        assert "grade_scale_used" not in plain["llm_judge_rubric"]["details"]
+
     def test_a_correct_grade_is_not_stale(self):
         metrics = _rubric_lane(grade_points=12)
         in_scope, updated, row_passed, _ = _plan_row(
