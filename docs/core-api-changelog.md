@@ -3711,6 +3711,11 @@ event loop.
     loop thread, so it suits services that do database I/O only; a service
     with other blocking I/O (Redis, the Celery broker, as the notification
     helpers have) stays on its own `SessionLocal()` in a worker thread.
+  - `database.keep_loaded_on_commit(db)` (context manager) and
+    `database.commit_keeping_loaded(db)`: commit a sync session without
+    expiring its loaded objects, so reading them afterwards, for example in
+    a mail call after the commit ran in a worker thread, needs no refresh
+    SELECT and leaves no transaction open.
   - `services.usage_limits.enforce_bearer_rate_limit_async`, the event-loop
     twin of `enforce_bearer_rate_limit`.
   - `services.project_access.websocket_may_watch_project(db, user_id,

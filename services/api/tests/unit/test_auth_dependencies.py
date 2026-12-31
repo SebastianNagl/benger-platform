@@ -10,7 +10,6 @@ import pytest
 from fastapi import HTTPException
 
 from auth_module.dependencies import (
-    get_current_user,
     get_current_user_sync,
     require_superadmin,
     optional_user,
