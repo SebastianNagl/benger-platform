@@ -1,10 +1,18 @@
 """Index and validate the content_blobs references
 
-The references migration 210 filled (``task_evaluations.ground_truth_sha256``
-and ``prediction_sha256``, ``generations.case_data_sha256``) get an index
-each, so deleting a blob (the orphan sweep, ``content_blobs.sweep_orphans``)
+The references (``task_evaluations.ground_truth_sha256`` and
+``prediction_sha256``, ``generations.case_data_sha256``) get an index each,
+so deleting a blob (the orphan sweep, ``content_blobs.sweep_orphans``)
 checks its references with an index lookup instead of a scan of the table,
 and their foreign keys, added NOT VALID by migration 209, are validated.
+
+Migration 210 only installs the move triggers and the partial indexes; the
+background beat task (``tasks.move_inline_content_texts``) fills the
+references of the existing rows later. So when this revision runs, most
+references may still be NULL and ``VALIDATE CONSTRAINT`` checks only the
+rows moved by then; every write from migration 209 on is checked by the
+constraint regardless. The move is complete once the partial indexes of
+migration 210 are empty, not after this revision.
 
 Operational note: ``CREATE INDEX CONCURRENTLY`` in an autocommit block, so
 reads and writes continue while each index builds; an index left invalid by

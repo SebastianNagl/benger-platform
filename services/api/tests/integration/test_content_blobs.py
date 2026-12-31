@@ -9,6 +9,7 @@ and deleted once no row references it (a purged project leaves no text).
 """
 
 import json
+import logging
 import uuid
 
 import pytest
@@ -297,3 +298,56 @@ async def test_the_background_move_and_the_trigger_leave_no_inline_text(async_te
     db.expunge_all()
     assert (await db.get(TaskEvaluation, first)).prediction == "roh geschrieben"
     assert (await db.get(TaskEvaluation, second)).ground_truth == "alt"
+
+
+async def _lose_prediction(db, te_id):
+    # What a writer of the previous release leaves after migration 210: the
+    # inline value cleared by the trigger and no reference.
+    await db.execute(
+        text("UPDATE task_evaluations SET prediction = NULL, prediction_sha256 = NULL WHERE id = :id"),
+        {"id": te_id},
+    )
+
+
+def _errors(caplog):
+    return [r.getMessage() for r in caplog.records if r.name == "content_blobs" and r.levelname == "ERROR"]
+
+
+async def test_a_row_without_text_or_reference_is_logged_when_read(async_test_db, caplog):
+    db = async_test_db
+    owner = await _user(db)
+    _p, task_ids = await _seed_generated_project(db, owner, tasks=1)
+    te = (await db.execute(select(TaskEvaluation).where(TaskEvaluation.task_id == task_ids[0]))).scalar_one()
+    await _lose_prediction(db, te.id)
+    db.expunge_all()
+
+    with caplog.at_level(logging.ERROR, logger="content_blobs"):
+        lost = await db.get(TaskEvaluation, te.id)
+        assert lost.prediction is None
+        assert lost.prediction is None
+        assert lost.ground_truth is not None
+    errors = _errors(caplog)
+    assert len(errors) == 1
+    assert "task_evaluations" in errors[0] and te.id in errors[0] and "prediction" in errors[0]
+
+
+async def test_the_background_move_reports_rows_without_text_and_finishes(async_test_db, caplog):
+    db = async_test_db
+    owner = await _user(db)
+    _p, task_ids = await _seed_generated_project(db, owner, tasks=1)
+    te_id = (
+        await db.execute(select(TaskEvaluation.id).where(TaskEvaluation.task_id == task_ids[0]))
+    ).scalars().first()
+    await _lose_prediction(db, te_id)
+
+    with caplog.at_level(logging.ERROR, logger="content_blobs"):
+        moved = await db.run_sync(lambda s: content_blobs.move_inline_texts(s, batch=5))
+    assert moved == {"task_evaluations": 0, "generations": 0}
+    errors = [e for e in _errors(caplog) if "task_evaluations" in e]
+    assert len(errors) == 1
+    assert te_id in errors[0]
+    assert (
+        await db.execute(
+            text("SELECT prediction, prediction_sha256 FROM task_evaluations WHERE id = :id"), {"id": te_id}
+        )
+    ).one() == (None, None)

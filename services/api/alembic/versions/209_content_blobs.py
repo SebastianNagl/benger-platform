@@ -29,6 +29,11 @@ moves the existing values into it and migration 211 indexes the references
   ``judge_prompts_used`` is not moved yet (the rubric overlay reads it in raw
   SQL); its function lets such readers switch first.
 
+Deploy order: the workers and beat of the previous release are scaled to
+zero before migration 210 runs (it ships in the downtime window); a release
+that does not know the references must not write or read the rows once
+their texts move (see migration 210 and services/shared/content_blobs.py).
+
 Operational note: catalog changes only. The ALTERs take their table lock
 for a moment (5 s lock_timeout, retried by run_with_lock_retry).
 

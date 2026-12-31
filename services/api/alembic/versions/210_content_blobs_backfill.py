@@ -7,8 +7,7 @@ distinct text is stored once and the rows reference it
 (services/shared/content_blobs.py).
 
 * A trigger on each table moves any inline value a writer still sends into
-  the store as the row is written: a worker of the previous release during
-  the rollout, a raw SQL script. A blob's key is the SHA-256 of the exact
+  the store as the row is written (a raw SQL script). A blob's key is the SHA-256 of the exact
   stored text (the JSON text for the JSON columns), byte for byte what the
   row held, so nothing changes for a reader and rows of equal texts share
   one blob.
@@ -18,6 +17,14 @@ distinct text is stored once and the rows reference it
   ``tasks.move_inline_content_texts``, every ten minutes), in batches of 500
   rows that skip rows other transactions hold, until the indexes are empty.
   Readers fall back to the inline value until then, so nothing waits for it.
+
+Deploy order: the workers and beat of the previous release are scaled to
+zero before this revision runs (it ships in the downtime window). That
+release knows no references: its upsert of a regraded row sets the inline
+values the trigger has cleared and none of the references, which leaves the
+row with neither, and its readers see None for every moved row. Rows left
+that way are logged by the readers and reported by the background move
+(``content_blobs.report_missing_texts``).
 
 Why not in the migration job: on a copy shaped like production (733,594 task
 evaluations, 71,176 generations, 12.5 GB of inline text) moving everything

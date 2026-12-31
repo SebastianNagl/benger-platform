@@ -32,10 +32,19 @@ of the same name and type (:func:`content_attribute`):
 Dual read during the rollout: the old inline columns stay (nullable) until
 the cleanup migration drops them, and a value still found there is read when
 the row has no reference yet. Migration 210 installs a trigger that moves any
-inline value a writer still sends (a worker of the previous release, a raw
-SQL script) into a blob; the rows written before it are moved in the
-background (:func:`move_inline_texts`, the beat task
-``tasks.move_inline_content_texts``), so the migration job stays short.
+inline value a writer still sends (a raw SQL script) into a blob; the rows
+written before it are moved in the background (:func:`move_inline_texts`,
+the beat task ``tasks.move_inline_content_texts``), so the migration job
+stays short.
+
+Deploy order: the workers and beat of the previous release are scaled to
+zero before migration 210 runs (it ships in the downtime window). A release
+that does not know the references cannot run beside it: its upsert of a
+regraded row copies the inline values the trigger has already cleared and
+none of the references, which leaves a row with neither, and its readers
+see None for every moved row. Such a row is never read as None silently:
+the attribute logs it (once per instance and field) and the background move
+reports the count and sample ids per table (:func:`report_missing_texts`).
 Raw SQL can read the texts with the functions of the same name in
 functional notation (``ground_truth(te)``, ``prediction(te)``,
 ``case_data(g)``), which read the blob or the inline value. Once the columns
@@ -74,6 +83,8 @@ blobs = table(TABLE, column("sha256", Text), column("body", Text))
 #: (``{name: (sha, text, value)}``).
 _PENDING = "_content_blobs_pending"
 _VALUES = "_content_blobs_values"
+#: Instance ``__dict__`` key: the fields already reported as missing.
+_MISSING = "_content_blobs_missing"
 
 #: Bound on the referenced rows a store statement carries.
 _STORE_CHUNK = 500
@@ -275,6 +286,40 @@ _MOVES = (
 )
 
 
+def _missing_predicate(fields: Sequence[ContentField]) -> str:
+    return " OR ".join(f"({f.sha_attr} IS NULL AND {f.name} IS NULL)" for f in fields)
+
+
+#: Ids of rows with a missing text listed per table by :func:`report_missing_texts`.
+MISSING_SAMPLE = 10
+
+
+def report_missing_texts(session: Session, table_name: str, fields: Sequence[ContentField]) -> int:
+    """Log (error) the rows of ``table_name`` that hold neither an inline
+    value nor a reference for one of ``fields``, with their count and a
+    sample of ids, and return the count. Every field is required (a JSON
+    null has the blob ``null``), so such a row lost its text: a writer of
+    the previous release that ran after migration 210 (see the module
+    docstring)."""
+    from sqlalchemy import text
+
+    count, sample = session.execute(
+        text(
+            f"SELECT count(*), (array_agg(id ORDER BY id))[1:{MISSING_SAMPLE}] "
+            f"FROM {table_name} WHERE {_missing_predicate(fields)}"
+        )
+    ).one()
+    if count:
+        logger.error(
+            "content blobs: %d %s row(s) hold neither an inline text nor a reference "
+            "(lost text), e.g. ids %s",
+            count,
+            table_name,
+            list(sample or []),
+        )
+    return int(count)
+
+
 def move_inline_texts(
     session: Session, batch: int = MOVE_BATCH, budget_seconds: float = 300.0
 ) -> Dict[str, int]:
@@ -285,7 +330,9 @@ def move_inline_texts(
 
     A row another transaction holds is skipped (``SKIP LOCKED``) and moved by
     a later run. The update touches neither ``updated_at`` nor a column of
-    the metric-keys mirror: the row's content does not change."""
+    the metric-keys mirror: the row's content does not change. Once a table
+    has nothing left to move, its rows without any text are reported
+    (:func:`report_missing_texts`); the move never selects them."""
     import time
 
     from sqlalchemy import text
@@ -300,6 +347,7 @@ def move_inline_texts(
             session.commit()
             moved[table_name] += count
             if count < batch:
+                report_missing_texts(session, table_name, fields)
                 break
     return moved
 
@@ -331,6 +379,8 @@ def content_attribute(field: ContentField) -> hybrid_property:
                 return cached[2]
         text = getattr(instance, field.text_attr)
         sha = getattr(instance, field.sha_attr)
+        if text is None and sha is None and _is_persisted(instance):
+            _report_missing(instance, field)
         value = field.parse(text)
         _values(instance)[field.name] = (sha, text, value)
         return value
@@ -356,6 +406,25 @@ def content_attribute(field: ContentField) -> hybrid_property:
         return text.label(field.name)
 
     return hybrid_property(fget, fset, expr=expr)
+
+
+def _report_missing(instance, field: ContentField) -> None:
+    """Log (error, once per instance and field) a stored row that holds
+    neither an inline value nor a reference for ``field``: its text is lost
+    (see :func:`report_missing_texts`); it reads as None."""
+    from sqlalchemy import inspect
+
+    reported = instance.__dict__.setdefault(_MISSING, set())
+    if field.name in reported:
+        return
+    reported.add(field.name)
+    identity = inspect(instance).identity
+    logger.error(
+        "content blobs: %s row %s holds neither an inline %s nor a reference (lost text)",
+        instance.__tablename__,
+        identity[0] if identity and len(identity) == 1 else identity,
+        field.name,
+    )
 
 
 def _is_persisted(instance) -> bool:
