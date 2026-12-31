@@ -30,7 +30,10 @@ where ``profile(task_data, prediction, metric_parameters)`` returns a mapping
   ``max_tokens``.
 
 or ``None`` when it cannot size this call (the platform then falls back to
-its generic rule). A profiler that raises is logged and treated as ``None``:
+its generic rule). A judge that sends several calls per answer (two passes,
+a re-ask, the ``aggregated_runs`` of an inline judge that combines runs)
+returns one profile for all of them: the prompts of every call joined, and
+the overhead and output summed, so the estimate prices a whole judgment. A profiler that raises is logged and treated as ``None``:
 a cost preview must never fail because of it.
 
 A profile only answers while its owning package is active for the caller

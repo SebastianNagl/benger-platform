@@ -362,7 +362,7 @@ class TestExtensionLoader:
         # is the gate, so does every platform symbol an overlay starts or
         # stops importing; after that, only it, the hook keys and the
         # registry attributes.
-        assert CORE_API_VERSION == "2.141"
+        assert CORE_API_VERSION == "2.142"
 
     def test_tasks_with_feedback_for_user_empty_without_package(self):
         """Community edition: no human-feedback workflow -> empty set."""

@@ -208,7 +208,7 @@ class TestImmediateLane:
         import tasks as tasks_module
         from tasks import _run_immediate_config_job
 
-        judge = MagicMock()
+        judge = MagicMock(spec=["compute", "build_row", "evaluate_single"])
         judge.evaluate_single = MagicMock(
             return_value={"status": "completed", "record_id": "rec-1", "score": None}
         )
@@ -264,7 +264,7 @@ class TestImmediateLane:
     def test_the_inline_judge_gets_the_floored_max_tokens(
         self, metric_params, recommended, sent
     ):
-        judge = MagicMock()
+        judge = MagicMock(spec=["compute", "build_row", "evaluate_single"])
         judge.evaluate_single = MagicMock(return_value={"status": "completed"})
         db = MagicMock()
         db.query.return_value.filter.return_value.first.return_value = (

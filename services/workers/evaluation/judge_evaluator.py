@@ -61,38 +61,24 @@ def _immediate_judge_context(
     )
 
 
-def _evaluate_llm_judge_single_impl(
-    db, record_id, immediate_eval_id, project_id, task_id,
-    annotation_id, user_id, field_name, metric_type, prediction,
-    reference, metric_params, organization_id,
-    judge_run_id: Optional[str] = None,
-    evaluation_config_id: Optional[str] = None,
+def build_immediate_judge(
+    db,
+    *,
+    metric_type: str,
+    params: Dict[str, Any],
+    user_id: Optional[str],
+    organization_id: Optional[str],
+    project_id: Optional[str],
     org_billing_authorized: bool = False,
 ):
-    """Run generic LLM judge evaluation for a single sample.
-
-    Args:
-        judge_run_id: EvaluationJudgeRun id this row belongs to (migration 042).
-            Optional for backwards compatibility with any caller that hasn't
-            been updated; passing None leaves the column NULL until the
-            judge_run_id NOT NULL migration lands.
-        evaluation_config_id: Issue #111 / migration 057 — the evaluation
-            config id this row belongs to, persisted discretely so
-            downstream readers don't parse ``field_name``. Optional for
-            backward compatibility; older callers leave it NULL.
-    """
-    from evaluation.orchestration import held_on_submit
+    """``(judge, provider)``: the LLM judge a grading on submit uses for a
+    config of ``metric_type`` with ``params`` (its ``metric_parameters``):
+    the judge model, the tiered sampling parameters, the model's temperature
+    constraint, the metric's output-budget floor and the caller's key. The
+    judge's ``ai_service`` is None when no key was found."""
     from ml_evaluation.llm_judge_evaluator import create_llm_judge_for_user
-    from ml_evaluation.judge_notes import judge_notes_enabled
     from model_defaults import DEFAULT_JUDGE_MODEL_ID
-    from models import TaskEvaluation
 
-    params = metric_params or {}
-    submit_config = {
-        "id": evaluation_config_id,
-        "metric": metric_type,
-        "metric_parameters": params,
-    }
     # `or`, not a .get default: a stored null model reached the provider
     # lookup below as None.
     judge_model = params.get("judge_model") or DEFAULT_JUDGE_MODEL_ID
@@ -160,6 +146,133 @@ def _evaluate_llm_judge_single_impl(
         reasoning_effort=params.get("reasoning_effort"),
         org_billing_authorized=org_billing_authorized,
         project_id=project_id,
+    )
+    return llm_judge, provider
+
+
+def evaluate_inline_judge_single(
+    db,
+    judge,
+    *,
+    record_id: str,
+    immediate_eval_id: str,
+    judge_run_id: Optional[str],
+    project_id: str,
+    task_id: str,
+    annotation_id: Optional[str],
+    user_id: Optional[str],
+    field_name: str,
+    metric_type: str,
+    prediction: str,
+    task_data: Dict[str, Any],
+    metric_params: Optional[Dict[str, Any]],
+    organization_id: Optional[str],
+    evaluation_config_id: Optional[str] = None,
+    org_billing_authorized: bool = False,
+    task_rubric: Any = None,
+) -> Dict[str, Any]:
+    """Grade one answer on submit with an inline judge that aggregates runs
+    (``evaluation/inline_judges.py``, "Aggregated runs") and write its row:
+    the platform builds the judge (:func:`build_immediate_judge`), runs
+    ``compute`` the configured number of times, lets the judge combine the
+    runs and stores the row ``build_row`` makes of the aggregate, exactly as
+    the bulk cells do. Raises :class:`JudgeFailedError` (``auth``) when no
+    key is found for the judge's provider."""
+    from evaluation.inline_judges import inline_judge_row
+    from evaluation.orchestration import held_on_submit
+    from models import TaskEvaluation
+
+    params = metric_params or {}
+    submit_config = {"id": evaluation_config_id, "metric": metric_type, "metric_parameters": params}
+    evaluator, provider = build_immediate_judge(
+        db,
+        metric_type=metric_type,
+        params=params,
+        user_id=user_id,
+        organization_id=organization_id,
+        project_id=project_id,
+        org_billing_authorized=org_billing_authorized,
+    )
+    if not evaluator.ai_service:
+        raise JudgeFailedError(
+            f"No AI service available for LLM judge ({provider})", error_type="auth"
+        )
+    # The runs take minutes: no transaction stays open meanwhile.
+    db.commit()
+    row = inline_judge_row(
+        judge,
+        evaluator=evaluator,
+        task_data=task_data,
+        prediction=prediction,
+        metric_params=params,
+        task_rubric=task_rubric,
+        row={
+            "id": record_id,
+            "evaluation_id": immediate_eval_id,
+            "judge_run_id": judge_run_id,
+            "task_id": task_id,
+            "annotation_id": annotation_id,
+            "generation_id": None,
+            "field_name": field_name,
+            "evaluation_config_id": evaluation_config_id,
+            "answer_type": "text",
+            "ground_truth": "",
+            "prediction": prediction,
+        },
+    )
+    row["metrics"] = held_on_submit(row.get("metrics") or {}, submit_config)
+    db.add(TaskEvaluation(**row))
+    db.commit()
+    blob = (row.get("metrics") or {}).get(metric_type) or {}
+    value = blob.get("value") if isinstance(blob, dict) else None
+    failed = bool(row.get("error_message")) or value is None
+    return {
+        "status": "failed" if failed else "completed",
+        "record_id": record_id,
+        "metric": metric_type,
+        "score": value,
+        "error": row.get("error_message"),
+    }
+
+
+def _evaluate_llm_judge_single_impl(
+    db, record_id, immediate_eval_id, project_id, task_id,
+    annotation_id, user_id, field_name, metric_type, prediction,
+    reference, metric_params, organization_id,
+    judge_run_id: Optional[str] = None,
+    evaluation_config_id: Optional[str] = None,
+    org_billing_authorized: bool = False,
+):
+    """Run generic LLM judge evaluation for a single sample.
+
+    Args:
+        judge_run_id: EvaluationJudgeRun id this row belongs to (migration 042).
+            Optional for backwards compatibility with any caller that hasn't
+            been updated; passing None leaves the column NULL until the
+            judge_run_id NOT NULL migration lands.
+        evaluation_config_id: Issue #111 / migration 057 — the evaluation
+            config id this row belongs to, persisted discretely so
+            downstream readers don't parse ``field_name``. Optional for
+            backward compatibility; older callers leave it NULL.
+    """
+    from evaluation.orchestration import held_on_submit
+    from ml_evaluation.judge_notes import judge_notes_enabled
+    from models import TaskEvaluation
+
+    params = metric_params or {}
+    submit_config = {
+        "id": evaluation_config_id,
+        "metric": metric_type,
+        "metric_parameters": params,
+    }
+    llm_judge, provider = build_immediate_judge(
+        db,
+        metric_type=metric_type,
+        params=params,
+        user_id=user_id,
+        organization_id=organization_id,
+        project_id=project_id,
+        org_billing_authorized=org_billing_authorized,
     )
 
     if not llm_judge.ai_service:

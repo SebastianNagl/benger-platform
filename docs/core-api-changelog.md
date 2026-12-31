@@ -3817,3 +3817,23 @@ event loop.
   `grade_scale_drift` and `recompute_grade_scale` skip replayed grades
   (the other grades of the row are still planned) and report
   `replays_skipped`.
+- 2.142: what an overlay judge with several calls per answer needs from the
+  platform (the rubric overlay's two-pass judge on a solution graph). New
+  worker module `ml_evaluation.judge_calls`: `judge_for` (a judge from an
+  inline judge's `compute` settings), `structured_call` (one strict-JSON
+  call with the judge's model, sampling settings, rate-limit and timeout
+  retries, one doubled budget after a cut-off answer and one more attempt
+  after an answer that is no JSON object), `binary_sheet_judgment` (today's
+  binary requirement judge on a sheet given as its checklist spec and text,
+  on a copy of the judge), `quote_verifier` (the evidence check over one
+  answer) and `CallLedger` (every call of a judgment with role, usage, cost
+  and outcome; its `call_metadata` sums them for the row). Inline judges
+  (`evaluation/inline_judges.py`) may provide `aggregate(results, *,
+  requested)`: the platform then runs `compute` `metric_parameters.aggregated_runs`
+  times (1 to 5) on the same answer, concurrently and each in a copy of the
+  caller's context, passes `run_index` to a `compute` that takes it, and
+  stores one row from the aggregate, in the bulk cells and on submit alike
+  (`evaluation.judge_evaluator.evaluate_inline_judge_single`, which also
+  builds the judge through the extracted `build_immediate_judge`); a judge
+  without `aggregate` keeps one call and its own `evaluate_single`. A cost
+  profile (`judge_cost_profiles`) of such a judge covers all its calls.

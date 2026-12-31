@@ -165,12 +165,32 @@ rule.
 A grading of a sheet that carries a graph records the revision it was graded
 with as `details.graph_revision_id`, next to `details.rubric_id`.
 
+## Grading on the graph
+
+The two-pass judge on the graph (a route declaration, then the binary
+requirement judge on the resolved route) is the rubric overlay's: it plugs
+in as an inline judge (`evaluation/inline_judges.py`) that reads the sheet's
+current graph. The platform gives it what the calls need and runs it
+several times per answer:
+
+- `ml_evaluation.judge_calls` holds the calls: a structured call with the
+  judge's model, settings, retries and output budget (`structured_call`),
+  today's binary requirement judge on a given sheet
+  (`binary_sheet_judgment`), the evidence check as a quote function
+  (`quote_verifier`) and a ledger that meters every call of a judgment
+  (`CallLedger`).
+- An inline judge that provides `aggregate` is run
+  `metric_parameters.aggregated_runs` times (at most five) on the same
+  answer, concurrently, and one row stores the aggregate, in the bulk cells
+  and on submit alike; each run gets its `run_index` so it can draw with its
+  own seed. Three runs, aggregated with at least two usable, give a live
+  practice grade.
+
 ## Not yet here
 
-The two-pass judge on the graph, the three-run aggregation of live practice
-grades, the application of approved penalties, the student view of a graph
-grading, the one-pass fallback on the projection per campaign, the load test
-and the replay tool build on this storage and selector and follow
-separately. The export and import of graph revisions follow too: until then
+The application of approved penalties across runs, the student view of a
+graph grading, the one-pass fallback on the projection per campaign, the
+load test and the replay tool build on this storage, the selector and the
+aggregated runs and follow separately. The export and import of graph revisions follow too: until then
 an exported sheet imports without its graph (see
 [project-migration.md](../project-migration.md)).
