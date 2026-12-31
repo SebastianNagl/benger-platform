@@ -301,7 +301,9 @@ takes, besides `mode` and `model_ids`:
   (`temperature`, `max_tokens`, `seed`, default 42), `model_configs` (per-model
   settings such as `max_tokens`, merged into the stored ones),
   `runs_per_task` (1-100) and `billing_organization_id` (the organisation
-  whose provider keys pay, one of the caller's billing options);
+  whose provider keys pay, one of the caller's billing options) and
+  `execution_mode` (`realtime`, the default, or `batch`, see
+  [llm-cost-and-batch-mode.md](features/llm-cost-and-batch-mode.md));
 * `mode` is `missing`, `all` or `single`. `all` regenerates every cell and
   cancels pending generations of the project. Every mode needs admin rights
   on the project; contributors do not start generation runs.
@@ -326,7 +328,9 @@ cells whose current grading was graded along another grading sheet than
 the task has now, or with another grading scheme than the config holds
 now; the new rows of submitted answers are drafts until a teacher
 releases them, so no grading notice announces them),
-`batch_size`, `label_config_version`, `seed` and `billing_organization_id`.
+`batch_size`, `label_config_version`, `seed`, `billing_organization_id` and
+`execution_mode` (`realtime`, the default, or `batch`, which `outdated_only`
+refuses; see [llm-cost-and-batch-mode.md](features/llm-cost-and-batch-mode.md)).
 `GET /api/evaluations/projects/{id}/outdated-gradings` says per config how
 many current gradings are outdated (`graded`, `outdated`, `reasons` with
 `sheet` and `scheme`), and `POST /api/llm-models/cost-estimate` with
