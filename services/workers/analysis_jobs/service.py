@@ -212,7 +212,10 @@ def read_frame(db, run) -> FrameRead:
     from analysis.frame import build_frame
     from analysis_jobs.coding import check_code_validations
 
+    # Plain values first: a commit expires the ORM run, and reading it again
+    # would open a transaction that then idles through the CPU work below.
     spec = run.normalized_spec
+    project_id = run.project_id
     source_counts: Dict[str, int] = {}
     check_input_projects(db, run)
     db.commit()
@@ -220,19 +223,24 @@ def read_frame(db, run) -> FrameRead:
     if any(m.get("kind") == "coder" for m in (spec.get("measures") or {}).values()):
         load_overlay_coders()
     observations = list(
-        iter_run_observations(db, run.project_id, spec["inputs"], source_counts, with_text=with_text)
+        iter_run_observations(db, project_id, spec["inputs"], source_counts, with_text=with_text)
     )
-    lookup_tables, resolved_lookups = load_lookup_tables(db, run.project_id, spec.get("lookups") or [])
-    judge_values, judge_stats = load_judge_values(db, run.project_id, judges)
+    lookup_tables, resolved_lookups = load_lookup_tables(db, project_id, spec.get("lookups") or [])
+    judge_values, judge_stats = load_judge_values(db, project_id, judges)
+    # The reads are done: end the transaction so it does not idle (the worker
+    # connection kills one idle in a transaction for over 60 s) while the
+    # frame is built, the fits run and the frame is uploaded.
+    db.commit()
     t_read = time.perf_counter()
     built = build_frame(
         observations,
         spec,
         lookup_tables=lookup_tables,
-        home_project=run.project_id,
+        home_project=project_id,
         codes=CodeInputs(judge_values=judge_values, judge_stats=judge_stats, coders=coder_registry),
     )
-    codes = check_code_validations(db, run.project_id, spec, built.codes)
+    codes = check_code_validations(db, project_id, spec, built.codes)
+    db.commit()
     return FrameRead(built, codes, source_counts, resolved_lookups, t_read)
 
 
@@ -245,13 +253,16 @@ def _execute(db, run, storage) -> Dict[str, Any]:
 
     t0 = time.perf_counter()
     spec = run.normalized_spec
+    # Read before read_frame commits (which expires the run): touching the run
+    # again during the fits would reopen a transaction.
+    run_id, spec_hash = run.id, run.spec_hash
     read = read_frame(db, run)
     built, codes, source_counts, resolved_lookups = read.built, read.codes, read.source_counts, read.resolved_lookups
     t_read = read.t_read
     frame = built.frame
     frame_hash = built.hash
     parquet = to_parquet(
-        frame, metadata={"benger.spec_hash": run.spec_hash, "benger.analysis_run": run.id}
+        frame, metadata={"benger.spec_hash": spec_hash, "benger.analysis_run": run_id}
     )
     t_frame = time.perf_counter()
     result = run_spec(frame, spec)
@@ -262,10 +273,10 @@ def _execute(db, run, storage) -> Dict[str, Any]:
         from storage.object_storage import object_storage as storage
     stored = storage.upload_file(
         parquet,
-        filename=f"frame-{run.id}.parquet",
+        filename=f"frame-{run_id}.parquet",
         file_type="analysis",
         content_type=PARQUET_TYPE,
-        metadata={"analysis_run": run.id, "frame_hash": frame_hash},
+        metadata={"analysis_run": run_id, "frame_hash": frame_hash},
     )
     t_store = time.perf_counter()
 
