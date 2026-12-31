@@ -322,6 +322,12 @@ def _create_tables():
                 "last_synced_source VARCHAR(16)",
                 "ALTER TABLE lti_grade_syncs ADD COLUMN IF NOT EXISTS "
                 "last_checked_at TIMESTAMP WITH TIME ZONE",
+                "ALTER TABLE lti_grade_syncs ADD COLUMN IF NOT EXISTS "
+                "claimed_at TIMESTAMP WITH TIME ZONE",
+                "ALTER TABLE lti_grade_syncs ADD COLUMN IF NOT EXISTS "
+                "attempt_at TIMESTAMP WITH TIME ZONE",
+                "ALTER TABLE lti_grade_syncs ADD COLUMN IF NOT EXISTS "
+                "attempt_hash TEXT",
                 "ALTER TABLE project_organizations ADD COLUMN IF NOT EXISTS "
                 "attached_via VARCHAR(16) NOT NULL DEFAULT 'manual' "
                 "CONSTRAINT ck_project_organizations_attached_via "

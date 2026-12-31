@@ -1721,6 +1721,14 @@ class LtiGradeSync(Base):
     # successful push carried (the AI grade comes from immediate runs).
     last_synced_source = Column(String(16), nullable=True)
     last_checked_at = Column(DateTime(timezone=True), nullable=True)
+    # Claim lease for the grade push: set when a worker takes the row, so a
+    # second worker skips it until the lease runs out.
+    claimed_at = Column(DateTime(timezone=True), nullable=True)
+    # The AGS timestamp of the last send attempt, reused on a resend so a
+    # retry after an unknown outcome is an idempotent re-post, and the hash
+    # of the payload that attempt carried.
+    attempt_at = Column(DateTime(timezone=True), nullable=True)
+    attempt_hash = Column(Text, nullable=True)
     source_task_evaluation_id = Column(
         String, ForeignKey("task_evaluations.id", ondelete="SET NULL"), nullable=True
     )

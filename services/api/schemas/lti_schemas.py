@@ -248,6 +248,9 @@ class LtiGradeSyncRead(BaseModel):
     last_synced_hash: Optional[str] = None
     last_synced_source: Optional[str] = None
     last_checked_at: Optional[datetime] = None
+    claimed_at: Optional[datetime] = None
+    attempt_at: Optional[datetime] = None
+    attempt_hash: Optional[str] = None
     source_task_evaluation_id: Optional[str] = None
     last_error: Optional[str] = None
     created_at: Optional[datetime] = None
