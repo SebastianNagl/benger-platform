@@ -289,7 +289,7 @@ async def _live_dashboard_counts_async(db: AsyncSession, project_ids):
     projects without a project_summaries row yet.
 
     Mirrors the per-project predicates in
-    aggregate_summaries._compute_project_summary so the values match what
+    aggregate_summaries._compute_project_summaries so the values match what
     the refresh will write - critically, generations counts only Generation
     rows with parse_status="success", not raw ResponseGeneration rows.
     """
