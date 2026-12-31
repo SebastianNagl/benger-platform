@@ -172,6 +172,15 @@ class _EntryFields(BaseModel):
     output_cost_per_million: Optional[float] = Field(
         None, ge=0, description="USD per million output tokens"
     )
+    pricing: Optional[Dict[str, Any]] = Field(
+        None,
+        description=(
+            "Prices beside the base ones, as in the YAML: "
+            "`cached_input_cost_per_million`, `cache_write_cost_per_million`, "
+            "`long_context` (`threshold_tokens`, `input_multiplier`, "
+            "`output_multiplier`), `source`, `retrieved`"
+        ),
+    )
     default_config: Optional[Dict[str, Any]] = Field(
         None, description="As in the YAML, e.g. `reasoning_config` for a thinking control"
     )
@@ -214,6 +223,7 @@ class CatalogModelUpdate(BaseModel):
     is_active: Optional[bool] = None
     input_cost_per_million: Optional[float] = Field(None, ge=0)
     output_cost_per_million: Optional[float] = Field(None, ge=0)
+    pricing: Optional[Dict[str, Any]] = None
     default_config: Optional[Dict[str, Any]] = None
     constraints: Optional[Dict[str, Any]] = None
     recommended_parameters: Optional[Dict[str, Any]] = None

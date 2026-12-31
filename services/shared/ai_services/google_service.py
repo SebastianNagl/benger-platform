@@ -26,7 +26,8 @@ from .base_service import (
 from .request_capture import record_request
 from . import tool_calls
 from .reasoning import google_thoughts, with_reasoning_tokens
-from .provider_capabilities import calculate_cost
+from .provider_capabilities import usage_cost
+from .usage_tokens import with_cache_tokens
 from .response_validator import ResponseValidator
 from .sdk_stream import read_stream
 
@@ -176,6 +177,24 @@ def _merged_response(chunks: List[Any]) -> Any:
     )
 
 
+def _usage(response: Any, input_tokens: int, output_tokens: int, total_tokens: int) -> Dict[str, int]:
+    """The normalized usage of a Gemini answer: the three counts, plus the
+    thinking tokens and the implicit-cache reads the API reports in
+    ``usage_metadata`` (``reasoning``, ``usage_tokens``)."""
+    raw = getattr(response, "usage_metadata", None)
+    return with_cache_tokens(
+        with_reasoning_tokens(
+            {
+                "prompt_tokens": input_tokens,
+                "completion_tokens": output_tokens,
+                "total_tokens": total_tokens,
+            },
+            raw,
+        ),
+        raw,
+    )
+
+
 def _thinking_config(thinking_budget: int) -> "types.ThinkingConfig":
     """ThinkingConfig for a thinking-capable Gemini model.
 
@@ -193,6 +212,7 @@ def _thinking_config(thinking_budget: int) -> "types.ThinkingConfig":
 
 
 class GoogleService(BaseAIService):
+    COST_PROVIDER = "google"
     SUPPORTS_ATTACHMENTS = True
     SUPPORTS_TOOL_CALLS = True
     """Service for handling Google Gemini API interactions using the new google.genai SDK"""
@@ -542,10 +562,11 @@ class GoogleService(BaseAIService):
             output_tokens = int(response_length / 4)
             total_tokens = input_tokens + output_tokens
 
-        # Phase 6.6 (#9): cost from llm_models.yaml (single source of
-        # truth) instead of a hardcoded $7/1M-tokens estimate that
-        # ignores Gemini's input/output pricing asymmetry.
-        cost_usd = calculate_cost("google", model_name, input_tokens, output_tokens) or 0.0
+        usage = _usage(response, input_tokens, output_tokens, total_tokens)
+        # Cost from llm_models.yaml (single source of truth): the thinking
+        # tokens bill as output and the implicit-cache reads at the cached
+        # price.
+        cost_usd = usage_cost("google", model_name, usage) or 0.0
 
         logger.info(f"🤖 Gemini Generation: {model_name}")
         logger.info(
@@ -559,14 +580,7 @@ class GoogleService(BaseAIService):
             return self._create_response_dict(
                 content="",
                 model=model_name,
-                usage=with_reasoning_tokens(
-                    {
-                        "prompt_tokens": input_tokens,
-                        "completion_tokens": output_tokens,
-                        "total_tokens": total_tokens,
-                    },
-                    getattr(response, "usage_metadata", None),
-                ),
+                usage=usage,
                 metadata={
                     "provider": "Google",
                     # The limit the empty answer may have run into: thinking
@@ -595,14 +609,7 @@ class GoogleService(BaseAIService):
         return self._create_response_dict(
             content=response_text,
             model=model_name,
-            usage=with_reasoning_tokens(
-                {
-                    "prompt_tokens": input_tokens,
-                    "completion_tokens": output_tokens,
-                    "total_tokens": total_tokens,
-                },
-                getattr(response, "usage_metadata", None),
-            ),
+            usage=usage,
             metadata={
                 "temperature": temperature,
                 "max_tokens": max_tokens,
@@ -818,8 +825,9 @@ class GoogleService(BaseAIService):
             output_tokens = int(response_length / 4)
             total_tokens = input_tokens + output_tokens
 
-        # Phase 6.6 (#9): cost from llm_models.yaml.
-        cost_usd = calculate_cost("google", model_name, input_tokens, output_tokens) or 0.0
+        usage = _usage(response, input_tokens, output_tokens, total_tokens)
+        # Cost from llm_models.yaml, priced like generate().
+        cost_usd = usage_cost("google", model_name, usage) or 0.0
 
         logger.info(f"🤖 Gemini Structured Generation: {model_name}")
         logger.info(
@@ -876,14 +884,7 @@ class GoogleService(BaseAIService):
         return self._create_response_dict(
             content=content,
             model=model_name,
-            usage=with_reasoning_tokens(
-                {
-                    "prompt_tokens": input_tokens,
-                    "completion_tokens": output_tokens,
-                    "total_tokens": total_tokens,
-                },
-                getattr(response, "usage_metadata", None),
-            ),
+            usage=usage,
             metadata=result_metadata,
             success=True,
             reasoning=reasoning,

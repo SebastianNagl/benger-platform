@@ -54,7 +54,17 @@ CALL_METADATA_KEYS = (
     "billed_user_id",
     "billed_organization_id",
     "reasoning_effort",
+    # What the call cost at the catalog's prices (prompt-cache reads and
+    # writes and the Batch API discount included) and how it ran
+    # ("batch" through a provider's Batch API).
+    "cost_usd",
+    "execution_mode",
 )
+
+#: Prompt-cache token counts of a call's usage (``ai_services.usage_tokens``)
+#: a grading records beside the three token counts when the call reported
+#: them.
+CACHE_USAGE_KEYS = ("cached_input_tokens", "cache_write_input_tokens")
 
 
 #: The call metadata keys a judge row also stores as columns, with the
@@ -94,8 +104,9 @@ def scrub_control_chars(obj: Any) -> Any:
 
 def call_metadata(response: Dict[str, Any]) -> Dict[str, Any]:
     """The token counts (``input_tokens``, ``output_tokens``,
-    ``total_tokens`` from ``response["usage"]``) and the
-    :data:`CALL_METADATA_KEYS` present in ``response["metadata"]``."""
+    ``total_tokens`` from ``response["usage"]``, plus the
+    :data:`CACHE_USAGE_KEYS` it reports) and the :data:`CALL_METADATA_KEYS`
+    present in ``response["metadata"]``."""
     meta = response.get("metadata") or {}
     usage = response.get("usage") or {}
     out: Dict[str, Any] = {
@@ -103,6 +114,9 @@ def call_metadata(response: Dict[str, Any]) -> Dict[str, Any]:
         "output_tokens": usage.get("completion_tokens"),
         "total_tokens": usage.get("total_tokens"),
     }
+    for key in CACHE_USAGE_KEYS:
+        if key in usage:
+            out[key] = usage[key]
     for key in CALL_METADATA_KEYS:
         if key in meta:
             out[key] = meta[key]

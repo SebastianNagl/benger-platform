@@ -50,9 +50,24 @@ class TemperatureCapability:
 
 @dataclass
 class ModelCost:
-    """Cost per million tokens for a model."""
+    """Cost per million tokens for a model (the catalog's prices).
+
+    ``cached_input`` and ``cache_write`` are the prices of input tokens read
+    from and written to the provider's prompt cache (``pricing`` in
+    llm_models.yaml); ``None`` bills them as plain input, which is what a
+    provider without a cache price charges. Above
+    ``long_context_threshold_tokens`` input tokens (cached ones included)
+    the provider bills the whole request at the long-context rates: every
+    input price times ``long_context_input_multiplier`` and the output price
+    times ``long_context_output_multiplier``.
+    """
     input: float  # USD per million input tokens
     output: float  # USD per million output tokens
+    cached_input: Optional[float] = None  # USD per million cache-read tokens
+    cache_write: Optional[float] = None  # USD per million cache-write tokens
+    long_context_threshold_tokens: Optional[int] = None
+    long_context_input_multiplier: float = 1.0
+    long_context_output_multiplier: float = 1.0
 
 
 # Provider capabilities registry
@@ -377,9 +392,24 @@ def _runtime_entry(model_id: Any) -> Optional[Dict[str, Any]]:
 def _cost_of_entry(entry: Dict[str, Any]) -> Optional["ModelCost"]:
     if entry.get("input_cost_per_million") is None or entry.get("output_cost_per_million") is None:
         return None
+    pricing = entry.get("pricing") if isinstance(entry.get("pricing"), dict) else {}
+    long_context = (
+        pricing.get("long_context") if isinstance(pricing.get("long_context"), dict) else {}
+    )
+
+    def _price(key: str) -> Optional[float]:
+        value = pricing.get(key)
+        return float(value) if value is not None else None
+
+    threshold = long_context.get("threshold_tokens")
     return ModelCost(
         input=float(entry["input_cost_per_million"]),
         output=float(entry["output_cost_per_million"]),
+        cached_input=_price("cached_input_cost_per_million"),
+        cache_write=_price("cache_write_cost_per_million"),
+        long_context_threshold_tokens=int(threshold) if threshold is not None else None,
+        long_context_input_multiplier=float(long_context.get("input_multiplier", 1.0)),
+        long_context_output_multiplier=float(long_context.get("output_multiplier", 1.0)),
     )
 
 
@@ -732,20 +762,42 @@ def get_provider_from_model(model_id: str) -> str:
     return "openai"
 
 
+#: What a provider's Batch API charges relative to its synchronous API, on
+#: every token type (cache reads and writes included). OpenAI: "50% cost
+#: discount compared to synchronous APIs"
+#: (https://developers.openai.com/api/docs/guides/batch); Anthropic: "All
+#: usage is charged at 50 percent of the standard API prices", and cache
+#: multipliers stack with it
+#: (https://platform.claude.com/docs/en/about-claude/pricing), both read
+#: 2026-12-31.
+BATCH_COST_MULTIPLIER: Dict[str, float] = {"openai": 0.5, "anthropic": 0.5}
+
+
 def calculate_cost(
     provider: str,
     model_name: str,
     input_tokens: int,
-    output_tokens: int
+    output_tokens: int,
+    *,
+    cached_input_tokens: int = 0,
+    cache_write_input_tokens: int = 0,
+    batch: bool = False,
 ) -> Optional[float]:
     """
-    Calculate the cost for a generation.
+    Calculate the cost of one provider call from the catalog's prices.
 
     Args:
         provider: Provider name
         model_name: Model name
-        input_tokens: Number of input tokens
-        output_tokens: Number of output tokens
+        input_tokens: All input tokens of the call, the ones read from or
+            written to the prompt cache included
+        output_tokens: Output tokens billed, reasoning included
+        cached_input_tokens: Input tokens read from the prompt cache,
+            billed at the model's cached-input price
+        cache_write_input_tokens: Input tokens written to the prompt cache,
+            billed at the model's cache-write price
+        batch: The call ran through the provider's Batch API, billed at
+            :data:`BATCH_COST_MULTIPLIER` of the synchronous prices
 
     Returns:
         Cost in USD or None if cost info not available
@@ -754,10 +806,57 @@ def calculate_cost(
     if not model_cost:
         return None
 
-    input_cost = (input_tokens / 1_000_000) * model_cost.input
-    output_cost = (output_tokens / 1_000_000) * model_cost.output
+    cached = max(int(cached_input_tokens or 0), 0)
+    written = max(int(cache_write_input_tokens or 0), 0)
+    total_input = max(int(input_tokens or 0), cached + written)
+    uncached = total_input - cached - written
 
-    return input_cost + output_cost
+    input_rate = model_cost.input
+    cached_rate = model_cost.cached_input if model_cost.cached_input is not None else input_rate
+    write_rate = model_cost.cache_write if model_cost.cache_write is not None else input_rate
+    output_rate = model_cost.output
+    threshold = model_cost.long_context_threshold_tokens
+    if threshold is not None and total_input > threshold:
+        input_multiplier = model_cost.long_context_input_multiplier
+        input_rate *= input_multiplier
+        cached_rate *= input_multiplier
+        write_rate *= input_multiplier
+        output_rate *= model_cost.long_context_output_multiplier
+
+    cost = (
+        uncached * input_rate
+        + cached * cached_rate
+        + written * write_rate
+        + max(int(output_tokens or 0), 0) * output_rate
+    ) / 1_000_000
+    if batch:
+        cost *= BATCH_COST_MULTIPLIER.get(provider.lower(), 1.0)
+    return cost
+
+
+def usage_cost(
+    provider: str, model_name: str, usage: Optional[Dict[str, Any]], *, batch: bool = False
+) -> Optional[float]:
+    """:func:`calculate_cost` of a call's normalized usage (the ``usage``
+    dict every provider service returns): ``prompt_tokens`` as the input,
+    the output the call generated against ``max_tokens``
+    (``base_service.effective_output_tokens``, so Gemini's thinking tokens,
+    billed as output but left out of its ``completion_tokens``, count), and
+    the prompt-cache counts of ``usage_tokens``. ``None`` when the catalog
+    has no price for the model."""
+    from .base_service import effective_output_tokens
+    from .usage_tokens import CACHE_WRITE_INPUT_KEY, CACHED_INPUT_KEY
+
+    usage = usage if isinstance(usage, dict) else {}
+    return calculate_cost(
+        provider,
+        model_name,
+        usage.get("prompt_tokens") or 0,
+        effective_output_tokens(usage) or 0,
+        cached_input_tokens=usage.get(CACHED_INPUT_KEY) or 0,
+        cache_write_input_tokens=usage.get(CACHE_WRITE_INPUT_KEY) or 0,
+        batch=batch,
+    )
 
 
 def get_provider_summary(provider: str) -> Optional[Dict[str, Any]]:

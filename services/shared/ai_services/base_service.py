@@ -717,6 +717,12 @@ class BaseAIService(ABC):
     Provides common functionality and interface for all AI services.
     """
 
+    #: Provider key (``provider_capabilities``) whose catalog prices
+    #: ``_create_response_dict`` uses for an answer the service did not price
+    #: itself (``metadata.cost_usd``); ``None`` leaves such answers unpriced
+    #: (custom models price themselves from their own row).
+    COST_PROVIDER: Optional[str] = None
+
     #: Whether ``generate`` takes ``tools`` for a tool-calling turn (see
     #: ``tool_calls``). A provider service that sets it maps the tools, the
     #: tool choice and the tool turns of ``continuation`` onto its API and
@@ -906,6 +912,22 @@ class BaseAIService(ABC):
         # the output that used up ``max_tokens`` under a normal stop
         # (``derive_truncated`` with the call's usage and limit).
         metadata = response.get("metadata")
+        # A provider service that prices nothing itself gets the catalog's
+        # price of the call, so every answer records what it cost.
+        if (
+            success
+            and self.COST_PROVIDER
+            and isinstance(metadata, dict)
+            and "cost_usd" not in metadata
+        ):
+            from .provider_capabilities import usage_cost
+
+            metadata["cost_usd"] = usage_cost(
+                self.COST_PROVIDER,
+                model,
+                usage,
+                batch=metadata.get("execution_mode") == "batch",
+            ) or 0.0
         if (
             isinstance(metadata, dict)
             and not metadata.get("truncated")

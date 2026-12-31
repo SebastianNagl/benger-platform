@@ -32,14 +32,15 @@ from .call_deadline import (
     remaining_seconds,
 )
 from .provider_capabilities import (
-    calculate_cost,
     model_reasoning_config,
     model_supports_seed,
+    usage_cost,
 )
 from .request_capture import record_request
 from . import tool_calls
 from .reasoning import chat_completion_reasoning, with_reasoning_tokens
 from .response_validator import ResponseValidator
+from .usage_tokens import with_cache_tokens
 
 
 
@@ -187,6 +188,7 @@ def async_retry_with_exponential_backoff(
 
 
 class DeepInfraService(BaseAIService):
+    COST_PROVIDER = "deepinfra"
     """Service for handling DeepInfra API interactions"""
 
     SUPPORTS_TOOL_CALLS = True
@@ -430,12 +432,21 @@ class DeepInfraService(BaseAIService):
         output_tokens = usage.get("completion_tokens", 0)
         total_tokens = usage.get("total_tokens", input_tokens + output_tokens)
 
-        # Phase 6.6 (#9): cost from llm_models.yaml — DeepInfra
-        # hosts ~25 distinct model families with very different
-        # pricing (DeepSeek-V3 vs Llama-4 vs GLM-5 vs Kimi). The
-        # old hardcoded Llama-tier estimate misreported by 2-10x
-        # for most rows.
-        cost_usd = calculate_cost("deepinfra", model_name, input_tokens, output_tokens) or 0.0
+        usage_counts = with_cache_tokens(
+            with_reasoning_tokens(
+                {
+                    "prompt_tokens": input_tokens,
+                    "completion_tokens": output_tokens,
+                    "total_tokens": total_tokens,
+                },
+                usage,
+            ),
+            usage,
+        )
+        # Cost from llm_models.yaml: DeepInfra hosts many model families
+        # with very different prices, and bills the prefix it serves from
+        # its automatic prompt cache at the model's cached-input price.
+        cost_usd = usage_cost("deepinfra", model_name, usage_counts) or 0.0
 
         logger.info(f"🤖 DeepInfra Generation: {model_name}")
         logger.info(f"📊 Tokens: {input_tokens} input + {output_tokens} output = {total_tokens}")
@@ -449,14 +460,7 @@ class DeepInfraService(BaseAIService):
         return self._create_response_dict(
             content=response_text,
             model=model_name,
-            usage=with_reasoning_tokens(
-                {
-                    "prompt_tokens": input_tokens,
-                    "completion_tokens": output_tokens,
-                    "total_tokens": total_tokens,
-                },
-                usage,
-            ),
+            usage=usage_counts,
             metadata={
                 "temperature": temperature,
                 "max_tokens": max_tokens,

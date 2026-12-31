@@ -10,6 +10,14 @@ models:
     is_active: true
     input_cost_per_million: 8.0
     output_cost_per_million: 40.0
+    pricing:
+      cached_input_cost_per_million: 0.4
+      long_context:
+        threshold_tokens: 272000
+        input_multiplier: 2.0
+        output_multiplier: 1.5
+      source: https://developers.openai.com/api/docs/pricing
+      retrieved: '2026-12-31'
     default_config:
       reasoning_config:
         parameter: reasoning_effort
@@ -29,7 +37,7 @@ models:
         default: 32000
       unsupported_params: [top_p, presence_penalty, frequency_penalty, logprobs, top_logprobs, logit_bias]
       reproducibility_impact: CRITICAL
-      benchmark_notes: Run multiple iterations (n>=5) and report variance. Results cannot be deterministic. Prompts >272K tokens bill at 2x input / 1.5x output for the full request - flat cost map under-reports long-context runs.
+      benchmark_notes: Run multiple iterations (n>=5) and report variance. Results cannot be deterministic. Prompts >272K tokens bill at 2x input / 1.5x output for the full request.
       seed:
         supported: false
     recommended_parameters:
@@ -50,6 +58,14 @@ models:
     is_active: true
     input_cost_per_million: 2.0
     output_cost_per_million: 10.0
+    pricing:
+      cached_input_cost_per_million: 0.1
+      long_context:
+        threshold_tokens: 272000
+        input_multiplier: 2.0
+        output_multiplier: 1.5
+      source: https://developers.openai.com/api/docs/pricing
+      retrieved: '2026-12-31'
     default_config:
       reasoning_config:
         parameter: reasoning_effort
@@ -68,7 +84,7 @@ models:
         default: 32000
       unsupported_params: [top_p, presence_penalty, frequency_penalty, logprobs, top_logprobs, logit_bias]
       reproducibility_impact: CRITICAL
-      benchmark_notes: Run multiple iterations (n>=5) and report variance. Results cannot be deterministic. Prompts >272K tokens bill at 2x input / 1.5x output for the full request - flat cost map under-reports long-context runs.
+      benchmark_notes: Run multiple iterations (n>=5) and report variance. Results cannot be deterministic. Prompts >272K tokens bill at 2x input / 1.5x output for the full request.
       seed:
         supported: false
     recommended_parameters:
@@ -89,6 +105,14 @@ models:
     is_active: true
     input_cost_per_million: 10.0
     output_cost_per_million: 50.0
+    pricing:
+      cached_input_cost_per_million: 1.0
+      long_context:
+        threshold_tokens: 272000
+        input_multiplier: 2.0
+        output_multiplier: 1.5
+      source: https://developers.openai.com/api/docs/pricing
+      retrieved: '2026-12-31'
     default_config:
       reasoning_config:
         parameter: reasoning_effort
@@ -108,7 +132,7 @@ models:
         default: 32000
       unsupported_params: [top_p, presence_penalty, frequency_penalty, logprobs, top_logprobs, logit_bias]
       reproducibility_impact: CRITICAL
-      benchmark_notes: Run multiple iterations (n>=5) and report variance. Results cannot be deterministic. Prompts >272K tokens bill at 2x input / 1.5x output for the full request - flat cost map under-reports long-context runs.
+      benchmark_notes: Run multiple iterations (n>=5) and report variance. Results cannot be deterministic. Prompts >272K tokens bill at 2x input / 1.5x output for the full request.
       seed:
         supported: false
     recommended_parameters:
@@ -129,6 +153,14 @@ models:
     is_active: true
     input_cost_per_million: 2.0
     output_cost_per_million: 10.0
+    pricing:
+      cached_input_cost_per_million: 0.1
+      long_context:
+        threshold_tokens: 272000
+        input_multiplier: 2.0
+        output_multiplier: 1.5
+      source: https://developers.openai.com/api/docs/pricing
+      retrieved: '2026-12-31'
     default_config:
       reasoning_config:
         parameter: reasoning_effort
@@ -146,7 +178,7 @@ models:
         default: 32000
       unsupported_params: [top_p, presence_penalty, frequency_penalty, logprobs, top_logprobs, logit_bias]
       reproducibility_impact: CRITICAL
-      benchmark_notes: Run multiple iterations (n>=5) and report variance. Results cannot be deterministic. Prompts >272K tokens bill at 2x input / 1.5x output for the full request - flat cost map under-reports long-context runs.
+      benchmark_notes: Run multiple iterations (n>=5) and report variance. Results cannot be deterministic. Prompts >272K tokens bill at 2x input / 1.5x output for the full request.
       seed:
         supported: false
     recommended_parameters:
@@ -167,6 +199,14 @@ models:
     is_active: true
     input_cost_per_million: 2.0
     output_cost_per_million: 10.0
+    pricing:
+      cached_input_cost_per_million: 0.2
+      long_context:
+        threshold_tokens: 272000
+        input_multiplier: 2.0
+        output_multiplier: 1.5
+      source: https://developers.openai.com/api/docs/pricing
+      retrieved: '2026-12-31'
     default_config:
       reasoning_config:
         parameter: reasoning_effort
@@ -184,7 +224,7 @@ models:
         default: 32000
       unsupported_params: [top_p, presence_penalty, frequency_penalty, logprobs, top_logprobs, logit_bias]
       reproducibility_impact: CRITICAL
-      benchmark_notes: Run multiple iterations (n>=5) and report variance. Results cannot be deterministic. Prompts >272K tokens bill at 2x input / 1.5x output for the full request - flat cost map under-reports long-context runs.
+      benchmark_notes: Run multiple iterations (n>=5) and report variance. Results cannot be deterministic. Prompts >272K tokens bill at 2x input / 1.5x output for the full request.
       seed:
         supported: false
     recommended_parameters:
@@ -205,6 +245,14 @@ models:
     is_active: true
     input_cost_per_million: 1.0
     output_cost_per_million: 5.0
+    pricing:
+      cached_input_cost_per_million: 0.05
+      long_context:
+        threshold_tokens: 272000
+        input_multiplier: 2.0
+        output_multiplier: 1.5
+      source: https://developers.openai.com/api/docs/pricing
+      retrieved: '2026-12-31'
     default_config:
       reasoning_config:
         parameter: reasoning_effort
@@ -224,7 +272,7 @@ models:
         default: 32000
       unsupported_params: [top_p, presence_penalty, frequency_penalty, logprobs, top_logprobs, logit_bias]
       reproducibility_impact: CRITICAL
-      benchmark_notes: Run multiple iterations (n>=5) and report variance. Results cannot be deterministic. Prompts >272K tokens bill at 2x input / 1.5x output for the full request - flat cost map under-reports long-context runs.
+      benchmark_notes: Run multiple iterations (n>=5) and report variance. Results cannot be deterministic. Prompts >272K tokens bill at 2x input / 1.5x output for the full request.
       seed:
         supported: false
     recommended_parameters:
@@ -245,6 +293,14 @@ models:
     is_active: true
     input_cost_per_million: 0.1
     output_cost_per_million: 0.5
+    pricing:
+      cached_input_cost_per_million: 0.01
+      long_context:
+        threshold_tokens: 272000
+        input_multiplier: 2.0
+        output_multiplier: 1.5
+      source: https://developers.openai.com/api/docs/pricing
+      retrieved: '2026-12-31'
     default_config:
       reasoning_config:
         parameter: reasoning_effort
@@ -262,7 +318,7 @@ models:
         default: 32000
       unsupported_params: [top_p, presence_penalty, frequency_penalty, logprobs, top_logprobs, logit_bias]
       reproducibility_impact: CRITICAL
-      benchmark_notes: Run multiple iterations (n>=5) and report variance. Results cannot be deterministic. Prompts >272K tokens bill at 2x input / 1.5x output for the full request - flat cost map under-reports long-context runs.
+      benchmark_notes: Run multiple iterations (n>=5) and report variance. Results cannot be deterministic. Prompts >272K tokens bill at 2x input / 1.5x output for the full request.
       seed:
         supported: false
     recommended_parameters:
@@ -285,6 +341,14 @@ models:
     # checked 2026-12-04).
     input_cost_per_million: 5.0
     output_cost_per_million: 30.0
+    pricing:
+      cached_input_cost_per_million: 0.5
+      long_context:
+        threshold_tokens: 272000
+        input_multiplier: 2.0
+        output_multiplier: 1.5
+      source: https://developers.openai.com/api/docs/pricing
+      retrieved: '2026-12-31'
     constraints:
       temperature:
         supported: false
@@ -294,7 +358,7 @@ models:
         default: 8000
       unsupported_params: [top_p, presence_penalty, frequency_penalty, logprobs, top_logprobs, logit_bias]
       reproducibility_impact: CRITICAL
-      benchmark_notes: Run multiple iterations (n>=5) and report variance. Results cannot be deterministic. Prompts >272K tokens bill at 2x input / 1.5x output — flat cost map under-reports long-context runs.
+      benchmark_notes: Run multiple iterations (n>=5) and report variance. Results cannot be deterministic. Prompts >272K tokens bill at 2x input / 1.5x output.
       seed:
         supported: false
     recommended_parameters:
@@ -314,6 +378,14 @@ models:
     is_active: true
     input_cost_per_million: 2.0
     output_cost_per_million: 12.0
+    pricing:
+      cached_input_cost_per_million: 0.2
+      long_context:
+        threshold_tokens: 272000
+        input_multiplier: 2.0
+        output_multiplier: 1.5
+      source: https://developers.openai.com/api/docs/pricing
+      retrieved: '2026-12-31'
     constraints:
       temperature:
         supported: false
@@ -343,6 +415,14 @@ models:
     is_active: true
     input_cost_per_million: 0.2
     output_cost_per_million: 1.2
+    pricing:
+      cached_input_cost_per_million: 0.02
+      long_context:
+        threshold_tokens: 272000
+        input_multiplier: 2.0
+        output_multiplier: 1.5
+      source: https://developers.openai.com/api/docs/pricing
+      retrieved: '2026-12-31'
     constraints:
       temperature:
         supported: false
@@ -372,6 +452,13 @@ models:
     is_active: true
     input_cost_per_million: 30.0
     output_cost_per_million: 180.0
+    pricing:
+      long_context:
+        threshold_tokens: 272000
+        input_multiplier: 2.0
+        output_multiplier: 1.5
+      source: https://developers.openai.com/api/docs/pricing
+      retrieved: '2026-12-31'
     default_config:
       reasoning_config:
         parameter: reasoning_effort
@@ -418,6 +505,14 @@ models:
     is_active: true
     input_cost_per_million: 5.0
     output_cost_per_million: 30.0
+    pricing:
+      cached_input_cost_per_million: 0.5
+      long_context:
+        threshold_tokens: 272000
+        input_multiplier: 2.0
+        output_multiplier: 1.5
+      source: https://developers.openai.com/api/docs/pricing
+      retrieved: '2026-12-31'
     constraints:
       temperature:
         supported: false
@@ -447,6 +542,10 @@ models:
     is_active: false
     input_cost_per_million: 1.25
     output_cost_per_million: 10.0
+    pricing:
+      cached_input_cost_per_million: 0.125
+      source: https://developers.openai.com/api/docs/models/gpt-5
+      retrieved: '2026-12-31'
     constraints:
       temperature:
         supported: false
@@ -476,6 +575,13 @@ models:
     is_active: true
     input_cost_per_million: 30.0
     output_cost_per_million: 180.0
+    pricing:
+      long_context:
+        threshold_tokens: 272000
+        input_multiplier: 2.0
+        output_multiplier: 1.5
+      source: https://developers.openai.com/api/docs/pricing
+      retrieved: '2026-12-31'
     default_config:
       reasoning_config:
         parameter: reasoning_effort
@@ -518,6 +624,14 @@ models:
     is_active: true
     input_cost_per_million: 2.5
     output_cost_per_million: 15.0
+    pricing:
+      cached_input_cost_per_million: 0.25
+      long_context:
+        threshold_tokens: 272000
+        input_multiplier: 2.0
+        output_multiplier: 1.5
+      source: https://developers.openai.com/api/docs/pricing
+      retrieved: '2026-12-31'
     constraints:
       temperature:
         supported: false
@@ -547,6 +661,10 @@ models:
     is_active: true
     input_cost_per_million: 0.75
     output_cost_per_million: 4.5
+    pricing:
+      cached_input_cost_per_million: 0.075
+      source: https://developers.openai.com/api/docs/pricing
+      retrieved: '2026-12-31'
     constraints:
       temperature:
         supported: false
@@ -576,6 +694,10 @@ models:
     is_active: true
     input_cost_per_million: 0.2
     output_cost_per_million: 1.25
+    pricing:
+      cached_input_cost_per_million: 0.02
+      source: https://developers.openai.com/api/docs/pricing
+      retrieved: '2026-12-31'
     constraints:
       temperature:
         supported: false
@@ -605,6 +727,10 @@ models:
     is_active: true
     input_cost_per_million: 1.75
     output_cost_per_million: 14.0
+    pricing:
+      cached_input_cost_per_million: 0.175
+      source: https://developers.openai.com/api/docs/pricing
+      retrieved: '2026-12-31'
     constraints:
       temperature:
         supported: false
@@ -634,6 +760,10 @@ models:
     is_active: true
     input_cost_per_million: 1.25
     output_cost_per_million: 10.0
+    pricing:
+      cached_input_cost_per_million: 0.125
+      source: https://developers.openai.com/api/docs/pricing
+      retrieved: '2026-12-31'
     constraints:
       temperature:
         supported: false
@@ -663,6 +793,10 @@ models:
     is_active: false
     input_cost_per_million: 0.25
     output_cost_per_million: 2.0
+    pricing:
+      cached_input_cost_per_million: 0.025
+      source: https://developers.openai.com/api/docs/models/gpt-5-mini
+      retrieved: '2026-12-31'
     constraints:
       temperature:
         supported: false
@@ -692,6 +826,10 @@ models:
     is_active: false
     input_cost_per_million: 0.05
     output_cost_per_million: 0.4
+    pricing:
+      cached_input_cost_per_million: 0.005
+      source: https://developers.openai.com/api/docs/models/gpt-5-nano
+      retrieved: '2026-12-31'
     constraints:
       temperature:
         supported: false
@@ -721,6 +859,10 @@ models:
     is_active: true
     input_cost_per_million: 2.0
     output_cost_per_million: 8.0
+    pricing:
+      cached_input_cost_per_million: 0.5
+      source: https://developers.openai.com/api/docs/pricing
+      retrieved: '2026-12-31'
     recommended_parameters:
       default:
         max_tokens: 4000
@@ -741,6 +883,10 @@ models:
     is_active: true
     input_cost_per_million: 0.4
     output_cost_per_million: 1.6
+    pricing:
+      cached_input_cost_per_million: 0.1
+      source: https://developers.openai.com/api/docs/pricing
+      retrieved: '2026-12-31'
     recommended_parameters:
       default:
         max_tokens: 4000
@@ -761,6 +907,10 @@ models:
     is_active: false
     input_cost_per_million: 0.1
     output_cost_per_million: 0.4
+    pricing:
+      cached_input_cost_per_million: 0.025
+      source: https://developers.openai.com/api/docs/models/gpt-4.1-nano
+      retrieved: '2026-12-31'
     recommended_parameters:
       default:
         max_tokens: 4000
@@ -815,6 +965,10 @@ models:
     is_active: false
     input_cost_per_million: 2.0
     output_cost_per_million: 8.0
+    pricing:
+      cached_input_cost_per_million: 0.5
+      source: https://developers.openai.com/api/docs/models/o3
+      retrieved: '2026-12-31'
     default_config:
       reasoning_config:
         parameter: reasoning_effort
@@ -849,6 +1003,10 @@ models:
     is_active: false
     input_cost_per_million: 1.1
     output_cost_per_million: 4.4
+    pricing:
+      cached_input_cost_per_million: 0.275
+      source: https://developers.openai.com/api/docs/models/o4-mini
+      retrieved: '2026-12-31'
     default_config:
       reasoning_config:
         parameter: reasoning_effort
@@ -883,6 +1041,10 @@ models:
     is_active: false
     input_cost_per_million: 1.1
     output_cost_per_million: 4.4
+    pricing:
+      cached_input_cost_per_million: 0.55
+      source: https://developers.openai.com/api/docs/models/o3-mini
+      retrieved: '2026-12-31'
     default_config:
       reasoning_config:
         parameter: reasoning_effort
@@ -917,6 +1079,10 @@ models:
     is_active: false
     input_cost_per_million: 15.0
     output_cost_per_million: 60.0
+    pricing:
+      cached_input_cost_per_million: 7.5
+      source: https://developers.openai.com/api/docs/models/o1
+      retrieved: '2026-12-31'
     default_config:
       reasoning_config:
         parameter: reasoning_effort
@@ -944,6 +1110,10 @@ models:
     is_active: true
     input_cost_per_million: 2.5
     output_cost_per_million: 10.0
+    pricing:
+      cached_input_cost_per_million: 1.25
+      source: https://developers.openai.com/api/docs/pricing
+      retrieved: '2026-12-31'
     recommended_parameters:
       default:
         max_tokens: 4000
@@ -964,6 +1134,10 @@ models:
     is_active: true
     input_cost_per_million: 0.15
     output_cost_per_million: 0.6
+    pricing:
+      cached_input_cost_per_million: 0.075
+      source: https://developers.openai.com/api/docs/pricing
+      retrieved: '2026-12-31'
     recommended_parameters:
       default:
         max_tokens: 4000
@@ -1004,6 +1178,11 @@ models:
     is_active: true
     input_cost_per_million: 8.0
     output_cost_per_million: 40.0
+    pricing:
+      cached_input_cost_per_million: 0.2
+      cache_write_cost_per_million: 10.0
+      source: https://platform.claude.com/docs/en/about-claude/pricing
+      retrieved: '2026-12-31'
     constraints:
       # Same request surface as Fable 5.1 (model page): omit temperature/
       # top_p/top_k (non-default values return HTTP 400), adaptive thinking
@@ -1041,6 +1220,11 @@ models:
     is_active: true
     input_cost_per_million: 4.0
     output_cost_per_million: 20.0
+    pricing:
+      cached_input_cost_per_million: 0.2
+      cache_write_cost_per_million: 5.0
+      source: https://platform.claude.com/docs/en/about-claude/pricing
+      retrieved: '2026-12-31'
     constraints:
       # Claude 4.7+ request surface: HTTP 400 on any non-default
       # temperature/top_p/top_k; adaptive thinking only, depth set by
@@ -1069,6 +1253,11 @@ models:
     is_active: true
     input_cost_per_million: 2.0
     output_cost_per_million: 10.0
+    pricing:
+      cached_input_cost_per_million: 0.1
+      cache_write_cost_per_million: 2.5
+      source: https://platform.claude.com/docs/en/about-claude/pricing
+      retrieved: '2026-12-31'
     constraints:
       # Claude 4.7+ request surface: HTTP 400 on any non-default
       # temperature/top_p/top_k; adaptive thinking only, depth set by
@@ -1099,6 +1288,15 @@ models:
     # at $0.50 / $2.50 for the whole request (pricing page).
     input_cost_per_million: 0.1
     output_cost_per_million: 0.5
+    pricing:
+      cached_input_cost_per_million: 0.01
+      cache_write_cost_per_million: 0.125
+      long_context:
+        threshold_tokens: 100000
+        input_multiplier: 5.0
+        output_multiplier: 5.0
+      source: https://platform.claude.com/docs/en/about-claude/pricing
+      retrieved: '2026-12-31'
     constraints:
       # Claude 4.7+ request surface (model page): omit temperature/top_p/
       # top_k; adaptive thinking on by default, depth set by `effort` (API
@@ -1110,7 +1308,7 @@ models:
       unsupported_params: [top_p, top_k]
       max_tokens:
         default: 16000
-      benchmark_notes: Adaptive thinking runs by default; reasoning tokens count against max_tokens. Prompts over 100K tokens bill at $0.50 / $2.50 per 1M tokens for the full request - flat cost map under-reports long-context runs. Uses the newer tokenizer, about 30% more tokens than Haiku 4.5 for the same text.
+      benchmark_notes: Adaptive thinking runs by default; reasoning tokens count against max_tokens. Prompts over 100K tokens bill at $0.50 / $2.50 per 1M tokens for the full request. Uses the newer tokenizer, about 30% more tokens than Haiku 4.5 for the same text.
     recommended_parameters:
       default:
         max_tokens: 16000
@@ -1127,6 +1325,11 @@ models:
     is_active: true
     input_cost_per_million: 10.0
     output_cost_per_million: 50.0
+    pricing:
+      cached_input_cost_per_million: 0.25
+      cache_write_cost_per_million: 12.5
+      source: https://platform.claude.com/docs/en/about-claude/pricing
+      retrieved: '2026-12-31'
     constraints:
       # Same rejection surface as Fable 5: any non-default temperature/top_p/
       # top_k returns HTTP 400, thinking is ALWAYS ON (adaptive) and the
@@ -1166,6 +1369,11 @@ models:
     is_active: true
     input_cost_per_million: 10.0
     output_cost_per_million: 50.0
+    pricing:
+      cached_input_cost_per_million: 1.0
+      cache_write_cost_per_million: 12.5
+      source: https://platform.claude.com/docs/en/about-claude/pricing
+      retrieved: '2026-12-31'
     constraints:
       # Fable 5 rejects any non-default temperature/top_p/top_k with HTTP 400
       # (same surface as Opus 4.7/4.8). Thinking is ALWAYS ON (adaptive) —
@@ -1202,6 +1410,11 @@ models:
     is_active: true
     input_cost_per_million: 5.0
     output_cost_per_million: 25.0
+    pricing:
+      cached_input_cost_per_million: 0.5
+      cache_write_cost_per_million: 6.25
+      source: https://platform.claude.com/docs/en/about-claude/pricing
+      retrieved: '2026-12-31'
     constraints:
       # Claude 5 family request surface (same as Fable 5): HTTP 400 on any
       # non-default temperature/top_p/top_k; adaptive thinking only.
@@ -1233,6 +1446,11 @@ models:
     # 2026-09-01 increase to $3/$15 (pricing page, verified 2026-10-07).
     input_cost_per_million: 2.0
     output_cost_per_million: 10.0
+    pricing:
+      cached_input_cost_per_million: 0.2
+      cache_write_cost_per_million: 2.5
+      source: https://platform.claude.com/docs/en/about-claude/pricing
+      retrieved: '2026-12-31'
     constraints:
       # Sonnet 5 aligns with the Opus 4.7/4.8 surface: HTTP 400 on any
       # non-default temperature/top_p/top_k; budget_tokens removed; adaptive
@@ -1263,6 +1481,11 @@ models:
     is_active: true
     input_cost_per_million: 5.0
     output_cost_per_million: 25.0
+    pricing:
+      cached_input_cost_per_million: 0.5
+      cache_write_cost_per_million: 6.25
+      source: https://platform.claude.com/docs/en/about-claude/pricing
+      retrieved: '2026-12-31'
     constraints:
       # Same request surface as Opus 4.7: HTTP 400 on any non-default
       # temperature/top_p/top_k; adaptive thinking only (budget_tokens 400s).
@@ -1290,6 +1513,11 @@ models:
     is_active: true
     input_cost_per_million: 5.0
     output_cost_per_million: 25.0
+    pricing:
+      cached_input_cost_per_million: 0.5
+      cache_write_cost_per_million: 6.25
+      source: https://platform.claude.com/docs/en/about-claude/pricing
+      retrieved: '2026-12-31'
     constraints:
       # Anthropic Opus 4.7 returns HTTP 400 if temperature, top_p, or top_k is
       # set to any non-default value. The safest path is to omit these
@@ -1322,6 +1550,11 @@ models:
     is_active: true
     input_cost_per_million: 5.0
     output_cost_per_million: 25.0
+    pricing:
+      cached_input_cost_per_million: 0.5
+      cache_write_cost_per_million: 6.25
+      source: https://platform.claude.com/docs/en/about-claude/pricing
+      retrieved: '2026-12-31'
     default_config:
       reasoning_config:
         parameter: thinking_budget
@@ -1358,6 +1591,11 @@ models:
     is_active: true
     input_cost_per_million: 3.0
     output_cost_per_million: 15.0
+    pricing:
+      cached_input_cost_per_million: 0.3
+      cache_write_cost_per_million: 3.75
+      source: https://platform.claude.com/docs/en/about-claude/pricing
+      retrieved: '2026-12-31'
     default_config:
       reasoning_config:
         parameter: thinking_budget
@@ -1394,6 +1632,11 @@ models:
     is_active: true
     input_cost_per_million: 5.0
     output_cost_per_million: 25.0
+    pricing:
+      cached_input_cost_per_million: 0.5
+      cache_write_cost_per_million: 6.25
+      source: https://platform.claude.com/docs/en/about-claude/pricing
+      retrieved: '2026-12-31'
     default_config:
       reasoning_config:
         parameter: thinking_budget
@@ -1430,6 +1673,11 @@ models:
     is_active: false
     input_cost_per_million: 3.0
     output_cost_per_million: 15.0
+    pricing:
+      cached_input_cost_per_million: 0.3
+      cache_write_cost_per_million: 3.75
+      source: https://platform.claude.com/docs/en/about-claude/pricing
+      retrieved: '2026-12-31'
     default_config:
       reasoning_config:
         parameter: thinking_budget
@@ -1466,6 +1714,11 @@ models:
     is_active: true
     input_cost_per_million: 1.0
     output_cost_per_million: 5.0
+    pricing:
+      cached_input_cost_per_million: 0.1
+      cache_write_cost_per_million: 1.25
+      source: https://platform.claude.com/docs/en/about-claude/pricing
+      retrieved: '2026-12-31'
     recommended_parameters:
       default:
         max_tokens: 4000
@@ -1486,6 +1739,11 @@ models:
     is_active: false
     input_cost_per_million: 15.0
     output_cost_per_million: 75.0
+    pricing:
+      cached_input_cost_per_million: 1.5
+      cache_write_cost_per_million: 18.75
+      source: https://platform.claude.com/docs/en/about-claude/pricing
+      retrieved: '2026-12-31'
     default_config:
       reasoning_config:
         parameter: thinking_budget
@@ -1528,6 +1786,11 @@ models:
     is_active: false
     input_cost_per_million: 15.0
     output_cost_per_million: 75.0
+    pricing:
+      cached_input_cost_per_million: 1.5
+      cache_write_cost_per_million: 18.75
+      source: https://platform.claude.com/docs/en/about-claude/pricing
+      retrieved: '2026-12-31'
     default_config:
       reasoning_config:
         parameter: thinking_budget
@@ -1564,6 +1827,11 @@ models:
     is_active: false
     input_cost_per_million: 3.0
     output_cost_per_million: 15.0
+    pricing:
+      cached_input_cost_per_million: 0.3
+      cache_write_cost_per_million: 3.75
+      source: https://platform.claude.com/docs/en/about-claude/pricing
+      retrieved: '2026-12-31'
     default_config:
       reasoning_config:
         parameter: thinking_budget
@@ -1642,6 +1910,10 @@ models:
     # 2026-12-01 (changelog and pricing page, checked 2026-12-04).
     input_cost_per_million: 4.0
     output_cost_per_million: 20.0
+    pricing:
+      cached_input_cost_per_million: 0.2
+      source: https://aistudio.google.com/docs/pricing
+      retrieved: '2026-12-31'
     constraints:
       # Gemini 4 (model page and migration notes): thinking is set by
       # thinking_level (low, medium, high; API default medium), not by a
@@ -1673,6 +1945,10 @@ models:
     is_active: true
     input_cost_per_million: 3.0
     output_cost_per_million: 15.0
+    pricing:
+      cached_input_cost_per_million: 0.15
+      source: https://aistudio.google.com/docs/pricing
+      retrieved: '2026-12-31'
     constraints:
       # Gemini 4 (model page and migration notes): thinking is set by
       # thinking_level (low, medium, high, xhigh; API default high), not by a
@@ -1737,6 +2013,10 @@ models:
     is_active: true
     input_cost_per_million: 1.5
     output_cost_per_million: 7.5
+    pricing:
+      cached_input_cost_per_million: 0.075
+      source: https://aistudio.google.com/docs/pricing
+      retrieved: '2026-12-31'
     constraints:
       # Gemini 4 (model page and migration notes): thinking is set by
       # thinking_level (low, medium, high, xhigh; API default high), not by a
@@ -1768,6 +2048,14 @@ models:
     is_active: true
     input_cost_per_million: 2.0
     output_cost_per_million: 12.0
+    pricing:
+      cached_input_cost_per_million: 0.2
+      long_context:
+        threshold_tokens: 200000
+        input_multiplier: 2.0
+        output_multiplier: 1.5
+      source: https://aistudio.google.com/docs/pricing
+      retrieved: '2026-12-31'
     default_config:
       reasoning_config:
         parameter: thinking_budget
@@ -1797,6 +2085,10 @@ models:
     # Promotional pricing through 2026-12-31; reverts to 1.5 / 7.5 after.
     input_cost_per_million: 0.75
     output_cost_per_million: 3.75
+    pricing:
+      cached_input_cost_per_million: 0.075
+      source: https://aistudio.google.com/docs/pricing
+      retrieved: '2026-12-31'
     default_config:
       reasoning_config:
         parameter: thinking_budget
@@ -1854,6 +2146,10 @@ models:
     is_active: true
     input_cost_per_million: 0.75
     output_cost_per_million: 3.75
+    pricing:
+      cached_input_cost_per_million: 0.075
+      source: https://aistudio.google.com/docs/pricing
+      retrieved: '2026-12-31'
     default_config:
       reasoning_config:
         parameter: thinking_budget
@@ -1913,6 +2209,10 @@ models:
     is_active: true
     input_cost_per_million: 0.3
     output_cost_per_million: 2.5
+    pricing:
+      cached_input_cost_per_million: 0.03
+      source: https://aistudio.google.com/docs/pricing
+      retrieved: '2026-12-31'
     default_config:
       reasoning_config:
         parameter: thinking_budget
@@ -1941,6 +2241,10 @@ models:
     is_active: true
     input_cost_per_million: 0.5
     output_cost_per_million: 3.0
+    pricing:
+      cached_input_cost_per_million: 0.05
+      source: https://aistudio.google.com/docs/pricing
+      retrieved: '2026-12-31'
     default_config:
       reasoning_config:
         parameter: thinking_budget
@@ -1969,6 +2273,10 @@ models:
     is_active: true
     input_cost_per_million: 0.25
     output_cost_per_million: 1.5
+    pricing:
+      cached_input_cost_per_million: 0.025
+      source: https://aistudio.google.com/docs/pricing
+      retrieved: '2026-12-31'
     recommended_parameters:
       default:
         max_tokens: 8000
@@ -2084,6 +2392,10 @@ models:
     is_active: true
     input_cost_per_million: 0.1
     output_cost_per_million: 0.4
+    pricing:
+      cached_input_cost_per_million: 0.01
+      source: https://aistudio.google.com/docs/pricing
+      retrieved: '2026-12-31'
     recommended_parameters:
       default:
         max_tokens: 4000
@@ -2114,6 +2426,10 @@ models:
     is_active: true
     input_cost_per_million: 0.2
     output_cost_per_million: 0.6
+    pricing:
+      cached_input_cost_per_million: 0.0029
+      source: https://deepinfra.com/deepseek-ai/DeepSeek-V4.1-Flash-1017
+      retrieved: '2026-12-31'
     recommended_parameters:
       default:
         max_tokens: 8000
@@ -2134,6 +2450,10 @@ models:
     is_active: true
     input_cost_per_million: 0.2
     output_cost_per_million: 0.6
+    pricing:
+      cached_input_cost_per_million: 0.0042
+      source: https://deepinfra.com/deepseek-ai/DeepSeek-V4.1-Flash
+      retrieved: '2026-12-31'
     recommended_parameters:
       default:
         max_tokens: 8000
@@ -2154,6 +2474,10 @@ models:
     is_active: true
     input_cost_per_million: 1.3
     output_cost_per_million: 2.6
+    pricing:
+      cached_input_cost_per_million: 0.1
+      source: https://deepinfra.com/deepseek-ai/DeepSeek-V4-Pro-0813
+      retrieved: '2026-12-31'
     recommended_parameters:
       default:
         max_tokens: 8000
@@ -2174,6 +2498,10 @@ models:
     is_active: true
     input_cost_per_million: 1.3
     output_cost_per_million: 2.6
+    pricing:
+      cached_input_cost_per_million: 0.1
+      source: https://deepinfra.com/deepseek-ai/DeepSeek-V4-Pro
+      retrieved: '2026-12-31'
     recommended_parameters:
       default:
         max_tokens: 8000
@@ -2194,6 +2522,10 @@ models:
     is_active: true
     input_cost_per_million: 0.06
     output_cost_per_million: 0.18
+    pricing:
+      cached_input_cost_per_million: 0.015
+      source: https://deepinfra.com/deepseek-ai/DeepSeek-V4-Flash-0731
+      retrieved: '2026-12-31'
     recommended_parameters:
       default:
         max_tokens: 8000
@@ -2214,6 +2546,10 @@ models:
     is_active: true
     input_cost_per_million: 0.09
     output_cost_per_million: 0.18
+    pricing:
+      cached_input_cost_per_million: 0.018
+      source: https://deepinfra.com/deepseek-ai/DeepSeek-V4-Flash
+      retrieved: '2026-12-31'
     recommended_parameters:
       default:
         max_tokens: 8000
@@ -2234,6 +2570,10 @@ models:
     is_active: true
     input_cost_per_million: 0.26
     output_cost_per_million: 0.38
+    pricing:
+      cached_input_cost_per_million: 0.13
+      source: https://deepinfra.com/deepseek-ai/DeepSeek-V3.2
+      retrieved: '2026-12-31'
     recommended_parameters:
       default:
         max_tokens: 8000
@@ -2254,6 +2594,10 @@ models:
     is_active: true
     input_cost_per_million: 0.25
     output_cost_per_million: 0.95
+    pricing:
+      cached_input_cost_per_million: 0.13
+      source: https://deepinfra.com/deepseek-ai/DeepSeek-V3.1
+      retrieved: '2026-12-31'
     constraints:
       temperature:
         supported: true
@@ -2284,6 +2628,10 @@ models:
     is_active: true
     input_cost_per_million: 0.5
     output_cost_per_million: 2.15
+    pricing:
+      cached_input_cost_per_million: 0.35
+      source: https://deepinfra.com/deepseek-ai/DeepSeek-R1-0528
+      retrieved: '2026-12-31'
     constraints:
       temperature:
         supported: true
@@ -2333,6 +2681,10 @@ models:
     is_active: true
     input_cost_per_million: 1.413
     output_cost_per_million: 4.24
+    pricing:
+      cached_input_cost_per_million: 0.071
+      source: https://deepinfra.com/Qwen/Qwen4-Max
+      retrieved: '2026-12-31'
     recommended_parameters:
       default:
         max_tokens: 8000
@@ -2353,6 +2705,10 @@ models:
     is_active: true
     input_cost_per_million: 0.06
     output_cost_per_million: 0.36
+    pricing:
+      cached_input_cost_per_million: 0.003
+      source: https://deepinfra.com/Qwen/Qwen4-35B-A3B
+      retrieved: '2026-12-31'
     # No reasoning knob is declared: the model card controls thinking through
     # chat_template_kwargs.reasoning_effort (xhigh, high, low, off; default
     # high), and how DeepInfra maps a reasoning_effort field for this model
@@ -2381,6 +2737,10 @@ models:
     is_active: true
     input_cost_per_million: 1.65
     output_cost_per_million: 4.951
+    pricing:
+      cached_input_cost_per_million: 0.206
+      source: https://deepinfra.com/Qwen/Qwen3.8-Max
+      retrieved: '2026-12-31'
     recommended_parameters:
       default:
         max_tokens: 8000
@@ -2401,6 +2761,10 @@ models:
     is_active: true
     input_cost_per_million: 0.113
     output_cost_per_million: 0.382
+    pricing:
+      cached_input_cost_per_million: 0.0141
+      source: https://deepinfra.com/Qwen/Qwen3.8-Flash
+      retrieved: '2026-12-31'
     recommended_parameters:
       default:
         max_tokens: 8000
@@ -2421,6 +2785,10 @@ models:
     is_active: true
     input_cost_per_million: 0.2
     output_cost_per_million: 2.5
+    pricing:
+      cached_input_cost_per_million: 0.0375
+      source: https://deepinfra.com/Qwen/Qwen3.8-27B
+      retrieved: '2026-12-31'
     default_config:
       reasoning_config:
         # Experiment panel knob (variant_experiments flag, core 2.75).
@@ -2450,6 +2818,10 @@ models:
     is_active: true
     input_cost_per_million: 2.5
     output_cost_per_million: 7.5
+    pricing:
+      cached_input_cost_per_million: 0.5
+      source: https://deepinfra.com/Qwen/Qwen3.7-Max
+      retrieved: '2026-12-31'
     recommended_parameters:
       default:
         max_tokens: 8000
@@ -2490,6 +2862,10 @@ models:
     is_active: true
     input_cost_per_million: 0.1
     output_cost_per_million: 0.95
+    pricing:
+      cached_input_cost_per_million: 0.1
+      source: https://deepinfra.com/Qwen/Qwen3.6-35B-A3B
+      retrieved: '2026-12-31'
     recommended_parameters:
       default:
         max_tokens: 8000
@@ -2510,6 +2886,10 @@ models:
     is_active: true
     input_cost_per_million: 0.45
     output_cost_per_million: 3.0
+    pricing:
+      cached_input_cost_per_million: 0.22
+      source: https://deepinfra.com/Qwen/Qwen3.5-397B-A17B
+      retrieved: '2026-12-31'
     recommended_parameters:
       default:
         max_tokens: 8000
@@ -2662,6 +3042,10 @@ models:
     is_active: true
     input_cost_per_million: 0.3
     output_cost_per_million: 1.0
+    pricing:
+      cached_input_cost_per_million: 0.1
+      source: https://deepinfra.com/Qwen/Qwen3-Coder-480B-A35B-Instruct-Turbo
+      retrieved: '2026-12-31'
     recommended_parameters:
       default:
         max_tokens: 8000
@@ -2748,6 +3132,10 @@ models:
     is_active: true
     input_cost_per_million: 2.0
     output_cost_per_million: 10.0
+    pricing:
+      cached_input_cost_per_million: 0.2
+      source: https://deepinfra.com/moonshotai/Kimi-K3.1-Pro
+      retrieved: '2026-12-31'
     default_config:
       # https://huggingface.co/moonshotai/Kimi-K3.1-Pro#5-model-usage
       # Explicit high avoids the provider default of max reasoning.
@@ -2780,6 +3168,10 @@ models:
     is_active: true
     input_cost_per_million: 2.85
     output_cost_per_million: 14.25
+    pricing:
+      cached_input_cost_per_million: 0.285
+      source: https://deepinfra.com/moonshotai/Kimi-K3
+      retrieved: '2026-12-31'
     default_config:
       # https://huggingface.co/moonshotai/Kimi-K3#6-model-usage
       # Explicit high avoids the provider default of max reasoning.
@@ -2835,6 +3227,10 @@ models:
     is_active: true
     input_cost_per_million: 0.75
     output_cost_per_million: 3.5
+    pricing:
+      cached_input_cost_per_million: 0.15
+      source: https://deepinfra.com/moonshotai/Kimi-K2.6
+      retrieved: '2026-12-31'
     constraints:
       seed:
         supported: false  # Kimi backend (Phase 6.6 #7).
@@ -2906,6 +3302,10 @@ models:
     is_active: true
     input_cost_per_million: 0.9
     output_cost_per_million: 4.0
+    pricing:
+      cached_input_cost_per_million: 0.125
+      source: https://deepinfra.com/zai-org/GLM-5.3
+      retrieved: '2026-12-31'
     recommended_parameters:
       default:
         max_tokens: 8000
@@ -2926,6 +3326,10 @@ models:
     is_active: true
     input_cost_per_million: 0.15
     output_cost_per_million: 0.5
+    pricing:
+      cached_input_cost_per_million: 0.03
+      source: https://deepinfra.com/zai-org/GLM-5.3-Flash
+      retrieved: '2026-12-31'
     recommended_parameters:
       default:
         max_tokens: 8000
@@ -2946,6 +3350,10 @@ models:
     is_active: true
     input_cost_per_million: 0.75
     output_cost_per_million: 2.4
+    pricing:
+      cached_input_cost_per_million: 0.105
+      source: https://deepinfra.com/zai-org/GLM-5.2
+      retrieved: '2026-12-31'
     recommended_parameters:
       default:
         max_tokens: 8000
@@ -3006,6 +3414,10 @@ models:
     is_active: true
     input_cost_per_million: 0.4
     output_cost_per_million: 1.75
+    pricing:
+      cached_input_cost_per_million: 0.08
+      source: https://deepinfra.com/zai-org/GLM-4.7
+      retrieved: '2026-12-31'
     recommended_parameters:
       default:
         max_tokens: 8000
@@ -3046,6 +3458,10 @@ models:
     is_active: true
     input_cost_per_million: 0.28
     output_cost_per_million: 1.1
+    pricing:
+      cached_input_cost_per_million: 0.056
+      source: https://deepinfra.com/MiniMaxAI/MiniMax-M3
+      retrieved: '2026-12-31'
     constraints:
       seed:
         supported: false  # MiniMax backend (Phase 6.6 #7).
@@ -3140,6 +3556,10 @@ models:
     is_active: true
     input_cost_per_million: 0.43
     output_cost_per_million: 0.87
+    pricing:
+      cached_input_cost_per_million: 0.003
+      source: https://deepinfra.com/XiaomiMiMo/MiMo-V2.6-Pro
+      retrieved: '2026-12-31'
     recommended_parameters:
       default:
         max_tokens: 8000
@@ -3160,6 +3580,10 @@ models:
     is_active: true
     input_cost_per_million: 0.14
     output_cost_per_million: 0.28
+    pricing:
+      cached_input_cost_per_million: 0.003
+      source: https://deepinfra.com/XiaomiMiMo/MiMo-V2.6-Flash
+      retrieved: '2026-12-31'
     recommended_parameters:
       default:
         max_tokens: 8000
@@ -3180,6 +3604,10 @@ models:
     is_active: true
     input_cost_per_million: 0.834
     output_cost_per_million: 2.501
+    pricing:
+      cached_input_cost_per_million: 0.042
+      source: https://deepinfra.com/tencent/Hy4
+      retrieved: '2026-12-31'
     recommended_parameters:
       default:
         max_tokens: 8000
@@ -3200,6 +3628,10 @@ models:
     is_active: true
     input_cost_per_million: 0.07
     output_cost_per_million: 0.281
+    pricing:
+      cached_input_cost_per_million: 0.003
+      source: https://deepinfra.com/tencent/Hy4-flash
+      retrieved: '2026-12-31'
     recommended_parameters:
       default:
         max_tokens: 8000
@@ -3220,6 +3652,10 @@ models:
     is_active: true
     input_cost_per_million: 0.3
     output_cost_per_million: 1.0
+    pricing:
+      cached_input_cost_per_million: 0.03
+      source: https://deepinfra.com/thinkingmachines/Inkling-2-Small
+      retrieved: '2026-12-31'
     recommended_parameters:
       default:
         max_tokens: 8000
@@ -3240,6 +3676,10 @@ models:
     is_active: true
     input_cost_per_million: 0.075
     output_cost_per_million: 0.3
+    pricing:
+      cached_input_cost_per_million: 0.015
+      source: https://deepinfra.com/thinkingmachines/Inkling-2-Mini
+      retrieved: '2026-12-31'
     recommended_parameters:
       default:
         max_tokens: 8000
@@ -3353,6 +3793,10 @@ models:
     is_active: true
     input_cost_per_million: 0.15
     output_cost_per_million: 0.5
+    pricing:
+      cached_input_cost_per_million: 0.02
+      source: https://deepinfra.com/nvidia/NVIDIA-Nemotron-3.5-Super-VL
+      retrieved: '2026-12-31'
     recommended_parameters:
       default:
         max_tokens: 8000
@@ -3373,6 +3817,10 @@ models:
     is_active: true
     input_cost_per_million: 0.06
     output_cost_per_million: 0.16
+    pricing:
+      cached_input_cost_per_million: 0.03
+      source: https://deepinfra.com/nvidia/NVIDIA-Nemotron-3.5-Lightning
+      retrieved: '2026-12-31'
     default_config:
       reasoning_config:
         # Experiment panel knob (variant_experiments flag, core 2.75).
@@ -3402,6 +3850,10 @@ models:
     is_active: true
     input_cost_per_million: 0.5
     output_cost_per_million: 2.2
+    pricing:
+      cached_input_cost_per_million: 0.1
+      source: https://deepinfra.com/nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B
+      retrieved: '2026-12-31'
     recommended_parameters:
       default:
         max_tokens: 8000
@@ -3482,6 +3934,10 @@ models:
     is_active: true
     input_cost_per_million: 0.09
     output_cost_per_million: 0.34
+    pricing:
+      cached_input_cost_per_million: 0.05
+      source: https://deepinfra.com/google/gemma-4-31B-it-turbo
+      retrieved: '2026-12-31'
     recommended_parameters:
       default:
         max_tokens: 8000
@@ -3591,6 +4047,10 @@ models:
     is_active: true
     input_cost_per_million: 0.037
     output_cost_per_million: 0.17
+    pricing:
+      cached_input_cost_per_million: 0.019
+      source: https://deepinfra.com/openai/gpt-oss-120b
+      retrieved: '2026-12-31'
     recommended_parameters:
       default:
         max_tokens: 8000
@@ -3611,6 +4071,10 @@ models:
     is_active: true
     input_cost_per_million: 0.03
     output_cost_per_million: 0.14
+    pricing:
+      cached_input_cost_per_million: 0.015
+      source: https://deepinfra.com/openai/gpt-oss-20b
+      retrieved: '2026-12-31'
     default_config:
       # Experiment panel model (variant_experiments flag, core 2.75).
       feature_flag: variant_experiments

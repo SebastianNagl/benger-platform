@@ -32,6 +32,7 @@ from evaluation.inline_judges import (
 )
 from evaluation_planning import UNGRADEABLE_ERROR_TYPE
 from grading_basis import stamp_rows as stamp_grading_basis_rows
+import provider_batches
 from metric_filters import (
     graded_reference_fields,
     is_reference_free,
@@ -551,6 +552,7 @@ def evaluate_generation_cell_impl(
     *,
     regrade: bool = False,
     retry_pairs: Optional[List[List[str]]] = None,
+    batch_round: int = 0,
 ) -> Dict[str, Any]:
     """Per-(task, generation) sub-task dispatched by the eval orchestrator.
 
@@ -564,6 +566,12 @@ def evaluate_generation_cell_impl(
 
     Returns a small breadcrumb dict for the chord header; the finalizer
     doesn't consume the return value — it reads from the DB.
+
+    In a run in execution_mode ``batch`` (``provider_batches``) a judge
+    whose call waits for its provider batch job writes no row; the cell
+    returns it in ``batch_deferred_pairs``, and the sweep sends the cell
+    again with those pairs as ``retry_pairs`` once the job has ended
+    (``batch_round`` counts these executions).
     """
     # Resolve tasks-module globals at call time: keeps the import one-way
     # (tasks -> cell_evaluator, never back) and preserves test monkeypatches
@@ -621,7 +629,10 @@ def evaluate_generation_cell_impl(
 
         # Poison-cell guard: cap broker-level redeliveries via Redis
         # counter so a deterministic-OOM cell doesn't loop forever.
-        attempts = _record_cell_attempt(evaluation_id, f"gen:{generation_id}")
+        # Each batch round of the cell (execution_mode "batch") is its own
+        # execution with its own redeliveries.
+        cell_key = f"gen:{generation_id}" + (f":batch{batch_round}" if batch_round else "")
+        attempts = _record_cell_attempt(evaluation_id, cell_key)
         if attempts > _CELL_ATTEMPT_LIMIT + _task_retries(self):
             logger.error(
                 f"evaluate_generation_cell: poison cell — gen {generation_id} "
@@ -703,6 +714,9 @@ def evaluate_generation_cell_impl(
 
         # Local accumulators (returned to caller via counter bump at end).
         sample_results: List[Dict[str, Any]] = []
+        # [judge_run_id, field_key] of the judges whose call waits for its
+        # provider batch job (execution_mode "batch").
+        batch_deferred: List[List[str]] = []
         skips: List[Dict[str, Any]] = []
         local_samples_evaluated = 0
         local_samples_passed = 0
@@ -994,131 +1008,139 @@ def evaluate_generation_cell_impl(
                                     })
                                     continue
 
-                                inline_judge = resolve_inline_judge(metric)
-                                if task_rubric is not None and metric == RUBRIC_JUDGE_METRIC:
-                                    jr_evaluator.bind_task_rubric(
-                                        task_rubric,
-                                        margin_notes=_margin_notes_enabled(config.get("metric_parameters")),
-                                        **_rubric_score_unit_kwargs(config.get("metric_parameters")),
-                                    )
+                                # A run in execution_mode "batch": a judge whose call waits for
+                                # its provider batch job is left out of this execution and
+                                # graded when the sweep sends the cell again (retry_pairs).
+                                try:
+                                    with provider_batches.call_label(f"{jr_id}|{field_key}"):
+                                        inline_judge = resolve_inline_judge(metric)
+                                        if task_rubric is not None and metric == RUBRIC_JUDGE_METRIC:
+                                            jr_evaluator.bind_task_rubric(
+                                                task_rubric,
+                                                margin_notes=_margin_notes_enabled(config.get("metric_parameters")),
+                                                **_rubric_score_unit_kwargs(config.get("metric_parameters")),
+                                            )
 
-                                inline_row = {
-                                    "id": str(_gen_uuid.uuid4()),
-                                    "evaluation_id": evaluation_id,
-                                    "judge_run_id": jr_id,
-                                    "task_id": task.id,
-                                    "generation_id": gen.id,
-                                    "annotation_id": None,
-                                    "field_name": field_key,
-                                    "evaluation_config_id": config_id,
-                                    "answer_type": "text",
-                                    "ground_truth": str(ground_truth) if ground_truth else "",
-                                    "prediction": str(prediction) if prediction else "",
-                                }
-                                if inline_judge is not None:
-                                    per_judge_results.append(inline_judge_row(
-                                        inline_judge,
-                                        evaluator=jr_evaluator,
-                                        task_data=with_case_facts(task.data, facts_text),
-                                        prediction=prediction,
-                                        metric_params=config.get("metric_parameters"),
-                                        task_rubric=task_rubric,
-                                        row=inline_row,
-                                    ))
-                                    continue
-                                disabled_owner = inactive_inline_judge_owner(metric)
-                                if disabled_owner is not None:
-                                    # The judging package is off for this task:
-                                    # no generic judge call in its place.
-                                    per_judge_results.append(
-                                        feature_disabled_row(inline_row, metric, disabled_owner)
-                                    )
-                                    continue
-
-                                multidim_mode = (
-                                    metric != "llm_judge_falloesung"
-                                    and jr_evaluator.is_multidim_mode()
-                                )
-
-                                if metric == "llm_judge_falloesung":
-                                    # Inactive for the task: refuses (ExtensionInactive); refused
-                                    # by the registry or absent: not used at all.
-                                    import extension_registry
-
-                                    falloesung_bulk_fn = extension_registry.require_worker_attr(
-                                        "get_falloesung_bulk_compute_fn",
-                                        missing=(
-                                            "Metric 'llm_judge_falloesung' requires the "
-                                            "benger_extended package; it is not installed (or was refused)."
-                                        ),
-                                    )()
-                                    _falloesung_extra = _supported_extra_kwargs(
-                                        falloesung_bulk_fn,
-                                        (
-                                            ("korrekturhinweise", korrekturhinweise),
-                                            ("bearbeitervermerk", bearbeitervermerk),
-                                            ("zusatzmaterial", zusatzmaterial),
-                                        ),
-                                    )
-                                    _grade_scale_kw = _falloesung_grade_scale_kwargs(
-                                        falloesung_bulk_fn, db, project_id
-                                    )
-                                    _end_read_transaction(db)
-                                    result = falloesung_bulk_fn(
-                                        ai_service=jr_evaluator.ai_service,
-                                        judge_model=jr_evaluator.judge_model,
-                                        temperature=jr_evaluator.temperature,
-                                        max_tokens=jr_evaluator.max_tokens,
-                                        sachverhalt=facts_text,
-                                        musterloesung=eval_ground_truth,
-                                        prediction=str(prediction) if prediction else "",
-                                        thinking_budget=jr_evaluator.thinking_budget,
-                                        reasoning_effort=jr_evaluator.reasoning_effort,
-                                        **_falloesung_extra,
-                                        **_falloesung_margin_notes_kwargs(
-                                            falloesung_bulk_fn, config.get("metric_parameters")
-                                        ),
-                                        **_grade_scale_kw,
-                                    )
-                                elif multidim_mode:
-                                    # Flatten the model's per-field output
-                                    # (parsed_annotation is in label-studio
-                                    # shape) so the user's prompt can
-                                    # reference {{kurzantwort}} /
-                                    # {{begruendung}} directly without
-                                    # field_mappings.
-                                    from annotation_utils import extract_all_field_values
-                                    gen_field_outputs = (
-                                        extract_all_field_values(gen.parsed_annotation)
-                                        if getattr(gen, "parsed_annotation", None)
-                                        else {}
-                                    )
-                                    multidim_task_data = task.data
-                                    if task_rubric is not None:
-                                        # Bind the rendered rubric so the
-                                        # grading template's {bewertungsbogen}
-                                        # placeholder resolves per task.
-                                        multidim_task_data = {
-                                            **(task.data or {}),
-                                            "bewertungsbogen": _rubric_text_for(
-                                                jr_evaluator, task_rubric
-                                            ),
+                                        inline_row = {
+                                            "id": str(_gen_uuid.uuid4()),
+                                            "evaluation_id": evaluation_id,
+                                            "judge_run_id": jr_id,
+                                            "task_id": task.id,
+                                            "generation_id": gen.id,
+                                            "annotation_id": None,
+                                            "field_name": field_key,
+                                            "evaluation_config_id": config_id,
+                                            "answer_type": "text",
+                                            "ground_truth": str(ground_truth) if ground_truth else "",
+                                            "prediction": str(prediction) if prediction else "",
                                         }
-                                    result = jr_evaluator._evaluate_multidim_single_call(
-                                        context=context,
-                                        ground_truth=eval_ground_truth,
-                                        prediction=str(prediction) if prediction else "",
-                                        task_data=multidim_task_data,
-                                        field_outputs=gen_field_outputs,
-                                    )
-                                else:
-                                    result = jr_evaluator._evaluate_single_criterion(
-                                        context=context,
-                                        ground_truth=eval_ground_truth,
-                                        prediction=str(prediction) if prediction else "",
-                                        criterion=criterion,
-                                        task_data=task.data,
-                                    )
+                                        if inline_judge is not None:
+                                            per_judge_results.append(inline_judge_row(
+                                                inline_judge,
+                                                evaluator=jr_evaluator,
+                                                task_data=with_case_facts(task.data, facts_text),
+                                                prediction=prediction,
+                                                metric_params=config.get("metric_parameters"),
+                                                task_rubric=task_rubric,
+                                                row=inline_row,
+                                            ))
+                                            continue
+                                        disabled_owner = inactive_inline_judge_owner(metric)
+                                        if disabled_owner is not None:
+                                            # The judging package is off for this task:
+                                            # no generic judge call in its place.
+                                            per_judge_results.append(
+                                                feature_disabled_row(inline_row, metric, disabled_owner)
+                                            )
+                                            continue
+
+                                        multidim_mode = (
+                                            metric != "llm_judge_falloesung"
+                                            and jr_evaluator.is_multidim_mode()
+                                        )
+
+                                        if metric == "llm_judge_falloesung":
+                                            # Inactive for the task: refuses (ExtensionInactive); refused
+                                            # by the registry or absent: not used at all.
+                                            import extension_registry
+
+                                            falloesung_bulk_fn = extension_registry.require_worker_attr(
+                                                "get_falloesung_bulk_compute_fn",
+                                                missing=(
+                                                    "Metric 'llm_judge_falloesung' requires the "
+                                                    "benger_extended package; it is not installed (or was refused)."
+                                                ),
+                                            )()
+                                            _falloesung_extra = _supported_extra_kwargs(
+                                                falloesung_bulk_fn,
+                                                (
+                                                    ("korrekturhinweise", korrekturhinweise),
+                                                    ("bearbeitervermerk", bearbeitervermerk),
+                                                    ("zusatzmaterial", zusatzmaterial),
+                                                ),
+                                            )
+                                            _grade_scale_kw = _falloesung_grade_scale_kwargs(
+                                                falloesung_bulk_fn, db, project_id
+                                            )
+                                            _end_read_transaction(db)
+                                            result = falloesung_bulk_fn(
+                                                ai_service=jr_evaluator.ai_service,
+                                                judge_model=jr_evaluator.judge_model,
+                                                temperature=jr_evaluator.temperature,
+                                                max_tokens=jr_evaluator.max_tokens,
+                                                sachverhalt=facts_text,
+                                                musterloesung=eval_ground_truth,
+                                                prediction=str(prediction) if prediction else "",
+                                                thinking_budget=jr_evaluator.thinking_budget,
+                                                reasoning_effort=jr_evaluator.reasoning_effort,
+                                                **_falloesung_extra,
+                                                **_falloesung_margin_notes_kwargs(
+                                                    falloesung_bulk_fn, config.get("metric_parameters")
+                                                ),
+                                                **_grade_scale_kw,
+                                            )
+                                        elif multidim_mode:
+                                            # Flatten the model's per-field output
+                                            # (parsed_annotation is in label-studio
+                                            # shape) so the user's prompt can
+                                            # reference {{kurzantwort}} /
+                                            # {{begruendung}} directly without
+                                            # field_mappings.
+                                            from annotation_utils import extract_all_field_values
+                                            gen_field_outputs = (
+                                                extract_all_field_values(gen.parsed_annotation)
+                                                if getattr(gen, "parsed_annotation", None)
+                                                else {}
+                                            )
+                                            multidim_task_data = task.data
+                                            if task_rubric is not None:
+                                                # Bind the rendered rubric so the
+                                                # grading template's {bewertungsbogen}
+                                                # placeholder resolves per task.
+                                                multidim_task_data = {
+                                                    **(task.data or {}),
+                                                    "bewertungsbogen": _rubric_text_for(
+                                                        jr_evaluator, task_rubric
+                                                    ),
+                                                }
+                                            result = jr_evaluator._evaluate_multidim_single_call(
+                                                context=context,
+                                                ground_truth=eval_ground_truth,
+                                                prediction=str(prediction) if prediction else "",
+                                                task_data=multidim_task_data,
+                                                field_outputs=gen_field_outputs,
+                                            )
+                                        else:
+                                            result = jr_evaluator._evaluate_single_criterion(
+                                                context=context,
+                                                ground_truth=eval_ground_truth,
+                                                prediction=str(prediction) if prediction else "",
+                                                criterion=criterion,
+                                                task_data=task.data,
+                                            )
+                                except provider_batches.BatchPending:
+                                    batch_deferred.append([str(jr_id), field_key])
+                                    continue
 
                                 judge_prompts = (
                                     result.pop("_judge_prompts_used", None)
@@ -1317,7 +1339,7 @@ def evaluate_generation_cell_impl(
         # — defense against the `acks_late=True` double-bump path.
         # Every row records the grading scheme it was graded on
         # (grading_basis); a model generation's row never becomes a draft.
-        if not sample_results and _retry_pairs is None:
+        if not sample_results and _retry_pairs is None and not batch_deferred:
             sample_results.extend(_rows_for_unproduced_cell(
                 new_id=lambda: str(_gen_uuid.uuid4()),
                 evaluation_id=evaluation_id,
@@ -1383,6 +1405,7 @@ def evaluate_generation_cell_impl(
             "samples_passed": n_passed,
             "samples_failed": n_failed,
             "timed_out_pairs": _timed_out_pairs(sample_results),
+            "batch_deferred_pairs": batch_deferred,
         }
     except Exception as e:
         logger.error(

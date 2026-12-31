@@ -470,6 +470,7 @@ def run_evaluation(
             "structure_keys": request.structure_keys or [],
             "force_rerun": request.force_rerun,
             "outdated_only": request.outdated_only,
+            **({"execution_mode": "batch"} if request.execution_mode == "batch" else {}),
         }
         dispatch_hash = hashlib.sha1(
             _stdjson.dumps(dispatch_payload, sort_keys=True, default=str).encode("utf-8")
@@ -566,6 +567,9 @@ def run_evaluation(
                 # Which config of a method group is a student's official one
                 # (evaluation_methods): the worker's gap-fill rule reads it.
                 "method_answer": method_answer_sync(db, project),
+                # "batch": judge calls through the providers' Batch APIs
+                # (shared/provider_batches.py); resume and retry keep it.
+                "execution_mode": request.execution_mode,
             },
         )
 
@@ -596,6 +600,11 @@ def run_evaluation(
                     "annotator_user_ids": request.annotator_user_ids,
                     "structure_keys": request.structure_keys,
                     **({"outdated_only": True} if request.outdated_only else {}),
+                    **(
+                        {"execution_mode": "batch"}
+                        if request.execution_mode == "batch"
+                        else {}
+                    ),
                 },
             )
 

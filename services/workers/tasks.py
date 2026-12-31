@@ -1731,8 +1731,15 @@ def generate_response(
     force_rerun: bool = False,
     organization_id: str = None,
     run_index: int = 0,
+    execution_mode: str = "realtime",
 ) -> Dict[str, Any]:
+    """One trial of a generation job. ``execution_mode`` ``batch``: its
+    OpenAI and Anthropic calls go through the providers' Batch APIs
+    (``provider_batches``); the trial ends at the first call that waits for
+    its batch job and the sweep sends it again once that call has
+    answered."""
     import celery_queues
+    import provider_batches
     from generation import endpoint_slots
 
     try:
@@ -1747,7 +1754,7 @@ def generate_response(
     except endpoint_slots.EndpointBusy as busy:
         logger.debug(f"⏳ {busy}")
         raise self.retry(countdown=busy.retry_in)
-    try:
+    def _generate():
         return generate_response_impl(
             generation_id,
             project_id,
@@ -1758,6 +1765,30 @@ def generate_response(
             organization_id,
             run_index,
         )
+
+    try:
+        if not provider_batches.is_batch_mode(execution_mode):
+            return _generate()
+        redispatch = {
+            "task": "tasks.generate_response",
+            "args": [
+                generation_id, project_id, task_id, model_id, structure_key,
+                force_rerun, organization_id, run_index,
+            ],
+            "kwargs": {"execution_mode": execution_mode},
+        }
+        try:
+            with provider_batches.batch_scope(
+                "generation", generation_id, f"trial:{run_index}", redispatch
+            ):
+                return _generate()
+        except provider_batches.BatchPending:
+            return {
+                "status": "batch_pending",
+                "generation_id": generation_id,
+                "model_id": model_id,
+                "run_index": run_index,
+            }
     finally:
         if slot is not None:
             slot.release()
@@ -1823,6 +1854,7 @@ def run_evaluation(
     annotator_user_ids: Optional[List[str]] = None,
     structure_keys: Optional[List[str]] = None,
     outdated_only: bool = False,
+    execution_mode: str = "realtime",
 ) -> Dict[str, Any]:
     """
     Run evaluation based on configured field mappings.
@@ -1845,6 +1877,10 @@ def run_evaluation(
         outdated_only: A re-grade: grade only the cells whose current row
             rests on an older grading basis (``grading_basis``), and write
             the rows of submitted answers as drafts a teacher releases.
+        execution_mode: ``batch`` sends the OpenAI and Anthropic judge calls
+            of the model-generation cells through the providers' Batch APIs
+            (``provider_batches``); the cells of submitted answers always
+            grade in real time.
 
     Returns:
         Dictionary with evaluation results and statistics
@@ -2646,6 +2682,15 @@ def run_evaluation(
             # project it writes its answer rows as drafts, in an immediate
             # one they replace the visible grading (grading_basis.stamp_rows).
             regrade_kwargs = {"regrade": True} if outdated_only else {}
+            # Batch execution applies to the model-generation cells only:
+            # a submitted answer (an exam, a solver) is never graded late.
+            import provider_batches
+
+            batch_kwargs = (
+                {"execution_mode": provider_batches.BATCH}
+                if provider_batches.is_batch_mode(execution_mode)
+                else {}
+            )
             header_sigs = []
             for (cell_task_id, cell_gen_id, cell_already_done) in gen_cells:
                 header_sigs.append(
@@ -2663,6 +2708,7 @@ def run_evaluation(
                             "label_config_version": label_config_version,
                             "already_evaluated_field_keys": cell_already_done,
                             **regrade_kwargs,
+                            **batch_kwargs,
                         },
                     )
                 )
@@ -5805,12 +5851,55 @@ def evaluate_generation_cell(
     already_evaluated_field_keys: Optional[List[str]] = None,
     regrade: bool = False,
     retry_pairs: Optional[List[List[str]]] = None,
+    execution_mode: str = "realtime",
+    batch_round: int = 0,
 ) -> Dict[str, Any]:
     """Grade one model generation of a batch run (see the cell body,
     ``evaluation.cell_evaluator``). ``retry_pairs``: a timeout retry
-    (:func:`_retry_cell_after_timeout`) calls only these judges."""
+    (:func:`_retry_cell_after_timeout`) or a batch round calls only these
+    judges. ``execution_mode`` ``batch``: the cell's OpenAI and Anthropic
+    judge calls go through the providers' Batch APIs (``provider_batches``);
+    the sweep sends the cell again with ``batch_round`` + 1 once they have
+    answered."""
     from evaluation.cell_evaluator import evaluate_generation_cell_impl
-    result = evaluate_generation_cell_impl(self, evaluation_id, task_id, generation_id, project_id, configs_for_cell, judge_run_ids_by_config, default_judge_run_id, organization_id, triggered_by_user_id, label_config_version, already_evaluated_field_keys, regrade=regrade, retry_pairs=retry_pairs)
+    import provider_batches
+
+    def _grade():
+        return evaluate_generation_cell_impl(self, evaluation_id, task_id, generation_id, project_id, configs_for_cell, judge_run_ids_by_config, default_judge_run_id, organization_id, triggered_by_user_id, label_config_version, already_evaluated_field_keys, regrade=regrade, retry_pairs=retry_pairs, batch_round=batch_round)
+
+    if provider_batches.is_batch_mode(execution_mode):
+        redispatch = {
+            "task": "tasks.evaluate_generation_cell",
+            "kwargs": {
+                "evaluation_id": evaluation_id,
+                "task_id": task_id,
+                "generation_id": generation_id,
+                "project_id": project_id,
+                "configs_for_cell": configs_for_cell,
+                "judge_run_ids_by_config": judge_run_ids_by_config,
+                "default_judge_run_id": default_judge_run_id,
+                "organization_id": organization_id,
+                "triggered_by_user_id": triggered_by_user_id,
+                "label_config_version": label_config_version,
+                "already_evaluated_field_keys": already_evaluated_field_keys,
+                "regrade": regrade,
+                "retry_pairs": retry_pairs,
+                "execution_mode": execution_mode,
+                "batch_round": batch_round,
+            },
+        }
+        try:
+            with provider_batches.batch_scope(
+                "evaluation", evaluation_id, f"gen:{generation_id}", redispatch
+            ):
+                result = _grade()
+        except provider_batches.BatchPending:
+            # A call outside the judges' deferral (the cell defers judge
+            # by judge): the whole cell waits for the sweep.
+            return {"status": "batch_pending", "evaluation_id": evaluation_id,
+                    "generation_id": generation_id}
+    else:
+        result = _grade()
     return _retry_cell_after_timeout(self, evaluation_id, result)
 
 
@@ -6040,6 +6129,7 @@ def finalize_evaluation_run(
     self,
     _sub_task_results: Any,
     evaluation_id: str,
+    batch_replay_group: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Chord callback — runs exactly once after every cell sub-task finishes.
 
@@ -6056,6 +6146,12 @@ def finalize_evaluation_run(
     The leading `_sub_task_results` positional is the Celery chord
     convention — header sub-task return values are passed as the first
     arg; we don't consume them (we read from DB).
+
+    A run in execution_mode ``batch`` stays running while a judge call
+    waits for its provider batch job or for the replay of its cell
+    (``provider_batches.has_open_requests``): the sweep sends those cells
+    as another chord into this callback, with ``batch_replay_group``
+    naming the calls that chord's cells have read.
     """
     from datetime import datetime as _dt
     from sqlalchemy import text as _text
@@ -6068,6 +6164,10 @@ def finalize_evaluation_run(
         if not evaluation:
             logger.warning(f"finalize_evaluation_run: eval {evaluation_id} not found")
             return {"status": "skipped", "reason": "evaluation_not_found"}
+
+        import provider_batches
+
+        provider_batches.settle_replay_group(db, evaluation_id, batch_replay_group)
 
         if evaluation.status in ("completed", "failed", "cancelled"):
             if evaluation.status == "cancelled":
@@ -6092,6 +6192,14 @@ def finalize_evaluation_run(
             )
             return {"status": "noop", "reason": "paused",
                     "evaluation_id": evaluation_id, "current_status": "paused"}
+
+        if provider_batches.has_open_requests(db, "evaluation", evaluation_id):
+            logger.info(
+                f"finalize_evaluation_run: eval {evaluation_id} waits for provider "
+                "batch jobs; the sweep finalizes it once their cells are graded"
+            )
+            return {"status": "noop", "reason": "batch_pending",
+                    "evaluation_id": evaluation_id, "current_status": evaluation.status}
 
         # Walk EvaluationJudgeRun children — row-derived statuses (see the
         # helper's docstring for the resume-into-cancelled-run rationale).
@@ -6547,6 +6655,39 @@ def reap_orphaned_evaluation_runs(self) -> Dict[str, Any]:
             _settle_batch_rows_of_ended_run(db, run.id)
             _notify_evaluation_failed(db, run)
         return {"failed": [run.id for run in runs]}
+    finally:
+        db.close()
+
+
+def _send_batch_replays(run_kind: str, run_id: str, items: List[Dict[str, Any]], group: str) -> None:
+    """Send the cells or trials whose provider batch calls have all ended
+    again (``provider_batches.redispatch_ended``): an evaluation run's cells
+    as one chord into ``finalize_evaluation_run`` (which settles
+    ``group``), a generation's trials one by one."""
+    if run_kind == "evaluation":
+        from celery import chord
+
+        header = [app.signature(item["task"], kwargs=item.get("kwargs") or {}) for item in items]
+        chord(header)(
+            finalize_evaluation_run.signature(
+                kwargs={"evaluation_id": run_id, "batch_replay_group": group}
+            )
+        )
+        return
+    for item in items:
+        app.send_task(item["task"], args=item.get("args") or [], kwargs=item.get("kwargs") or {})
+
+
+@app.task(name="tasks.sweep_provider_batches", bind=True)
+def sweep_provider_batches(self) -> Dict[str, Any]:
+    """Beat sweep of the batch execution mode (``provider_batches.sweep``):
+    read the provider batch jobs that ended, send their cells and trials
+    again, submit the calls that wait, drop old rows."""
+    import provider_batches
+
+    db = SessionLocal()
+    try:
+        return provider_batches.sweep(db, _send_batch_replays)
     finally:
         db.close()
 

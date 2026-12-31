@@ -37,6 +37,7 @@ from .provider_capabilities import (
     model_supports_seed,
     openai_reasoning_efforts,
 )
+from .usage_tokens import with_cache_tokens
 
 
 
@@ -179,6 +180,7 @@ _get_retry_history_snapshot = get_retry_history_snapshot
 
 
 class OpenAIService(BaseAIService):
+    COST_PROVIDER = "openai"
     SUPPORTS_ATTACHMENTS = True
     SUPPORTS_TOOL_CALLS = True
 
@@ -217,6 +219,15 @@ class OpenAIService(BaseAIService):
     def is_available(self) -> bool:
         """Check if OpenAI service is available (API key set)"""
         return self.client != None
+
+    def _in_batch_scope(self) -> bool:
+        """Inside a cell or trial of a run in execution_mode "batch"
+        (provider_batches) and calling OpenAI's own API with a key."""
+        import provider_batches
+
+        return provider_batches.active_scope() is not None and bool(
+            getattr(self, "api_key", None)
+        )
 
     @staticmethod
     def _is_responses_api_only_model(model_name: str) -> bool:
@@ -302,16 +313,20 @@ class OpenAIService(BaseAIService):
     @staticmethod
     def _chat_usage(usage: Dict[str, Any]) -> Dict[str, int]:
         """The three token counts of a chat completion's usage, plus the
-        reasoning tokens when the API reports them."""
+        reasoning tokens and the prompt-cache counts when the API reports
+        them (``usage_tokens``)."""
         prompt_tokens = usage.get("prompt_tokens") or 0
         completion_tokens = usage.get("completion_tokens") or 0
         total_tokens = usage.get("total_tokens") or prompt_tokens + completion_tokens
-        return with_reasoning_tokens(
-            {
-                "prompt_tokens": prompt_tokens,
-                "completion_tokens": completion_tokens,
-                "total_tokens": total_tokens,
-            },
+        return with_cache_tokens(
+            with_reasoning_tokens(
+                {
+                    "prompt_tokens": prompt_tokens,
+                    "completion_tokens": completion_tokens,
+                    "total_tokens": total_tokens,
+                },
+                usage,
+            ),
             usage,
         )
 
@@ -325,6 +340,20 @@ class OpenAIService(BaseAIService):
         The call is streamed (``chat_stream``), with usage from the final
         chunk (``stream_options.include_usage``). A model the API refuses to
         stream is asked again without streaming."""
+        if self._in_batch_scope():
+            # A run in execution_mode "batch": the answer comes from the
+            # Batch API (provider_batches), as the same completion body.
+            import provider_batches
+
+            record_request("OpenAI", "chat.completions", api_params, capture="sdk_kwargs")
+            body = provider_batches.batch_call(
+                "openai",
+                provider_batches.OPENAI_CHAT,
+                provider_batches.openai_body(api_params),
+                self.api_key,
+            )
+            read = {"streamed": False, **provider_batches.take_read_metadata()}
+            return body, self._chat_usage(body.get("usage") or {}), read
         create = self.client.chat.completions.create
         params = {**api_params, "stream": True, "stream_options": {"include_usage": True}}
         stream = ChatCompletionStream("OpenAI")
@@ -350,6 +379,18 @@ class OpenAIService(BaseAIService):
         the non-streamed call returns (``response.completed``, or
         ``response.incomplete`` when the answer was cut short); a model the
         API refuses to stream is asked again without streaming."""
+        if self._in_batch_scope():
+            import provider_batches
+            from openai.types.responses import Response
+
+            record_request("OpenAI", "openai.responses", api_params, capture="sdk_kwargs")
+            body = provider_batches.batch_call(
+                "openai",
+                provider_batches.OPENAI_RESPONSES,
+                provider_batches.openai_body(api_params),
+                self.api_key,
+            )
+            return Response.model_validate(body), False
         params = {**api_params, "stream": True}
         final: Dict[str, Any] = {}
 
@@ -715,6 +756,9 @@ class OpenAIService(BaseAIService):
         unsupported_dropped = ["top_p", "frequency_penalty", "presence_penalty", "seed"]
 
         response, streamed = self._response(api_params)
+        import provider_batches
+
+        read = provider_batches.take_read_metadata()
 
         end_time = datetime.now()
         response_time_ms = int((end_time - start_time).total_seconds() * 1000)
@@ -775,10 +819,8 @@ class OpenAIService(BaseAIService):
         )
         logger.info(f"⏱️ Response time: {response_time_ms}ms")
 
-        return self._create_response_dict(
-            content=content,
-            model=model_name,
-            usage=with_reasoning_tokens(
+        usage_counts = with_cache_tokens(
+            with_reasoning_tokens(
                 {
                     "prompt_tokens": prompt_tokens,
                     "completion_tokens": completion_tokens,
@@ -786,6 +828,12 @@ class OpenAIService(BaseAIService):
                 },
                 usage,
             ),
+            usage,
+        )
+        return self._create_response_dict(
+            content=content,
+            model=model_name,
+            usage=usage_counts,
             metadata={
                 "temperature": api_params["temperature"],
                 "requested_temperature": requested_temperature,
@@ -806,6 +854,7 @@ class OpenAIService(BaseAIService):
                 ),
                 "api_endpoint": "responses",
                 "streamed": streamed,
+                **read,
                 "retry_attempts": _get_retry_history_snapshot(),
                 "retry_count": len(_get_retry_history_snapshot()),
                 "provider_route": getattr(self, "_key_resolution_route", None),

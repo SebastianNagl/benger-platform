@@ -136,6 +136,9 @@ TASK_QUEUES: dict[str, str] = {
     "tasks.recompute_aggregates": MAINTENANCE,
     "tasks.sweep_missing_immediate_evals": MAINTENANCE,
     "tasks.reap_orphaned_evaluation_runs": MAINTENANCE,
+    # Batch execution mode: a few API calls to the providers' Batch APIs and
+    # the replay sends, every two minutes.
+    "tasks.sweep_provider_batches": MAINTENANCE,
     "tasks.cleanup_project_data": MAINTENANCE,
     "tasks.cleanup_api_key_usage_events": MAINTENANCE,
     "tasks.cleanup_expired_refresh_tokens": MAINTENANCE,

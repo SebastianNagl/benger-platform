@@ -3,6 +3,11 @@ Type-Specific Prompt Templates for LLM-as-Judge Evaluation.
 
 Each answer type has optimized prompts and criteria for accurate evaluation.
 Supports: text, choices, span_selection, rating, numeric.
+
+Every template puts the answer under assessment after the blocks that are the
+same for every answer of a task (context, reference, criterion, rubric), so
+that start is a prompt-cache prefix (``ai_services.prompt_cache``); only the
+instructions follow the answer.
 """
 
 # =============================================================================
@@ -17,14 +22,14 @@ TEXT_EVALUATION_PROMPT = """You are an expert evaluator assessing the quality of
 ## Reference Answer (Ground Truth)
 {ground_truth}
 
-## Model Response to Evaluate
-{prediction}
-
 ## Evaluation Criterion: {criterion_name}
 {criterion_description}
 
 ### Scoring Rubric
 {rubric}
+
+## Model Response to Evaluate
+{prediction}
 
 ## Instructions
 1. Carefully compare the model response to the reference answer
@@ -50,14 +55,14 @@ CHOICES_EVALUATION_PROMPT = """You are an expert evaluator assessing a classific
 ## Correct Answer(s)
 {ground_truth}
 
-## Model's Selection
-{prediction}
-
 ## Evaluation Criterion: {criterion_name}
 {criterion_description}
 
 ### Scoring Rubric
 {rubric}
+
+## Model's Selection
+{prediction}
 
 ## Instructions
 1. Compare the model's selection against the correct answer(s)
@@ -87,9 +92,6 @@ SPAN_EVALUATION_PROMPT = """You are an expert evaluator assessing Named Entity R
 ## Reference Annotations (Ground Truth)
 {ground_truth}
 
-## Model Annotations (Prediction)
-{prediction}
-
 ## Evaluation Criterion: {criterion_name}
 {criterion_description}
 
@@ -98,6 +100,9 @@ Each annotation shows: "TEXT" (characters START-END) labeled as [LABELS]
 
 ### Scoring Rubric
 {rubric}
+
+## Model Annotations (Prediction)
+{prediction}
 
 ## Instructions
 Evaluate the model's span annotations considering:
@@ -136,14 +141,14 @@ NUMERIC_EVALUATION_PROMPT = """You are an expert evaluator assessing a numeric/r
 ## Reference Value
 {ground_truth}
 
-## Model's Prediction
-{prediction}
-
 ## Evaluation Criterion: {criterion_name}
 {criterion_description}
 
 ### Scoring Rubric
 {rubric}
+
+## Model's Prediction
+{prediction}
 
 ## Instructions
 1. Compare the predicted numeric value to the reference

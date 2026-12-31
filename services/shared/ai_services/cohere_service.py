@@ -88,6 +88,7 @@ def retry_with_exponential_backoff(
 
 
 class CohereService(BaseAIService):
+    COST_PROVIDER = "cohere"
     """Service for handling Cohere API interactions"""
 
     SUPPORTS_TOOL_CALLS = True
