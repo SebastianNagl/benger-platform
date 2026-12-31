@@ -74,8 +74,15 @@ async def update_generation_config(
     Deep-merges into the stored document like ``PATCH /projects/{id}`` and
     the evaluation-config PUT (``utils.json_merge``: nested dicts merge,
     lists replace, an explicit null deletes a key), so a body that names
-    only ``selected_configuration`` keeps the prompt structures."""
-    result = await db.execute(select(Project).where(Project.id == project_id))
+    only ``selected_configuration`` keeps the prompt structures.
+
+    The project row is loaded FOR UPDATE: the merge is a read-merge-write in
+    Python, so without the lock a concurrent ``PATCH /projects/{id}`` that
+    commits between this read and the commit below would lose its keys
+    (issue #291)."""
+    result = await db.execute(
+        select(Project).where(Project.id == project_id).with_for_update()
+    )
     project = result.scalar_one_or_none()
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
@@ -123,8 +130,13 @@ async def clear_generation_config(
     db: AsyncSession = Depends(get_async_db),
     current_user: AuthUser = Depends(require_user),
 ):
-    """Clear generation configuration for a project"""
-    result = await db.execute(select(Project).where(Project.id == project_id))
+    """Clear generation configuration for a project.
+
+    FOR UPDATE like the PUT, so the clear is ordered against a concurrent
+    config writer instead of interleaving with its read-merge-write."""
+    result = await db.execute(
+        select(Project).where(Project.id == project_id).with_for_update()
+    )
     project = result.scalar_one_or_none()
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
