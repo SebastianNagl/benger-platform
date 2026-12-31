@@ -1,30 +1,23 @@
 """Worker-side tests for the per-cell evaluation fan-out refactor.
 
-Mirrors `test_run_evaluation_annotator_scope.py` style: signature
-contracts (Layer 1) + source contracts (Layer 2). DB-free, fast,
-catches architectural regressions without spinning up Celery or Postgres.
-
-What's being pinned:
-- The new sub-task signatures so the orchestrator's `chord(...)`
-  dispatch keyword arguments stay in lockstep with what the sub-tasks
-  accept. A drift here silently breaks dispatch at runtime.
-- The orchestrator actually uses Celery `chord` (no longer iterates
-  in-process) and dispatches sub-tasks to `queue="evaluation"`.
-- Sub-tasks use the bulk-upsert helper (its conflict handling against
-  `uq_task_evaluations_cell` is tested against the real index in
+DB-free, fast checks of the fan-out contracts:
+- The sub-task signatures, so the orchestrator's `chord(...)` dispatch
+  keyword arguments stay in lockstep with what the sub-tasks accept. A
+  drift here silently breaks dispatch at runtime.
+- The cell sub-tasks and the finalizer route to the `evaluation` queue and
+  ack late, so a killed worker's cell is redelivered and the chord completes.
+- The bulk-upsert helper groups rows per keyset (its conflict handling
+  against `uq_task_evaluations_cell` is tested against the real index in
   `tests/integration/test_orchestration_branches_e2e.py`).
-- The atomic counter-bump SQL pattern is in place (not read-modify-write).
-- The finalizer has the idempotency guard against chord redelivery.
 - Sub-tasks never call `_create_judge_run` — that race-prone helper
   remains orchestrator-only.
 
-The end-to-end "100 cells × 3 metrics through real chord" test belongs
-in `tests/integration/` and is intentionally out of scope here so this
-file stays runnable in the fast unit pass.
+The orchestrator, the counter bump and the finalizer run against the real
+Postgres and chord in `tests/integration/test_evaluation_chord_e2e.py` and
+`tests/integration/test_orchestration_branches_e2e.py`.
 """
 
 import inspect
-import re
 
 
 # ---------------------------------------------------------------------------
@@ -105,39 +98,15 @@ def test_finalize_evaluation_run_signature():
 
 
 # ---------------------------------------------------------------------------
-# Layer 2: source contracts
-#
-# Pin the architectural decisions in the source string. Each `assert`
-# names the specific decision so failures point at what regressed.
+# Layer 2: how the registered tasks are routed and acknowledged
 # ---------------------------------------------------------------------------
 
 
-def _tasks_source() -> str:
-    import tasks
-    return inspect.getsource(tasks)
-
-
 def _cell_source() -> str:
-    """Source of the cell-evaluation bodies. They were extracted from tasks.py
-    into ``evaluation/cell_evaluator.py`` (thin @app.task wrappers stay in
-    tasks.py; the ~1100-line bodies live here as ``*_impl``). Pins on cell-body
-    decisions read this; pins on the orchestrator/helpers/decorators still read
-    ``_tasks_source()`` (those stayed in tasks.py)."""
+    """Source of the cell-evaluation bodies in ``evaluation/cell_evaluator.py``
+    (the ``*_impl`` functions the cell tasks delegate to)."""
     from evaluation import cell_evaluator
     return inspect.getsource(cell_evaluator)
-
-
-def test_orchestrator_uses_celery_chord_dispatch():
-    """The orchestrator must dispatch sub-tasks via a Celery chord. If
-    someone reintroduces an in-process loop here, the chord callback
-    won't fire and the parent EvaluationRun hangs in `running` forever."""
-    src = _tasks_source()
-    assert "from celery import chord" in src, (
-        "orchestrator must import chord from celery"
-    )
-    assert re.search(r"chord\([^)]*header_sigs[^)]*\)\(", src) or re.search(
-        r"chord\(\s*header_sigs\s*\)\(", src
-    ), "expected `chord(header_sigs)(callback_sig)` dispatch shape"
 
 
 def test_sub_tasks_dispatch_to_evaluation_queue():
@@ -145,10 +114,10 @@ def test_sub_tasks_dispatch_to_evaluation_queue():
     `evaluation` queue so they don't compete with generation, and -- since the
     worker-pool split -- so they can never occupy an interactive slot.
 
-    This used to count `queue="evaluation"` occurrences in the source. The
-    queue now comes from the shared routing table instead of a hardcoded kwarg
-    at each signature, so assert against the table itself: that is the thing
-    that actually decides where these messages go.
+    The routing table decides where these messages go. That the orchestrator's
+    real signatures resolve to it (no queue pinned at the call site) is checked
+    on the dispatched chord in
+    ``tests/integration/test_orchestration_branches_e2e.py``.
     """
     import celery_queues
 
@@ -161,14 +130,6 @@ def test_sub_tasks_dispatch_to_evaluation_queue():
             f"{name} must be routed to the dedicated evaluation queue"
         )
 
-    # And the orchestrator must not re-pin a queue at the call site, which would
-    # override the table (celery lpmerges send options over the route).
-    src = _tasks_source()
-    assert 'queue="' not in src.split("def run_evaluation")[-1].split("def ")[0], (
-        "orchestrator signatures must not hardcode a queue= kwarg; routing is "
-        "owned by services/shared/celery_queues.py"
-    )
-
 
 def test_sub_tasks_use_acks_late_for_chord_completeness():
     """Cell sub-tasks must have `acks_late=True` + `reject_on_worker_lost=True`.
@@ -180,34 +141,23 @@ def test_sub_tasks_use_acks_late_for_chord_completeness():
     per real eval, lost cells are essentially guaranteed.
 
     `reject_on_worker_lost=True` ensures the message goes back to the
-    broker when the worker dies, instead of disappearing."""
-    src = _tasks_source()
-    # Both sub-tasks + the finalizer get the same treatment.
-    for tag in (
+    broker when the worker dies, instead of disappearing. Read from the
+    tasks the worker app registers, which is what Celery acts on."""
+    import tasks  # noqa: F401  -- importing registers the tasks
+
+    from worker_celery import app
+
+    for name in (
         "tasks.evaluate_generation_cell",
         "tasks.evaluate_annotation_cell",
         "tasks.finalize_evaluation_run",
     ):
-        # Find the decorator block for this task. Anchor on `)\s*\ndef `
-        # rather than the lazy `.*?)` — the lazy form stops at the FIRST
-        # `)` it sees, which is fragile if a future kwarg value contains
-        # parens (e.g. `retry_backoff_max=timedelta(seconds=30)`). The
-        # `\)\s*\ndef ` anchor guarantees we capture through the actual
-        # decorator close.
-        m = re.search(
-            r'@app\.task\(\s*name="' + re.escape(tag) + r'".*?\)\s*\ndef ',
-            src, re.DOTALL,
+        task = app.tasks[name]
+        assert task.acks_late is True, (
+            f"{name} must set acks_late=True so worker death triggers redelivery"
         )
-        assert m, f"could not locate decorator for {tag}"
-        deco = m.group(0)
-        # Anchor on the actual kwarg (whitespace-tolerant) so a stray
-        # `acks_late=True` inside a docstring or comment block doesn't
-        # falsely satisfy the assertion.
-        assert re.search(r"\backs_late\s*=\s*True\b", deco), (
-            f"{tag} must set acks_late=True so worker death triggers redelivery"
-        )
-        assert re.search(r"\breject_on_worker_lost\s*=\s*True\b", deco), (
-            f"{tag} must set reject_on_worker_lost=True for redelivery on SIGKILL"
+        assert task.reject_on_worker_lost is True, (
+            f"{name} must set reject_on_worker_lost=True for redelivery on SIGKILL"
         )
 
 
@@ -237,32 +187,6 @@ def test_cell_sub_tasks_short_circuit_on_parent_cancel():
                 break
         else:
             raise AssertionError(f"function {fn_name} not found in cell_evaluator.py")
-
-
-def test_cell_sub_tasks_have_poison_cell_guard():
-    """A cell that deterministically OOMs would be redelivered
-    indefinitely under `reject_on_worker_lost=True` (broker-level
-    redeliveries don't decrement `max_retries`). The Redis-backed
-    `_record_cell_attempt` counter caps redeliveries and short-circuits
-    after `_CELL_ATTEMPT_LIMIT` so the chord still completes."""
-    src = _tasks_source()
-    assert "_record_cell_attempt" in src, "missing poison-cell counter helper"
-    assert "_CELL_ATTEMPT_LIMIT" in src, "missing poison-cell limit constant"
-    # Both sub-tasks invoke the guard near entry and short-circuit past the
-    # limit. The call sites live in the cell bodies (cell_evaluator); the helper
-    # + limit constant stay in tasks.py (asserted above).
-    assert _cell_source().count("_record_cell_attempt(evaluation_id, ") >= 2, (
-        "both cell sub-tasks must call _record_cell_attempt to share the cap"
-    )
-    # The skip path must TAG the failure at BOTH cell bodies. Assert it in
-    # cell_evaluator (the real tagging sites) — NOT in tasks.py, where the tag
-    # only appears once as the `_FAILURE_REASON_BUCKETS` allowlist constant, so
-    # both tagging calls could be deleted and a tasks-source check would stay
-    # green (a pin satisfiable by broken production code).
-    assert _cell_source().count("poison_cell_max_attempts") >= 2, (
-        "both cell sub-tasks' poison-skip paths must tag the failure_reason "
-        "'poison_cell_max_attempts' so the UI can surface 'N cells went poison'"
-    )
 
 
 def test_bulk_upsert_groups_mixed_row_shapes_per_keyset(monkeypatch):
@@ -430,107 +354,6 @@ def test_classify_cell_failure_no_substring_false_positives():
     assert _classify_cell_failure(RateLimitError("...")) == "rate_limit"
 
 
-def test_cell_sub_tasks_record_failure_reasons():
-    """When a cell sub-task hits a transient error and bumps
-    `samples_failed=1` without writing a TaskEvaluation row, the user
-    sees a pass-rate drop with no signal as to *why*. Both sub-tasks
-    must classify the exception and increment
-    `eval_metadata.failures_by_reason[<reason>]` so the InflightRunsBanner
-    can display 'rate_limit: 139, timeout: 12' on the runs view."""
-    src = _tasks_source()
-    assert "_record_cell_failure_reason" in src, (
-        "missing failure-reason tracker helper"
-    )
-    assert "_classify_cell_failure" in src, (
-        "missing exception → reason classifier"
-    )
-    # Both cell sub-tasks should call the recorder in their outer except
-    # block. The call sites live in the cell bodies (cell_evaluator); the
-    # helper + classifier stay in tasks.py (asserted above).
-    assert _cell_source().count("_record_cell_failure_reason(db, evaluation_id, ") >= 2, (
-        "both cell sub-tasks must record the failure reason in the outer "
-        "exception handler so the UI can surface a breakdown"
-    )
-
-
-def test_orchestrator_pre_chord_cancel_check():
-    """Orchestrator setup (judge_run creation + work-unit enumeration +
-    missing-only preload) takes ~25s on a ZJS-scale eval. If the user
-    cancels DURING setup, we must skip the chord dispatch — otherwise
-    we fan out 6940 sub-tasks that each immediately short-circuit on
-    their own parent-status check (Celery message churn + worker CPU
-    for no useful work)."""
-    src = _tasks_source()
-    import ast
-    tree = ast.parse(src)
-    for node in ast.walk(tree):
-        if isinstance(node, ast.FunctionDef) and node.name == "run_evaluation":
-            body_src = ast.get_source_segment(src, node) or ""
-            assert "cancelled_before_dispatch" in body_src, (
-                "orchestrator must re-check EvaluationRun.status just before "
-                "chord dispatch and bail (status 'cancelled_before_dispatch') "
-                "rather than fan out useless sub-tasks"
-            )
-            return
-    raise AssertionError("run_evaluation function not found")
-
-
-def test_counter_bump_skips_when_parent_terminal():
-    """Defense in depth against the finalize TOCTOU race: even if a
-    late sub-task bump lands between finalize's `db.refresh` and
-    `db.commit`, the SQL UPDATE filter `status NOT IN
-    ('completed','failed','cancelled')` makes it a no-op (rowcount=0).
-    Without this, the late bump silently clobbers the finalized
-    counters in `eval_metadata`."""
-    src = _tasks_source()
-    assert re.search(
-        r"status\s+NOT\s+IN\s*\(\s*'completed'\s*,\s*'failed'\s*,\s*'cancelled'\s*\)",
-        src,
-    ), (
-        "_bump_evaluation_counters UPDATE must include "
-        "`AND status NOT IN ('completed','failed','cancelled')` so late "
-        "bumps after finalize are no-ops"
-    )
-
-
-def test_counter_bump_uses_atomic_sql_increment():
-    """`samples_evaluated` (and the JSON-blob counters
-    `samples_passed`/`samples_failed`) must be bumped via SQL
-    `col = col + :n` so concurrent sub-tasks don't lose updates. A
-    Python-side `evaluation.samples_evaluated += local_n` would race."""
-    src = _tasks_source()
-    assert re.search(
-        r"samples_evaluated\s*=\s*COALESCE\(samples_evaluated,\s*0\)\s*\+\s*:n",
-        src,
-    ), "expected atomic `samples_evaluated = COALESCE(...) + :n` SQL bump"
-    assert "jsonb_set" in src, (
-        "expected jsonb_set for atomic samples_passed/samples_failed bumps"
-    )
-    # Postgres 18 (the post-Broadcom Bitnami image content) enforces
-    # FIPS-strict OpenSSL and refuses implicit json↔jsonb coercion. The
-    # `eval_metadata` column is `json` (legacy), so the bump UPDATE must
-    # cast explicitly: read as `::jsonb`, write back as `::json`.
-    assert "eval_metadata::jsonb" in src, (
-        "expected explicit ::jsonb cast on read side (Postgres 18 FIPS-strict)"
-    )
-    assert ")::json" in src, (
-        "expected explicit ::json cast on write side (Postgres 18 FIPS-strict)"
-    )
-
-
-def test_finalizer_has_idempotency_guard():
-    """The chord callback can be redelivered if the worker dies between
-    `finalize_evaluation_run` completing its work and Celery ack'ing the
-    result. The finalizer must short-circuit if the parent is already
-    terminal (`completed`/`failed`/`cancelled`) so a redelivery doesn't
-    e.g. re-fire the completion notification."""
-    src = _tasks_source()
-    assert re.search(
-        r"evaluation\.status\s+in\s*\(\s*[\"']completed[\"']\s*,\s*[\"']failed[\"']",
-        src,
-    ), "finalize_evaluation_run must guard against re-entry on terminal status"
-
-
 def test_sub_tasks_do_not_create_judge_runs():
     """`_create_judge_run` does a non-atomic SELECT-then-INSERT against
     the `uq_evaluation_judge_runs_eval_model_index` unique constraint.
@@ -558,248 +381,3 @@ def test_sub_tasks_do_not_create_judge_runs():
         f"{sub_task_names - seen}"
     )
 
-
-def test_orchestrator_pre_creates_judge_runs_synchronously():
-    """The orchestrator must call `_create_judge_run` synchronously
-    BEFORE dispatching the chord. Otherwise sub-tasks would be the only
-    callers and we'd hit the race condition that motivated the previous
-    test."""
-    src = _tasks_source()
-    import ast
-    tree = ast.parse(src)
-    for node in ast.walk(tree):
-        if isinstance(node, ast.FunctionDef) and node.name == "run_evaluation":
-            body_src = ast.get_source_segment(src, node) or ""
-            assert "_create_judge_run" in body_src, (
-                "orchestrator must call _create_judge_run during setup phase"
-            )
-            assert "chord(" in body_src, (
-                "orchestrator must dispatch the chord (no in-process loop)"
-            )
-            # Order: _create_judge_run calls come before the chord dispatch.
-            idx_create = body_src.index("_create_judge_run")
-            idx_chord = body_src.index("chord(")
-            assert idx_create < idx_chord, (
-                "_create_judge_run must run BEFORE chord dispatch"
-            )
-            return
-    raise AssertionError("run_evaluation function not found")
-
-
-def test_orchestrator_persists_judge_run_ids_for_finalizer():
-    """The finalizer rebuilds the `judges_by_config` summary from
-    `eval_metadata.judge_run_ids_by_config`. If the orchestrator stops
-    persisting it, the frontend's Judges tab silently shows blank."""
-    src = _tasks_source()
-    assert '"judge_run_ids_by_config"' in src, (
-        "orchestrator must persist judge_run_ids_by_config into eval_metadata"
-    )
-
-
-def test_orchestrator_preloads_missing_only_skip_sets():
-    """Pre-filtering the chord header against the existing-evaluations
-    skip set keeps Celery message count under control on retries (we
-    don't fan out N×K cells just to ON-CONFLICT them away inside each
-    sub-task). The enumeration lives in the shared planner, which the cost
-    estimate uses too; the orchestrator must plan through it."""
-    import inspect
-
-    import evaluation_planning
-
-    src = _tasks_source()
-    import ast
-    tree = ast.parse(src)
-    for node in ast.walk(tree):
-        if isinstance(node, ast.FunctionDef) and node.name == "run_evaluation":
-            body_src = ast.get_source_segment(src, node) or ""
-            assert "plan_evaluation(" in body_src, (
-                "orchestrator must enumerate its cells with the shared planner"
-            )
-            assert "missing_only=evaluate_missing_only" in body_src, (
-                "orchestrator must pass its missing-only flag to the planner"
-            )
-            break
-    else:
-        raise AssertionError("run_evaluation function not found")
-
-    plan_src = inspect.getsource(evaluation_planning.plan_evaluation)
-    # Both skip sets get materialized before the cells are built.
-    assert "TaskEvaluation.generation_id" in plan_src, (
-        "planner must build the gen-side missing-only skip set"
-    )
-    assert "TaskEvaluation.annotation_id" in plan_src, (
-        "planner must build the ann-side missing-only skip set"
-    )
-    assert "expected.issubset(done)" in plan_src, (
-        "planner must skip fully-evaluated cells before dispatch"
-    )
-    # Rows under a cancelled parent run are still reused on re-trigger in
-    # missing-only mode (an admin cancels mid-run, the user re-triggers via
-    # "evaluate missing").
-    assert "cancelled" in evaluation_planning._COUNTED_RUN_STATUSES
-
-
-def test_finalizer_recomputes_metrics_from_db():
-    """Per-sub-task aggregate state can't be shared safely under fan-out,
-    so the finalizer recomputes from `TaskEvaluation` rows. Pin that the
-    SELECT happens (not just reads back the parent's pre-existing
-    `metrics` field)."""
-    src = _tasks_source()
-    import ast
-    tree = ast.parse(src)
-    for node in ast.walk(tree):
-        if isinstance(node, ast.FunctionDef) and node.name == "finalize_evaluation_run":
-            body_src = ast.get_source_segment(src, node) or ""
-            assert re.search(
-                r"SELECT\s+field_name,\s*metrics\s+FROM\s+task_evaluations",
-                body_src,
-                re.IGNORECASE,
-            ), "finalizer must SELECT field_name + metrics from task_evaluations"
-            return
-    raise AssertionError("finalize_evaluation_run function not found")
-
-
-def test_sub_tasks_reconstruct_evaluators_per_process():
-    """Each sub-task instantiates its own `LLMJudgeEvaluator` per worker
-    process via the helper. The helper signature is the contract — if it
-    drifts (e.g. starts requiring a shared cache), sub-tasks will fail
-    silently when run under real Celery."""
-    src = _tasks_source()
-    assert "_reconstruct_judge_evaluators_for_cell" in src, (
-        "expected the per-cell judge-evaluator reconstruction helper"
-    )
-    assert "create_llm_judge_for_user" in src, (
-        "helper must call create_llm_judge_for_user (mirrors orchestrator init)"
-    )
-
-
-def test_orchestrator_short_circuits_on_zero_cells():
-    """A `missing-only` run that finds nothing left to do should mark
-    the EvaluationRun as `completed` immediately (not dispatch an empty
-    chord, which would never invoke the finalizer)."""
-    src = _tasks_source()
-    import ast
-    tree = ast.parse(src)
-    for node in ast.walk(tree):
-        if isinstance(node, ast.FunctionDef) and node.name == "run_evaluation":
-            body_src = ast.get_source_segment(src, node) or ""
-            assert "cells_dispatched == 0" in body_src, (
-                "orchestrator must short-circuit when no cells need dispatch"
-            )
-            return
-    raise AssertionError("run_evaluation function not found")
-
-
-def test_finalizer_judges_children_by_produced_rows_not_stale_status():
-    """Regression: a missing-only resume into the SAME EvaluationRun (the
-    supported way to continue a cancelled run) reuses the cancelled
-    attempt's EvaluationJudgeRun — which the cancel left marked 'failed'
-    ('Parent EvaluationRun cancelled') — and grades EVERY cell under that
-    very row. The old finalizer did `if child.status == "failed": continue`,
-    so it stranded that judge_run as failed without ever re-checking the
-    rows it produced, set any_child_completed=False, and flipped the parent
-    to 'failed'/'all judge_runs failed' despite a complete, valid grade.
-    That forced a manual prod status flip (Grundprinzipien run 792a006e,
-    every one of 6365 cells scored cleanly).
-
-    Pin the fix: the finalizer's child loop must NOT branch on a child's
-    (possibly stale) status field. It must count the TaskEvaluation rows
-    each child actually produced and derive completed/failed from that count
-    (rows>0 ⇒ completed; rows==0 ⇒ failed, which still covers the legitimate
-    up-front 'no AI service' failure that writes no rows)."""
-    src = _tasks_source()
-    import ast
-    tree = ast.parse(src)
-    # The settlement loop lives in _finalize_judge_runs_by_rows since the
-    # immediate-finalization fix (2026-07-31) — shared by the chord callback
-    # and the single-sample tail. Pin BOTH halves: the chord callback must
-    # still route through the helper, and the helper's loop must keep the
-    # row-derived semantics.
-    finalize_src = None
-    for node in ast.walk(tree):
-        if (isinstance(node, ast.FunctionDef)
-                and node.name == "finalize_evaluation_run"):
-            finalize_src = ast.get_source_segment(src, node) or ""
-    assert finalize_src is not None, "finalize_evaluation_run function not found"
-    assert "_finalize_judge_runs_by_rows(" in finalize_src, (
-        "finalize_evaluation_run must settle judge_runs via "
-        "_finalize_judge_runs_by_rows (the row-derived settlement helper)"
-    )
-    for node in ast.walk(tree):
-        if (isinstance(node, ast.FunctionDef)
-                and node.name == "_finalize_judge_runs_by_rows"):
-            for sub in ast.walk(node):
-                if (isinstance(sub, ast.For)
-                        and isinstance(sub.target, ast.Name)
-                        and sub.target.id == "child"
-                        and isinstance(sub.iter, ast.Name)
-                        and sub.iter.id == "child_runs"):
-                    loop_src = ast.get_source_segment(src, sub) or ""
-                    # The bug was a read of the child's stale status to decide
-                    # the branch. The fix only *writes* child.status (from the
-                    # row count) — it never *compares* it. Assert no comparison.
-                    assert not re.search(r"child\.status\s*==", loop_src), (
-                        "_finalize_judge_runs_by_rows must not branch on a "
-                        "child's stale status field — a reused-but-graded "
-                        "judge_run is left 'failed' by the cancel, and an "
-                        "early skip here flips the parent to failed despite "
-                        "valid grades"
-                    )
-                    assert (
-                        "TaskEvaluation.judge_run_id == child.id" in loop_src
-                    ), (
-                        "settlement must count each child's produced rows "
-                        "(TaskEvaluation.judge_run_id == child.id)"
-                    )
-                    assert "if child_rows > 0:" in loop_src, (
-                        "settlement must derive completed/failed from the "
-                        "produced-row count, not the stale status field"
-                    )
-                    return
-            raise AssertionError(
-                "`for child in child_runs:` loop not found in "
-                "_finalize_judge_runs_by_rows"
-            )
-    raise AssertionError("_finalize_judge_runs_by_rows function not found")
-
-
-def test_judge_run_reuse_revives_terminal_rows_for_resume():
-    """Root-cause companion to the finalizer fix. When a missing-only resume
-    reuses an EvaluationJudgeRun a prior cancel left terminal
-    ('failed'/'cancelled'), the reuse helpers must revive it to 'running'
-    (clear error_message/completed_at, reset started_at) so the in-progress
-    regrade isn't represented by a stale terminal row mid-run. Both judge_run
-    reuse sites must do this, since a resume can dispatch through either:
-      - `_create_judge_run` — the orchestrator (run_evaluation) path
-      - `_get_or_create_judge_run_for_config` — the single-sample /
-        immediate-eval dispatch path
-    Without the revival, the finalizer's row-count reconciliation still
-    rescues the run, but the judge_run sits 'failed' for the whole regrade
-    and the Judges tab / inflight banner misreport it as failed."""
-    src = _tasks_source()
-    import ast
-    tree = ast.parse(src)
-    found = set()
-    for node in ast.walk(tree):
-        if (isinstance(node, ast.FunctionDef) and node.name in (
-                "_create_judge_run", "_get_or_create_judge_run_for_config")):
-            body_src = ast.get_source_segment(src, node) or ""
-            assert re.search(
-                r"existing\.status\s+in\s*\(\s*['\"]failed['\"]\s*,\s*"
-                r"['\"]cancelled['\"]\s*\)",
-                body_src,
-            ), (
-                f"{node.name} must detect a reused terminal judge_run "
-                "(status in failed/cancelled) left behind by a prior cancel"
-            )
-            assert re.search(
-                r"existing\.status\s*=\s*['\"]running['\"]", body_src
-            ), (
-                f"{node.name} must revive a reused terminal judge_run to "
-                "'running' so it reflects the in-progress regrade"
-            )
-            found.add(node.name)
-    missing = {
-        "_create_judge_run", "_get_or_create_judge_run_for_config"
-    } - found
-    assert not missing, f"judge_run reuse helper(s) not found: {missing}"

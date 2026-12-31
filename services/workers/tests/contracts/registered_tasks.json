@@ -1,0 +1,711 @@
+{
+  "beat_schedule": {
+    "cleanup-api-key-usage-events": {
+      "options": null,
+      "schedule": "<crontab: 15 3 * * * (m/h/dM/MY/d)>",
+      "task": "tasks.cleanup_api_key_usage_events"
+    },
+    "cleanup-expired-refresh-tokens": {
+      "options": null,
+      "schedule": "<crontab: 25 3 * * * (m/h/dM/MY/d)>",
+      "task": "tasks.cleanup_expired_refresh_tokens"
+    },
+    "move-inline-content-texts": {
+      "options": null,
+      "schedule": "<crontab: */10 * * * * (m/h/dM/MY/d)>",
+      "task": "tasks.move_inline_content_texts"
+    },
+    "purge-stale-wizard-drafts": {
+      "options": null,
+      "schedule": "<crontab: 45 3 * * * (m/h/dM/MY/d)>",
+      "task": "tasks.purge_stale_wizard_drafts"
+    },
+    "reap-orphaned-evaluation-runs": {
+      "options": null,
+      "schedule": "<crontab: */5 * * * * (m/h/dM/MY/d)>",
+      "task": "tasks.reap_orphaned_evaluation_runs"
+    },
+    "recompute-aggregates": {
+      "options": null,
+      "schedule": "<crontab: 0 * * * * (m/h/dM/MY/d)>",
+      "task": "tasks.recompute_aggregates"
+    },
+    "sweep-missing-immediate-evals": {
+      "options": null,
+      "schedule": "<crontab: 30 * * * * (m/h/dM/MY/d)>",
+      "task": "tasks.sweep_missing_immediate_evals"
+    },
+    "sweep-orphan-content-blobs": {
+      "options": null,
+      "schedule": "<crontab: 5 4 * * * (m/h/dM/MY/d)>",
+      "task": "tasks.sweep_orphan_content_blobs"
+    },
+    "sweep-pending-bug-reports": {
+      "options": null,
+      "schedule": "<crontab: 40 * * * * (m/h/dM/MY/d)>",
+      "task": "tasks.sweep_pending_bug_reports"
+    },
+    "sweep-provider-batches": {
+      "options": null,
+      "schedule": "<crontab: */2 * * * * (m/h/dM/MY/d)>",
+      "task": "tasks.sweep_provider_batches"
+    }
+  },
+  "tasks": {
+    "emails.send_account_activation": {
+      "options": {
+        "acks_late": true,
+        "autoretry_for": [
+          "Exception"
+        ],
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 3,
+        "rate_limit": null,
+        "reject_on_worker_lost": true,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 60,
+        "time_limit": 90
+      },
+      "queue": "emails",
+      "signature": "(user_id, host=None, target_email=None, force=False)"
+    },
+    "emails.send_account_link_confirmation": {
+      "options": {
+        "acks_late": true,
+        "autoretry_for": [
+          "Exception"
+        ],
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 3,
+        "rate_limit": null,
+        "reject_on_worker_lost": true,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 60,
+        "time_limit": 90
+      },
+      "queue": "emails",
+      "signature": "(user_id, token, host=None, connection_name=None, organization_name=None)"
+    },
+    "emails.send_bulk_invitations": {
+      "options": {
+        "acks_late": true,
+        "autoretry_for": null,
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 3,
+        "rate_limit": "5/m",
+        "reject_on_worker_lost": true,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 60,
+        "time_limit": 90
+      },
+      "queue": "emails",
+      "signature": "(invitations_data)"
+    },
+    "emails.send_invitation": {
+      "options": {
+        "acks_late": true,
+        "autoretry_for": [
+          "Exception"
+        ],
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 3,
+        "rate_limit": "120/m",
+        "reject_on_worker_lost": true,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 60,
+        "time_limit": 90
+      },
+      "queue": "emails",
+      "signature": "(invitation_id, to_email, inviter_name, organization_name, invitation_url, role, host=None)"
+    },
+    "emails.send_notification_batch": {
+      "options": {
+        "acks_late": true,
+        "autoretry_for": [
+          "OperationalError",
+          "DBAPIError"
+        ],
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 3,
+        "rate_limit": null,
+        "reject_on_worker_lost": true,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 60,
+        "time_limit": 90
+      },
+      "queue": "emails",
+      "signature": "(notification_data)"
+    },
+    "tasks.cleanup_api_key_usage_events": {
+      "options": {
+        "acks_late": false,
+        "autoretry_for": null,
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 3,
+        "rate_limit": null,
+        "reject_on_worker_lost": null,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 600,
+        "time_limit": 660
+      },
+      "queue": "maintenance",
+      "signature": "(retention_days=None)"
+    },
+    "tasks.cleanup_expired_refresh_tokens": {
+      "options": {
+        "acks_late": false,
+        "autoretry_for": null,
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 3,
+        "rate_limit": null,
+        "reject_on_worker_lost": null,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 600,
+        "time_limit": 660
+      },
+      "queue": "maintenance",
+      "signature": "()"
+    },
+    "tasks.cleanup_project_data": {
+      "options": {
+        "acks_late": false,
+        "autoretry_for": null,
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 3,
+        "rate_limit": null,
+        "reject_on_worker_lost": null,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 600,
+        "time_limit": 660
+      },
+      "queue": "maintenance",
+      "signature": "(project_id)"
+    },
+    "tasks.deliver_bug_report": {
+      "options": {
+        "acks_late": true,
+        "autoretry_for": null,
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": null,
+        "rate_limit": null,
+        "reject_on_worker_lost": null,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 600,
+        "time_limit": 660
+      },
+      "queue": "maintenance",
+      "signature": "(report_id)"
+    },
+    "tasks.dispatch_waiting_gradings": {
+      "options": {
+        "acks_late": false,
+        "autoretry_for": null,
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 3,
+        "rate_limit": null,
+        "reject_on_worker_lost": null,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 180,
+        "time_limit": 240
+      },
+      "queue": "interactive",
+      "signature": "(task_id)"
+    },
+    "tasks.evaluate_annotation_cell": {
+      "options": {
+        "acks_late": true,
+        "autoretry_for": null,
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 2,
+        "rate_limit": null,
+        "reject_on_worker_lost": true,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 3300,
+        "time_limit": 3600
+      },
+      "queue": "evaluation",
+      "signature": "(evaluation_id, task_id, annotation_id, project_id, configs_for_cell, judge_run_ids_by_config, default_judge_run_id, organization_id, triggered_by_user_id, already_evaluated_field_keys=None, regrade=False, retry_pairs=None)"
+    },
+    "tasks.evaluate_generation_cell": {
+      "options": {
+        "acks_late": true,
+        "autoretry_for": null,
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 2,
+        "rate_limit": null,
+        "reject_on_worker_lost": true,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 3300,
+        "time_limit": 3600
+      },
+      "queue": "evaluation",
+      "signature": "(evaluation_id, task_id, generation_id, project_id, configs_for_cell, judge_run_ids_by_config, default_judge_run_id, organization_id, triggered_by_user_id, label_config_version=None, already_evaluated_field_keys=None, regrade=False, retry_pairs=None, execution_mode='realtime', batch_round=0)"
+    },
+    "tasks.export_project": {
+      "options": {
+        "acks_late": true,
+        "autoretry_for": null,
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 0,
+        "rate_limit": null,
+        "reject_on_worker_lost": null,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 5100,
+        "time_limit": 5400
+      },
+      "queue": "bulk",
+      "signature": "(job_id, method_answer=None)"
+    },
+    "tasks.finalize_evaluation_run": {
+      "options": {
+        "acks_late": true,
+        "autoretry_for": null,
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 3,
+        "rate_limit": null,
+        "reject_on_worker_lost": true,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 3300,
+        "time_limit": 3600
+      },
+      "queue": "evaluation",
+      "signature": "(_sub_task_results, evaluation_id, batch_replay_group=None)"
+    },
+    "tasks.generate_llm_responses": {
+      "options": {
+        "acks_late": false,
+        "autoretry_for": null,
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 3,
+        "rate_limit": null,
+        "reject_on_worker_lost": null,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 1800,
+        "time_limit": 2100
+      },
+      "queue": "generation",
+      "signature": "(generation_id, config_data, model_id, user_id, structure_key=None, organization_id=None, run_index=0)"
+    },
+    "tasks.generate_response": {
+      "options": {
+        "acks_late": true,
+        "autoretry_for": null,
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": null,
+        "rate_limit": null,
+        "reject_on_worker_lost": true,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 1800,
+        "time_limit": 2100
+      },
+      "queue": "generation",
+      "signature": "(generation_id, project_id, task_id, model_id, structure_key=None, force_rerun=False, organization_id=None, run_index=0, execution_mode='realtime')"
+    },
+    "tasks.generate_synthetic_data": {
+      "options": {
+        "acks_late": false,
+        "autoretry_for": null,
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 3,
+        "rate_limit": null,
+        "reject_on_worker_lost": null,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 1800,
+        "time_limit": 2100
+      },
+      "queue": "generation",
+      "signature": "(task_id, num_samples=10)"
+    },
+    "tasks.get_supported_metrics": {
+      "options": {
+        "acks_late": false,
+        "autoretry_for": null,
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 3,
+        "rate_limit": null,
+        "reject_on_worker_lost": null,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 600,
+        "time_limit": 660
+      },
+      "queue": "maintenance",
+      "signature": "(task_type=None)"
+    },
+    "tasks.hash_analysis_frame": {
+      "options": {
+        "acks_late": true,
+        "autoretry_for": null,
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 0,
+        "rate_limit": null,
+        "reject_on_worker_lost": null,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 3300,
+        "time_limit": 3600
+      },
+      "queue": "analysis",
+      "signature": "(check_id)"
+    },
+    "tasks.import_project": {
+      "options": {
+        "acks_late": true,
+        "autoretry_for": null,
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 0,
+        "rate_limit": null,
+        "reject_on_worker_lost": null,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 5100,
+        "time_limit": 5400
+      },
+      "queue": "bulk",
+      "signature": "(job_id, model_id_map=None, mode=None, dry_run=False, reimport=False)"
+    },
+    "tasks.move_inline_content_texts": {
+      "options": {
+        "acks_late": false,
+        "autoretry_for": null,
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 3,
+        "rate_limit": null,
+        "reject_on_worker_lost": null,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 600,
+        "time_limit": 660
+      },
+      "queue": "maintenance",
+      "signature": "()"
+    },
+    "tasks.purge_project": {
+      "options": {
+        "acks_late": true,
+        "autoretry_for": null,
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 0,
+        "rate_limit": null,
+        "reject_on_worker_lost": null,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 5100,
+        "time_limit": 5400
+      },
+      "queue": "bulk",
+      "signature": "(job_id)"
+    },
+    "tasks.purge_stale_wizard_drafts": {
+      "options": {
+        "acks_late": false,
+        "autoretry_for": null,
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 3,
+        "rate_limit": null,
+        "reject_on_worker_lost": null,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 600,
+        "time_limit": 660
+      },
+      "queue": "maintenance",
+      "signature": "()"
+    },
+    "tasks.reap_orphaned_evaluation_runs": {
+      "options": {
+        "acks_late": false,
+        "autoretry_for": null,
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 3,
+        "rate_limit": null,
+        "reject_on_worker_lost": null,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 600,
+        "time_limit": 660
+      },
+      "queue": "maintenance",
+      "signature": "()"
+    },
+    "tasks.recompute_aggregates": {
+      "options": {
+        "acks_late": false,
+        "autoretry_for": null,
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 3,
+        "rate_limit": null,
+        "reject_on_worker_lost": null,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 600,
+        "time_limit": 660
+      },
+      "queue": "maintenance",
+      "signature": "()"
+    },
+    "tasks.regrade_timed_out_grading": {
+      "options": {
+        "acks_late": false,
+        "autoretry_for": null,
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 3,
+        "rate_limit": null,
+        "reject_on_worker_lost": null,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 180,
+        "time_limit": 240
+      },
+      "queue": "interactive",
+      "signature": "(project_id, task_id, annotation_id)"
+    },
+    "tasks.run_analysis": {
+      "options": {
+        "acks_late": true,
+        "autoretry_for": null,
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 0,
+        "rate_limit": null,
+        "reject_on_worker_lost": null,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 3300,
+        "time_limit": 3600
+      },
+      "queue": "analysis",
+      "signature": "(run_id)"
+    },
+    "tasks.run_code_validation": {
+      "options": {
+        "acks_late": true,
+        "autoretry_for": null,
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 0,
+        "rate_limit": null,
+        "reject_on_worker_lost": null,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 3300,
+        "time_limit": 3600
+      },
+      "queue": "analysis",
+      "signature": "(validation_id)"
+    },
+    "tasks.run_evaluation": {
+      "options": {
+        "acks_late": false,
+        "autoretry_for": null,
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 3,
+        "rate_limit": null,
+        "reject_on_worker_lost": null,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 600,
+        "time_limit": 900
+      },
+      "queue": "evaluation",
+      "signature": "(evaluation_id, project_id, evaluation_configs, batch_size=100, label_config_version=None, evaluate_missing_only=False, organization_id=None, task_ids=None, model_ids=None, annotator_user_ids=None, structure_keys=None, outdated_only=False, execution_mode='realtime')"
+    },
+    "tasks.run_multi_field_evaluation": {
+      "options": {
+        "acks_late": false,
+        "autoretry_for": null,
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 3,
+        "rate_limit": null,
+        "reject_on_worker_lost": null,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 600,
+        "time_limit": 900
+      },
+      "queue": "evaluation",
+      "signature": "(evaluation_id, project_id, evaluation_configs, batch_size=100, label_config_version=None, evaluate_missing_only=False, organization_id=None, task_ids=None, model_ids=None, annotator_user_ids=None, structure_keys=None, outdated_only=False, execution_mode='realtime')"
+    },
+    "tasks.run_single_sample_evaluation": {
+      "options": {
+        "acks_late": false,
+        "autoretry_for": null,
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 3,
+        "rate_limit": null,
+        "reject_on_worker_lost": null,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 420,
+        "time_limit": 480
+      },
+      "queue": "interactive",
+      "signature": "(evaluation_record_id, project_id, task_id, annotation_id, evaluation_configs, annotation_results, task_data, organization_id=None, user_id=None)"
+    },
+    "tasks.run_single_sample_evaluation_slow": {
+      "options": {
+        "acks_late": true,
+        "autoretry_for": null,
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 3,
+        "rate_limit": null,
+        "reject_on_worker_lost": true,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 3300,
+        "time_limit": 3600
+      },
+      "queue": "slow_grading",
+      "signature": "(evaluation_record_id, project_id, task_id, annotation_id, evaluation_configs, annotation_results, task_data, organization_id=None, user_id=None)"
+    },
+    "tasks.run_single_sample_heavy_metrics": {
+      "options": {
+        "acks_late": false,
+        "autoretry_for": null,
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 3,
+        "rate_limit": null,
+        "reject_on_worker_lost": null,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 3300,
+        "time_limit": 3600
+      },
+      "queue": "evaluation",
+      "signature": "(evaluation_record_id, evaluation_configs, annotation_id=None, settled=False, **_)"
+    },
+    "tasks.sweep_missing_immediate_evals": {
+      "options": {
+        "acks_late": false,
+        "autoretry_for": null,
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 3,
+        "rate_limit": null,
+        "reject_on_worker_lost": null,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 600,
+        "time_limit": 660
+      },
+      "queue": "maintenance",
+      "signature": "(min_age_minutes=15)"
+    },
+    "tasks.sweep_orphan_content_blobs": {
+      "options": {
+        "acks_late": false,
+        "autoretry_for": null,
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 3,
+        "rate_limit": null,
+        "reject_on_worker_lost": null,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 600,
+        "time_limit": 660
+      },
+      "queue": "maintenance",
+      "signature": "()"
+    },
+    "tasks.sweep_pending_bug_reports": {
+      "options": {
+        "acks_late": false,
+        "autoretry_for": null,
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 3,
+        "rate_limit": null,
+        "reject_on_worker_lost": null,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 600,
+        "time_limit": 660
+      },
+      "queue": "maintenance",
+      "signature": "()"
+    },
+    "tasks.sweep_provider_batches": {
+      "options": {
+        "acks_late": false,
+        "autoretry_for": null,
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 3,
+        "rate_limit": null,
+        "reject_on_worker_lost": null,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 600,
+        "time_limit": 660
+      },
+      "queue": "maintenance",
+      "signature": "()"
+    },
+    "tasks.update_report_annotations_async": {
+      "options": {
+        "acks_late": false,
+        "autoretry_for": null,
+        "default_retry_delay": 180,
+        "ignore_result": false,
+        "max_retries": 3,
+        "rate_limit": null,
+        "reject_on_worker_lost": null,
+        "retry_backoff": null,
+        "retry_jitter": null,
+        "soft_time_limit": 180,
+        "time_limit": 240
+      },
+      "queue": "interactive",
+      "signature": "(project_id)"
+    }
+  }
+}

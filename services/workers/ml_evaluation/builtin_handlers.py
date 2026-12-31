@@ -43,7 +43,7 @@ class _LegacyMetricHandler(MetricHandler):
     process-singletons in the registry. Each ``compute()`` call gets a
     short-lived SampleEvaluator built solely to access its compute
     helpers; this matches the pre-existing pattern in
-    ``run_single_sample_evaluation`` (tasks.py).
+    ``run_single_sample_evaluation`` (worker_tasks/immediate_grading.py).
     """
 
     def __init__(self, name: str, primary_key: Optional[str] = None):

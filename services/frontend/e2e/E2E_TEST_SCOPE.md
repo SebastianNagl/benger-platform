@@ -71,7 +71,7 @@ This document describes the scope and mocking strategy for BenGER's E2E test sui
 **Backend Services Used** (if triggered):
 
 - `services/api/routers/generation.py` - Generation API endpoints
-- `services/workers/tasks.py:generate_llm_responses` - Real LLM generation task
+- `services/workers/worker_tasks/generation_tasks.py:generate_llm_responses` - Real LLM generation task
 - `services/shared/ai_services/` - Direct LLM API client calls
 - Celery - Async task execution
 - WebSocket - Real-time progress updates
@@ -99,7 +99,7 @@ This document describes the scope and mocking strategy for BenGER's E2E test sui
 **Backend Services Used**:
 
 - `services/api/routers/evaluations.py` - Evaluation API endpoints
-- `services/workers/tasks.py:run_selected_evaluation` - Real evaluation task
+- `services/workers/worker_tasks/evaluation_run.py:run_evaluation` - Real evaluation task
 - `ml_evaluation/sample_evaluator.py` - Real metric calculations
 - Database - Real task, annotation, and generation data
 
@@ -237,7 +237,7 @@ This document describes the scope and mocking strategy for BenGER's E2E test sui
 ### Existing Test Mode Detection
 
 ```python
-# services/workers/tasks.py:947, 1000
+# services/workers/worker_tasks/project_tasks.py
 if os.getenv("TESTING") == "true":
     # Only affects error handling (re-raise vs return)
 ```
