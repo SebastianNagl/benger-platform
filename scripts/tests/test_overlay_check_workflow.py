@@ -152,7 +152,7 @@ def test_run_steps_treat_their_inputs_as_data(steps, tmp_path):
             PATH=os.environ["PATH"], GITHUB_OUTPUT=str(output), GITHUB_STEP_SUMMARY=str(summary)
         )
         result = subprocess.run(
-            ["bash", "-e", "-c", step["run"]], env=env, capture_output=True, text=True
+            ["bash", "-e", "-c", step["run"]], env=env, capture_output=True, text=True, check=False
         )
         assert result.returncode == 0, f"{step['name']}: {result.stderr}"
         assert not marker.exists(), f"step {step['name']!r} ran part of an input as code"
