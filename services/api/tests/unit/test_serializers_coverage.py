@@ -169,7 +169,7 @@ class TestSerializeTaskEvaluation:
             # Same story for the per-config linkage the serializer now
             # exports so a re-import keeps per-config selectability.
             "evaluation_config_id": "cfg1",
-            # The judge's raw answer and per-call telemetry (full mode).
+            # The judge's raw answer and per-call telemetry.
             "raw_output": '{"score": 1}', "seed": None, "finish_reason": "stop",
             "truncated": False, "refusal": False, "error_type": None,
             "latency_ms": 1200, "input_tokens": 300, "output_tokens": 60,

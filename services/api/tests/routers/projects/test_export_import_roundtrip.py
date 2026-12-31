@@ -585,6 +585,90 @@ class TestDataExportImportRoundtrip:
         for te in imported_tes:
             assert te.evaluation_id in imported_er_ids
 
+    JUDGE_COLUMNS = {
+        "raw_output": '{"score": 4, "justification": "gut"}',
+        "seed": 7,
+        "finish_reason": "stop",
+        "truncated": True,
+        "refusal": False,
+        "error_type": "parse_error",
+        "latency_ms": 1234,
+        "input_tokens": 900,
+        "output_tokens": 300,
+    }
+
+    def _judge_rows(self, db_session, data):
+        """Every seeded evaluation as a judge row whose raw answer and call
+        telemetry live only in its columns (migration 203)."""
+        metrics = {
+            "llm_judge_custom": 0.75,
+            "llm_judge_custom_response": {"score": 4, "_call_metadata": {"temperature": 0.0}},
+        }
+        for te in data["gen_evals"] + data["task_evals"]:
+            te.metrics = metrics
+            for name, value in self.JUDGE_COLUMNS.items():
+                setattr(te, name, value)
+        db_session.commit()
+        return metrics
+
+    def test_judge_raw_answer_and_telemetry_survive_roundtrip(
+        self, db_session, user, project_with_full_data
+    ):
+        data = project_with_full_data
+        metrics = self._judge_rows(db_session, data)
+        task_ids = [t.id for t in data["tasks"]]
+
+        export = self._export(db_session, data["project"].id, task_ids, user.id)
+
+        exported = [
+            ev
+            for task_data in export["tasks"]
+            for ev in task_data["evaluations"]
+            + [e for g in task_data["generations"] for e in g["evaluations"]]
+        ]
+        assert len(exported) == 6
+        for ev in exported:
+            assert {k: ev[k] for k in self.JUDGE_COLUMNS} == self.JUDGE_COLUMNS
+            # The metrics blob is exported as stored, without the copies.
+            assert ev["metrics"] == metrics
+
+        target = Project(
+            id=str(uuid.uuid4()),
+            title="Import Target judge columns",
+            label_config="<View></View>",
+            created_by=user.id,
+        )
+        db_session.add(target)
+        db_session.commit()
+        self._import(db_session, target.id, export, user.id)
+
+        imported = (
+            db_session.query(TaskEvaluation)
+            .join(Task, Task.id == TaskEvaluation.task_id)
+            .filter(Task.project_id == target.id)
+            .all()
+        )
+        assert len(imported) == 6
+        for te in imported:
+            assert {k: getattr(te, k) for k in self.JUDGE_COLUMNS} == self.JUDGE_COLUMNS
+            assert te.metrics == metrics
+
+    def test_label_studio_export_carries_the_judge_columns(
+        self, db_session, user, project_with_full_data
+    ):
+        from export_stream import stream_export_label_studio
+
+        data = project_with_full_data
+        metrics = self._judge_rows(db_session, data)
+
+        tasks = json.loads("".join(stream_export_label_studio(db_session, data["project"].id)))
+
+        exported = [ev for t in tasks for ev in t.get("evaluations", [])]
+        assert len(exported) == 6
+        for ev in exported:
+            assert {k: ev[k] for k in self.JUDGE_COLUMNS} == self.JUDGE_COLUMNS
+            assert ev["metrics"] == metrics
+
     def test_full_data_roundtrip_counts(
         self, db_session, user, project_with_full_data
     ):
