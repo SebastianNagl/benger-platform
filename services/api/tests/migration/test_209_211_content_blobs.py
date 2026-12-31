@@ -1,4 +1,4 @@
-"""Migrations 207-209: the repeated texts move into content_blobs.
+"""Migrations 209-211: the repeated texts move into content_blobs.
 
 Each test runs on a database of its own with just the columns the
 migrations touch, the inline columns typed ``json`` as on production (a
@@ -21,9 +21,9 @@ from alembic.script import ScriptDirectory
 API = Path(__file__).resolve().parents[2]
 
 REVISIONS = {
-    207: "207_content_blobs",
-    208: "208_content_blobs_backfill",
-    209: "209_content_blobs_references",
+    209: "209_content_blobs",
+    210: "210_content_blobs_backfill",
+    211: "211_content_blobs_references",
 }
 
 
@@ -68,7 +68,7 @@ def engine(empty_database_url):
     engine = _engine(empty_database_url)
     with engine.connect() as conn:
         conn.execute(sa.text(tables_sql()))
-        migration(207).apply(conn)
+        migration(209).apply(conn)
     yield engine
     engine.dispose()
 
@@ -104,15 +104,15 @@ def _blob(conn, sha):
     ).scalar()
 
 
-def test_revisions_chain_after_206():
+def test_revisions_chain_after_208():
     script = ScriptDirectory(str(API / "alembic"))
-    assert script.get_revision(REVISIONS[207]).down_revision == "206_drop_task_eval_backup_table"
-    assert script.get_revision(REVISIONS[208]).down_revision == REVISIONS[207]
-    assert script.get_revision(REVISIONS[209]).down_revision == REVISIONS[208]
+    assert script.get_revision(REVISIONS[209]).down_revision == "208_provider_batch_requests"
+    assert script.get_revision(REVISIONS[210]).down_revision == REVISIONS[209]
+    assert script.get_revision(REVISIONS[211]).down_revision == REVISIONS[210]
 
 
 def test_backfill_moves_every_text_once_and_keeps_it_byte_for_byte(engine):
-    mig = migration(208)
+    mig = migration(210)
     with engine.connect() as conn:
         _insert_rows(conn)
         mig.install_triggers(conn)
@@ -138,7 +138,7 @@ def test_the_key_is_the_sha256_of_the_body(engine):
 
     with engine.connect() as conn:
         _insert_rows(conn)
-        mig = migration(208)
+        mig = migration(210)
         mig.install_triggers(conn)
         mig.move(conn, "task_evaluations")
         for sha, body in conn.execute(sa.text("SELECT sha256, body FROM content_blobs")):
@@ -154,7 +154,7 @@ def test_read_functions_return_the_value_wherever_it_is_stored(engine):
                 "ORDER BY id"
             )
         ).all()
-        mig = migration(208)
+        mig = migration(210)
         mig.install_triggers(conn)
         mig.move(conn, "task_evaluations")
         mig.move(conn, "generations")
@@ -184,7 +184,7 @@ def test_read_functions_return_the_value_wherever_it_is_stored(engine):
 
 
 def test_small_batches_cover_every_row_and_a_rerun_is_a_no_op(engine):
-    mig = migration(208)
+    mig = migration(210)
     with engine.connect() as conn:
         for i in range(300):
             conn.execute(
@@ -211,9 +211,9 @@ def test_a_jsonb_database_is_moved_too(empty_database_url):
     try:
         with engine.connect() as conn:
             conn.execute(sa.text(tables_sql("jsonb")))
-            migration(207).apply(conn)
+            migration(209).apply(conn)
             _insert_rows(conn)
-            mig = migration(208)
+            mig = migration(210)
             mig.install_triggers(conn)
             assert mig.move(conn, "task_evaluations") == 3
             values = conn.execute(
@@ -225,7 +225,7 @@ def test_a_jsonb_database_is_moved_too(empty_database_url):
 
 
 def test_the_trigger_moves_values_a_writer_still_sends_inline(engine):
-    mig = migration(208)
+    mig = migration(210)
     with engine.connect() as conn:
         mig.install_triggers(conn)
         conn.execute(
@@ -258,7 +258,7 @@ def test_a_concurrent_write_is_not_overwritten_and_a_later_pass_moves_the_row(en
     """A worker that rewrites a row's metrics while a batch has read it and
     waits for the row lock keeps its write: the batch skips that row, and the
     next pass moves its texts."""
-    mig = migration(208)
+    mig = migration(210)
     with engine.connect() as setup:
         _insert_rows(setup)
         mig.install_triggers(setup)
@@ -302,7 +302,7 @@ def test_a_concurrent_write_is_not_overwritten_and_a_later_pass_moves_the_row(en
 
 
 def test_downgrade_puts_every_value_back_inline(engine):
-    mig = migration(208)
+    mig = migration(210)
     with engine.connect() as conn:
         _insert_rows(conn)
         before = _evaluations(conn)
@@ -318,7 +318,7 @@ def test_downgrade_puts_every_value_back_inline(engine):
         assert conn.execute(
             sa.text("SELECT count(*) FROM pg_trigger WHERE tgname LIKE 'trg_%_move_texts'")
         ).scalar() == 0
-        migration(207).revert(conn)
+        migration(209).revert(conn)
         assert conn.execute(sa.text("SELECT to_regclass('content_blobs')")).scalar() is None
         assert conn.execute(
             sa.text(
@@ -331,12 +331,12 @@ def test_downgrade_puts_every_value_back_inline(engine):
 def test_209_indexes_the_references_and_validates_their_keys(engine):
     with engine.connect() as conn:
         _insert_rows(conn)
-        mig = migration(208)
+        mig = migration(210)
         mig.install_triggers(conn)
         mig.move(conn, "task_evaluations")
         mig.move(conn, "generations")
-        migration(209).build(conn)
-        migration(209).build(conn)  # idempotent
+        migration(211).build(conn)
+        migration(211).build(conn)  # idempotent
         indexes = conn.execute(
             sa.text(
                 "SELECT c.relname, i.indisvalid FROM pg_index i "
@@ -376,7 +376,7 @@ def test_blobs_cannot_change_or_carry_a_wrong_key(engine):
 
 
 def test_a_text_that_is_both_reference_and_answer_is_stored_once(engine):
-    mig = migration(208)
+    mig = migration(210)
     with engine.connect() as conn:
         conn.execute(
             sa.text(

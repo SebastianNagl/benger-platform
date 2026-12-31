@@ -1,6 +1,6 @@
 """Move the stored ground truths, predictions and case data into content_blobs
 
-Migration 207 added the content-addressed store; this revision moves the
+Migration 209 added the content-addressed store; this revision moves the
 values every row still carries inline (``task_evaluations.ground_truth`` and
 ``prediction``, ``generations.case_data``) into it, so each distinct text is
 stored once and the rows reference it (services/shared/content_blobs.py).
@@ -29,10 +29,10 @@ writes; returning it to the operating system needs a ``VACUUM FULL`` of
 ``task_evaluations`` and ``generations``, an operator step.
 
 Downgrade puts every value back inline (batched the same way) after dropping
-the triggers; the blobs stay until migration 207's downgrade drops the table.
+the triggers; the blobs stay until migration 209's downgrade drops the table.
 
-Revision ID: 208_content_blobs_backfill
-Revises: 207_content_blobs
+Revision ID: 210_content_blobs_backfill
+Revises: 209_content_blobs
 Create Date: 2026-12-31
 """
 
@@ -42,8 +42,8 @@ from sqlalchemy import text
 
 from alembic import op
 
-revision = "208_content_blobs_backfill"
-down_revision = "207_content_blobs"
+revision = "210_content_blobs_backfill"
+down_revision = "209_content_blobs"
 branch_labels = None
 depends_on = None
 

@@ -8,7 +8,7 @@ stored once per metric, judge, run and model: about 5.5 GB of a 10 GB
 production database. Each text is now stored once, in ``content_blobs``,
 under the SHA-256 of its exact body, and the rows reference it
 (``ground_truth_sha256``, ``prediction_sha256``, ``case_data_sha256``;
-migrations 207-209).
+migrations 209-211).
 
 Academic provenance is unchanged: a row still names the exact text it was
 evaluated or generated with, byte for byte, and that text can never change
@@ -31,9 +31,9 @@ of the same name and type (:func:`content_attribute`):
 
 Dual read during the rollout: the old inline columns stay (nullable) until
 the cleanup migration drops them, and a value still found there is read when
-the row has no reference yet. Migration 207 installs a trigger that moves any
+the row has no reference yet. Migration 210 installs a trigger that moves any
 inline value a writer still sends (a worker of the previous release, a raw
-SQL script) into a blob, so after migration 208's backfill no inline value is
+SQL script) into a blob, so after that migration's backfill no inline value is
 left. Raw SQL can read the texts with the functions of the same name in
 functional notation (``ground_truth(te)``, ``prediction(te)``,
 ``case_data(g)``), which read the blob or the inline value. Once the columns
@@ -131,10 +131,10 @@ TASK_EVALUATION_FIELDS: Tuple[ContentField, ...] = (
 GENERATION_FIELDS: Tuple[ContentField, ...] = (ContentField("case_data", json_value=False),)
 
 
-#: The key of a blob is the SHA-256 of its body (migration 207's check).
+#: The key of a blob is the SHA-256 of its body (migration 209's check).
 SHA_OF_BODY_CHECK = "sha256 = encode(sha256(convert_to(body, 'UTF8')), 'hex')"
 
-#: Database objects of migration 207 beside the tables, for a database built
+#: Database objects of migration 209 beside the tables, for a database built
 #: from the models (``models`` runs them after ``create_all``). A long-lived
 #: test database whose tables ``create_all`` skipped also gets the reference
 #: columns and loses the NOT NULL of the inline ones.

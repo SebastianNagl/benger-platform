@@ -191,6 +191,8 @@
     "ProjectShareMember",
     "ProjectSummary",
     "ProjectWizardDraft",
+    "ProviderBatch",
+    "ProviderBatchRequest",
     "QuestionnaireResponse",
     "RefreshToken",
     "ResponseGeneration",

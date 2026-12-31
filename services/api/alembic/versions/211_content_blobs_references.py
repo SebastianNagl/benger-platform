@@ -1,10 +1,10 @@
 """Index and validate the content_blobs references
 
-The references migration 208 filled (``task_evaluations.ground_truth_sha256``
+The references migration 210 filled (``task_evaluations.ground_truth_sha256``
 and ``prediction_sha256``, ``generations.case_data_sha256``) get an index
 each, so deleting a blob (the orphan sweep, ``content_blobs.sweep_orphans``)
 checks its references with an index lookup instead of a scan of the table,
-and their foreign keys, added NOT VALID by migration 207, are validated.
+and their foreign keys, added NOT VALID by migration 209, are validated.
 
 Operational note: ``CREATE INDEX CONCURRENTLY`` in an autocommit block, so
 reads and writes continue while each index builds; an index left invalid by
@@ -14,8 +14,8 @@ deduplication stores compactly. ``VALIDATE CONSTRAINT`` takes a SHARE UPDATE
 EXCLUSIVE lock, which lets reads and writes go on. Downgrade drops the
 indexes (the constraints stay valid).
 
-Revision ID: 209_content_blobs_references
-Revises: 208_content_blobs_backfill
+Revision ID: 211_content_blobs_references
+Revises: 210_content_blobs_backfill
 Create Date: 2026-12-31
 """
 
@@ -23,8 +23,8 @@ from sqlalchemy import text
 
 from alembic import op
 
-revision = "209_content_blobs_references"
-down_revision = "208_content_blobs_backfill"
+revision = "211_content_blobs_references"
+down_revision = "210_content_blobs_backfill"
 branch_labels = None
 depends_on = None
 

@@ -210,8 +210,6 @@ async def test_a_purged_project_leaves_no_text_behind(async_test_db):
         await db.execute(select(TaskEvaluation).where(TaskEvaluation.task_id == kept_tasks[0]))
     ).scalar_one()
     assert kept_row.ground_truth == {"v": "a"}
-    # A second sweep finds nothing left to delete.
-    assert await db.run_sync(lambda s: content_blobs.sweep_orphans(s, min_age_seconds=0)) == 0
 
 
 async def test_young_orphans_are_kept(async_test_db):
@@ -219,8 +217,11 @@ async def test_young_orphans_are_kept(async_test_db):
     sha = content_blobs.digest("frisch")
     await db.run_sync(lambda s: content_blobs.store(s.connection(), {sha: "frisch"}))
     await db.commit()
-    assert await db.run_sync(lambda s: content_blobs.sweep_orphans(s)) == 0
+    # Other orphans of the database may go; this one is too young.
+    await db.run_sync(lambda s: content_blobs.sweep_orphans(s))
     assert await _bodies(db, {sha}) == {sha: "frisch"}
+    await db.run_sync(lambda s: content_blobs.sweep_orphans(s, min_age_seconds=0))
+    assert await _bodies(db, {sha}) == {}
 
 
 async def test_export_batching_counts_the_referenced_texts(async_test_db):

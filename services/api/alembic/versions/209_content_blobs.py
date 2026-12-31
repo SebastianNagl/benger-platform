@@ -5,8 +5,8 @@ Every task evaluation row carried its own copy of the reference solution
 (``prediction``), and every generation row a copy of the task input its
 prompt was built from (``generations.case_data``): the same Musterlösung
 once per metric, judge, run and model, about 5.5 GB of a 10 GB production
-database. This revision adds the content-addressed store; migration 208
-moves the existing values into it and migration 209 indexes the references
+database. This revision adds the content-addressed store; migration 210
+moves the existing values into it and migration 211 indexes the references
 (services/shared/content_blobs.py).
 
 * ``content_blobs (sha256, body, created_at)``: one row per distinct text,
@@ -15,7 +15,7 @@ moves the existing values into it and migration 209 indexes the references
   never change: the exact run-time text of a row stays provable.
 * ``task_evaluations.ground_truth_sha256`` and ``prediction_sha256``,
   ``generations.case_data_sha256``: the references, foreign keys to the
-  store (added NOT VALID, validated by migration 209 once filled; new writes
+  store (added NOT VALID, validated by migration 211 once filled; new writes
   are checked from now on).
 * The inline columns lose NOT NULL: a row with a reference has none. They
   stay until a later cleanup migration drops them, and readers fall back to
@@ -32,8 +32,8 @@ moves the existing values into it and migration 209 indexes the references
 Operational note: catalog changes only. The ALTERs take their table lock
 for a moment (5 s lock_timeout, retried by run_with_lock_retry).
 
-Revision ID: 207_content_blobs
-Revises: 206_drop_task_eval_backup_table
+Revision ID: 209_content_blobs
+Revises: 208_provider_batch_requests
 Create Date: 2026-12-31
 """
 
@@ -41,8 +41,8 @@ from sqlalchemy import text
 
 from alembic import op
 
-revision = "207_content_blobs"
-down_revision = "206_drop_task_eval_backup_table"
+revision = "209_content_blobs"
+down_revision = "208_provider_batch_requests"
 branch_labels = None
 depends_on = None
 
@@ -148,7 +148,7 @@ def upgrade() -> None:
 
 
 def revert(bind) -> None:
-    """Undo :func:`apply`; only once migration 208's downgrade has put every
+    """Undo :func:`apply`; only once migration 210's downgrade has put every
     value back inline."""
     for name, row_type, _result, _body in READ_FUNCTIONS:
         bind.execute(text(f"DROP FUNCTION IF EXISTS {name}({row_type})"))

@@ -2354,7 +2354,7 @@ class ResponseGeneration(Base):
 
 class ContentBlob(Base):
     """A long text stored once and referenced by the rows that repeat it
-    (content_blobs.py, migration 207): the exact body under the SHA-256 of
+    (content_blobs.py, migration 209): the exact body under the SHA-256 of
     its UTF-8 bytes. Never updated; deleted by ``content_blobs.sweep_orphans``
     once no row references it."""
 
@@ -2398,9 +2398,9 @@ class Generation(Base):
     # prompt_id removed - prompts table dropped in issue #759
     # Prompt functionality now in generation_structure field
     # Input case data: the task fields the prompt was built from, stored once
-    # in content_blobs (migration 207) and referenced here; ``case_data`` reads
+    # in content_blobs (migration 209) and referenced here; ``case_data`` reads
     # and sets it (content_blobs.content_attribute). The inline column only
-    # holds values of rows the backfill (migration 208) has not reached yet
+    # holds values of rows the backfill (migration 210) has not reached yet
     # and goes with the cleanup migration.
     case_data_sha256 = Column(
         String(64),
@@ -2650,10 +2650,10 @@ class TaskEvaluation(Base):
     answer_type = Column(String, nullable=False)
 
     # Ground truth and prediction: JSON values, each stored once in
-    # content_blobs (migration 207) as its JSON text and referenced here;
+    # content_blobs (migration 209) as its JSON text and referenced here;
     # ``ground_truth`` and ``prediction`` read and set them
     # (content_blobs.content_attribute). The inline columns only hold values
-    # of rows the backfill (migration 208) has not reached yet and go with
+    # of rows the backfill (migration 210) has not reached yet and go with
     # the cleanup migration.
     ground_truth_sha256 = Column(
         String(64),
@@ -3055,7 +3055,7 @@ for _statement in TASK_EVALUATION_METRIC_KEYS_DDL:
 del _statement
 
 
-# Migration 207's trigger and read functions (content_blobs.DDL), on the
+# Migration 209's trigger and read functions (content_blobs.DDL), on the
 # metadata: they need task_evaluations, generations and content_blobs.
 for _statement in content_blobs.DDL:
     sa_event.listen(
