@@ -350,7 +350,9 @@ class TestExtensionLoader:
         # 2.137 splits project administration from contributing: the admin
         # check (check_user_can_administer_project and friends), the
         # can_administer response field and min_role="admin".
-        assert CORE_API_VERSION == "2.137"
+        # 2.138 adds the grade push claim lease and send-attempt columns
+        # (lti_grade_syncs.claimed_at, attempt_at, attempt_hash).
+        assert CORE_API_VERSION == "2.138"
 
     def test_tasks_with_feedback_for_user_empty_without_package(self):
         """Community edition: no human-feedback workflow -> empty set."""

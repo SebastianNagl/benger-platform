@@ -3656,3 +3656,13 @@ or one with only LMS-linking attachments).
     analysis frame download, task edits, metadata, bulk task writes and
     archiving, assignments, share links and their roster, reports, and
     withdrawing someone else's submission.
+
+2.138 (2026-12-31): a claim lease and the last send attempt on each grade
+sync row, for the overlay's grade-push worker.
+  - Migration 202 adds three nullable columns to `lti_grade_syncs`, on
+    `LtiGradeSync` and `LtiGradeSyncRead`: `claimed_at` (set when a worker
+    takes the row, so a second worker skips it until the lease runs out),
+    `attempt_at` (the AGS timestamp of the last send attempt, reused on a
+    resend so a retry after an unknown outcome is an idempotent re-post) and
+    `attempt_hash` (the hash of the payload that attempt carried). Only the
+    overlay sets them; the platform never writes them.
