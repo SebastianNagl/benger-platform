@@ -56,8 +56,9 @@ run as its error wrapper, with ``requested`` the number of runs asked for.
 receives the run's index (0, 1, ...), so it can draw each run with its own
 seed, one that takes ``seed`` the seed the platform resolved for the judge,
 and one that takes ``max_output_tokens`` the judge model's recorded output
-limit (``ml_evaluation.judge_calls.judge_for`` takes both). The aggregate's ``_call_metadata`` is what the row meters, so it must
-cover every run's calls (``ml_evaluation.judge_calls.CallLedger``). A judge
+limit (``ml_evaluation.judge_calls.judge_for`` takes both). The
+aggregate's ``_call_metadata`` is what the row meters, so it must cover
+every run's calls (``ml_evaluation.judge_calls.CallLedger``). A judge
 without ``aggregate`` keeps one ``compute`` per row and its own
 ``evaluate_single``.
 
