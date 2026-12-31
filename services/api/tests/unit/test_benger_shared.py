@@ -40,7 +40,11 @@ CONTRACTS = Path(__file__).resolve().parent.parent / "contracts"
 def _fresh(code: str) -> subprocess.CompletedProcess:
     env = {**os.environ, "PYTHONPATH": os.pathsep.join(p for p in sys.path if p)}
     return subprocess.run(
-        [sys.executable, "-c", code], capture_output=True, text=True, env=env, timeout=120
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=120,
     )
 
 
@@ -66,7 +70,13 @@ def test_schema_rule_exports_own_names_only():
     assert benger_shared.project_not_deleted is project_models.project_not_deleted
     # Names the schema modules import rather than define, and their own
     # helpers that no explicit export names.
-    for internal in ("Column", "relationship", "JSONB", "DATABASE_URL", "split_review_people"):
+    for internal in (
+        "Column",
+        "relationship",
+        "JSONB",
+        "DATABASE_URL",
+        "split_review_people",
+    ):
         assert hasattr(models, internal) or hasattr(project_models, internal)
         with pytest.raises(AttributeError):
             getattr(benger_shared, internal)
@@ -74,7 +84,9 @@ def test_schema_rule_exports_own_names_only():
         benger_shared._private_thing  # noqa: B018
     names = benger_shared.schema_names()
     assert {"Project", "Task", "User", "Organization", "ProjectReport"} <= set(names)
-    assert not set(names) & set(benger_shared.exports()), "a schema name shadows an explicit export"
+    assert not set(names) & set(
+        benger_shared.exports()
+    ), "a schema name shadows an explicit export"
 
 
 def test_surface_record_matches_the_package_and_version():
@@ -90,7 +102,10 @@ def _newer(version: str) -> str:
 @pytest.mark.parametrize(
     "remove",
     [
-        lambda r: {**r, "exports": {**r["exports"], "gone_helper": "models:gone_helper both"}},
+        lambda r: {
+            **r,
+            "exports": {**r["exports"], "gone_helper": "models:gone_helper both"},
+        },
         lambda r: {**r, "schema": sorted([*r["schema"], "GoneTable"])},
         # recorded for both images, resolving in the api image only now
         lambda r: {
@@ -113,7 +128,9 @@ def test_an_unrecorded_removal_needs_a_new_version(remove):
     assert surface.problems(stale, version=version)
     with pytest.raises(SystemExit, match="bump it"):
         surface.write(stale, version=version)
-    assert surface.write(stale, version=_newer(version))["core_api_version"] == _newer(version)
+    assert surface.write(stale, version=_newer(version))["core_api_version"] == _newer(
+        version
+    )
 
 
 def test_an_addition_rewrites_the_record_at_the_same_version():
@@ -130,7 +147,9 @@ def test_an_addition_rewrites_the_record_at_the_same_version():
     assert rewritten["core_api_version"] == version
     assert "get_db" in rewritten["exports"] and "Project" in rewritten["schema"]
     # Nothing changed: the record may follow a version bump on its own.
-    assert surface.write(record, version=_newer(version))["exports"] == record["exports"]
+    assert (
+        surface.write(record, version=_newer(version))["exports"] == record["exports"]
+    )
 
 
 def test_record_on_disk_is_what_write_produces():
@@ -170,7 +189,9 @@ def test_every_allowlisted_router_import_has_a_facade_name():
     allowlist = json.loads(
         (CONTRACTS / "overlay_import_allowlist.json").read_text(encoding="utf-8")
     )
-    targets = {(module, attribute) for module, attribute, _ in benger_shared.exports().values()}
+    targets = {
+        (module, attribute) for module, attribute, _ in benger_shared.exports().values()
+    }
     missing = [
         f"{e['module']}:{e['name']}"
         for e in allowlist["entries"]

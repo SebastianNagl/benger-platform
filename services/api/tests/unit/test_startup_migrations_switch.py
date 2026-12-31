@@ -39,15 +39,21 @@ def calls(monkeypatch, tmp_path):
         "run_startup_migrations",
         lambda url, cfg: record.append("migrate"),
     )
-    monkeypatch.setattr(schema_check, "check_schema", lambda: record.append("check_schema"))
+    monkeypatch.setattr(
+        schema_check, "check_schema", lambda: record.append("check_schema")
+    )
     monkeypatch.setattr(database, "SessionLocal", MagicMock())
-    monkeypatch.setattr(auth_module, "initialize_database", lambda db: record.append("demo_users"))
+    monkeypatch.setattr(
+        auth_module, "initialize_database", lambda db: record.append("demo_users")
+    )
     monkeypatch.setattr(
         database,
         "initialize_task_types_and_evaluation_types",
         lambda db: record.append("evaluation_types"),
     )
-    monkeypatch.setattr(main, "_seed_llm_models_if_changed", lambda db: record.append("llm_seed"))
+    monkeypatch.setattr(
+        main, "_seed_llm_models_if_changed", lambda db: record.append("llm_seed")
+    )
     monkeypatch.setattr(
         notification_service,
         "check_notification_type_enum_drift",
@@ -87,7 +93,9 @@ async def test_lifespan_migrates_and_checks_by_default(monkeypatch, calls):
     assert {"demo_users", "evaluation_types", "llm_seed", "enum_drift"} <= set(calls)
 
 
-async def test_lifespan_skips_migrations_and_check_when_the_job_ran_them(monkeypatch, calls):
+async def test_lifespan_skips_migrations_and_check_when_the_job_ran_them(
+    monkeypatch, calls
+):
     _settings(monkeypatch, run_startup_migrations=False)
 
     await _run_lifespan()

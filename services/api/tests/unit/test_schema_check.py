@@ -20,7 +20,9 @@ from app.core import schema_validator as sv
 def _result(valid: bool) -> sv.ValidationResult:
     result = sv.ValidationResult(is_valid=True)
     if not valid:
-        result.add_error("projects", "missing_column", "Column 'icon' is missing from database")
+        result.add_error(
+            "projects", "missing_column", "Column 'icon' is missing from database"
+        )
     return result
 
 

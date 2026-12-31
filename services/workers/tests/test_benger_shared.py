@@ -16,18 +16,24 @@ import benger_shared
 from benger_shared import surface
 
 BOTH = sorted(
-    name for name, (_, _, images) in benger_shared.exports().items() if images == benger_shared.BOTH
+    name
+    for name, (_, _, images) in benger_shared.exports().items()
+    if images == benger_shared.BOTH
 )
 
 
 def test_some_names_are_for_both_images():
-    assert {"get_db", "SessionLocal", "register_flags", "flag_enabled_sync"} <= set(BOTH)
+    assert {"get_db", "SessionLocal", "register_flags", "flag_enabled_sync"} <= set(
+        BOTH
+    )
 
 
 @pytest.mark.parametrize("name", BOTH)
 def test_export_resolves_in_the_worker_image(name):
     module, attribute, _ = benger_shared.exports()[name]
-    assert getattr(benger_shared, name) is getattr(importlib.import_module(module), attribute)
+    assert getattr(benger_shared, name) is getattr(
+        importlib.import_module(module), attribute
+    )
 
 
 def test_schema_rule_resolves_in_the_worker_image():

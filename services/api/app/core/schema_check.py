@@ -81,7 +81,9 @@ def _put_shared_on_path() -> None:
 
 
 def main() -> int:
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+    logging.basicConfig(
+        level=logging.INFO, format="%(levelname)s %(name)s: %(message)s"
+    )
     _put_shared_on_path()
     try:
         check_schema()
