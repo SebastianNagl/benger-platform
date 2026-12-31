@@ -40,7 +40,7 @@ def test_defaults(monkeypatch):
     database = _load_database(monkeypatch)
     args = database.connect_args
     assert args["application_name"] == "benger-workers"
-    assert "-c idle_in_transaction_session_timeout=1800000" in args["options"]
+    assert "-c idle_in_transaction_session_timeout=60000" in args["options"]
     assert "-c lock_timeout=30000" in args["options"]
     assert "statement_timeout" not in args["options"]
     # The keepalives stay in place.

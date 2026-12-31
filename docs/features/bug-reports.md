@@ -66,7 +66,12 @@ repository, validation) fail at once. The report records the issue number and
 URL, or the attempts and the last error. A pending report nobody touched for
 an hour is queued again by the hourly `tasks.sweep_pending_bug_reports` (its
 first send was lost, for example while the broker was down). If the
-repository refuses the labels, the issue is created without them.
+repository refuses the labels, the issue is created without them. The GitHub
+calls run with no database transaction open; a short-lived claim on the
+report (`delivery_claimed_at`, migration 202) keeps two attempts from running
+at once, and each issue body ends with a hidden marker naming the report, so
+an attempt after one whose answer was lost finds that issue instead of
+creating a second.
 
 Reports must stay private, so before creating an issue the worker looks up
 the target repository (`GET /repos/{owner}/{name}`, same token) and refuses

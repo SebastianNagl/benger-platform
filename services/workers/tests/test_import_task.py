@@ -104,6 +104,9 @@ class _FakeSession:
     def flush(self):
         pass
 
+    def expunge(self, obj):
+        pass
+
     def commit(self):
         self.commits += 1
 
