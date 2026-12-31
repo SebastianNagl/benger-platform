@@ -209,6 +209,46 @@ def _llm_judge_columns_from_result(result: Optional[dict]) -> dict:
     }
 
 
+#: The ``_call_metadata`` keys a judge row also stores as columns
+#: (``_llm_judge_columns_from_result``; ``response_time_ms`` is ``latency_ms``).
+#: ``error_type`` has a column too but stays in the blob: the missing-only
+#: retry check reads it from there (``evaluation_planning._error_is_retryable``
+#: and its SQL twin ``_TERMINAL_ERROR_SQL``).
+CALL_METADATA_COLUMN_KEYS = (
+    "seed",
+    "finish_reason",
+    "truncated",
+    "refusal",
+    "response_time_ms",
+    "input_tokens",
+    "output_tokens",
+)
+
+
+def _judge_call_details(multidim: Optional[dict]) -> dict:
+    """The ``raw_output`` / ``call_metadata`` part of a judge row's ``details``.
+
+    Every row builder also writes ``_llm_judge_columns_from_result`` of the
+    same result into the row's columns. When that fills them, the raw answer
+    lives only in ``task_evaluations.raw_output`` and ``details.call_metadata``
+    keeps only the keys no column holds (temperature, retries, provider,
+    billing ids, ``error_type``). Storing both copied the 10-30 KB judge
+    answer into the metrics blob of nearly every judge row, which every score
+    reader then de-TOASTed. A result that yields no columns (none, or a
+    malformed ``_call_metadata``) keeps both in ``details`` as before.
+    """
+    src = multidim if isinstance(multidim, dict) else {}
+    meta = src.get("_call_metadata", {})
+    if not _llm_judge_columns_from_result(src):
+        return {
+            "raw_output": _strip_control_chars(src.get("_raw_output", "")),
+            "call_metadata": meta,
+        }
+    if isinstance(meta, dict):
+        meta = {k: v for k, v in meta.items() if k not in CALL_METADATA_COLUMN_KEYS}
+    return {"call_metadata": meta}
+
+
 def _build_multidim_judge_row_metrics(
     multidim: Optional[dict],
     metric: str,
@@ -234,10 +274,7 @@ def _build_multidim_judge_row_metrics(
                     "value": None,
                     "method": metric,
                     "details": {
-                        "raw_output": _strip_control_chars(
-                            (multidim or {}).get("_raw_output", "")
-                        ),
-                        "call_metadata": (multidim or {}).get("_call_metadata", {}),
+                        **_judge_call_details(multidim),
                         # A judge that found the inputs not evaluable says why.
                         **(
                             {"assessment": _scrub_control_chars(multidim["assessment"])}
@@ -265,8 +302,7 @@ def _build_multidim_judge_row_metrics(
         "overall_assessment": _strip_control_chars(
             multidim.get("overall_assessment", "")
         ),
-        "call_metadata": multidim.get("_call_metadata", {}),
-        "raw_output": _strip_control_chars(multidim.get("_raw_output", "")),
+        **_judge_call_details(multidim),
     }
     # Notes the rubric judge set through an overlay (ml_evaluation.judge_notes),
     # anchored to passages of the answer.

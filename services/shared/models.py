@@ -2625,9 +2625,10 @@ class TaskEvaluation(Base):
     # Prompt provenance for LLM judge evaluations
     judge_prompts_used = Column(JSON, nullable=True)
     # Phase 6.6: academic-rigor metadata for the per-call judge invocation,
-    # promoted to discrete columns for SQL slicing (migration 040). The
-    # same keys still live under metrics[criterion].details.call_metadata
-    # in JSON for the long tail.
+    # promoted to discrete columns for SQL slicing (migration 040). These
+    # columns and raw_output are the only copy (migration 203): the call
+    # keys no column holds (temperature, retries, provider, billing ids,
+    # error_type) stay under metrics[criterion].details.call_metadata.
     seed = Column(Integer, nullable=True)
     finish_reason = Column(String(64), nullable=True)
     truncated = Column(Boolean, nullable=False, server_default=text("false"))
