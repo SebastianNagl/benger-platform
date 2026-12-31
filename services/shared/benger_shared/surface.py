@@ -1,18 +1,23 @@
 """The recorded surface of benger_shared and the version it belongs to.
 
 ``surface.json`` next to this file holds the explicit exports of
-``benger_shared`` (name -> "module:attribute images"), the schema modules
-whose own names it exports, and the ``CORE_API_VERSION`` that surface was
-recorded at. The api and workers suites compare it with the package
-(services/api/tests/unit/test_benger_shared.py,
-services/workers/tests/test_benger_shared.py), so the surface cannot change
-without a new record, and the record cannot be written for a changed surface
-without a new ``CORE_API_VERSION``:
+``benger_shared`` (name -> "module:attribute images"), the schema modules,
+the sorted names the schema rule exports from them (``schema``) and the
+``CORE_API_VERSION`` the record was written at. The api and workers suites
+compare it with the package (services/api/tests/unit/test_benger_shared.py,
+services/workers/tests/test_benger_shared.py), so no name can be added or
+removed without a new record. ``--write`` accepts additions at the current
+version, but refuses a removed or renamed name, or an export narrowed from
+``both`` images to ``api``, until ``CORE_API_VERSION`` is newer than the
+recorded one:
 
     python3 services/shared/benger_shared/surface.py --check
     python3 services/shared/benger_shared/surface.py --write
 
-Stdlib only: it reads the export table, not the modules behind it.
+The schema names come from importing the schema modules, so run it in the
+api's Python environment (the api test runner or the api image, or on the
+host with the api's dependencies installed); it puts services/api on the
+path itself when the repository layout has it.
 """
 
 from __future__ import annotations
@@ -25,8 +30,11 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 RECORD = HERE / "surface.json"
 
-if str(HERE.parent) not in sys.path:
-    sys.path.insert(0, str(HERE.parent))
+API_DIR = HERE.parent.parent / "api"
+
+for path in (HERE.parent, API_DIR):
+    if path.is_dir() and str(path) not in sys.path:
+        sys.path.insert(0, str(path))
 
 import benger_shared  # noqa: E402
 from core_version import CORE_API_VERSION  # noqa: E402
@@ -40,6 +48,7 @@ def current() -> dict:
             for name, (module, attribute, images) in sorted(benger_shared.exports().items())
         },
         "schema_modules": list(benger_shared.SCHEMA_MODULES),
+        "schema": benger_shared.schema_names(),
     }
 
 
@@ -58,9 +67,9 @@ def problems(record: dict | None = None, version: str = CORE_API_VERSION) -> lis
     now = current()
     if {k: record.get(k) for k in now} != now:
         found.append(
-            "the benger_shared surface differs from surface.json: bump CORE_API_VERSION, "
-            "log the change in docs/core-api-changelog.md and run "
-            "python3 services/shared/benger_shared/surface.py --write"
+            "the benger_shared surface differs from surface.json: run "
+            "python3 services/shared/benger_shared/surface.py --write (a removed or "
+            "renamed name also needs a CORE_API_VERSION bump and a changelog entry)"
         )
     if record.get("core_api_version") != version:
         found.append(
@@ -70,16 +79,33 @@ def problems(record: dict | None = None, version: str = CORE_API_VERSION) -> lis
     return found
 
 
+def breaking(record: dict, now: dict) -> list[str]:
+    """The recorded names the package no longer offers as recorded."""
+    found = []
+    for name, entry in record.get("exports", {}).items():
+        if name not in now["exports"]:
+            found.append(f"export {name} removed")
+        elif entry.split()[-1] == "both" and now["exports"][name].split()[-1] != "both":
+            found.append(f"export {name} no longer resolves in both images")
+    found += [
+        f"schema name {name} removed"
+        for name in record.get("schema", [])
+        if name not in now["schema"]
+    ]
+    return found
+
+
 def write(record: dict | None = None, version: str = CORE_API_VERSION) -> dict:
-    """The new record; refuses a changed surface under the recorded version."""
+    """The new record; refuses a breaking change under the recorded version."""
     record = recorded() if record is None and RECORD.exists() else (record or {})
     now = current()
-    changed = {k: record.get(k) for k in now} != now
+    broken = breaking(record, now)
     old_version = record.get("core_api_version")
-    if changed and old_version is not None and _version_key(version) <= _version_key(old_version):
+    if broken and old_version is not None and _version_key(version) <= _version_key(old_version):
         raise SystemExit(
-            f"the benger_shared surface changed, but CORE_API_VERSION is still {version} "
-            f"(recorded: {old_version}); bump it in services/shared/core_version.py first"
+            f"breaking change to the benger_shared surface ({'; '.join(broken)}), but "
+            f"CORE_API_VERSION is still {version} (recorded: {old_version}); bump it in "
+            "services/shared/core_version.py and log it in docs/core-api-changelog.md first"
         )
     return {"core_api_version": version, **now}
 

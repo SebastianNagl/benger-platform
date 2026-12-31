@@ -357,7 +357,8 @@ class TestExtensionLoader:
         # adds the async route guard (app.core.async_route_guard).
         # 2.140 adds benger_shared, the stable extension API
         # (services/shared/benger_shared/surface.json records the surface);
-        # a change to it always needs a bump. Until the overlay smoke check
+        # removing or renaming one of its names needs a bump, an addition
+        # does not. Until the overlay smoke check
         # is the gate, so does every platform symbol an overlay starts or
         # stops importing; after that, only it, the hook keys and the
         # registry attributes.

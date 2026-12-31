@@ -1,14 +1,16 @@
 # Core API changelog
 
 `CORE_API_VERSION` in `services/shared/core_version.py` is the contract
-version the platform exposes to extension packages (overlays). A change to
-the stable extension API, the `benger_shared` package (its explicit exports
-and the schema modules it re-exports, recorded in
-`services/shared/benger_shared/surface.json`), always needs a bump, a
-rewritten surface record
-(`python3 services/shared/benger_shared/surface.py --write`, which refuses a
-changed surface under the old version) and an entry here that names what
-changed.
+version the platform exposes to extension packages (overlays). The stable
+extension API is the `benger_shared` package: its explicit exports and the
+mapped classes and enums that `models`, `project_models` and `report_models`
+define (their other functions and constants are internal unless explicitly
+exported), all recorded in `services/shared/benger_shared/surface.json`.
+Removing or renaming one of those names needs a bump, a rewritten surface
+record (`python3 services/shared/benger_shared/surface.py --write`, run where
+the models import, which refuses a removal under the old version) and an
+entry here that names what changed. An addition (a new table, enum or
+explicit export) only rewrites the record.
 
 Until the overlay smoke check is the gate, the earlier rule also still
 holds: bump the version whenever a platform symbol an overlay imports is
@@ -16,7 +18,12 @@ added, renamed or removed, also outside `benger_shared`, and log it here.
 The check becomes the gate once the release repository has a handler for
 the dispatch of the platform PR check (`.github/workflows/overlay-check.yml`),
 which runs the overlays' smoke tests against the PR head, and "Overlay
-Smoke" is a required status on dev. From then on the version covers only
+Smoke" is a required status on dev. Before it can be required, every PR
+into dev has to receive the status: the release repository's handler
+reports success for the PRs out of the check's paths, or a neutral status is
+posted for them, and fork and Dependabot PRs, which get no secrets, are
+handled too; that workflow and handler change is a separate delivery. From
+then on the version covers only
 the `benger_shared` surface, the hook keys of `HOOK_SPECS` and the
 attributes the extension registry reads from an overlay. An overlay import
 of any other platform module is then an internal of the platform and needs
@@ -3747,9 +3754,13 @@ event loop.
 
 - 2.140: `benger_shared`, the stable extension API (services/shared/benger_shared/):
   one lazy namespace for the primitives overlays build on, whatever module
-  holds them inside the platform. It exports every class and function that
-  `models`, `project_models` and `report_models` define (looked up in that
-  order, so one name configures every mapper), the database sessions
+  holds them inside the platform. It exports every mapped class and enum
+  that `models`, `project_models` and `report_models` define (looked up in
+  that order, so one name configures every mapper; their other functions
+  and constants are internal), the schema helpers the overlays use
+  (`project_not_deleted`, `project_is_deleted`, `project_listable`,
+  `project_is_wizard_draft`, `attach_ocr_job_to_user`,
+  `PENDING_UPLOAD_OPEN_STATUSES`), the database sessions
   (`get_db`, `get_async_db`, `SessionLocal`, `engine`, `Base`),
   `require_user`, the project access checks of `services.project_access`,
   the nine router helpers the extended overlay still imports from
@@ -3760,11 +3771,13 @@ event loop.
   dispatch, cache, object storage, encryption, feature flags and extension
   activation, the model provider resolver, display names and
   `AnnotationWriteRejected`; each name is marked as resolving in both images
-  or in the api image only. A change to that surface always needs a bump;
-  once the overlay smoke check is the gate (the release repository's
-  handler and the required "Overlay Smoke" status on dev), the version
+  or in the api image only. Removing or renaming a name of that surface
+  needs a bump, an addition only a rewritten record; once the overlay smoke
+  check is the gate (the release repository's handler, a status on every PR
+  into dev and the required "Overlay Smoke" status on dev), the version
   covers only that surface, the hook keys and the registry attributes, and
   until then a bump is still needed for every platform symbol an overlay
-  starts or stops importing (see the top of this page). Also: `project_models` imports `models` itself, so a process
+  starts or stops importing (see the top of this page). Also:
+  `project_models` imports `models` itself, so a process
   that imports only `project_models` no longer fails its first query with
   "expression 'User' failed to locate a name".

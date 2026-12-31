@@ -14,17 +14,20 @@ platform, so a platform refactor no longer touches an overlay.
 What it exports
 ---------------
 
-- The schema: every public class and function *defined in* ``models``,
-  ``project_models`` and ``report_models`` (the mapped classes, their enums
-  and predicates such as ``project_not_deleted``). The single-schema rule
-  holds: every table and migration stays in the platform. A lookup imports
-  the three modules in that order, so all mappers are registered before the
-  first query.
-- The names in ``_EXPORTS`` below: database sessions, authentication and
-  project access checks, task dispatch, cache, object storage, feature flags
-  and extension activation, the model provider resolver, display names and
-  the hook exceptions. Each is marked with the images it resolves in: ``both``
-  (api and workers) or ``api`` (the api image only).
+- The schema: every mapped class and every enum (``Enum`` subclass)
+  *defined in* ``models``, ``project_models`` and ``report_models``. The
+  rest of those modules (helper functions, predicates, constants) is
+  internal unless ``_EXPORTS`` names it. The single-schema rule holds: every
+  table and migration stays in the platform. A lookup imports the three
+  modules in that order, so all mappers are registered before the first
+  query.
+- The names in ``_EXPORTS`` below: the schema predicates and helpers the
+  overlays use (``project_not_deleted`` and its siblings), database
+  sessions, authentication and project access checks, task dispatch, cache,
+  object storage, feature flags and extension activation, the model provider
+  resolver, display names and the hook exceptions. Each is marked with the
+  images it resolves in: ``both`` (api and workers) or ``api`` (the api
+  image only).
 
 Names resolve lazily (PEP 562): importing this package imports nothing else,
 and ``from benger_shared import X`` imports only what X needs, so the
@@ -34,35 +37,43 @@ The contract and its version
 ----------------------------
 
 ``CORE_API_VERSION`` (services/shared/core_version.py) versions this surface.
-``surface.json`` next to this file records it with the version it was last
-changed at; the api and workers suites fail when ``_EXPORTS`` or the schema
-modules differ from it or when its version is not the current
-``CORE_API_VERSION``. A change to the surface always needs a bump: bump
-``CORE_API_VERSION``, log the change in docs/core-api-changelog.md and
-rewrite the record with ``python3 services/shared/benger_shared/surface.py
---write``, which refuses a changed surface without a new version. Removing
-or renaming a name, or changing what it does incompatibly, is a breaking
-change for every overlay.
+``surface.json`` next to this file records it (the explicit exports and the
+names the schema rule exports) with the version it was last written at; the
+api and workers suites fail when the package differs from it or when its
+version is not the current ``CORE_API_VERSION``, so every change, addition
+or removal, needs a rewritten record (``surface.py --write``, see there for
+where to run it). Removing or renaming a recorded name, or narrowing an
+export from ``both`` images to ``api``, is a breaking change for every
+overlay: it needs a ``CORE_API_VERSION`` bump and an entry in
+docs/core-api-changelog.md, and ``--write`` refuses it without one. An
+addition (a new table or enum, a new explicit export) only rewrites the
+record. Changing what a name does incompatibly is breaking too, which no
+record can see.
 
 Overlay imports from outside this package are pinned in the import lists
 (services/api/tests/contracts/overlay_imports*.json), and the platform PR
 check (.github/workflows/overlay-check.yml) asks the release repository to
 run the overlays' smoke tests against the PR head. That check becomes the
 gate once the release repository's handler and the required "Overlay Smoke"
-status on dev are in place. Until then the earlier rule still holds: bump
-``CORE_API_VERSION`` whenever a platform symbol an overlay imports is added,
-renamed or removed, also outside this package, and log it. Once the check is
-the gate, an import from outside this package is an internal of the
-platform that can change without a version bump.
+status on dev are in place. Before the status can be required, every PR into
+dev has to receive it, also the PRs out of the check's paths and the fork
+and Dependabot PRs, which get no secrets: the handler reports success for
+them, or a neutral status is posted for them (a separate delivery). Until
+then the earlier rule still holds: bump ``CORE_API_VERSION`` whenever a
+platform symbol an overlay imports is added, renamed or removed, also
+outside this package, and log it. Once the check is the gate, an import from
+outside this package is an internal of the platform that can change without
+a version bump.
 """
 
 from __future__ import annotations
 
+import enum
 import importlib
 from typing import Any
 
-#: Modules whose own public classes and functions this package exports, in
-#: import order (project_models' relationships name models' classes).
+#: Modules whose own mapped classes and enums this package exports, in import
+#: order (project_models' relationships name models' classes).
 SCHEMA_MODULES = ("models", "project_models", "report_models")
 
 BOTH = "both"
@@ -72,6 +83,14 @@ API = "api"
 _EXPORTS: dict[str, tuple[str, str, str]] = {
     # Contract version
     "CORE_API_VERSION": ("core_version", "CORE_API_VERSION", BOTH),
+    # Schema predicates and helpers (the schema rule exports only the mapped
+    # classes and enums)
+    "project_not_deleted": ("project_models", "project_not_deleted", BOTH),
+    "project_is_deleted": ("project_models", "project_is_deleted", BOTH),
+    "project_listable": ("project_models", "project_listable", BOTH),
+    "project_is_wizard_draft": ("project_models", "project_is_wizard_draft", BOTH),
+    "attach_ocr_job_to_user": ("project_models", "attach_ocr_job_to_user", BOTH),
+    "PENDING_UPLOAD_OPEN_STATUSES": ("project_models", "PENDING_UPLOAD_OPEN_STATUSES", BOTH),
     # Database sessions (each image has its own `database` module)
     "Base": ("database", "Base", BOTH),
     "engine": ("database", "engine", BOTH),
@@ -261,22 +280,30 @@ def _schema_modules() -> list[Any]:
     return [importlib.import_module(name) for name in SCHEMA_MODULES]
 
 
+def _is_schema(name: str, obj: Any, module: Any) -> bool:
+    """A mapped class or an enum the module itself defines."""
+    return (
+        not name.startswith("_")
+        and isinstance(obj, type)
+        and obj.__module__ == module.__name__
+        and (hasattr(obj, "__mapper__") or issubclass(obj, enum.Enum))
+    )
+
+
 def schema_names() -> list[str]:
     """Every name the schema rule exports (imports the schema modules)."""
-    names = set()
-    for module in _schema_modules():
-        for name, obj in vars(module).items():
-            if not name.startswith("_") and getattr(obj, "__module__", None) == module.__name__:
-                names.add(name)
-    return sorted(names)
+    return sorted(
+        name
+        for module in _schema_modules()
+        for name, obj in vars(module).items()
+        if _is_schema(name, obj, module)
+    )
 
 
 def _schema_lookup(name: str) -> Any:
-    if name.startswith("_"):
-        return None
     for module in _schema_modules():
         obj = vars(module).get(name)
-        if obj is not None and getattr(obj, "__module__", None) == module.__name__:
+        if _is_schema(name, obj, module):
             return obj
     return None
 

@@ -2,11 +2,13 @@
 
 - Every explicit export resolves here, to the very object its current home
   module holds.
-- The schema rule exports the classes and functions models, project_models
-  and report_models define, and nothing they merely import.
+- The schema rule exports the mapped classes and enums models,
+  project_models and report_models define, and nothing they merely import;
+  their other functions and constants are internal unless explicitly
+  exported.
 - The surface matches services/shared/benger_shared/surface.json, recorded at
-  the current CORE_API_VERSION, and the record cannot be rewritten for a
-  changed surface without a new version.
+  the current CORE_API_VERSION. An addition only rewrites the record; a
+  removed name cannot be recorded without a new version.
 - Importing the package costs nothing, and one schema name is enough to
   configure every mapper.
 - Every router-internal import the extended overlay is still allowed
@@ -18,6 +20,7 @@ services/workers/tests/test_benger_shared.py checks the worker image's half.
 
 from __future__ import annotations
 
+import enum
 import importlib
 import json
 import os
@@ -58,11 +61,15 @@ def test_schema_rule_exports_own_names_only():
     assert benger_shared.Task is project_models.Task
     assert benger_shared.User is models.User
     assert benger_shared.ProjectReport is report_models.ProjectReport
+    assert benger_shared.OrganizationRole is models.OrganizationRole
+    assert issubclass(benger_shared.OrganizationRole, enum.Enum)
     assert benger_shared.project_not_deleted is project_models.project_not_deleted
-    # Names the schema modules import rather than define.
-    for imported in ("Column", "relationship", "JSONB", "DATABASE_URL"):
+    # Names the schema modules import rather than define, and their own
+    # helpers that no explicit export names.
+    for internal in ("Column", "relationship", "JSONB", "DATABASE_URL", "split_review_people"):
+        assert hasattr(models, internal) or hasattr(project_models, internal)
         with pytest.raises(AttributeError):
-            getattr(benger_shared, imported)
+            getattr(benger_shared, internal)
     with pytest.raises(AttributeError):
         benger_shared._private_thing  # noqa: B018
     names = benger_shared.schema_names()
@@ -75,18 +82,55 @@ def test_surface_record_matches_the_package_and_version():
     assert surface.recorded()["core_api_version"] == CORE_API_VERSION
 
 
-def test_a_changed_surface_needs_a_new_version():
-    record = surface.recorded()
-    stale = {**record, "exports": {k: v for k, v in record["exports"].items() if k != "get_db"}}
+def _newer(version: str) -> str:
+    major, minor = version.split(".")
+    return f"{major}.{int(minor) + 1}"
 
-    assert surface.problems(stale)
+
+@pytest.mark.parametrize(
+    "remove",
+    [
+        lambda r: {**r, "exports": {**r["exports"], "gone_helper": "models:gone_helper both"}},
+        lambda r: {**r, "schema": sorted([*r["schema"], "GoneTable"])},
+        # recorded for both images, resolving in the api image only now
+        lambda r: {
+            **r,
+            "exports": {
+                **r["exports"],
+                "get_async_db": r["exports"]["get_async_db"].replace(" api", " both"),
+            },
+        },
+    ],
+    ids=["export", "schema-name", "images-narrowed"],
+)
+def test_an_unrecorded_removal_needs_a_new_version(remove):
+    # The record names something the package no longer offers (as recorded):
+    # what an overlay sees after a platform PR removes or renames it.
+    record = surface.recorded()
+    stale = remove(record)
+    version = record["core_api_version"]
+
+    assert surface.problems(stale, version=version)
     with pytest.raises(SystemExit, match="bump it"):
-        surface.write(stale, version=record["core_api_version"])
-    major, minor = record["core_api_version"].split(".")
-    newer = f"{major}.{int(minor) + 1}"
-    assert surface.write(stale, version=newer)["core_api_version"] == newer
+        surface.write(stale, version=version)
+    assert surface.write(stale, version=_newer(version))["core_api_version"] == _newer(version)
+
+
+def test_an_addition_rewrites_the_record_at_the_same_version():
+    record = surface.recorded()
+    version = record["core_api_version"]
+    older = {
+        **record,
+        "exports": {k: v for k, v in record["exports"].items() if k != "get_db"},
+        "schema": [n for n in record["schema"] if n != "Project"],
+    }
+
+    assert surface.problems(older, version=version)
+    rewritten = surface.write(older, version=version)
+    assert rewritten["core_api_version"] == version
+    assert "get_db" in rewritten["exports"] and "Project" in rewritten["schema"]
     # Nothing changed: the record may follow a version bump on its own.
-    assert surface.write(record, version=newer)["exports"] == record["exports"]
+    assert surface.write(record, version=_newer(version))["exports"] == record["exports"]
 
 
 def test_record_on_disk_is_what_write_produces():
