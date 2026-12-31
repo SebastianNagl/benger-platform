@@ -90,6 +90,11 @@ RETRY_MAX_SECONDS = 3600
 #: Longer than the whole retry chain, so a running chain is left alone.
 SWEEP_STALE_AFTER = timedelta(hours=1)
 
+#: A delivery claim older than this belongs to a worker that died
+#: mid-attempt and no longer blocks the next attempt. Well above one
+#: attempt's GitHub calls (each bounded by HTTP_TIMEOUT_SECONDS).
+CLAIM_TIMEOUT = timedelta(minutes=10)
+
 HTTP_TIMEOUT_SECONDS = 20.0
 MAX_ERROR_CHARS = 500
 
@@ -690,20 +695,67 @@ def _require_private(target: DeliveryTarget, http, headers: Dict[str, str]) -> N
     _private_until[key] = now + PRIVATE_CHECK_TTL_SECONDS
 
 
+#: Issues listed per page, and pages at most, when looking for the issue an
+#: earlier attempt may have created.
+ISSUE_PAGE_SIZE = 100
+MAX_ISSUE_PAGES = 10
+
+
+def issue_marker(report_id: str) -> str:
+    """The hidden line in an issue body that names its report."""
+    return f"<!-- benger-bug-report:{report_id} -->"
+
+
+def _find_issue(
+    target: DeliveryTarget, http, headers: Dict[str, str], marker: str, since: datetime
+) -> Optional[Tuple[int, str]]:
+    """The issue whose body holds ``marker``, among the repository's issues
+    updated since ``since`` (newest first), or None."""
+    import httpx
+
+    url = f"{target.api_url}/repos/{target.repo}/issues"
+    for page in range(1, MAX_ISSUE_PAGES + 1):
+        params = {
+            "state": "all",
+            "since": since.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "sort": "created",
+            "direction": "desc",
+            "per_page": str(ISSUE_PAGE_SIZE),
+            "page": str(page),
+        }
+        try:
+            response = http.get(url, params=params, headers=headers)
+        except httpx.HTTPError as exc:
+            raise DeliveryError(f"GitHub unreachable ({type(exc).__name__})", transient=True) from None
+        if response.status_code != 200:
+            raise _github_error(response)
+        issues = response.json()
+        for issue in issues:
+            if marker in (issue.get("body") or ""):
+                return int(issue["number"]), str(issue["html_url"])
+        if len(issues) < ISSUE_PAGE_SIZE:
+            return None
+    return None
+
+
 def create_github_issue(
     target: DeliveryTarget,
     title: str,
     body: str,
     *,
+    existing: Optional[Tuple[str, datetime]] = None,
     client=None,
 ) -> Tuple[int, str]:
     """Create the issue; returns ``(number, html_url)``.
 
     The target repository must be private (checked first, a confirmed answer
     kept for :data:`PRIVATE_CHECK_TTL_SECONDS`); otherwise nothing is posted.
-    Labels the repository does not accept (422 on ``labels``) do not lose the
-    report: the issue is created again without them. Raises
-    :class:`DeliveryError`; its message never holds the token.
+    ``existing`` is ``(marker, since)`` when an earlier attempt may already
+    have created the issue: an issue updated since ``since`` whose body holds
+    ``marker`` is returned instead of creating another. Labels the repository
+    does not accept (422 on ``labels``) do not lose the report: the issue is
+    created again without them. Raises :class:`DeliveryError`; its message
+    never holds the token.
     """
     import httpx
 
@@ -718,6 +770,10 @@ def create_github_issue(
     http = client or httpx.Client(timeout=HTTP_TIMEOUT_SECONDS)
     try:
         _require_private(target, http, headers)
+        if existing is not None:
+            found = _find_issue(target, http, headers, *existing)
+            if found is not None:
+                return found
         payload: Dict[str, Any] = {"title": title, "body": body}
         if target.labels:
             payload["labels"] = list(target.labels)
@@ -768,20 +824,24 @@ def deliver_report(
 ) -> DeliveryOutcome:
     """One delivery attempt of the report ``report_id`` (sync session).
 
-    The row is locked for the attempt, so a second send of the same report
-    (a sweep, a redelivery) waits and then finds it delivered. A report that
-    is already delivered is left alone. Without a target the report becomes
+    The attempt claims the report in a short transaction
+    (``delivery_claimed_at``), makes the GitHub calls with no transaction
+    open, and records the outcome in a second short transaction. A second
+    send of the same report (a sweep, a redelivery) while a claim younger
+    than :data:`CLAIM_TIMEOUT` is held is skipped; so is a report that is
+    already delivered. The issue body carries :func:`issue_marker`, so an
+    attempt after an earlier one whose outcome was lost finds that issue
+    instead of creating a second. Without a target the report becomes
     ``stored``. A transient error keeps it ``pending`` and asks for a retry
     unless ``final``; any other error, and a transient one on the final
     attempt, marks it ``failed``. Commits.
     """
-    from sqlalchemy import select
+    from sqlalchemy import or_, select, update
 
     from models import BugReport
 
-    report = db.execute(
-        select(BugReport).where(BugReport.id == report_id).with_for_update()
-    ).scalar_one_or_none()
+    now = datetime.now(timezone.utc)
+    report = db.execute(select(BugReport).where(BugReport.id == report_id)).scalar_one_or_none()
     if report is None:
         db.rollback()
         return DeliveryOutcome("missing")
@@ -805,30 +865,67 @@ def deliver_report(
     title, body = render_issue(
         report, frontend_url=frontend_url, reporter=reporter_identity(db, report.reporter_id)
     )
-    report.delivery_attempts = (report.delivery_attempts or 0) + 1
-    try:
-        number, html_url = create_issue(target, title, body)
-    except DeliveryError as exc:
-        report.delivery_error = str(exc)[:MAX_ERROR_CHARS]
-        retry = exc.transient and not final
-        report.status = STATUS_PENDING if retry else STATUS_FAILED
-        db.commit()
-        logger.warning("bug report %s: delivery failed (%s)", report_id, report.delivery_error)
-        return DeliveryOutcome(report.status, retry=retry, error=report.delivery_error)
-    except Exception as exc:  # a bug here must not leave the row locked
-        report.delivery_error = f"Delivery error ({type(exc).__name__})"
-        report.status = STATUS_PENDING if not final else STATUS_FAILED
-        db.commit()
-        logger.exception("bug report %s: unexpected delivery error", report_id)
-        return DeliveryOutcome(report.status, retry=not final, error=report.delivery_error)
+    marker = issue_marker(report_id)
+    body = f"{body}\n\n{marker}\n"
+    created_at = report.created_at
 
-    report.status = STATUS_DELIVERED
-    report.issue_number = number
-    report.issue_url = html_url
-    report.delivery_error = None
-    report.delivered_at = datetime.now(timezone.utc)
+    attempts = db.execute(
+        update(BugReport)
+        .where(
+            BugReport.id == report_id,
+            BugReport.status != STATUS_DELIVERED,
+            BugReport.issue_url.is_(None),
+            or_(
+                BugReport.delivery_claimed_at.is_(None),
+                BugReport.delivery_claimed_at < now - CLAIM_TIMEOUT,
+            ),
+        )
+        .values(
+            delivery_claimed_at=now,
+            delivery_attempts=BugReport.delivery_attempts + 1,
+        )
+        .returning(BugReport.delivery_attempts)
+        .execution_options(synchronize_session=False)
+    ).scalar_one_or_none()
     db.commit()
-    return DeliveryOutcome(STATUS_DELIVERED)
+    if attempts is None:
+        return DeliveryOutcome("skipped")
+
+    existing = (marker, created_at) if attempts > 1 else None
+    error: Optional[str] = None
+    retry = False
+    try:
+        number, html_url = create_issue(target, title, body, existing=existing)
+    except DeliveryError as exc:
+        error = str(exc)[:MAX_ERROR_CHARS]
+        retry = exc.transient and not final
+        logger.warning("bug report %s: delivery failed (%s)", report_id, error)
+    except Exception as exc:  # a bug here must not leave the report claimed
+        error = f"Delivery error ({type(exc).__name__})"
+        retry = not final
+        logger.exception("bug report %s: unexpected delivery error", report_id)
+
+    record = update(BugReport).where(BugReport.id == report_id)
+    if error is None:
+        values: Dict[str, Any] = {
+            "status": STATUS_DELIVERED,
+            "issue_number": number,
+            "issue_url": html_url,
+            "delivery_error": None,
+            "delivered_at": datetime.now(timezone.utc),
+        }
+        state = STATUS_DELIVERED
+    else:
+        state = STATUS_PENDING if retry else STATUS_FAILED
+        values = {"status": state, "delivery_error": error}
+        record = record.where(BugReport.issue_url.is_(None))
+    db.execute(
+        record.values(delivery_claimed_at=None, **values).execution_options(
+            synchronize_session=False
+        )
+    )
+    db.commit()
+    return DeliveryOutcome(state, retry=retry, error=error)
 
 
 def stale_pending_ids(db, *, now: Optional[datetime] = None, limit: int = 100) -> List[str]:

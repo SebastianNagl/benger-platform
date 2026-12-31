@@ -570,6 +570,8 @@ def _create_tables():
             # declare); guarded, so a no-op on a fresh DB.
             _run_migration(conn, "173_drop_legacy_questionnaire_columns")
             _run_migration(conn, "188_drop_project_questionnaire_columns")
+            # Migration 202: bug_reports.delivery_claimed_at; guarded.
+            _run_migration(conn, "202_bug_report_delivery_claim")
     except Exception as e:
         pytest.exit(
             f"Cannot connect to test PostgreSQL ({os.environ.get('DATABASE_URL')}). "

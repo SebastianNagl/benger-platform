@@ -57,29 +57,41 @@ def _stored_report(db, **extra) -> BugReport:
 class FakeGitHub:
     """Records issue posts and answers them from a script of responses; the
     repository lookup (``GET /repos/{repo}``) answers from ``repo`` (default:
-    a private repository) and is recorded in ``lookups``."""
+    a private repository) and is recorded in ``lookups``. The issue list
+    (``GET /repos/{repo}/issues``) answers with the issues created so far,
+    newest first, and is recorded in ``searches``. A scripted ``"lost"``
+    response creates the issue and then fails the request on the client's
+    side, as when the answer never arrives."""
 
     def __init__(self, *responses, repo=None):
         self.responses = list(responses)
         self.repo_responses = list(repo or [])
         self.requests: List[httpx.Request] = []
         self.lookups: List[httpx.Request] = []
+        self.searches: List[httpx.Request] = []
+        self.issues: List[dict] = []
 
     def handler(self, request: httpx.Request) -> httpx.Response:
+        if request.method == "GET" and request.url.path.endswith("/issues"):
+            self.searches.append(request)
+            return httpx.Response(200, json=list(reversed(self.issues)))
         if request.method == "GET":
             self.lookups.append(request)
             status, payload = self.repo_responses.pop(0) if self.repo_responses else (200, {"private": True})
             return httpx.Response(status, json=payload)
         self.requests.append(request)
         status, payload = self.responses.pop(0) if self.responses else (201, None)
-        if status == 201 and payload is None:
-            n = len(self.requests)
+        if status in (201, "lost") and payload is None:
+            n = len(self.issues) + 1
             payload = {"number": n, "html_url": f"https://github.example/o/r/issues/{n}"}
+            self.issues.append({**payload, "body": json.loads(request.content)["body"]})
+        if status == "lost":
+            raise httpx.ReadTimeout("no answer", request=request)
         return httpx.Response(status, json=payload)
 
-    def create_issue(self, target, title, body):
+    def create_issue(self, target, title, body, **kwargs):
         client = httpx.Client(transport=httpx.MockTransport(self.handler))
-        return reports.create_github_issue(target, title, body, client=client)
+        return reports.create_github_issue(target, title, body, client=client, **kwargs)
 
 
 @pytest.fixture(autouse=True)
@@ -134,6 +146,87 @@ def test_delivery_creates_the_issue_and_records_it(test_db, target):
 
     again = reports.deliver_report(test_db, row.id, final=False, create_issue=github.create_issue)
     assert again.state == "skipped" and len(github.requests) == 1
+
+
+def _claim(db, row, at):
+    db.execute(update(BugReport).where(BugReport.id == row.id).values(delivery_claimed_at=at))
+    db.commit()
+
+
+def test_a_report_claimed_by_a_running_attempt_is_skipped(test_db, target):
+    row = _stored_report(test_db)
+    _claim(test_db, row, datetime.now(timezone.utc) - timedelta(minutes=1))
+    github = FakeGitHub()
+    outcome = reports.deliver_report(test_db, row.id, final=False, create_issue=github.create_issue)
+    assert outcome.state == "skipped" and not outcome.retry
+    assert github.requests == [] and github.lookups == []
+    test_db.refresh(row)
+    assert row.status == "pending" and row.delivery_attempts == 0
+
+
+def test_an_expired_claim_no_longer_blocks_delivery(test_db, target):
+    row = _stored_report(test_db)
+    _claim(test_db, row, datetime.now(timezone.utc) - reports.CLAIM_TIMEOUT - timedelta(minutes=1))
+    github = FakeGitHub()
+    outcome = reports.deliver_report(test_db, row.id, final=False, create_issue=github.create_issue)
+    assert outcome.state == "delivered" and len(github.requests) == 1
+    test_db.refresh(row)
+    assert row.status == "delivered" and row.delivery_claimed_at is None
+
+
+def test_the_github_calls_run_with_no_transaction_open_and_the_claim_held(test_db, target):
+    """The worker connection ends a session idle in a transaction for over
+    60 s, so the GitHub calls, which may take longer, must run between
+    transactions; the claim, already committed, keeps a second send out."""
+    row = _stored_report(test_db)
+    github = FakeGitHub()
+    seen = {}
+
+    def create_issue(target, title, body, **kwargs):
+        seen["in_transaction"] = test_db.in_transaction()
+        seen["second_send"] = reports.deliver_report(
+            test_db, row.id, final=False, create_issue=github.create_issue
+        ).state
+        seen["in_transaction_after"] = test_db.in_transaction()
+        return github.create_issue(target, title, body, **kwargs)
+
+    outcome = reports.deliver_report(test_db, row.id, final=False, create_issue=create_issue)
+    assert outcome.state == "delivered"
+    assert seen["in_transaction"] is False and seen["in_transaction_after"] is False
+    assert seen["second_send"] == "skipped"
+    assert len(github.requests) == 1
+    test_db.refresh(row)
+    assert row.delivery_claimed_at is None and row.delivery_attempts == 1
+
+
+def test_a_retry_after_a_lost_answer_finds_the_issue_instead_of_creating_another(test_db, target):
+    row = _stored_report(test_db)
+    github = FakeGitHub(("lost", None))
+    first = reports.deliver_report(test_db, row.id, final=False, create_issue=github.create_issue)
+    assert first.retry and first.state == "pending"
+    assert len(github.issues) == 1 and github.searches == []
+
+    second = reports.deliver_report(test_db, row.id, final=False, create_issue=github.create_issue)
+    assert second.state == "delivered"
+    assert len(github.requests) == 1 and len(github.issues) == 1
+    (search,) = github.searches
+    assert search.url.params["state"] == "all" and search.url.params["since"]
+    test_db.refresh(row)
+    assert row.issue_number == 1 and row.issue_url == "https://github.example/o/r/issues/1"
+    assert row.delivery_attempts == 2 and row.delivery_error is None
+
+
+def test_a_retry_without_an_earlier_issue_creates_one(test_db, target):
+    row = _stored_report(test_db)
+    other = _stored_report(test_db)
+    github = FakeGitHub()
+    reports.deliver_report(test_db, other.id, final=False, create_issue=github.create_issue)
+    github.responses.append((502, {"message": "Bad gateway"}))
+    assert reports.deliver_report(test_db, row.id, final=False, create_issue=github.create_issue).retry
+    again = reports.deliver_report(test_db, row.id, final=False, create_issue=github.create_issue)
+    assert again.state == "delivered" and len(github.searches) == 1
+    test_db.refresh(row)
+    assert row.issue_number == 2
 
 
 def test_anonymous_contact_address_stays_out_of_the_issue(test_db, target):
@@ -263,9 +356,9 @@ def test_network_errors_are_transient(test_db, target):
     def unreachable(request):
         raise httpx.ConnectError("refused")
 
-    def create_issue(target, title, body):
+    def create_issue(target, title, body, **kwargs):
         client = httpx.Client(transport=httpx.MockTransport(unreachable))
-        return reports.create_github_issue(target, title, body, client=client)
+        return reports.create_github_issue(target, title, body, client=client, **kwargs)
 
     outcome = reports.deliver_report(test_db, row.id, final=False, create_issue=create_issue)
     assert outcome.retry

@@ -252,13 +252,9 @@ def test_nested_import_into_existing_project_reports_completed(
     assert _task_count(db_conn, target.id) == ROWS
 
 
-def test_cloud_tabular_import_reports_completed(
-    db_conn, cleanup, make_user, make_project, storage, jobs,
-):
+def _cloud_connection(db_conn, jobs):
     from models import Organization, OrgStorageConnection
 
-    user = make_user()
-    target = make_project(created_by=user.id, title=f"Tabular dst {_uid()[:8]}")
     org = Organization(
         id=_uid(), name="Tabular Org", display_name="Tabular Org",
         slug=f"tabular-{_uid()[:8]}",
@@ -273,13 +269,25 @@ def test_cloud_tabular_import_reports_completed(
     db_conn.commit()
     jobs["orgs"].append(org.id)
     jobs["connections"].append(connection.id)
+    return connection
 
+
+def _csv_body(rows=ROWS) -> bytes:
     out = io.StringIO()
     writer = csv.writer(out)
     writer.writerow(["text"])
-    for i in range(ROWS):
+    for i in range(rows):
         writer.writerow([f"row {i}"])
-    body = out.getvalue().encode("utf-8")
+    return out.getvalue().encode("utf-8")
+
+
+def test_cloud_tabular_import_reports_completed(
+    db_conn, cleanup, make_user, make_project, storage, jobs,
+):
+    user = make_user()
+    target = make_project(created_by=user.id, title=f"Tabular dst {_uid()[:8]}")
+    connection = _cloud_connection(db_conn, jobs)
+    body = _csv_body()
 
     import org_storage_connection_service as svc
 
@@ -295,6 +303,56 @@ def test_cloud_tabular_import_reports_completed(
     assert job.format == "csv"
     assert job.result["created_tasks"] == ROWS
     assert _task_count(db_conn, target.id) == ROWS
+
+
+def test_no_transaction_is_open_while_the_customer_bucket_is_read(
+    db_conn, cleanup, make_user, make_project, storage, jobs,
+):
+    """The worker connection ends a session idle in a transaction for over
+    60 s, so the size check and the download from the customer bucket, which
+    can take minutes for a large file, must run with the job's session
+    between transactions, also when they read the connection's fields."""
+    from database import SessionLocal
+
+    user = make_user()
+    target = make_project(created_by=user.id, title=f"Tabular dst {_uid()[:8]}")
+    connection = _cloud_connection(db_conn, jobs)
+    body = _csv_body(rows=3)
+    sessions = []
+    open_at = {}
+
+    def factory():
+        session = SessionLocal()
+        sessions.append(session)
+        return session
+
+    def read_fields(name, conn):
+        seen = (conn.endpoint_url, conn.bucket, conn.region, conn.use_ssl,
+                conn.encrypted_access_key, conn.encrypted_secret_key)
+        open_at[name] = [s.in_transaction() for s in sessions]
+        return seen
+
+    def head(conn, key):
+        read_fields("head_object_size", conn)
+        return len(body)
+
+    def download(conn, key, f):
+        assert read_fields("download_to_fileobj", conn)[1] == "b"
+        f.write(body)
+
+    import org_storage_connection_service as svc
+
+    with patch.object(tasks, "SessionLocal", side_effect=factory), patch.object(
+        svc, "head_object_size", side_effect=head
+    ), patch.object(svc, "download_to_fileobj", side_effect=download):
+        outcome, job = _import(
+            db_conn, jobs, user, "folder/rows.csv", project_id=target.id,
+            source_connection_id=connection.id,
+        )
+
+    _assert_completed(outcome, job)
+    assert _task_count(db_conn, target.id) == 3
+    assert open_at == {"head_object_size": [False], "download_to_fileobj": [False]}
 
 
 def _copy_with_new_generations(db_conn, cleanup, storage, jobs, user, make_llm_model):

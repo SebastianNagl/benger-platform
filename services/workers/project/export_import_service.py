@@ -450,6 +450,7 @@ def import_project_impl(
                     "job_id": job_id,
                     "error": "storage connection removed",
                 }
+            db.expunge(source_connection)
 
         job.status = JobStatus.RUNNING.value
         db.commit()
